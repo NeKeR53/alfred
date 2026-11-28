@@ -3,6 +3,7 @@ mod agent_setup;
 mod agent_workspace;
 mod agents;
 mod app_db;
+mod app_update;
 mod automations;
 mod backups;
 mod badges;
@@ -148,6 +149,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
         system_notifications::alfred_notify_system,
+        app_update::alfred_restart,
         alfred_open_devtools
     ]
 }
@@ -160,6 +162,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
         system_notifications::alfred_notify_system,
+        app_update::alfred_restart,
         alfred_open_devtools,
         verify::verify_result
     ]
@@ -262,6 +265,7 @@ pub fn run() {
             team_sync::start(state.clone());
             automations::start(state.clone());
             state_refresh::start(state.clone());
+            app_update::start(state.clone());
             schedules::start(state);
             Ok(())
         })

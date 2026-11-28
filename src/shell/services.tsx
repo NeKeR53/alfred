@@ -5,13 +5,15 @@
 
 import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
+import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
-import { invoke, notifySystem, onNativeEvent } from "../lib/native";
+import { inTauri, invoke, notifySystem, onNativeEvent } from "../lib/native";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
 import { callFunction, cancelAgentCode, receiveStatesChanged, runAgentCode } from "./functionHost";
 import { notify } from "./notifications";
 import { capturePage, reviewPages, SnapshotFrames, screenshotPage } from "./pageSnapshot";
+import { pageWindowReference } from "./pageWindowMode";
 import { useShell } from "./store";
 
 interface PermissionRequest {
@@ -19,6 +21,13 @@ interface PermissionRequest {
   subject: { kind: string; module: string; reference: string };
   resource: string;
   label: string;
+}
+
+/** Relance Alfred sur sa nouvelle version (commande Tauri `alfred_restart`). */
+async function relaunch() {
+  if (!inTauri) return;
+  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  await tauriInvoke("alfred_restart").catch(() => undefined);
 }
 
 function resolve(requestId: string, result: unknown) {
@@ -131,6 +140,19 @@ function bind() {
   onNativeEvent("agent:notice", (payload) => {
     const notice = payload as { title: string; description?: string };
     notify({ title: notice.title, description: notice.description, tone: "info", source: "Agent" });
+  });
+  // Nouvelle version d’Alfred déposée pendant qu’il tourne (socle-ui republié, redéploiement) : la fenêtre
+  // principale propose de relancer ; la notification reste jusqu’au choix.
+  onNativeEvent("app:updated", () => {
+    if (pageWindowReference() || isAgentsWindow()) return;
+    notify({
+      title: "Nouvelle version d’Alfred prête",
+      description: "Relancez Alfred pour la charger.",
+      tone: "info",
+      persistent: true,
+      dedupeKey: "app:updated",
+      action: { label: "Relancer", run: () => void relaunch() },
+    });
   });
   // Notification venue du code d’un module hors page (`alfred.notify` en Python, script) : comme `shell.notify`.
   onNativeEvent("module:notify", (payload) => {

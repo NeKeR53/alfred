@@ -13,7 +13,9 @@
     "build:runtime": "node scripts/gen-runtime-shims.mjs && vite build --config vite.runtime.config.ts",
     "build": "tsc -b && pnpm build:runtime && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "deploy:local": "sh scripts/deploy-local.sh",
+    "socle:updated": "sh scripts/deploy-local.sh"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",
