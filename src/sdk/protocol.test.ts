@@ -29,6 +29,13 @@ describe("raccourcis remontés par un cadre", () => {
     expect(frameShortcut(key({ key: "Meta", metaKey: true }))).toBeUndefined();
   });
 
+  it("reconnaît Cmd+N et Ctrl+N, qui ouvrent une nouvelle conversation", () => {
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      const shortcut = frameShortcut(key({ key: "n", ...modifier }));
+      expect(shortcut && isShellShortcut(shortcut)).toBe(true);
+    }
+  });
+
   it("laisse au navigateur les autres combinaisons (copier, coller)", () => {
     const copy = frameShortcut(key({ key: "c", metaKey: true }));
     expect(copy && isShellShortcut(copy)).toBe(false);

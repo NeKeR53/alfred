@@ -12,6 +12,7 @@ import { settingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
 import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
+import { NewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
 import { ShellServices } from "./shell/services";
 import { startScreen } from "./shell/startScreen";
@@ -95,6 +96,7 @@ export function App() {
       />
       <ShellServices />
       <CommandPalette />
+      <NewConversationShortcut onNew={agentAvailable ? agentZone.onNew : undefined} />
       <OnboardingHost />
     </>
   );
