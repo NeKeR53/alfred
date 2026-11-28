@@ -231,6 +231,11 @@ impl Space {
                     continue;
                 }
                 known.push(page.reference.clone());
+                // Un modèle déjà présent dans le menu (onglet posé avant d’être retenu comme vu) n’y entre pas une
+                // seconde fois : il serait recopié en `page@2`.
+                if menu.iter().any(|entry| entry.tabs.iter().any(|tab| tab.page == page.reference)) {
+                    continue;
+                }
                 let used = used_ids(&menu, &manifest.layout.overrides);
                 let tab = MenuTab {
                     id: unique(&page.reference, None, &used),
@@ -1499,6 +1504,25 @@ mod tests {
         let manifest = space.manifest().unwrap();
         assert!(manifest.layout.menu.unwrap().iter().any(|entry| entry.id == "notes/principal"));
         assert!(space.snapshot().unwrap().problems.is_empty(), "{:?}", space.snapshot().unwrap().problems);
+    }
+
+    /// Un modèle déjà en onglet mais pas encore retenu comme vu n’est pas recopié en `page@2` (espace taff,
+    /// 2026-11-27 : Planning, Équipes et Inventaire en double).
+    #[tokio::test]
+    async fn a_template_already_in_the_menu_is_not_added_twice() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        jira_module(&space);
+        space.persist_menu().unwrap();
+        let mut manifest = space.manifest().unwrap();
+        manifest.layout.menu_templates.retain(|template| template != "jira/tickets");
+        space.write_manifest(&manifest).unwrap();
+        assert!(space.persist_menu().unwrap(), "le modèle est retenu comme vu");
+        let manifest = space.manifest().unwrap();
+        let tabs: Vec<_> =
+            manifest.layout.menu.unwrap().iter().flat_map(|entry| entry.tabs.clone()).filter(|tab| tab.page == "jira/tickets").collect();
+        assert_eq!(tabs.len(), 1, "{tabs:?}");
+        assert!(manifest.layout.menu_templates.contains(&"jira/tickets".to_string()));
     }
 
     /// La coquille renvoie le layout sans les pages de l’utilisateur : elles restent.
