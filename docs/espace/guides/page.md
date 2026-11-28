@@ -81,6 +81,8 @@ Règles qui donnent du relief :
 - **Un titre et une description courte** par bloc : ils disent ce que le bloc montre et sur quelle période.
 - **Des tons d’état cohérents** dans toute la page : le même `StatusMap` pour les mêmes états.
 - **Des icônes Lucide** sur les actions et les entrées du menu, qui disent le geste (`play`, `refresh-cw`, `download`).
+- **Une icône d’arrêt pleine** : « Arrêter » prend `<Square fill="currentColor" />` ou `CircleStop`. Un `Square` vide se lit comme une case à cocher : `check` le refuse sur une action ou un bouton d’arrêt (D-437).
+- **Une courbe porte sa valeur** : une `Sparkline` a toujours `formatValue` (dernière valeur et unité, « 4 min ») et `fromZero` pour une durée, une taille ou un compte. `check` refuse une `Sparkline` sans `formatValue` ; un chiffre clé avec sa courbe, c’est `Card variant="metric"` et `trend` (D-435).
 - **Un état vide qui invite** : il explique, propose l’action principale, et parfois des exemples à essayer.
 
 Si la page demande une forme que socle-ui n’a pas (frise chronologique, tableau croisé, plan), ne l’imite pas : construis le plus proche avec ses composants et dis-le dans ton compte rendu (PLACEMENT.md, section 9).

@@ -6,7 +6,8 @@
 //! saisie dans ses lignes ni en-tête détourné (`rows`). Une page de la zone principale reçoit aussi des
 //! avertissements de mise en page (`layout`, D-404) : longue pile de blocs, colonne étroite, zone de dépôt posée en
 //! bloc, plusieurs actions principales, exemples hors d’un état vide. Toute page affiche son interface tout de suite,
-//! sans écran de chargement à la place de toute la page (`loading`). Chaque remarque dit quoi écrire à la place.
+//! sans écran de chargement à la place de toute la page (`loading`). Une action d’arrêt a une icône pleine, et une
+//! courbe (`Sparkline`) porte sa valeur (D-435, D-437). Chaque remarque dit quoi écrire à la place.
 
 mod layout;
 mod loading;
@@ -22,7 +23,7 @@ use oxc::allocator::Allocator;
 use oxc::ast::ast::{
     ArrowFunctionBody, ArrowFunctionExpression, Declaration, ExportDefaultDeclarationKind, Expression, Function, FunctionBody,
     ImportDeclarationSpecifier, ReturnStatement, Statement, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
-    JSXElement, JSXElementName, JSXExpression, JSXOpeningElement, StringLiteral, TemplateLiteral,
+    JSXElement, JSXElementName, JSXExpression, JSXOpeningElement, ObjectExpression, StringLiteral, TemplateLiteral,
 };
 use oxc::ast_visit::{walk, Visit};
 use oxc::parser::Parser;
@@ -167,6 +168,14 @@ const NAMED: [(&str, &str, &str); 7] = [
     ("TreeView", "aria-label", "« Dossiers »"),
 ];
 
+/// Noms de l’icône lucide du carré vide (`Square` et ses alias) : vide sans `fill`, il se lit comme une case à
+/// cocher (socle-ui D-437). `CircleStop` (alias `StopCircle`) est une icône d’arrêt admise.
+const EMPTY_SQUARES: [&str; 3] = ["Square", "SquareIcon", "LucideSquare"];
+
+/// Mots qui disent un arrêt, cherchés en minuscules dans l’action ou le bouton qui porte l’icône : son libellé,
+/// `aria-label`, `title`, son `id` et le nom de sa fonction (`onPress: arreter`, `stopRun`).
+const STOP_WORDS: [&str; 5] = ["arrêt", "arret", "stop", "interromp", "abort"];
+
 /// Où la page est placée : ses règles en dépendent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
@@ -197,6 +206,11 @@ struct Lint<'s> {
     rendered: BTreeSet<String>,
     /// Un gabarit de la page montre le cadre de dépôt (`isDraggingFiles`).
     drop_frame: bool,
+    /// Noms locaux importés de `lucide-react` (nom local → nom exporté).
+    lucide: BTreeMap<String, String>,
+    /// Texte de chaque objet littéral et de chaque élément JSX qui entoure celui qu’on relit (pour un élément : sa
+    /// balise ouvrante et son texte direct). Le dernier est l’action ou le bouton qui porte une icône.
+    contexts: Vec<String>,
     found: Vec<Diagnostic>,
 }
 
@@ -394,6 +408,35 @@ impl Lint<'_> {
         if from_socle {
             self.rendered.insert(name.clone());
         }
+
+        // Une action d’arrêt a une icône pleine : le carré vide de lucide se lit comme une case à cocher (D-437).
+        // Heuristique : un `Square` sans `fill` (ou `fill="none"`) dont l’action ou le bouton qui le porte (objet
+        // littéral ou élément JSX le plus proche) parle d’arrêt. Un carré décoratif ou une case ne bloque pas.
+        let lucide = self.lucide.get(&local).map(String::as_str);
+        if lucide.is_some_and(|icon| EMPTY_SQUARES.contains(&icon)) {
+            let filled = attribute(opening, "fill").is_some_and(|fill| match &fill.value {
+                Some(JSXAttributeValue::StringLiteral(value)) => !matches!(value.value.as_str(), "none" | "transparent" | ""),
+                _ => true,
+            });
+            let stops = self.contexts.last().is_some_and(|around| {
+                let around = around.to_lowercase();
+                STOP_WORDS.iter().any(|word| around.contains(word))
+            });
+            if !filled && stops {
+                self.report(
+                    start,
+                    format!("Icône d’arrêt vide : refusée. `<{local}>` de lucide sans `fill` est un carré vide, qui se lit comme une case à cocher. Écrire `<{local} fill=\"currentColor\" />` ou prendre `CircleStop`, avec le libellé « Arrêter » en info-bulle et une confirmation (recette `TrackingBoard`, D-437)."),
+                );
+            }
+        }
+
+        // Une courbe porte sa dernière valeur et son unité, sinon elle décore sans informer (D-435).
+        if name == "Sparkline" && from_socle && attribute(opening, "formatValue").is_none() {
+            self.report(
+                start,
+                "`<Sparkline>` sans `formatValue` : refusée. Une courbe porte sa dernière valeur et son unité, sinon elle ne s’affiche pas. Passer `formatValue` (« 4 min », « 86 k€ »), et `fromZero` pour une durée, une taille ou un compte. Un chiffre clé avec sa courbe : `Card variant=\"metric\"` et `trend` (spec Chart, D-435).".to_string(),
+            );
+        }
         if name == "Button"
             && from_socle
             && !self.stack.is_empty()
@@ -537,8 +580,20 @@ impl<'a> Visit<'a> for Lint<'_> {
             .map(|(local, _)| self.socle_name(&local).map(str::to_string).unwrap_or(local))
             .unwrap_or_default();
         self.stack.push(name);
+        let opening = element.opening_element.span;
+        let mut around = self.source.get(opening.start as usize..opening.end as usize).unwrap_or_default().to_string();
+        around.push_str(&element_text(self.source, element));
+        self.contexts.push(around);
         walk::walk_jsx_element(self, element);
+        self.contexts.pop();
         self.stack.pop();
+    }
+
+    fn visit_object_expression(&mut self, object: &ObjectExpression<'a>) {
+        let span = object.span;
+        self.contexts.push(self.source.get(span.start as usize..span.end as usize).unwrap_or_default().to_string());
+        walk::walk_object_expression(self, object);
+        self.contexts.pop();
     }
 
     fn visit_jsx_attribute(&mut self, attribute: &JSXAttribute<'a>) {
@@ -644,6 +699,8 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
         button_allowed: 0,
         rendered: BTreeSet::new(),
         drop_frame: false,
+        lucide: BTreeMap::new(),
+        contexts: Vec::new(),
         found: Vec::new(),
     };
     let mut top_bar_actions = None;
@@ -716,6 +773,12 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
                 import.span.start,
                 format!("`{library}` est déjà couvert par socle-ui : utiliser {instead} (DESIGN.md, section 8)."),
             );
+        }
+        if source_name == "lucide-react" {
+            for (local, imported, _) in named() {
+                lint.lucide.insert(local, imported);
+            }
+            continue;
         }
         if source_name != "@alfred/sdk" {
             continue;
@@ -1412,6 +1475,106 @@ export function Bilan() {
 }
 "#;
         assert!(messages(page).is_empty(), "{:?}", messages(page));
+    }
+
+    #[test]
+    fn une_action_d_arret_a_une_icone_pleine() {
+        let refusee = r#"
+import { Square } from "lucide-react";
+import { IconButton, Page, PageSection } from "socle-ui";
+export default function Suivi() {
+  return (
+    <Page actions={[{ id: "arreter", label: "Arrêter", icon: <Square size={16} />, onPress: arreter }]}>
+      <PageSection title="Tâche" actions={[{ id: "stop", label: "Interrompre", icon: <Square fill="none" />, onPress: stopRun }]} />
+    </Page>
+  );
+}
+"#;
+        let found = messages(refusee);
+        assert_eq!(found.iter().filter(|m| m.contains("Icône d’arrêt vide")).count(), 2, "{found:?}");
+        assert!(found[0].starts_with("6: ") && found[0].contains("fill=\"currentColor\"") && found[0].contains("CircleStop"), "{found:?}");
+        assert!(!is_warning(found[0].split_once(": ").unwrap().1));
+
+        let renommee = r#"
+import { Square as Carre } from "lucide-react";
+import { IconButton, Popover } from "socle-ui";
+const bouton = <Popover><IconButton label="Arrêter l’exécution" icon={<Carre />} onPress={go} /></Popover>;
+"#;
+        assert!(messages(renommee).iter().any(|m| m.contains("Icône d’arrêt vide")), "{:?}", messages(renommee));
+
+        let acceptee = r#"
+import { CircleStop, Square, StopCircle } from "lucide-react";
+import { Page } from "socle-ui";
+export default function Suivi() {
+  return (
+    <Page actions={[
+      { id: "arreter", label: "Arrêter", icon: <Square fill="currentColor" />, onPress: arreter },
+      { id: "stop", label: "Stop", icon: <CircleStop />, onPress: stop },
+      { id: "interrompre", label: "Interrompre", icon: <StopCircle />, onPress: interrompre },
+    ]} />
+  );
+}
+"#;
+        assert!(messages(acceptee).is_empty(), "{:?}", messages(acceptee));
+
+        // Un carré décoratif, ou une forme proposée à côté d’une action d’arrêt, ne bloque pas.
+        let decor = r#"
+import { Circle, Square } from "lucide-react";
+import { Page, SegmentedControl } from "socle-ui";
+export default function Formes() {
+  return (
+    <Page
+      toolbar={<SegmentedControl label="Forme" options={[{ value: "carre", label: "Carré", icon: <Square /> }, { value: "rond", label: "Rond", icon: <Circle /> }]} value={forme} onChange={choisir} />}
+      actions={[{ id: "arreter", label: "Arrêter", icon: <Square fill="currentColor" />, onPress: arreter }]}
+    />
+  );
+}
+"#;
+        assert!(messages(decor).is_empty(), "{:?}", messages(decor));
+    }
+
+    #[test]
+    fn une_courbe_porte_sa_valeur() {
+        let refusee = r#"
+import { Page, PageSection, Sparkline } from "socle-ui";
+export default function Suivi() {
+  return (
+    <Page>
+      <PageSection title="Import">
+        <Sparkline values={durees} label="Durée des 12 dernières exécutions" />
+      </PageSection>
+    </Page>
+  );
+}
+"#;
+        let found = messages(refusee);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("7: ") && found[0].contains("formatValue") && found[0].contains("D-435"), "{found:?}");
+        assert!(!is_warning(found[0].split_once(": ").unwrap().1));
+
+        let acceptee = r#"
+import { Card, Page, PageSection, Sparkline } from "socle-ui";
+export default function Suivi() {
+  return (
+    <Page>
+      <PageSection title="Import">
+        <Sparkline values={durees} formatValue={minutes} fromZero label="Durée des 12 dernières exécutions" />
+      </PageSection>
+      <PageSection title="Ventes">
+        <Card variant="metric" label="Commandes" value="1 284" trend={semaines} trendLabel="Commandes sur 12 semaines" />
+      </PageSection>
+    </Page>
+  );
+}
+"#;
+        assert!(messages(acceptee).is_empty(), "{:?}", messages(acceptee));
+
+        // Une `Sparkline` qui ne vient pas de socle-ui n’est pas jugée ici.
+        let autre = r#"
+import { Sparkline } from "./courbe";
+const courbe = <Sparkline values={durees} />;
+"#;
+        assert!(!messages(autre).iter().any(|m| m.contains("formatValue")), "{:?}", messages(autre));
     }
 
     #[test]
