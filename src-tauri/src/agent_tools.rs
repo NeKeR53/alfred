@@ -1437,12 +1437,24 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                         read_by_page.push('\n');
                         read_by_page.push_str(&imported);
                     }
-                    let reads = crate::function_results::page_read_problems(&read_by_page, &page.module, &snapshot.functions);
+                    let mut reads = crate::function_results::page_read_problems(&read_by_page, &page.module, &snapshot.functions);
+                    reads.extend(crate::function_results::page_state_problems(&read_by_page, &page.module, &space));
                     if !reads.is_empty() {
                         pages.push(json!({ "page": page.reference, "sharedReads": reads }));
                     }
-                    let warnings: Vec<Value> =
+                    let mut warnings: Vec<Value> =
                         warnings.into_iter().filter_map(|found| serde_json::to_value(found).ok()).collect();
+                    // Un nom calculé échappe aux contrôles des états partagés : la page doit l’écrire en clair.
+                    let computed = crate::function_results::computed_calls(&read_by_page, "useAlfredState")
+                        + crate::function_results::computed_calls(&read_by_page, "functions.call");
+                    if computed > 0 {
+                        warnings.push(json!({ "message": format!(
+                            "{computed} appel(s) à `useAlfredState` ou `functions.call` avec un nom calculé (variable, \
+                             gabarit `${{…}}`, alias `as`) dans la page ou ce qu’elle importe : `check` ne peut pas \
+                             vérifier que la page s’abonne à un état déclaré et ne lit pas un service elle-même. Écris \
+                             le nom en clair (`useAlfredState(\"jira/tickets\")`, ou `cond ? \"a\" : null`)."
+                        ) }));
+                    }
                     if !warnings.is_empty() {
                         design_warnings.push(json!({ "page": page.reference, "warnings": warnings }));
                     }

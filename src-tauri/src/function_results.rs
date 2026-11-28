@@ -47,11 +47,29 @@ pub fn client_changed(
 
 /// Références des fonctions qu’un fichier de page appelle par `functions.call("…")`, avec une chaîne littérale.
 fn called_functions(source: &str) -> Vec<String> {
-    let mut found = Vec::new();
+    first_argument_literals(source, "functions.call")
+}
+
+/// Chaînes littérales du premier argument de chaque appel à `callee` (paramètre de type sauté) : `"x"`, et les deux
+/// branches de `cond ? "x" : null`. Une chaîne construite (`${…}`) est ignorée.
+fn first_argument_literals(source: &str, callee: &str) -> Vec<String> {
+    first_arguments(source, callee).into_iter().flatten().collect()
+}
+
+/// Appels à `callee` dont le nom est calculé (aucune chaîne littérale dans le premier argument), plus les alias
+/// (`(useAlfredState as …)(…)`) : `check` ne peut pas vérifier ce qu’ils lisent.
+pub fn computed_calls(source: &str, callee: &str) -> usize {
+    let aliased = source.matches(&format!("{callee} as ")).count();
+    first_arguments(source, callee).iter().filter(|literals| literals.is_empty()).count() + aliased
+}
+
+/// Pour chaque appel à `callee` suivi de ses parenthèses : les chaînes littérales de son premier argument.
+fn first_arguments(source: &str, callee: &str) -> Vec<Vec<String>> {
+    let mut calls = Vec::new();
     let bytes = source.as_bytes();
     let mut from = 0;
-    while let Some(at) = source[from..].find("functions.call") {
-        let mut index = from + at + "functions.call".len();
+    while let Some(at) = source[from..].find(callee) {
+        let mut index = from + at + callee.len();
         from = index;
         let skip_spaces = |index: &mut usize| {
             while *index < bytes.len() && bytes[*index].is_ascii_whitespace() {
@@ -82,17 +100,68 @@ fn called_functions(source: &str) -> Vec<String> {
             continue;
         }
         index += 1;
-        skip_spaces(&mut index);
-        let Some(&quote) = bytes.get(index).filter(|quote| matches!(**quote, b'"' | b'\'' | b'`')) else { continue };
-        let start = index + 1;
-        if let Some(length) = source[start..].find(quote as char) {
-            let name = &source[start..start + length];
-            if !name.is_empty() && !name.contains('$') {
-                found.push(name.to_string());
+        // Le premier argument : jusqu’à la virgule ou la parenthèse fermante de même niveau.
+        let mut found = Vec::new();
+        let mut depth = 0usize;
+        while index < bytes.len() {
+            match bytes[index] {
+                quote @ (b'"' | b'\'' | b'`') => {
+                    let start = index + 1;
+                    let Some(length) = source[start..].find(quote as char) else { break };
+                    let name = &source[start..start + length];
+                    if !name.is_empty() && !name.contains('$') {
+                        found.push(name.to_string());
+                    }
+                    index = start + length;
+                }
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' if depth == 0 => break,
+                b')' | b']' | b'}' => depth -= 1,
+                b',' if depth == 0 => break,
+                _ => {}
             }
+            index += 1;
+        }
+        calls.push(found);
+    }
+    calls
+}
+
+/// Remarques sur une page qui s’abonne (`useAlfredState`) à un état ou une entité que personne ne déclare : sans
+/// déclaration, aucune lecture ne l’alimente et il n’est partagé avec rien. Un nom court vaut pour le module de la
+/// page ; « module/nom » vise le module lui-même ou un module qu’il requiert (`requires`).
+pub fn page_state_problems(source: &str, module: &str, space: &crate::space::Space) -> Vec<String> {
+    let Ok(own) = space.module(module) else { return Vec::new() };
+    let mut problems: Vec<String> = Vec::new();
+    for name in first_argument_literals(source, "useAlfredState") {
+        let (owner, id) = name.split_once('/').unwrap_or((module, name.as_str()));
+        let problem = if owner != module && !own.requires.iter().any(|required| required.module == owner) {
+            Some(format!(
+                "La page s’abonne à « {name} », d’un module que « {module} » ne requiert pas : ajoute « {owner} » à \
+                 `requires` du module.json (les états d’un autre module se lisent par sa dépendance)."
+            ))
+        } else {
+            match space.module(owner) {
+                Err(_) => Some(format!("La page s’abonne à « {name} » : le module « {owner} » n’est pas dans l’espace.")),
+                Ok(manifest)
+                    if !manifest.states.iter().any(|state| state.id == id)
+                        && !manifest.entities.iter().any(|entity| entity.id == id) =>
+                {
+                    Some(format!(
+                        "La page s’abonne à « {owner}/{id} », absent des `states` et des `entities` de « {owner} » : \
+                         aucune lecture ne l’alimente, la page resterait vide et rien n’est partagé. Déclare l’état (ou \
+                         l’entité) dans le module.json de « {owner} », avec la lecture qui l’alimente (`state` ou \
+                         `entity` sur une fonction `effect: \"read\"`), ou abonne la page à un état déclaré."
+                    ))
+                }
+                Ok(_) => None,
+            }
+        };
+        if let Some(problem) = problem.filter(|problem| !problems.contains(problem)) {
+            problems.push(problem);
         }
     }
-    found
+    problems
 }
 
 /// Remarques sur une page (ou un panneau) qui lit une fonction de lecture par `functions.call` au lieu de s’abonner à
@@ -136,9 +205,12 @@ const SCRIPT_NETWORK: [&str; 12] = [
 /// Remarque sur une fonction qui joint un service : `effect` absent (ses lectures ne seraient pas partagées), ou
 /// script qui appelle le réseau lui-même au lieu du client d’Alfred.
 pub fn function_problem(space: &crate::space::Space, function: &crate::space::ResolvedFunction) -> Option<String> {
+    // Un script (bash, PowerShell, Python) peut joindre un service sans client d’Alfred (Outlook par COM, une CLI) :
+    // une lecture qu’il déclare alimente un état, comme les autres. Sans `effect`, il compte comme une écriture.
+    let script = function.runtime != crate::scripts::Runtime::Ts;
     let reaches_service = !function.uses.clients.is_empty()
         || space.module(&function.module).is_ok_and(|manifest| !manifest.clients.is_empty());
-    if !reaches_service {
+    if !reaches_service && !(script && function.effect == Some(crate::space::Effect::Read)) {
         return None;
     }
     if function.effect.is_none() {
@@ -150,9 +222,10 @@ pub fn function_problem(space: &crate::space::Space, function: &crate::space::Re
         );
     }
     let manifest = space.module(&function.module).ok()?;
-    // Seule une lecture qui joint un service (`uses.clients`) alimente un état : un calcul sans service n’en a pas.
+    // Seule une lecture qui joint un service (`uses.clients`, ou un script) alimente un état : un calcul sans service
+    // n’en a pas.
     if function.effect == Some(crate::space::Effect::Read)
-        && !function.uses.clients.is_empty()
+        && (!function.uses.clients.is_empty() || script)
         && function.state.is_none()
         && function.entity.is_none()
     {
@@ -332,5 +405,90 @@ mod tests {
         };
         assert_eq!(problem("decouper-histoire"), None, "un calcul sans service n’a pas d’état");
         assert!(problem("lister-contes").is_some_and(|problem| problem.contains("état nommé")));
+    }
+
+    /// Un module sans client qui joint son service par un script (Outlook par PowerShell) partage ses lectures comme
+    /// les autres : une lecture alimente un état.
+    #[test]
+    fn a_script_read_feeds_a_state_even_without_a_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let module = space.root.join("modules").join("courrier");
+        std::fs::create_dir_all(module.join("functions")).unwrap();
+        let function = |id: &str, effect: Option<&str>, runtime: &str| {
+            let mut function = json!({ "id": id, "description": id, "runtime": runtime,
+                "input": { "type": "object", "properties": {} }, "output": { "type": "object", "properties": {} } });
+            if let Some(effect) = effect {
+                function["effect"] = json!(effect);
+            }
+            function
+        };
+        let manifest = json!({ "id": "courrier", "name": "Courrier", "version": "0.1.0", "functions": [
+            function("lire-boite", Some("read"), "pwsh"),
+            function("compter", None, "pwsh"),
+            function("trier", Some("read"), "ts"),
+        ] });
+        std::fs::write(module.join("module.json"), manifest.to_string()).unwrap();
+        std::fs::write(module.join("functions/lire-boite.ps1"), "'{}'\n").unwrap();
+        std::fs::write(module.join("functions/compter.ps1"), "'{}'\n").unwrap();
+        std::fs::write(module.join("functions/trier.ts"), "export default async function () { return {}; }\n").unwrap();
+        let snapshot = space.snapshot().unwrap();
+        let problem = |id: &str| {
+            let function = snapshot.functions.iter().find(|function| function.id == id).unwrap();
+            function_problem(&space, function)
+        };
+        assert!(problem("lire-boite").is_some_and(|problem| problem.contains("état nommé")), "{:?}", problem("lire-boite"));
+        assert_eq!(problem("compter"), None, "sans `effect`, un script sans client compte comme une écriture");
+        assert_eq!(problem("trier"), None, "un calcul TypeScript sans service n’a pas d’état");
+    }
+
+    /// Une page ne s’abonne qu’à un état ou une entité déclarés : du module, ou d’un module qu’il requiert.
+    #[test]
+    fn a_page_subscribes_only_to_a_declared_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let write = |id: &str, manifest: Value| {
+            let module = space.root.join("modules").join(id);
+            std::fs::create_dir_all(&module).unwrap();
+            std::fs::write(module.join("module.json"), manifest.to_string()).unwrap();
+        };
+        write("jira", json!({ "id": "jira", "name": "Jira", "version": "0.1.0",
+            "states": [{ "id": "tickets", "maxAge": 900 }], "entities": [{ "id": "ticket", "version": 1 }] }));
+        write("suivi", json!({ "id": "suivi", "name": "Suivi", "version": "0.1.0", "requires": [{ "module": "jira" }],
+            "states": [{ "id": "resume", "maxAge": 60 }] }));
+        write("autre", json!({ "id": "autre", "name": "Autre", "version": "0.1.0" }));
+        let source = r#"
+            const a = useAlfredState("resume");
+            const b = useAlfredState<Ticket[]>("jira/tickets", { params });
+            const c = useAlfredState(id ? "jira/ticket" : null, { key: id });
+            const d = useAlfredState(pret ? "message" : null);
+            const e = useAlfredState("jira/inconnu");
+            const f = useAlfredState(cible.nom);
+        "#;
+        assert_eq!(
+            first_argument_literals(source, "useAlfredState"),
+            vec!["resume", "jira/tickets", "jira/ticket", "message", "jira/inconnu"]
+        );
+        let problems = page_state_problems(source, "suivi", &space);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("« suivi/message »"));
+        assert!(problems[1].contains("« jira/inconnu »"));
+        let problems = page_state_problems(r#"useAlfredState("jira/tickets")"#, "autre", &space);
+        assert!(problems.len() == 1 && problems[0].contains("`requires`"), "{problems:?}");
+    }
+
+    /// Un nom calculé (variable, gabarit, alias) échappe à `check` : il est compté pour un avertissement.
+    #[test]
+    fn computed_names_are_counted() {
+        let source = r#"
+            useAlfredState(id ? "message" : null);
+            useAlfredState(demande.nom, { params });
+            (useAlfredState as unknown as Abonnement)(`atlassian/${entite}`);
+            functions.call(`comptes-${service}`);
+            functions.call("lire", {});
+            functions.call(ok ? "a" : "b", {});
+        "#;
+        assert_eq!(computed_calls(source, "useAlfredState"), 2);
+        assert_eq!(computed_calls(source, "functions.call"), 1);
     }
 }
