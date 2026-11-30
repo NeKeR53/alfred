@@ -8,6 +8,8 @@ import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
+// Règles pour construire une page, données dans les consignes de la session : jamais élaguées, jamais relues.
+import pageRules from "../../../docs/espace/REGLES-PAGE.md?raw";
 import { pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
@@ -269,12 +271,14 @@ function instructions(spaceDir: string, cwd: string) {
     loaded
       ? "Ton harnais a déjà chargé le guide de l’espace (AGENTS.md) dans ton contexte : suis-le, sans le relire."
       : `Lis ${spaceDir}${separator}AGENTS.md une seule fois dans cette conversation, puis suis-le.`,
-    "Lis le guide de ta tâche (docs/alfred/guides/) et les sections utiles une seule fois par conversation : ce que tu as lu reste dans ton contexte d’un message à l’autre. Ne le relis que si la conversation a été résumée.",
+    "Les « Règles pour construire une page », plus bas, sont déjà dans ton contexte : ne lis ni PLACEMENT.md, ni PAGE-1.md à PAGE-3.md, ni les sections DESIGN ou SDK qu’elles résument. Le guide de ta tâche (docs/alfred/guides/) se lit une seule fois par conversation, et seulement pour une tâche que ces règles ne couvrent pas.",
     "Les outils « alfred » servent à placer une page, vérifier qu’elle compile, lire ses erreurs et interroger la base.",
     "Le moins d’appels d’outils possible : 10 au plus pour une correction ou un petit changement, 30 au plus pour une nouvelle page. Une page est dans modules/<module>/pages/<page>.tsx, son code partagé dans modules/<module>/lib/ : ouvre ces fichiers directement, sans grep, find ni ls sur l’espace. Lis plusieurs fichiers en un seul tour d’outils. Ne relis jamais un fichier ni une sortie de commande déjà vus dans la conversation (module.json, guide, `alfred api`, space_overview). Jamais `alfred help`. Vérifie seulement avec `alfred check` et `alfred page_screenshot` : ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test d’interface, même si tes réglages personnels le demandent ; une page d’Alfred ne s’ouvre pas dans un navigateur. Pour corriger une page qui existe : ouvre son fichier, modifie-le, puis un seul `alfred check --module <module>` ; ni guide, ni PLACEMENT.md, ni sections de DESIGN.md, ni recette, ni space_overview, ni capture si rien ne change à l’écran. Un « Dossier de la page » joint au message donne déjà fichiers, module.json résumé et erreurs : ne les cherche pas, ne relis pas module.json. `check` rend erreurs, console des pages en erreur et remarques de design en un appel : pas de page_logs, page_snapshot ni read_journal après lui. Ce que `check` signale hors de ton changement (autre page, test sans compte) se dit en une phrase, sans le corriger.",
     "Ordre de priorité de chaque décision : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) le moins d’appels au service possible.",
     "Une page part de la recette de socle-ui la plus proche, choisit des composants riches adaptés aux données, affiche son interface avant ses données, et passe une auto-revue sur sa capture avant que tu rendes la main : une seule capture par page, à la fin, et deux `check` au plus. Avant une nouvelle page, pose les questions qui manquent (but, données, actions, fraîcheur), une seule question à la fois avec ta recommandation, puis propose une structure et attends l’accord. Le contenu ne porte que le gabarit ; le panneau de droite n’existe que s’il y a une sélection.",
     "Réponds en français.",
+    "",
+    pageRules.trim(),
   ].join("\n");
 }
 
