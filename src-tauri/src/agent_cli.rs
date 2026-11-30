@@ -352,7 +352,15 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
         };
         let value = match inline {
             Some(value) => typed_value(schema, &value, stdin)?,
-            None if kind_of(schema) == Some("boolean") => Value::Bool(true),
+            // `--full-page true` comme `--full-page=true` ou `--full-page` seul : la valeur qui suit est prise si
+            // c’est un booléen écrit, sinon elle reste un argument sans nom.
+            None if kind_of(schema) == Some("boolean") => match argv.get(index).map(|raw| raw.to_ascii_lowercase()) {
+                Some(raw) if raw == "true" || raw == "false" => {
+                    index += 1;
+                    Value::Bool(raw == "true")
+                }
+                _ => Value::Bool(true),
+            },
             None => {
                 let raw = argv
                     .get(index)
@@ -569,6 +577,11 @@ mod tests {
         let argv = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
         let parsed = parse_args(&tool(), &argv(&["notes/liste", "--full-page", "--limit", "5"]), None, None).unwrap();
         assert_eq!(parsed, json!({ "page": "notes/liste", "fullPage": true, "limit": 5 }));
+        // La valeur d’un booléen peut suivre l’option, séparée par un espace.
+        let parsed = parse_args(&tool(), &argv(&["notes/liste", "--full-page", "true"]), None, None).unwrap();
+        assert_eq!(parsed, json!({ "page": "notes/liste", "fullPage": true }));
+        let parsed = parse_args(&tool(), &argv(&["--full-page", "false", "notes/liste"]), None, None).unwrap();
+        assert_eq!(parsed, json!({ "page": "notes/liste", "fullPage": false }));
         let parsed =
             parse_args(&tool(), &argv(&["--placement", r#"{"kind":"menu","label":"X"}"#, "--page=12"]), None, None).unwrap();
         assert_eq!(parsed, json!({ "page": "12", "placement": { "kind": "menu", "label": "X" } }));

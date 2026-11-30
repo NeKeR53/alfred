@@ -23,6 +23,11 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 - Saisie courte (six champs au plus) : `useOpenForm` appelé par une `Action`. Saisie longue : `FormPage`.
 - Jamais une liste et un détail côte à côte. Jamais de `Tabs` dans le contenu.
 
+## Ne lis pas
+
+- Ni `docs/alfred/guides/page.md` ni `module-json.md` pour une page courante (liste, tableau de bord, Réglages) : ces règles suffisent.
+- Ni les pages d’autres modules pour t’en inspirer : la recette et ces règles suffisent. Ouvre seulement les fichiers que tu modifies, et ceux qu’ils importent.
+
 ## Recette
 
 - Pars de la recette la plus proche (`docs/alfred/socle/recipes/<Nom>.md`). Ouvre sa capture `<Nom>-clair.png`.
@@ -36,7 +41,12 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 - Personne : `Avatar`. Avancement, quota : `ProgressBar`. Identifiant, commande : `Code`.
 - Chiffre clé : `Card variant="metric"` avec `onPress`, dans une `PageGrid`. Quatre au plus.
 - Jamais `Text`, `Stack` ou `Row` pour bâtir un bloc ou montrer une valeur typée.
-- Chaque composant vient du catalogue de socle-ui. Lis sa spec (`docs/alfred/socle/specs/<Composant>.md`).
+- Chaque composant vient du catalogue de socle-ui. Ne lis sa spec (`docs/alfred/socle/specs/<Composant>.md`) que pour une option que ces règles ne donnent pas.
+- Options courantes, sans lire la spec :
+  - `<Toggle isSelected={v} onChange={(v) => …} description="…">Libellé</Toggle>` ;
+  - `<Select label="…" value={id} options={[{ id, label }]} onChange={(id) => …} />` ;
+  - `<TextInput label="…" value={t} onChange={…} onBlur={enregistrer} />` (enregistre à la sortie du champ) ;
+  - champs communs : `label`, `description`, `isRequired`, `error`, `isDisabled`, `width`.
 
 ## Règles absolues
 
@@ -89,7 +99,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 ## Fin
 
 - Un `check` quand tous les fichiers sont écrits. Corrige tout d'un coup, `designWarnings` et `review` compris.
-- Une capture : `alfred page_screenshot <module/page> --full-page true` (`--examples true` sans données).
+- Une seule capture, à la fin : `alfred page_screenshot <module/page> --full-page true` (ajoute `--examples true` sans données).
 - Un second et dernier `check`.
 
 ## Quand lire une section
