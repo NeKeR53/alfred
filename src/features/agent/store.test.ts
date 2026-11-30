@@ -1399,6 +1399,24 @@ describe("passe moteur · comportements de OneApp", () => {
 });
 
 describe("plan d’Alfred", () => {
+  it("retire la ligne d’un outil annoncé sans commande quand la commande se révèle `alfred plan`", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Corrige la page"));
+    const live = sessions.at(-1)!;
+    live.emit({ type: "activity", itemId: "p1", kind: "command", title: "Commande", status: "running" });
+    expect(lastTurn(id).items.some((item) => item.id === "p1")).toBe(true);
+    live.emit({
+      type: "activity",
+      itemId: "p1",
+      kind: "command",
+      title: "Commande",
+      detail: 'alfred plan "Examiner" --current 1',
+      status: "running",
+    });
+    flushAgentUpdates();
+    expect(lastTurn(id).items.some((item) => item.id === "p1")).toBe(false);
+  });
+
   it("reconnaît un appel à `alfred plan`, pour ne montrer que le plan", () => {
     for (const command of [
       'alfred plan "Examiner" --current 2',

@@ -155,20 +155,15 @@ pub struct Sink {
     state: Arc<AppState>,
     output: Output,
     handle: String,
-    /// Activités tues : les appels à `alfred plan`, dont seul le plan se montre.
-    hidden: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Appels à `alfred plan`, dont seul le plan se montre.
+    plan_calls: Arc<Mutex<PlanCalls>>,
 }
 
 impl Sink {
     pub fn emit(&self, event: HarnessEvent) {
         if let HarnessEvent::Activity(activity) = &event {
-            if let Ok(mut hidden) = self.hidden.lock() {
-                if is_plan_call(activity) {
-                    hidden.insert(activity.item_id.clone());
-                }
-                if hidden.contains(&activity.item_id) {
-                    return;
-                }
+            if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
+                return;
             }
         }
         let Ok(mut payload) = serde_json::to_value(&event) else {
@@ -183,6 +178,31 @@ impl Sink {
                 let _ = channel.send(payload);
             }
         }
+    }
+}
+
+/// Tri des activités d’une session : un appel à `alfred plan` ne se montre pas. Un harnais peut annoncer l’outil avant
+/// sa commande (OpenCode : démarrage sans entrée, puis entrée, puis fin) : l’activité déjà montrée reçoit alors une
+/// dernière fois l’événement qui révèle la commande, pour que l’interface la retire, puis plus rien.
+#[derive(Default)]
+struct PlanCalls {
+    shown: std::collections::HashSet<String>,
+    hidden: std::collections::HashSet<String>,
+}
+
+impl PlanCalls {
+    fn shows(&mut self, activity: &super::event::Activity) -> bool {
+        let id = &activity.item_id;
+        if self.hidden.contains(id) {
+            return false;
+        }
+        if is_plan_call(activity) {
+            self.hidden.insert(id.clone());
+            // Déjà montrée : cet événement passe, l’interface le reconnaît et retire la ligne.
+            return self.shown.remove(id);
+        }
+        self.shown.insert(id.clone());
+        true
     }
 }
 
@@ -432,7 +452,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         token
     });
     let handle = uuid::Uuid::new_v4().to_string();
-    let sink = Sink { state: state.clone(), output, handle: handle.clone(), hidden: Default::default() };
+    let sink = Sink { state: state.clone(), output, handle: handle.clone(), plan_calls: Default::default() };
     let own_sink = sink.clone();
     let autonomy = options.autonomy;
     let cwd = options.cwd.clone();
@@ -639,6 +659,25 @@ mod tests {
         assert!(is_plan_call(&tool));
         let other = Activity::new("t2", ActivityKind::Tool, "alfred_check", ActivityStatus::Running);
         assert!(!is_plan_call(&other));
+    }
+
+    #[test]
+    fn un_appel_au_plan_annonce_sans_commande_est_retire_ensuite() {
+        // Ordre réel d’OpenCode : l’outil shell démarre sans entrée, puis reçoit sa commande, puis se termine.
+        use super::super::event::{Activity, ActivityKind, ActivityStatus};
+        let mut calls = PlanCalls::default();
+        let started = Activity::new("p1", ActivityKind::Command, "Commande", ActivityStatus::Running);
+        let input = started.clone().detail(Some("alfred plan \"Examiner\" \"Corriger\" --current 1"));
+        let completed = Activity { status: ActivityStatus::Completed, ..input.clone() };
+        assert!(calls.shows(&started), "rien ne dit encore que c’est le plan");
+        assert!(calls.shows(&input), "l’interface doit voir la commande pour retirer la ligne");
+        assert!(!calls.shows(&completed));
+        assert!(!calls.shows(&started), "un événement tardif sans commande reste tu");
+        // Commande connue dès le départ (Claude Code, Codex) : rien ne se montre.
+        let direct = Activity::new("p2", ActivityKind::Command, "Commande", ActivityStatus::Running).detail(Some("sh -lc 'alfred plan --done'"));
+        assert!(!calls.shows(&direct));
+        let other = Activity::new("c1", ActivityKind::Command, "Commande", ActivityStatus::Running).detail(Some("alfred check"));
+        assert!(calls.shows(&other) && calls.shows(&other));
     }
 
     #[test]
