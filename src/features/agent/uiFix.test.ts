@@ -33,4 +33,11 @@ describe("fixContext", () => {
   it("décrit la page entière sans cadre", () => {
     expect(fixContext(page, { width: 800, height: 600 }, null, null, "/tmp/c.png")).toContain("toute la fenêtre");
   });
+
+  it("joint le dossier de la page et demande un seul check, sans page_logs", () => {
+    const text = fixContext(page, { width: 800, height: 600 }, null, null, "/tmp/c.png", "Dossier de la page…");
+    expect(text).toContain("un seul `alfred check --module taches`");
+    expect(text).toContain("Pas de page_logs");
+    expect(text.endsWith("Dossier de la page…")).toBe(true);
+  });
 });

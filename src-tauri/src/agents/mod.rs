@@ -14,6 +14,8 @@ pub mod session;
 pub mod watches;
 pub mod window;
 #[cfg(test)]
+mod tests_mesure;
+#[cfg(test)]
 mod tests_reel;
 
 use std::path::{Path, PathBuf};

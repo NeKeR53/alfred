@@ -21,6 +21,7 @@ import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appSc
 import { notify } from "../../shell/notifications";
 import { setComposerDraft } from "./drafts";
 import { saveBlob } from "./files";
+import { pageBrief } from "./pageBrief";
 import { useAgents } from "./store";
 import { fixContext, type Rect, rectBetween } from "./uiFixModel";
 import "./ui-fix.css";
@@ -120,17 +121,18 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
         title: `Corriger · ${page.title}`,
         origin: { reference: page.reference, title: page.title },
       });
-      const attachment = await saveBlob(
-        conversation.id,
-        new File([blob], `capture-${page.id}.png`, { type: "image/png" }),
-      );
+      const [attachment, brief] = await Promise.all([
+        saveBlob(conversation.id, new File([blob], `capture-${page.id}.png`, { type: "image/png" })),
+        // Fichiers, module et erreurs de la page : l’agent n’a plus à les chercher.
+        pageBrief(page.reference),
+      ]);
       setComposerDraft(conversation.id, {
         attachments: [attachment],
         contexts: [
           {
             id: crypto.randomUUID(),
             title: rect ? `Élément à corriger · ${page.title}` : `Page à corriger · ${page.title}`,
-            text: fixContext(page, shot, rect, region, attachment.path),
+            text: fixContext(page, shot, rect, region, attachment.path, brief),
             // Pour l’agent seul : l’utilisateur ne voit que la capture (demande d’Alexandre).
             hidden: true,
           },

@@ -68,6 +68,56 @@ fn section_files() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Sections qu’une nouvelle page lit toujours (`page.md`, étape 3), regroupées dans `PAGE-1.md`, `PAGE-2.md`… : quatre
+/// lectures au lieu de douze. OpenCode ouvre un fichier par appel et coupe une lecture à 50 Ko ou 2000 lignes.
+const PAGE_SECTIONS: [(&str, u32); 12] = [
+    ("DESIGN", 1),
+    ("DESIGN", 2),
+    ("DESIGN", 3),
+    ("DESIGN", 4),
+    ("DESIGN", 8),
+    ("DESIGN", 11),
+    ("DESIGN", 12),
+    ("DESIGN", 13),
+    ("DESIGN", 16),
+    ("SDK", 1),
+    ("SDK", 2),
+    ("SDK", 3),
+];
+const BUNDLE_BYTES: usize = 45_000;
+const BUNDLE_LINES: usize = 1_800;
+
+/// `PAGE-n.md` : les sections de `PAGE_SECTIONS` dans l’ordre, chaque fichier sous une lecture d’OpenCode.
+fn page_bundles(sections: &[(String, String)]) -> Vec<(String, String)> {
+    let mut parts: Vec<(Vec<String>, String)> = Vec::new();
+    for (stem, number) in PAGE_SECTIONS {
+        let Some((_, body)) = sections.iter().find(|(name, _)| *name == format!("{stem}-{number}.md")) else { continue };
+        let fits = parts.last().is_some_and(|(_, text)| {
+            text.len() + body.len() < BUNDLE_BYTES && text.lines().count() + body.lines().count() < BUNDLE_LINES
+        });
+        if !fits {
+            parts.push((Vec::new(), String::new()));
+        }
+        let (names, text) = parts.last_mut().expect("partie ouverte");
+        names.push(format!("{stem}-{number}"));
+        text.push_str(body);
+        text.push_str("\n\n");
+    }
+    let total = parts.len();
+    parts
+        .into_iter()
+        .enumerate()
+        .map(|(index, (names, text))| {
+            let head = format!(
+                "> Sections pour écrire une page, partie {} sur {total} : {}. Lis toutes les parties (`PAGE-1.md` à `PAGE-{total}.md`) en un seul tour, une fois par conversation.\n\n",
+                index + 1,
+                names.join(", ")
+            );
+            (format!("PAGE-{}.md", index + 1), head + &text)
+        })
+        .collect()
+}
+
 fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> AppResult<()> {
     let content = content.as_ref();
     if fs::read(path).is_ok_and(|current| current == content) {
@@ -111,7 +161,8 @@ pub fn materialize(space: &Space) -> AppResult<()> {
     let names: Vec<&str> = GUIDES.iter().map(|(name, _)| *name).collect();
     remove_stale(&guides, &guides, &names);
     let split = space.root.join("docs/alfred/sections");
-    let files = section_files();
+    let mut files = section_files();
+    files.extend(page_bundles(&files));
     for (name, content) in &files {
         write_if_changed(&split.join(name), content)?;
     }
@@ -367,6 +418,19 @@ mod tests {
             for (number, body) in &found {
                 assert!(body.len() < 40_000, "{stem}-{number}.md fait {} octets", body.len());
             }
+        }
+        // Les sections d’une nouvelle page, regroupées : peu de fichiers, chacun lisible en une fois par OpenCode.
+        let bundles = page_bundles(&section_files());
+        assert!((2..=5).contains(&bundles.len()), "{} parties", bundles.len());
+        // page.md les nomme toutes, jusqu’à la dernière.
+        let page = GUIDES.iter().find(|(name, _)| *name == "page.md").unwrap().1;
+        assert!(page.contains(&format!("PAGE-1.md` à `PAGE-{}.md`", bundles.len())), "page.md : {} parties", bundles.len());
+        for (name, text) in &bundles {
+            assert!(text.len() < 50_000 && text.lines().count() < 2_000, "{name} : {} octets", text.len());
+        }
+        let joined: String = bundles.iter().map(|(_, text)| text.as_str()).collect();
+        for (stem, number) in PAGE_SECTIONS {
+            assert!(joined.contains(&format!("> Section {number} de `docs/alfred/{stem}.md`")), "{stem}-{number} manque");
         }
         // Un titre dans un bloc de code ne coupe pas la section.
         let text = "Intro\n## 1. Un\n```md\n## 2. Pas un titre\n```\n## 2. Deux\nfin\n";

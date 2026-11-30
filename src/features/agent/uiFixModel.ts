@@ -33,6 +33,7 @@ export function fixContext(
   rect: Rect | null,
   region: FixRegion | null,
   capture: string,
+  brief = "",
 ): string {
   // Claude Code et OpenCode ne reçoivent que le chemin de l’image : sans consigne, ils ne l’ouvrent pas.
   const lines = rect
@@ -64,6 +65,10 @@ export function fixContext(
     lines.push("", "Éléments sous le cadre, tels que l’utilisateur les voit :", region.text);
     if (region.truncated) lines.push("(liste tronquée)");
   }
-  lines.push("", "Une fois la correction faite, vérifie le rendu avec page_screenshot.");
+  lines.push(
+    "",
+    `Une fois la correction faite : un seul \`alfred check --module ${page.module}\`, puis une seule capture (page_screenshot) si le changement se voit à l’écran. Pas de page_logs ni de page_snapshot en plus : le check rend erreurs et journal.`,
+  );
+  if (brief) lines.push("", brief);
   return lines.join("\n");
 }

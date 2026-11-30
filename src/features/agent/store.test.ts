@@ -158,6 +158,11 @@ describe("conversation d’agent · un tour", () => {
     expect(live.options.instructions).not.toContain("Travaille sans commenter");
     // La qualité d’une page est rappelée dès le prompt système : recette, auto-revue, une seule proposition.
     expect(live.options.instructions).toContain("recette de socle-ui");
+    // Moins d’appels : dossier de page fourni, check qui suffit, pas de relecture ni de navigateur.
+    expect(live.options.instructions).toContain("« Dossier de la page »");
+    expect(live.options.instructions).toContain("pas de page_logs, page_snapshot ni read_journal après lui");
+    expect(live.options.instructions).toContain("Ne relis jamais un fichier ni une sortie de commande déjà vus");
+    expect(live.options.instructions).toContain("ni navigateur, ni chrome-ai, ni dev-browser");
     expect(live.options.instructions).toContain("auto-revue sur sa capture");
     expect(live.options.instructions).toContain("une seule question");
     expect(live.options.instructions).toContain("(1) l’interface s’affiche tout de suite");
