@@ -5,7 +5,7 @@ Guide de l’espace de travail Alfred, partie à lire pour cette tâche. Le rest
 ```
 alfred.json                  navigation et liaisons de l’utilisateur (ne pas modifier)
 AGENTS.md, CLAUDE.md         ce guide (géré par Alfred)
-docs/alfred/                 DESIGN.md et SDK.md (gérés par Alfred)
+docs/alfred/                 DESIGN.md et SDK.md (gérés par Alfred), et chacune de leurs sections dans sections/
 clients/<id>.json            clients (écrits par `declare_client`) : adresse et authentification (ou méthodes et instances), jamais de secret
 modules/<module>/
   module.json                manifeste du module

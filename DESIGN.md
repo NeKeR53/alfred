@@ -145,7 +145,7 @@ import { MarkdownEditor } from "socle-ui/markdown-editor";    // éditeur Markdo
 import { Row, Stack, Text } from "@alfred/kit";               // écart et texte hors gabarit
 ```
 
-- **`socle-ui`** : tous les composants et gabarits. Avant d’employer un composant, relire ses options dans ce document ; un nom ou une option absente n’existe pas.
+- **`socle-ui`** : tous les composants et gabarits. Avant d’employer un composant, lire ses options (section 8 et sa spec), une fois par conversation ; un nom ou une option absente n’existe pas.
 - **`@alfred/sdk`** : base, fonctions, fichiers, coquille, état retenu (`usePageState`), chargement (`useAsync`) et moteurs (`loadTerminal`, `loadPdf`). Référence : SDK.md.
 - **Code Python du module** (`import alfred`) : il ne dessine rien. Une page qui lance un travail Python long montre sa progression en lisant le canal que le code publie (`alfred.channels.open("nom")` → `useChannel("<module>:nom")`), par exemple dans une `ProgressBar` ; la fin se dit par une notification (`alfred.notify`). Référence : SDK.md, section 2, « SDK Python ».
 - **`@alfred/kit`** : de petits composants d’Alfred, là où socle-ui n’a rien :
@@ -929,7 +929,7 @@ Une page écrite avant socle-ui ne compile plus : `@alfred/ui` est refusée. La 
 - [ ] Une donnée d’un service vient d’un état (`useAlfredState`) avec un `maxAge` métier ; aucune fonction appelée à l’ouverture ; une lecture en échec se voit dans son bloc.
 - [ ] Aucun `style`, `className`, balise HTML ni couleur en dur.
 - [ ] Textes : `empty.title` nomme l’absence, libellés à l’infinitif, typographie française.
-- [ ] `page_snapshot` et `page_screenshot` montrent la page attendue, en clair et en sombre, panneau ouvert et fermé. L’écran se comprend d’un coup d’œil : ni pile de blocs, ni colonne étroite, ni grand vide (guide `page.md`, étape 7 ter).
+- [ ] La capture finale (`page_screenshot`, une par page) et le dernier `check` (`review` : clair et sombre, panneau ouvert) montrent la page attendue. L’écran se comprend d’un coup d’œil : ni pile de blocs, ni colonne étroite, ni grand vide (guide `page.md`, étape 7 ter).
 
 ## 17. Accueil au premier démarrage
 

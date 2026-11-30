@@ -23,6 +23,51 @@ const GUIDES: [(&str, &str); 6] = [
     ("conversations.md", include_str!("../../docs/espace/guides/conversations.md")),
 ];
 
+/// Documents longs, aussi rangés section par section dans `docs/alfred/sections/` (`SDK-3.md`, `DESIGN-8.md`) :
+/// l’agent ne lit que les sections de sa tâche. En entier, SDK.md demande quatre lectures à OpenCode (50 Ko par
+/// lecture) et deux à Claude Code ; ses sections chargées en trop poussent OpenCode à résumer la conversation, puis à
+/// tout relire au message suivant.
+const SPLIT: [(&str, &str); 2] = [("SDK", SDK), ("DESIGN", DESIGN)];
+
+/// Sections `## N. …` d’un document, hors blocs de code ; le préambule va avec la première.
+fn sections(text: &str) -> Vec<(u32, String)> {
+    let mut found: Vec<(u32, String)> = Vec::new();
+    let mut preamble = String::new();
+    let mut fenced = false;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        let number = (!fenced)
+            .then(|| line.strip_prefix("## "))
+            .flatten()
+            .and_then(|title| title.split_once(". "))
+            .and_then(|(number, _)| number.parse::<u32>().ok());
+        match (number, found.last_mut()) {
+            (Some(number), _) => {
+                let start = if found.is_empty() { std::mem::take(&mut preamble) } else { String::new() };
+                found.push((number, start + line));
+            }
+            (None, Some((_, body))) => body.push_str(line),
+            (None, None) => preamble.push_str(line),
+        }
+    }
+    found
+}
+
+/// Fichiers de `docs/alfred/sections/` : chemin relatif et contenu.
+fn section_files() -> Vec<(String, String)> {
+    SPLIT
+        .iter()
+        .flat_map(|(stem, text)| {
+            sections(text).into_iter().map(move |(number, body)| {
+                let head = format!("> Section {number} de `docs/alfred/{stem}.md`, seule. Une autre section : `docs/alfred/sections/{stem}-<numéro>.md`.\n\n");
+                (format!("{stem}-{number}.md"), head + &body)
+            })
+        })
+        .collect()
+}
+
 fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> AppResult<()> {
     let content = content.as_ref();
     if fs::read(path).is_ok_and(|current| current == content) {
@@ -65,6 +110,13 @@ pub fn materialize(space: &Space) -> AppResult<()> {
     }
     let names: Vec<&str> = GUIDES.iter().map(|(name, _)| *name).collect();
     remove_stale(&guides, &guides, &names);
+    let split = space.root.join("docs/alfred/sections");
+    let files = section_files();
+    for (name, content) in &files {
+        write_if_changed(&split.join(name), content)?;
+    }
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    remove_stale(&split, &split, &names);
     let socle = space.root.join("docs/alfred/socle");
     for (relative, content) in crate::socle_ui::DOCS {
         write_if_changed(&socle.join(relative), content)?;
@@ -298,6 +350,43 @@ mod tests {
             assert!(space.root.join("docs/alfred/guides").join(name).is_file(), "{name}");
             assert!(guide.contains(&format!("`{name}`")), "AGENTS.md ne cite pas {name}");
         }
+    }
+
+    #[test]
+    fn sdk_et_design_se_lisent_section_par_section() {
+        // Chaque section tient en une lecture d’OpenCode (50 Ko), et les sections recomposent le document entier.
+        for (stem, text) in SPLIT {
+            let found = sections(text);
+            let numbers: Vec<u32> = found.iter().map(|(number, _)| *number).collect();
+            assert_eq!(numbers, (1..=found.len() as u32).collect::<Vec<_>>(), "{stem} : sections mal numérotées");
+            assert_eq!(found.iter().map(|(_, body)| body.as_str()).collect::<String>(), text, "{stem} : texte perdu");
+            for (number, body) in &found {
+                assert!(body.len() < 40_000, "{stem}-{number}.md fait {} octets", body.len());
+            }
+        }
+        // Un titre dans un bloc de code ne coupe pas la section.
+        let text = "Intro\n## 1. Un\n```md\n## 2. Pas un titre\n```\n## 2. Deux\nfin\n";
+        assert_eq!(sections(text), vec![(1, "Intro\n## 1. Un\n```md\n## 2. Pas un titre\n```\n".to_owned()), (2, "## 2. Deux\nfin\n".to_owned())]);
+
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
+        let split = space.root.join("docs/alfred/sections");
+        fs::create_dir_all(&split).unwrap();
+        fs::write(split.join("SDK-99.md"), "retirée").unwrap();
+        materialize(&space).unwrap();
+        assert!(!split.join("SDK-99.md").exists());
+        let three = fs::read_to_string(split.join("SDK-3.md")).unwrap();
+        assert!(three.starts_with("> Section 3 de `docs/alfred/SDK.md`"));
+        assert!(three.contains("### L’interface d’abord (règle obligatoire)"));
+        // Les guides envoient vers des sections qui existent, jamais vers SDK.md ou DESIGN.md en entier.
+        let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
+        for text in [GUIDE, page] {
+            for cited in text.split('`').filter(|part| part.starts_with("SDK-") || part.starts_with("DESIGN-")) {
+                assert!(split.join(cited).is_file(), "section citée absente : {cited}");
+            }
+        }
+        assert!(GUIDE.contains("ne les lis jamais en entier"));
+        assert!(!page.contains("Lis `docs/alfred/DESIGN.md` et `docs/alfred/SDK.md`"));
     }
 
     #[test]

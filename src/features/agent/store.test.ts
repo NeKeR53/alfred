@@ -116,6 +116,17 @@ async function answeredTurn(id: string, text: string, reply: string) {
 }
 
 describe("conversation d’agent · un tour", () => {
+  it("ne fait relire AGENTS.md que hors de l’espace, où le harnais ne l’a pas chargé", async () => {
+    const inside = start({ cwd: "/espace/modules/notes" });
+    await useAgents.getState().send(inside, message("Bonjour"));
+    expect(sessions.at(-1)!.options.instructions).toContain("déjà chargé le guide de l’espace");
+    const outside = start({ cwd: "/ailleurs" });
+    await useAgents.getState().send(outside, message("Bonjour"));
+    expect(sessions.at(-1)!.options.instructions).toContain(
+      "Lis /espace/AGENTS.md une seule fois dans cette conversation",
+    );
+  });
+
   it("crée le tour, le remplit des événements du harnais, puis en fait un commit enregistré", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Ajoute une page Factures"));
@@ -130,7 +141,10 @@ describe("conversation d’agent · un tour", () => {
       autonomy: "ask",
       title: "Ajoute une page Factures",
     });
-    expect(live.options.instructions).toContain("lis /espace/AGENTS.md");
+    // Le harnais charge déjà AGENTS.md : le faire relire coûtait une lecture à chaque message.
+    expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (AGENTS.md)");
+    expect(live.options.instructions).not.toContain("lis /espace/AGENTS.md");
+    expect(live.options.instructions).toContain("une seule fois par conversation");
     // La qualité d’une page est rappelée dès le prompt système : recette, auto-revue, une seule proposition.
     expect(live.options.instructions).toContain("recette de socle-ui");
     expect(live.options.instructions).toContain("auto-revue sur sa capture");

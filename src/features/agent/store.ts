@@ -246,16 +246,23 @@ function signature(conversation: Conversation) {
 }
 
 /** Consignes données au harnais, hors du fil : où est l’espace et où lire les règles de construction. */
-function instructions(spaceDir: string) {
+function instructions(spaceDir: string, cwd: string) {
+  // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
+  const separator = spaceDir.includes("\\") ? "\\" : "/";
+  // Chaque harnais charge d’office l’AGENTS.md (ou le CLAUDE.md) de son dossier de travail et de ses parents : le
+  // faire relire coûtait une lecture à chaque message, car ces consignes accompagnent chaque tour.
+  const loaded = cwd === spaceDir || cwd.startsWith(spaceDir + separator);
   return [
     "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
     "Travaille sans commenter. Tiens ton plan à jour avec ton outil de liste de tâches. Écris seulement une question quand tu es bloqué (une à la fois, avec ta recommandation), des éléments à valider, ou un compte rendu final point par point. Une idée par phrase, des phrases courtes, la voix active, pas de remplissage. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
-    // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
-    `Avant de créer ou de modifier quoi que ce soit dans l’espace de travail, lis ${spaceDir}${spaceDir.includes("\\") ? "\\" : "/"}AGENTS.md et suis-le.`,
+    loaded
+      ? "Ton harnais a déjà chargé le guide de l’espace (AGENTS.md) dans ton contexte : suis-le, sans le relire."
+      : `Lis ${spaceDir}${separator}AGENTS.md une seule fois dans cette conversation, puis suis-le.`,
+    "Lis le guide de ta tâche (docs/alfred/guides/) et les sections utiles une seule fois par conversation : ce que tu as lu reste dans ton contexte d’un message à l’autre. Ne le relis que si la conversation a été résumée.",
     "Les outils « alfred » servent à placer une page, vérifier qu’elle compile, lire ses erreurs et interroger la base.",
     "Ordre de priorité de chaque décision : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) le moins d’appels au service possible.",
-    "Une page part de la recette de socle-ui la plus proche, choisit des composants riches adaptés aux données, affiche son interface avant ses données, et passe une auto-revue sur sa capture avant que tu rendes la main. Avant une nouvelle page, pose les questions qui manquent (but, données, actions, fraîcheur), une seule question à la fois avec ta recommandation, puis propose une structure et attends l’accord. Le contenu ne porte que le gabarit ; le panneau de droite n’existe que s’il y a une sélection.",
+    "Une page part de la recette de socle-ui la plus proche, choisit des composants riches adaptés aux données, affiche son interface avant ses données, et passe une auto-revue sur sa capture avant que tu rendes la main : une seule capture par page, à la fin, et deux `check` au plus. Avant une nouvelle page, pose les questions qui manquent (but, données, actions, fraîcheur), une seule question à la fois avec ta recommandation, puis propose une structure et attends l’accord. Le contenu ne porte que le gabarit ; le panneau de droite n’existe que s’il y a une sélection.",
     "Réponds en français.",
   ].join("\n");
 }
@@ -909,7 +916,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const spaceDir = useShell.getState().snapshot?.path;
     return (
       [
-        spaceDir ? instructions(spaceDir) : "",
+        spaceDir ? instructions(spaceDir, conversation.cwd) : "",
         QUESTION_INSTRUCTIONS,
         // Comme OneApp : la consigne des outils de fichiers de Codex précède l’historique rejoué.
         conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",

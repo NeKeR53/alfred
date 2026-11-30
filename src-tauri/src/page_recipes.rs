@@ -152,7 +152,7 @@ pub fn self_review(source: &str, examples: bool) -> Value {
         } else {
             json!("Si la page est vide faute de données, recapture avec `examples: true` pour juger la page remplie.")
         },
-        "next": "Ouvre la capture (et `compareWith`), réponds oui ou non à chaque critère. Un « non » se corrige, puis recapture. Dans ton compte rendu, dis ce qui reste « non » et pourquoi.",
+        "next": "Ouvre la capture (et `compareWith`), réponds oui ou non à chaque critère. Corrige tous les « non » d’un coup, puis lance `check` : son `review` remesure la page, sans nouvelle capture. Ne recapture que si ce `check` signale encore un défaut visible. Dans ton compte rendu, dis ce qui reste « non » et pourquoi.",
     })
 }
 

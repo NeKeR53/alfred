@@ -1,6 +1,6 @@
 # Guide de l’espace de travail Alfred
 
-Tu travailles dans l’espace de travail d’un utilisateur d’Alfred. Lis ce guide avant de créer ou de modifier quoi que ce soit. Alfred réécrit ce fichier, `CLAUDE.md` et `docs/alfred/` à chaque ouverture : ne les modifie pas.
+Tu travailles dans l’espace de travail d’un utilisateur d’Alfred. Ton harnais a déjà chargé ce guide dans ton contexte : suis-le, sans le relire avec un outil. Alfred réécrit ce fichier, `CLAUDE.md` et `docs/alfred/` à chaque ouverture : ne les modifie pas.
 
 ## L’ordre de priorité
 
@@ -79,7 +79,7 @@ Alfred est une application de bureau livrée vide, que l’utilisateur construit
 
 Une page est un composant React (TSX) affiché dans un cadre isolé sans réseau ni disque : tout passe par `@alfred/sdk`. Une fonction est un module TypeScript exécuté dans un cadre invisible, appelable par les pages, les agents, les webhooks et la planification ; les fonctions du **connecteur** d’un service sont le seul passage vers ce service. Chaque module a ses tables dans la base SQLite de l’espace de travail. Tu agis sur la structure par la CLI `alfred`, dans ton shell, et tu écris le contenu comme des fichiers.
 
-**CLI `alfred`.** `alfred help` liste les commandes ; `alfred help <commande>` donne le détail. Chaque nom en `code` de ce guide (`place_page`, `check`, `db_query`…) est une commande : `alfred place_page "Ventes" --description "…"`, `alfred check`, `alfred db_query notes "SELECT …"`. Valeurs sans nom dans l’ordre de l’usage, options en `--nom valeur`, objet entier en `--json '{…}'` (ou `--json -` sur l’entrée standard). Une capture est écrite en PNG : la CLI rend son chemin, à ouvrir avec ton outil de lecture d’image. Une commande `alfred` seule passe sans demande d’accord : n’enchaîne rien (`&&`, `;`, `|`), donne le code par un fichier ou `<<'EOF'`. Une commande qui enchaîne, substitue (`$(cat …)`) ou passe par `python3`, `node`, `cat >` ou `sed` attend l’accord de l’utilisateur : lis, cherche, écris et modifie les fichiers avec les outils de ton harnais, et donne un objet à `alfred` par `--json -` avec `<<'EOF'`. Avec Codex, lance `alfred` hors du bac à sable (demande d’escalade) : le bac à sable coupe le réseau local, et Alfred accepte d’office cette demande.
+**CLI `alfred`.** Le guide de ta tâche donne l’usage de ses commandes : n’appelle `alfred help <commande>` que pour une commande qu’aucun guide ne décrit, une fois par conversation (`alfred help` les liste toutes). Chaque nom en `code` de ce guide (`place_page`, `check`, `db_query`…) est une commande : `alfred place_page "Ventes" --description "…"`, `alfred check`, `alfred db_query notes "SELECT …"`. Valeurs sans nom dans l’ordre de l’usage, options en `--nom valeur`, objet entier en `--json '{…}'` (ou `--json -` sur l’entrée standard). Une capture est écrite en PNG : la CLI rend son chemin, à ouvrir avec ton outil de lecture d’image. Une commande `alfred` seule passe sans demande d’accord : n’enchaîne rien (`&&`, `;`, `|`), donne le code par un fichier ou `<<'EOF'`. Une commande qui enchaîne, substitue (`$(cat …)`) ou passe par `python3`, `node`, `cat >` ou `sed` attend l’accord de l’utilisateur : lis, cherche, écris et modifie les fichiers avec les outils de ton harnais, et donne un objet à `alfred` par `--json -` avec `<<'EOF'`. Avec Codex, lance `alfred` hors du bac à sable (demande d’escalade) : le bac à sable coupe le réseau local, et Alfred accepte d’office cette demande.
 
 **Fonctions : Code Mode.** Ce guide est déjà dans ton contexte : ne le relis pas. Pour lire des données, deux commandes suffisent : `alfred api` (les types TypeScript de toutes les fonctions, avec un exemple), puis un seul `alfred run` qui enchaîne tous les appels (`await api.module.fonction(entrée)`) et rend le résultat. Ni `alfred help`, ni `space_overview`, ni `db_schema` pour cela. Une lecture part tout de suite. Une écriture attend l’accord de l’utilisateur, par une carte dans la conversation : donne à la commande un délai de 3 minutes. Les accords d’Alfred suivent l’autonomie de la conversation : en « Autonomie totale », ni carte d’écriture ni script à valider (le Journal note la raison) ; en « Accord à chaque action », `validate_client`, `grant_access` et `vault_store` attendent aussi une carte. Une automatisation que tu crées reste toujours à valider. Un calcul qui revient souvent se garde comme fonction : `alfred run --again <id> --save module/nom` ; elle attend l’accord de l’utilisateur (Réglages → Scripts de l’agent), sauf en « Autonomie totale ». Avant de garder, généralise : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{"id":"equipe","description":"Équipe suivie","default":"Data","example":"Ventes"}]'` (description et défaut obligatoires). Un script proche d’un script gardé est refusé : généralise celui-là et garde-le sous son nom (nouvelle version ; ses anciens tests doivent passer). `--new` seulement pour un script vraiment différent. Détail : `alfred help run`.
 
@@ -87,7 +87,7 @@ L’espace de travail est l’application de l’utilisateur ; il peut en avoir 
 
 ## 2. Marche à suivre
 
-Avant d’agir, lis le guide de ta tâche, une seule fois, dans `docs/alfred/guides/` :
+Avant d’agir, lis le guide de ta tâche dans `docs/alfred/guides/`, une seule fois par conversation : au message suivant, il est encore dans ton contexte.
 
 - `page.md` : page, onglet, panneau, menu, notifications, recherche. Avant de placer une page, lis aussi `docs/alfred/PLACEMENT.md`.
 - `service.md` : relier un service web (connecteur, client, secret, plusieurs comptes, accès, quotas, dossiers du poste).
@@ -98,9 +98,11 @@ Avant d’agir, lis le guide de ta tâche, une seule fois, dans `docs/alfred/gui
 
 Pour seulement lire des données de l’espace, aucun guide : `alfred api`, puis `alfred run`.
 
+**Lis juste ce qu’il faut, une fois.** Ce que tu as lu dans cette conversation y reste : ne relis ni un guide ni une section à chaque message, seulement si elle a quitté ton contexte (conversation résumée). `SDK.md` et `DESIGN.md` sont longs : ne les lis jamais en entier. Chacune de leurs sections existe seule dans `docs/alfred/sections/` : « SDK.md, section 3 » se lit dans `SDK-3.md`, « DESIGN.md, section 8 » dans `DESIGN-8.md`. Lis en un seul tour d’outils toutes les sections dont ta tâche a besoin.
+
 **Une page réussie** (`page.md`) : une seule question à la fois, puis une proposition ; `// Recette : Dashboard` ; zones strictes ; panneau seulement avec une sélection ; UI d’abord ; état partagé avec `maxAge` ; auto-revue (`selfReview`).
 
-**Préférences de design.** Quand l’utilisateur corrige un rendu, écris la règle dans `docs/preferences-design.md` (format dans `page.md`) et relis ce fichier avant chaque page (`designPreferences`).
+**Préférences de design.** Quand l’utilisateur corrige un rendu, écris la règle dans `docs/preferences-design.md` (format dans `page.md`) ; `place_page` et `check` te le rendent (`designPreferences`) : ne le relis pas toi-même.
 
 ## 3. Règles non négociables
 
