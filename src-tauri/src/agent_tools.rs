@@ -752,7 +752,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "check",
-            "Vérifie l’espace de travail : compilation de chaque page, fonction et fichier .ts/.tsx des modules, migrations SQL en attente, webhooks et planifications (fonction absente, déclaration invalide), fichiers des clients, tests de lecture des fonctions (ceux qui ne sont pas réussis dans l’état actuel de la fonction ; `tests.failed` donne le message et la sortie reçue), données d’exemple (sortie conforme au schéma `output`, fonction de connecteur sans `examples`), erreurs d’exécution rapportées par les pages affichées, et relecture de design de chaque page (`design` à corriger : nom absent de socle-ui, style propre, HTML… ; `designWarnings` : ancien nom de socle-ui, `Button` ou `Tabs` hors de leur place, mise en page — plusieurs tâches dans une page, longue pile de blocs, colonne étroite, `FileUpload` en bloc, plusieurs actions principales, exemples hors de l’état vide ; voir docs/alfred/PLACEMENT.md et DESIGN.md). `review` : examen de la capture de chaque page de la zone principale, mesurée dans une fenêtre de 1440 × 900 (panneau ouvert) puis de 1024 de large, en clair et en sombre (sous la ligne de flottaison, côtés vides, bande vide, texte coupé, débordement, boutons pleins, contraste) ; `designPreferences` : les préférences de rendu de l’utilisateur (docs/preferences-design.md), qui passent avant ces seuils. Avertissements et examen se corrigent mais n’empêchent pas `ok`. À appeler une fois quand tous les fichiers de la tâche sont écrits, puis une fois après avoir corrigé toutes ses remarques d’un coup (pas après chaque fichier). `userActions` liste ce que seul l’utilisateur peut faire (se connecter chez un service OAuth) : le lui dire, sans boucler dessus.",
+            "Vérifie l’espace de travail : compilation de chaque page, fonction et fichier .ts/.tsx des modules, migrations SQL en attente, webhooks et planifications (fonction absente, déclaration invalide), fichiers des clients, tests de lecture des fonctions (ceux qui ne sont pas réussis dans l’état actuel de la fonction ; `tests.failed` donne le message et la sortie reçue), données d’exemple (sortie conforme au schéma `output`, fonction de connecteur sans `examples`), erreurs d’exécution rapportées par les pages affichées, et relecture de design de chaque page (`design` à corriger : nom absent de socle-ui, style propre, HTML… ; `designWarnings` : ancien nom de socle-ui, `Button` ou `Tabs` hors de leur place, mise en page — plusieurs tâches dans une page, longue pile de blocs, colonne étroite, `FileUpload` en bloc, plusieurs actions principales, exemples hors de l’état vide ; voir docs/alfred/PLACEMENT.md et DESIGN.md). `review` : examen de la capture de chaque page de la zone principale, mesurée dans une fenêtre de 1440 × 900 (panneau ouvert) puis de 1024 de large, en clair et en sombre (sous la ligne de flottaison, côtés vides, bande vide, texte coupé, débordement, boutons pleins, contraste) ; `designPreferences` : les préférences de rendu de l’utilisateur (docs/preferences-design.md), qui passent avant ces seuils. Avertissements et examen se corrigent mais n’empêchent pas `ok`. À appeler une fois quand tous les fichiers de la tâche sont écrits, puis une fois après avoir corrigé toutes ses remarques d’un coup (pas après chaque fichier). `userActions` liste ce que seul l’utilisateur peut faire (ajouter un compte à un service, se connecter chez un service OAuth) : le lui dire, sans boucler dessus ni changer le code. Seuls comptent les services dont se servent les pages et fonctions vérifiées.",
             json!({ "module": { "type": "string", "description": "Limiter la vérification à un module." } }),
             &[],
         ),
@@ -1148,29 +1148,73 @@ fn method_properties() -> Value {
     properties
 }
 
-fn client_problems(listed: Value) -> (Vec<Value>, Vec<Value>) {
+/// Besoins de service (`module/id`) dont se servent les pages et les fonctions vérifiées : `uses.clients` et
+/// `perInstance` des pages et de leurs sections, `uses.clients` des fonctions.
+fn used_needs(snapshot: &crate::space::Snapshot, keep: &dyn Fn(&str) -> bool) -> std::collections::HashSet<String> {
+    let key = |module: &str, need: &str| if need.contains('/') { need.to_string() } else { format!("{module}/{need}") };
+    let mut used = std::collections::HashSet::new();
+    let mut page = |page: &crate::space::ResolvedPage| {
+        if keep(&page.module) {
+            for need in page.uses.clients.iter().chain(page.per_instance.iter()) {
+                used.insert(key(&page.module, need));
+            }
+        }
+    };
+    for section in &snapshot.sections {
+        for item in &section.pages {
+            page(item);
+            if let Some(panel) = &item.panel {
+                page(panel);
+            }
+        }
+    }
+    for item in &snapshot.settings_pages {
+        page(item);
+    }
+    for function in snapshot.functions.iter().filter(|function| keep(&function.module)) {
+        for need in &function.uses.clients {
+            used.insert(key(&function.module, need));
+        }
+    }
+    used
+}
+
+/// Problèmes des services pour `check`. Seuls comptent ceux dont se servent les pages et fonctions vérifiées (`used`),
+/// plus, à la vérification complète, un fichier de client illisible ou sans module. Un service sans compte n’est pas
+/// un problème de code : seul l’utilisateur en ajoute un ; il va dans `userActions` et n’empêche pas `ok`. Avant, un
+/// Confluence sans compte bloquait `check` pour une page qui ne se servait que de Bitbucket, et l’agent cassait la
+/// page principale du module pour le satisfaire.
+fn client_problems(listed: Value, used: &std::collections::HashSet<String>, full: bool) -> (Vec<Value>, Vec<Value>) {
     let (mut problems, mut waiting) = (Vec::new(), Vec::new());
     for client in listed["clients"].as_array().into_iter().flatten() {
         let id = &client["id"];
+        let needs: Vec<&str> =
+            client["usedBy"].as_array().into_iter().flatten().filter_map(|need| need["key"].as_str()).collect();
+        let in_use = needs.iter().any(|need| used.contains(*need)) || (full && needs.is_empty());
+        let label = client["label"].as_str().or(id.as_str()).unwrap_or_default();
         match client["status"].as_str() {
-            Some("invalid") => problems.push(json!({
+            Some("invalid") if in_use || full => problems.push(json!({
                 "client": id,
                 "file": format!("clients/{}.json", id.as_str().unwrap_or_default()),
                 "problem": client["problem"],
             })),
-            Some("noInstance") => problems.push(json!({
+            Some("noInstance") if in_use => waiting.push(json!({
                 "client": id,
-                "problem": "Client sans instance : `vault_store` pour chaque compte, puis `declare_client` avec `instances` (adresse, méthode, `secret`), puis `validate_client`. Demander à l’utilisateur l’adresse de chaque compte s’il ne l’a pas donnée.",
+                "action": format!(
+                    "Le service « {label} » n’a pas de compte : seul l’utilisateur en ajoute un (Réglages → Modules). \
+                     Ne le demande que si une page ou une fonction que tu construis s’en sert, et ne modifie aucune \
+                     page existante à cause de lui."
+                ),
             })),
-            Some("toValidate") => problems.push(json!({
+            Some("toValidate") if in_use => problems.push(json!({
                 "client": id,
                 "problem": "Client « à valider » : appeler `validate_client` (après `vault_store` et `declare_client` avec `auth.secret` s’il lui faut un secret).",
             })),
-            Some("missingSecret") => problems.push(json!({
+            Some("missingSecret") if in_use => problems.push(json!({
                 "client": id,
                 "problem": "Secret absent : `vault_store`, puis `declare_client` avec `auth.secret`, puis `validate_client`.",
             })),
-            Some("toConnect") => waiting.push(json!({
+            Some("toConnect") if in_use => waiting.push(json!({
                 "client": id,
                 "action": "Client OAuth 2 pas connecté : `connect_client` ouvre la page de connexion ; l’utilisateur s’y connecte.",
             })),
@@ -1594,13 +1638,13 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             for owner in space.module_ids().into_iter().filter(|owner| keep(owner)) {
                 functions.extend(crate::function_results::state_problems(&space, &owner));
             }
-            // Les clients appartiennent à l’espace, pas à un module : ils ne sont vérifiés qu’à la vérification
-            // complète.
-            let (clients, user_actions) = if module.is_none() {
-                client_problems(delegated(crate::clients::handle(state, "clients.list", &Value::Null).await)?)
-            } else {
-                (Vec::new(), Vec::new())
-            };
+            // Services : seuls ceux dont se servent les pages et fonctions vérifiées (voir `client_problems`).
+            let used = used_needs(&snapshot, &keep);
+            let (clients, user_actions) = client_problems(
+                delegated(crate::clients::handle(state, "clients.list", &Value::Null).await)?,
+                &used,
+                module.is_none(),
+            );
             // Erreurs d’exécution : seules les pages affichées en rapportent ; l’interface répond sans l’utilisateur.
             let runtime = state.ask_ui("agent:frameErrors", json!({ "module": module }), Duration::from_secs(5)).await;
             // Examen de la capture : l’interface mesure chaque page dans des cadres invisibles. Sans interface qui
@@ -1651,6 +1695,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 "reviewNote": REVIEW_NOTE,
                 "designPreferences": preferences,
                 "userActions": user_actions,
+                "scopeNote": "Ne modifie que les fichiers de ta tâche. Une page existante hors de ta tâche ne se touche pas, même si `check` la signale : dis-le en une phrase. `userActions` n’empêche pas `ok` et ne se règle pas en changeant le code.",
             }))
         }
         "page_snapshot" => {
@@ -2225,6 +2270,54 @@ mod tests {
         call(&state, "user_pages", json!({ "action": "remove", "target": "crm/principal@crm-bis" })).await.unwrap();
         assert_eq!(space.snapshot().unwrap().sections.len(), 1);
         assert!(call(&state, "user_pages", json!({ "action": "inventer" })).await.is_err());
+    }
+
+    #[test]
+    fn un_service_sans_compte_que_la_page_n_utilise_pas_ne_bloque_pas_check() {
+        // Module atlassian : jira, bitbucket et confluence ; la nouvelle page ne se sert que de Bitbucket.
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let module = space.module_dir("atlassian");
+        std::fs::create_dir_all(module.join("pages")).unwrap();
+        std::fs::write(module.join("pages/depots.tsx"), "export default function Depots() { return null; }\n").unwrap();
+        std::fs::write(
+            module.join("module.json"),
+            json!({
+                "id": "atlassian", "name": "Atlassian",
+                "sections": [{ "id": "principal", "label": "Atlassian", "icon": "folder", "color": "blue" }],
+                "pages": [{ "id": "depots", "title": "Dépôts", "placement": { "kind": "tab", "section": "principal" },
+                            "uses": { "clients": ["bitbucket"] } }],
+                "clients": [{ "id": "jira" }, { "id": "bitbucket" }, { "id": "confluence" }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let snapshot = space.snapshot().unwrap();
+        let used = used_needs(&snapshot, &|_: &str| true);
+        assert_eq!(used, ["atlassian/bitbucket".to_string()].into_iter().collect());
+
+        let listed = |confluence: &str, jira: &str| {
+            json!({ "clients": [
+                { "id": "bitbucket", "label": "Bitbucket", "status": "ready", "usedBy": [{ "key": "atlassian/bitbucket" }] },
+                { "id": "confluence", "label": "Confluence", "status": confluence, "usedBy": [{ "key": "atlassian/confluence" }] },
+                { "id": "jira", "label": "Jira", "status": jira, "usedBy": [{ "key": "atlassian/jira" }] },
+            ] })
+        };
+        // Confluence sans compte, Jira sans secret : la page ne s’en sert pas, check ne demande rien.
+        for full in [false, true] {
+            let (problems, actions) = client_problems(listed("noInstance", "missingSecret"), &used, full);
+            assert!(problems.is_empty() && actions.is_empty(), "{problems:?} {actions:?}");
+        }
+        // Une page qui s’en sert : le compte manquant est une action de l’utilisateur, jamais un problème de code.
+        let mut with_confluence = used.clone();
+        with_confluence.insert("atlassian/confluence".into());
+        let (problems, actions) = client_problems(listed("noInstance", "ready"), &with_confluence, false);
+        assert!(problems.is_empty(), "{problems:?}");
+        let action = actions[0]["action"].as_str().unwrap();
+        assert!(action.contains("« Confluence » n’a pas de compte") && action.contains("ne modifie aucune page existante"));
+        // Un client illisible reste un problème à la vérification complète, même sans page qui s’en serve.
+        let (problems, _) = client_problems(listed("invalid", "ready"), &used, true);
+        assert_eq!(problems[0]["client"], "confluence");
     }
 
     #[tokio::test(flavor = "multi_thread")]
