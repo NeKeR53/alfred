@@ -195,7 +195,16 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Les décorations ne sont ni gardées ni remises : la configuration en décide (sans barre native sous Windows,
+        // `tauri.windows.conf.json`). Un état gardé avant ce choix remettait la barre de Windows, en double avec les
+        // boutons de la barre du haut.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
