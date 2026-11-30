@@ -1,6 +1,6 @@
 // Les guides que lit l’agent d’Alfred (DESIGN.md, PLACEMENT.md, AGENTS.md, SDK.md) suivent la version installée de
 // socle-ui : aucun ancien nom, aucun composant qui n’existe pas, et le catalogue de DESIGN.md est à jour.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import * as lucide from "lucide-react";
 import * as socle from "socle-ui";
 import * as socleMarkdown from "socle-ui/markdown";
@@ -18,6 +18,14 @@ const guides: Record<string, string> = {
   "docs/espace/PLACEMENT.md": read("docs/espace/PLACEMENT.md"),
   "docs/espace/AGENTS.md": read("docs/espace/AGENTS.md"),
   "docs/espace/SDK.md": read("docs/espace/SDK.md"),
+  "docs/espace/REGLES-PAGE.md": read("docs/espace/REGLES-PAGE.md"),
+  // Marches à suivre d’`alfred guide` : leurs exemples complets n’emploient que des composants qui existent.
+  ...Object.fromEntries(
+    readdirSync(`${process.cwd()}/docs/espace/marches`).map((name) => [
+      `docs/espace/marches/${name}`,
+      read(`docs/espace/marches/${name}`),
+    ]),
+  ),
 };
 
 /** Noms exportés par socle-ui, types compris (lus dans ses déclarations). */

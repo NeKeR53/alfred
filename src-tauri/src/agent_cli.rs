@@ -176,6 +176,11 @@ pub const IMAGE_KEY: &str = "__image";
 /// Commandes propres à la CLI, hors des outils : Code Mode et scripts gardés.
 const OWN_COMMANDS: &[(&str, &str, &str)] = &[
     ("help", "alfred help [commande]", "Cette aide ; avec une commande, son détail."),
+    (
+        "guide",
+        "alfred guide [intention | mots de la demande]",
+        "Marche à suivre d’une intention (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer) : les étapes exactes, les commandes complètes et un exemple entier. Sans valeur : la liste des intentions.",
+    ),
 ];
 
 /// Commande reçue par le pont : `{ argv, stdin, cwd }` pour la conversation du jeton.
@@ -197,6 +202,10 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
             None => short_help(state, conversation),
         }));
     }
+    // La marche à suivre d’une intention : `alfred guide page-reglages`, ou quelques mots de la demande.
+    if command == "guide" {
+        return Ok(Value::String(crate::docs::guide(&rest.join(" "))));
+    }
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
@@ -206,7 +215,8 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     let tools = crate::agent_tools::tools(state, conversation);
     let Some(tool) = tools.iter().find(|tool| tool["name"] == command.as_str()) else {
         return Err(AppError::new(format!(
-            "Commande inconnue ou hors de cette conversation : « {command} ». `alfred help` les liste."
+            "Commande inconnue ou hors de cette conversation : « {command} ». Les commandes de ta tâche sont dans sa marche à suivre : `alfred guide` liste les intentions. Commandes : {}.",
+            tools.iter().filter_map(|tool| tool["name"].as_str()).chain(["api", "run", "guide"]).collect::<Vec<_>>().join(", ")
         )));
     };
     let args = parse_args(tool, rest, stdin, cwd.as_deref())?;
@@ -346,8 +356,9 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
         let Some(schema) = properties.get(&property) else {
             let known: Vec<String> = properties.keys().map(|key| format!("--{}", kebab(key))).collect();
             return Err(AppError::new(format!(
-                "Option inconnue pour `{name}` : --{flag}. Options : {}. `alfred help {name}` les détaille.",
-                if known.is_empty() { "aucune".to_string() } else { known.join(", ") }
+                "Option inconnue pour `{name}` : --{flag}. Options : {}. Usage : {}",
+                if known.is_empty() { "aucune".to_string() } else { known.join(", ") },
+                usage(tool)
             )));
         };
         let value = match inline {
@@ -379,8 +390,9 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     }
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
-            "Trop d’arguments sans nom pour `{name}` ({}). `alfred help {name}` donne l’usage.",
-            positional.len()
+            "Trop d’arguments sans nom pour `{name}` ({}). Usage : {}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.",
+            positional.len(),
+            usage(tool)
         )));
     }
     for (property, raw) in order.iter().zip(positional.iter()) {
@@ -389,6 +401,22 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     }
     args.extend(flags);
     Ok(Value::Object(args))
+}
+
+/// Ligne d’usage d’une commande, d’après le schéma de son outil : `alfred place_page <title> [--description …]`.
+/// Les erreurs la donnent : l’agent corrige sa commande sans appeler `alfred help`.
+fn usage(tool: &Value) -> String {
+    let command = tool["name"].as_str().unwrap_or_default();
+    let order = positional_order(tool);
+    let required = required(tool);
+    let mut line = format!("alfred {command}");
+    for property in &order {
+        line.push_str(&if required.contains(property) { format!(" <{}>", kebab(property)) } else { format!(" [{}]", kebab(property)) });
+    }
+    for property in properties(tool).keys().filter(|property| !order.contains(property)) {
+        line.push_str(&format!(" [--{} …]", kebab(property)));
+    }
+    line
 }
 
 /// Première phrase d’une description, raccourcie.
@@ -403,7 +431,8 @@ fn summary(description: &str, limit: usize) -> String {
 
 fn short_help(state: &AppState, conversation: &str) -> String {
     let mut lines = vec![
-        "alfred <commande> [valeurs] [--option valeur]   (alfred help <commande> : le détail ; --json '{…}' accepté)".to_string(),
+        "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
+        "Par où commencer : `alfred guide <intention>` donne les étapes et les commandes exactes de ta tâche ; `alfred guide` liste les intentions.".to_string(),
         "Lire des données : `alfred api` (types de toutes les fonctions), puis un seul `alfred run` qui enchaîne les appels.".to_string(),
         String::new(),
     ];
@@ -628,7 +657,16 @@ mod tests {
         let placed = cli(&["place-page", "Ventes", "--description", "Les ventes du mois."], "jeton");
         assert!(placed["ok"]["file"].as_str().unwrap().ends_with(".tsx"), "{placed}");
         let unknown = cli(&["voler"], "jeton");
-        assert!(unknown["error"]["message"].as_str().unwrap().contains("alfred help"), "{unknown}");
+        // L’erreur dit où chercher : la marche à suivre et la liste des commandes, sans `alfred help`.
+        let message = unknown["error"]["message"].as_str().unwrap();
+        assert!(message.contains("alfred guide") && message.contains("place_page"), "{unknown}");
+        let wrong = cli(&["place-page", "Ventes", "du", "mois"], "jeton");
+        let message = wrong["error"]["message"].as_str().unwrap();
+        assert!(message.contains("Usage : alfred place_page <title>") && message.contains("[--placement …]"), "{wrong}");
+        let guide = cli(&["guide", "reglages"], "jeton")["ok"].as_str().unwrap().to_string();
+        assert!(guide.starts_with("# Créer une page dans les Réglages") && guide.contains("--placement '{\"kind\":\"settings\"}' --module"), "{guide}");
+        let index = cli(&["guide"], "jeton")["ok"].as_str().unwrap().to_string();
+        assert!(index.contains("`alfred guide corriger`"), "{index}");
         let refused = cli(&["check"], "autre");
         assert!(refused["error"]["message"].as_str().unwrap().contains("Jeton de conversation inconnu"), "{refused}");
     }

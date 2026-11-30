@@ -34,7 +34,10 @@ fn fausse_interface(state: &Arc<AppState>) {
                 continue;
             }
             let answer = match event.name.as_str() {
-                "agent:frameErrors" | "agent:pageReview" | "agent:pageLogs" => json!([]),
+                "agent:frameErrors" | "agent:pageReview" => json!([]),
+                // `MESURE_LOGS` (JSON) : la console de la page tant que `MESURE_LOGS_SI` (« fichier::texte ») est vrai,
+                // comme après un clic de l’utilisateur sur un bouton cassé.
+                "agent:pageLogs" => console_simulee(),
                 "agent:pageSnapshot" => json!({
                     "page": page, "title": "Page", "displayed": false, "text": "heading 1 \"Page\"\ntable (3 lignes)", "truncated": false,
                 }),
@@ -48,6 +51,15 @@ fn fausse_interface(state: &Arc<AppState>) {
             let _ = state.resolve_ui(&id, Ok(answer));
         }
     });
+}
+
+fn console_simulee() -> Value {
+    let (Ok(logs), Ok(condition)) = (std::env::var("MESURE_LOGS"), std::env::var("MESURE_LOGS_SI")) else { return json!([]) };
+    let Some((fichier, texte)) = condition.split_once("::") else { return json!([]) };
+    if !std::fs::read_to_string(fichier).is_ok_and(|contenu| contenu.contains(texte)) {
+        return json!([]);
+    }
+    std::fs::read_to_string(logs).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!([]))
 }
 
 fn lu(var: &str) -> String {
@@ -84,12 +96,40 @@ async fn mesure_un_tour() {
         let script = crate::agent_cli::bin_dir(&state).join("alfred");
         std::fs::write(&script, format!("#!/bin/sh\nexec '{exe}' {} \"$@\"\n", crate::agent_cli::CLI_FLAG)).unwrap();
     }
-    let debut = std::time::Instant::now();
-    session::handle(&state, "agents.send", &json!({ "handle": handle, "text": lu("MESURE_MESSAGE") }))
-        .await
-        .unwrap()
-        .unwrap();
+    // `MESURE_MESSAGE2` : un second message dans la même conversation, mesuré à part (relectures, contexte gardé).
+    let mut messages = vec![lu("MESURE_MESSAGE")];
+    if std::env::var("MESURE_MESSAGE2").is_ok() {
+        messages.push(lu("MESURE_MESSAGE2"));
+    }
+    let mut tours = Vec::new();
+    for texte in messages {
+        tours.push(un_tour(&state, &mut events, &handle, &texte).await);
+    }
+    let _ = session::handle(&state, "agents.close", &json!({ "handle": handle })).await;
+    let premier = tours[0].clone();
+    let mut sortie = json!({
+        "provider": provider, "secondes": premier["secondes"], "appels": premier["appels"], "activites": premier["activites"],
+        "reponse": premier["reponse"],
+    });
+    if let Some(suite) = tours.get(1) {
+        sortie["suite"] = suite.clone();
+    }
+    let chemin = std::env::var("MESURE_SORTIE").unwrap_or_else(|_| "mesure.json".into());
+    std::fs::write(&chemin, serde_json::to_string_pretty(&sortie).unwrap()).unwrap();
+    for tour in &tours {
+        println!("{provider} : {} appels en {} s → {chemin}", tour["appels"], tour["secondes"]);
+    }
+}
 
+/// Envoie un message et relève le tour jusqu’à sa fin : durée, activités (une fois chacune), réponse.
+async fn un_tour(
+    state: &Arc<AppState>,
+    events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    handle: &str,
+    texte: &str,
+) -> Value {
+    let debut = std::time::Instant::now();
+    session::handle(state, "agents.send", &json!({ "handle": handle, "text": texte })).await.unwrap().unwrap();
     let mut activites: BTreeMap<String, Value> = BTreeMap::new();
     let mut ordre: Vec<String> = Vec::new();
     let mut reponse = String::new();
@@ -99,7 +139,7 @@ async fn mesure_un_tour() {
         if std::env::var("MESURE_TRACE").is_ok() {
             eprintln!("{} {}", event.name, event.payload.to_string().chars().take(400).collect::<String>());
         }
-        if event.name != "agent:event" || event.payload["session"] != handle.as_str() {
+        if event.name != "agent:event" || event.payload["session"] != handle {
             continue;
         }
         let payload = &event.payload;
@@ -128,14 +168,8 @@ async fn mesure_un_tour() {
             _ => {}
         }
     }
-    let _ = session::handle(&state, "agents.close", &json!({ "handle": handle })).await;
     let liste: Vec<Value> = ordre.iter().filter_map(|id| activites.get(id).cloned()).collect();
-    let sortie = json!({
-        "provider": provider, "secondes": debut.elapsed().as_secs(), "appels": liste.len(), "activites": liste, "reponse": reponse,
-    });
-    let chemin = std::env::var("MESURE_SORTIE").unwrap_or_else(|_| "mesure.json".into());
-    std::fs::write(&chemin, serde_json::to_string_pretty(&sortie).unwrap()).unwrap();
-    println!("{provider} : {} appels en {} s → {chemin}", liste.len(), debut.elapsed().as_secs());
+    json!({ "secondes": debut.elapsed().as_secs(), "appels": liste.len(), "activites": liste, "reponse": reponse })
 }
 
 /// Durée d’un `check --module` sur la copie d’espace, sans agent.

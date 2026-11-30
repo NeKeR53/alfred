@@ -23,6 +23,112 @@ const GUIDES: [(&str, &str); 6] = [
     ("conversations.md", include_str!("../../docs/espace/guides/conversations.md")),
 ];
 
+/// Marches à suivre, une par intention de l’utilisateur, rendues par `alfred guide <intention>` : les étapes exactes,
+/// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
+/// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
+/// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
+pub const MARCHES: [(&str, &str); 12] = [
+    ("page", include_str!("../../docs/espace/marches/page.md")),
+    ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
+    ("deboguer", include_str!("../../docs/espace/marches/deboguer.md")),
+    ("corriger", include_str!("../../docs/espace/marches/corriger.md")),
+    ("lire", include_str!("../../docs/espace/marches/lire.md")),
+    ("service", include_str!("../../docs/espace/marches/service.md")),
+    ("fonction", include_str!("../../docs/espace/marches/fonction.md")),
+    ("table", include_str!("../../docs/espace/marches/table.md")),
+    ("automatiser", include_str!("../../docs/espace/marches/automatiser.md")),
+    ("module-importe", include_str!("../../docs/espace/marches/module-importe.md")),
+    ("publier", include_str!("../../docs/espace/marches/publier.md")),
+    ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),
+];
+
+/// Repère d’AGENTS.md remplacé, à l’écriture dans l’espace, par l’index des marches à suivre.
+const MARCHES_INDEX: &str = "<!-- MARCHES -->";
+
+/// Autres mots qui désignent une intention, pour `alfred guide <mots de la demande>`.
+const ALIASES: [(&str, &str); 12] = [
+    ("page", "nouvelle ecran onglet panneau liste tableau bord vue"),
+    ("reglages", "reglage settings parametres preference preferences"),
+    ("deboguer", "debug bug erreur marche plante vide fausse logs journal console echoue"),
+    ("corriger", "correction renommer modifier changer colonne bouton libelle texte"),
+    ("lire", "lecture question combien donnee donnees chercher compter"),
+    ("service", "connecteur client connecter relier api compte jira outlook github"),
+    ("fonction", "script python bash calcul outil"),
+    ("table", "migration base sql stocker enregistrer garder"),
+    ("automatiser", "automatisation planification planifier cron webhook matin chaque rappel"),
+    ("module-importe", "importe marketplace lecture seule readonly"),
+    ("publier", "publication partager partage"),
+    ("supprimer", "suppression effacer enlever masquer"),
+];
+
+fn title(text: &str) -> &str {
+    text.lines().next().unwrap_or_default().trim_start_matches("# ").trim()
+}
+
+fn when(text: &str) -> &str {
+    text.lines().nth(1).unwrap_or_default().trim_start_matches("Quand : ").trim()
+}
+
+/// Minuscules sans accents, mots séparés par des tirets : « Réglages » → « reglages ».
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    for character in text.to_lowercase().chars() {
+        let base = match character {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        };
+        out.push(base);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// Index des marches à suivre, une ligne chacune : la commande, le titre et quand la prendre.
+pub fn marches_index() -> String {
+    MARCHES
+        .iter()
+        .map(|(name, text)| format!("- `alfred guide {name}` : {}. Quand : {}", title(text).trim_end_matches('.'), when(text)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Sortie d’`alfred guide [intention]` : la marche demandée, la plus proche de quelques mots, ou l’index.
+pub fn guide(query: &str) -> String {
+    const AFTER: &str = "\n\n---\nSuis ces étapes dans l’ordre, avec ces commandes. Ne lis rien d’autre, sauf ce que « Seulement si besoin » nomme pour ton cas. Cette marche reste dans ton contexte : ne relance pas `alfred guide` pour elle dans cette conversation.";
+    let wanted = plain(query);
+    if let Some((_, text)) = MARCHES.iter().find(|(name, _)| *name == wanted) {
+        return format!("{}{AFTER}", text.trim_end());
+    }
+    // Quelques mots de la demande : la marche dont le titre, le « Quand » ou les autres noms en reprennent le plus.
+    let words: Vec<&str> = wanted.split('-').filter(|word| word.len() >= 4).collect();
+    let mut scored: Vec<(usize, &str, &str)> = MARCHES
+        .iter()
+        .map(|(name, text)| {
+            let aliases = ALIASES.iter().find(|(alias, _)| alias == name).map(|(_, words)| *words).unwrap_or_default();
+            let haystack = format!("-{}-{}-{}-{}-", plain(name), plain(title(text)), plain(when(text)), plain(aliases));
+            let score = words.iter().filter(|word| haystack.contains(&format!("-{word}"))).count();
+            (score, *name, *text)
+        })
+        .collect();
+    scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+    if let [(best, name, text), (second, ..), ..] = scored.as_slice() {
+        if *best > 0 && best > second {
+            return format!("Marche la plus proche de « {} » : `alfred guide {name}`.\n\n{}{AFTER}", query.trim(), text.trim_end());
+        }
+    }
+    let head = if wanted.is_empty() {
+        "Marches à suivre. Choisis celle de la demande et lance `alfred guide <intention>`, une fois par conversation :".to_string()
+    } else {
+        format!("Aucune marche ne correspond seule à « {} ». Choisis celle de la demande et lance `alfred guide <intention>` :", query.trim())
+    };
+    format!("{head}\n{}\n\nHors de cette liste : `docs/alfred/guides/conversations.md` (conversation lancée par une page, attente d’un événement, délégation) ou `docs/alfred/guides/module-json.md` (où sont les fichiers, forme de `module.json`).", marches_index())
+}
+
 /// Documents longs, aussi rangés section par section dans `docs/alfred/sections/` (`SDK-3.md`, `DESIGN-8.md`) :
 /// l’agent ne lit que les sections de sa tâche. En entier, SDK.md demande quatre lectures à OpenCode (50 Ko par
 /// lecture) et deux à Claude Code ; ses sections chargées en trop poussent OpenCode à résumer la conversation, puis à
@@ -147,8 +253,13 @@ fn remove_stale(base: &Path, dir: &Path, keep: &[&str]) {
     }
 }
 
+/// `AGENTS.md` tel qu’il part dans l’espace : l’index des marches à suivre à la place de son repère.
+fn agents_md() -> String {
+    GUIDE.replacen(MARCHES_INDEX, &marches_index(), 1)
+}
+
 pub fn materialize(space: &Space) -> AppResult<()> {
-    write_if_changed(&space.root.join("AGENTS.md"), GUIDE)?;
+    write_if_changed(&space.root.join("AGENTS.md"), agents_md())?;
     // Claude Code lit CLAUDE.md : il renvoie vers le même guide.
     write_if_changed(&space.root.join("CLAUDE.md"), "@AGENTS.md\n")?;
     write_if_changed(&space.root.join("docs/alfred/PLACEMENT.md"), PLACEMENT)?;
@@ -310,7 +421,8 @@ mod tests {
 
     #[test]
     fn les_guides_renvoient_au_guide_de_placement() {
-        assert!(GUIDE.contains("docs/alfred/PLACEMENT.md"));
+        // AGENTS.md renvoie aux marches à suivre ; celle d’une page renvoie au guide de placement.
+        assert!(MARCHES.iter().any(|(name, text)| *name == "page" && text.contains("docs/alfred/PLACEMENT.md")));
         assert!(DESIGN.contains("PLACEMENT.md"));
         assert!(SDK.contains("PLACEMENT.md"));
         assert!(PLACEMENT.contains("alfred-question"));
@@ -399,8 +511,10 @@ mod tests {
             assert!(!guide.contains(removed), "le guide a encore « {removed} »");
         }
         assert_eq!(fs::read_to_string(space.root.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
-        // Le guide chargé d’office reste court ; ses parties sont lues à la demande, et chacune est citée.
+        // Le guide chargé d’office reste court, index des marches compris ; ses parties sont lues à la demande, et
+        // chacune est citée.
         assert!(guide.len() < 24_000, "AGENTS.md fait {} octets", guide.len());
+        assert!(!guide.contains(MARCHES_INDEX) && guide.contains("- `alfred guide reglages` : Créer une page dans les Réglages."));
         for (name, _) in GUIDES {
             assert!(space.root.join("docs/alfred/guides").join(name).is_file(), "{name}");
             assert!(guide.contains(&format!("`{name}`")), "AGENTS.md ne cite pas {name}");
@@ -468,5 +582,58 @@ mod tests {
         }
         assert!(page.contains(&format!("`{file}`")) && GUIDE.contains(&format!("`{file}`")), "les guides ne citent pas {file}");
         assert!(DESIGN.contains("`review`") && DESIGN.contains("`designPreferences`"));
+    }
+
+    #[test]
+    fn chaque_intention_a_une_marche_courte_et_exacte() {
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
+        materialize(&space).unwrap();
+        let state = crate::state::AppState::new(root.path()).unwrap();
+        let mut commands: Vec<String> = crate::agent_tools::tools(&state, "essai")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect();
+        commands.extend(["api", "run", "runs", "guide"].map(str::to_string));
+        let guide = fs::read_to_string(space.root.join("AGENTS.md")).unwrap();
+        for (name, text) in MARCHES {
+            // Un titre, quand la prendre, 3 à 7 étapes et un exemple entier ; courte, pour un petit modèle.
+            assert!(text.starts_with("# ") && text.lines().nth(1).unwrap().starts_with("Quand : "), "{name} : en-tête");
+            assert!(text.contains("## Étapes\n") && text.contains("## Exemple complet"), "{name} : parties");
+            let steps = text.split("## Exemple complet").next().unwrap().lines().filter(|line| line.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok())).count();
+            assert!((3..=7).contains(&steps), "{name} : {steps} étapes");
+            assert!(text.len() < 5_000, "{name} : {} octets", text.len());
+            // Chaque commande citée existe, chaque fichier de doc cité aussi.
+            for cited in text.split("alfred ").skip(1) {
+                let command: String = cited.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                assert!(command.is_empty() || commands.contains(&command), "{name} : commande inconnue « alfred {command} »");
+            }
+            for cited in text.split('`').filter(|part| part.starts_with("docs/alfred/") && !part.contains('<')) {
+                assert!(space.root.join(cited).is_file(), "{name} : {cited} absent");
+            }
+            for cited in text.split("alfred guide ").skip(1) {
+                let target: String = cited.chars().take_while(|c| c.is_ascii_lowercase() || *c == '-').collect();
+                assert!(target.is_empty() || MARCHES.iter().any(|(other, _)| *other == target), "{name} : marche « {target} » absente");
+            }
+            // L’index d’AGENTS.md la nomme, et `alfred guide <nom>` la rend.
+            assert!(guide.contains(&format!("- `alfred guide {name}` : ")), "AGENTS.md ne nomme pas {name}");
+            assert!(super::guide(name).starts_with(text.trim_end()), "{name}");
+        }
+        // Quelques mots de la demande suffisent ; sinon, l’index.
+        for (words, expected) in [
+            ("page de réglages", "reglages"),
+            ("Réglages", "reglages"),
+            ("renommer la colonne", "corriger"),
+            ("le bouton ne marche pas", "deboguer"),
+            ("combien de jobs en échec", "lire"),
+            ("relier Jira", "service"),
+            ("tous les matins", "automatiser"),
+        ] {
+            assert!(super::guide(words).contains(&format!("`alfred guide {expected}`")) || super::guide(words).starts_with(MARCHES.iter().find(|(n, _)| *n == expected).unwrap().1.lines().next().unwrap()), "« {words} » ne mène pas à {expected}");
+        }
+        for nothing in ["", "xyz"] {
+            let index = super::guide(nothing);
+            assert!(index.contains("- `alfred guide corriger` : ") && index.contains("conversations.md"), "{index}");
+        }
     }
 }

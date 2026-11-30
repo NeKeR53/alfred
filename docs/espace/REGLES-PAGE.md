@@ -1,10 +1,10 @@
 # Règles pour construire une page
 
-Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces règles sont déjà dans tes consignes : ne les relis pas, et ne lis pas les sections qu’elles résument.
+Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces règles sont déjà dans tes consignes : ne les relis pas, et ne lis pas les sections qu’elles résument. Les étapes et les commandes sont dans la marche à suivre (`alfred guide page`, `alfred guide reglages`) ; ces règles disent comment écrire la page.
 
 ## Où va la page
 
-- « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<Titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
+- « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
 - Nouveau domaine de travail : nouvelle entrée du menu, `{"kind":"menu","label":"…","icon":"…"}`. C'est le défaut quand l'utilisateur dit « page ».
 - Autre vue d'une section existante, ou l'utilisateur dit « onglet » : `{"kind":"tab","section":"module/section"}`.
 - Propriétés de l'élément sélectionné : panneau de droite, `{"kind":"panel","page":"module/page"}`. Seulement si la page publie une sélection.
@@ -30,8 +30,8 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 
 ## Recette
 
-- Pars de la recette la plus proche (`docs/alfred/socle/recipes/<Nom>.md`). Ouvre sa capture `<Nom>-clair.png`.
-- Première ligne du fichier, obligatoire : `// Recette : <Nom>`. Sans recette adaptée : `// Recette : aucune (raison)`.
+- Pars de la recette la plus proche (`docs/alfred/socle/recipes/<recette>.md`). Ouvre sa capture `<recette>-clair.png`.
+- Première ligne du fichier, obligatoire : `// Recette : <recette>`. Sans recette adaptée : `// Recette : aucune (raison)`.
 - `check` refuse une page sans recette ou avec une recette inconnue.
 
 ## Composant d'après la donnée
@@ -41,7 +41,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 - Personne : `Avatar`. Avancement, quota : `ProgressBar`. Identifiant, commande : `Code`.
 - Chiffre clé : `Card variant="metric"` avec `onPress`, dans une `PageGrid`. Quatre au plus.
 - Jamais `Text`, `Stack` ou `Row` pour bâtir un bloc ou montrer une valeur typée.
-- Chaque composant vient du catalogue de socle-ui. Ne lis sa spec (`docs/alfred/socle/specs/<Composant>.md`) que pour une option que ces règles ne donnent pas.
+- Chaque composant vient du catalogue de socle-ui. Ne lis sa spec (`docs/alfred/socle/specs/<composant>.md`) que pour une option que ces règles ne donnent pas.
 - Options courantes, sans lire la spec :
   - `<Toggle isSelected={v} onChange={(v) => …} description="…">Libellé</Toggle>` ;
   - `<Select label="…" value={id} options={[{ id, label }]} onChange={(id) => …} />` ;
@@ -99,9 +99,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 
 ## Fin
 
-- Un `check` quand tous les fichiers sont écrits. Corrige tout d'un coup, `designWarnings` et `review` compris.
-- Une seule capture, à la fin : `alfred page_screenshot <module/page> --full-page true` (ajoute `--examples true` sans données).
-- Un second et dernier `check`.
+- `alfred verify <module/page>` quand tous les fichiers sont écrits (check, capture, console), tout corrigé d’un coup (`designWarnings`, `review`, `selfReview` compris), puis un dernier `alfred verify`. Le compte rendu cite sa phrase `report`.
 
 ## Quand lire une section
 

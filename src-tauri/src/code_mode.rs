@@ -291,7 +291,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
                 "  const b = await api.module.autre({ champ: a[0].champ });".to_string(),
                 "  return b;".to_string(),
                 "  EOF".to_string(),
-                "Types détaillés d’un module : `alfred api <module>`. Options de run : `alfred help run`.".to_string(),
+                "Types détaillés d’un module : `alfred api <module>`. Puis un seul `alfred run` qui enchaîne les appels (`alfred guide lire`).".to_string(),
                 String::new(),
             ];
             for function in &functions {

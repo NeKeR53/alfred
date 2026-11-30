@@ -1,0 +1,97 @@
+# Créer une page
+Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ».
+
+Les « Règles pour construire une page » de tes consignes s’appliquent : suis-les sans les relire.
+
+## Étapes
+
+1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
+2. Place la page. Nouvelle entrée du menu (le défaut) :
+   `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
+   Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.
+   La sortie donne `page` (« module/page »), `file` (le fichier à écrire) et `recipes`.
+3. Écris en un seul tour, sans rien lire d’autre : la migration `modules/<module>/migrations/0001_<nom>.sql` si la page garde des données, puis le fichier `file`. Tables préfixées par le module (`memo_`).
+4. `alfred verify <module/page>` (ajoute `--examples true` si la page n’a pas de données) : `check`, capture, console. Ouvre la capture, réponds à `selfReview`, corrige tout d’un coup.
+5. Après des corrections, `alfred verify <module/page>` une seconde et dernière fois.
+6. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où le trouver (« Menu → Mémo »), la phrase `report` de `verify` telle quelle, ce qui reste.
+
+## Exemple complet
+
+`alfred place_page "Mémo" …` a rendu `page: memo/memo` et `file: modules/memo/pages/memo.tsx`.
+
+`modules/memo/migrations/0001_notes.sql` :
+
+```sql
+CREATE TABLE memo_notes (
+  id TEXT PRIMARY KEY,
+  titre TEXT NOT NULL,
+  texte TEXT NOT NULL DEFAULT '',
+  cree_le TEXT NOT NULL DEFAULT (datetime('now'))
+);
+```
+
+`modules/memo/pages/memo.tsx` :
+
+```tsx
+// Recette : Catalog
+import { announceChange, db, notifyActionError, useAsync } from "@alfred/sdk";
+import { Plus, Trash2 } from "lucide-react";
+import { ListPage, useOpenForm } from "socle-ui";
+
+interface Note { id: string; titre: string; texte: string; cree_le: string }
+
+const lister = () => db.query<Note>("SELECT * FROM memo_notes ORDER BY cree_le DESC");
+
+export default function Memo() {
+  const notes = useAsync(lister, []);
+  const openForm = useOpenForm();
+  const ajouter = () =>
+    openForm({
+      title: "Nouvelle note",
+      fields: [
+        { type: "text", name: "titre", label: "Titre", isRequired: true },
+        { type: "textarea", name: "texte", label: "Texte" },
+      ],
+      submitLabel: "Créer",
+      onSubmit: async (v) => {
+        await db.execute("INSERT INTO memo_notes (id, titre, texte) VALUES (?, ?, ?)", [
+          crypto.randomUUID(), v.titre as string, (v.texte as string) || "",
+        ]);
+        notes.reload();
+        void announceChange();
+      },
+    });
+  return (
+    <ListPage
+      title="Mémo"
+      rows={notes.data}
+      columns={[
+        { id: "titre", label: "Titre" },
+        { id: "texte", label: "Texte" },
+        { id: "cree_le", label: "Créée", type: "date" },
+      ]}
+      empty={{ title: "Aucune note", description: "Notez votre première idée." }}
+      actions={[{ id: "ajouter", label: "Nouvelle note", icon: <Plus size={16} />, primary: true, onPress: ajouter }]}
+      rowActions={(n) => [
+        { id: "supprimer", label: "Supprimer", icon: <Trash2 size={16} />, danger: true,
+          confirm: { title: `Supprimer la note « ${n.titre} » ?` },
+          onPress: async () => { await db.execute("DELETE FROM memo_notes WHERE id = ?", [n.id]); void announceChange(); } },
+      ]}
+      isLoading={notes.refreshing}
+      hasError={Boolean(notes.error)}
+      onRetry={notes.reload}
+      onActionError={notifyActionError}
+      onActionDone={notes.reload}
+    />
+  );
+}
+```
+
+Puis `alfred verify memo/memo --examples true` → `verified: true` ; le compte rendu cite « Vérifié : `check` sans erreur ; capture prise, console sans erreur. »
+
+## Seulement si besoin
+
+- Données d’un service web (Jira, Outlook…) : `alfred guide service`, puis `useAlfredState`.
+- Panneau de droite, en détail : `docs/alfred/sections/DESIGN-6.md`. Tableau de bord : `DESIGN-10.md`. Autres exemples : `DESIGN-14.md`.
+- Deux places possibles : `docs/alfred/PLACEMENT.md`, section 9.
+- Logo d’une marque, notifications, recherche, menu : `docs/alfred/guides/page.md`.
