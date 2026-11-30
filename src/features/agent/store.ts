@@ -563,7 +563,8 @@ export const useAgents = create<AgentState>((set, get) => {
     }
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
-    const [next] = get().runtime[id]?.queued ?? [];
+    // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
+    const next = get().runtime[id]?.queued.find((item) => !item.sending);
     if (next && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       void startTurn(id, next.message, next.id).catch(() => undefined);
@@ -958,8 +959,16 @@ export const useAgents = create<AgentState>((set, get) => {
       setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
       try {
         await live.steer(outgoingText(queued.message), queued.message.attachments, queued.id);
-        if (sessions.get(id)?.session !== live || !get().runtime[id]?.queued.some((item) => item.id === queuedId))
+        if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
+        if (sessions.get(id)?.session !== live) {
+          // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message reste dans la file, prêt à repartir,
+          // au lieu de rester « en cours d’envoi ».
+          earlyDeliveries.delete(queuedId);
+          setQueue(id, (items) =>
+            items.map((item) => (item.id === queuedId ? { id: item.id, message: item.message } : item)),
+          );
           return;
+        }
         const ack = earlyDeliveries.get(queuedId);
         earlyDeliveries.delete(queuedId);
         const turn: Turn = {
@@ -1073,7 +1082,9 @@ export const useAgents = create<AgentState>((set, get) => {
         session = await open(conversation.sessionId);
         // Codex et OpenCode refusent une reprise dès l’ouverture ; Claude Code ne la refuse qu’au premier message.
         if (conversation.provider === "claude") resuming.set(conversation.id, { errors: [] });
-      } catch {
+      } catch (error) {
+        // Réglage refusé (modèle disparu) : une session neuve buterait sur le même refus.
+        if ((error as { detail?: { kind?: string } } | undefined)?.detail?.kind === "settings") throw error;
         // Session du harnais introuvable ou refusée : une session neuve repart de l’historique.
         patchConversation(conversation.id, (latest) => ({ ...latest, sessionId: undefined }));
         session = await open(undefined);
@@ -1493,7 +1504,7 @@ export const useAgents = create<AgentState>((set, get) => {
       }
       // Comme OneApp, une file restée en attente (après une erreur ou un arrêt) part dans l’ordre : le message le plus
       // ancien d’abord, celui-ci à son tour.
-      const [next] = get().runtime[id]?.queued ?? [];
+      const next = get().runtime[id]?.queued.find((item) => !item.sending);
       if (!next) return;
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       await startTurn(id, next.message, next.id);

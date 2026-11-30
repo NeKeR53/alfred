@@ -62,6 +62,13 @@ fn api_error<E>(error: generated::Error<E>) -> AppError {
     }
 }
 
+/// Réglage de la conversation refusé (modèle, niveau de raisonnement) : une session neuve n’y changerait rien. Le
+/// détail `{ "kind": "settings" }` dit à l’interface de ne pas retenter sans la reprise : le message est aussitôt
+/// « non envoyé », au lieu d’attendre deux fois le chargement des modèles (22 s).
+fn settings_error(message: &str) -> AppError {
+    AppError { message: message.into(), detail: Some(json!({ "kind": "settings" })) }
+}
+
 /// Lecture et écriture permises dans le dossier d’échange de la conversation.
 fn exchange_rule(dir: &str) -> Value {
     json!({ "action": "external_directory", "resource": format!("{}/*", dir.trim_end_matches('/')), "effect": "allow" })
@@ -300,8 +307,10 @@ impl OpenCode {
             prompt["metadata"] = json!({ CLIENT_ID_METADATA: client_id });
         }
         let prompt: types::SessionPromptBody = body(prompt)?;
-        if !steer {
-            self.running.send_replace(true);
+        // Un message orienté arrivé juste après la fin de l’exécution en ouvre une nouvelle : sa fin doit terminer
+        // son tour (`finish` ne dit la fin qu’une fois, d’une exécution en cours).
+        let started = !self.running.send_replace(true);
+        if started {
             self.emit(HarnessEvent::status(SessionStatus::Responding));
         }
         match self.server.api.session_prompt(&self.opencode_id()?, &prompt).await {
@@ -317,7 +326,8 @@ impl OpenCode {
             }
             Err(error) => {
                 // L’échec remonte à l’appelant, qui termine le tour en erreur (ou interrompt pour un message orienté).
-                if !steer {
+                // Une exécution que cette demande ouvrait n’a pas commencé.
+                if started {
                     self.running.send_replace(false);
                 }
                 Err(api_error(error))
@@ -383,17 +393,17 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             let (provider, id) = model
                 .split_once('/')
                 .filter(|(provider, id)| !provider.is_empty() && !id.is_empty())
-                .ok_or_else(|| AppError::new("Le modèle OpenCode doit être de la forme fournisseur/modèle."))?;
+                .ok_or_else(|| settings_error("Le modèle OpenCode doit être de la forme fournisseur/modèle."))?;
             let models = models_on(server, &options.cwd, Some((provider, id))).await?;
             let found = models
                 .iter()
                 .find(|candidate| candidate["providerID"] == provider && candidate["id"] == id)
-                .ok_or_else(|| AppError::new("Ce modèle n’est plus disponible dans OpenCode. Choisissez-en un autre."))?;
+                .ok_or_else(|| settings_error("Ce modèle n’est plus disponible dans OpenCode. Choisissez-en un autre."))?;
             if let Some(effort) = &options.effort {
                 let available =
                     found["variants"].as_array().into_iter().flatten().any(|variant| variant["id"] == effort.as_str());
                 if !available {
-                    return Err(AppError::new("Ce niveau de raisonnement n’est plus disponible pour le modèle OpenCode."));
+                    return Err(settings_error("Ce niveau de raisonnement n’est plus disponible pour le modèle OpenCode."));
                 }
             }
             Some(json!({ "providerID": provider, "id": id, "variant": options.effort }))
@@ -632,5 +642,6 @@ mod tests {
         assert_eq!(permissions(Autonomy::Strict, false, false).len(), 4);
         assert!(permissions(Autonomy::Auto, true, false).iter().all(|rule| rule["effect"] == "deny"));
         assert_eq!(exchange_rule("/data/echanges/c1/")["resource"], "/data/echanges/c1/*");
+        assert_eq!(settings_error("x").detail, Some(json!({ "kind": "settings" })));
     }
 }

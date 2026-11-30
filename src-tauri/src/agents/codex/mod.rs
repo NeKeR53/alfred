@@ -50,6 +50,32 @@ fn read<T: DeserializeOwned>(value: &Value) -> Option<T> {
     serde_json::from_value(value.clone()).ok()
 }
 
+/// Erreur annoncée par Codex (`error`), lue dans le JSON brut : chaque version de Codex y ajoute des champs
+/// (`codexErrorInfo`, `misalignment`…) que le type généré refusait, et l’échec se perdait.
+struct ErrorNotice {
+    message: String,
+    turn: String,
+    will_retry: bool,
+}
+
+fn error_notice(params: &Value) -> Option<ErrorNotice> {
+    let message = params["error"]["message"].as_str().or(params["message"].as_str())?.trim().to_owned();
+    Some(ErrorNotice {
+        message,
+        turn: params["turnId"].as_str().unwrap_or_default().to_owned(),
+        will_retry: params["willRetry"].as_bool().unwrap_or(false),
+    })
+}
+
+/// Fin de tour (`turn/completed`) lue dans le JSON brut : son identifiant, et le motif d’un échec (vide s’il n’est
+/// pas connu). Une fin illisible termine quand même le tour, sans quoi la conversation resterait figée.
+fn turn_end(params: &Value) -> (Option<String>, Option<String>) {
+    let turn = &params["turn"];
+    let reason = turn["error"]["message"].as_str().map(str::to_owned);
+    let failed = turn["status"] == "failed" || reason.is_some();
+    (turn["id"].as_str().map(str::to_owned), failed.then(|| reason.unwrap_or_default()))
+}
+
 /// Politique d’approbation, bac à sable du fil et bac à sable du tour pour une autonomie.
 ///
 /// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
@@ -487,14 +513,14 @@ impl Inner {
         }
         match method {
             "error" => {
-                let Some(error) = read::<g::ErrorNotification>(params) else { return };
+                let Some(error) = error_notice(params) else { return };
                 if error.will_retry {
                     self.emit(HarnessEvent::Activity(
-                        Activity::new(format!("reconnect-{}", error.turn_id), ActivityKind::Analysis, "Reconnexion au modèle", ActivityStatus::Running)
-                            .content(Some(error.error.message)),
+                        Activity::new(format!("reconnect-{}", error.turn), ActivityKind::Analysis, "Reconnexion au modèle", ActivityStatus::Running)
+                            .content(Some(error.message)),
                     ));
                 } else if let Ok(mut state) = self.state.lock() {
-                    state.last_error = Some(error.error.message);
+                    state.last_error = Some(error.message);
                 }
             }
             "item/agentMessage/delta" => {
@@ -548,14 +574,8 @@ impl Inner {
                 }
             }
             "turn/completed" => {
-                let Some(done) = read::<g::TurnCompletedNotification>(params) else {
-                    // Fin de tour illisible : elle termine quand même le tour, sans quoi la conversation resterait figée.
-                    self.finish_turn(rpc, None, None);
-                    return;
-                };
-                let failed = status_text(&done.turn.status) == "failed" || done.turn.error.is_some();
-                let reason = done.turn.error.as_ref().map(|error| error.message.clone());
-                self.finish_turn(rpc, Some(&done.turn.id), failed.then(|| reason.unwrap_or_default()));
+                let (turn, failure) = turn_end(params);
+                self.finish_turn(rpc, turn.as_deref(), failure);
             }
             _ => {}
         }
@@ -587,6 +607,10 @@ impl Inner {
             self.emit(HarnessEvent::Task(task));
         }
         self.close_approvals(rpc, None);
+        // Une erreur définitive (`error` sans nouvel essai) termine le tour en erreur, même si Codex le dit ensuite
+        // « completed » : un modèle refusé pour le compte (« gpt-… is not supported ») finissait sans réponse ni
+        // message, comme un tour réussi et vide.
+        let failure = failure.or_else(|| last_error.clone());
         if let Some(reason) = failure {
             let reason = Some(reason).filter(|reason| !reason.is_empty()).or(last_error);
             self.emit(HarnessEvent::error(format!(
@@ -981,6 +1005,48 @@ pub async fn skills_command(args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Séquence réelle de `codex app-server` 0.169 (2026-11-30) : le modèle par défaut est refusé pour le compte.
+    /// Codex accuse réception (élément `userMessage` avec notre `clientId`), annonce l’erreur, puis finit le tour en
+    /// `failed`. Le tour doit finir en erreur avec ce motif, pas comme un tour réussi et vide.
+    #[test]
+    fn a_refused_model_ends_the_turn_in_error_with_its_reason() {
+        let mut client = None;
+        let mut errors = Vec::new();
+        let mut end = None;
+        for line in include_str!("fixtures/model-refused.jsonl").lines() {
+            let message: Value = serde_json::from_str(line).unwrap();
+            let params = &message["params"];
+            match message["method"].as_str().unwrap() {
+                "item/started" => {
+                    if let Some(g::ThreadItem::UserMessageThreadItem { client_id, .. }) =
+                        read::<g::ItemStartedNotification>(params).map(|started| started.item)
+                    {
+                        client = client_id;
+                    }
+                }
+                "error" => {
+                    assert!(read::<g::ErrorNotification>(params).is_none());
+                    errors.push(error_notice(params).unwrap());
+                }
+                "turn/completed" => {
+                    // Le type généré refuse cette fin de tour : d’où la lecture brute.
+                    assert!(read::<g::TurnCompletedNotification>(params).is_none());
+                    end = Some(turn_end(params));
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(client.as_deref(), Some("t1"), "l’accusé « en traitement » est lu");
+        assert_eq!(errors.len(), 1);
+        assert!(!errors[0].will_retry);
+        assert!(errors[0].message.contains("is not supported"));
+        let (turn, failure) = end.expect("fin de tour");
+        assert!(turn.is_some());
+        assert!(failure.unwrap().contains("is not supported"));
+        assert_eq!(turn_end(&json!({ "turn": { "id": "t", "status": "completed", "error": null } })).1, None);
+        assert_eq!(turn_end(&json!({})), (None, None));
+    }
 
     #[test]
     fn the_plan_update_becomes_the_plan() {

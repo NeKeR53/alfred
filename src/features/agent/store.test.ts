@@ -379,6 +379,21 @@ describe("conversation d’agent · remise d’un message", () => {
     expect(lastTurn(id).delivery).toBeUndefined();
   });
 
+  it("un modèle refusé à la reprise n’est pas retenté dans une session neuve : « non envoyé » tout de suite", async () => {
+    const id = start({ provider: "opencode", model: "opencode/disparu" });
+    useAgents.getState().update(id, { sessionId: "ses_1" });
+    const refused = Object.assign(new Error("Ce modèle n’est plus disponible dans OpenCode."), {
+      detail: { kind: "settings" },
+    });
+    vi.mocked(createSession).mockRejectedValueOnce(refused);
+    await useAgents.getState().send(id, message("Un"));
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(lastTurn(id)).toMatchObject({ undelivered: true, error: "Ce modèle n’est plus disponible dans OpenCode." });
+    // La session reste celle du harnais : elle reprendra avec un autre modèle.
+    expect(conversation(id).sessionId).toBe("ses_1");
+  });
+
   it("un message reçu puis en échec n’est pas « non envoyé » : l’erreur est celle de la réponse", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));
@@ -450,6 +465,56 @@ describe("conversation d’agent · remise d’un message", () => {
     expect(lastTurn(id)).toMatchObject({ id: queued.id, status: "running", delivery: "received" });
     sessions[0].emit({ type: "delivery", clientId: queued.id, state: "processing" });
     expect(lastTurn(id).delivery).toBeUndefined();
+  });
+});
+
+describe("conversation d’agent · courses pendant l’orientation", () => {
+  /** Orientation suspendue : le harnais n’a pas encore rendu la main. */
+  function pendingSteer(fake: (typeof sessions)[number]) {
+    let settle: (ok: boolean) => void = () => undefined;
+    fake.session.steer.mockImplementationOnce(
+      () => new Promise<void>((resolve, reject) => (settle = (ok) => (ok ? resolve() : reject(new Error("fermée"))))),
+    );
+    return (ok: boolean) => settle(ok);
+  }
+
+  it("la fin du tour pendant l’orientation ne renvoie pas le message en train de partir", async () => {
+    const id = start({ provider: "opencode", model: "opencode/nemotron" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    const settle = pendingSteer(sessions[0]);
+    await useAgents.getState().send(id, message("Deux"));
+    const [queued] = runtime(id).queued;
+    const steering = useAgents.getState().sendQueuedNow(id, queued.id);
+    await vi.waitFor(() => expect(runtime(id).queued[0]?.sending).toBe(true));
+    // Le tour finit avant que le harnais rende la main : la file n’avance pas sur un message qui part déjà.
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(conversation(id).turns[0].status).toBe("done"));
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    settle(true);
+    await steering;
+    // Reçu par le harnais : il devient le tour suivant, une seule fois.
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Deux"]);
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(runtime(id).queued).toEqual([]);
+  });
+
+  it("une erreur pendant l’orientation rend le message à la file, prêt à repartir", async () => {
+    const id = start({ provider: "opencode", model: "opencode/nemotron" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    const settle = pendingSteer(sessions[0]);
+    await useAgents.getState().send(id, message("Deux"));
+    const [queued] = runtime(id).queued;
+    const steering = useAgents.getState().sendQueuedNow(id, queued.id);
+    await vi.waitFor(() => expect(runtime(id).queued[0]?.sending).toBe(true));
+    sessions[0].emit({ type: "error", message: "Free usage limit reached." });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
+    settle(true);
+    await steering;
+    // La session est fermée : le message n’est pas perdu, ni bloqué « en cours d’envoi ».
+    expect(runtime(id).queued).toEqual([{ id: queued.id, message: queued.message }]);
+    expect(conversation(id).turns).toHaveLength(1);
   });
 });
 
