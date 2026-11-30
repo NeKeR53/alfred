@@ -18,6 +18,8 @@ alfred db_schema [module]
 alfred db_query <module> "<sql>" [--params '[…]']
 ```
 
+**Corriger une page qui existe** (texte, colonne, bouton, style, erreur) : ne suis pas les étapes ci-dessous. Prends le chemin court d’AGENTS.md (« Correction ou petit changement ») : ouvre le fichier de la page, modifie-le, `check --module`, dix appels au plus.
+
 0. Lis `docs/alfred/PLACEMENT.md`, si ce n’est pas déjà fait dans cette conversation : il dit où va chaque chose que l’utilisateur demande (entrée du menu, onglet fixe, onglet ouvert sur un élément, sous-entrées, section du menu, panneau de droite, fenêtre, action, message, réglage), quand poser une question (section 9) et le parcours de création d’une page : questions, proposition, construction (section 10).
 0 bis. **Préférences de l’utilisateur.** `docs/preferences-design.md`, s’il existe, dit ce que l’utilisateur a demandé pour le rendu de ses pages dans cet espace (section « Préférences de design », plus bas). `place_page` et `check` te le rendent (`designPreferences`) : ne l’ouvre pas toi-même. Ses préférences passent avant les seuils des avertissements de `check`.
 1. Appelle `space_overview` : sections, pages, panneaux, modules, fonctions, clients, problèmes.
