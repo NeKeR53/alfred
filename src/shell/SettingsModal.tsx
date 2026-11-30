@@ -8,7 +8,7 @@
  * la recherche de la navigation.
  */
 import { FileText } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   EmptyState,
   Modal,
@@ -32,11 +32,51 @@ function useNoSections(): SettingsSection[] {
   return [];
 }
 
+/** Premier ancêtre qui défile : la zone de contenu de `SettingsPage` (D-207). */
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return null;
+}
+
+/**
+ * Le contenu libre d’une section de `SettingsPage` n’a pas de hauteur propre : un cadre de page y prendrait la
+ * hauteur par défaut d’un `iframe` (150 px). Ce conteneur prend toute la hauteur restante de la zone de contenu, sous
+ * le titre de la rubrique ; la page y défile seule, comme dans la zone principale.
+ */
+function FillRemaining({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const element = box.current;
+    const scroller = element ? scrollParent(element) : null;
+    if (!element || !scroller) return;
+    const measure = () => {
+      const bottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      setHeight(Math.max(240, Math.floor(scroller.clientHeight - top - bottom)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="flex min-h-0 flex-col" style={height === undefined ? undefined : { height }}>
+      {children}
+    </div>
+  );
+}
+
 function spacePageContent(page: ResolvedPage) {
   return page.missing ? (
     <EmptyState title="Page en cours de création" description="Je n’ai pas encore écrit son contenu." />
   ) : (
-    <PageFrame key={page.reference} page={page} kind="page" />
+    <FillRemaining>
+      <PageFrame key={page.reference} page={page} kind="page" />
+    </FillRemaining>
   );
 }
 
