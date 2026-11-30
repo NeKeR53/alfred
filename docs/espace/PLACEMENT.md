@@ -1,6 +1,6 @@
 # Où va chaque chose : guide de placement
 
-Lis ce guide **avant** `place_page`, à chaque demande qui ajoute ou déplace quelque chose à l’écran. Il dit où va chaque élément que l’utilisateur demande, et pourquoi. `DESIGN.md` dit ensuite comment écrire la page ; la spec du composant dit ses options.
+Lis ce guide **une seule fois par conversation**, avant le premier `place_page` d’une demande qui ajoute ou déplace quelque chose à l’écran : ensuite, il reste dans ton contexte, ne le relis pas. Pour corriger une page qui existe, ne le lis pas. Il dit où va chaque élément que l’utilisateur demande, et pourquoi. `DESIGN.md` dit ensuite comment écrire la page ; la spec du composant dit ses options.
 
 Ce guide applique les règles de placement de socle-ui, le design system d’Alfred : `docs/alfred/socle/docs/layout-rules.md`, et les décisions citées ici (D-xxx), dans `docs/alfred/socle/docs/decisions.md`. Il ne les contredit jamais. En cas de doute, la règle de Socle gagne.
 
