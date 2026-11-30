@@ -53,18 +53,40 @@ function captureDetails(value: unknown, depth = 0): Details | undefined {
   return undefined;
 }
 
-/** Capture par la CLI (`alfred page_screenshot …`, dans une commande du shell) ou par un ancien outil. */
+/**
+ * Capture par la CLI (`alfred page_screenshot …` ou `alfred verify …`, dans une commande du shell) ou par un outil.
+ * `verify` rend la capture de la page entière avec son verdict ; une vérification en échec garde sa capture.
+ */
+const isVerify = (item: Extract<TurnItem, { kind: "activity" }>) =>
+  /(?:alfred_verify|mcp__alfred__verify)\b/.test(item.title) ||
+  /\balfred(?:\.exe|\.cmd)?\s+verify\b/.test(item.detail ?? "");
+
 const isScreenshot = (item: TurnItem): item is Extract<TurnItem, { kind: "activity" }> =>
   item.kind === "activity" &&
-  item.status === "completed" &&
-  (/page_screenshot\b/.test(item.title) || /\balfred\s+page[_-]screenshot\b/.test(item.detail ?? ""));
+  (isVerify(item)
+    ? item.status === "completed" || item.status === "failed"
+    : item.status === "completed" &&
+      (/page_screenshot\b/.test(item.title) || /\balfred\s+page[_-]screenshot\b/.test(item.detail ?? "")));
+
+/** Chemin de la capture lu dans une sortie tronquée (début coupé à l’enregistrement) : `"capture": "…"`. */
+function captureInText(content: string): string | undefined {
+  const match = content.match(/"capture"\s*:\s*("(?:[^"\\]|\\.)*")/);
+  if (!match?.[1]) return undefined;
+  try {
+    const path = JSON.parse(match[1]) as string;
+    return path.trim() ? path : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Captures prises par l’agent dans un tour, dans l’ordre où il les a prises. */
 export function pageCaptures(turn: Pick<Turn, "items">): PageCapture[] {
   return turn.items.flatMap((item) => {
     if (!isScreenshot(item)) return [];
     const details = captureDetails(item.content ?? "");
-    const image = typeof details?.capture === "string" ? details.capture : item.images?.[0];
+    const image =
+      typeof details?.capture === "string" ? details.capture : (captureInText(item.content ?? "") ?? item.images?.[0]);
     if (!image) return [];
     const page = typeof details?.page === "string" ? details.page : "";
     const title = typeof details?.title === "string" && details.title.trim() ? details.title.trim() : page || "Page";

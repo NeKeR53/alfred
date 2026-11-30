@@ -28,6 +28,7 @@ import { mentionReferences } from "./lib/composerReferences";
 import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
 import { pageCaptures } from "./lib/pageCaptures";
+import { type TurnVerification, turnVerification } from "./lib/verification";
 import type {
   AgentQuestion,
   Conversation,
@@ -623,6 +624,7 @@ const TurnView = memo(function TurnView({
   const images = useMemo(() => (completed ? producedImages(turn) : []), [completed, turn]);
   const files = useMemo(() => (completed ? producedFiles(turn) : []), [completed, turn]);
   const captures = useMemo(() => pageCaptures(turn), [turn]);
+  const verification = useMemo(() => turnVerification(turn), [turn]);
   const entryProps = { cwd, onQuote, onFork, onOpenFile };
   return (
     <>
@@ -642,6 +644,9 @@ const TurnView = memo(function TurnView({
             {blocks.length ? <Entries blocks={blocks} {...entryProps} /> : null}
           </WorkSummary>
           <PageCaptures captures={captures} />
+          {/* La preuve se lit avant le compte rendu qu’elle confirme : « c’est livré » n’est jamais seul. Sans
+              vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
+          {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
           {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} {...entryProps} /> : null}
           <ConversationImages images={images} label="Images du tour" />
           <ConversationFiles files={files} label="Fichiers du tour" />
@@ -661,6 +666,18 @@ const TurnView = memo(function TurnView({
     </>
   );
 });
+
+/** Verdict de la vérification du tour (`Alert` de Socle) : « Vérifié » en succès, « Non vérifié » en alerte. */
+function VerificationNote({ verification }: { verification: TurnVerification }) {
+  return (
+    <Alert
+      tone={verification.verified ? "success" : "warning"}
+      title={verification.verified ? "Vérifié" : "Non vérifié"}
+    >
+      {verification.text}
+    </Alert>
+  );
+}
 
 function report(title: string) {
   return (error: unknown) =>
