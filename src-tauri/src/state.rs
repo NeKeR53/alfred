@@ -57,6 +57,8 @@ fn random_secret() -> [u8; 32] {
 impl AppState {
     pub fn new(data_dir: &Path) -> AppResult<Arc<Self>> {
         std::fs::create_dir_all(data_dir)?;
+        // Les processus d’agent orphelins d’une instance précédente (fermée sans s’arrêter proprement) s’arrêtent.
+        crate::process_tree::init(data_dir);
         let app_db = Connection::open(data_dir.join("alfred.sqlite"))?;
         crate::app_db::migrate(&app_db)?;
         let (events, _) = broadcast::channel(1024);
