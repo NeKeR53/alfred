@@ -175,9 +175,9 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
         files: files(attachments),
         ...(clientId ? { clientId } : {}),
       }),
-    // Codex et Claude Code savent orienter une réponse en cours (Claude Code prend le message entre deux étapes et
-    // poursuit sa tâche) ; ailleurs, l’appelant interrompt puis renvoie.
-    ...(options.provider === "codex" || options.provider === "claude"
+    // Les trois harnais savent orienter une réponse en cours : Codex (`turn/steer`), Claude Code et OpenCode (boîte de
+    // réception) prennent le message entre deux étapes et poursuivent leur tâche.
+    ...(options.provider === "codex" || options.provider === "claude" || options.provider === "opencode"
       ? {
           steer: (message: string, attachments?: readonly InputFile[], clientId?: string) =>
             invoke<void>("agents.steer", {

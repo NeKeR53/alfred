@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
-    now_ms, plan_from_todos, AgentTask, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
+    now_ms, plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Sink};
@@ -109,7 +109,12 @@ pub(super) fn claude_arguments(
         }
         return Ok(args);
     }
-    args.extend(["--include-partial-messages", "--permission-prompt-tool", "stdio"].iter().map(|v| v.to_string()));
+    // `--replay-user-messages` : le CLI renvoie chaque message reçu (`isReplay`), son accusé de réception.
+    args.extend(
+        ["--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio"]
+            .iter()
+            .map(|v| v.to_string()),
+    );
     if let Some(resume) = &options.resume {
         if uuid::Uuid::parse_str(resume).is_err() {
             return Err(AppError::new("Identifiant de session Claude Code invalide."));
@@ -343,6 +348,21 @@ fn decide(tool: &str, autonomy: Autonomy, one_shot: bool) -> Decision {
     }
 }
 
+/// Message de l’utilisateur écrit sur l’entrée du CLI. Son `uuid` est l’identifiant du tour d’Alfred : Claude Code le
+/// renvoie dans son écho (`--replay-user-messages`), qui accuse réception de ce tour-là. Un identifiant qui n’est pas
+/// un UUID n’est pas transmis.
+fn user_message(text: &str, client_id: Option<&str>) -> Value {
+    let mut message = json!({
+        "type": "user",
+        "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        "parent_tool_use_id": null,
+    });
+    if let Some(client) = client_id.filter(|client| uuid::Uuid::parse_str(client).is_ok()) {
+        message["uuid"] = Value::from(client);
+    }
+    message
+}
+
 pub struct Claude {
     process: Arc<LineProcess>,
     inner: Arc<Inner>,
@@ -411,6 +431,12 @@ impl Inner {
             }
             Some("stream_event") => self.handle_stream(&message["event"]),
             Some("assistant") => self.handle_assistant(&message["message"], &message["error"]),
+            // Écho d’un message de l’utilisateur (`--replay-user-messages`) : Claude Code l’a reçu.
+            Some("user") if message["isReplay"] == true => {
+                if let Some(client) = message["uuid"].as_str() {
+                    self.emit(HarnessEvent::delivery(client, DeliveryState::Received));
+                }
+            }
             Some("user") => self.handle_tool_results(&message["message"]["content"]),
             Some("control_request") => {
                 self.handle_control(message["request_id"].as_str().unwrap_or_default(), &message["request"])
@@ -716,7 +742,7 @@ impl Claude {
         Ok(Arc::new(Self { process, inner }))
     }
 
-    pub fn send(&self, text: &str, files: &[InputFile]) -> AppResult<()> {
+    pub fn send(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
         let body = message_text(text, files);
         if body.is_empty() {
             return Ok(());
@@ -734,11 +760,7 @@ impl Claude {
         self.inner.emit(HarnessEvent::status(SessionStatus::Responding));
         // Les fichiers joints sont cités par leur chemin : Claude Code les lit lui-même, images comprises.
         let attached = attached_list(&files.iter().collect::<Vec<_>>());
-        let written = self.process.write(&json!({
-            "type": "user",
-            "message": { "role": "user", "content": [{ "type": "text", "text": format!("{body}{attached}") }] },
-            "parent_tool_use_id": null,
-        }));
+        let written = self.process.write(&user_message(&format!("{body}{attached}"), client_id));
         if written.is_err() {
             // L’échec remonte à l’appelant, qui termine le tour en erreur.
             if let Ok(mut state) = self.inner.state.lock() {
@@ -752,7 +774,7 @@ impl Claude {
     /// tour. Claude Code le prend entre deux étapes (après l’outil en cours), répond et poursuit sa tâche, et le tour
     /// se termine par un seul résultat (essai réel du 2026-11-24, `claude` 2.1 en `stream-json`). Hors réponse, c’est
     /// un envoi ordinaire.
-    pub fn steer(&self, text: &str, files: &[InputFile]) -> AppResult<()> {
+    pub fn steer(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
         let body = message_text(text, files);
         if body.is_empty() {
             return Ok(());
@@ -764,15 +786,11 @@ impl Claude {
             }
             if !state.responding {
                 drop(state);
-                return self.send(text, files);
+                return self.send(text, files, client_id);
             }
         }
         let attached = attached_list(&files.iter().collect::<Vec<_>>());
-        self.process.write(&json!({
-            "type": "user",
-            "message": { "role": "user", "content": [{ "type": "text", "text": format!("{body}{attached}") }] },
-            "parent_tool_use_id": null,
-        }))
+        self.process.write(&user_message(&format!("{body}{attached}"), client_id))
     }
 
     pub fn answer(&self, approval: &str, option: &str) -> AppResult<()> {
@@ -882,6 +900,18 @@ pub fn models() -> Vec<super::session::Model> {
 mod tests {
     use super::*;
 
+    /// Le message porte l’identifiant du tour : Claude Code le renvoie tel quel dans son écho (`isReplay`, essai réel
+    /// du 2026-11-30, `claude` 2.1.323).
+    #[test]
+    fn the_user_message_carries_the_turn_id_for_its_echo() {
+        let turn = "11111111-2222-4333-8444-555555555555";
+        let message = user_message("Bonjour", Some(turn));
+        assert_eq!(message["uuid"], turn);
+        assert_eq!(message["message"]["content"][0]["text"], "Bonjour");
+        assert!(user_message("Bonjour", Some("pas-un-uuid")).get("uuid").is_none());
+        assert!(user_message("Bonjour", None).get("uuid").is_none());
+    }
+
     #[test]
     fn claude_arguments_come_only_from_validated_options() {
         let session = claude_arguments(
@@ -897,6 +927,7 @@ mod tests {
         assert!(session.windows(2).any(|pair| pair == ["--permission-mode", "manual"]));
         assert!(session.windows(2).any(|pair| pair == ["--allowedTools", "Bash(alfred:*)"]), "la CLI passe sans demande");
         assert!(!session.iter().any(|value| value.contains("--mcp-config")), "plus de serveur MCP d’Alfred");
+        assert!(session.iter().any(|value| value == "--replay-user-messages"), "l’écho accuse réception");
 
         let one_shot = claude_arguments(
             &ClaudeOptions { one_shot: true, json_schema: Some(json!({ "type": "object" })), ..ClaudeOptions::default() },

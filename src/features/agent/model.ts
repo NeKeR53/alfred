@@ -71,6 +71,14 @@ export interface Turn {
   items: TurnItem[];
   status: "running" | "done" | "error" | "cancelled";
   error?: string;
+  /**
+   * Remise du message au harnais, tant que le modèle ne le traite pas, d’après les accusés du harnais
+   * (`delivery`) : `sending` (ouverture ou reprise de la session, envoi), `received` (le harnais l’a reçu). Absente :
+   * traité, ou tour d’avant ce suivi. Jamais enregistrée.
+   */
+  delivery?: "sending" | "received";
+  /** Le message n’a pas pu être remis au harnais : le tour a échoué avant que l’agent le lise. */
+  undelivered?: boolean;
   startedAt: number;
   endedAt?: number;
   /**
@@ -168,6 +176,8 @@ export interface ConversationRuntime {
 export interface QueuedMessage {
   id: string;
   message: UserMessage;
+  /** En train de partir (glissé dans la réponse en cours) : il quitte la file dès que le harnais l’a reçu. */
+  sending?: boolean;
 }
 
 /** File plafonnée comme dans OneApp : au-delà, le message est refusé. */
@@ -249,7 +259,7 @@ export function compactForStorage(conversation: Conversation): Conversation {
     value === undefined ? value : boundedActivityContent(value, undefined, MAX_STORED_ACTIVITY_CONTENT);
   return {
     ...conversation,
-    turns: conversation.turns.map((turn) => ({
+    turns: conversation.turns.map(({ delivery: _delivery, ...turn }) => ({
       ...turn,
       items: turn.items.map((item) =>
         item.kind === "activity"

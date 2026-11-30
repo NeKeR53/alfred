@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AttachmentChip,
@@ -28,8 +28,17 @@ import { mentionReferences } from "./lib/composerReferences";
 import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
 import { pageCaptures } from "./lib/pageCaptures";
-import type { AgentQuestion, Conversation, ConversationRuntime, Turn, TurnItem, UserMessage } from "./model";
+import type {
+  AgentQuestion,
+  Conversation,
+  ConversationRuntime,
+  QueuedMessage,
+  Turn,
+  TurnItem,
+  UserMessage,
+} from "./model";
 import { PlacementCard } from "./PlacementCard";
+import { queuedEditable } from "./QueueList";
 import { undoable, useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
@@ -106,10 +115,18 @@ export function finalMessage(turn: Turn): Extract<TurnItem, { kind: "message" }>
   return undefined;
 }
 
-/** Statut de remise du message de l’utilisateur, repris de OneApp : envoyé dès que l’agent a répondu. */
+/**
+ * Remise du message de l’utilisateur, d’après les accusés du harnais (`Turn.delivery`) : en cours d’envoi, reçu, puis
+ * envoyé dès que le modèle le traite. Un tour arrêté avant toute réponse est « interrompu ».
+ */
 export function turnDelivery(turn: Turn): Delivery {
-  const status =
-    turn.status === "done" || turn.items.length ? "sent" : turn.status === "running" ? "pending" : turn.status;
+  const status: Delivery["status"] = turn.undelivered
+    ? "failed"
+    : turn.status === "running" && turn.delivery
+      ? turn.delivery
+      : turn.status === "cancelled" && !turn.items.length
+        ? "cancelled"
+        : "sent";
   return { startedAt: turn.startedAt, status };
 }
 
@@ -413,21 +430,26 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
   );
 }
 
-const UserEntry = memo(function UserEntry({
-  turn,
+/**
+ * Bulle d’un message de l’utilisateur (`ChatMessage`), envoyé ou en file. `delivery` : son état d’envoi, toujours
+ * visible tant qu’il n’est pas remis (D-442 de Socle).
+ */
+function UserBubble({
+  message,
   cwd,
-  onResend,
-  onFork,
+  delivery,
+  meta,
+  actions,
 }: {
-  turn: Turn;
+  message: UserMessage;
   cwd: string;
-  onResend?: () => void;
-  onFork?: () => void;
+  delivery?: "sending" | "queued" | "failed";
+  meta: ReactNode;
+  actions: ReactNode;
 }) {
-  const { attachments, text, references } = turn.user;
+  const { attachments, text, references } = message;
   // Un contexte caché (pour l’agent seul) ne s’affiche pas dans le relevé.
-  const contexts = turn.user.contexts.filter((context) => !context.hidden);
-  const delivery = turnDelivery(turn);
+  const contexts = message.contexts.filter((context) => !context.hidden);
   const mentions = useMemo(() => mentionReferences(references ?? []), [references]);
   const pieces =
     attachments.length || contexts.length ? (
@@ -452,17 +474,91 @@ const UserEntry = memo(function UserEntry({
       role="user"
       // Sans texte, les pièces jointes forment le message : pas de bulle vide sous elles.
       attachments={body ? pieces : null}
-      actions={<MessageActions content={text} onRetry={onResend} onFork={onFork} />}
+      actions={actions}
+      meta={meta}
+      {...(delivery ? { delivery } : {})}
+    >
+      {body ?? pieces}
+    </ChatMessage>
+  );
+}
+
+const UserEntry = memo(function UserEntry({
+  turn,
+  cwd,
+  onResend,
+  onFork,
+}: {
+  turn: Turn;
+  cwd: string;
+  onResend?: () => void;
+  onFork?: () => void;
+}) {
+  const delivery = turnDelivery(turn);
+  // Pas encore pris par le modèle (envoi, ou reçu par le harnais qui le donnera à la prochaine étape) ou non envoyé :
+  // l’état reste visible sous la bulle.
+  const shown =
+    delivery.status === "sending" || delivery.status === "received"
+      ? "sending"
+      : delivery.status === "failed"
+        ? "failed"
+        : undefined;
+  return (
+    <UserBubble
+      message={turn.user}
+      cwd={cwd}
+      delivery={shown}
+      actions={<MessageActions content={turn.user.text} onRetry={onResend} onFork={onFork} />}
       meta={
         <>
           {deliveryLabel(delivery.status)} · <Time value={delivery.startedAt} />
         </>
       }
-    >
-      {body ?? pieces}
-    </ChatMessage>
+    />
   );
 });
+
+/**
+ * Message en file, à la fin du relevé, à sa place dans l’ordre de la file (D-442 de Socle) : il partira après le tour
+ * en cours. Il se modifie en place, part tout de suite ou se retire ; la file au-dessus de la saisie le réordonne.
+ */
+export function QueuedEntry({
+  conversationId,
+  cwd,
+  item,
+  running,
+}: {
+  conversationId: string;
+  cwd: string;
+  item: QueuedMessage;
+  /** Un tour est en cours : le message part à sa fin ; sinon (après une erreur ou un arrêt), il attend l’utilisateur. */
+  running: boolean;
+}) {
+  const sendNow = useAgents((state) => state.sendQueuedNow);
+  const unqueue = useAgents((state) => state.unqueue);
+  const editQueued = useAgents((state) => state.editQueued);
+  const { message } = item;
+  // Comme « Modifier » de la file : pas pour un message avec pièces jointes, texte collé ou références.
+  const editable = queuedEditable(message) && !message.references?.length;
+  return (
+    <UserBubble
+      message={message}
+      cwd={cwd}
+      delivery={item.sending ? "sending" : "queued"}
+      actions={
+        item.sending ? null : (
+          <MessageActions
+            content={message.text}
+            onEdit={editable ? (text) => editQueued(conversationId, item.id, text) : undefined}
+            onSendNow={() => void sendNow(conversationId, item.id).catch(report("Message non envoyé"))}
+            onRemove={() => void unqueue(conversationId, item.id)}
+          />
+        )
+      }
+      meta={item.sending ? "Envoi en cours" : running ? "En file · part après ce tour" : "En file · en attente"}
+    />
+  );
+}
 
 /**
  * Tour de la conversation. Mémorisé sur ses propriétés : pendant qu’un agent écrit, les tours terminés gardent le même
@@ -705,6 +801,15 @@ export function Transcript({
               />
             );
           })}
+          {runtime.queued.map((item) => (
+            <QueuedEntry
+              key={item.id}
+              conversationId={conversationId}
+              cwd={cwd}
+              item={item}
+              running={lastTurn?.status === "running"}
+            />
+          ))}
           {runtime.questions.map((placement) => (
             <QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />
           ))}

@@ -34,6 +34,11 @@ export interface ApprovalRequest {
 
 export type HarnessEvent =
   | { type: "status"; status: SessionStatus }
+  /**
+   * Remise du message `clientId` (identifiant du tour), dite par le harnais : `received` (il l’a reçu), `processing`
+   * (le modèle le traite).
+   */
+  | { type: "delivery"; clientId: string; state: "received" | "processing" }
   | {
       type: "message";
       itemId: string;

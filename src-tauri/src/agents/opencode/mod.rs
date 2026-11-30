@@ -3,8 +3,10 @@
 //! jeton de la CLI `alfred` est propre à chaque conversation (variables d’environnement du processus).
 //!
 //! - Le mot de passe du serveur, le jeton d’appairage et le jeton des outils restent dans ce module.
-//! - OpenCode fusionne des demandes envoyées à la suite dans une même exécution : une demande ne part qu’à la fin de
-//!   l’exécution précédente ; la file reste celle de l’interface, et `steer` n’est pas proposé.
+//! - Chaque demande passe par la boîte de réception d’OpenCode : `session.inbox.enqueued` en accuse réception,
+//!   `session.inbox.delivered` dit que le modèle la prend (événements `delivery`). Une demande ordinaire ne part qu’à la
+//!   fin de l’exécution précédente ; `steer` en glisse une dans l’exécution en cours (`delivery: "steer"`), que le
+//!   modèle prend entre deux étapes. La file d’attente reste celle de l’interface.
 //! - `/api/event` est volatil et sans identifiant SSE : après une reconnexion ou un trou dans le `seq` durable, ce
 //!   qui a été manqué est relu par `session.message.list`.
 
@@ -28,7 +30,7 @@ use serde_json::{json, Value};
 use server::{unavailable, Server};
 use tokio::sync::{watch, Mutex};
 
-use super::event::{HarnessEvent, SessionStatus};
+use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink};
 use crate::error::{AppError, AppResult};
 
@@ -255,7 +257,7 @@ impl OpenCode {
             return Ok(());
         }
         let _sending = self.send_lock.lock().await;
-        // OpenCode fusionnerait cette demande avec l’exécution en cours : on attend sa fin.
+        // OpenCode glisserait cette demande dans l’exécution en cours : on attend sa fin, qui terminerait sinon ce tour.
         let mut running = self.running.subscribe();
         let idle = tokio::time::timeout(PREVIOUS_RUN_WAIT, running.wait_for(|running| !running))
             .await
@@ -263,6 +265,28 @@ impl OpenCode {
         if !idle {
             return Err(AppError::new("OpenCode prépare déjà une réponse dans cette session."));
         }
+        self.prompt(&text, files, client_id, false).await
+    }
+
+    /// Glisse un message dans l’exécution en cours : OpenCode le donne au modèle entre deux étapes, et la même exécution
+    /// se poursuit ; sa fin clôt le tour du message orienté. Hors exécution, c’est un envoi ordinaire.
+    pub async fn steer(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
+        let text = message_text(text, files);
+        if text.is_empty() {
+            return Ok(());
+        }
+        if !*self.running.borrow() {
+            return self.send(&text, files, client_id).await;
+        }
+        let _sending = self.send_lock.lock().await;
+        if !*self.running.borrow() {
+            return Err(AppError::new("OpenCode ne prépare plus de réponse à orienter."));
+        }
+        self.prompt(&text, files, client_id, true).await
+    }
+
+    /// `POST /api/session/{id}/prompt` : la demande entre dans la boîte de réception d’OpenCode.
+    async fn prompt(&self, text: &str, files: &[InputFile], client_id: Option<&str>, steer: bool) -> AppResult<()> {
         let files = files
             .iter()
             .map(|file| {
@@ -271,24 +295,31 @@ impl OpenCode {
                 Ok(json!({ "uri": uri.to_string(), "name": file.name }))
             })
             .collect::<AppResult<Vec<_>>>()?;
-        let mut prompt = json!({ "text": text, "files": files });
+        let mut prompt = json!({ "text": text, "files": files, "delivery": "steer" });
         if let Some(client_id) = client_id {
             prompt["metadata"] = json!({ CLIENT_ID_METADATA: client_id });
         }
         let prompt: types::SessionPromptBody = body(prompt)?;
-        self.running.send_replace(true);
-        self.emit(HarnessEvent::status(SessionStatus::Responding));
+        if !steer {
+            self.running.send_replace(true);
+            self.emit(HarnessEvent::status(SessionStatus::Responding));
+        }
         match self.server.api.session_prompt(&self.opencode_id()?, &prompt).await {
             Ok(response) => {
                 let message = json_of(&response.into_inner());
                 if let (Ok(mut state), Some(id)) = (self.state.lock(), message["data"]["id"].as_str()) {
-                    state.user_message_id = Some(id.to_owned());
+                    // Un message orienté ne remplace pas le point de départ d’un rattrapage : celui de l’exécution.
+                    if !steer || state.user_message_id.is_none() {
+                        state.user_message_id = Some(id.to_owned());
+                    }
                 }
                 Ok(())
             }
             Err(error) => {
-                // L’échec remonte à l’appelant, qui termine le tour en erreur.
-                self.running.send_replace(false);
+                // L’échec remonte à l’appelant, qui termine le tour en erreur (ou interrompt pour un message orienté).
+                if !steer {
+                    self.running.send_replace(false);
+                }
                 Err(api_error(error))
             }
         }
@@ -482,8 +513,14 @@ async fn resync(session: Arc<OpenCode>) {
     messages.reverse();
     let Some(start) = messages.iter().position(|message| message["id"] == user_message.as_str()) else { return };
     let mut end = None;
-    for message in &messages[start + 1..] {
-        if message["type"] == "assistant" {
+    for message in &messages[start..] {
+        if message["type"] == "user" {
+            // Un message relu est dans l’historique : reçu et pris par le modèle, même si le direct l’a manqué.
+            if let Some(client) = mapping::client_id(message) {
+                session.emit(HarnessEvent::delivery(client, DeliveryState::Received));
+                session.emit(HarnessEvent::delivery(client, DeliveryState::Processing));
+            }
+        } else if message["type"] == "assistant" {
             for event in mapping::assistant_events(message) {
                 session.emit(event);
             }

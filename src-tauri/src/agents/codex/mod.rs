@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use super::content::{content_files, is_document, pretty, readable};
 use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
-    now_ms, AgentTask, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
+    now_ms, AgentTask, DeliveryState, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
@@ -510,6 +510,10 @@ impl Inner {
                     read::<g::ItemStartedNotification>(params).map(|notification| notification.item)
                 };
                 let Some(item) = item else { return };
+                // Le message de l’utilisateur entre dans le fil de Codex : le modèle le traite (même orienté).
+                if let (false, g::ThreadItem::UserMessageThreadItem { client_id: Some(client), .. }) = (completed, &item) {
+                    self.emit(HarnessEvent::delivery(client, DeliveryState::Processing));
+                }
                 let tasks = self.state.lock().map(|mut state| track_tasks(&mut state.tasks, &item, completed)).unwrap_or_default();
                 for task in tasks {
                     self.emit(HarnessEvent::Task(task));
@@ -818,6 +822,10 @@ impl Codex {
         if let Ok(mut state) = self.inner.state.lock() {
             state.turn_id = Some(turn);
         }
+        // La réponse à `turn/start` est l’accusé de réception de Codex.
+        if let Some(client) = client_id {
+            self.inner.emit(HarnessEvent::delivery(client, DeliveryState::Received));
+        }
         Ok(())
     }
 
@@ -837,7 +845,11 @@ impl Codex {
         if let Some(client) = client_id {
             params["clientUserMessageId"] = json!(client);
         }
-        self.rpc.request("turn/steer", typed::<g::TurnSteerParams>(params)?).await.map(|_| ())
+        self.rpc.request("turn/steer", typed::<g::TurnSteerParams>(params)?).await?;
+        if let Some(client) = client_id {
+            self.inner.emit(HarnessEvent::delivery(client, DeliveryState::Received));
+        }
+        Ok(())
     }
 
     pub fn answer(&self, approval: &str, option: &str) -> AppResult<()> {

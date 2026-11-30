@@ -264,9 +264,27 @@ impl AgentTask {
     }
 }
 
+/// Étape de la remise d’un message de l’utilisateur, dite par le harnais lui-même, jamais supposée.
+///
+/// - `received` : le harnais a le message (OpenCode : `session.inbox.enqueued` ; Codex : réponse à `turn/start` ou
+///   `turn/steer` ; Claude Code : écho `isReplay` de `--replay-user-messages`) ;
+/// - `processing` : le modèle le traite (OpenCode : `session.inbox.delivered` ; Codex : `turn/started`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeliveryState {
+    Received,
+    Processing,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum HarnessEvent {
+    /// Remise du message `client_id` (identifiant du tour d’Alfred).
+    Delivery {
+        #[serde(rename = "clientId")]
+        client_id: String,
+        state: DeliveryState,
+    },
     Status {
         status: SessionStatus,
     },
@@ -323,6 +341,10 @@ impl HarnessEvent {
 
     pub fn delta(item_id: impl Into<String>, content: impl Into<String>) -> Self {
         Self::ActivityDelta { item_id: item_id.into(), content: content.into() }
+    }
+
+    pub fn delivery(client_id: impl Into<String>, state: DeliveryState) -> Self {
+        Self::Delivery { client_id: client_id.into(), state }
     }
 
     pub fn text(item_id: impl Into<String>, content: impl Into<String>, replace: bool) -> Self {

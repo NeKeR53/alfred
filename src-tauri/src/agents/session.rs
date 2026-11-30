@@ -567,14 +567,14 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         }
     }
     match (&entry.driver, steer) {
-        (Driver::Claude(claude), false) => claude.send(&text, &files),
+        (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,
         (Driver::Codex(codex), true) => codex.steer(&text, &files, client_id.as_deref()).await,
         // Claude Code prend le message entre deux étapes et poursuit sa tâche (voir `Claude::steer`).
-        (Driver::Claude(claude), true) => claude.steer(&text, &files),
+        (Driver::Claude(claude), true) => claude.steer(&text, &files, client_id.as_deref()),
         (Driver::Opencode(opencode), false) => opencode.send(&text, &files, client_id.as_deref()).await,
-        // OpenCode fusionnerait le message avec l’exécution en cours.
-        (_, true) => Err(AppError::new("Cet agent ne peut pas orienter la réponse en cours.")),
+        // OpenCode le donne au modèle entre deux étapes de l’exécution en cours (voir `OpenCode::steer`).
+        (Driver::Opencode(opencode), true) => opencode.steer(&text, &files, client_id.as_deref()).await,
     }?;
     Ok(Value::Null)
 }

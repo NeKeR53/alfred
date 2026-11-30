@@ -8,7 +8,7 @@ use crate::agents::content::MAX_IMAGE_DATA_URL;
 use crate::agents::event::{
     ActionType as AgentActionType, Activity as AgentActivity, ActivityAction as AgentActivityAction,
     ActivityKind as AgentActivityKind, ActivityStatus as AgentActivityStatus, ApprovalOption, ApprovalRequest,
-    plan_from_todos, HarnessEvent as NativeAgentEvent, OptionKind,
+    plan_from_todos, DeliveryState, HarnessEvent as NativeAgentEvent, OptionKind,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -158,6 +158,13 @@ pub(super) struct LiveMapper {
     tools: HashMap<String, ToolCall>,
     /// Réflexions déjà annoncées : la première fraction ouvre l’activité « Analyse ».
     reasoning: std::collections::HashSet<String>,
+    /// Messages de la boîte de réception d’OpenCode (`inboxID`) et tour d’Alfred qu’ils portent.
+    inbox: HashMap<String, String>,
+}
+
+/// Tour d’Alfred porté par un message de l’utilisateur (métadonnée `alfredClientId`).
+pub(super) fn client_id(payload: &Value) -> Option<&str> {
+    payload["metadata"][CLIENT_ID_METADATA].as_str().filter(|id| !id.is_empty())
 }
 
 impl LiveMapper {
@@ -165,6 +172,21 @@ impl LiveMapper {
         let data = &event.data;
         let message_id = data["assistantMessageID"].as_str().unwrap_or("message");
         match event.kind.as_str() {
+            // Accusé de réception : le message est dans la boîte d’OpenCode, avant même la réponse HTTP.
+            "session.inbox.enqueued" => {
+                let (Some(inbox), Some(client)) = (data["inboxID"].as_str(), client_id(&data["item"]["payload"])) else {
+                    return Vec::new();
+                };
+                self.inbox.insert(inbox.to_owned(), client.to_owned());
+                vec![NativeAgentEvent::delivery(client, DeliveryState::Received)]
+            }
+            // Le modèle prend le message : au début de l’exécution, ou entre deux étapes pour un message orienté.
+            "session.inbox.delivered" => data["inboxID"]
+                .as_str()
+                .and_then(|inbox| self.inbox.remove(inbox))
+                .map(|client| NativeAgentEvent::delivery(client, DeliveryState::Processing))
+                .into_iter()
+                .collect(),
             "session.text.delta" => vec![NativeAgentEvent::Message {
                 item_id: text_item(message_id, &data["ordinal"]),
                 content: data["delta"].as_str().unwrap_or_default().to_owned(),
@@ -582,6 +604,62 @@ mod tests {
             ExecutionEnd::from_event("session.execution.interrupted", &json!({})),
             Some(ExecutionEnd::Interrupted)
         );
+    }
+
+    /// Séquence réelle d’OpenCode 2.3 (Big Pickle) : un message, puis un second orienté pendant la réponse
+    /// (`delivery: "steer"`). Chaque message est reçu (`inbox.enqueued`) puis pris par le modèle (`inbox.delivered`),
+    /// le second entre deux étapes ; une seule fin d’exécution clôt les deux.
+    #[test]
+    fn a_real_steered_exchange_acknowledges_each_message_in_order() {
+        let mut decoder = SseDecoder::default();
+        let raw = include_bytes!("fixtures/inbox-steer.sse");
+        // Le flux arrive en morceaux arbitraires : le découpage ne change rien.
+        let payloads: Vec<String> = raw.chunks(97).flat_map(|chunk| decoder.push(chunk)).collect();
+        let mut live = LiveMapper::default();
+        let mut deliveries = Vec::new();
+        let mut texts = Vec::new();
+        let mut ends = Vec::new();
+        let mut last_seq = None;
+        for payload in &payloads {
+            let event = ServerEvent::parse(payload).expect("événement lisible");
+            if let Some(seq) = event.seq {
+                // Croissant, pas forcément contigu : le flux réel saute le 24 (après la fin d’exécution), sans coupure.
+                assert!(last_seq.is_none_or(|last| seq > last), "seq croissant");
+                last_seq = Some(seq);
+            }
+            if let Some(end) = ExecutionEnd::from_event(&event.kind, &event.data) {
+                ends.push(end);
+            }
+            for mapped in live.map(&event) {
+                match mapped {
+                    NativeAgentEvent::Delivery { client_id, state } => deliveries.push((client_id, state)),
+                    NativeAgentEvent::Message { item_id, content, replace: Some(true) } => texts.push((item_id, content)),
+                    _ => {}
+                }
+            }
+        }
+        use DeliveryState::{Processing, Received};
+        assert_eq!(
+            deliveries,
+            vec![
+                ("t1".to_owned(), Received),
+                ("t1".to_owned(), Processing),
+                ("t2".to_owned(), Received),
+                ("t2".to_owned(), Processing),
+            ]
+        );
+        assert_eq!(texts.len(), 2);
+        assert_ne!(texts[0].0, texts[1].0, "chaque message a sa réponse");
+        assert_eq!(texts[0].1, "bonjour");
+        assert_eq!(ends, vec![ExecutionEnd::Succeeded]);
+    }
+
+    #[test]
+    fn an_inbox_message_without_alfred_id_is_ignored() {
+        let mut live = LiveMapper::default();
+        let enqueued = event("session.inbox.enqueued", json!({ "inboxID": "msg_1", "item": { "payload": { "text": "x" } } }));
+        assert!(live.map(&enqueued).is_empty());
+        assert!(live.map(&event("session.inbox.delivered", json!({ "inboxID": "msg_1" }))).is_empty());
     }
 
     #[test]

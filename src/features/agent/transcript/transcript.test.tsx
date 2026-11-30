@@ -131,9 +131,13 @@ describe("question de l’agent", () => {
 
 describe("présentation d’un tour", () => {
   it("donne la remise du message comme OneApp", () => {
-    expect(turnDelivery(turn("t", { status: "running", items: [] })).status).toBe("pending");
+    expect(turnDelivery(turn("t", { status: "running", items: [], delivery: "sending" })).status).toBe("sending");
+    expect(turnDelivery(turn("t", { status: "running", items: [], delivery: "received" })).status).toBe("received");
+    // Le modèle traite le message : envoyé, même avant sa première réponse.
+    expect(turnDelivery(turn("t", { status: "running", items: [] })).status).toBe("sent");
     expect(turnDelivery(turn("t", { status: "running" })).status).toBe("sent");
-    expect(turnDelivery(turn("t", { status: "error", items: [] })).status).toBe("error");
+    expect(turnDelivery(turn("t", { status: "error", items: [], undelivered: true })).status).toBe("failed");
+    expect(turnDelivery(turn("t", { status: "cancelled", items: [] })).status).toBe("cancelled");
     expect(turnDelivery(turn("t", { status: "cancelled", items: [] })).status).toBe("cancelled");
   });
 

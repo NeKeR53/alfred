@@ -344,6 +344,115 @@ describe("conversation d’agent · un tour", () => {
   });
 });
 
+describe("conversation d’agent · remise d’un message", () => {
+  it("suit les accusés du harnais : en cours d’envoi, reçu, puis traité", async () => {
+    const id = start({ provider: "opencode", model: "opencode/big-pickle" });
+    await useAgents.getState().send(id, message("Bonjour"));
+    const turnId = lastTurn(id).id;
+    expect(lastTurn(id).delivery).toBe("sending");
+    // Un accusé pour un autre message ne change rien ; un accusé « reçu » arrivé après « traité » non plus.
+    sessions[0].emit({ type: "delivery", clientId: "autre", state: "received" });
+    expect(lastTurn(id).delivery).toBe("sending");
+    sessions[0].emit({ type: "delivery", clientId: turnId, state: "received" });
+    expect(lastTurn(id).delivery).toBe("received");
+    sessions[0].emit({ type: "delivery", clientId: turnId, state: "processing" });
+    expect(lastTurn(id).delivery).toBeUndefined();
+    sessions[0].emit({ type: "delivery", clientId: turnId, state: "received" });
+    expect(lastTurn(id).delivery).toBeUndefined();
+    expect(sessions[0].session.send).toHaveBeenCalledWith("Bonjour", [], turnId);
+  });
+
+  it("une première réponse vaut traitement, même sans accusé du harnais", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "message", itemId: "m1", content: "Je regarde.", replace: true });
+    flushAgentUpdates();
+    expect(lastTurn(id).delivery).toBeUndefined();
+  });
+
+  it("un message qui n’a pas pu partir est « non envoyé », et rien n’en reste à la fin du tour", async () => {
+    vi.mocked(createSession).mockRejectedValueOnce(new Error("OpenCode n’a pas démarré son serveur local."));
+    const id = start({ provider: "opencode" });
+    await useAgents.getState().send(id, message("Un"));
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
+    expect(lastTurn(id)).toMatchObject({ undelivered: true, error: "OpenCode n’a pas démarré son serveur local." });
+    expect(lastTurn(id).delivery).toBeUndefined();
+  });
+
+  it("un message reçu puis en échec n’est pas « non envoyé » : l’erreur est celle de la réponse", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "delivery", clientId: lastTurn(id).id, state: "received" });
+    sessions[0].emit({ type: "error", message: "Le modèle a échoué." });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
+    expect(lastTurn(id).undelivered).toBeUndefined();
+  });
+
+  it("l’envoi part pendant la photo de l’espace, pas après", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const previous = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) =>
+      command === "space.turnStart" ? new Promise((resolve) => (release = resolve)) : previous(command, args),
+    );
+    const id = start();
+    const sending = useAgents.getState().send(id, message("Un"));
+    // La session s’ouvre déjà ; le message attend la photo.
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
+    expect(sessions[0].session.send).not.toHaveBeenCalled();
+    release({ tree: "debut1" });
+    await sending;
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("arrêter pendant l’ouverture de la session ne laisse pas une session sourde au message suivant", async () => {
+    let open: (value: HarnessSession) => void = () => undefined;
+    const real = vi.mocked(createSession).getMockImplementation()!;
+    vi.mocked(createSession).mockImplementationOnce((options) =>
+      new Promise((resolve) => (open = (value) => resolve(value))).then(() => real(options)),
+    );
+    const id = start();
+    const sending = useAgents.getState().send(id, message("Un"));
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
+    await useAgents.getState().cancel(id);
+    expect(lastTurn(id)).toMatchObject({ status: "cancelled" });
+    open({} as HarnessSession);
+    await sending;
+    // La session ouverte trop tard est fermée, sans envoi ; le message suivant en ouvre une neuve qui répond.
+    expect(sessions[0].session.send).not.toHaveBeenCalled();
+    expect(sessions[0].session.close).toHaveBeenCalled();
+    const live = await answeredTurn(id, "Deux", "Réponse deux.");
+    expect(live).toBe(sessions[1]);
+  });
+
+  it("OpenCode : « Envoyer maintenant » glisse le message dans la réponse, qui le montre en cours d’envoi", async () => {
+    const id = start({ provider: "opencode", model: "opencode/big-pickle" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    let accept: () => void = () => undefined;
+    sessions[0].session.steer.mockImplementationOnce(
+      (_text: string, _files: unknown, clientId: string) =>
+        new Promise<void>((resolve) => {
+          accept = () => {
+            // OpenCode accuse réception sur son flux avant de rendre la réponse HTTP.
+            sessions[0].emit({ type: "delivery", clientId, state: "received" });
+            resolve();
+          };
+        }),
+    );
+    await useAgents.getState().send(id, message("Deux"));
+    const [queued] = runtime(id).queued;
+    const steering = useAgents.getState().sendQueuedNow(id, queued.id);
+    await vi.waitFor(() => expect(runtime(id).queued[0]?.sending).toBe(true));
+    accept();
+    await steering;
+    expect(runtime(id).queued).toEqual([]);
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
+    expect(lastTurn(id)).toMatchObject({ id: queued.id, status: "running", delivery: "received" });
+    sessions[0].emit({ type: "delivery", clientId: queued.id, state: "processing" });
+    expect(lastTurn(id).delivery).toBeUndefined();
+  });
+});
+
 describe("conversation d’agent · changement de réglages", () => {
   it("changer de modèle entre deux messages ferme l’ancienne session sans terminer le nouveau tour", async () => {
     const id = start();

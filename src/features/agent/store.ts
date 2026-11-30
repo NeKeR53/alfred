@@ -177,6 +177,8 @@ interface AgentState {
   sendQueuedNow: (id: string, queuedId: string, options?: Pick<SendOptions, "keepReply">) => Promise<void>;
   /** Retire un message de la file et le rend, pour le remettre dans la saisie. */
   unqueue: (id: string, queuedId: string) => UserMessage | undefined;
+  /** Change le texte d’un message de la file, modifié en place dans le relevé ; vide, il est refusé. */
+  editQueued: (id: string, queuedId: string, text: string) => void;
   cancel: (id: string) => Promise<void>;
   /** Arrête une seule tâche de l’agent (commande de fond, sous-agent) ; rejette si le harnais ne sait pas le faire. */
   stopTask: (id: string, taskId: string) => Promise<void>;
@@ -224,6 +226,11 @@ const announced = new Set<string>();
 const itemTurns = new Map<string, Map<string, string>>();
 /** Conversations dont un message est en train d’être glissé dans la réponse : la surveillance du silence attend. */
 const steering = new Set<string>();
+/**
+ * Accusés reçus pour un message qui n’est pas encore un tour : celui qu’on glisse dans la réponse en cours. Le
+ * harnais peut accuser réception avant de rendre la main ; le tour créé ensuite reprend cet état.
+ */
+const earlyDeliveries = new Map<string, "received" | "processing">();
 
 /** Durée de repos après laquelle la session CLI d’une conversation est fermée pour libérer son processus. */
 export const IDLE_SESSION_MS = 10 * 60_000;
@@ -410,7 +417,10 @@ export const useAgents = create<AgentState>((set, get) => {
       failedSaves.delete(id);
       return true;
     }
-    const queued = get().runtime[id]?.queued ?? [];
+    const queued = (get().runtime[id]?.queued ?? []).map(({ id: queuedId, message: queuedMessage }) => ({
+      id: queuedId,
+      message: queuedMessage,
+    }));
     try {
       await invoke("conversations.save", {
         conversation: { ...compactForStorage(conversation), ...(queued.length ? { queued } : {}) },
@@ -528,8 +538,9 @@ export const useAgents = create<AgentState>((set, get) => {
       if (!last) return latest;
       // Une réponse qui se termine par une question bloquante attend l’utilisateur, comme dans OneApp.
       question = status === "done" ? finalQuestion(lastAssistantText(last)) : undefined;
+      const { delivery: _delivery, ...settled } = last;
       const finished = {
-        ...last,
+        ...settled,
         status,
         endedAt: Date.now(),
         ...ending,
@@ -679,14 +690,57 @@ export const useAgents = create<AgentState>((set, get) => {
     const conversation = current(id);
     const turn = conversation?.turns.at(-1);
     if (!conversation || turn?.status !== "running") return;
+    // Le message repart dans une session neuve : il n’est plus reçu tant qu’elle n’en a pas accusé réception.
+    patchTurn(id, (latest) => ({ ...latest, delivery: "sending" }));
     try {
       const session = await ensureSession(conversation, turn.id);
       await session.send(outgoingText(turn.user), turn.user.attachments, turn.id);
     } catch (error) {
-      stopSession(id);
-      patchTurn(id, (latest) => ({ ...latest, error: message(error) }));
+      failDelivery(id, turn.id, error);
       await finishTurn(id, "error");
     }
+  };
+
+  /** Le message du tour n’a pas pu être remis : la session est fermée et le tour finit en échec d’envoi. */
+  const failDelivery = (id: string, turnId: string, error: unknown) => {
+    // Comme `fail` de OneApp : le CLI qui n’a pas pu démarrer ou recevoir le message est fermé.
+    stopSession(id);
+    patchConversation(id, (conversation) => ({
+      ...conversation,
+      turns: conversation.turns.map((turn) =>
+        turn.id === turnId
+          ? { ...turn, error: message(error), ...(turn.delivery ? { undelivered: true, delivery: undefined } : {}) }
+          : turn,
+      ),
+    }));
+  };
+
+  /**
+   * Accusé du harnais pour le message `clientId` : il ne fait qu’avancer (envoi, reçu, traité). Un accusé arrivé
+   * avant son tour (message glissé dans la réponse) est gardé pour lui.
+   */
+  const acknowledge = (id: string, clientId: string, state: "received" | "processing") => {
+    const turn = current(id)?.turns.find((candidate) => candidate.id === clientId);
+    if (!turn) {
+      if (
+        get().runtime[id]?.queued.some((item) => item.id === clientId) &&
+        earlyDeliveries.get(clientId) !== "processing"
+      )
+        earlyDeliveries.set(clientId, state);
+      return;
+    }
+    if (turn.status !== "running" || !turn.delivery) return;
+    if (state === "received" && turn.delivery !== "sending") return;
+    patchConversation(id, (conversation) => ({
+      ...conversation,
+      turns: conversation.turns.map((candidate) =>
+        candidate.id === clientId
+          ? state === "processing"
+            ? (({ delivery: _delivery, ...rest }) => rest)(candidate)
+            : { ...candidate, delivery: "received" as const }
+          : candidate,
+      ),
+    }));
   };
 
   /**
@@ -704,7 +758,12 @@ export const useAgents = create<AgentState>((set, get) => {
       id,
       (conversation) => ({
         ...conversation,
-        turns: conversation.turns.map((turn) => (turn.id === turnId ? change(turn) : turn)),
+        turns: conversation.turns.map((turn) => {
+          if (turn.id !== turnId) return turn;
+          // Le harnais répond : son message est traité, même s’il n’en a pas dit plus.
+          const { delivery: _delivery, ...changed } = change(turn);
+          return changed;
+        }),
       }),
       { stream: true },
     );
@@ -730,14 +789,21 @@ export const useAgents = create<AgentState>((set, get) => {
           return;
         }
       }
-      if (event.type !== "status" || event.status === "idle" || event.status === "closed") {
-        // Reprise confirmée (ou tour fini) : les erreurs retenues reviennent au tour.
+      if (
+        (event.type !== "status" && event.type !== "delivery") ||
+        (event.type === "status" && (event.status === "idle" || event.status === "closed"))
+      ) {
+        // Reprise confirmée (ou tour fini) : les erreurs retenues reviennent au tour. Un accusé de réception ne la
+        // confirme pas : Claude Code renvoie le message avant de refuser une session introuvable.
         resuming.delete(id);
         const [error] = pendingResume.errors.slice(-1);
         if (error) patchTurn(id, (turn) => ({ ...turn, error }));
       }
     }
     switch (event.type) {
+      case "delivery":
+        acknowledge(id, event.clientId, event.state);
+        return;
       case "session":
         patchConversation(id, (conversation) => ({ ...conversation, sessionId: event.sessionId }));
         return;
@@ -872,8 +938,11 @@ export const useAgents = create<AgentState>((set, get) => {
     // Comme OneApp : seul un message de texte se glisse dans une réponse qui s’écrit ; des pièces jointes, des
     // collages ou des références (contexte de session dans OneApp) font interrompre la réponse.
     // Claude Code reçoit pièces jointes et contextes comme du texte (des chemins) : tout message peut orienter sa réponse.
+    // OpenCode reçoit les pièces jointes par leur adresse, dans le message orienté comme dans un envoi.
+    const provider = current(id)?.provider;
     const plain =
-      current(id)?.provider === "claude" ||
+      provider === "claude" ||
+      provider === "opencode" ||
       (!queued.message.attachments.length && !queued.message.contexts.length && !queued.message.references?.length);
     if (
       running &&
@@ -884,12 +953,23 @@ export const useAgents = create<AgentState>((set, get) => {
       !state.questions.length &&
       !steering.has(id)
     ) {
-      const turn: Turn = { id: queued.id, user: queued.message, items: [], status: "running", startedAt: Date.now() };
       steering.add(id);
+      // Le message quitte la file à l’accusé du harnais ; d’ici là, il se montre « en cours d’envoi ».
+      setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
       try {
-        await live.steer(outgoingText(queued.message), queued.message.attachments, turn.id);
+        await live.steer(outgoingText(queued.message), queued.message.attachments, queued.id);
         if (sessions.get(id)?.session !== live || !get().runtime[id]?.queued.some((item) => item.id === queuedId))
           return;
+        const ack = earlyDeliveries.get(queuedId);
+        earlyDeliveries.delete(queuedId);
+        const turn: Turn = {
+          id: queued.id,
+          user: queued.message,
+          items: [],
+          status: "running",
+          startedAt: Date.now(),
+          ...(ack === "processing" ? {} : { delivery: ack ?? "sending" }),
+        };
         // Le tour orienté se termine ici ; la suite de la réponse appartient au nouveau message.
         setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
         patchConversation(id, (latest) => {
@@ -921,6 +1001,10 @@ export const useAgents = create<AgentState>((set, get) => {
         return;
       } catch {
         // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part.
+        earlyDeliveries.delete(queuedId);
+        setQueue(id, (items) =>
+          items.map((item) => (item.id === queuedId ? { id: item.id, message: item.message } : item)),
+        );
         if (sessions.get(id)?.session !== live) return;
       } finally {
         steering.delete(id);
@@ -995,6 +1079,12 @@ export const useAgents = create<AgentState>((set, get) => {
         session = await open(undefined);
       }
     } else session = await open(undefined);
+    // Arrêtée ou remplacée pendant l’ouverture (« Arrêter », autre envoi) : ses événements seraient tous ignorés, et le
+    // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
+    if (generations.get(conversation.id) !== generation) {
+      void session.close().catch(() => undefined);
+      throw new Error("L’envoi a été arrêté pendant l’ouverture de la session.");
+    }
     sessions.set(conversation.id, { session, signature: wanted });
     return session;
   };
@@ -1009,6 +1099,7 @@ export const useAgents = create<AgentState>((set, get) => {
       user: userMessage,
       items: [],
       status: "running",
+      delivery: "sending",
       startedAt: Date.now(),
       ...(retryOf ? { retryOf } : {}),
     };
@@ -1033,17 +1124,21 @@ export const useAgents = create<AgentState>((set, get) => {
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting" }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
+    // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
+    // le message ne part qu’après la photo, avant que l’agent puisse écrire.
+    const opening = ensureSession(current(id) ?? conversation, turn.id);
+    opening.catch(() => undefined);
     // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit.
     const start = await startSnapshot();
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
-      const session = await ensureSession(current(id) ?? conversation, turn.id);
+      const session = await opening;
+      // Arrêté pendant l’ouverture : le message ne part pas.
+      if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       await session.send(outgoingText(userMessage), userMessage.attachments, turn.id);
     } catch (error) {
-      // Comme `fail` de OneApp : le CLI qui n’a pas pu démarrer ou recevoir le message est fermé.
-      if (current(id)?.turns.at(-1)?.id !== turn.id) return;
-      stopSession(id);
-      patchTurn(id, (latest) => ({ ...latest, error: message(error) }));
+      if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
+      failDelivery(id, turn.id, error);
       await finishTurn(id, "error");
     }
   };
@@ -1120,6 +1215,7 @@ export const useAgents = create<AgentState>((set, get) => {
     reset: () => {
       itemTurns.clear();
       steering.clear();
+      earlyDeliveries.clear();
       pendingStream.clear();
       clearTimeout(streamTimer);
       streamTimer = undefined;
@@ -1483,6 +1579,15 @@ export const useAgents = create<AgentState>((set, get) => {
         if (deliveries.get(id) === delivery) deliveries.delete(id);
       });
       return delivery;
+    },
+
+    editQueued(id, queuedId, text) {
+      if (!text.trim()) throw new Error("Saisissez un message.");
+      setQueue(id, (queued) =>
+        queued.map((item) =>
+          item.id === queuedId && !item.sending ? { ...item, message: { ...item.message, text } } : item,
+        ),
+      );
     },
 
     unqueue(id, queuedId) {

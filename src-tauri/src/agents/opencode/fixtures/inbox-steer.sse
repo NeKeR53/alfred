@@ -1,0 +1,68 @@
+data: {"id":"evt_22db64181001yh575vxPWJJ6WQ","created":1796063248769,"type":"session.created","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","slug":"curious-garden","version":"2.3.2","projectID":"global","location":{"directory":"/espace"},"subpath":"","model":{"id":"big-pickle","providerID":"opencode"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":0,"version":1}}
+
+data: {"id":"evt_22db642a800276kiHuJLxDKrBF","created":1796063249064,"type":"session.inbox.enqueued","data":{"inboxID":"msg_22db641b0001LiWWjR0XDDJCcQ","sessionID":"ses_dd249be99ffea5la1rC21iV4z2","item":{"type":"user","payload":{"text":"Réponds juste: bonjour","metadata":{"alfredClientId":"t1"}},"delivery":"steer"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":1,"version":1}}
+
+data: {"id":"evt_22db642a9001nD31zZXhuZ1PZp","created":1796063249065,"type":"session.execution.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":2,"version":1}}
+
+data: {"id":"evt_22db642ae001L0XBGMzqPEjfv2","created":1796063249070,"metadata":{"instructions":{"initial":true}},"type":"session.instructions.updated","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","delta":{"core/codemode":"6da984375e969a2e713ef39140c6cb17b5c01d43a175e4d6f28960bf2df6b77c","core/skill-guidance":"a597c8da3b09d840c47e5416f07ac9395bf9028719d23e5f3869411a3177f86e","core/instructions":"646cea3b94793d52c02e59ac429332a5f17de6dd4623ca8c3db39356223a8d4c","core/date":"8d8711504d14bf7fb81e99951b7c856460e3b4989805b223aa90988160ef1eff","core/environment":"c500ff34830f765ebfaab66823996fd988170fa3583480df1c66d2a934162a6b"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":3,"version":2}}
+
+data: {"id":"evt_22db642af001S1TBpNCf5DG1QJ","created":1796063249071,"type":"session.inbox.delivered","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","inboxID":"msg_22db641b0001LiWWjR0XDDJCcQ"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":4,"version":1}}
+
+data: {"id":"evt_22db643f5001f1SsbjScpPDo12","created":1796063249397,"type":"session.inbox.enqueued","data":{"inboxID":"msg_22db643f4001tbdypZRGh9c1Hb","sessionID":"ses_dd249be99ffea5la1rC21iV4z2","item":{"type":"user","payload":{"text":"Et dis aussi: au revoir","metadata":{"alfredClientId":"t2"}},"delivery":"steer"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":5,"version":1}}
+
+data: {"id":"evt_22db64c1a001zgJ5Nq2YB7S0kT","created":1796063251482,"type":"session.step.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","agent":"build","model":{"id":"big-pickle","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_22db642b5001lBovST613wClME","snapshot":"0d8a474fc67971fb3dd7616e26323d3066442555","started":1796063249078},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":6,"version":1}}
+
+data: {"id":"evt_22db64c1b001jfgpNczJ6oavjZ","created":1796063251483,"type":"session.step.first-token","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":7,"version":1}}
+
+data: {"id":"evt_22db64c1c001S1rMadTnqR6VqR","created":1796063251484,"type":"session.reasoning.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":8,"version":1}}
+
+data: {"id":"evt_22db64c81001SUb7YnHBCM1JpX","created":1796063251585,"type":"session.reasoning.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"delta":"**Considering the response**\n\nOkay, the user just asked for a simple response: \"bonjour.\" I don't need"}}
+
+data: {"id":"evt_22db64ce8001d5Gxx50PBsHFF6","created":1796063251688,"type":"session.reasoning.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"delta":" to overthink this one. It's pretty straightforward."}}
+
+data: {"id":"evt_22db64d75001NOVY9AlsZpWq4F","created":1796063251829,"type":"session.reasoning.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"delta":" I’ll just reply with \"bonjour\" as requested. No need for extra details or anything complicated. Let’s keep it simple and direct!"}}
+
+data: {"id":"evt_22db64df400112WZcbLqfuBNdt","created":1796063251956,"type":"session.text.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":9,"version":1}}
+
+data: {"id":"evt_22db64dfa001xizlJkaqQz3Xxz","created":1796063251962,"type":"session.reasoning.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"text":"**Considering the response**\n\nOkay, the user just asked for a simple response: \"bonjour.\" I don't need to overthink this one. It's pretty straightforward. I’ll just reply with \"bonjour\" as requested. No need for extra details or anything complicated. Let’s keep it simple and direct!","native":{"reasoningField":"reasoning_content","reasoningDetails":[{"type":"reasoning.encrypted","data":"o2d2ZXJzaW9uAW5lbmNyeXB0ZWRfZGVrc4GiZmtla19pZHhANGFmZWQyNWRhNWM2Yjc1NDQ1NDVkMDAzYjdhODQzZTEyZmU3ZWU2MTEwZTI4ZWU4MWU0ZTA2NjI3YWVkZjVjMm1lbmNyeXB0ZWRfZGVrWQEAYS_c_zITOfQHfcL4AbuPxWrBY1OLArXJsJUnnskybPt0s1lmalfk1Us-9GZ1082Zomq8ZHs2TuqSye10QGBc_n0IAai6hZGVnls7yBlYqq4Z4Gb7GrR1qs6p7oFTGPqP424tZM3G_11xSxur-SRAYhk_ApfoDbgWGToFiTIZzHyP3iMMXBrzN8vb7DvDojwCBqDQMfar07NtSOWfoZQWW3mdmdHVTAqmwd2FxIjCICpl8h2mO4lfLCxuVJo6XKrKQJD6GB_9OXF_AENDRf6DphQQ3nehLSlLcIxmC3Xc5zJNganUxHZrJZOHYBSnA_6HaAnUrNgCUt8pTchf0saaznFlbmNyeXB0ZWRfY29udGVudFkBJGdBQUFBQUJyRGNBVGlUVU91aEEwNHpNX3p2RGVKSW1Mb3ZoRnJnZWNodU10UU1PUFdoT3pnbk1CT2JtQXh6X2EtbzduOTZTZTZjSDYwSncwTFlXNTcxVjJyRmFwcm8yZlZ5ampaSUQ5TVFaX1dNUkFkVmwtMHpJTVhfWV9ROUZycnZhRkYwUjJ0SXZLRlRSbGloX0lOVHNHSW1EOWkwNDVaelFNbzVucDlDMmltSUlVRXN0dnVlZk15Y3ExdGMzOXY5UFpoaHk3YzdQOVlxZkpRS2hEWmQzOVJKZ05WZkxaSkprUjRrQnd5aTVRLWx3SE51cFhNUDh1ZXdZQzZkTkVWWktkNE5PQzkwamUzU2pkcnE1c2dwQ0hkaUJXcUE0amlRPT0=","format":"nested-reasoning-summary"}]}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":10,"version":1}}
+
+data: {"id":"evt_22db64e000014zqnxKttRgyFQ9","created":1796063251968,"type":"session.text.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"delta":"bonjour"}}
+
+data: {"id":"evt_22db64e000023rH7qlFj4oIV5o","created":1796063251968,"type":"session.text.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","ordinal":0,"text":"bonjour"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":11,"version":1}}
+
+data: {"id":"evt_22db64e020014NZVhHpfFAqZzp","created":1796063251970,"type":"session.step.streamed","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":12,"version":1}}
+
+data: {"id":"evt_22db64e0e001mIiNG8MoNgDaqX","created":1796063251982,"type":"session.step.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db642b5001lBovST613wClME","finish":"stop","rawFinish":"stop","tokens":{"input":2483,"output":12,"reasoning":35,"cache":{"read":8192,"write":0}},"cost":0,"snapshot":"0d8a474fc67971fb3dd7616e26323d3066442555","files":[]},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":13,"version":1}}
+
+data: {"id":"evt_22db64e10001jAYv97pid88PD1","created":1796063251984,"type":"session.usage.updated","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","cost":0,"tokens":{"input":2483,"output":12,"reasoning":35,"cache":{"read":8192,"write":0}}}}
+
+data: {"id":"evt_22db64e1200125o6cEaKxWJNGx","created":1796063251986,"type":"session.inbox.delivered","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","inboxID":"msg_22db643f4001tbdypZRGh9c1Hb"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":14,"version":1}}
+
+data: {"id":"evt_22db653e90019ciGC9HbaK5BtA","created":1796063253481,"type":"session.step.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","agent":"build","model":{"id":"big-pickle","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","snapshot":"0d8a474fc67971fb3dd7616e26323d3066442555","started":1796063251990},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":15,"version":1}}
+
+data: {"id":"evt_22db653ed0012JtQe8ZOsqO3me","created":1796063253485,"type":"session.step.first-token","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":16,"version":1}}
+
+data: {"id":"evt_22db653ee001brpKzGC9veJHkx","created":1796063253486,"type":"session.text.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":17,"version":1}}
+
+data: {"id":"evt_22db653f0001FA9ZDI218J50pb","created":1796063253488,"type":"session.text.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0,"delta":"bonjour\n"}}
+
+data: {"id":"evt_22db653f0002vYR83eXaxy7qv7","created":1796063253488,"type":"session.reasoning.started","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0,"native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":18,"version":1}}
+
+data: {"id":"evt_22db653f20018uyuQHPkyRGD2c","created":1796063253490,"type":"session.reasoning.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0,"text":"","native":{"reasoningField":"reasoning_content","reasoningDetails":[{"type":"reasoning.encrypted","data":"o2d2ZXJzaW9uAW5lbmNyeXB0ZWRfZGVrc4GiZmtla19pZHhANGFmZWQyNWRhNWM2Yjc1NDQ1NDVkMDAzYjdhODQzZTEyZmU3ZWU2MTEwZTI4ZWU4MWU0ZTA2NjI3YWVkZjVjMm1lbmNyeXB0ZWRfZGVrWQEAr07x6jN0R7G8HWp7uUQ55Np3wZMeQX9GXvVLmjEvfvip_n-IbqKkBN04vLQ5FEtVUIFTdqUa8XQFBocVteGN5ZtPjOdoWOi-Ystn874X6E2raJJIa5HCMfVvVDg0SRHodxntZmMQywbpcURCFPm2WrZFQUxPwS64HSSUdN-7PfG2-bIk-Bb1b_ZX48h_j-0Xn5nESX6dMps4LsMIFZautv_samjgz9dzH3c0LwET2fEJaj-WIs9MacQ0E-GQaAtplJd6oGS0HiBYSwBKHaRndcenFN7VwPkAk3cF34Q_Au3cYLAW7E4nmBRrt52sa1DowNE_ibw26yiS6AdXcViZ23FlbmNyeXB0ZWRfY29udGVudFhkZ0FBQUFBQnJEY0FWNlRQYzY0YnQ2cUxTMlpmeEl3TkRpVHNaVnpCQmlTcVkxVHlUTTBMTG5Xek0wMC1UcHRMVzJVZDU4b0oyOGNVZl9iRE00d2pIaEZCOTMzc20xZXU3UXc9PQ==","format":"nested-reasoning-summary"}]}},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":19,"version":1}}
+
+data: {"id":"evt_22db653f3001Qsj6CZbG7DGZmV","created":1796063253491,"type":"session.text.delta","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0,"delta":"au revoir"}}
+
+data: {"id":"evt_22db653f3002DQfSKwtNkJXYmH","created":1796063253491,"type":"session.text.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","ordinal":0,"text":"bonjour\nau revoir"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":20,"version":1}}
+
+data: {"id":"evt_22db653f6001RZZBVY6qNoXiwG","created":1796063253494,"type":"session.step.streamed","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":21,"version":1}}
+
+data: {"id":"evt_22db65401001OMbYzAk0Eu2rqs","created":1796063253505,"type":"session.step.ended","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","assistantMessageID":"msg_22db64e140010iaTHFbir98Z4V","finish":"stop","rawFinish":"stop","tokens":{"input":6602,"output":15,"reasoning":1,"cache":{"read":4096,"write":0}},"cost":0,"snapshot":"0d8a474fc67971fb3dd7616e26323d3066442555","files":[]},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":22,"version":1}}
+
+data: {"id":"evt_22db65403001aie1G3GmMX6F1w","created":1796063253507,"type":"session.usage.updated","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","cost":0,"tokens":{"input":9085,"output":27,"reasoning":36,"cache":{"read":12288,"write":0}}}}
+
+data: {"id":"evt_22db654050015e6Z4uziBxhShu","created":1796063253509,"type":"session.execution.succeeded","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":23,"version":1}}
+
+data: {"id":"evt_22db6586f001dGG40rg6Vdavvw","created":1796063254639,"type":"session.usage.updated","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","cost":0,"tokens":{"input":9545,"output":39,"reasoning":37,"cache":{"read":12288,"write":0}}}}
+
+data: {"id":"evt_22db6586f002wGxXlJhyd3Ou5f","created":1796063254639,"type":"session.renamed","data":{"sessionID":"ses_dd249be99ffea5la1rC21iV4z2","title":"Greeting"},"durable":{"aggregateID":"ses_dd249be99ffea5la1rC21iV4z2","seq":25,"version":1}}
+
