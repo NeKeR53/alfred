@@ -138,13 +138,9 @@ beforeEach(() => {
       case "spaces.trash":
       case "jobs.list":
         return command === "jobs.list" ? [] : null;
-      case "space.undo":
+      case "space.restoreFile":
         if (undoError) throw new Error(undoError);
-        history = [
-          { id: "c3", message: `Annulation : ${history[0].message}`, date: history[0].date, files: [] },
-          ...history,
-        ];
-        return { commit: "c3" };
+        return null;
       case "backups.list":
         return [];
       case "backups.settings":
@@ -251,29 +247,30 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   expect(lastCall("space.close")).toEqual({});
 });
 
-it("annule une modification de l’historique et retire un accès accordé", async () => {
+it("remet les réglages d’avant un commit de l’utilisateur, sans commit, et retire un accès accordé", async () => {
   const user = userEvent.setup();
   renderGeneral();
 
   expect(await screen.findByText("Ajout de la page Tableau des ventes")).toBeInTheDocument();
-  expect(lastCall("space.history")).toEqual({ limit: 50 });
+  // Lecture seule du git de l’utilisateur, sur le seul fichier des réglages.
+  expect(lastCall("space.history")).toEqual({ limit: 50, path: "alfred.json" });
 
-  // Une modification non annulable seule : l’erreur du backend est rapportée telle quelle.
-  undoError = "Cette modification touche des fichiers modifiés depuis : annulez d’abord les plus récentes.";
-  await pressRowAction(user, "Création de l’espace de travail", "Annuler la modification");
+  // Le commit qui a créé le fichier : rien d’avant à remettre, l’erreur du backend est rapportée telle quelle.
+  undoError = "« alfred.json » n’existait pas avant ce commit : il n’y a pas d’ancien contenu à remettre.";
+  await pressRowAction(user, "Création de l’espace de travail", "Revenir à la version d’avant");
   let dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(/peut elle-même être annulée/)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Annuler la modification" }));
-  await waitFor(() => expect(notifications()).toContain("La modification n’a pas été annulée"));
+  expect(within(dialog).getByText(/Rien n’est commité/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Revenir à cette version" }));
+  await waitFor(() => expect(notifications()).toContain("Les réglages d’avant n’ont pas été remis"));
   expect(useNotifications.getState().items[0].description).toBe(undoError);
 
   undoError = undefined;
-  await pressRowAction(user, "Ajout de la page Tableau des ventes", "Annuler la modification");
+  await pressRowAction(user, "Ajout de la page Tableau des ventes", "Revenir à la version d’avant");
   dialog = await screen.findByRole("alertdialog");
-  await user.click(within(dialog).getByRole("button", { name: "Annuler la modification" }));
-  expect(await screen.findByText("Annulation : Ajout de la page Tableau des ventes")).toBeInTheDocument();
-  expect(lastCall("space.undo")).toEqual({ commit: "c2" });
-  expect(notifications()).toContain("Modification annulée");
+  await user.click(within(dialog).getByRole("button", { name: "Revenir à cette version" }));
+  await waitFor(() => expect(notifications()).toContain("Réglages d’avant remis"));
+  expect(lastCall("space.restoreFile")).toEqual({ commit: "c2", path: "alfred.json" });
+  expect(calls.some((call) => call.command === "space.undo" || call.command === "space.commit")).toBe(false);
 
   // Accès : le demandeur et la ressource sont nommés comme l’utilisateur les connaît.
   const access = await screen.findByRole("grid", { name: "Accès accordés" });

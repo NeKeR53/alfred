@@ -29,18 +29,32 @@ interface FakeSession {
 
 let sessions: FakeSession[];
 let commands: Array<[string, Record<string, unknown> | undefined]>;
-let nextCommit: string | null;
+/** Fichiers que le prochain tour aura changés, et numéro des photos de l’espace (`debut1`, `fin1`…). */
+let nextFiles: string[];
+let photos: number;
+/** Raison donnée par `space.turnStart` pour un espace sans git ; `undefined` : la photo est prise. */
+let noGit: string | undefined;
 
 beforeEach(() => {
   sessions = [];
   commands = [];
-  nextCommit = "c0ffee1";
+  nextFiles = ["modules/factures/page.tsx"];
+  photos = 0;
+  noGit = undefined;
   native.onNativeEvent.mockReturnValue(() => undefined);
   native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     commands.push([command, args]);
-    if (command === "space.commit") return { commit: nextCommit };
-    if (command === "space.history")
-      return [{ id: nextCommit, message: "", date: "", files: ["modules/factures/page.tsx"] }];
+    if (command === "space.turnStart") {
+      if (noGit) return { tree: null, reason: noGit };
+      photos += 1;
+      return { tree: `debut${photos}` };
+    }
+    if (command === "space.turnEnd")
+      return {
+        tree: String(args?.before).replace("debut", "fin"),
+        files: nextFiles,
+        lines: nextFiles.map(() => ({ added: 3, removed: 1 })),
+      };
     return null;
   });
   vi.mocked(createSession).mockImplementation(async (options) => {
@@ -159,20 +173,39 @@ describe("conversation d’agent · un tour", () => {
 
     live.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    expect(called("space.commit")).toEqual([{ message: "Ajoute une page Factures" }]);
-    expect(lastTurn(id)).toMatchObject({ commit: "c0ffee1", changedFiles: ["modules/factures/page.tsx"] });
+    // Deux photos de l’espace, sans commit : au début et à la fin du tour.
+    expect(called("space.turnStart")).toHaveLength(1);
+    expect(called("space.turnEnd")).toEqual([{ before: "debut1" }]);
+    expect(called("space.commit")).toEqual([]);
+    expect(lastTurn(id)).toMatchObject({
+      snapshot: { before: "debut1", after: "fin1" },
+      changedFiles: ["modules/factures/page.tsx"],
+      changedLines: { "modules/factures/page.tsx": { added: 3, removed: 1 } },
+    });
     expect(conversation(id).preview).toBe("Page créée.");
     expect(runtime(id).status).toBe("idle");
     const saved = called("conversations.save").at(-1)?.conversation as { id: string; turns: unknown[] };
-    expect(saved).toMatchObject({ id, turns: [expect.objectContaining({ status: "done", commit: "c0ffee1" })] });
+    expect(saved).toMatchObject({
+      id,
+      turns: [expect.objectContaining({ status: "done", snapshot: { before: "debut1", after: "fin1" } })],
+    });
   });
 
-  it("ne note pas de commit quand l’agent n’a rien modifié", async () => {
-    nextCommit = null;
+  it("ne garde pas de photo quand l’agent n’a rien modifié", async () => {
+    nextFiles = [];
     const id = start();
     await answeredTurn(id, "Bonjour", "Bonjour !");
-    expect(lastTurn(id).commit).toBeUndefined();
-    expect(called("space.history")).toEqual([]);
+    expect(lastTurn(id).snapshot).toBeUndefined();
+    expect(lastTurn(id).changedFiles).toBeUndefined();
+  });
+
+  it("dans un espace sans git, le tour dit qu’il ne pourra pas être annulé", async () => {
+    noGit = "L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.";
+    const id = start();
+    await answeredTurn(id, "Ajoute une page", "Fait.");
+    expect(lastTurn(id)).toMatchObject({ status: "done", undoUnavailable: noGit });
+    expect(lastTurn(id).snapshot).toBeUndefined();
+    expect(called("space.turnEnd")).toEqual([]);
   });
 
   it("garde la session ouverte d’un message à l’autre", async () => {
@@ -382,39 +415,51 @@ describe("conversation d’agent · accords et erreurs", () => {
     expect(sessions).toHaveLength(2);
   });
 
-  it("annuler le tour d’un modifié restaure l’espace et oublie le commit", async () => {
+  it("annuler le tour d’un modifié remet l’espace par ses photos et les oublie", async () => {
     const id = start();
     await answeredTurn(id, "Ajoute une page", "Fait.");
     const turnId = lastTurn(id).id;
     await useAgents.getState().undoTurn(id, turnId);
-    expect(called("space.undo")).toEqual([{ commit: "c0ffee1" }]);
-    expect(lastTurn(id)).toMatchObject({ commit: undefined, changedFiles: undefined });
+    expect(called("space.undoTurn")).toEqual([{ before: "debut1", after: "fin1" }]);
+    expect(lastTurn(id)).toMatchObject({ snapshot: undefined, changedFiles: undefined });
   });
 
-  it("annuler une suite de tours défait leurs commits du plus récent au plus ancien", async () => {
+  it("annuler une suite de tours les défait du plus récent au plus ancien", async () => {
     const id = start();
-    nextCommit = "aaa1";
     await answeredTurn(id, "Ajoute une page", "Fait.");
-    nextCommit = "bbb2";
     await answeredTurn(id, "Et une autre", "Fait aussi.");
     const turns = conversation(id).turns;
     await useAgents.getState().undoTurns(
       id,
       turns.map((turn) => turn.id),
     );
-    expect(called("space.undo")).toEqual([{ commit: "bbb2" }, { commit: "aaa1" }]);
-    expect(conversation(id).turns.every((turn) => turn.commit === undefined)).toBe(true);
+    expect(called("space.undoTurn")).toEqual([
+      { before: "debut2", after: "fin2" },
+      { before: "debut1", after: "fin1" },
+    ]);
+    expect(conversation(id).turns.every((turn) => turn.snapshot === undefined)).toBe(true);
+  });
+
+  it("un tour d’avant les photos, enregistré par un commit, s’annule par ce commit", async () => {
+    const id = start();
+    await answeredTurn(id, "Ajoute une page", "Fait.");
+    const legacy = { ...lastTurn(id), snapshot: undefined, commit: "c0ffee1" };
+    useAgents.setState((state) => ({
+      loaded: { ...state.loaded, [id]: { ...conversation(id), turns: [legacy] } },
+    }));
+    await useAgents.getState().undoTurn(id, legacy.id);
+    expect(called("space.undoTurn")).toEqual([{ commit: "c0ffee1" }]);
+    expect(lastTurn(id).commit).toBeUndefined();
   });
 
   it("un échec en cours d’annulation garde annulables les tours qui n’ont pas été défaits", async () => {
     const id = start();
-    nextCommit = "aaa1";
     await answeredTurn(id, "Ajoute une page", "Fait.");
-    nextCommit = "bbb2";
     await answeredTurn(id, "Et une autre", "Fait aussi.");
     const base = native.invoke.getMockImplementation();
     native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
-      if (command === "space.undo" && args?.commit === "aaa1") throw new Error("Conflit");
+      if (command === "space.undoTurn" && args?.before === "debut1")
+        throw new Error("Ces fichiers ont changé depuis la fin du tour : « a.md ». Rien n’a été annulé.");
       return base?.(command, args);
     });
     await expect(
@@ -422,8 +467,8 @@ describe("conversation d’agent · accords et erreurs", () => {
         id,
         conversation(id).turns.map((turn) => turn.id),
       ),
-    ).rejects.toThrow("Conflit");
-    expect(conversation(id).turns.map((turn) => turn.commit)).toEqual(["aaa1", undefined]);
+    ).rejects.toThrow("Rien n’a été annulé");
+    expect(conversation(id).turns.map((turn) => turn.snapshot?.after)).toEqual(["fin1", undefined]);
   });
 
   it("transmet l’interruption au harnais", async () => {
@@ -436,7 +481,7 @@ describe("conversation d’agent · accords et erreurs", () => {
 
 /** Régressions corrigées dans `store.ts` : fin de tour unique et tour interrompu marqué annulé. */
 describe("conversation d’agent · défauts connus", () => {
-  it("deux fins de tour rapprochées ne créent qu’un commit", async () => {
+  it("deux fins de tour rapprochées ne prennent qu’une photo de fin", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Ajoute une page"));
     // Exemple réel : arrêt du processus (« closed ») puis rejet de `send`, ou « idle » puis « closed ».
@@ -444,7 +489,7 @@ describe("conversation d’agent · défauts connus", () => {
     sessions[0].emit({ type: "status", status: "closed" });
     await vi.waitFor(() => expect(lastTurn(id).status).not.toBe("running"));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(called("space.commit")).toHaveLength(1);
+    expect(called("space.turnEnd")).toHaveLength(1);
   });
 
   it("un tour interrompu par l’utilisateur est marqué annulé, pas terminé", async () => {
@@ -601,7 +646,6 @@ describe("lot 3 · enregistrement et chargement", () => {
     native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
       commands.push([command, args]);
       if (command === "conversations.save" && failing) throw new Error("disque plein");
-      if (command === "space.commit") return { commit: null };
       return null;
     });
     await useAgents.getState().rename(id, "Factures");

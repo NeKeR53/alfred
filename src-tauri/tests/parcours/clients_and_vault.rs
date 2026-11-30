@@ -166,7 +166,7 @@ async fn chaque_authentification_valide_accordee_sans_fuite() {
     for output in &outputs {
         assert_no_leak("sortie d’une commande", output, &SECRETS);
     }
-    desk.invoke("space.commit", json!({ "message": "Clients" })).await;
+    desk.user_commit("Clients");
     let mut files: HashMap<String, String> = HashMap::new();
     for entry in std::fs::read_dir(desk.space.join("clients")).unwrap() {
         let path = entry.unwrap().path();

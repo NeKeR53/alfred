@@ -367,9 +367,22 @@ impl Desk {
         log.as_array().unwrap().iter().map(|commit| commit["message"].as_str().unwrap().to_string()).collect()
     }
 
-    pub async fn last_commit(&self) -> String {
-        let log = self.invoke("space.history", json!({ "limit": 1 })).await;
-        log[0]["id"].as_str().unwrap().to_string()
+    /// L’utilisateur commite tout l’espace lui-même : Alfred ne commite jamais dans l’espace.
+    pub fn user_commit(&self, message: &str) -> String {
+        git(&self.space, &["add", "-A"]);
+        git(&self.space, &["-c", "user.name=Utilisateur", "-c", "user.email=u@exemple.com", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", message]);
+        git(&self.space, &["rev-parse", "HEAD"])
+    }
+
+    /// Photo de l’espace au début d’un tour de l’agent.
+    pub async fn turn_start(&self) -> String {
+        let start = self.invoke("space.turnStart", json!({})).await;
+        start["tree"].as_str().unwrap_or_else(|| panic!("photo impossible : {start}")).to_string()
+    }
+
+    /// Fin du tour : photo de fin et fichiers changés.
+    pub async fn turn_end(&self, before: &str) -> Value {
+        self.invoke("space.turnEnd", json!({ "before": before })).await
     }
 
     /// Lignes du journal d’un type, de la plus récente à la plus ancienne.

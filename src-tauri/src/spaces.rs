@@ -46,7 +46,6 @@ pub fn rename(path: &Path, name: &str) -> AppResult<String> {
     }
     manifest.name = name.to_string();
     space.write_manifest(&manifest)?;
-    crate::git::commit_all(&space.root, &format!("Renommage de l’espace de travail en « {name} »"))?;
     Ok(manifest.name)
 }
 
@@ -99,14 +98,13 @@ mod tests {
     }
 
     #[test]
-    fn renaming_changes_only_the_shown_name_and_commits_it() {
+    fn renaming_changes_only_the_shown_name_without_commit() {
         let dir = tempfile::tempdir().unwrap();
         let root = space_in(dir.path(), "Atelier");
         assert_eq!(rename(&root, "  Atelier Lyon ").unwrap(), "Atelier Lyon");
         assert_eq!(Space { root: root.clone() }.manifest().unwrap().name, "Atelier Lyon");
         assert!(root.is_dir(), "le dossier ne bouge pas");
-        let log = crate::git::log(&root, 1, None).unwrap();
-        assert!(log[0].message.contains("Atelier Lyon"), "{:?}", log[0].message);
+        assert!(crate::git::log(&root, 1, None).unwrap().is_empty(), "aucun commit d’Alfred");
     }
 
     #[test]

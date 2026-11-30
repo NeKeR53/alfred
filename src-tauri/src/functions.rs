@@ -286,7 +286,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             space.write_module(&manifest)?;
             let _ = std::fs::remove_file(file);
             crate::permissions::forget_function(state, &reference)?;
-            crate::git::commit_all(&space.root, &format!("Suppression de la fonction {reference}"))?;
             state.emit("space:changed", Value::Null);
             Ok(Value::Null)
         })(),
@@ -306,7 +305,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 .ok_or_else(|| AppError::new("Fonction inconnue."))?;
             declared.tool = tool;
             space.write_module(&manifest)?;
-            crate::git::commit_all(&space.root, &format!("Fonction {reference} : outil d’agent {}", if tool { "activé" } else { "désactivé" }))?;
             state.emit("space:changed", Value::Null);
             Ok(Value::Null)
         })(),

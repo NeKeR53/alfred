@@ -120,8 +120,8 @@ function changesValue(files: number, lines?: { added: number; removed: number })
 type TurnLines = Record<string, FileLines>;
 
 /**
- * Lignes des tours terminés avant qu’Alfred ne les enregistre : relues dans l’historique de l’espace à partir du
- * commit de chaque tour.
+ * Lignes des tours d’avant les photos, quand Alfred commitait chaque tour : relues dans l’historique de l’espace à
+ * partir du commit de chaque tour.
  */
 function useMissingLines(conversation?: Conversation) {
   const missing = (conversation?.turns ?? []).flatMap((turn) =>
@@ -157,8 +157,8 @@ function useMissingLines(conversation?: Conversation) {
 }
 
 /**
- * Fichiers de l’espace modifiés par la conversation ouverte, tour après tour : Alfred enregistre chaque tour dans un
- * commit de l’espace, que l’état Git du dossier de travail ne montre donc plus une fois le tour fini.
+ * Fichiers de l’espace modifiés par la conversation ouverte, tour après tour : chaque tour les relève entre ses deux
+ * photos de l’espace (ou, pour un tour plus ancien, dans son commit).
  */
 function SpaceChanges({ conversation }: { conversation: Conversation }) {
   const recovered = useMissingLines(conversation);
@@ -173,16 +173,13 @@ function SpaceChanges({ conversation }: { conversation: Conversation }) {
     { added: 0, removed: 0 },
   );
   return (
-    <PropertyRow
-      label="Enregistrées dans l’espace"
-      value={changesValue(files.length, counted.length ? totals : undefined)}
-    />
+    <PropertyRow label="Faites par l’agent" value={changesValue(files.length, counted.length ? totals : undefined)} />
   );
 }
 
 /**
- * Carte « Modifications » : l’état Git du dossier de travail (ce qui n’est pas encore enregistré), comme dans OneApp,
- * puis les tours enregistrés dans l’espace.
+ * Carte « Modifications » : l’état Git du dossier de travail (ce qui n’est pas encore commité), comme dans OneApp,
+ * puis ce que les tours de la conversation ont changé dans l’espace (sans commit).
  */
 function ChangedFiles({ conversation, git }: { conversation: Conversation; git: GitChanges }) {
   const changed = git.groups.filter((group) => group.summary?.files.length);
@@ -197,11 +194,11 @@ function ChangedFiles({ conversation, git }: { conversation: Conversation; git: 
   return (
     <>
       <PropertyRow label="Dossier de travail" value={conversation.cwd} />
-      {pending !== undefined ? <PropertyRow label="Non enregistrées" value={pending} /> : null}
+      {pending !== undefined ? <PropertyRow label="Non commitées" value={pending} /> : null}
       {changed.map(({ path, summary }) => (
         <PropertyRow
           key={path}
-          label="Non enregistrées"
+          label="Non commitées"
           value={changesValue(
             summary?.files.length ?? 0,
             summary?.additions != null && summary.deletions != null

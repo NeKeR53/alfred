@@ -1,6 +1,6 @@
 /**
- * Gestes de réorganisation de la navigation : application optimiste d’un nouveau `layout`, commit par
- * `space.updateLayout`, retour en arrière si le backend refuse ; menus contextuels et dialogues de la coquille.
+ * Gestes de réorganisation de la navigation : application optimiste d’un nouveau `layout`, écriture par
+ * `space.updateLayout` (sans commit), retour en arrière si le backend refuse ; menus contextuels et dialogues de la coquille.
  */
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
@@ -65,8 +65,8 @@ let epoch = 0;
 let inFlight = 0;
 
 /**
- * Applique un geste : l’affichage change tout de suite, puis le backend enregistre le `layout` complet et en fait
- * un commit de l’espace. En cas de refus, l’affichage revient à l’état d’avant et une notification l’explique.
+ * Applique un geste : l’affichage change tout de suite, puis le backend écrit le `layout` complet dans alfred.json,
+ * sans commit. En cas de refus, l’affichage revient à l’état d’avant et une notification l’explique.
  * Renvoie vrai si le geste a été enregistré.
  */
 export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | null): Promise<boolean> {

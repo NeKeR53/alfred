@@ -23,7 +23,7 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     author.write("modules/recettes/migrations/0001_plats.sql", "CREATE TABLE recettes_plats (id INTEGER PRIMARY KEY, nom TEXT NOT NULL);\n");
     author.invoke("functions.declare", json!({ "module": "recettes", "id": "compter", "description": "Compte les plats.", "tool": true })).await;
     author.write("modules/recettes/functions/compter.ts", "export default async function compter() { return 0; }\n");
-    author.invoke("space.commit", json!({ "message": "Module de recettes" })).await;
+    author.user_commit("Module de recettes");
     let added = author.invoke("marketplace.add", json!({ "url": remote, "name": "Équipe" })).await;
     assert_eq!(added["id"], json!("equipe"));
     let published = author
@@ -39,7 +39,7 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     assert_eq!((catalog[0]["id"].as_str(), catalog[0]["version"].as_str()), (Some("recettes"), Some("1.0.0")));
     assert_eq!(catalog[0]["notes"], json!("Première version."));
     reader.invoke("marketplace.install", json!({ "marketplace": marketplace, "module": "recettes" })).await;
-    assert_eq!(reader.history().await[0], "Import du module Recettes v1.0.0");
+    assert!(reader.history().await.is_empty(), "l’import ne commite rien dans l’espace");
     let snapshot = reader.snapshot().await;
     let installed = &section(&snapshot, "recettes/principal")["pages"][0];
     assert_eq!((installed["reference"].as_str(), installed["readOnly"].as_bool()), (Some("recettes/carnet"), Some(true)));
@@ -86,7 +86,7 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     assert_eq!(updates[0]["notes"], json!("Ingrédients."));
     let updated = reader.invoke("marketplace.update", json!({ "module": "recettes" })).await;
     assert_eq!((updated["from"].as_str(), updated["to"].as_str()), (Some("1.0.0"), Some("1.1.0")));
-    assert_eq!(reader.history().await[0], "Mise à jour du module Recettes v1.0.0 → v1.1.0");
+    assert!(reader.history().await.is_empty(), "la mise à jour ne commite rien dans l’espace");
     assert_eq!(reader.invoke("db.applyMigrations", json!({})).await, json!([]));
     assert!(tables(&reader, "recettes").await.contains("recettes_ingredients"));
     assert_eq!(carnet.query("SELECT nom FROM recettes_plats", json!([])).await.unwrap(), json!([{ "nom": "Ratatouille" }]));
@@ -106,11 +106,11 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     reader.ui.answer_permissions(&[true]);
     assert_eq!(carnet.call("semaine/lister", json!({})).await.unwrap(), json!(["lundi"]));
     assert_eq!(reader.ui.asked_resources(), ["recettes/carnet → function:semaine/lister"]);
-    reader.invoke("space.commit", json!({ "message": "Semaine" })).await;
+    reader.user_commit("Semaine");
 
     // Désinstallé avec ses données : dossier, navigation, tables et accords partent ; l’annulation reste possible.
     let uninstalled = reader.invoke("marketplace.uninstall", json!({ "module": "recettes", "deleteData": true })).await;
-    assert!(uninstalled["commit"].is_string());
+    assert!(uninstalled.get("commit").is_none(), "la désinstallation ne commite rien : {uninstalled}");
     assert!(!reader.space.join("modules/recettes").exists());
     let snapshot = reader.snapshot().await;
     assert!(!snapshot["sections"].to_string().contains("recettes/principal"));
@@ -122,7 +122,7 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     assert!(!tables(&reader, "recettes").await.contains("recettes_ingredients"));
     assert_eq!(reader.invoke("grants.list", json!({})).await, json!([]), "les accords du module sont oubliés");
     assert!(reader.ui.event_names().contains(&"module:uninstalled".to_string()));
-    assert_eq!(reader.history().await[0], "Retrait du module Recettes");
+    assert_eq!(reader.history().await, ["Semaine"], "le retrait ne commite rien dans l’espace");
 }
 
 /// À la désinstallation, les accords donnés à d’autres pages sur les fonctions du module sont oubliés : un module
@@ -179,7 +179,7 @@ async fn removing_a_module_takes_its_own_services_with_it() {
     for id in ["partage", "facturation"] {
         desk.write(&format!("clients/{id}.json"), &json!({ "label": id, "baseUrl": format!("https://{id}.exemple.com"), "auth": { "type": "none" } }).to_string());
     }
-    desk.invoke("space.commit", json!({ "message": "Deux modules et leurs services" })).await;
+    desk.user_commit("Deux modules et leurs services");
 
     desk.invoke("marketplace.uninstall", json!({ "module": "ventes", "deleteData": true })).await;
     let ids: Vec<String> = desk.invoke("clients.list", json!({})).await["clients"]

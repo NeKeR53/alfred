@@ -124,9 +124,18 @@ pub(crate) fn run_unchecked(dir: &Path, args: &[&str], env: &[(&str, String)]) -
 
 /// Exécute git en lui donnant `input` sur son entrée standard (`cat-file --batch`) ; rend sa sortie standard brute.
 pub(crate) fn run_with_input(dir: &Path, args: &[&str], input: &[u8]) -> AppResult<Vec<u8>> {
-    use std::io::Write;
     ensure_safe_config(dir)?;
-    let mut child = command(dir)
+    run_with_input_env(dir, args, input, &[])
+}
+
+/// Comme `run_with_input`, avec des variables d’environnement en plus ; la configuration est vérifiée par l’appelant.
+pub(crate) fn run_with_input_env(dir: &Path, args: &[&str], input: &[u8], env: &[(&str, String)]) -> AppResult<Vec<u8>> {
+    use std::io::Write;
+    let mut command = command(dir);
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -216,7 +225,9 @@ pub fn has_changes(dir: &Path) -> AppResult<bool> {
     Ok(!run(dir, &["status", "--porcelain"])?.is_empty())
 }
 
-/// Enregistre tout l’état du dossier ; renvoie l’identifiant du commit, ou `None` si rien n’a changé.
+/// Enregistre tout l’état du dossier ; renvoie l’identifiant du commit, ou `None` si rien n’a changé. Réservé aux
+/// tests, qui jouent l’utilisateur : Alfred ne commite rien dans l’espace, sauf la publication (`commit_path`).
+#[cfg(test)]
 pub fn commit_all(dir: &Path, message: &str) -> AppResult<Option<String>> {
     run(dir, &["add", "-A"])?;
     if !has_changes(dir)? {
@@ -301,20 +312,6 @@ pub(crate) fn parse_log(output: &str) -> Vec<Commit> {
             Some(Commit { id: id.to_string(), message: message.to_string(), date: date.to_string(), author, files, lines })
         })
         .collect()
-}
-
-/// Annule un commit par un commit inverse : l’historique reste linéaire et l’annulation est elle-même annulable.
-pub fn revert(dir: &Path, commit: &str) -> AppResult<String> {
-    let mut args: Vec<&str> = IDENTITY.to_vec();
-    args.extend(["revert", "--no-edit", commit]);
-    if let Err(error) = run(dir, &args) {
-        let _ = run(dir, &["revert", "--abort"]);
-        return Err(AppError::with_detail(
-            "Cette modification ne peut pas être annulée seule : des changements plus récents touchent les mêmes fichiers.",
-            error.detail.unwrap_or_default(),
-        ));
-    }
-    run(dir, &["rev-parse", "HEAD"])
 }
 
 #[cfg(test)]

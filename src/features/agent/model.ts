@@ -73,7 +73,14 @@ export interface Turn {
   error?: string;
   startedAt: number;
   endedAt?: number;
-  /** Commit de l’espace créé par ce tour : permet d’annuler ce que l’agent a modifié. */
+  /**
+   * Photos de l’espace au début et à la fin du tour : deux arbres git écrits sans commit, qui permettent d’annuler ce
+   * que l’agent a modifié. L’arbre de fin manque tant que le tour tourne.
+   */
+  snapshot?: TurnSnapshot;
+  /** Pourquoi ce tour ne peut pas être annulé : espace sans dépôt git, photo impossible. */
+  undoUnavailable?: string;
+  /** Commit de l’espace d’un tour d’avant les photos, du temps où Alfred commitait chaque tour. */
   commit?: string;
   /** Fichiers de l’espace modifiés par ce tour. */
   changedFiles?: string[];
@@ -84,6 +91,11 @@ export interface Turn {
    * rattache un nouveau tour au même message, qui n’apparaît qu’une fois dans le fil.
    */
   retryOf?: string;
+}
+
+export interface TurnSnapshot {
+  before: string;
+  after?: string;
 }
 
 export interface Conversation {
@@ -260,12 +272,6 @@ export function conversationTitle(text: string): string {
   return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned || "Nouvelle conversation";
 }
 
-/** Message du commit d’un tour : le titre de la conversation, suivi de la demande quand elle en diffère. */
-export function turnCommitMessage(title: string, request: string): string {
-  const summary = conversationTitle(request);
-  return summary === title ? title : `${title} — ${summary}`;
-}
-
 /**
  * Texte d’une réponse sans sa mise en forme Markdown, pour un aperçu sur une ligne (liste des conversations,
  * notification) : `**Notes**` devient `Notes`, un lien garde son libellé.
@@ -438,6 +444,10 @@ function validItem(value: unknown): boolean {
   );
 }
 
+function validSnapshot(value: unknown): boolean {
+  return isObject(value) && isString(value.before) && optional(value.after, isString);
+}
+
 function validTurn(value: unknown): boolean {
   if (!isObject(value)) return false;
   return (
@@ -450,6 +460,8 @@ function validTurn(value: unknown): boolean {
     optional(value.endedAt, isTime) &&
     optional(value.error, isString) &&
     optional(value.commit, isString) &&
+    optional(value.snapshot, validSnapshot) &&
+    optional(value.undoUnavailable, isString) &&
     optional(value.changedFiles, stringList) &&
     optional(value.changedLines, isObject) &&
     optional(value.retryOf, isString)

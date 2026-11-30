@@ -1073,10 +1073,10 @@ mod tests {
         assert_eq!(desk.pages[0].instance, None);
     }
 
-    /// La migration s’écrit une seule fois, à l’ouverture de l’espace, dans son propre commit ; une autre ouverture
-    /// n’écrit plus rien, et la vue ne fait jamais d’écriture.
+    /// La migration s’écrit une seule fois, à l’ouverture de l’espace, sans commit ; une autre ouverture n’écrit plus
+    /// rien, et la vue ne fait jamais d’écriture.
     #[tokio::test]
-    async fn the_migration_is_written_once_at_opening_in_its_own_commit() {
+    async fn the_migration_is_written_once_at_opening_without_commit() {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
         prefect_module(&space, true);
@@ -1088,11 +1088,12 @@ mod tests {
         assert!(space.manifest().unwrap().layout.menu.is_none(), "la vue n’écrit rien");
         let path = space.root.to_string_lossy().to_string();
         invoke(&state, "space.open", json!({ "path": path, "existing": true })).await.unwrap();
-        let history = log(&space);
-        assert_eq!(history.lines().take(2).collect::<Vec<_>>(), ["Menu repris en pages personnalisables", "Ouverture de l’espace de travail"]);
-        assert!(space.manifest().unwrap().layout.menu.is_some());
+        assert_eq!(log(&space), "Espace d’avant", "aucun commit d’Alfred");
+        let written = space.manifest().unwrap().layout;
+        assert!(written.menu.is_some());
         invoke(&state, "space.open", json!({ "path": path, "existing": true })).await.unwrap();
-        assert_eq!(log(&space).matches("Menu repris").count(), 1);
+        assert_eq!(space.manifest().unwrap().layout.menu, written.menu, "une autre ouverture ne réécrit rien");
+        assert_eq!(log(&space), "Espace d’avant");
     }
 
     /// Comptes en onglets (`instancesAs: "tabs"`) : une seule entrée, un onglet par page de chaque compte, nommé

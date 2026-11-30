@@ -155,7 +155,7 @@ describe("page Agent", () => {
     });
     // Lignes de propriété : le dossier lu, puis ce qui n’est pas encore enregistré (DiffStat).
     expect(card).toHaveTextContent("Dossier de travail/espace");
-    expect(card).toHaveTextContent("Non enregistrées+1200−3");
+    expect(card).toHaveTextContent("Non commitées+1200−3");
     expect(native.invoke).toHaveBeenCalledWith("agentWorkspace.gitSummary", { path: "/espace" });
   });
 

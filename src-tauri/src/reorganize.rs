@@ -1,4 +1,5 @@
-//! Fusion et scission de modules locaux, depuis l’écran des modules. Chaque opération est un commit de l’espace.
+//! Fusion et scission de modules locaux, depuis l’écran des modules. Rien n’est commité :
+//! le dépôt git de l’espace appartient à l’utilisateur.
 //!
 //! Les tables gardent leurs données : une table change de préfixe en même temps que de module. Pour une fusion, les
 //! migrations du module absorbé sont recopiées dans le module d’accueil avec les nouveaux noms et marquées comme
@@ -19,7 +20,6 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, AppError, AppResult};
-use crate::git;
 use crate::space::{self, ModuleManifest, Placement, Space, MODULE_FILE};
 use crate::space_db::{self, table_prefix};
 use crate::state::AppState;
@@ -34,14 +34,9 @@ pub async fn handle(
             let source: String = arg(args, "source")?;
             let target: String = arg(args, "target")?;
             let space = state.space()?;
-            prepare_commit(&space)?;
             let report = merge(state, &space, &source, &target)?;
-            let commit = git::commit_all(
-                &space.root,
-                &format!("Fusion du module {source} dans {target}"),
-            )?;
             state.emit("space:changed", Value::Null);
-            Ok(json!({ "module": target, "commit": commit, "report": report }))
+            Ok(json!({ "module": target, "report": report }))
         })(),
         "modules.splitPlan" => (|| {
             let module: String = arg(args, "module")?;
@@ -57,30 +52,13 @@ pub async fn handle(
             let pages: Vec<String> = arg(args, "pages")?;
             let name: String = arg(args, "name")?;
             let space = state.space()?;
-            prepare_commit(&space)?;
             let created = split(state, &space, &module, &pages, &name)?;
-            let commit = git::commit_all(
-                &space.root,
-                &format!("Scission du module {module} : nouveau module {created}"),
-            )?;
             state.emit("space:changed", Value::Null);
-            Ok(json!({ "module": created, "commit": commit }))
+            Ok(json!({ "module": created }))
         })(),
         _ => return None,
     };
     Some(result)
-}
-
-/// Les modifications en cours (un tour d’agent pas encore enregistré) ont leur propre commit : celui de l’opération
-/// ne contient qu’elle, et s’annule seul.
-fn prepare_commit(space: &Space) -> AppResult<()> {
-    if git::has_changes(&space.root)? {
-        git::commit_all(
-            &space.root,
-            "Modifications en cours avant réorganisation des modules",
-        )?;
-    }
-    Ok(())
 }
 
 fn refuse(action: &str, problems: &[String]) -> AppError {
@@ -1436,7 +1414,7 @@ mod tests {
     }
 
     /// Deux modules locaux deviennent un : pages, fonctions, migrations et données suivent, les références des
-    /// autres modules et de la navigation aussi, en un commit annulable.
+    /// autres modules et de la navigation aussi, sans commit.
     #[tokio::test(flavor = "multi_thread")]
     async fn merging_two_local_modules_keeps_pages_functions_and_data() {
         let (_dir, state, space) = setup();
@@ -1505,7 +1483,7 @@ mod tests {
             .unwrap()
             .execute("INSERT INTO notes_items (titre) VALUES ('garder')", [])
             .unwrap();
-        git::commit_all(&space.root, "départ").unwrap();
+        crate::git::commit_all(&space.root, "départ").unwrap();
 
         let merged = invoke(
             &state,
@@ -1514,7 +1492,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(merged["commit"].is_string(), "{merged}");
+        assert!(merged.get("commit").is_none(), "{merged}");
         assert!(!space.module_dir("notes").exists());
         let suivi = space.module("suivi").unwrap();
         assert!(
@@ -1554,8 +1532,8 @@ mod tests {
         );
         let snapshot = space.snapshot().unwrap();
         assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
-        let history = git::log(&space.root, 1, None).unwrap();
-        assert_eq!(history[0].message, "Fusion du module notes dans suivi");
+        let history = crate::git::log(&space.root, 5, None).unwrap();
+        assert_eq!(history.len(), 1, "la fusion ne commite rien");
 
         // Un module installé est refusé, avec la raison.
         let mut installed = ModuleManifest {
@@ -1669,7 +1647,7 @@ mod tests {
             .unwrap()
             .execute("INSERT INTO ventes_archives (annee) VALUES (2019)", [])
             .unwrap();
-        git::commit_all(&space.root, "départ").unwrap();
+        crate::git::commit_all(&space.root, "départ").unwrap();
 
         let plan = invoke(
             &state,

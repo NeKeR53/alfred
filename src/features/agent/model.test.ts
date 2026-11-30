@@ -9,22 +9,9 @@ import {
   plainText,
   preparedMessage,
   replayedHistory,
-  turnCommitMessage,
   validateConversation,
   validateHeaders,
 } from "./model";
-
-describe("message du commit d’un tour", () => {
-  it("ne répète pas la demande quand elle a donné son titre à la conversation", () => {
-    const request = "Crée-moi une page Notes : une liste de notes enregistrées dans la base, avec un formulaire";
-    const title = "Crée-moi une page Notes : une liste de notes enregistrées d…";
-    expect(turnCommitMessage(title, request)).toBe(title);
-  });
-
-  it("ajoute la demande d’un tour suivant", () => {
-    expect(turnCommitMessage("Page Notes", "Ajoute un tri par date")).toBe("Page Notes — Ajoute un tri par date");
-  });
-});
 
 describe("passe moteur · textes de OneApp", () => {
   it("tire le titre de la première ligne non vide, espaces réduits, comme agentTitle", () => {

@@ -453,7 +453,6 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     space.write_module(&manifest)?;
     let schedule = format!("{module}/{id}");
-    crate::git::commit_all(&space.root, &format!("Planification {schedule}"))?;
     state.emit("space:changed", Value::Null);
     Ok(json!({ "schedule": schedule }))
 }
@@ -469,7 +468,6 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
         "DELETE FROM schedule_state WHERE space = ?1 AND schedule = ?2",
         params![space_key(&space), schedule],
     )?;
-    crate::git::commit_all(&space.root, &format!("Suppression de la planification {schedule}"))?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }

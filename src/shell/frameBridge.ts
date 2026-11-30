@@ -503,7 +503,7 @@ export async function handleFrameRequest(
             ? sectionZone(identity.module, String(params.section))
             : badgeTarget(identity, params.page, MENU_TARGET),
       });
-    // Sections créées par le module (`menu.addSection`…) : Rust les écrit dans l’espace, avec un commit.
+    // Sections créées par le module (`menu.addSection`…) : Rust les écrit dans l’espace, sans commit.
     case "menu.sections": {
       if (identity.capture) return params.op === "list" ? [] : null;
       const page =

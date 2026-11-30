@@ -1109,7 +1109,8 @@ impl Space {
         fs::create_dir_all(root.join(CLIENTS_DIR))?;
         fs::create_dir_all(root.join(LOCAL_DIR))?;
         let space = Self { root: root.to_path_buf() };
-        if !root.join(SPACE_FILE).exists() {
+        let new = !root.join(SPACE_FILE).exists();
+        if new {
             let default_name = root.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
             // Un espace neuf naît avec les pages de l’utilisateur : il n’a pas de menu d’avant à reprendre.
             space.write_manifest(&SpaceManifest {
@@ -1122,7 +1123,11 @@ impl Space {
         if !ignore.exists() {
             fs::write(&ignore, format!("{LOCAL_DIR}/\n.DS_Store\n"))?;
         }
-        crate::git::init(root)?;
+        // Un espace neuf naît avec son dépôt git (sans commit) ; celui d’un espace existant appartient à l’utilisateur,
+        // qui peut s’en passer : l’annulation des tours de l’agent le dit alors.
+        if new {
+            crate::git::init(root)?;
+        }
         Ok(space)
     }
 

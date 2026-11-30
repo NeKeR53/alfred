@@ -128,7 +128,7 @@ async fn donnees_cloisonnees_fonctions_et_accords() {
     assert_eq!(desk.ui.asked_resources()[2], "banque/* → function:notes/compter");
 
     // Tout ce qui a été écrit est dans la base de l’espace, et la structure dans des fichiers versionnés.
-    desk.invoke("space.commit", json!({ "message": "Tour : données" })).await;
+    desk.user_commit("Tour : données");
     let tracked = git(&desk.space, &["ls-files"]);
     assert!(tracked.contains("modules/notes/migrations/0001_notes.sql"));
     assert!(!tracked.contains(".alfred/"), "la base de l’espace n’est pas versionnée : {tracked}");

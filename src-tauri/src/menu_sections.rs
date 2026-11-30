@@ -1,7 +1,7 @@
 //! Sections du menu de gauche créées pendant l’usage par un module (`menu.addSection`) : quand une page, ou une
 //! fonction de son module, ajoute des entrées au menu pour une notion de l’utilisateur (un projet, un client suivi),
 //! elles vont dans une section repliable (`Sidebar.Section`) à leur nom, avec les entrées dessous. La section s’écrit
-//! dans l’espace (`alfred.json`, `createdSections`, avec le module d’origine), un commit par changement, et part avec
+//! dans l’espace (`alfred.json`, `createdSections`, avec le module d’origine), sans commit, et part avec
 //! le module. Ses entrées sont une zone du menu (`menu_zones.rs`, clé `section:<module>/<id>`), gardée sur le poste.
 
 use serde::{Deserialize, Serialize};
@@ -114,31 +114,25 @@ fn update(state: &AppState, args: &Value) -> AppResult<Value> {
     let op: String = arg(args, "op")?;
     let space = state.space()?;
     let module = subject.module.clone();
-    let (message, result) = match op.as_str() {
+    let result = match op.as_str() {
         "list" => return Ok(json!(list(&space, &module)?)),
         "add" => {
             let id: String = arg(args, "id")?;
             let title: String = arg(args, "title")?;
             let page: Option<String> = opt_arg(args, "page")?;
-            let created = add(&space, &module, &id, &title, page.as_deref())?;
-            let title = title.trim();
-            let message = if created {
-                format!("Section « {title} » créée par le module {module}")
-            } else {
-                format!("Section « {title} » du module {module} mise à jour")
-            };
-            (message, json!(created))
+            json!(add(&space, &module, &id, &title, page.as_deref())?)
         }
         "remove" => {
             let id: String = arg(args, "id")?;
-            let Some(title) = remove(&space, &module, &id)? else { return Ok(json!(false)) };
+            if remove(&space, &module, &id)?.is_none() {
+                return Ok(json!(false));
+            }
             // Ses entrées partent avec elle.
             crate::menu_zones::forget(state, &zone_key(&module, &id))?;
-            (format!("Section « {title} » retirée par le module {module}"), json!(true))
+            json!(true)
         }
         other => return Err(AppError::new(format!("Opération de section inconnue : {other}"))),
     };
-    crate::git::commit_all(&space.root, &message)?;
     state.emit("space:changed", Value::Null);
     Ok(result)
 }
@@ -213,9 +207,9 @@ mod tests {
         assert_eq!(left, ["autre"]);
     }
 
-    /// Par le pont : un commit par changement ; retirée, la section emporte ses entrées.
+    /// Par le pont, sans commit ; retirée, la section emporte ses entrées.
     #[tokio::test]
-    async fn the_bridge_commits_each_change_and_forgets_the_entries() {
+    async fn the_bridge_writes_each_change_without_commit_and_forgets_the_entries() {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
         projets(&space);
@@ -229,8 +223,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(added, json!(true));
-        let log = crate::git::log(&space.root, 1, None).unwrap();
-        assert_eq!(log[0].message.trim(), "Section « Atlas » créée par le module projets");
+        let log = crate::git::log(&space.root, 5, None).unwrap();
+        assert_eq!(log.len(), 1, "aucun commit d’Alfred");
         invoke(
             &state,
             "frame.menuZones.update",

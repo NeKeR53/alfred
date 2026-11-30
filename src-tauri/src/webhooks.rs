@@ -381,7 +381,6 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     space.write_module(&manifest)?;
     let hook = format!("{module}/{id}");
-    crate::git::commit_all(&space.root, &format!("Webhook {hook}"))?;
     state.emit("space:changed", Value::Null);
     Ok(json!({ "hook": hook, "url": hook_url(state, &hook) }))
 }
@@ -396,7 +395,6 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     // Un webhook recréé plus tard sous le même nom recevra un nouveau secret.
     lock_db(state)?
         .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space_key(&space), hook])?;
-    crate::git::commit_all(&space.root, &format!("Suppression du webhook {hook}"))?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }

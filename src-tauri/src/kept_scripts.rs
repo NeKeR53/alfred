@@ -797,13 +797,11 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         )?;
     }
     if by_user {
-        crate::git::commit_all(&space.root, &format!("Script gardé par l’utilisateur : {reference}"))?;
         accept(state, &space, &reference)?;
         return Ok(json!({ "function": reference, "file": file.to_string_lossy(), "status": "accepted", "requires": added, "updated": previous.is_some() }));
     }
     // « Autonomie totale » : le script est accepté d’office, comme le harnais agit sans demander.
     if crate::consents::full(state, conversation) {
-        crate::git::commit_all(&space.root, &format!("Script gardé par l’agent : {reference}"))?;
         accept_because(state, &space, &reference, &format!("Script gardé accepté : {}", crate::consents::FULL_REASON))?;
         state.emit(
             "agent:notice",
@@ -818,7 +816,6 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "next": "Acceptée d’office (« Autonomie totale ») : une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`. Le dire à l’utilisateur.",
         }));
     }
-    crate::git::commit_all(&space.root, &format!("Script gardé par l’agent : {reference} (à valider)"))?;
     let title = format!("Fonction « {reference} » à valider");
     crate::functions::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
     state.emit(

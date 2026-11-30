@@ -472,7 +472,7 @@ describe("relevé", () => {
           turn("t1", {
             startedAt: 1_000,
             endedAt: 5_000,
-            commit: "c1",
+            snapshot: { before: "debut1", after: "fin1" },
             changedFiles: ["a.md", "b.md"],
             changedLines: { "a.md": { added: 2, removed: 1 }, "b.md": { added: 1, removed: 0 } },
           }),
@@ -480,7 +480,7 @@ describe("relevé", () => {
           turn("t2", {
             startedAt: 5_010,
             endedAt: 9_000,
-            commit: "c2",
+            snapshot: { before: "debut2", after: "fin2" },
             changedFiles: ["a.md", "c.md"],
             changedLines: { "a.md": { added: 3, removed: 0 }, "c.md": { added: 4, removed: 4 } },
           }),
@@ -499,9 +499,35 @@ describe("relevé", () => {
     expect(within(summary).getByText("+10")).toBeInTheDocument();
     expect(within(summary).getByText("−5")).toBeInTheDocument();
     fireEvent.click(within(summary).getByRole("button", { name: "Annuler cette modification" }));
-    expect(await screen.findByText(/revient à son état d’avant ces messages/)).toBeInTheDocument();
+    expect(await screen.findByText(/modifiés par ces messages reprennent leur état d’avant/)).toBeInTheDocument();
+    expect(screen.getByText(/Rien n’est commité/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Annuler la modification" }));
     await waitFor(() => expect(undoTurns).toHaveBeenCalledWith("c1", ["t1", "t2"]));
+  });
+
+  it("dans un espace sans git, le bilan dit pourquoi le tour ne s’annule pas, sans action", () => {
+    const reason = "L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.";
+    render(
+      <Transcript
+        conversation={conversation([
+          turn("t1", {
+            undoUnavailable: reason,
+            items: [
+              { kind: "activity", id: "a1", activityKind: "file", title: "Écrit page.tsx", status: "completed" },
+              { kind: "message", id: "t1-m", content: "Réponse t1" },
+            ],
+          }),
+          // Un tour sans outil n’a rien pu modifier : pas de bilan.
+          turn("t2", { startedAt: 3_609_000, endedAt: 3_620_000, undoUnavailable: reason }),
+        ])}
+        runtime={idle}
+      />,
+    );
+    const [summary, ...others] = screen.getAllByRole("region", { name: "Bilan des modifications" });
+    expect(others).toHaveLength(0);
+    expect(within(summary).getByRole("heading").textContent).toBe("Annulation impossible");
+    expect(within(summary).getByText(reason)).toBeInTheDocument();
+    expect(within(summary).queryByRole("button", { name: "Annuler cette modification" })).toBeNull();
   });
 
   it("pas de bilan tant que l’agent répond ou qu’un message attend, même pour le tour déjà fini de la suite", () => {

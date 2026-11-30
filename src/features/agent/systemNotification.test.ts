@@ -32,7 +32,7 @@ beforeEach(() => {
   focused = false;
   vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
   resetSystemNotification();
-  native.invoke.mockImplementation(async (command: string) => (command === "space.commit" ? { commit: null } : null));
+  native.invoke.mockImplementation(async () => null);
   native.tauri.mockImplementation(async (command: string) =>
     command === "plugin:notification|is_permission_granted" ? true : null,
   );

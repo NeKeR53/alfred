@@ -1822,7 +1822,6 @@ export default async function (entree: {{ event?: unknown }}) {{\n\
         }
         std::fs::write(&file, template)?;
     }
-    let _ = crate::git::commit_all(&space.root, &format!("Script d’automatisation {SCRIPTS_MODULE}/{id}"));
     state.emit("space:changed", Value::Null);
     Ok(json!({ "reference": format!("{SCRIPTS_MODULE}/{id}"), "file": file.to_string_lossy() }))
 }

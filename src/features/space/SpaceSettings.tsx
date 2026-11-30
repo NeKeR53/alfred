@@ -417,27 +417,38 @@ const HISTORY_COLUMNS: TableColumn[] = [
   { id: "files_", label: "Fichiers", width: 90, align: "end" },
 ];
 
+/** Fichier des réglages de l’espace, tel que git le connaît. */
+const SETTINGS_FILE = "alfred.json";
+
+/**
+ * Historique des réglages : les commits de l’utilisateur qui ont touché alfred.json, lus dans son dépôt git sans rien
+ * y écrire. « Revenir à la version d’avant » remet le contenu d’avant un commit dans le fichier, sans commit.
+ */
 function useHistorySection(snapshot: Snapshot | null): SettingsSection {
-  const history = useList<Commit>("space.history", { limit: 50 }, ["space:changed"], snapshot?.path);
+  const history = useList<Commit>(
+    "space.history",
+    { limit: 50, path: SETTINGS_FILE },
+    ["space:changed"],
+    snapshot?.path,
+  );
   const confirm = useConfirm();
   const [all, setAll] = useState(false);
   const items = history.items ?? [];
 
   const confirmation = (commit: Commit) => ({
-    title: `Annuler la modification « ${commit.message} » ?`,
-    message:
-      "Alfred enregistre une nouvelle modification qui défait celle-ci. Cette annulation apparaît à son tour dans l’historique et peut elle-même être annulée.",
-    confirmLabel: "Annuler la modification",
+    title: `Revenir aux réglages d’avant « ${commit.message} » ?`,
+    message: `${SETTINGS_FILE} reprend le contenu qu’il avait avant ce commit. Les réglages changés depuis sont remplacés. Rien n’est commité.`,
+    confirmLabel: "Revenir à cette version",
   });
 
   const undo = async (commit: Commit) => {
     try {
-      await invoke("space.undo", { commit: commit.id });
-      notify({ title: "Modification annulée", description: commit.message, tone: "success" });
+      await invoke("space.restoreFile", { commit: commit.id, path: SETTINGS_FILE });
+      notify({ title: "Réglages d’avant remis", description: commit.message, tone: "success" });
       await history.reload();
       await useShell.getState().refresh();
     } catch (failure) {
-      notify({ title: "La modification n’a pas été annulée", description: errorMessage(failure), tone: "error" });
+      notify({ title: "Les réglages d’avant n’ont pas été remis", description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -449,8 +460,8 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
 
   return {
     id: "history",
-    title: "Historique",
-    description: "Chaque tour d’agent et chaque réglage est enregistré, et s’annule.",
+    title: "Historique des réglages",
+    description: `Les commits de votre dépôt git qui ont modifié ${SETTINGS_FILE}. Alfred n’en crée pas : il lit seulement cet historique.`,
     actions: [
       {
         id: "all",
@@ -460,7 +471,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
         onPress: () => setAll(true),
       },
     ],
-    emptyMessage: history.items && !history.error ? "Aucune modification enregistrée pour l’instant." : undefined,
+    emptyMessage: history.items && !history.error ? `Aucun commit ne touche encore ${SETTINGS_FILE}.` : undefined,
     settings: items.slice(0, RECENT).map((commit) => ({
       id: commit.id,
       type: "item" as const,
@@ -469,7 +480,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
       actions: [
         {
           id: "undo",
-          label: "Annuler la modification",
+          label: "Revenir à la version d’avant",
           icon: icon(Undo2),
           confirm: confirmation(commit),
           onPress: () => undo(commit),
@@ -489,18 +500,18 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
           isOpen={all}
           onOpenChange={setAll}
           size="lg"
-          title="Historique de l’espace de travail"
-          description="Les dernières modifications, la plus récente d’abord. Annuler une modification la défait sans effacer l’historique."
+          title="Historique des réglages"
+          description={`Les commits qui ont modifié ${SETTINGS_FILE}, le plus récent d’abord. Revenir à une version d’avant ne crée pas de commit.`}
         >
           <Table
-            label="Historique de l’espace de travail"
+            label="Historique des réglages"
             columns={HISTORY_COLUMNS}
             rows={rows}
             density="compact"
             rowActions={(commit) => [
               {
                 icon: icon(Undo2),
-                label: `Annuler « ${commit.message} »`,
+                label: `Revenir à la version d’avant « ${commit.message} »`,
                 onPress: () =>
                   void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
               },

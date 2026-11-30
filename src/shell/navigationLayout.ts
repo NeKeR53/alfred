@@ -1,6 +1,6 @@
 /**
  * Réorganisation manuelle de la navigation : chaque geste de l’utilisateur produit le `layout` complet suivant et
- * le message du commit de l’espace. `project` applique ce `layout` au snapshot affiché, pour un retour immédiat
+ * sa description. `project` applique ce `layout` au snapshot affiché, pour un retour immédiat
  * avant la réponse du backend (voir `snapshot()` dans `src-tauri/src/space.rs`, qui fait le même calcul).
  */
 import type { Layout, Override, ResolvedPage, ResolvedSection, SectionColor, Snapshot } from "../lib/types";
@@ -17,7 +17,7 @@ export interface FullLayout {
 
 export interface LayoutChange {
   layout: FullLayout;
-  /** Message du commit de l’espace. */
+  /** Description du geste, en une ligne. */
   message: string;
   /** Annonce faite aux lecteurs d’écran une fois le geste appliqué. */
   announce?: string;

@@ -1,7 +1,7 @@
 /**
- * Historique d’une page : les commits de l’espace qui ont touché son fichier (tours d’agent, réorganisations,
- * fusions…), du plus récent au plus ancien, chacun annulable. Ouvert depuis le menu d’un onglet et depuis l’écran
- * Navigation des Réglages.
+ * Historique d’une page : les commits de l’utilisateur qui ont touché son fichier, du plus récent au plus ancien, lus
+ * dans son dépôt git sans rien y écrire. « Revenir à la version d’avant » remet dans le fichier le contenu qu’il avait
+ * avant un commit, sans commit. Ouvert depuis le menu d’un onglet et depuis l’écran Navigation des Réglages.
  */
 
 import { Undo2 } from "lucide-react";
@@ -15,15 +15,6 @@ import { useShell } from "../../shell/store";
 /** Fichier de la page dans l’espace, tel que git le connaît. */
 export function pageFile(page: Pick<ResolvedPage, "module" | "id">): string {
   return `modules/${page.module}/pages/${page.id}.tsx`;
-}
-
-/** Ce que l’annulation emporte en plus de la page : rien à dire si la modification ne touchait qu’elle. */
-export function undoScope(commit: Pick<Commit, "files">, file: string): string {
-  const others = commit.files.filter((path) => path !== file).length;
-  if (others === 0) return "";
-  return others === 1
-    ? " Il défait aussi l’autre fichier touché par cette modification."
-    : ` Il défait aussi les ${others} autres fichiers touchés par cette modification.`;
 }
 
 function when(iso: string): string {
@@ -57,18 +48,18 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
 
   const undo = async (commit: Commit) => {
     const accepted = await confirm({
-      title: "Annuler cette modification ?",
-      message: `« ${commit.message} » est défait par un nouveau commit.${undoScope(commit, pageFile(page))} L’annulation elle-même reste annulable.`,
-      confirmLabel: "Annuler la modification",
+      title: "Revenir à la version d’avant ce commit ?",
+      message: `La page reprend le contenu qu’elle avait avant « ${commit.message} ». Ce que son fichier a reçu depuis est remplacé. Les autres fichiers ne changent pas, et rien n’est commité.`,
+      confirmLabel: "Revenir à cette version",
       cancelLabel: "Garder",
       tone: "default",
     });
     if (!accepted) return;
     setUndoing(true);
     try {
-      await invoke("space.undo", { commit: commit.id });
+      await invoke("space.restoreFile", { commit: commit.id, path: pageFile(page) });
       await useShell.getState().refresh();
-      notify({ title: "Modification annulée", description: commit.message, tone: "success" });
+      notify({ title: "Version d’avant remise", description: commit.message, tone: "success" });
       await load();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -91,7 +82,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       size="lg"
       isBusy={undoing}
       title={`Historique de « ${page.title} »`}
-      description={pageFile(page)}
+      description={`${pageFile(page)} · commits de votre dépôt git ; Alfred n’en crée pas`}
     >
       {error ? (
         <Alert announce tone="danger" title="L’historique n’a pas pu être lu">
@@ -101,8 +92,8 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       {commits?.length === 0 ? (
         <EmptyState
           size="compact"
-          title="Aucune modification enregistrée"
-          description="La page n’a pas encore été modifiée depuis sa création."
+          title="Aucun commit pour cette page"
+          description="Ses modifications apparaissent ici une fois commitées dans le dépôt git de l’espace."
         />
       ) : error && commits === null ? null : (
         <Table
@@ -114,7 +105,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
           rowActions={(commit) => [
             {
               icon: <Undo2 size={16} aria-hidden="true" />,
-              label: "Annuler",
+              label: "Revenir à la version d’avant",
               onPress: () => void undo(commit),
             },
           ]}

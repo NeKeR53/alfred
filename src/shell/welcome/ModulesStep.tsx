@@ -131,7 +131,7 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
     setFailures({});
     const failed: Record<string, string> = {};
     const imported: Array<{ id: string; name: string }> = [];
-    // L’un après l’autre : chaque import écrit son commit dans l’espace.
+    // L’un après l’autre : chaque import écrit alfred.lock.json dans l’espace.
     for (const offer of chosen) {
       try {
         await marketplaceApi.install(offer.marketplace.id, offer.module.id);

@@ -478,7 +478,7 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     };
     let conversation = entry.token.as_ref().and_then(|token| state.agent_tokens.lock().ok()?.get(token).cloned());
     if let (Some(conversation), Some(owner)) = (conversation, owner) {
-        super::delegation::closing(&conversation, &owner);
+        super::delegation::closing(state, &conversation, &owner);
     }
     match &entry.driver {
         Driver::Claude(claude) => {

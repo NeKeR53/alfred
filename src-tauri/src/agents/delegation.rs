@@ -439,14 +439,13 @@ fn claimed_here() -> &'static Mutex<HashSet<String>> {
 
 /// Interface qui ferme la session d’un délégué (rechargement : la nouvelle page ferme celles de l’ancienne). Si sa
 /// tâche en est interrompue, elle reprend chez cette interface, que l’utilisateur regarde, et non dans une autre.
-fn closers() -> &'static Mutex<HashMap<String, String>> {
-    static CLOSERS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    CLOSERS.get_or_init(|| Mutex::new(HashMap::new()))
+fn closers(state: &AppState) -> &Mutex<HashMap<String, String>> {
+    &state.delegate_closers
 }
 
 /// L’interface `owner` va fermer la session de `conversation` (`session::close`).
-pub fn closing(conversation: &str, owner: &str) {
-    if let Ok(mut closers) = closers().lock() {
+pub fn closing(state: &AppState, conversation: &str, owner: &str) {
+    if let Ok(mut closers) = closers(state).lock() {
         closers.insert(conversation.to_owned(), owner.to_owned());
     }
 }
@@ -609,11 +608,11 @@ fn claim_with(
         // Interrompue par la fermeture qu’une interface a demandée : elle reprend chez celle-ci.
         if resume {
             let conversation = task["conversation"].as_str().unwrap_or_default();
-            let closer = closers().lock().ok().and_then(|closers| closers.get(conversation).cloned());
+            let closer = closers(state).lock().ok().and_then(|closers| closers.get(conversation).cloned());
             if closer.is_some_and(|closer| Some(closer.as_str()) != owner) {
                 continue;
             }
-            if let Ok(mut closers) = closers().lock() {
+            if let Ok(mut closers) = closers(state).lock() {
                 closers.remove(conversation);
             }
         }
@@ -670,7 +669,7 @@ fn claim_with(
 /// La session d’un délégué s’est fermée : si sa tâche était en cours, elle n’aura pas de rapport. Elle passe
 /// « interrompue », avec la raison, et l’interface qui tient la coordinatrice la reprend (`claim`).
 pub fn session_closed(state: &AppState, conversation: &str) {
-    let closer = closers().lock().ok().and_then(|mut closers| closers.remove(conversation));
+    let closer = closers(state).lock().ok().and_then(|mut closers| closers.remove(conversation));
     let Some(db) = state.try_space().and_then(|space| open(&space).ok()) else {
         return;
     };
@@ -694,7 +693,7 @@ pub fn session_closed(state: &AppState, conversation: &str) {
         )
         .unwrap_or(0);
     if changed > 0 {
-        if let (Some(closer), Ok(mut closers)) = (closer, closers().lock()) {
+        if let (Some(closer), Ok(mut closers)) = (closer, closers(state).lock()) {
             closers.insert(conversation.to_owned(), closer);
         }
         state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1470,7 +1469,7 @@ mod tests {
             assert_eq!(status_of(&state, &id).0, "running");
         }
         // Session fermée par l’interface rechargée : la tâche reprend chez elle, pas dans une autre ouverte à côté.
-        closing("delegue-api", "navigateur");
+        closing(&state, "delegue-api", "navigateur");
         session_closed(&state, "delegue-api");
         assert!(claim(&state, Some("fenetre-cachee"), &[], &[]).unwrap().is_empty());
         let given_up = claim(&state, Some("navigateur"), &[], &[]).unwrap();
@@ -1503,8 +1502,23 @@ mod tests {
         assert_eq!(status_of(&state, resumed[1]["id"].as_str().unwrap()).0, "cancelled");
     }
 
-    /// Tâches parties avec leur délégué (`<préfixe>-<clé>`), en cours. Chaque test a son préfixe : les fermetures de
-    /// session (`closers`) sont communes aux tests, qui tournent en parallèle.
+    /// Une fermeture demandée par l’interface d’une autre instance (un autre test, en parallèle) ne retient pas la
+    /// tâche d’un délégué du même nom : c’était la cause de l’échec intermittent du test ci-dessus.
+    #[test]
+    fn a_closing_in_another_instance_does_not_hold_a_task() {
+        let (other, _other_dir, _) = setup();
+        closing(&other, "delegue-api", "navigateur");
+        let (state, _dir, work) = setup();
+        set_coordinator(&state, "coord", true, &work.to_string_lossy(), "espace-de-travail").unwrap();
+        delegate(&state, "coord", &json!({ "tasks": [task("api", "back", &[])] })).unwrap();
+        let db = open(&state.space().unwrap()).unwrap();
+        db.execute("UPDATE _alfred_agent_tasks SET status = 'interrupted', conversation = 'delegue-' || key", []).unwrap();
+        assert_eq!(claim(&state, None, &[], &[]).unwrap().len(), 1);
+        assert!(other.delegate_closers.lock().unwrap().contains_key("delegue-api"), "l’autre instance garde la sienne");
+    }
+
+    /// Tâches parties avec leur délégué (`<préfixe>-<clé>`), en cours. Les fermetures de session (`closers`) sont
+    /// propres à chaque `AppState` : deux tests parallèles peuvent nommer leurs délégués de la même façon.
     fn running_task(state: &AppState, work: &Path, prefix: &str, keys: &[(&str, &[&str])]) -> Vec<String> {
         set_coordinator(state, "coord", true, &work.to_string_lossy(), "espace-de-travail").unwrap();
         let tasks: Vec<Value> = keys.iter().map(|(key, depends)| task(key, "back", depends)).collect();

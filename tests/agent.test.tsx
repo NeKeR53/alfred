@@ -73,29 +73,34 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   );
   expect(placement?.args.result).toMatchObject({ title: "Recettes", target: { kind: "menu", label: "Cuisine" } });
 
-  // Fin de tour : la réponse finale, la nouvelle entrée du menu, et le tour enregistré dans un commit.
+  // Fin de tour : la réponse finale, la nouvelle entrée du menu, et les deux photos de l’espace, sans commit.
   expect(await screen.findByText("cuisine/recettes")).toBeVisible();
   const navigation = getNavigation();
   expect(await within(navigation).findByRole("row", { name: "Cuisine" })).toBeVisible();
   const summary = await screen.findByRole("region", { name: "Bilan des modifications" });
   expect(within(summary).getByText("2 fichiers de l’espace de travail modifiés")).toBeVisible();
-  expect(backend.lastCall("space.commit")?.message).toMatch(/recettes/i);
-  expect(backend.commits.at(-1)?.files).toEqual(["modules/cuisine/module.json", "modules/cuisine/pages/recettes.tsx"]);
+  expect(backend.lastCall("space.turnEnd")).toEqual({ before: "t1" });
+  expect(backend.photos.get("t2")?.files).toEqual([
+    "modules/cuisine/module.json",
+    "modules/cuisine/pages/recettes.tsx",
+  ]);
   await waitFor(() => {
-    const saved = [...backend.conversations.values()][0] as { title: string; turns: Array<{ commit?: string }> };
-    expect(saved.turns[0]?.commit).toBe(backend.commits.at(-1)?.id);
+    const saved = [...backend.conversations.values()][0] as {
+      turns: Array<{ snapshot?: { before: string; after?: string } }>;
+    };
+    expect(saved.turns[0]?.snapshot).toEqual({ before: "t1", after: "t2" });
   });
 
-  // Annuler ce tour : confirmation, commit inverse, l’entrée disparaît du menu.
+  // Annuler ce tour : confirmation, l’espace reprend sa photo du début, l’entrée disparaît du menu.
   await user.click(within(summary).getByRole("button", { name: "Annuler cette modification" }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: "Annuler la modification" }));
-  await waitFor(() => expect(backend.lastCall("space.undo")).toEqual({ commit: backend.commits[0]?.id }));
+  await waitFor(() => expect(backend.lastCall("space.undoTurn")).toEqual({ before: "t1", after: "t2" }));
   await waitFor(() => expect(within(navigation).queryByRole("row", { name: "Cuisine" })).not.toBeInTheDocument());
   expect(screen.queryByRole("region", { name: "Bilan des modifications" })).not.toBeInTheDocument();
   await waitFor(() =>
     expect(useNotifications.getState().items.some((item) => item.title === "Modification annulée")).toBe(true),
   );
-  expect(backend.commits.at(-1)?.message).toMatch(/^Revert/);
+  expect(backend.calls.some((call) => call.command === "space.commit" || call.command === "space.undo")).toBe(false);
   expect(backend.unknown, "commandes absentes du faux backend").toEqual([]);
 });

@@ -21,7 +21,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::{self, Subject};
 use crate::space::{slug, valid_id, write_json, Space, CLIENTS_DIR};
 use crate::state::AppState;
-use crate::{git, oauth, vault};
+use crate::{oauth, vault};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Taille maximale d’une réponse : au-delà, la page recevrait plus qu’elle ne peut raisonnablement traiter.
@@ -2744,12 +2744,6 @@ fn write_client(state: &Arc<AppState>, args: &Value, validated: bool) -> AppResu
             }
         }
     }
-    let message = if validated {
-        format!("Client {}", def.label)
-    } else {
-        format!("Client {} (déclaré par l’agent)", def.label)
-    };
-    git::commit_all(&space.root, &message)?;
     state.emit("clients:changed", json!({ "client": def.id }));
     Ok(describe(state, &def, &[]))
 }
@@ -2815,7 +2809,6 @@ fn save_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     check_entry_kind(state, &client)?;
     store(&space, &def)?;
     record_trust(state, &space, &client)?;
-    git::commit_all(&space.root, &format!("Instance {} du client {}", instance.display_label(), def.label))?;
     state.emit("clients:changed", json!({ "client": def.id, "instance": instance.id }));
     Ok(describe(state, &def, &[]))
 }
@@ -2835,16 +2828,12 @@ fn delete_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         .iter()
         .position(|instance| instance.id == id)
         .ok_or_else(|| AppError::new(format!("Le client « {} » n’a pas d’instance « {id} ».", def.label)))?;
-    let removed = def.instances.remove(index);
+    def.instances.remove(index);
     store(&space, &def)?;
     // Une future instance du même identifiant ne doit pas hériter de cette validation.
     forget_trust(state, &space, &trust_key(&def.id, &id))?;
     // Les états lus avec ce compte partent avec lui.
     crate::states::forget_client(state, &space, &def.id, Some(&id));
-    git::commit_all(
-        &space.root,
-        &format!("Suppression de l’instance {} du client {}", removed.display_label(), def.label),
-    )?;
     state.emit("clients:changed", json!({ "client": def.id, "instance": id }));
     Ok(describe(state, &def, &[]))
 }
@@ -2860,10 +2849,8 @@ fn default_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         .position(|instance| instance.id == id)
         .ok_or_else(|| AppError::new(format!("Le client « {} » n’a pas d’instance « {id} ».", def.label)))?;
     let instance = def.instances.remove(index);
-    let label = instance.display_label().to_string();
     def.instances.insert(0, instance);
     store(&space, &def)?;
-    git::commit_all(&space.root, &format!("Instance {label} par défaut pour le client {}", def.label))?;
     state.emit("clients:changed", json!({ "client": def.id, "instance": id }));
     Ok(describe(state, &def, &[]))
 }
@@ -2998,8 +2985,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     if !valid_id(&id) || !client_path(&space, &id).is_file() {
         return Err(AppError::new(format!("Le client « {id} » n’existe pas dans cet espace de travail.")));
     }
-    let label = forget(state, &space, &id)?;
-    git::commit_all(&space.root, &format!("Suppression du client {label}"))?;
+    forget(state, &space, &id)?;
     state.emit("clients:changed", json!({ "client": id }));
     Ok(Value::Null)
 }
@@ -3022,7 +3008,6 @@ fn bind(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     }
     space.write_manifest(&manifest)?;
-    git::commit_all(&space.root, &format!("Liaison de la demande {need}"))?;
     state.emit("clients:changed", json!({ "need": need }));
     Ok(json!({ "bindings": manifest.bindings }))
 }
@@ -4041,10 +4026,7 @@ mod tests {
             file,
             json!({ "id": "jira-interne", "label": "Jira Interne", "baseUrl": "http://localhost:8080/rest", "auth": { "type": "bearer", "secret": "jeton-absent" } })
         );
-        assert!(git::log(&space.root, 5, Some("clients"))
-            .unwrap()
-            .iter()
-            .any(|commit| commit.message == "Client Jira Interne"));
+        assert!(crate::git::log(&space.root, 5, None).unwrap().is_empty(), "aucun commit dans l’espace");
         let duplicate = invoke(&state, "clients.save", json!({ "create": true, "client": { "id": "jira-interne", "label": "Autre", "baseUrl": "https://x.exemple.com" } }))
             .await
             .unwrap_err();
@@ -4098,7 +4080,7 @@ mod tests {
         assert!(!space.root.join("clients/jira-interne.json").exists());
         assert!(space.manifest().unwrap().bindings.is_empty());
         assert!(invoke(&state, "clients.delete", json!({ "id": "jira-interne" })).await.is_err());
-        assert!(!git::has_changes(&space.root).unwrap());
+        assert!(crate::git::log(&space.root, 5, None).unwrap().is_empty(), "aucun commit dans l’espace");
     }
 
     #[tokio::test(flavor = "multi_thread")]

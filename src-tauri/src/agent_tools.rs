@@ -197,8 +197,8 @@ pub async fn handle(state: &Shared, command: &str, args: &Value) -> Option<AppRe
     Some(authorize_agent(state, args).await)
 }
 
-/// Outils qui enregistrent un commit dans l’espace.
-const COMMITTING_TOOLS: [&str; 8] = [
+/// Outils qui réécrivent un manifeste de l’espace (`alfred.json`, `module.json`, un client).
+const WRITING_TOOLS: [&str; 8] = [
     "user_pages",
     "declare_client",
     "declare_webhook",
@@ -209,18 +209,18 @@ const COMMITTING_TOOLS: [&str; 8] = [
     "set_section_icon",
 ];
 
-fn commit_lock() -> &'static tokio::sync::Mutex<()> {
+fn write_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(Default::default)
 }
 
-/// Exécute un outil pour la conversation : ceux qui enregistrent un commit passent un par un, et un échec est noté
+/// Exécute un outil pour la conversation : ceux qui réécrivent un manifeste passent un par un, et un échec est noté
 /// au journal. C’est le chemin commun de la CLI `alfred` (`agent_cli.rs`).
 pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arguments: &Value) -> AppResult<Value> {
     let started = std::time::Instant::now();
-    // Un agent appelle souvent plusieurs outils à la fois : ceux qui enregistrent un commit passent un par un, sinon
-    // deux commits se disputent le verrou de l’index git et l’un échoue.
-    let _serialized = if COMMITTING_TOOLS.contains(&name) { Some(commit_lock().lock().await) } else { None };
+    // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
+    // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
+    let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
     let outcome = call_tool(state, conversation, name, arguments).await;
     if let Err(error) = &outcome {
         let duration = started.elapsed().as_millis() as u64;
@@ -612,7 +612,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "user_pages",
-            "Pages de l’utilisateur : les entrées du menu qu’il crée à partir des modèles de pages des modules (les pages que tu écris dans `module.json`), chacune avec ses onglets et le compte de chaque onglet. C’est lui qui les crée et les configure, dans Réglages → Modules, fiche du module. N’utilise cet outil que s’il te le demande explicitement (« ajoute-moi une page Prefect pour la recette », « renomme l’onglet Prod »), jamais de toi-même, ni pour livrer une page que tu viens d’écrire : un modèle nouveau entre déjà au menu une fois, tout seul. `list` montre les pages, leurs onglets, leurs comptes, et les modèles disponibles. Chaque autre action fait un commit.",
+            "Pages de l’utilisateur : les entrées du menu qu’il crée à partir des modèles de pages des modules (les pages que tu écris dans `module.json`), chacune avec ses onglets et le compte de chaque onglet. C’est lui qui les crée et les configure, dans Réglages → Modules, fiche du module. N’utilise cet outil que s’il te le demande explicitement (« ajoute-moi une page Prefect pour la recette », « renomme l’onglet Prod »), jamais de toi-même, ni pour livrer une page que tu viens d’écrire : un modèle nouveau entre déjà au menu une fois, tout seul. `list` montre les pages, leurs onglets, leurs comptes, et les modèles disponibles. Chaque autre action écrit `alfred.json`.",
             json!({
                 "action": { "type": "string", "enum": ["list", "add_page", "add_tab", "configure", "remove", "move"], "description": "`list` ; `add_page` (section, tabs, label, icon) ; `add_tab` (page, tab) ; `configure` (target, label, icon, accounts) ; `remove` (target) ; `move` (target, delta)." },
                 "section": { "type": "string", "description": "add_page : section déclarée du modèle, « module/section » (son apparence par défaut)." },
@@ -633,7 +633,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "set_section_icon",
-            "Met le logo d’un service ou d’une marque (Jira, Gmail, Slack, GitHub…) comme icône d’une entrée du menu de gauche, à la place d’une icône Lucide. Alfred télécharge l’image lui-même depuis `url` (https:// seulement, 256 Ko au plus, SVG, PNG, WebP ou ICO, format vérifié sur le contenu), nettoie un SVG (scripts, gestionnaires `on…`, `foreignObject` et références externes retirés), réduit une image trop grande, la range dans `modules/<module>/icons/` et met à jour `module.json` (commit dans l’espace). En cas d’échec, l’icône ne change pas et le message dit pourquoi. Source à privilégier : Simple Icons en couleur de marque, `https://cdn.simpleicons.org/<slug>` (ex. `https://cdn.simpleicons.org/jira`) ; sinon le site officiel ou le kit presse de la marque. Jamais une image d’origine douteuse, et pour un sujet sans marque (factures, contacts), garder une icône Lucide.",
+            "Met le logo d’un service ou d’une marque (Jira, Gmail, Slack, GitHub…) comme icône d’une entrée du menu de gauche, à la place d’une icône Lucide. Alfred télécharge l’image lui-même depuis `url` (https:// seulement, 256 Ko au plus, SVG, PNG, WebP ou ICO, format vérifié sur le contenu), nettoie un SVG (scripts, gestionnaires `on…`, `foreignObject` et références externes retirés), réduit une image trop grande, la range dans `modules/<module>/icons/` et met à jour `module.json`. En cas d’échec, l’icône ne change pas et le message dit pourquoi. Source à privilégier : Simple Icons en couleur de marque, `https://cdn.simpleicons.org/<slug>` (ex. `https://cdn.simpleicons.org/jira`) ; sinon le site officiel ou le kit presse de la marque. Jamais une image d’origine douteuse, et pour un sujet sans marque (factures, contacts), garder une icône Lucide.",
             json!({
                 "section": { "type": "string", "description": "Section déclarée, « module/section » (pas la copie par instance « …@instance »)." },
                 "url": { "type": "string", "description": "Adresse https:// du fichier image lui-même (pas d’une page qui le montre)." },
@@ -777,7 +777,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     list
 }
 
-/// `set_section_icon` : télécharger, vérifier, ranger, puis enregistrer un commit. Tout est vérifié avant d’écrire,
+/// `set_section_icon` : télécharger, vérifier, ranger, puis écrire `module.json`. Tout est vérifié avant d’écrire,
 /// si bien qu’un échec laisse l’icône telle qu’elle était. `https_only` n’est faux que dans les tests.
 async fn set_section_icon(
     state: &Shared,
@@ -797,9 +797,7 @@ async fn set_section_icon(
     }
     let downloaded = crate::section_icons::download(url, https_only).await.map_err(failed)?;
     let (content, format) = crate::section_icons::prepare(&downloaded).map_err(failed)?;
-    let (icon, label) = space.set_section_icon(section, &content, format)?;
-    let source = url::Url::parse(url).ok().and_then(|parsed| parsed.host_str().map(str::to_string)).unwrap_or_default();
-    crate::git::commit_all(&space.root, &format!("Logo de {source} comme icône de la section {label}"))?;
+    let (icon, _) = space.set_section_icon(section, &content, format)?;
     state.emit("space:changed", Value::Null);
     Ok(json!({
         "section": section,
@@ -1288,8 +1286,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let target: String = arg(args, "target")?;
             let hidden: bool = arg(args, "hidden")?;
             let changed = space.set_visibility(&target, hidden)?;
-            if let Some(message) = &changed {
-                crate::git::commit_all(&space.root, message)?;
+            if changed.is_some() {
                 state.emit("space:changed", Value::Null);
             }
             Ok(json!({ "target": target, "hidden": hidden, "changed": changed.is_some() }))
@@ -1325,7 +1322,6 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
             };
             let (message, created) = crate::dispatch::menu_command(&space, command, args)?;
-            crate::git::commit_all(&space.root, &format!("{message} (à la demande de l’utilisateur)"))?;
             state.emit("space:changed", Value::Null);
             Ok(json!({ "done": message, "created": created }))
         }
@@ -1900,8 +1896,7 @@ mod tests {
         }
         assert!(saved.contains("fill=\"#0052CC\"") && saved.contains("<path"));
         assert_eq!(space.manifest().unwrap().layout.overrides.get(&format!("section:{section}")), None);
-        let subject = crate::git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap();
-        assert_eq!(subject, "Logo de 127.0.0.1 comme icône de la section Jira");
+        assert_eq!(crate::git::log(&space.root, 5, None).unwrap().len(), 1, "aucun commit d’Alfred");
         let snapshot = space.snapshot().unwrap();
         let shown = snapshot.sections.iter().find(|candidate| candidate.id == section).unwrap();
         assert!(shown.icon_url.as_deref().unwrap().starts_with("data:image/svg+xml;base64,"));
@@ -2068,7 +2063,7 @@ mod tests {
 
         let hidden = call(&state, "set_visibility", json!({ "target": "module:crm", "hidden": true })).await.unwrap();
         assert_eq!(hidden["changed"], json!(true));
-        assert_eq!(crate::git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap(), "Masquage du module CRM");
+        assert_eq!(crate::git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap(), "Modules", "aucun commit d’Alfred");
         let again = call(&state, "set_visibility", json!({ "target": "module:crm", "hidden": true })).await.unwrap();
         assert_eq!(again["changed"], json!(false));
         assert!(call(&state, "set_visibility", json!({ "target": "module:absent", "hidden": true })).await.is_err());
@@ -2101,7 +2096,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(added["created"], json!("crm/principal@crm-bis"));
-        assert!(crate::git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap().contains("à la demande de l’utilisateur"));
+        assert_eq!(crate::git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap(), "Module", "aucun commit d’Alfred");
         call(&state, "user_pages", json!({ "action": "configure", "target": "crm/principal@crm-bis", "label": "Clients" }))
             .await
             .unwrap();

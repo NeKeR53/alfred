@@ -8,7 +8,6 @@ import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { pressRowAction, renderWithSocle as render, renderSections } from "../space/sections.test-helper";
 import { useNavigationSections } from "./NavigationSettings";
-import { undoScope } from "./PageHistory";
 
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -74,7 +73,7 @@ const snapshot: Snapshot = {
   layout: { sections: [] },
 };
 
-/** Faux dépôt : deux modifications de la page Tâches ; annuler en ajoute une troisième. */
+/** Faux dépôt : deux commits de l’utilisateur sur la page Tâches ; revenir en arrière n’en ajoute aucun. */
 let history: Commit[];
 const mockedInvoke = vi.mocked(invoke);
 
@@ -99,14 +98,7 @@ beforeEach(() => {
     if (command === "space.history") {
       return args.path === "modules/suivi/pages/taches.tsx" ? history : [];
     }
-    if (command === "space.undo") {
-      const undone = history.find((commit) => commit.id === args.commit);
-      history = [
-        { id: "c3", message: `Annulation de « ${undone?.message} »`, date: "2026-11-13T08:00:00Z", files: [] },
-        ...history,
-      ];
-      return { commit: "c3" };
-    }
+    if (command === "space.restoreFile") return null;
     if (command === "space.snapshot") return snapshot;
     return null;
   });
@@ -115,14 +107,21 @@ beforeEach(() => {
 async function undoInDialog(dialog: HTMLElement, message: string) {
   const user = userEvent.setup();
   await within(dialog).findByText(message);
-  await user.click(within(dialog).getByRole("button", { name: `Annuler ${message}` }));
-  await user.click(await screen.findByRole("button", { name: "Annuler la modification" }));
-  await waitFor(() => expect(mockedInvoke).toHaveBeenCalledWith("space.undo", { commit: "c2" }));
-  await waitFor(() => expect(document.body.textContent).toContain(`Annulation de « ${message} »`));
+  await user.click(within(dialog).getByRole("button", { name: `Revenir à la version d’avant ${message}` }));
+  await user.click(await screen.findByRole("button", { name: "Revenir à cette version" }));
+  await waitFor(() =>
+    expect(mockedInvoke).toHaveBeenCalledWith("space.restoreFile", {
+      commit: "c2",
+      path: "modules/suivi/pages/taches.tsx",
+    }),
+  );
+  expect(mockedInvoke.mock.calls.some(([command]) => command === "space.undo" || command === "space.commit")).toBe(
+    false,
+  );
 }
 
 describe("historique d’une page", () => {
-  it("depuis le menu de l’onglet : liste les modifications de la page et en annule une", async () => {
+  it("depuis le menu de l’onglet : liste les commits de la page et remet la version d’avant l’un d’eux", async () => {
     const user = userEvent.setup();
     render(<AppShell agent={<p>Agent</p>} settingsTabs={[]} />);
     await user.click(screen.getByRole("button", { name: "Plus d'actions" }));
@@ -131,7 +130,7 @@ describe("historique d’une page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Historique de « Tâches »" });
     expect(mockedInvoke).toHaveBeenCalledWith("space.history", { path: "modules/suivi/pages/taches.tsx", limit: 100 });
     await undoInDialog(dialog, "Tour d’agent : colonne échéance");
-    expect(useNotifications.getState().items[0]?.title).toBe("Modification annulée");
+    await waitFor(() => expect(useNotifications.getState().items[0]?.title).toBe("Version d’avant remise"));
   });
 
   it("depuis l’écran Navigation, avec un état vide pour une page jamais modifiée", async () => {
@@ -139,26 +138,13 @@ describe("historique d’une page", () => {
     renderSections(useNavigationSections, "Ordre du menu");
     await pressRowAction(user, "Notes", "Historique de la page Notes");
     const empty = await screen.findByRole("dialog", { name: "Historique de « Notes »" });
-    await within(empty).findByText("Aucune modification enregistrée");
+    await within(empty).findByText("Aucun commit pour cette page");
     await user.click(within(empty).getByRole("button", { name: "Fermer" }));
 
     await pressRowAction(user, "Tâches", "Historique de la page Tâches");
     await undoInDialog(
       await screen.findByRole("dialog", { name: "Historique de « Tâches »" }),
       "Tour d’agent : colonne échéance",
-    );
-  });
-});
-
-describe("portée d’une annulation depuis l’historique d’une page", () => {
-  const page = "modules/suivi/pages/taches.tsx";
-  it("ne mentionne d’autres fichiers que s’il y en a", () => {
-    expect(undoScope({ files: [page] }, page)).toBe("");
-    expect(undoScope({ files: [page, "modules/suivi/module.json"] }, page)).toBe(
-      " Il défait aussi l’autre fichier touché par cette modification.",
-    );
-    expect(undoScope({ files: [page, "a.sql", "b.ts"] }, page)).toBe(
-      " Il défait aussi les 2 autres fichiers touchés par cette modification.",
     );
   });
 });

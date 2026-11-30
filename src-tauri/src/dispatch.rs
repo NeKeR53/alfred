@@ -140,7 +140,6 @@ pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppRe
             let reference: String = arg(&args, "reference")?;
             space.delete_page(&reference)?;
             crate::permissions::forget_page(&state, &reference)?;
-            commit(&space, &format!("Suppression de la page {reference}"))?;
             state.emit("space:changed", Value::Null);
             Ok(Value::Null)
         }
@@ -163,8 +162,6 @@ pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppRe
             }
             space.write_manifest(&manifest)?;
             space.apply_placements(&before)?;
-            let message: Option<String> = opt_arg(&args, "message")?;
-            commit(&space, message.as_deref().unwrap_or("Réorganisation de la navigation"))?;
             state.emit("space:changed", Value::Null);
             ui_snapshot(&state, &space)
         }
@@ -172,10 +169,9 @@ pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppRe
         | "space.menu.move" | "space.menu.moveTab" => {
             let space = state.space()?;
             ensure_shown_space(&space, &args)?;
-            let (message, created) = menu_command(&space, command, &args)?;
+            let (_, created) = menu_command(&space, command, &args)?;
             // Le compte d’un autre service, choisi ici par l’utilisateur : les fonctions du module y ont accès.
             grant_chosen_accounts(&state, &space, &args)?;
-            commit(&space, &message)?;
             state.emit("space:changed", Value::Null);
             let mut snapshot = ui_snapshot(&state, &space)?;
             if let (Some(created), Some(object)) = (created, snapshot.as_object_mut()) {
@@ -183,10 +179,35 @@ pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppRe
             }
             Ok(snapshot)
         }
-        "space.commit" => {
+        // Photo de l’espace au début d’un tour de l’agent : un arbre git, sans commit ni index de l’utilisateur.
+        "space.turnStart" => {
             let space = state.space()?;
-            let message: String = arg(&args, "message")?;
-            Ok(json!({ "commit": commit(&space, &message)? }))
+            Ok(match crate::space_snapshots::take(&space.root) {
+                Ok(Some(tree)) => json!({ "tree": tree }),
+                Ok(None) => json!({ "tree": null, "reason": crate::space_snapshots::NO_GIT }),
+                Err(error) => json!({ "tree": null, "reason": format!("Ce tour ne pourra pas être annulé : {}", error.message) }),
+            })
+        }
+        // Photo de fin de tour et fichiers changés depuis celle du début.
+        "space.turnEnd" => {
+            let space = state.space()?;
+            let before: String = arg(&args, "before")?;
+            let after = crate::space_snapshots::take(&space.root)?
+                .ok_or_else(|| AppError::new(crate::space_snapshots::NO_GIT))?;
+            let changes = crate::space_snapshots::changes(&space.root, &before, &after)?;
+            let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
+            Ok(json!({ "tree": after, "files": files, "lines": lines }))
+        }
+        "space.undoTurn" => {
+            let space = state.space()?;
+            let (before, after) = match opt_arg::<String>(&args, "commit")? {
+                // Tour enregistré par un commit, du temps où Alfred commitait : il se défait sans nouveau commit.
+                Some(commit) => crate::space_snapshots::commit_trees(&space.root, &commit)?,
+                None => (arg::<String>(&args, "before")?, arg::<String>(&args, "after")?),
+            };
+            let restored = crate::space_snapshots::undo(&space.root, &before, &after)?;
+            state.emit("space:changed", Value::Null);
+            Ok(json!({ "restored": restored }))
         }
         "space.history" => {
             let space = state.space()?;
@@ -199,15 +220,14 @@ pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppRe
             let ids: Vec<String> = arg(&args, "ids")?;
             Ok(serde_json::to_value(git::commits(&space.root, &ids)?)?)
         }
-        "space.undo" => {
+        // Remet un fichier dans son contenu d’avant un commit de l’utilisateur, sans commit.
+        "space.restoreFile" => {
             let space = state.space()?;
-            let id: String = arg(&args, "commit")?;
-            if git::has_changes(&space.root)? {
-                commit(&space, "Modifications en cours avant annulation")?;
-            }
-            let reverted = git::revert(&space.root, &id)?;
+            let commit: String = arg(&args, "commit")?;
+            let path: String = arg(&args, "path")?;
+            crate::space_snapshots::restore_before(&space.root, &commit, &path)?;
             state.emit("space:changed", Value::Null);
-            Ok(json!({ "commit": reverted }))
+            Ok(Value::Null)
         }
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }
@@ -271,7 +291,7 @@ pub fn ensure_shown_space(space: &Space, args: &Value) -> AppResult<()> {
     )))
 }
 
-/// Pages de l’utilisateur : l’opération demandée, le message du commit et, pour un ajout, l’identifiant créé.
+/// Pages de l’utilisateur : l’opération demandée, sa description et, pour un ajout, l’identifiant créé.
 pub fn menu_command(space: &Space, command: &str, args: &Value) -> AppResult<(String, Option<String>)> {
     use crate::menu::NewTab;
     match command {
@@ -321,10 +341,6 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-fn commit(space: &Space, message: &str) -> AppResult<Option<String>> {
-    git::commit_all(&space.root, message)
-}
-
 /// Ouvre (ou crée) l’espace, le mémorise pour le prochain lancement et surveille son dossier : toute écriture de
 /// l’agent recharge la navigation et les pages affichées.
 fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>) -> AppResult<()> {
@@ -348,18 +364,11 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     if let Err(error) = crate::clients::forget_unused(state, &space) {
         log::error!("services sans module non retirés : {}", error.message);
     }
-    git::commit_all(&space.root, "Ouverture de l’espace de travail")?;
-    // Une seule écriture du menu, ici, dans son propre commit : un espace d’avant les pages de l’utilisateur reprend
-    // son menu tel qu’il s’affichait ; ailleurs, les modèles nouveaux y entrent une fois.
-    let migrating = space.manifest().map(|manifest| manifest.layout.menu.is_none()).unwrap_or(false);
-    match space.persist_menu() {
-        Ok(true) => {
-            let message =
-                if migrating { "Menu repris en pages personnalisables" } else { "Pages nouvelles ajoutées au menu" };
-            git::commit_all(&space.root, message)?;
-        }
-        Ok(false) => {}
-        Err(error) => log::error!("menu non repris : {}", error.message),
+    // Une seule écriture du menu, ici : un espace d’avant les pages de l’utilisateur reprend son menu tel qu’il
+    // s’affichait ; ailleurs, les modèles nouveaux y entrent une fois. Rien n’est commité : le git de l’espace
+    // appartient à l’utilisateur.
+    if let Err(error) = space.persist_menu() {
+        log::error!("menu non repris : {}", error.message);
     }
     // Les tâches de fond et les livraisons d’événements interrompues à la fermeture reprennent.
     crate::jobs::kick();

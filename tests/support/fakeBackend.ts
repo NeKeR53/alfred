@@ -8,7 +8,6 @@
  * des événements normalisés (`agent:event`) au client réel de l’interface (`harness/native.ts`).
  */
 import type {
-  Commit,
   Diagnostic,
   Layout,
   PlaceTarget,
@@ -127,7 +126,8 @@ export class FakeBackend {
   readonly conversations = new Map<string, Json>();
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
   journal: Json[] = [];
-  commits: Array<Commit & { before: SpaceState }> = [];
+  /** Photos de l’espace prises aux tours de l’agent (`space.turnStart`, `space.turnEnd`), sans commit. */
+  readonly photos = new Map<string, { space: SpaceState; files: string[] }>();
   vault: Json[] = [];
   clients: Json[] = [];
   webhooks: Json[] = [];
@@ -385,24 +385,6 @@ export class FakeBackend {
     return handler(args);
   }
 
-  private commit(message: string): string | null {
-    if (!this.space || this.changed.length === 0) return null;
-    const id = `c${String(this.commits.length + 1).padStart(7, "0")}`;
-    this.commits.push({
-      id,
-      message,
-      date: "2026-11-13T10:00:00+01:00",
-      files: [...new Set(this.changed)],
-      before: this.#beforeChanges ?? clone(this.space),
-    });
-    this.changed = [];
-    this.#beforeChanges = clone(this.space);
-    return id;
-  }
-
-  /** État de l’espace au dernier commit : ce qu’une annulation du commit suivant rétablit. */
-  #beforeChanges: SpaceState | undefined;
-
   private readonly handlers: Record<string, (args: Json) => unknown> = {
     // Dossier de travail d’une conversation : dépôt propre, ouvertures sans effet.
     "agentWorkspace.gitSummary": (args) => ({
@@ -549,31 +531,40 @@ export class FakeBackend {
       if (typeof args.name === "string") space.name = args.name;
       if ("accent" in args) space.accent = (args.accent as string | null) ?? null;
       this.changed.push("alfred.json");
-      this.commit(String(args.message ?? "Réorganisation de la navigation"));
       this.emit("space:changed");
       return this.snapshot();
     },
-    "space.commit": (args) => ({ commit: this.commit(String(args.message)) }),
-    "space.history": (args) =>
-      [...this.commits]
-        .reverse()
-        .slice(0, Number(args.limit ?? 50))
-        .map(({ before: _before, ...commit }) => commit),
-    "space.undo": (args) => {
-      const target = this.commits.find((commit) => commit.id === args.commit);
-      if (!target || !this.space) throw new Error("Commit inconnu.");
-      this.space = clone(target.before);
-      this.changed.push(...target.files);
-      const id = this.commit(`Revert "${target.message}"`);
-      this.emit("space:changed");
-      return { commit: id };
+    // Photos de l’espace : Alfred ne commite rien, il garde l’état de l’espace au début et à la fin d’un tour.
+    "space.turnStart": () => {
+      if (!this.space) return { tree: null, reason: "Aucun espace n’est ouvert." };
+      const tree = `t${this.photos.size + 1}`;
+      this.photos.set(tree, { space: clone(this.space), files: [] });
+      this.changed = [];
+      return { tree };
     },
+    "space.turnEnd": () => {
+      if (!this.space) throw new Error("Aucun espace n’est ouvert.");
+      const tree = `t${this.photos.size + 1}`;
+      const files = [...new Set(this.changed)];
+      this.photos.set(tree, { space: clone(this.space), files });
+      this.changed = [];
+      return { tree, files, lines: files.map(() => null) };
+    },
+    "space.undoTurn": (args) => {
+      const before = this.photos.get(String(args.before));
+      const after = this.photos.get(String(args.after));
+      if (!before || !after) throw new Error("L’annulation n’est plus possible.");
+      this.space = clone(before.space);
+      this.emit("space:changed");
+      return { restored: after.files };
+    },
+    // Lecture seule du git de l’utilisateur : il n’a rien commité.
+    "space.history": () => [],
     "space.deletePage": (args) => {
       const [module, id] = String(args.reference).split("/");
       const owner = this.module(module ?? "");
       owner.pages = owner.pages.filter((page) => page.id !== id);
       this.changed.push(`modules/${module}/pages/${id}.tsx`);
-      this.commit(`Suppression de la page ${args.reference}`);
       this.emit("space:changed");
       return null;
     },
@@ -732,7 +723,7 @@ export class FakeBackend {
       if (!marketplace || !offer || !this.space) throw new Error("Module introuvable.");
       this.installed.push(`${marketplace.id}/${offer.id}`);
       this.space.modules.push({ id: offer.id, name: offer.name, sections: [], pages: [], functions: [] });
-      this.commit(`Import de ${offer.name}`);
+      this.changed.push("alfred.lock.json");
       return null;
     },
     "marketplace.updates": () => [],
@@ -757,9 +748,7 @@ export class FakeBackend {
   };
 
   #open() {
-    const snapshot = this.snapshot();
-    this.#beforeChanges ??= clone(this.space as SpaceState);
-    return snapshot;
+    return this.snapshot();
   }
 }
 

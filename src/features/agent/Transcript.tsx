@@ -30,7 +30,7 @@ import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/deliver
 import { pageCaptures } from "./lib/pageCaptures";
 import type { AgentQuestion, Conversation, ConversationRuntime, Turn, TurnItem, UserMessage } from "./model";
 import { PlacementCard } from "./PlacementCard";
-import { useAgents } from "./store";
+import { undoable, useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./transcript/agentQuestions";
@@ -253,14 +253,17 @@ export function conversationSettled(conversation: Conversation, runtime: Convers
 
 /**
  * Bilans des modifications, rangés sous le dernier tour de chaque suite : une suite qui continue n’en a pas encore,
- * pour que rien ne marque une fin entre deux messages qui s’enchaînent. Seuls les tours qui ont un commit y figurent.
+ * pour que rien ne marque une fin entre deux messages qui s’enchaînent. Y figurent les tours annulables (deux photos de
+ * l’espace, ou un commit d’avant les photos), et ceux qui ont travaillé sans pouvoir être annulés (espace sans git).
  */
 export function changeSummaries(turns: readonly Turn[], settled: boolean): Map<string, Turn[]> {
   const summaries = new Map<string, Turn[]>();
   const sequences = turnSequences(turns);
   sequences.forEach((sequence, index) => {
     if (index === sequences.length - 1 && !settled) return;
-    const changed = sequence.filter((turn) => turn.commit);
+    const changed = sequence.filter(
+      (turn) => undoable(turn) || (turn.undoUnavailable && turn.items.some((item) => item.kind === "activity")),
+    );
     const last = sequence.at(-1);
     if (changed.length && last) summaries.set(last.id, changed);
   });
@@ -319,12 +322,14 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
   const complete = files.length > 0 && files.every((file) => file.added !== null && file.removed !== null);
   const added = files.reduce((sum, file) => sum + (file.added ?? 0), 0);
   const removed = files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
-  // Les chemins du commit sont relatifs à l’espace.
+  // Un tour sans photo (espace sans git) ne s’annule pas : la carte le dit, sans action.
+  const blocked = turns.find((turn) => !undoable(turn))?.undoUnavailable;
+  // Les chemins des fichiers sont relatifs à l’espace.
   const openFile = (path: string) => void followLink(path, spacePath ?? "");
   const undo = async () => {
     const accepted = await confirm({
       title: "Annuler cette modification ?",
-      message: `L’espace de travail revient à son état d’avant ${turns.length > 1 ? "ces messages" : "ce tour"}. L’annulation est elle-même enregistrée et peut être défaite.`,
+      message: `Les fichiers modifiés par ${turns.length > 1 ? "ces messages" : "ce tour"} reprennent leur état d’avant. Si l’un d’eux a changé depuis, rien n’est annulé. Rien n’est commité dans le dépôt git de l’espace.`,
       confirmLabel: "Annuler la modification",
     });
     if (!accepted) return;
@@ -347,17 +352,24 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
         title={
           files.length
             ? `${files.length} fichier${files.length > 1 ? "s" : ""} de l’espace de travail modifié${files.length > 1 ? "s" : ""}`
-            : "L’espace de travail a été modifié"
+            : blocked
+              ? "Annulation impossible"
+              : "L’espace de travail a été modifié"
         }
-        actions={[
-          {
-            id: "undo",
-            label: "Annuler cette modification",
-            icon: <Undo2 size={14} />,
-            onPress: () => void undo(),
-          },
-        ]}
+        actions={
+          blocked
+            ? []
+            : [
+                {
+                  id: "undo",
+                  label: "Annuler cette modification",
+                  icon: <Undo2 size={14} />,
+                  onPress: () => void undo(),
+                },
+              ]
+        }
       >
+        {blocked}
         {complete ? <DiffStat added={added} removed={removed} /> : null}
         {files.length ? (
           // Hors design : liste de fichiers avec leurs compteurs (voir docs/socle-propositions.md, « Manques vus en 1.4 »).

@@ -6,7 +6,7 @@
  */
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { Commit } from "../../lib/types";
+import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
@@ -45,7 +45,6 @@ import {
   replayedHistory,
   type Turn,
   type TurnItem,
-  turnCommitMessage,
   type UserMessage,
   validateConversation,
   validateHeaders,
@@ -491,30 +490,10 @@ export const useAgents = create<AgentState>((set, get) => {
           : item,
       ),
     }));
-    // Ce que l’agent a écrit dans l’espace devient un commit : c’est ce qui rend le tour annulable.
-    let commitId: string | undefined;
-    let changedFiles: string[] | undefined;
-    let changedLines: Turn["changedLines"];
-    try {
-      const result = await invoke<{ commit: string | null }>("space.commit", {
-        message: turnCommitMessage(conversation.title, turn.user.text),
-      });
-      if (result.commit) {
-        commitId = result.commit;
-        const [latest] = await invoke<Commit[]>("space.history", { limit: 1 });
-        if (latest?.id === commitId) {
-          changedFiles = latest.files;
-          changedLines = Object.fromEntries(
-            latest.files.flatMap((file, index) => {
-              const lines = latest.lines?.[index];
-              return lines ? [[file, lines]] : [];
-            }),
-          );
-        }
-      }
-    } catch {
-      // Un espace sans dépôt utilisable n’empêche pas la conversation de se terminer.
-    }
+    // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
+    // l’annuler. Le dépôt git de l’espace reste à l’utilisateur.
+    const ending = await endSnapshot(turn);
+
     const silent = silentStops.delete(id);
     const viewed = silent || isViewed(id);
     let question: string | undefined;
@@ -528,7 +507,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...last,
         status,
         endedAt: Date.now(),
-        ...(commitId ? { commit: commitId, changedFiles, changedLines } : {}),
+        ...ending,
       };
       turns[turns.length - 1] = finished;
       return {
@@ -879,18 +858,32 @@ export const useAgents = create<AgentState>((set, get) => {
           return;
         // Le tour orienté se termine ici ; la suite de la réponse appartient au nouveau message.
         setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
-        patchConversation(id, (latest) => ({
-          ...latest,
-          turns: [
-            ...latest.turns.map((item, index) =>
-              index === latest.turns.length - 1 && item.status === "running"
-                ? { ...item, status: "done" as const, endedAt: Math.max(item.startedAt, Date.now()) }
-                : item,
-            ),
-            turn,
-          ],
-          updatedAt: Date.now(),
-        }));
+        patchConversation(id, (latest) => {
+          // La photo de début passe au nouveau tour : la fin de la réponse dira tout ce qui a changé depuis.
+          const previous = latest.turns.at(-1);
+          const carried =
+            previous?.status === "running"
+              ? { snapshot: previous.snapshot, undoUnavailable: previous.undoUnavailable }
+              : {};
+          return {
+            ...latest,
+            turns: [
+              ...latest.turns.map((item, index) =>
+                index === latest.turns.length - 1 && item.status === "running"
+                  ? {
+                      ...item,
+                      status: "done" as const,
+                      endedAt: Math.max(item.startedAt, Date.now()),
+                      snapshot: undefined,
+                      undoUnavailable: undefined,
+                    }
+                  : item,
+              ),
+              { ...turn, ...carried },
+            ],
+            updatedAt: Date.now(),
+          };
+        });
         return;
       } catch {
         // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part.
@@ -1006,6 +999,9 @@ export const useAgents = create<AgentState>((set, get) => {
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting" }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
+    // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit.
+    const start = await startSnapshot();
+    if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await ensureSession(current(id) ?? conversation, turn.id);
       await session.send(outgoingText(userMessage), userMessage.attachments, turn.id);
@@ -1515,8 +1511,8 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async undoTurns(id, turnIds) {
       const wanted = new Set(turnIds);
-      // Du plus récent au plus ancien : chaque commit se défait sur l’état que le suivant a laissé.
-      const commits = (current(id)?.turns ?? []).filter((turn) => wanted.has(turn.id) && turn.commit).reverse();
+      // Du plus récent au plus ancien : chaque tour se défait sur l’état que le suivant a laissé.
+      const commits = (current(id)?.turns ?? []).filter((turn) => wanted.has(turn.id) && undoable(turn)).reverse();
       if (!commits.length) return;
       const undone = new Set<string>();
       const forget = () =>
@@ -1524,13 +1520,24 @@ export const useAgents = create<AgentState>((set, get) => {
           ...conversation,
           turns: conversation.turns.map((candidate) =>
             undone.has(candidate.id)
-              ? { ...candidate, commit: undefined, changedFiles: undefined, changedLines: undefined }
+              ? {
+                  ...candidate,
+                  snapshot: undefined,
+                  commit: undefined,
+                  changedFiles: undefined,
+                  changedLines: undefined,
+                }
               : candidate,
           ),
         }));
       try {
         for (const turn of commits) {
-          await invoke("space.undo", { commit: turn.commit });
+          await invoke(
+            "space.undoTurn",
+            turn.snapshot?.after
+              ? { before: turn.snapshot.before, after: turn.snapshot.after }
+              : { commit: turn.commit },
+          );
           undone.add(turn.id);
         }
       } finally {
@@ -1639,4 +1646,43 @@ export function bindAgentQuestions() {
       return { runtime };
     });
   });
+}
+
+/** Un tour se défait par ses deux photos, ou par son commit s’il date d’avant les photos. */
+export function undoable(turn: Turn): boolean {
+  return Boolean(turn.snapshot?.after || turn.commit);
+}
+
+/** Photo de l’espace au début d’un tour ; sinon, la raison pour laquelle il ne pourra pas être annulé. */
+async function startSnapshot(): Promise<Pick<Turn, "snapshot" | "undoUnavailable">> {
+  try {
+    const result = await invoke<{ tree: string | null; reason?: string }>("space.turnStart");
+    return result.tree ? { snapshot: { before: result.tree } } : { undoUnavailable: result.reason };
+  } catch (error) {
+    return { undoUnavailable: `Ce tour ne pourra pas être annulé : ${message(error)}` };
+  }
+}
+
+/** Photo de fin et fichiers changés depuis celle du début. */
+async function endSnapshot(turn: Turn): Promise<Partial<Turn>> {
+  const before = turn.snapshot?.before;
+  if (!before) return {};
+  try {
+    const result = await invoke<{ tree: string; files: string[]; lines: (FileLines | null)[] }>("space.turnEnd", {
+      before,
+    });
+    if (!result.files.length) return { snapshot: undefined };
+    return {
+      snapshot: { before, after: result.tree },
+      changedFiles: result.files,
+      changedLines: Object.fromEntries(
+        result.files.flatMap((file, index) => {
+          const lines = result.lines[index];
+          return lines ? [[file, lines]] : [];
+        }),
+      ),
+    };
+  } catch (error) {
+    return { snapshot: undefined, undoUnavailable: `Ce tour ne peut pas être annulé : ${message(error)}` };
+  }
 }

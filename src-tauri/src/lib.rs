@@ -66,6 +66,9 @@ mod setup;
 mod socle_ui;
 mod space;
 mod space_db;
+mod space_snapshots;
+#[cfg(test)]
+mod no_commit_tests;
 mod spaces;
 mod state;
 mod state_refresh;

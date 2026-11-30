@@ -39,6 +39,9 @@ pub struct AppState {
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
+    /// Session de délégué fermée à la demande d’une interface → cette interface : sa tâche y reprendra
+    /// (`delegation::closing`). Propre à cette instance d’Alfred, jamais partagé avec une autre.
+    pub delegate_closers: Mutex<HashMap<String, String>>,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
     pub frame_secret: [u8; 32],
 }
@@ -68,6 +71,7 @@ impl AppState {
             asked: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             agent_tokens: Mutex::new(HashMap::new()),
+            delegate_closers: Mutex::new(HashMap::new()),
             frame_secret: random_secret(),
         }))
     }
