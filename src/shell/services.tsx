@@ -45,6 +45,24 @@ function reject(requestId: string, error: unknown) {
   );
 }
 
+/** Une fenêtre masquée ou réduite ne dessine pas ses cadres : une capture y attendrait jusqu’au délai du cœur. */
+export const HIDDEN_WINDOW =
+  "La fenêtre d’Alfred est masquée ou réduite : aucune page ne s’y dessine, la capture est impossible. Continue sans capture et dis-le à l’utilisateur ; ne réessaie pas.";
+
+/**
+ * Prend une demande de capture. Une fenêtre masquée laisse d’abord sa chance à une fenêtre visible ; si elle la prend
+ * quand même, elle répond tout de suite par `HIDDEN_WINDOW` au lieu de faire attendre l’agent 25 s (capture) ou 90 s
+ * (examen de `check`) pour rien. `true` : la demande est à traiter ici.
+ */
+export async function claimCapture(requestId: string, hidden = () => document.visibilityState === "hidden") {
+  if (hidden()) await new Promise((done) => setTimeout(done, 1500));
+  const claimed = await invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+  if (!claimed) return false;
+  if (!hidden()) return true;
+  await reject(requestId, new Error(HIDDEN_WINDOW));
+  return false;
+}
+
 let bound = false;
 const permissionListeners = new Set<(request: PermissionRequest) => void>();
 const waitingPermissions: PermissionRequest[] = [];
@@ -97,8 +115,7 @@ function bind() {
   onNativeEvent("agent:pageSnapshot", async (payload) => {
     const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
     // Une seule interface capture la page, même si plusieurs fenêtres sont ouvertes.
-    const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
-    if (!claimed) return;
+    if (!(await claimCapture(request.requestId))) return;
     capturePage(request.page, undefined, { examples: request.examples === true, selection: chosen(request) }).then(
       (snapshot) => resolve(request.requestId, snapshot),
       (error) => reject(request.requestId, error),
@@ -112,8 +129,7 @@ function bind() {
       examples?: boolean;
       selection?: unknown;
     };
-    const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
-    if (!claimed) return;
+    if (!(await claimCapture(request.requestId))) return;
     screenshotPage(request.page, {
       fullPage: request.fullPage === true,
       examples: request.examples === true,
@@ -129,8 +145,7 @@ function bind() {
       requestId: string;
       pages?: { page: string; examples?: boolean; panel?: boolean }[];
     };
-    const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
-    if (!claimed) return;
+    if (!(await claimCapture(request.requestId))) return;
     reviewPages(Array.isArray(request.pages) ? request.pages : []).then(
       (reviews) => resolve(request.requestId, reviews),
       (error) => reject(request.requestId, error),

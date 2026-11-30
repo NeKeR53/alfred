@@ -1,8 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const calls: { command: string; args: Record<string, unknown> }[] = [];
+let claims = true;
+vi.mock("../lib/native", async (original) => ({
+  ...(await original<typeof import("../lib/native")>()),
+  invoke: vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
+    calls.push({ command, args });
+    return command === "ui.claim" ? claims : null;
+  }),
+}));
 
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
 
-const { subjectLabel, toResource } = await import("./services");
+const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource } = await import("./services");
 const { useShell } = await import("./store");
 
 describe("demande d’accord", () => {
@@ -26,5 +36,32 @@ describe("ressource demandée", () => {
     expect(toResource("le client HTTPBin")).toBe("au client HTTPBin");
     expect(toResource("les fonctions du module")).toBe("aux fonctions du module");
     expect(toResource("la fonction notes/compter")).toBe("à la fonction notes/compter");
+  });
+});
+
+describe("capture demandée par l’agent", () => {
+  it("se fait dans une fenêtre visible", async () => {
+    calls.length = 0;
+    expect(await claimCapture("r1", () => false)).toBe(true);
+    expect(calls.map((call) => call.command)).toEqual(["ui.claim"]);
+  });
+
+  it("échoue tout de suite dans une fenêtre masquée, au lieu d’attendre le délai du cœur", async () => {
+    vi.useFakeTimers();
+    calls.length = 0;
+    const claimed = claimCapture("r2", () => true);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await claimed).toBe(false);
+    vi.useRealTimers();
+    expect(calls.map((call) => call.command)).toEqual(["ui.claim", "ui.resolve"]);
+    expect(calls[1]?.args).toEqual({ requestId: "r2", error: HIDDEN_WINDOW });
+  });
+
+  it("laisse la demande à une autre fenêtre qui l’a prise", async () => {
+    claims = false;
+    calls.length = 0;
+    expect(await claimCapture("r3", () => false)).toBe(false);
+    expect(calls.map((call) => call.command)).toEqual(["ui.claim"]);
+    claims = true;
   });
 });
