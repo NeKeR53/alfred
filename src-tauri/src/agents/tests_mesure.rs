@@ -29,7 +29,8 @@ fn fausse_interface(state: &Arc<AppState>) {
             let Some(id) = event.payload["requestId"].as_str().map(str::to_string) else { continue };
             let page = event.payload["page"].clone();
             // Une fonction (tests de `check`) : sans compte relié dans une instance neuve, elle échoue tout de suite.
-            if event.name == "function:call" {
+            // Code Mode (`alfred run`) tourne dans l’interface : sans elle, chaque exécution attendait 60 s.
+            if event.name == "function:call" || event.name == "agent:code" {
                 let _ = state.resolve_ui(&id, Err("Aucun compte relié dans cette instance.".into()));
                 continue;
             }
