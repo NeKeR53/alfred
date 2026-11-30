@@ -13,7 +13,7 @@ vi.mock("../../../lib/native", async (original) => ({
 }));
 
 import { listModels } from "../harness";
-import { ModelPicker, useAgentPreferences } from "./ModelPicker";
+import { ModelPicker, shownModelsOf, useAgentPreferences } from "./ModelPicker";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -70,4 +70,26 @@ it("règle le raisonnement au curseur à crans, sur les seuls niveaux du modèle
   expect(slider).toHaveAttribute("max", "2");
   fireEvent.keyDown(slider, { key: "ArrowRight" });
   await waitFor(() => expect(onChange).toHaveBeenCalledWith({ provider: "claude", model: "opus", effort: "low" }));
+});
+
+// Une lecture du catalogue qui échoue se dit sous le champ, au lieu d’une liste vide sans raison.
+it("dit pourquoi la liste des modèles est vide quand sa lecture échoue", async () => {
+  vi.mocked(listModels).mockRejectedValue(new Error("OpenCode ne répond pas."));
+  render(<ModelPicker value={{ provider: "opencode" }} cwd="/tmp" onChange={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: /modèle de l’agent/ }));
+  expect(await screen.findByText(/Liste des modèles indisponible : OpenCode ne répond pas\./)).toBeInTheDocument();
+});
+
+// Des modèles affichés qui n’existent plus (identifiants changés par le harnais) ne vident pas la liste.
+it("propose tous les modèles quand aucun modèle affiché n’existe plus", () => {
+  const models = [
+    { id: "opencode/big-pickle", name: "Big Pickle", efforts: [] },
+    { id: "opencode/beam-free", name: "Beam Free", efforts: [] },
+  ];
+  expect(shownModelsOf(models, ["big-pickle"]).map((model) => model.id)).toEqual([
+    "opencode/big-pickle",
+    "opencode/beam-free",
+  ]);
+  expect(shownModelsOf(models, ["opencode/beam-free"]).map((model) => model.id)).toEqual(["opencode/beam-free"]);
+  expect(shownModelsOf(models, [])).toEqual([]);
 });

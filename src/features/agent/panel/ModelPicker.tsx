@@ -93,30 +93,50 @@ export function usePreferences(): AgentPreferences {
   return values;
 }
 
-/** Modèles affichés d’un harnais ; un modèle déjà choisi reste proposé même masqué, comme dans OneApp. */
+/**
+ * Modèles affichés d’un harnais ; un modèle déjà choisi reste proposé même masqué, comme dans OneApp. Si aucun des
+ * modèles affichés n’existe plus dans le catalogue (identifiants changés par une nouvelle version du harnais), le
+ * réglage est périmé : tous les modèles restent proposés, au lieu d’une liste vide. Une liste de modèles affichés vide
+ * reste un choix de l’utilisateur.
+ */
 export function shownModelsOf(
   models: readonly HarnessModel[],
   shown: readonly string[] | undefined,
   selected?: string,
 ): HarnessModel[] {
-  return models.filter((model) => !shown || shown.includes(model.id) || model.id === selected);
+  // Une liste vide est un choix (« Modèle par défaut » seul) ; une liste dont aucun modèle n’existe plus est périmée.
+  if (!shown || (shown.length > 0 && !models.some((model) => shown.includes(model.id)))) return [...models];
+  return models.filter((model) => shown.includes(model.id) || model.id === selected);
 }
 
-/** Modèles d’un harnais, relus quand le harnais ou le dossier change. */
-export function useHarnessModels(provider: Provider, cwd: string) {
-  const [models, setModels] = useState<HarnessModel[]>([]);
+/**
+ * Modèles d’un harnais, relus quand le harnais ou le dossier change, avec l’erreur de lecture s’il y en a une : une
+ * liste vide sans raison laissait l’utilisateur sans piste (harnais absent, serveur qui ne répond pas…).
+ */
+export function useHarnessCatalog(provider: Provider, cwd: string) {
+  const [catalog, setCatalog] = useState<{ models: HarnessModel[]; error?: string }>({ models: [] });
   useEffect(() => {
     let active = true;
-    setModels([]);
+    setCatalog({ models: [] });
     listModels(provider, cwd).then(
-      (catalog) => active && setModels(catalog),
-      () => undefined,
+      (models) => active && setCatalog({ models }),
+      (failure: unknown) =>
+        active &&
+        setCatalog({
+          models: [],
+          error: `Liste des modèles indisponible : ${failure instanceof Error ? failure.message : String(failure)}`,
+        }),
     );
     return () => {
       active = false;
     };
   }, [provider, cwd]);
-  return models;
+  return catalog;
+}
+
+/** Modèles d’un harnais, relus quand le harnais ou le dossier change. */
+export function useHarnessModels(provider: Provider, cwd: string) {
+  return useHarnessCatalog(provider, cwd).models;
 }
 
 /** Libellé court du choix, comme « gpt-6.1 · élevé » dans OneApp. */
@@ -149,7 +169,7 @@ export function ModelPicker({
   placement?: "above" | "below";
 }) {
   const [open, setOpen] = useState(false);
-  const models = useHarnessModels(value.provider, cwd);
+  const { models, error: modelsError } = useHarnessCatalog(value.provider, cwd);
   const { shownModels } = usePreferences();
   const current = models.find(({ id: model }) => model === value.model);
   const choices = shownModelsOf(models, shownModels[value.provider], value.model);
@@ -220,6 +240,7 @@ export function ModelPicker({
           value={value.model ?? DEFAULT_MODEL}
           options={modelOptions}
           description={efforts.length ? undefined : "Raisonnement : par défaut du modèle."}
+          error={modelsError}
           onChange={(model) =>
             onChange({ provider: value.provider, model: model && model !== DEFAULT_MODEL ? String(model) : undefined })
           }
