@@ -1733,7 +1733,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 "reviewNote": REVIEW_NOTE,
                 "designPreferences": preferences,
                 "userActions": user_actions,
-                "scopeNote": "Ne modifie que les fichiers de ta tâche. Une page existante hors de ta tâche ne se touche pas, même si `check` la signale : dis-le en une phrase. `userActions` n’empêche pas `ok` et ne se règle pas en changeant le code.",
+                "scopeNote": "Ne modifie que les fichiers de ta tâche. Une page existante hors de ta tâche ne se touche pas, même si `check` la signale : dis-le en une phrase. Un échec sans lien avec ton changement (test de lecture sans compte relié, autre page) : signale-le en une phrase, sans l’examiner ni lire ses fichiers. `userActions` n’empêche pas `ok` et ne se règle pas en changeant le code.",
             }))
         }
         "page_snapshot" => {
