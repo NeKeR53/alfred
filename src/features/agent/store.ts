@@ -245,6 +245,16 @@ function signature(conversation: Conversation) {
   );
 }
 
+/** Commande `alfred plan …` (même derrière `sh -lc`, `powershell -Command`, un chemin complet) ou outil `alfred_plan`. */
+export function isPlanCall(title: string, detail: string | undefined) {
+  if (["alfred_plan", "mcp__alfred__plan"].includes(title.trim())) return true;
+  return (
+    detail !== undefined &&
+    !/[;|`]|&&|\$\(/.test(detail.split(/alfred(?:\.exe|\.cmd)?\s+plan\b/i)[0] ?? "") &&
+    /(?:^|[\s'"&/\\])alfred(?:\.exe|\.cmd)?\s+plan(?:\s|$|['"])/i.test(detail)
+  );
+}
+
 /** Consignes données au harnais, hors du fil : où est l’espace et où lire les règles de construction. */
 function instructions(spaceDir: string, cwd: string) {
   // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
@@ -254,7 +264,7 @@ function instructions(spaceDir: string, cwd: string) {
   const loaded = cwd === spaceDir || cwd.startsWith(spaceDir + separator);
   return [
     "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
-    "Travaille sans commenter. Tiens ton plan à jour avec ton outil de liste de tâches. Écris seulement une question quand tu es bloqué (une à la fois, avec ta recommandation), des éléments à valider, ou un compte rendu final point par point. Une idée par phrase, des phrases courtes, la voix active, pas de remplissage. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
+    "Avant d’agir, à chaque tâche ou message qui change le travail, écris un court message (2 à 5 phrases) : ce que tu as compris, les 2 à 4 grandes étapes que tu vas faire, et ce que tu supposes ou ne feras pas. Puis pose ton plan avec l’outil de liste de tâches de ton harnais, ou avec `alfred plan` s’il n’en a pas, et mets-le à jour à chaque étape. Aux étapes importantes, une phrase pour dire où tu en es ; ne raconte pas chaque outil. Sinon, écris seulement une question quand tu es bloqué (une à la fois, avec ta recommandation), des éléments à valider, ou un compte rendu final point par point. Une idée par phrase, des phrases courtes, la voix active, pas de remplissage. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     loaded
       ? "Ton harnais a déjà chargé le guide de l’espace (AGENTS.md) dans ton contexte : suis-le, sans le relire."
@@ -754,6 +764,15 @@ export const useAgents = create<AgentState>((set, get) => {
         readAlong(id, current(id)?.turns.at(-1));
         return;
       case "activity":
+        // Un appel à `alfred plan` ne se montre que dans le plan : le cœur le tait, et une activité déjà posée
+        // avant que sa commande soit connue est retirée ici.
+        if (isPlanCall(event.title, event.detail)) {
+          patchItem(id, event.itemId, (turn) => ({
+            ...turn,
+            items: turn.items.filter((item) => !(item.kind === "activity" && item.id === event.itemId)),
+          }));
+          return;
+        }
         patchItem(id, event.itemId, (turn) => {
           const previous = turn.items.find((item) => item.kind === "activity" && item.id === event.itemId);
           const kept = previous?.kind === "activity" ? previous : undefined;

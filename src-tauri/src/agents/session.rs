@@ -155,10 +155,22 @@ pub struct Sink {
     state: Arc<AppState>,
     output: Output,
     handle: String,
+    /// Activités tues : les appels à `alfred plan`, dont seul le plan se montre.
+    hidden: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 impl Sink {
     pub fn emit(&self, event: HarnessEvent) {
+        if let HarnessEvent::Activity(activity) = &event {
+            if let Ok(mut hidden) = self.hidden.lock() {
+                if is_plan_call(activity) {
+                    hidden.insert(activity.item_id.clone());
+                }
+                if hidden.contains(&activity.item_id) {
+                    return;
+                }
+            }
+        }
         let Ok(mut payload) = serde_json::to_value(&event) else {
             return;
         };
@@ -172,6 +184,62 @@ impl Sink {
             }
         }
     }
+}
+
+/// Un appel au plan d’Alfred : la commande `alfred plan …` (seule ou dans `sh -lc`, `bash -lc`, `powershell -Command`…),
+/// ou l’outil `alfred_plan`. Comme une liste de tâches du harnais, il ne se montre que dans le plan.
+fn is_plan_call(activity: &super::event::Activity) -> bool {
+    use super::event::ActivityKind;
+    match activity.kind {
+        ActivityKind::Command => activity.detail.as_deref().is_some_and(is_plan_command),
+        ActivityKind::Tool => [Some(activity.title.as_str()), activity.detail.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|name| matches!(name.trim(), "alfred_plan" | "mcp__alfred__plan" | "alfred.plan")),
+        _ => false,
+    }
+}
+
+/// `alfred plan …` derrière une éventuelle enveloppe de shell, sans autre commande avant.
+pub fn is_plan_command(command: &str) -> bool {
+    let mut rest = command.trim();
+    // Enveloppes : `sh -lc '…'`, `/bin/zsh -lc "…"`, `powershell -NoProfile -Command "…"`, `cmd /c …`.
+    loop {
+        let unquoted = rest.trim_matches(|c| c == '\'' || c == '"' || c == '&' || c == ' ');
+        if let Some(found) = direct_plan(unquoted) {
+            return found;
+        }
+        let Some((program, tail)) = unquoted.split_once(char::is_whitespace) else { return false };
+        let name = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
+        let name = name.trim_end_matches(".exe").trim_end_matches(".cmd").trim_end_matches(".ps1");
+        match name {
+            "alfred" => return tail.split_whitespace().next() == Some("plan"),
+            "sh" | "bash" | "zsh" | "pwsh" | "powershell" | "cmd" => {
+                // Options de l’enveloppe (`-lc`, `-NoProfile`, `-Command`, `/c`) jusqu’à la commande.
+                let mut tail = tail.trim_start();
+                while let Some(option) = tail.split_whitespace().next().filter(|word| word.starts_with('-') || word.starts_with('/') && word.len() == 2) {
+                    tail = tail[option.len()..].trim_start();
+                }
+                rest = tail;
+            }
+            _ => return false,
+        }
+    }
+}
+
+/// `…/alfred plan …` lancé par son chemin complet, même avec des espaces (« Application Support ») : `None` si la
+/// commande ne commence pas par un chemin.
+fn direct_plan(command: &str) -> Option<bool> {
+    if !(command.starts_with('/') || command.starts_with('~') || command.get(1..3) == Some(":\\")) {
+        return None;
+    }
+    let lower = command.to_ascii_lowercase();
+    let (index, _) = lower.match_indices("alfred").find(|(index, _)| lower[..*index].ends_with(['/', '\\']))?;
+    if command[..index].contains([';', '|', '&', '`', '$']) {
+        return Some(false);
+    }
+    let tail = lower[index + "alfred".len()..].trim_start_matches(".exe").trim_start_matches(".cmd");
+    Some(tail.starts_with(char::is_whitespace) && tail.split_whitespace().next() == Some("plan"))
 }
 
 /// Ce que chaque pilote reçoit pour démarrer.
@@ -223,6 +291,14 @@ fn entry_of(state: &AppState, conversation: &str) -> Option<Arc<Entry>> {
     all.values()
         .find(|entry| entry.token.as_ref().and_then(|token| tokens.get(token)).map(String::as_str) == Some(conversation))
         .cloned()
+}
+
+/// Pose le plan de l’agent dans le tour en cours de la conversation, comme une liste de tâches du harnais. `false` :
+/// aucune session ouverte pour cette conversation.
+pub fn post_plan(state: &AppState, conversation: &str, steps: Vec<super::event::PlanStep>) -> bool {
+    let Some(entry) = entry_of(state, conversation) else { return false };
+    entry.sink.emit(HarnessEvent::Plan { steps });
+    true
 }
 
 /// Dossier de travail de la session ouverte pour `conversation`.
@@ -356,7 +432,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         token
     });
     let handle = uuid::Uuid::new_v4().to_string();
-    let sink = Sink { state: state.clone(), output, handle: handle.clone() };
+    let sink = Sink { state: state.clone(), output, handle: handle.clone(), hidden: Default::default() };
     let own_sink = sink.clone();
     let autonomy = options.autonomy;
     let cwd = options.cwd.clone();
@@ -539,6 +615,31 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_appel_au_plan_se_reconnait_dans_toutes_les_enveloppes() {
+        for command in [
+            "alfred plan \"Examiner\" \"Corriger\" --current 2",
+            "/Users/x/Library/Application Support/bin/alfred plan --done",
+            "sh -lc 'alfred plan \"Examiner\" --current 1'",
+            "bash -lc \"alfred plan --current 2\"",
+            "/bin/zsh -lc 'alfred plan --done'",
+            "powershell -NoProfile -Command \"alfred plan 'Examiner' 'Corriger' --current 1\"",
+            "pwsh -Command alfred.exe plan --done",
+            "cmd /c alfred plan \"Examiner\" --current 1",
+            "& alfred.cmd plan --done",
+        ] {
+            assert!(is_plan_command(command), "{command}");
+        }
+        for command in ["alfred check", "alfred planifier", "echo alfred plan", "sh -lc 'ls; alfred plan --done'", "planner alfred plan"] {
+            assert!(!is_plan_command(command), "{command}");
+        }
+        use super::super::event::{Activity, ActivityKind, ActivityStatus};
+        let tool = Activity::new("t1", ActivityKind::Tool, "alfred_plan", ActivityStatus::Running);
+        assert!(is_plan_call(&tool));
+        let other = Activity::new("t2", ActivityKind::Tool, "alfred_check", ActivityStatus::Running);
+        assert!(!is_plan_call(&other));
+    }
 
     #[test]
     fn options_are_checked_before_any_launch() {

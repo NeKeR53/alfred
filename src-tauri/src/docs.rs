@@ -322,16 +322,20 @@ mod tests {
     }
 
     #[test]
-    fn le_guide_de_l_espace_dit_de_travailler_sans_commenter() {
+    fn le_guide_de_l_espace_fait_annoncer_puis_planifier() {
         let root = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
         materialize(&space).unwrap();
         let guide = fs::read_to_string(space.root.join("AGENTS.md")).unwrap();
         for expected in [
             "## Ta façon de parler",
-            "**Travaille en silence.**",
-            "Tiens ton plan à jour avec l’outil de plan de ton harnais",
-            "**Écris seulement trois sortes de messages.**",
+            "**Annonce d’abord, puis travaille.**",
+            "ce que tu vas faire, en 2 à 4 grandes étapes",
+            "Exemple, pour « Crée une page Mémo pour mes notes »",
+            "**Puis pose ton plan.**",
+            "`alfred plan \"Créer la liste des notes\"",
+            "**Aux étapes importantes**",
+            "Ne raconte pas chaque outil",
             "ce qui reste ou n’est pas vérifié",
             "Une idée par phrase.",
             "Vouvoie l’utilisateur",
@@ -340,7 +344,7 @@ mod tests {
         ] {
             assert!(guide.contains(expected), "le guide n’a pas « {expected} »");
         }
-        for removed in ["majordome qui devance", "dis ce que tu as fait et où le trouver", "Puis dis-lui ce que tu as créé"] {
+        for removed in ["N’annonce pas ce que tu vas faire", "Ne commente pas chaque étape", "majordome qui devance", "dis ce que tu as fait et où le trouver", "Puis dis-lui ce que tu as créé"] {
             assert!(!guide.contains(removed), "le guide a encore « {removed} »");
         }
         assert_eq!(fs::read_to_string(space.root.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");

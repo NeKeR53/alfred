@@ -364,6 +364,11 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
         };
         flags.insert(property, value);
     }
+    // `alfred plan "Étape 1" "Étape 2" --current 1` : chaque valeur sans nom est une étape. Sans JSON, la commande
+    // passe telle quelle sous sh, PowerShell et cmd.
+    if name == "plan" && !positional.is_empty() && !flags.contains_key("steps") && !args.contains_key("steps") {
+        flags.insert("steps".into(), Value::from(std::mem::take(&mut positional)));
+    }
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
             "Trop d’arguments sans nom pour `{name}` ({}). `alfred help {name}` donne l’usage.",
@@ -552,6 +557,15 @@ mod tests {
         assert_eq!(parsed["page"], "a/b");
         assert!(parse_args(&tool(), &argv(&["--inconnue", "1"]), None, None).unwrap_err().message.contains("--full-page"));
         assert!(parse_args(&tool(), &argv(&["a", "b"]), None, None).is_err());
+        // `alfred plan` : les étapes en valeurs sans nom, sans JSON à citer (sh, PowerShell, cmd).
+        let plan = json!({ "name": "plan", "inputSchema": { "type": "object", "required": [], "properties": {
+            "steps": { "type": "array", "items": {} }, "current": { "type": "integer" }, "done": { "type": "boolean" },
+        } } });
+        let parsed = parse_args(&plan, &argv(&["Examiner le suivi", "Corriger", "--current", "2"]), None, None).unwrap();
+        assert_eq!(parsed, json!({ "steps": ["Examiner le suivi", "Corriger"], "current": 2 }));
+        assert_eq!(parse_args(&plan, &argv(&["--done"]), None, None).unwrap(), json!({ "done": true }));
+        let parsed = parse_args(&plan, &argv(&["--steps", r#"[{"text":"a","status":"pending"}]"#]), None, None).unwrap();
+        assert_eq!(parsed["steps"][0]["text"], "a");
     }
 
     /// De bout en bout par le pont : l’aide est courte, une commande a son détail, une page se place avec des

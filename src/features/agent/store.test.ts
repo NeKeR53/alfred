@@ -3,7 +3,14 @@ import type { AppInfo, Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
 import type { UserMessage } from "./model";
-import { checkAgentSilence, flushAgentUpdates, releaseIdleAgentSessions, resetAgentEngine, useAgents } from "./store";
+import {
+  checkAgentSilence,
+  flushAgentUpdates,
+  isPlanCall,
+  releaseIdleAgentSessions,
+  resetAgentEngine,
+  useAgents,
+} from "./store";
 
 const native = vi.hoisted(() => {
   // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
@@ -145,6 +152,10 @@ describe("conversation d’agent · un tour", () => {
     expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (AGENTS.md)");
     expect(live.options.instructions).not.toContain("lis /espace/AGENTS.md");
     expect(live.options.instructions).toContain("une seule fois par conversation");
+    // L’agent annonce ce qu’il va faire, puis pose un plan, même sans outil de liste de tâches (`alfred plan`).
+    expect(live.options.instructions).toContain("ce que tu as compris");
+    expect(live.options.instructions).toContain("`alfred plan`");
+    expect(live.options.instructions).not.toContain("Travaille sans commenter");
     // La qualité d’une page est rappelée dès le prompt système : recette, auto-revue, une seule proposition.
     expect(live.options.instructions).toContain("recette de socle-ui");
     expect(live.options.instructions).toContain("auto-revue sur sa capture");
@@ -1384,5 +1395,21 @@ describe("passe moteur · comportements de OneApp", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("plan d’Alfred", () => {
+  it("reconnaît un appel à `alfred plan`, pour ne montrer que le plan", () => {
+    for (const command of [
+      'alfred plan "Examiner" --current 2',
+      "sh -lc 'alfred plan --done'",
+      "powershell -NoProfile -Command \"alfred plan 'A' --current 1\"",
+      "/Users/x/Library/Application Support/bin/alfred plan --done",
+      "cmd /c alfred.exe plan --done",
+    ])
+      expect(isPlanCall("Commande", command), command).toBe(true);
+    for (const command of ["alfred check", "alfred planifier", "sh -lc 'ls; alfred plan --done'"])
+      expect(isPlanCall("Commande", command), command).toBe(false);
+    expect(isPlanCall("alfred_plan", undefined)).toBe(true);
   });
 });

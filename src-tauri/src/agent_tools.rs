@@ -38,7 +38,7 @@ pub(crate) fn reaches(scope: Option<&AgentScope>, reference: &str) -> bool {
 /// Clé du résultat d’un outil qui porte une image : la CLI l’écrit en PNG.
 const IMAGE_KEY: &str = crate::agent_cli::IMAGE_KEY;
 
-const SCOPED_TOOLS: [&str; 5] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait"];
+const SCOPED_TOOLS: [&str; 6] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(serde::Deserialize)]
@@ -227,6 +227,68 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
         functions::journal(state, "agent", name, false, Some(duration), &error.message, error.detail.as_ref());
     }
     outcome
+}
+
+/// Dernier plan posé par `plan` dans chaque conversation : `--current` et `--done` le reprennent sans tout redonner.
+fn last_plans() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
+    static PLANS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>> = std::sync::OnceLock::new();
+    PLANS.get_or_init(Default::default)
+}
+
+/// Étapes de `plan`. Forme simple : `steps` en textes, `current` (rang de l’étape en cours, à partir de 1 : celles
+/// d’avant sont faites, celles d’après à faire) ou `done` (toutes faites) ; sans `steps`, le dernier plan de la
+/// conversation est repris. Forme avancée : `steps` en objets `{ text, status }`.
+fn plan_steps(conversation: &str, args: &Value) -> AppResult<Vec<crate::agents::event::PlanStep>> {
+    use crate::agents::event::{PlanStatus, PlanStep};
+    let wrong = || AppError::new("Donne les étapes en texte : `alfred plan \"Étape 1\" \"Étape 2\" --current 1`, ou `alfred plan --done`.");
+    let given = args.get("steps").filter(|steps| !steps.is_null());
+    let steps = if let Some(objects) = given.and_then(Value::as_array).filter(|steps| steps.iter().any(Value::is_object)) {
+        objects
+            .iter()
+            .map(|step| {
+                let text = step["text"].as_str().map(str::trim).filter(|text| !text.is_empty());
+                let status = step["status"].as_str().and_then(PlanStatus::parse);
+                match (text, status) {
+                    (Some(text), Some(status)) => Ok(PlanStep { text: text.to_owned(), status }),
+                    _ => Err(AppError::new("Chaque étape a un `text` et un `status` : pending, in_progress ou completed.")),
+                }
+            })
+            .collect::<AppResult<Vec<_>>>()?
+    } else {
+        let texts: Vec<String> = match given {
+            Some(steps) => steps
+                .as_array()
+                .ok_or_else(wrong)?
+                .iter()
+                .map(|text| text.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned).ok_or_else(wrong))
+                .collect::<AppResult<_>>()?,
+            None => last_plans().lock().ok().and_then(|plans| plans.get(conversation).cloned()).unwrap_or_default(),
+        };
+        if texts.is_empty() {
+            return Err(wrong());
+        }
+        let done = args["done"].as_bool().unwrap_or(false);
+        let current = args["current"].as_u64().map(|rank| rank.max(1) as usize).unwrap_or(1);
+        texts
+            .into_iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let status = match (done, (index + 1).cmp(&current)) {
+                    (true, _) | (false, std::cmp::Ordering::Less) => PlanStatus::Completed,
+                    (false, std::cmp::Ordering::Equal) => PlanStatus::InProgress,
+                    (false, std::cmp::Ordering::Greater) => PlanStatus::Pending,
+                };
+                PlanStep { text, status }
+            })
+            .collect()
+    };
+    if steps.is_empty() {
+        return Err(wrong());
+    }
+    if let Ok(mut plans) = last_plans().lock() {
+        plans.insert(conversation.to_owned(), steps.iter().map(|step| step.text.clone()).collect());
+    }
+    Ok(steps)
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -764,6 +826,20 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &[],
         ),
+        tool(
+            "plan",
+            "Pose ou met à jour ton plan, affiché à l’utilisateur à côté de la conversation, sans apparaître dans la liste des outils. Seulement si ton harnais n’a pas son propre outil de liste de tâches. `alfred plan \"Créer la table\" \"Écrire la page\" \"Vérifier\" --current 2` : les étapes avant la 2e sont faites, la 2e en cours, les suivantes à faire. `alfred plan --current 3` avance le même plan ; `alfred plan --done` le termine.",
+            json!({
+                "steps": {
+                    "type": "array",
+                    "description": "Étapes dans l’ordre, en mots simples. Avancé : des objets `{ text, status }` (pending, in_progress, completed).",
+                    "items": {},
+                },
+                "current": { "type": "integer", "minimum": 1, "description": "Rang de l’étape en cours, à partir de 1 (1 par défaut)." },
+                "done": { "type": "boolean", "description": "Toutes les étapes sont faites." },
+            }),
+            &[],
+        ),
     ];
     let scope = scope_of(state, conversation);
     if scope.is_some() {
@@ -1120,7 +1196,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                     return Err(out_of_scope());
                 }
             }
-            "wait_for_event" | "cancel_wait" => {}
+            "wait_for_event" | "cancel_wait" | "plan" => {}
             _ => return Err(out_of_scope()),
         }
     }
@@ -1686,6 +1762,14 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             crate::agents::watches::cancel(state, &arg::<String>(args, "id")?, Some(conversation))?;
             Ok(json!({ "cancelled": true }))
         }
+        "plan" => {
+            let steps = plan_steps(conversation, args)?;
+            let shown = steps.len();
+            if !crate::agents::session::post_plan(state, conversation, steps) {
+                return Err(AppError::new("Aucune conversation ouverte pour afficher ce plan."));
+            }
+            Ok(json!({ "steps": shown }))
+        }
         "read_journal" => functions::handle(state, "journal.list", args)
             .await
             .unwrap_or_else(|| Err(AppError::new("Journal indisponible."))),
@@ -1699,6 +1783,27 @@ mod tests {
     use axum::http::header;
     use axum::Router;
     use crate::space::{ScheduleDecl, Space, WebhookDecl};
+
+    #[test]
+    fn un_plan_se_pose_par_alfred_quand_le_harnais_n_a_pas_de_liste_de_taches() {
+        use crate::agents::event::PlanStatus::{Completed, InProgress, Pending};
+        // OpenCode n’a pas d’outil de liste de tâches : `alfred plan` pose le même plan que `TodoWrite`.
+        let statuses = |steps: &[crate::agents::event::PlanStep]| steps.iter().map(|step| step.status).collect::<Vec<_>>();
+        let steps = plan_steps("c1", &json!({ "steps": [" Créer la table ", "Écrire la page", "Vérifier"], "current": 2 })).unwrap();
+        assert_eq!(steps[0].text, "Créer la table");
+        assert_eq!(statuses(&steps), [Completed, InProgress, Pending]);
+        // Sans étapes, le dernier plan de la conversation avance ou se termine.
+        assert_eq!(statuses(&plan_steps("c1", &json!({ "current": 3 })).unwrap()), [Completed, Completed, InProgress]);
+        assert_eq!(statuses(&plan_steps("c1", &json!({ "done": true })).unwrap()), [Completed, Completed, Completed]);
+        assert!(plan_steps("autre", &json!({ "done": true })).is_err(), "pas de plan à reprendre");
+        // Forme avancée : des objets `{ text, status }`.
+        let steps = plan_steps("c2", &json!({ "steps": [{ "text": "a", "status": "in_progress" }] })).unwrap();
+        assert_eq!(statuses(&steps), [InProgress]);
+        for wrong in [json!({ "steps": [""] }), json!({ "steps": [{ "text": "a", "status": "cancelled" }] })] {
+            assert!(plan_steps("c3", &wrong).is_err(), "{wrong}");
+        }
+        assert!(SCOPED_TOOLS.contains(&"plan"), "une conversation lancée par une page a aussi son plan");
+    }
 
     /// Une fonction de connecteur fait une opération : un relais qui reçoit chemin et méthode est signalé.
     #[test]
@@ -2486,7 +2591,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["cancel_wait", "check", "db_query", "db_schema", "wait_for_event"]
+            ["cancel_wait", "check", "db_query", "db_schema", "plan", "wait_for_event"]
         );
 
         let (failed, text) =
