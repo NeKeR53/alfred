@@ -37,4 +37,4 @@ Une tâche part quand toutes ses dépendances ont réussi ; un échec annule cel
 
 ## Git de l’espace de travail
 
-Alfred enregistre l’espace de travail avec git sans exécuter de crochet, et refuse un dépôt dont `.git/config` ferait lancer un programme (`core.fsmonitor`, `core.hooksPath`, filtres, pilotes de diff ou de fusion, `include.path`…). N’écris jamais dans `.git/`.
+Le dépôt git de l’espace appartient à l’utilisateur : Alfred n’y commite rien. Il y prend seulement, sans commit ni branche, une photo de chaque tour pour pouvoir l’annuler. Il lance git sans exécuter de crochet, et refuse un dépôt dont `.git/config` ferait lancer un programme (`core.fsmonitor`, `core.hooksPath`, filtres, pilotes de diff ou de fusion, `include.path`…). N’écris jamais dans `.git/`.

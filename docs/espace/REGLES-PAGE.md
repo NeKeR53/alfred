@@ -50,6 +50,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 
 ## Règles absolues
 
+- Ne modifie que les fichiers de ta tâche. Une page existante hors de ta tâche ne se touche pas, même si `check` la signale. Un service sans compte que ta tâche n’utilise pas ne se demande pas.
 - Aucun `style`, `className`, balise HTML ni couleur en dur.
 - Une action est une `Action` (`id`, `label`, `icon`, `onPress`) passée au gabarit. Une seule `primary` par zone. `danger` avec un `confirm` qui nomme l'objet.
 - `onActionError={notifyActionError}` sur `ListPage`, `DetailPage` et `Drawer`.
