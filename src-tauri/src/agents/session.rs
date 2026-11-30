@@ -157,6 +157,44 @@ pub struct Sink {
     handle: String,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
+    /// Appels d’outils du tour en cours, comparés à son budget (`budget_note`).
+    budget: Arc<Mutex<TurnBudget>>,
+}
+
+/// Budget d’appels d’outils d’un tour : 10 pour une correction (message porteur d’un « Dossier de la page »), 30
+/// sinon. Au-delà, chaque commande `alfred` le rappelle dans sa sortie (`budget_note`), quel que soit le harnais :
+/// OpenCode, qui ne se laisse pas orienter en cours de tour, relisait les mêmes fichiers jusqu’à 60 appels.
+#[derive(Default)]
+struct TurnBudget {
+    calls: std::collections::HashSet<String>,
+    limit: usize,
+}
+
+pub const CORRECTION_BUDGET: usize = 10;
+pub const PAGE_BUDGET: usize = 30;
+
+impl TurnBudget {
+    fn start(&mut self, text: &str) {
+        self.calls.clear();
+        self.limit = if text.contains("Dossier de la page") { CORRECTION_BUDGET } else { PAGE_BUDGET };
+    }
+
+    fn count(&mut self, activity: &super::event::Activity) {
+        if !matches!(activity.kind, super::event::ActivityKind::Analysis) {
+            self.calls.insert(activity.item_id.clone());
+        }
+    }
+
+    fn note(&self) -> Option<String> {
+        let (calls, limit) = (self.calls.len(), self.limit.max(1));
+        (calls > limit).then(|| {
+            format!(
+                "Budget dépassé : {calls} appels d’outils dans ce tour, pour {limit} au plus. Ne relis plus rien de \
+                 déjà vu (fichiers, guides, module.json) : tout est dans ton contexte. Termine : écris ce qui manque, \
+                 un `check`, puis rends compte."
+            )
+        })
+    }
 }
 
 impl Sink {
@@ -164,6 +202,9 @@ impl Sink {
         if let HarnessEvent::Activity(activity) = &event {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
                 return;
+            }
+            if let Ok(mut budget) = self.budget.lock() {
+                budget.count(activity);
             }
         }
         let Ok(mut payload) = serde_json::to_value(&event) else {
@@ -321,6 +362,11 @@ pub fn post_plan(state: &AppState, conversation: &str, steps: Vec<super::event::
     true
 }
 
+/// Rappel du budget d’appels quand le tour en cours de `conversation` l’a dépassé (voir `TurnBudget`).
+pub fn budget_note(state: &AppState, conversation: &str) -> Option<String> {
+    entry_of(state, conversation)?.sink.budget.lock().ok()?.note()
+}
+
 /// Dossier de travail de la session ouverte pour `conversation`.
 pub fn cwd_of(state: &AppState, conversation: &str) -> Option<String> {
     entry_of(state, conversation).map(|entry| entry.cwd.clone())
@@ -452,7 +498,13 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         token
     });
     let handle = uuid::Uuid::new_v4().to_string();
-    let sink = Sink { state: state.clone(), output, handle: handle.clone(), plan_calls: Default::default() };
+    let sink = Sink {
+        state: state.clone(),
+        output,
+        handle: handle.clone(),
+        plan_calls: Default::default(),
+        budget: Default::default(),
+    };
     let own_sink = sink.clone();
     let autonomy = options.autonomy;
     let cwd = options.cwd.clone();
@@ -509,6 +561,11 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     let files = files_of(args)?;
     let client_id: Option<String> = crate::error::opt_arg(args, "clientId")?;
     let entry = entry(&handle)?;
+    if !steer {
+        if let Ok(mut budget) = entry.sink.budget.lock() {
+            budget.start(&text);
+        }
+    }
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,
@@ -635,6 +692,27 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_budget_d_un_tour_se_rappelle_une_fois_depasse() {
+        use crate::agents::event::{Activity, ActivityKind, ActivityStatus};
+        let mut budget = TurnBudget::default();
+        budget.start("Corrige ce libellé\n<contexte>Dossier de la page, préparé par Alfred</contexte>");
+        let call = |id: &str, kind| Activity::new(id, kind, "Lecture", ActivityStatus::Completed);
+        for index in 0..CORRECTION_BUDGET {
+            budget.count(&call(&format!("a{index}"), ActivityKind::File));
+            // Le même appel revient à chaque étape (début, fin) : il ne compte qu’une fois.
+            budget.count(&call(&format!("a{index}"), ActivityKind::File));
+        }
+        budget.count(&call("pensée", ActivityKind::Analysis));
+        assert_eq!(budget.note(), None, "10 appels : dans le budget");
+        budget.count(&call("onzième", ActivityKind::Command));
+        assert!(budget.note().unwrap().contains("11 appels d’outils dans ce tour, pour 10 au plus"));
+        // Un nouveau tour repart de zéro, avec le budget d’une page.
+        budget.start("Crée une page Jobs suivis");
+        assert_eq!(budget.limit, PAGE_BUDGET);
+        assert_eq!(budget.note(), None);
+    }
 
     #[test]
     fn un_appel_au_plan_se_reconnait_dans_toutes_les_enveloppes() {

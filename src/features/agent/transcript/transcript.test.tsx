@@ -762,6 +762,18 @@ describe("parité avec OneApp", () => {
     );
     expect(screen.getByText("Travail en cours")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("1 h 2 min 3 s");
+    // Le travail en cours compte les appels d’outils du tour (budget : 10 pour une correction, 30 pour une page).
+    const done = (id: string) =>
+      ({ kind: "activity", id, activityKind: "command", title: "Commande", status: "completed" }) as const;
+    render(
+      <Transcript
+        conversation={conversation([
+          turn("t3", { status: "running", endedAt: undefined, startedAt: 9_000, items: [done("a"), done("b")] }),
+        ])}
+        runtime={{ ...idle, status: "responding" }}
+      />,
+    );
+    expect(screen.getByText("Travail en cours · 2 appels d’outils")).toBeInTheDocument();
     vi.useRealTimers();
   });
 

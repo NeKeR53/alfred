@@ -221,7 +221,11 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
     // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
     let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
-    let outcome = call_tool(state, conversation, name, arguments).await;
+    let mut outcome = call_tool(state, conversation, name, arguments).await;
+    // Budget du tour dépassé : chaque commande le rappelle, quel que soit le harnais.
+    if let (Ok(Value::Object(result)), Some(note)) = (&mut outcome, crate::agents::session::budget_note(state, conversation)) {
+        result.insert("budget".into(), Value::String(note));
+    }
     if let Err(error) = &outcome {
         let duration = started.elapsed().as_millis() as u64;
         functions::journal(state, "agent", name, false, Some(duration), &error.message, error.detail.as_ref());

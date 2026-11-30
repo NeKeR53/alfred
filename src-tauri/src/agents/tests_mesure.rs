@@ -2,7 +2,8 @@
 //! `MESURE_ESPACE=<copie d’un espace> MESURE_PROVIDER=claude MESURE_MESSAGE=<fichier> MESURE_INSTRUCTIONS=<fichier>
 //! MESURE_SORTIE=<fichier.json> cargo test --lib agents::tests_mesure -- --ignored --nocapture`.
 //! L’espace est ouvert comme dans Alfred (guides écrits, serveur local réel pour la CLI `alfred`) ; l’interface est
-//! simulée : les captures rendent une image blanche, les journaux de page sont vides. Chaque activité du tour (outil,
+//! simulée : les captures rendent `MESURE_CAPTURE` (PNG en base64) ou un pixel blanc, les journaux de page sont vides, une
+//! fonction échoue tout de suite (aucun compte relié). Codex : `MESURE_MODEL`, `MESURE_EFFORT`. Chaque activité du tour (outil,
 //! commande, lecture) est écrite dans la sortie, une fois, avec son genre, son titre et son détail.
 
 use std::collections::BTreeMap;

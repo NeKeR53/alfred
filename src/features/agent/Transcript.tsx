@@ -223,6 +223,16 @@ export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
   return "Travail en cours";
 }
 
+/**
+ * Libellé du travail en cours, avec le nombre d’appels d’outils du tour : l’utilisateur voit l’agent dépasser son
+ * budget (10 pour une correction, 30 pour une page) pendant qu’il travaille, pas seulement dans le bilan.
+ */
+export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
+  const label = runningLabel(turn, runtime);
+  const count = turnToolCount(turn);
+  return count ? `${label} · ${count} ${count > 1 ? "appels" : "appel"} d’outils` : label;
+}
+
 type ChangedFile = { path: string; added: number | null; removed: number | null };
 
 /**
@@ -657,7 +667,7 @@ export function Transcript({
     [cwd, onQuote],
   );
   const working =
-    lastTurn?.status === "running" && runtime.status !== "idle" ? runningLabel(lastTurn, runtime) : undefined;
+    lastTurn?.status === "running" && runtime.status !== "idle" ? workingLabel(lastTurn, runtime) : undefined;
   // Le bilan ne vient qu’à la fin d’une suite de messages : tant que l’agent répond ou qu’un message attend, rien ne
   // marque de fin.
   const settled = conversationSettled(conversation, runtime);

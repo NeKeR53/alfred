@@ -12,7 +12,7 @@ vi.hoisted(() => {
 
 import { activityItem } from "./Activities";
 import type { Turn } from "./model";
-import { turnToolCount } from "./Transcript";
+import { turnToolCount, workingLabel } from "./Transcript";
 
 const turn = (items: Turn["items"], endedAt?: number): Turn => ({
   id: "t",
@@ -37,6 +37,17 @@ test("un tour compte ses outils, sans la réflexion", () => {
     ),
   ).toBe(1);
   expect(turnToolCount(turn([]))).toBe(0);
+});
+
+test("le travail en cours dit combien d’appels d’outils le tour a faits", () => {
+  const runtime = { status: "responding" as const, approvals: [], questions: [], queued: [] };
+  const command = (id: string, status: "running" | "completed") =>
+    ({ kind: "activity", id, activityKind: "command", title: "Commande", status }) as const;
+  expect(workingLabel(turn([]), runtime)).toBe("Travail en cours");
+  expect(workingLabel(turn([command("a", "running")]), runtime)).toBe("Outil en cours : Commande · 1 appel d’outils");
+  expect(workingLabel(turn([command("a", "completed"), command("b", "completed")]), runtime)).toBe(
+    "Travail en cours · 2 appels d’outils",
+  );
 });
 
 test("une activité devient une ligne Socle : type, verbe, objet, état et sortie", () => {
