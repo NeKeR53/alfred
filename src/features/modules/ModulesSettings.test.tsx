@@ -7,7 +7,7 @@ import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { OnboardingHost, useOnboarding } from "../setup/Onboarding";
-import type { CatalogModule, Marketplace, ModulePublication, ModuleUpdate } from "./api";
+import type { CatalogModule, Marketplace, ModulePublication, ModuleUpdate, PublishInfo, UpdatePlan } from "./api";
 import { useMarketplaceSections } from "./MarketplaceSettings";
 import { useModulesSections, useModuleUpdates } from "./ModulesSettings";
 import { renderSections } from "./settingsHarness";
@@ -125,6 +125,23 @@ function desk() {
       },
     ] as CatalogModule[],
     publications: [] as ModulePublication[],
+    /** Plan de « Tout mettre à jour ». */
+    plan: null as UpdatePlan | null,
+    /** Tant qu’elle n’est pas résolue, une mise à jour reste en cours. */
+    updateGate: null as Promise<void> | null,
+    /** Réponse de `marketplace.suggestVersion`. */
+    suggestion: {
+      module: "notes",
+      name: "Notes",
+      version: "0.1.0",
+      published: null,
+      local: "0.1.0",
+      notes: "",
+      changedFiles: null,
+      modified: true,
+      publishedHere: false,
+      requires: [],
+    } as PublishInfo,
     publishAttempts: 0,
     addAttempts: 0,
   };
@@ -153,7 +170,10 @@ function desk() {
         return state.catalog;
       case "marketplace.publications":
         return state.publications;
+      case "marketplace.updatePlan":
+        return state.plan;
       case "marketplace.update": {
+        if (state.updateGate) await state.updateGate;
         state.modules = state.modules.map((candidate) =>
           candidate.id === args.module && candidate.origin
             ? { ...candidate, version: "1.1.0", origin: { ...candidate.origin, version: "1.1.0" } }
@@ -199,7 +219,7 @@ function desk() {
         state.modules = state.modules.filter((candidate) => candidate.id !== args.module);
         return null;
       case "marketplace.suggestVersion":
-        return { version: "0.1.0", published: null, local: "0.1.0" };
+        return state.suggestion;
       case "marketplace.publish":
         state.publishAttempts += 1;
         if (state.publishAttempts === 1) {
@@ -344,10 +364,97 @@ describe("useModulesSections", () => {
     const again = await screen.findByRole("dialog", { name: "Mettre à jour Suivi" });
     await user.click(within(again).getByRole("button", { name: "Remplacer mes changements" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(invoke).toHaveBeenCalledWith("marketplace.update", { module: "suivi", replaceChanges: true });
+    // La version vue part avec la demande : une autre arrivée entre-temps la refuse.
+    expect(invoke).toHaveBeenCalledWith("marketplace.update", {
+      module: "suivi",
+      replaceChanges: true,
+      version: "1.1.0",
+      refresh: true,
+    });
     await waitFor(() => expect(screen.queryByText(/Mise à jour v/)).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Tout mettre à jour/ })).not.toBeInTheDocument();
     expect(lastNotification()).toBe("Suivi mis à jour");
+  });
+
+  it("« Tout mettre à jour » montre le plan, l’avancement, puis un résultat par module dans la même fenêtre", async () => {
+    const user = userEvent.setup();
+    const state = desk();
+    state.updates = state.updates.map((update) => ({ ...update, locallyModified: false }));
+    state.plan = {
+      update: [
+        {
+          module: "suivi",
+          name: "Suivi",
+          from: "1.0.0",
+          to: "1.1.0",
+          dependencies: [{ module: "crm", name: "CRM", action: "update", version: "1.2.0" }],
+          notes: "",
+          marketplaceName: "Équipe",
+        },
+      ],
+      kept: [
+        { module: "agenda", name: "Agenda", from: "2.0.0", to: "2.1.0", files: ["pages/semaine.tsx"], edited: true },
+      ],
+      blocked: [
+        { module: "banque", name: "Banque", from: "1.0.0", to: "2.0.0", reason: "« Devis » demande Banque v1." },
+      ],
+      pinned: [{ module: "notes", name: "Notes", from: "0.1.0", to: "0.2.0" }],
+      unreachable: [],
+    };
+    let finish: () => void = () => undefined;
+    state.updateGate = new Promise<void>((resolve) => {
+      finish = () => resolve();
+    });
+    renderModules();
+    await user.click(await screen.findByRole("button", { name: "Tout mettre à jour (1)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Tout mettre à jour" });
+    await within(dialog).findByText("Suivi v1.0.0 → v1.1.0");
+    expect(within(dialog).getByText("Avec CRM v1.2.0")).toBeInTheDocument();
+    expect(within(dialog).getByText("pages/semaine.tsx")).toBeInTheDocument();
+    expect(within(dialog).getByText("« Devis » demande Banque v1.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Notes v0.1.0 (v0.2.0 disponible)")).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith("marketplace.update", expect.anything());
+
+    await user.click(within(dialog).getByRole("button", { name: "Mettre à jour 1 module" }));
+    // En cours : la ligne le dit, l’avancement s’affiche, la fenêtre ne se ferme pas.
+    expect(await within(dialog).findByText("En cours")).toBeInTheDocument();
+    expect(within(dialog).getByRole("progressbar", { name: "Modules traités" })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("marketplace.update", {
+      module: "suivi",
+      replaceChanges: false,
+      version: "1.1.0",
+      refresh: false,
+    });
+    finish();
+    expect(await within(dialog).findByText("Terminé")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 module mis à jour.")).toBeInTheDocument();
+    const close = within(dialog)
+      .getAllByRole("button", { name: "Fermer" })
+      .find((button) => button.textContent === "Fermer");
+    await user.click(close as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("propose à la publication les notes du CHANGELOG.md et montre les fichiers changés", async () => {
+    const user = userEvent.setup();
+    const state = desk();
+    state.suggestion = {
+      ...state.suggestion,
+      version: "0.1.1",
+      published: "0.1.0",
+      notes: "Export en CSV.",
+      changedFiles: ["functions/exporter.ts", "pages/liste.tsx"],
+      publishedHere: true,
+    };
+    renderModules();
+    await within(moduleList()).findByText("Notes");
+    await openRowMenu(user, "Notes", /Publier/);
+    const dialog = await screen.findByRole("dialog", { name: "Publier Notes" });
+    expect(await within(dialog).findByDisplayValue("0.1.1")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Notes de version/)).toHaveValue("Export en CSV.");
+    const files = within(dialog).getByRole("list", { name: "Fichiers changés depuis la dernière publication" });
+    expect(within(files).getByText("functions/exporter.ts")).toBeInTheDocument();
+    expect(within(dialog).getByText("Fichiers changés depuis la v0.1.0 · 2")).toBeInTheDocument();
   });
 
   it("fige, détache après confirmation, et demande le sort des données à la suppression", async () => {
@@ -492,7 +599,11 @@ describe("useModulesSections", () => {
     }
     await user.click(within(dialog).getByRole("button", { name: "Importer" }));
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith("marketplace.install", { marketplace: "equipe", module: "facturation" }),
+      expect(invoke).toHaveBeenCalledWith("marketplace.install", {
+        marketplace: "equipe",
+        module: "facturation",
+        version: "2.0.0",
+      }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Juste après l’import : Alfred mène aux modules installés et ouvre l’onboarding du module, à sa présentation.

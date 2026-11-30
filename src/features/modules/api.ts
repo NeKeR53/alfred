@@ -126,10 +126,51 @@ export interface PublishProblem {
 }
 
 export interface UpdateAllResult {
-  updated: Array<{ module: string; name: string; from: string; to: string }>;
+  updated: Array<{ module: string; name: string; from: string; to: string; already?: boolean }>;
   failed: Array<{ module: string; name: string; message: string }>;
-  /** Modifiés sur place : laissés de côté, à mettre à jour un par un depuis leur fiche. */
-  kept?: Array<{ module: string; name: string; available: string }>;
+}
+
+/** Une ligne du plan de « Tout mettre à jour ». */
+export interface PlannedModule {
+  module: string;
+  name: string;
+  from: string;
+  to: string;
+}
+
+/** Plan de « Tout mettre à jour », après rafraîchissement des marketplaces : rien n’est encore changé. */
+export interface UpdatePlan {
+  /** Mis à jour, chacun avec ses dépendances. */
+  update: Array<PlannedModule & { dependencies: DependencyStep[]; notes: string; marketplaceName: string | null }>;
+  /** Modifiés sur place : laissés de côté ; `files` : fichiers changés, `null` si inconnus. */
+  kept: Array<PlannedModule & { files: string[] | null; edited: boolean }>;
+  /** Bloqués, avec la raison. */
+  blocked: Array<PlannedModule & { reason: string }>;
+  /** Figés : signalés, jamais mis à jour en lot. */
+  pinned: PlannedModule[];
+  /** Marketplaces qui n’ont pas pu être rafraîchis. */
+  unreachable: Array<{ marketplace: string; name: string; message: string }>;
+}
+
+/** Ce qu’il faut savoir pour publier un module sur un marketplace. */
+export interface PublishInfo {
+  module: string;
+  name: string;
+  /** Version locale. */
+  local: string;
+  /** Dernière version publiée sur ce marketplace, ou `null`. */
+  published: string | null;
+  /** Version proposée. */
+  version: string;
+  /** Entrées du CHANGELOG.md du module plus récentes que la version publiée. */
+  notes: string;
+  /** Fichiers changés depuis la dernière publication ; `null` si jamais publié ici ou inconnus. */
+  changedFiles: string[] | null;
+  /** Changé depuis la dernière publication (vrai si jamais publié ici). */
+  modified: boolean;
+  publishedHere: boolean;
+  /** Modules dont il dépend. */
+  requires: string[];
 }
 
 export const marketplaceApi = {
@@ -139,11 +180,21 @@ export const marketplaceApi = {
   refresh: (id?: string) => invoke<Marketplace[]>("marketplace.refresh", id ? { id } : {}),
   modules: (id: string) => invoke<CatalogModule[]>("marketplace.modules", { id }),
   publications: () => invoke<ModulePublication[]>("marketplace.publications"),
-  install: (marketplace: string, module: string) => invoke("marketplace.install", { marketplace, module }),
+  /** `version` : version vue ; une autre version arrivée entre-temps refuse l’import. */
+  install: (marketplace: string, module: string, version?: string) =>
+    invoke("marketplace.install", { marketplace, module, ...(version ? { version } : {}) }),
   updates: (refresh: boolean) => invoke<ModuleUpdate[]>("marketplace.updates", { refresh }),
-  update: (module: string, replaceChanges = false) =>
-    invoke<{ from: string; to: string }>("marketplace.update", { module, replaceChanges }),
-  updateAll: () => invoke<UpdateAllResult>("marketplace.updateAll"),
+  /** `version` : version vue ; `refresh: false` quand un plan vient de rafraîchir les marketplaces. */
+  update: (module: string, options: { replaceChanges?: boolean; version?: string; refresh?: boolean } = {}) =>
+    invoke<{ from: string; to: string; dependencies: DependencyStep[] }>("marketplace.update", {
+      module,
+      replaceChanges: options.replaceChanges ?? false,
+      ...(options.version ? { version: options.version } : {}),
+      refresh: options.refresh ?? true,
+    }),
+  updatePlan: () => invoke<UpdatePlan>("marketplace.updatePlan"),
+  updateAll: (modules: Array<{ module: string; version: string }>) =>
+    invoke<UpdateAllResult>("marketplace.updateAll", { modules }),
   pin: (module: string, pinned: boolean) => invoke("marketplace.pin", { module, pinned }),
   detach: (module: string) => invoke("marketplace.detach", { module }),
   allowEdits: (module: string) => invoke("marketplace.allowEdits", { module }),
@@ -151,11 +202,10 @@ export const marketplaceApi = {
   publish: (module: string, marketplace: string, version: string, notes: string) =>
     invoke<{ version: string; commit: string }>("marketplace.publish", { module, marketplace, version, notes }),
   suggestVersion: (module: string, marketplace: string) =>
-    invoke<{ version: string; published: string | null; local: string }>("marketplace.suggestVersion", {
-      module,
-      marketplace,
-      refresh: true,
-    }),
+    invoke<PublishInfo>("marketplace.suggestVersion", { module, marketplace, refresh: true }),
+  /** Modules publiables sur ce marketplace, dans l’ordre des dépendances. */
+  publishPlan: (marketplace: string) =>
+    invoke<{ modules: PublishInfo[]; stale: string | null }>("marketplace.publishPlan", { marketplace }),
 };
 
 export function errorMessage(error: unknown): string {

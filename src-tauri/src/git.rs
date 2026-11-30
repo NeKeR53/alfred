@@ -122,6 +122,74 @@ pub(crate) fn run_unchecked(dir: &Path, args: &[&str], env: &[(&str, String)]) -
     }
 }
 
+/// Exécute git en lui donnant `input` sur son entrée standard (`cat-file --batch`) ; rend sa sortie standard brute.
+pub(crate) fn run_with_input(dir: &Path, args: &[&str], input: &[u8]) -> AppResult<Vec<u8>> {
+    use std::io::Write;
+    ensure_safe_config(dir)?;
+    let mut child = command(dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| AppError::new(format!("Git est introuvable sur ce poste : {error}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let input = input.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let output = child.wait_with_output()?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(AppError::with_detail(
+            format!("Git a refusé l’opération « {} ».", args.first().copied().unwrap_or_default()),
+            serde_json::json!({ "stderr": stderr }),
+        ))
+    }
+}
+
+/// Enregistre ce seul fichier (chemin relatif à la racine du dépôt) dans un commit, sans toucher à ce que
+/// l’utilisateur a préparé : l’index de travail sert ailleurs, un index temporaire sert ici. Renvoie le commit, ou
+/// `None` si le fichier n’a pas changé depuis le dernier commit.
+pub fn commit_path(dir: &Path, path: &str, message: &str) -> AppResult<Option<String>> {
+    let index = dir.join(".git").join(format!("alfred-index-{}", uuid::Uuid::new_v4().simple()));
+    let env = [("GIT_INDEX_FILE", index.to_string_lossy().to_string())];
+    let result = (|| {
+        ensure_safe_config(dir)?;
+        let head = run(dir, &["rev-parse", "-q", "--verify", "HEAD"]).ok();
+        match &head {
+            Some(_) => run_unchecked(dir, &["read-tree", "HEAD"], &env)?,
+            None => run_unchecked(dir, &["read-tree", "--empty"], &env)?,
+        };
+        run_unchecked(dir, &["add", "--", path], &env)?;
+        let tree = String::from_utf8_lossy(&run_unchecked(dir, &["write-tree"], &env)?).trim().to_string();
+        if let Some(head) = &head {
+            if run(dir, &["rev-parse", &format!("{head}^{{tree}}")])? == tree {
+                return Ok(None);
+            }
+        }
+        let mut args: Vec<&str> = user_identity_args(dir);
+        args.extend(["commit-tree", &tree, "-m", message]);
+        if let Some(head) = &head {
+            args.extend(["-p", head]);
+        }
+        let commit = String::from_utf8_lossy(&run_unchecked(dir, &args, &[])?).trim().to_string();
+        let mut update: Vec<&str> = vec!["update-ref", "-m", message, "HEAD", &commit];
+        if let Some(head) = &head {
+            update.push(head);
+        }
+        run_unchecked(dir, &update, &[])?;
+        // L’index de l’utilisateur suit le commit pour ce seul fichier : il n’apparaît pas comme modifié.
+        let _ = run_unchecked(dir, &["reset", "-q", "--", path], &[]);
+        Ok(Some(commit))
+    })();
+    let _ = std::fs::remove_file(&index);
+    result
+}
+
 /// Identité git de l’utilisateur pour un commit fait en son nom (on veut voir qui a publié) ; celle d’Alfred si le
 /// poste n’en a pas. La signature est désactivée : elle pourrait demander une phrase secrète.
 pub(crate) fn user_identity_args(dir: &Path) -> Vec<&'static str> {

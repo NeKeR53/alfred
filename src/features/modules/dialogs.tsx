@@ -1,6 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Code, Modal, RadioButtonGroup, Select, TextArea, TextInput } from "socle-ui";
-import { Stack, Text } from "../../kit";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Accordion,
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  Code,
+  Modal,
+  ProgressBar,
+  RadioButtonGroup,
+  Select,
+  type StatusTone,
+  TextArea,
+  TextInput,
+} from "socle-ui";
+import { Row, Stack, Text } from "../../kit";
 import type { ModuleSummary } from "../../lib/types";
 import {
   accessKindLabel,
@@ -12,8 +27,10 @@ import {
   type ModuleAccess,
   type ModuleUpdate,
   marketplaceApi,
+  type PublishInfo,
   type PublishProblem,
   publishProblems,
+  type UpdatePlan,
 } from "./api";
 import { Bullets, Facts } from "./lists";
 
@@ -116,8 +133,9 @@ export function UpdateDialog({
     >
       <Stack gap="md">
         <Text>
-          {`Version ${update.current} → ${update.available}${update.marketplaceName ? `, depuis ${update.marketplaceName}` : ""}. Le contenu du module est remplacé ; ses données sont conservées. La mise à jour s’annule depuis l’historique de l’espace de travail.`}
+          {`Version ${update.current} → ${update.available}${update.marketplaceName ? `, depuis ${update.marketplaceName}` : ""}. Le contenu du module est remplacé avec ses dépendances, en entier ou pas du tout ; ses données sont conservées.`}
         </Text>
+        {busy ? <ProgressBar label={`Mise à jour de ${update.name}`} /> : null}
         {error ? (
           <Alert announce tone="danger">
             {error}
@@ -321,7 +339,10 @@ export function PublishDialog({
   );
   const [version, setVersion] = useState("");
   const [published, setPublished] = useState<string | null | undefined>(undefined);
+  const [info, setInfo] = useState<PublishInfo | null>(null);
   const [notes, setNotes] = useState("");
+  /** Des notes saisies à la main ne sont plus remplacées par celles du CHANGELOG.md. */
+  const typedNotes = useRef(false);
   const [problems, setProblems] = useState<PublishProblem[]>([]);
   /** Une version saisie à la main n’est plus remplacée par la proposition. */
   const typed = useRef(false);
@@ -342,12 +363,15 @@ export function PublishDialog({
     if (!target) return;
     let current = true;
     setPublished(undefined);
+    setInfo(null);
     marketplaceApi
       .suggestVersion(module.id, target)
       .then((suggestion) => {
         if (!current) return;
         setPublished(suggestion.published);
+        setInfo(suggestion);
         if (!typed.current) setVersion(suggestion.version);
+        if (!typedNotes.current) setNotes(suggestion.notes ?? "");
       })
       .catch(() => {
         // Proposition indisponible : la version se saisit à la main, la publication revérifiera.
@@ -435,12 +459,438 @@ export function PublishDialog({
         />
         <TextArea
           label="Notes de version"
-          description="Ce qui change pour ceux qui installeront ou mettront à jour."
+          description="Ce qui change pour ceux qui installeront ou mettront à jour. Pré-remplies avec les entrées du CHANGELOG.md du module plus récentes que la version publiée."
           isDisabled={busy}
           minRows={4}
           value={notes}
-          onChange={setNotes}
+          onChange={(value) => {
+            typedNotes.current = true;
+            setNotes(value);
+          }}
         />
+        {info?.changedFiles && info.changedFiles.length > 0 ? (
+          <section aria-label="Fichiers changés depuis la dernière publication">
+            <Stack gap="xs">
+              <Text weight="strong">{`Fichiers changés depuis la v${info.published ?? info.local} · ${info.changedFiles.length}`}</Text>
+              <ChangedFiles files={info.changedFiles} label="Fichiers changés depuis la dernière publication" />
+            </Stack>
+          </section>
+        ) : info?.publishedHere && !info.modified ? (
+          <Text tone="muted">Aucun changement depuis la dernière publication.</Text>
+        ) : info && !info.publishedHere ? (
+          <Text tone="muted">Première publication sur ce marketplace.</Text>
+        ) : null}
+      </Stack>
+    </Modal>
+  );
+}
+
+/** État d’un module pendant une opération en lot. */
+type RowState = { state: "waiting" | "running" | "done" | "failed"; message?: string };
+
+const rowBadge: Record<RowState["state"], { label: string; tone: StatusTone }> = {
+  waiting: { label: "En attente", tone: "pending" },
+  running: { label: "En cours", tone: "info" },
+  done: { label: "Terminé", tone: "success" },
+  failed: { label: "Échec", tone: "danger" },
+};
+
+/** Une ligne d’un lot : le texte, puis son état une fois le lot lancé, puis le message d’échec. */
+function BatchLine({ text, detail, row }: { text: string; detail?: ReactNode; row?: RowState }) {
+  return (
+    <Stack gap="xs">
+      <Row gap="sm" wrap>
+        <Text as="span">{text}</Text>
+        {row ? <Badge tone={rowBadge[row.state].tone}>{rowBadge[row.state].label}</Badge> : null}
+      </Row>
+      {detail}
+      {row?.message ? (
+        <Text tone="danger" size="meta">
+          {row.message}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
+
+/** Fichiers changés, en chasse fixe ; au-delà de quelques-uns, un repli. */
+function ChangedFiles({ files, label }: { files: string[]; label: string }) {
+  const shown = files.length > 9 ? files.slice(0, 8) : files;
+  const rest = files.slice(shown.length);
+  const bullets = (list: string[]) => (
+    <Bullets label={label} items={list.map((file) => ({ key: file, content: <Code>{file}</Code> }))} />
+  );
+  return (
+    <>
+      {bullets(shown)}
+      {rest.length > 0 ? <Accordion title={`… et ${rest.length} autres`}>{bullets(rest)}</Accordion> : null}
+    </>
+  );
+}
+
+/** Lance des opérations l’une après l’autre et suit l’état de chacune. */
+function useBatch() {
+  const [rows, setRows] = useState<Record<string, RowState>>({});
+  const [phase, setPhase] = useState<"ready" | "running" | "done">("ready");
+  const run = async (items: Array<{ id: string; action: () => Promise<unknown> }>) => {
+    setPhase("running");
+    setRows(Object.fromEntries(items.map((item) => [item.id, { state: "waiting" as const }])));
+    for (const item of items) {
+      setRows((current) => ({ ...current, [item.id]: { state: "running" } }));
+      try {
+        await item.action();
+        setRows((current) => ({ ...current, [item.id]: { state: "done" } }));
+      } catch (failure) {
+        setRows((current) => ({ ...current, [item.id]: { state: "failed", message: errorMessage(failure) } }));
+      }
+    }
+    setPhase("done");
+  };
+  const finished = Object.values(rows).filter((row) => row.state === "done" || row.state === "failed").length;
+  const failed = Object.values(rows).filter((row) => row.state === "failed").length;
+  return { rows, phase, run, finished, failed };
+}
+
+const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
+  `${count} ${count > 1 ? pluralForm : singular}`;
+
+/**
+ * « Tout mettre à jour » : d’abord le plan (après rafraîchissement des marketplaces), à confirmer ; puis l’état de
+ * chaque module pendant la mise à jour, et son résultat, dans la même fenêtre.
+ */
+export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; onChanged: () => Promise<void> }) {
+  const [plan, setPlan] = useState<UpdatePlan | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const batch = useBatch();
+  const busy = batch.phase === "running";
+
+  useEffect(() => {
+    let current = true;
+    marketplaceApi
+      .updatePlan()
+      .then((loaded) => {
+        if (current) setPlan(loaded);
+      })
+      .catch((failure) => {
+        if (current) setLoadError(errorMessage(failure));
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const start = async () => {
+    if (!plan) return;
+    await batch.run(
+      plan.update.map((item) => ({
+        id: item.module,
+        // Le plan vient de rafraîchir les marketplaces : chaque module part à la version vue.
+        action: () => marketplaceApi.update(item.module, { version: item.to, refresh: false }),
+      })),
+    );
+    await onChanged().catch(() => undefined);
+  };
+
+  const total = plan?.update.length ?? 0;
+  const nothing = plan !== null && total + plan.kept.length + plan.blocked.length + plan.pinned.length === 0;
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title="Tout mettre à jour"
+      isBusy={busy}
+      onOpenChange={closeOn(onClose)}
+      footer={
+        batch.phase === "done" || nothing || loadError ? (
+          <Button variant="primary" onPress={onClose}>
+            Fermer
+          </Button>
+        ) : (
+          <>
+            <Button onPress={onClose} isDisabled={busy}>
+              Annuler
+            </Button>
+            <Button variant="primary" isPending={busy} isDisabled={!plan || total === 0} onPress={() => void start()}>
+              {total > 0 ? `Mettre à jour ${plural(total, "module")}` : "Mettre à jour"}
+            </Button>
+          </>
+        )
+      }
+    >
+      <Stack gap="md">
+        {loadError ? (
+          <Alert announce tone="danger" title="Vérification impossible">
+            {loadError}
+          </Alert>
+        ) : null}
+        {!plan && !loadError ? <ProgressBar label="Vérification des marketplaces" /> : null}
+        {plan?.unreachable.map((marketplace) => (
+          <Alert key={marketplace.marketplace} tone="warning" title={`${marketplace.name} injoignable`}>
+            {`${marketplace.message} Ses modules ne sont pas vérifiés : réessayer plus tard.`}
+          </Alert>
+        ))}
+        {nothing ? <Text>Tout est déjà à jour.</Text> : null}
+        {batch.phase !== "ready" ? <ProgressBar label="Modules traités" value={batch.finished} max={total} /> : null}
+        {batch.phase === "done" ? (
+          <Alert announce tone={batch.failed > 0 ? "danger" : "success"}>
+            {batch.failed > 0
+              ? `${plural(total - batch.failed, "module")} mis à jour, ${plural(batch.failed, "échec")}. Un module en échec est resté tel quel.`
+              : `${plural(total, "module")} mis à jour.`}
+          </Alert>
+        ) : null}
+        {plan && total > 0 ? (
+          <section aria-label="À mettre à jour">
+            <Stack gap="xs">
+              <Text weight="strong">{`À mettre à jour · ${total}`}</Text>
+              <Text size="meta" tone="muted">
+                Chaque module est remplacé avec ses dépendances, en entier ou pas du tout. Ses données sont conservées.
+              </Text>
+              <Bullets
+                items={plan.update.map((item) => ({
+                  key: item.module,
+                  content: (
+                    <BatchLine
+                      text={`${item.name} v${item.from} → v${item.to}`}
+                      row={batch.rows[item.module]}
+                      detail={
+                        item.dependencies.length > 0 ? (
+                          <Text size="meta" tone="muted">
+                            {`Avec ${item.dependencies
+                              .map(
+                                (step) =>
+                                  `${step.name} v${step.version}${step.action === "install" ? " (nouveau)" : ""}`,
+                              )
+                              .join(", ")}`}
+                          </Text>
+                        ) : undefined
+                      }
+                    />
+                  ),
+                }))}
+              />
+            </Stack>
+          </section>
+        ) : null}
+        {plan && plan.kept.length > 0 ? (
+          <section aria-label="Gardés : modifiés sur place">
+            <Stack gap="xs">
+              <Text weight="strong">{`Gardés : modifiés sur place · ${plan.kept.length}`}</Text>
+              <Text size="meta" tone="muted">
+                Leurs changements ne sont jamais remplacés en lot. Ouvrez leur fiche pour remplacer vos changements ou
+                garder votre version.
+              </Text>
+              <Bullets
+                items={plan.kept.map((item) => ({
+                  key: item.module,
+                  content: (
+                    <BatchLine
+                      text={`${item.name} v${item.from}, v${item.to} disponible`}
+                      detail={
+                        item.files && item.files.length > 0 ? (
+                          <ChangedFiles files={item.files} label={`Fichiers changés de ${item.name}`} />
+                        ) : (
+                          <Text size="meta" tone="muted">
+                            {item.files
+                              ? "Modification sur place autorisée, aucun fichier changé."
+                              : "Fichiers changés inconnus : le contenu d’origine n’est plus lisible."}
+                          </Text>
+                        )
+                      }
+                    />
+                  ),
+                }))}
+              />
+            </Stack>
+          </section>
+        ) : null}
+        {plan && plan.blocked.length > 0 ? (
+          <section aria-label="Bloqués">
+            <Stack gap="xs">
+              <Text weight="strong">{`Bloqués · ${plan.blocked.length}`}</Text>
+              <Bullets
+                items={plan.blocked.map((item) => ({
+                  key: item.module,
+                  content: (
+                    <BatchLine
+                      text={`${item.name} v${item.from}, v${item.to} disponible`}
+                      detail={
+                        <Text size="meta" tone="muted">
+                          {item.reason}
+                        </Text>
+                      }
+                    />
+                  ),
+                }))}
+              />
+            </Stack>
+          </section>
+        ) : null}
+        {plan && plan.pinned.length > 0 ? (
+          <Facts
+            title="Figés, laissés de côté"
+            items={plan.pinned.map((item) => `${item.name} v${item.from} (v${item.to} disponible)`)}
+            count
+          />
+        ) : null}
+      </Stack>
+    </Modal>
+  );
+}
+
+/**
+ * Publication de plusieurs modules d’un coup sur un marketplace, dans l’ordre des dépendances : chaque module part à
+ * la version proposée, avec les notes de son CHANGELOG.md ; l’état et le résultat de chacun restent dans la fenêtre.
+ */
+export function PublishManyDialog({
+  marketplaces,
+  onManage,
+  onClose,
+  onPublished,
+}: {
+  marketplaces: Marketplace[];
+  onManage: () => void;
+  onClose: () => void;
+  onPublished: () => Promise<void>;
+}) {
+  const [target, setTarget] = useState(marketplaces[0]?.id ?? "");
+  const [modules, setModules] = useState<PublishInfo[] | null>(null);
+  const [stale, setStale] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const batch = useBatch();
+  const busy = batch.phase === "running";
+
+  useEffect(() => {
+    if (!target) return;
+    let current = true;
+    setModules(null);
+    setLoadError(null);
+    marketplaceApi
+      .publishPlan(target)
+      .then((plan) => {
+        if (!current) return;
+        setModules(plan.modules);
+        setStale(plan.stale);
+        // Proposés d’office : les modules déjà publiés ici et changés depuis.
+        setSelected(plan.modules.filter((info) => info.publishedHere && info.modified).map((info) => info.module));
+      })
+      .catch((failure) => {
+        if (current) setLoadError(errorMessage(failure));
+      });
+    return () => {
+      current = false;
+    };
+  }, [target]);
+
+  const chosen = (modules ?? []).filter((info) => selected.includes(info.module));
+  const start = async () => {
+    // L’ordre du plan est celui des dépendances : une dépendance part avant le module qui s’en sert.
+    await batch.run(
+      chosen.map((info) => ({
+        id: info.module,
+        action: () => marketplaceApi.publish(info.module, target, info.version, info.notes),
+      })),
+    );
+    await onPublished().catch(() => undefined);
+  };
+
+  const describe = (info: PublishInfo) => {
+    const files = info.changedFiles;
+    if (!info.publishedHere) return "Jamais publié sur ce marketplace.";
+    if (!info.modified) return `Publié en v${info.published ?? info.local}, inchangé depuis.`;
+    return `Publié en v${info.published ?? info.local} · ${files ? plural(files.length, "fichier changé", "fichiers changés") : "changé depuis"}`;
+  };
+
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title="Publier des modules"
+      isBusy={busy}
+      onOpenChange={closeOn(onClose)}
+      footer={
+        batch.phase === "done" ? (
+          <Button variant="primary" onPress={onClose}>
+            Fermer
+          </Button>
+        ) : (
+          <>
+            <Button onPress={onClose} isDisabled={busy}>
+              Annuler
+            </Button>
+            <Button variant="primary" isPending={busy} isDisabled={chosen.length === 0} onPress={() => void start()}>
+              {chosen.length > 0 ? `Publier ${plural(chosen.length, "module")}` : "Publier"}
+            </Button>
+          </>
+        )
+      }
+    >
+      <Stack gap="md">
+        {marketplaces.length === 0 ? (
+          <Alert tone="info" action={{ label: "Ajouter un marketplace", onPress: onManage }}>
+            Aucun marketplace n’est branché : ajoutez celui de votre équipe pour publier.
+          </Alert>
+        ) : (
+          <Text>
+            Chaque module part à la version proposée, avec les notes de son CHANGELOG.md, après les mêmes vérifications
+            qu’une publication seule. Pour choisir une autre version, publiez-le depuis sa fiche.
+          </Text>
+        )}
+        {stale ? (
+          <Alert tone="warning" title="Marketplace non rafraîchi">
+            {`${stale} Les versions proposées reposent sur le dernier état connu ; la publication revérifie.`}
+          </Alert>
+        ) : null}
+        {loadError ? (
+          <Alert announce tone="danger">
+            {loadError}
+          </Alert>
+        ) : null}
+        <Select
+          label="Marketplace de destination"
+          isRequired
+          isDisabled={batch.phase !== "ready"}
+          value={target || null}
+          options={marketplaces.map((marketplace) => ({ id: marketplace.id, label: marketplace.name }))}
+          onChange={(id) => setTarget(id ?? "")}
+        />
+        {target && !modules && !loadError ? <ProgressBar label="Lecture des modules publiables" /> : null}
+        {batch.phase !== "ready" ? (
+          <ProgressBar label="Modules publiés" value={batch.finished} max={chosen.length} />
+        ) : null}
+        {batch.phase === "done" ? (
+          <Alert announce tone={batch.failed > 0 ? "danger" : "success"}>
+            {batch.failed > 0
+              ? `${plural(chosen.length - batch.failed, "module")} publié${chosen.length - batch.failed > 1 ? "s" : ""}, ${plural(batch.failed, "échec")}. Corrigez puis publiez-les depuis leur fiche pour voir le détail des problèmes.`
+              : `${plural(chosen.length, "module")} publié${chosen.length > 1 ? "s" : ""}.`}
+          </Alert>
+        ) : null}
+        {modules && batch.phase === "ready" ? (
+          modules.length > 0 ? (
+            <CheckboxGroup
+              label="Modules à publier, dans l’ordre des dépendances"
+              value={selected}
+              onChange={setSelected}
+            >
+              {modules.map((info) => (
+                <Checkbox key={info.module} value={info.module} description={describe(info)}>
+                  {`${info.name} → v${info.version}`}
+                </Checkbox>
+              ))}
+            </CheckboxGroup>
+          ) : (
+            <Text>Aucun module développé ici à publier.</Text>
+          )
+        ) : null}
+        {batch.phase !== "ready" ? (
+          <Bullets
+            label="Publications"
+            items={chosen.map((info) => ({
+              key: info.module,
+              content: <BatchLine text={`${info.name} v${info.version}`} row={batch.rows[info.module]} />,
+            }))}
+          />
+        ) : null}
       </Stack>
     </Modal>
   );

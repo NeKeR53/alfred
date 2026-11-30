@@ -39,6 +39,7 @@ mod model_files;
 mod module_events;
 mod module_files;
 mod module_history;
+mod module_lock;
 mod module_search;
 mod module_semantic;
 mod agent_tools;

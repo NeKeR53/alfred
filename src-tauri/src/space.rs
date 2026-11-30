@@ -93,12 +93,14 @@ pub struct ModuleManifest {
     /// Modules dont celui-ci utilise les fonctions et les clients.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
-    /// Présent quand le module vient d’un marketplace.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Présent quand le module vient d’un marketplace. Tenu dans `alfred.lock.json` (`module_lock`), jamais écrit
+    /// dans `module.json` ; lu dans `module.json` seulement pour l’ancien format, migré à la lecture.
+    #[serde(skip_serializing)]
     pub origin: Option<Origin>,
     /// Publications d’un module développé dans cet espace de travail : une par marketplace, la dernière version
-    /// envoyée. Comme `origin`, elles décrivent ce poste et ne partent jamais dans le marketplace.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// envoyée. Comme `origin`, elles décrivent ce poste, vivent dans `alfred.lock.json` et ne partent jamais dans le
+    /// marketplace.
+    #[serde(skip_serializing)]
     pub published: Vec<Publication>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<SectionDecl>,
@@ -414,6 +416,10 @@ pub struct Origin {
     /// faux, comme une publication de ses changements sur le marketplace d’origine.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// Empreinte du contenu installé (`module_lock::fingerprint`) : le dossier en diffère, le module est modifié sur
+    /// place.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
 }
 
 /// Dernière publication d’un module développé ici sur un marketplace.
@@ -425,6 +431,9 @@ pub struct Publication {
     pub version: String,
     /// Commit du marketplace qui a reçu cette version.
     pub commit: String,
+    /// Empreinte du contenu publié : le dossier en diffère, le module a changé depuis sa publication.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
 }
 
 impl ModuleManifest {
@@ -1148,14 +1157,33 @@ impl Space {
             .map_err(|error| AppError::new(format!("Le manifeste du module « {id} » est illisible : {error}")))?;
         // Le dossier fait foi : un manifeste recopié à la main ne peut pas usurper un autre module.
         manifest.id = id.to_string();
+        if manifest.origin.is_some() || !manifest.published.is_empty() {
+            // Ancien format : l’origine et les publications passent dans `alfred.lock.json`. L’ouverture de l’espace
+            // l’a d’ordinaire déjà fait, avec le contenu du marketplace pour référence (`marketplace::migrate_space`).
+            if let Err(error) = crate::module_lock::migrate_module(&self.root, id, &|_, _| None) {
+                log::warn!("module « {id} » : origin et published non migrés ({})", error.message);
+            }
+        }
+        if let Some(entry) = crate::module_lock::entry(&self.root, id) {
+            manifest.origin = entry.origin.or(manifest.origin);
+            if !entry.published.is_empty() {
+                manifest.published = entry.published;
+            }
+        }
         Ok(manifest)
     }
 
+    /// Écrit `module.json` (sans origine ni publications) ; une origine ou une publication portée par le manifeste et
+    /// inconnue du fichier verrouillé y est inscrite.
     pub fn write_module(&self, manifest: &ModuleManifest) -> AppResult<()> {
         check_id("module", &manifest.id)?;
         let dir = self.module_dir(&manifest.id);
         fs::create_dir_all(dir.join("pages"))?;
-        write_json(&dir.join(MODULE_FILE), manifest)
+        write_json(&dir.join(MODULE_FILE), manifest)?;
+        if manifest.origin.is_some() || !manifest.published.is_empty() {
+            crate::module_lock::record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
+        }
+        Ok(())
     }
 
     fn writable_module(&self, id: &str) -> AppResult<ModuleManifest> {

@@ -33,7 +33,7 @@ import { useModuleSetup } from "../setup/useModuleSetup";
 import { ModuleExportDialog } from "../space/ModuleDataDialog";
 import { useTeamSyncSection } from "../teamSync/TeamSync";
 import { errorMessage, type Marketplace, type ModulePublication, type ModuleUpdate, marketplaceApi } from "./api";
-import { PublishDialog, UninstallDialog, UpdateDialog } from "./dialogs";
+import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "./dialogs";
 import { useModuleContentSections } from "./ModuleContents";
 import { MergeDialog, modulePages, SplitDialog } from "./reorganize";
 import { countPendingUpdates, useModuleUpdatesStore } from "./useModuleUpdates";
@@ -48,7 +48,9 @@ type Opened =
   | { kind: "publish"; module: ModuleSummary }
   | { kind: "merge"; module: ModuleSummary }
   | { kind: "split"; module: ModuleSummary }
-  | { kind: "export"; module: ModuleSummary };
+  | { kind: "export"; module: ModuleSummary }
+  | { kind: "updateAll" }
+  | { kind: "publishMany" };
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`) {
   return `${count} ${count > 1 ? pluralForm : singular}`;
@@ -185,30 +187,8 @@ export function useModulesSections(): SettingsSection[] {
     }
   };
 
-  const updateAll = () =>
-    run(async () => {
-      const result = await marketplaceApi.updateAll();
-      await afterSpaceChange();
-      if (result.updated.length > 0) {
-        notify({
-          title: `${plural(result.updated.length, "module")} mis à jour`,
-          description: result.updated.map((entry) => `${entry.name} v${entry.to}`).join(", "),
-          tone: "success",
-        });
-      }
-      for (const failure of result.failed) {
-        notify({ title: `Mise à jour de ${failure.name} impossible`, description: failure.message, tone: "error" });
-      }
-      const kept = result.kept ?? [];
-      if (kept.length > 0) {
-        notify({
-          title: `${plural(kept.length, "module")} modifié${kept.length > 1 ? "s" : ""} sur place, non mis à jour`,
-          description: `${kept.map((entry) => entry.name).join(", ")} : ouvrir sa fiche pour remplacer ses changements ou garder sa version.`,
-        });
-      }
-      if (result.updated.length === 0 && result.failed.length === 0 && kept.length === 0)
-        notify({ title: "Tout est déjà à jour" });
-    }, "Mise à jour impossible");
+  /** « Tout mettre à jour » : le plan, sa confirmation, l’avancement et les résultats vivent dans une fenêtre. */
+  const updateAll = () => setOpened({ kind: "updateAll" });
 
   const togglePin = (module: ModuleSummary, pinned: boolean) =>
     run(async () => {
@@ -485,7 +465,10 @@ export function useModulesSections(): SettingsSection[] {
           update={openedUpdate}
           onClose={() => setOpened(null)}
           onConfirm={async (replaceChanges) => {
-            const result = await marketplaceApi.update(openedUpdate.module, replaceChanges);
+            const result = await marketplaceApi.update(openedUpdate.module, {
+              replaceChanges,
+              version: openedUpdate.available ?? undefined,
+            });
             setOpened(null);
             await afterSpaceChange();
             notify({
@@ -563,6 +546,22 @@ export function useModulesSections(): SettingsSection[] {
               description: `Pages reprises de ${opened.module.name}. Annulable depuis l’historique de l’espace de travail.`,
               tone: "success",
             });
+          }}
+        />
+      ) : null}
+      {opened?.kind === "updateAll" ? (
+        <UpdateAllDialog onClose={() => setOpened(null)} onChanged={afterSpaceChange} />
+      ) : null}
+      {opened?.kind === "publishMany" ? (
+        <PublishManyDialog
+          marketplaces={marketplaces ?? []}
+          onManage={() => {
+            setOpened(null);
+            openMarketplaces();
+          }}
+          onClose={() => setOpened(null)}
+          onPublished={async () => {
+            await Promise.all([afterSpaceChange(), loadPublications()]);
           }}
         />
       ) : null}
@@ -768,6 +767,9 @@ export function useModulesSections(): SettingsSection[] {
                 onPress: updateAll,
               },
             ]
+          : []),
+        ...(modules.some((module) => !module.readOnly)
+          ? [{ id: "publish-many", label: "Publier des modules…", onPress: () => setOpened({ kind: "publishMany" }) }]
           : []),
         { id: "browse", label: "Parcourir le marketplace", primary: true, onPress: openMarketplaces },
       ],

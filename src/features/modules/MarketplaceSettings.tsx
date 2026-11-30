@@ -154,7 +154,7 @@ export function useMarketplaceSections(): SettingsSection[] {
       marketplace={installing.marketplace}
       onClose={() => setInstalling(null)}
       onConfirm={async () => {
-        await marketplaceApi.install(installing.marketplace.id, installing.module.id);
+        await marketplaceApi.install(installing.marketplace.id, installing.module.id, installing.module.version);
         const imported = installing.module;
         setInstalling(null);
         await Promise.all([refreshSpace().catch(() => undefined), loadUpdates(false).catch(() => undefined)]);

@@ -4,9 +4,11 @@
 //! quel) ; un code de sortie non nul est une erreur dont le message est la fin de stderr.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -80,6 +82,65 @@ const MAX_STDERR: usize = 64 * 1024;
 /// Au-delà, les appels suivants sont refusés (un script qui s’appelle en boucle, par exemple).
 const MAX_ACTIVE: usize = 40;
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// Programmes en cours et leur dossier courant : un module remplacé ou retiré arrête d’abord les siens. Sous
+/// Windows, un processus dont le dossier courant est celui du module en empêche le renommage.
+type Running = Mutex<HashMap<u64, (PathBuf, Arc<AtomicBool>)>>;
+
+fn running() -> &'static Running {
+    static RUNNING: OnceLock<Running> = OnceLock::new();
+    RUNNING.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Inscription d’un programme en cours, retirée à sa fin.
+struct Registered(u64);
+
+impl Registered {
+    fn new(dir: &Path) -> (Self, Arc<AtomicBool>) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::SeqCst);
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Ok(mut running) = running().lock() {
+            running.insert(id, (dir.to_path_buf(), stop.clone()));
+        }
+        (Self(id), stop)
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        if let Ok(mut running) = running().lock() {
+            running.remove(&self.0);
+        }
+    }
+}
+
+/// Arrête les programmes lancés depuis `dir` ou un de ses sous-dossiers, et attend leur fin jusqu’à `wait`. Rend
+/// le nombre de programmes arrêtés.
+pub fn stop_under(dir: &Path, wait: Duration) -> usize {
+    let concerned: Vec<u64> = running()
+        .lock()
+        .map(|running| {
+            running
+                .iter()
+                .filter(|(_, (cwd, _))| cwd.starts_with(dir))
+                .map(|(id, (_, stop))| {
+                    stop.store(true, Ordering::SeqCst);
+                    *id
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let deadline = Instant::now() + wait;
+    while Instant::now() < deadline {
+        let left = running().lock().map(|running| concerned.iter().any(|id| running.contains_key(id))).unwrap_or(false);
+        if !left {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    concerned.len()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Interpreter {
@@ -317,6 +378,7 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
     let pid = child.id();
     #[cfg(not(unix))]
     let _ = pid;
+    let (_registered, halted) = Registered::new(&process.dir);
     let stop = || {
         let _ = owned.terminate();
         #[cfg(unix)]
@@ -347,6 +409,11 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            Ok(None) if halted.load(Ordering::SeqCst) => {
+                stop();
+                let _ = child.wait();
+                return Err(AppError::new("La fonction a été arrêtée : son module est remplacé ou retiré."));
+            }
             Ok(None) if Instant::now() >= deadline => {
                 stop();
                 let _ = child.wait();

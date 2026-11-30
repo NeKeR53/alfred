@@ -216,6 +216,53 @@ fn runner() -> &'static Runner {
     RUNNER.get_or_init(|| Runner { wake: tokio::sync::Notify::new(), running: Mutex::new(HashSet::new()) })
 }
 
+fn held() -> &'static Mutex<HashSet<String>> {
+    static HELD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    HELD.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn held_modules() -> HashSet<String> {
+    held().lock().map(|held| held.clone()).unwrap_or_default()
+}
+
+/// Modules dont les tâches restent en attente tant que la garde vit : leur dossier va être remplacé ou retiré.
+pub struct Hold(Vec<String>);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Ok(mut held) = held().lock() {
+            for module in &self.0 {
+                held.remove(module);
+            }
+        }
+        kick();
+    }
+}
+
+/// Met en attente les tâches de ces modules : aucune ne démarre ni ne passe à l’étape suivante tant que la garde vit.
+pub fn hold(modules: &[String]) -> Hold {
+    if let Ok(mut held) = held().lock() {
+        held.extend(modules.iter().cloned());
+    }
+    Hold(modules.to_vec())
+}
+
+/// Attend, jusqu’à `wait`, qu’aucune tâche de ces modules ne soit plus en cours d’étape.
+pub fn wait_idle(modules: &[String], wait: Duration) {
+    let deadline = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < deadline {
+        let busy = runner()
+            .running
+            .lock()
+            .map(|running| running.iter().any(|(_, module)| modules.contains(module)))
+            .unwrap_or(false);
+        if !busy {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Réveille l’exécution : une tâche vient d’être créée ou reprise.
 pub fn kick() {
     runner().wake.notify_one();
@@ -252,6 +299,8 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
     let queued: Vec<(String, String)> =
         statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
     let mut busy = busy_modules;
+    // Un module en cours de remplacement (mise à jour, retrait) ne relance aucune tâche avant la fin.
+    busy.extend(held_modules());
     let mut slots = PARALLEL.saturating_sub(running_ids.len());
     for (id, module) in queued {
         if slots == 0 {
@@ -311,6 +360,11 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
         }
         let job = get(space, id)?;
         let module = job["module"].as_str().unwrap_or_default().to_string();
+        // Son module va être remplacé : la tâche attend, et reprend à cette étape avec la nouvelle version.
+        if held_modules().contains(&module) {
+            open(space)?.execute("UPDATE _alfred_jobs SET status = 'queued' WHERE id = ?1 AND status = 'running'", [id])?;
+            return Ok(());
+        }
         let reference = format!("{module}/{}", job["function"].as_str().unwrap_or_default());
         let title = job["title"].as_str().unwrap_or_default().to_string();
         if job["cancelRequested"] == true {

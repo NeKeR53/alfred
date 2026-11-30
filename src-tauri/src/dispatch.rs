@@ -332,6 +332,8 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
 
     crate::marketplace::refuse_as_workspace(state, path)?;
     let space = Space::open_or_create(path, name)?;
+    // Ancien format : origine et publications des modules passent de module.json à alfred.lock.json, sans commit.
+    crate::marketplace::migrate_space(state, &space);
     crate::docs::materialize(&space)?;
     // La copie du jour passe avant les migrations en attente, qui feraient sinon la leur.
     if let Err(error) = crate::backups::ensure_daily(&space) {

@@ -2,12 +2,14 @@
 //!
 //! Un marketplace est un dépôt git ordinaire contenant un dossier par module. Il est cloné hors de l’espace, dans
 //! les données d’Alfred, et ce clone n’est jamais modifié à la main : il suit la branche par défaut du distant.
-//! Installer un module copie son dossier dans l’espace en notant d’où il vient ; il reste en lecture seule tant
-//! qu’il n’est pas détaché ou que l’utilisateur n’a pas accepté de le modifier sur place (il reste alors lié à son
-//! marketplace, marqué « modifié sur place »). Rien n’est jamais fusionné en silence : une mise à jour remplace le dossier entier,
-//! sur accord, dans un commit de l’espace que l’on peut annuler.
+//! Installer un module copie son dossier dans l’espace, identique à celui du marketplace, et note d’où il vient dans
+//! `alfred.lock.json` (`module_lock`) ; il reste en lecture seule tant qu’il n’est pas détaché ou que l’utilisateur
+//! n’a pas accepté de le modifier sur place (il reste alors lié à son marketplace, marqué « modifié sur place »).
+//! Rien n’est jamais fusionné en silence : une mise à jour remplace le dossier entier, sur accord. L’espace
+//! appartient à l’utilisateur : Alfred n’y commite rien, sauf le fichier verrouillé à la publication d’un module.
+//! Une opération sur plusieurs modules (une mise à jour avec ses dépendances) réussit en entier ou ne change rien.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,16 +19,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{self, ModuleManifest, Origin, Space, MODULE_FILE, MODULES_DIR};
+use crate::module_lock::{self, Lock, SKIPPED};
+use crate::space::{self, ModuleManifest, Origin, Space, MODULE_FILE};
 use crate::state::AppState;
 use crate::{app_db, git, git_network, transpile};
 
 const SETTING: &str = "marketplaces";
 const CHANGELOG: &str = "CHANGELOG.md";
-/// Jamais copiés d’un dossier à l’autre : dépôt imbriqué et fichiers que le système d’exploitation sème.
-const SKIPPED: [&str; 3] = [".git", ".DS_Store", "Thumbs.db"];
 
-const COMMANDS: [&str; 16] = [
+const COMMANDS: [&str; 18] = [
     "marketplace.list",
     "marketplace.add",
     "marketplace.remove",
@@ -36,6 +37,8 @@ const COMMANDS: [&str; 16] = [
     "marketplace.updates",
     "marketplace.update",
     "marketplace.updateAll",
+    "marketplace.updatePlan",
+    "marketplace.publishPlan",
     "marketplace.pin",
     "marketplace.detach",
     "marketplace.allowEdits",
@@ -45,8 +48,8 @@ const COMMANDS: [&str; 16] = [
     "marketplace.publications",
 ];
 
-/// Une seule opération à la fois : deux commandes ne doivent pas déplacer le même clone, ni écrire deux commits
-/// de l’espace entremêlés (vérification périodique pendant une publication, par exemple).
+/// Une seule opération à la fois : deux commandes ne doivent pas déplacer le même clone, ni remplacer les mêmes
+/// modules (vérification périodique pendant une publication, par exemple).
 static OPERATIONS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Traite les commandes de ce module ; `None` quand la commande ne le concerne pas.
@@ -70,9 +73,12 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "marketplace.refresh" => refresh(state, opt_arg::<String>(args, "id")?.as_deref()),
         "marketplace.modules" => modules(state, &arg::<String>(args, "id")?),
         "marketplace.publications" => publications(state),
-        "marketplace.install" => {
-            install(state, &arg::<String>(args, "marketplace")?, &arg::<String>(args, "module")?)
-        }
+        "marketplace.install" => install(
+            state,
+            &arg::<String>(args, "marketplace")?,
+            &arg::<String>(args, "module")?,
+            opt_arg::<String>(args, "version")?.as_deref(),
+        ),
         "marketplace.updates" => {
             if opt_arg::<bool>(args, "refresh")?.unwrap_or(false) {
                 // Un marketplace injoignable garde son erreur dans la liste ; les autres sont vérifiés quand même.
@@ -82,12 +88,18 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         }
         "marketplace.update" => {
             let space = state.space()?;
-            let replace = opt_arg::<bool>(args, "replaceChanges")?.unwrap_or(false);
-            let updated = update_one(state, &space, &arg::<String>(args, "module")?, replace)?;
+            let wanted = Wanted {
+                replace: opt_arg::<bool>(args, "replaceChanges")?.unwrap_or(false),
+                version: opt_arg::<String>(args, "version")?,
+                fetch: opt_arg::<bool>(args, "refresh")?.unwrap_or(true),
+            };
+            let updated = update_one(state, &space, &arg::<String>(args, "module")?, &wanted)?;
             state.emit("space:changed", Value::Null);
             Ok(updated)
         }
-        "marketplace.updateAll" => update_all(state),
+        "marketplace.updateAll" => update_all(state, opt_arg::<Vec<PlannedUpdate>>(args, "modules")?),
+        "marketplace.updatePlan" => update_plan(state),
+        "marketplace.publishPlan" => publish_plan(state, &arg::<String>(args, "marketplace")?),
         "marketplace.pin" => pin(state, &arg::<String>(args, "module")?, arg(args, "pinned")?),
         "marketplace.detach" => detach(state, &arg::<String>(args, "module")?),
         "marketplace.allowEdits" => allow_edits(state, &arg::<String>(args, "module")?),
@@ -170,8 +182,8 @@ fn default_name(url: &str) -> String {
     }
 }
 
-/// L’adresse est recopiée dans les réglages et dans le manifeste de chaque module installé, donc dans l’historique
-/// de l’espace : elle ne doit porter aucun identifiant.
+/// L’adresse est recopiée dans les réglages et dans `alfred.lock.json`, que l’utilisateur versionne avec son espace :
+/// elle ne doit porter aucun identifiant.
 fn carries_credentials(address: &str) -> bool {
     let Ok(parsed) = url::Url::parse(address) else { return false };
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -758,30 +770,39 @@ pub(crate) fn remove_tree(path: &Path) -> AppResult<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => {
-            // Sous Windows, les objets git sont en lecture seule et résistent à la suppression.
-            #[cfg(windows)]
-            {
-                make_writable(path);
-                if fs::remove_dir_all(path).is_ok() {
-                    return Ok(());
-                }
+            // Sous Windows, les objets git sont en lecture seule et résistent à la suppression ; ailleurs, un dossier
+            // en lecture seule garde son contenu.
+            make_writable(path);
+            if fs::remove_dir_all(path).is_ok() {
+                return Ok(());
             }
             Err(error.into())
         }
     }
 }
 
-#[cfg(windows)]
 fn make_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = fs::symlink_metadata(path) {
+            if metadata.is_dir() {
+                let _ = fs::set_permissions(path, fs::Permissions::from_mode(metadata.permissions().mode() | 0o700));
+            }
+        }
+    }
     let Ok(entries) = fs::read_dir(path) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             make_writable(&path);
-        } else if let Ok(metadata) = fs::metadata(&path) {
-            let mut permissions = metadata.permissions();
-            permissions.set_readonly(false);
-            let _ = fs::set_permissions(&path, permissions);
+        } else if cfg!(windows) {
+            if let Ok(metadata) = fs::metadata(&path) {
+                let mut permissions = metadata.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                permissions.set_readonly(false);
+                let _ = fs::set_permissions(&path, permissions);
+            }
         }
     }
 }
@@ -806,27 +827,49 @@ fn copy_tree(from: &Path, to: &Path) -> AppResult<()> {
     Ok(())
 }
 
-/// Fichiers d’un dossier de module, en chemins relatifs à barres obliques, triés.
 fn list_files(root: &Path) -> Vec<String> {
-    fn walk(dir: &Path, prefix: &str, files: &mut Vec<String>) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if SKIPPED.contains(&name.as_str()) {
-                continue;
-            }
-            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => walk(&entry.path(), &relative, files),
-                Ok(kind) if kind.is_file() => files.push(relative),
-                _ => {}
-            }
-        }
+    module_lock::list_files(root)
+}
+
+/// Contenu du dossier `module` du marketplace à `commit`, lu dans son clone ; `None` si ce commit n’y est pas (ou
+/// plus). Les liens symboliques et `SKIPPED` sont laissés de côté, comme à la copie.
+fn tree_files(clone: &Path, commit: &str, module: &str) -> Option<module_lock::Files> {
+    if commit.is_empty() || !clone.join(".git").exists() {
+        return None;
     }
-    let mut files = Vec::new();
-    walk(root, "", &mut files);
-    files.sort();
-    files
+    git::run(clone, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).ok()?;
+    let prefix = format!("{module}/");
+    let listing = git::run(clone, &["ls-tree", "-r", "-z", commit, "--", &prefix]).ok()?;
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for record in listing.split('\0').filter(|record| !record.is_empty()) {
+        let (meta, path) = record.split_once('\t')?;
+        let mut fields = meta.split_whitespace();
+        let (mode, kind, object) = (fields.next()?, fields.next()?, fields.next()?);
+        if kind != "blob" || mode == "120000" {
+            continue;
+        }
+        let Some(relative) = path.strip_prefix(&prefix) else { continue };
+        if relative.split('/').any(|part| SKIPPED.contains(&part)) {
+            continue;
+        }
+        entries.push((relative.to_string(), object.to_string()));
+    }
+    if entries.is_empty() {
+        return None;
+    }
+    let input: String = entries.iter().map(|(_, object)| format!("{object}\n")).collect();
+    let output = git::run_with_input(clone, &["cat-file", "--batch"], input.as_bytes()).ok()?;
+    let mut files = module_lock::Files::new();
+    let mut at = 0;
+    for (path, _) in entries {
+        let end = at + output[at..].iter().position(|byte| *byte == b'\n')?;
+        let header = String::from_utf8_lossy(&output[at..end]).to_string();
+        let size: usize = header.rsplit(' ').next()?.parse().ok()?;
+        let start = end + 1;
+        files.insert(path, output.get(start..start + size)?.to_vec());
+        at = start + size + 1;
+    }
+    Some(files)
 }
 
 /// Manifeste brut d’un dossier de module. Les copies passent par lui plutôt que par `ModuleManifest` pour ne
@@ -1103,15 +1146,6 @@ fn modules(state: &AppState, id: &str) -> AppResult<Value> {
 // Installation, mises à jour, détachement, désinstallation
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Enregistre à part ce qui était en cours dans l’espace, pour que le commit de l’opération ne contienne qu’elle
-/// et puisse être annulé seul.
-fn checkpoint(space: &Space, operation: &str) -> AppResult<()> {
-    if git::has_changes(&space.root)? {
-        git::commit_all(&space.root, &format!("Modifications en cours avant {operation}"))?;
-    }
-    Ok(())
-}
-
 fn journal(state: &AppState, space: &Space, module: &str, summary: &str) {
     if let Ok(db) = state.app_db.lock() {
         let _ = app_db::record_journal(
@@ -1129,88 +1163,223 @@ fn journal(state: &AppState, space: &Space, module: &str, summary: &str) {
     }
 }
 
-/// Pose dans l’espace la copie d’un module du marketplace, avec son origine. La copie est préparée à côté puis
-/// mise en place d’un seul geste : une copie interrompue ne laisse pas un module à moitié remplacé.
-fn place_module(space: &Space, source: &Path, id: &str, origin: &Origin) -> AppResult<()> {
-    let staging = space.local_dir().join("tmp").join(format!("{id}-{}", uuid::Uuid::new_v4().simple()));
-    let prepared = (|| {
-        copy_tree(source, &staging)?;
-        let mut map = read_manifest_map(source)?;
-        map.insert("origin".to_string(), serde_json::to_value(origin)?);
-        space::write_json(&staging.join(MODULE_FILE), &Value::Object(map))
-    })();
-    if let Err(error) = prepared {
-        let _ = remove_tree(&staging);
-        return Err(error);
+/// Un module à poser dans l’espace : son identifiant et le dossier d’où le copier (dans le clone du marketplace).
+struct Placement {
+    id: String,
+    source: PathBuf,
+}
+
+/// Avant de remplacer ou de retirer des modules : leurs tâches de fond attendent, leurs fonctions en cours (scripts)
+/// et leur noyau Python s’arrêtent. Sous Windows, un processus qui tient un fichier ou le dossier d’un module en
+/// empêche le renommage. Les pages, servies fichier par fichier, ne tiennent rien ouvert : l’événement
+/// `modules:replacing` les prévient, `space:changed` les recharge ensuite. La garde rendue relâche les tâches.
+fn release_modules(state: &AppState, space: &Space, ids: &[String]) -> crate::jobs::Hold {
+    let existing: Vec<String> = ids.iter().filter(|id| space.module_dir(id).exists()).cloned().collect();
+    let hold = crate::jobs::hold(&existing);
+    if existing.is_empty() {
+        return hold;
     }
-    // Remplacement en deux renommages, jamais en supprimant d’abord : sous Windows, un fichier encore ouvert (fonction
-    // en cours, antivirus, indexation) arrête une suppression au milieu et laissait un module sans `module.json`,
-    // absent du menu mais dont le dossier bloquait la réimportation. Un renommage échoue en entier, ou réussit.
-    let target = space.module_dir(id);
+    state.emit("modules:replacing", json!({ "modules": existing }));
+    for id in &existing {
+        let dir = space.module_dir(id);
+        crate::scripts::stop_under(&dir, std::time::Duration::from_secs(5));
+        crate::python::kernel::kernels().stop_under(&dir, "Module remplacé ou retiré.");
+    }
+    crate::jobs::wait_idle(&existing, std::time::Duration::from_secs(10));
+    hold
+}
+
+/// Pose plusieurs modules d’un seul tenant : tous, ou aucun. Les copies sont préparées à côté (`.alfred/tmp`), les
+/// dossiers remplacés y sont mis de côté par un renommage, les nouveaux prennent leur place, puis `record` inscrit
+/// le tout dans `alfred.lock.json` (écrit en dernier, d’un seul geste) avec l’empreinte de chaque copie. Au moindre
+/// échec, les anciens dossiers reviennent, les nouveaux repartent et le fichier verrouillé n’est pas touché. Les
+/// anciens ne sont supprimés qu’à la fin.
+///
+/// Jamais en supprimant d’abord : sous Windows, un fichier encore ouvert arrête une suppression au milieu et laissait
+/// un module sans `module.json`, absent du menu mais dont le dossier bloquait la réimportation ; un renommage échoue
+/// en entier, ou réussit. `hide` : modules nouvellement posés à masquer du menu (dépendances). `before_place(i)`
+/// n’existe que pour faire échouer la i-ème pose dans les tests.
+fn replace_modules(
+    state: &AppState,
+    space: &Space,
+    placements: &[Placement],
+    hide: &[String],
+    record: impl FnOnce(&mut Lock, &BTreeMap<String, String>),
+    before_place: &mut dyn FnMut(usize),
+) -> AppResult<()> {
+    let tmp = space.local_dir().join("tmp");
+    fs::create_dir_all(&tmp)?;
+    let mut staged: Vec<PathBuf> = Vec::new();
+    let mut fingerprints = BTreeMap::new();
+    for placement in placements {
+        let staging = tmp.join(format!("{}-{}", placement.id, uuid::Uuid::new_v4().simple()));
+        staged.push(staging.clone());
+        if let Err(error) = copy_tree(&placement.source, &staging) {
+            for dir in &staged {
+                let _ = remove_tree(dir);
+            }
+            return Err(error);
+        }
+        fingerprints.insert(placement.id.clone(), module_lock::dir_fingerprint(&staging));
+    }
+
+    let ids: Vec<String> = placements.iter().map(|placement| placement.id.clone()).collect();
+    let _hold = release_modules(state, space, &ids);
+    let layout_file = space.root.join(space::SPACE_FILE);
+    let layout_before = if hide.is_empty() { None } else { fs::read(&layout_file).ok() };
+    let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut placed: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let undo = |aside: &[(PathBuf, PathBuf)], placed: &[(PathBuf, PathBuf)]| {
+        for (target, staging) in placed.iter().rev() {
+            if rename_dir(target, staging).is_err() {
+                let _ = remove_tree(target);
+            }
+        }
+        for (target, kept) in aside.iter().rev() {
+            if let Err(error) = rename_dir(kept, target) {
+                log::error!("module non remis en place ({}) : il est dans {}", error.message, kept.display());
+            }
+        }
+        for dir in &staged {
+            let _ = remove_tree(dir);
+        }
+        if let Some(layout) = &layout_before {
+            let _ = fs::write(&layout_file, layout);
+        }
+    };
+
     fs::create_dir_all(space.modules_dir())?;
-    let previous = if target.exists() {
-        let aside = staging.with_file_name(format!("{id}-ancien-{}", uuid::Uuid::new_v4().simple()));
-        if let Err(error) = rename_dir(&target, &aside) {
-            let _ = remove_tree(&staging);
+    for placement in placements {
+        let target = space.module_dir(&placement.id);
+        if !target.exists() {
+            continue;
+        }
+        let kept = tmp.join(format!("{}-ancien-{}", placement.id, uuid::Uuid::new_v4().simple()));
+        if let Err(error) = rename_dir(&target, &kept) {
+            undo(&aside, &placed);
             return Err(AppError::with_detail(
                 format!(
-                    "Le module « {id} » est en cours d’utilisation : un de ses fichiers est ouvert. Rien n’a changé. Fermer ce qui l’utilise (ou relancer Alfred), puis réessayer."
+                    "Le module « {} » est en cours d’utilisation : un de ses fichiers est ouvert. Rien n’a changé. Fermer ce qui l’utilise (ou relancer Alfred), puis réessayer.",
+                    placement.id
                 ),
                 json!({ "error": error.message }),
             ));
         }
-        Some(aside)
-    } else {
-        None
-    };
-    if let Err(error) = rename_dir(&staging, &target) {
-        if let Some(aside) = &previous {
-            let _ = rename_dir(aside, &target);
+        aside.push((target, kept));
+    }
+    for (index, (placement, staging)) in placements.iter().zip(&staged).enumerate() {
+        before_place(index);
+        let target = space.module_dir(&placement.id);
+        if let Err(error) = rename_dir(staging, &target) {
+            undo(&aside, &placed);
+            return Err(AppError::with_detail(
+                format!("Le module « {} » n’a pas pu être mis en place. Rien n’a changé.", placement.id),
+                json!({ "error": error.message }),
+            ));
         }
-        let _ = remove_tree(&staging);
+        placed.push((target, staging.clone()));
+    }
+    for id in hide {
+        if let Err(error) = space.set_visibility(&space::module_key(id), true) {
+            undo(&aside, &placed);
+            return Err(error);
+        }
+    }
+    if let Err(error) = module_lock::update(&space.root, |lock| record(lock, &fingerprints)) {
+        undo(&aside, &placed);
         return Err(error);
     }
-    // L’ancienne version n’est plus lue : si un fichier la retient encore, elle reste dans `.alfred/tmp`, hors git.
-    if let Some(aside) = previous {
-        let _ = remove_tree(&aside);
+    // Les anciennes versions ne sont plus lues : si un fichier les retient encore, elles restent dans `.alfred/tmp`,
+    // hors git.
+    for (_, kept) in aside {
+        let _ = remove_tree(&kept);
     }
     Ok(())
 }
 
-fn install(state: &AppState, marketplace_id: &str, module_id: &str) -> AppResult<Value> {
+/// Origine d’un module posé depuis un marketplace ; le choix de le figer survit à la mise à jour.
+fn imported_origin(marketplace: &Marketplace, clone: &Path, id: &str, version: &str, previous: Option<&Origin>, fingerprint: &str) -> Origin {
+    Origin {
+        marketplace: marketplace.url.clone(),
+        version: version.to_string(),
+        commit: last_commit(clone, id),
+        detached: false,
+        pinned: previous.is_some_and(|origin| origin.pinned && !origin.detached),
+        edited: false,
+        fingerprint: fingerprint.to_string(),
+    }
+}
+
+/// Rafraîchit un marketplace avant d’y lire ce qu’on va poser : une vérification faite plus tôt peut avoir laissé un
+/// clone périmé. Un échec du réseau arrête tout, sans rien changer.
+fn fresh(state: &AppState, marketplace: &Marketplace, action: &str) -> AppResult<()> {
+    refresh(state, Some(&marketplace.id)).map(|_| ()).map_err(|error| {
+        AppError {
+            message: format!(
+                "{action} impossible : le marketplace « {} » n’a pas pu être rafraîchi. Rien n’a changé. {}",
+                marketplace.name, error.message
+            ),
+            ..error
+        }
+    })
+}
+
+/// La version vue par l’utilisateur n’est plus celle du marketplace : il doit relire avant d’accepter.
+fn check_seen(name: &str, seen: Option<&str>, available: &str) -> AppResult<()> {
+    match seen.map(str::trim).filter(|seen| !seen.is_empty()) {
+        Some(seen) if seen.trim_start_matches('v') != available.trim_start_matches('v') => Err(AppError::new(format!(
+            "Le marketplace propose maintenant « {name} » en v{available} (et non plus la v{seen}). Rien n’a changé : relire ce qu’elle apporte, puis réessayer."
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn install(state: &AppState, marketplace_id: &str, module_id: &str, seen: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     check_module_id(module_id)?;
     let marketplace = find(state, marketplace_id)?;
-    let clone = clone_dir(state, &marketplace.id);
-    let source = clone.join(module_id);
-    if !source.join(MODULE_FILE).is_file() {
-        return Err(AppError::new(format!(
-            "Le module « {module_id} » n’existe pas dans le marketplace « {} ».",
-            marketplace.name
-        )));
-    }
     if space.module_dir(module_id).exists() {
         return Err(AppError::new(format!(
             "Un module « {module_id} » existe déjà dans l’espace de travail. Le retirer avant d’importer celui-ci."
         )));
     }
+    fresh(state, &marketplace, "Import")?;
+    let clone = clone_dir(state, &marketplace.id);
+    let source = clone.join(module_id);
+    if !source.join(MODULE_FILE).is_file() {
+        return Err(AppError::new(format!(
+            "Le module « {module_id} » n’existe pas (ou plus) dans le marketplace « {} ».",
+            marketplace.name
+        )));
+    }
     let manifest = catalog_manifest(&clone, module_id)?;
+    check_seen(display_name(&manifest), seen, &manifest.version)?;
     let steps = dependency_plan(Some(&space), &clone, &marketplace, &manifest)?;
-    let origin = Origin {
-        marketplace: marketplace.url.clone(),
-        version: manifest.version.clone(),
-        commit: last_commit(&clone, module_id),
-        ..Origin::default()
-    };
-    checkpoint(&space, "l’import d’un module")?;
-    apply_dependencies(&space, &clone, &marketplace, &steps)?;
-    place_module(&space, &source, module_id, &origin)?;
+    let mut placements: Vec<Placement> =
+        steps.iter().map(|step| Placement { id: step.module.clone(), source: clone.join(&step.module) }).collect();
+    placements.push(Placement { id: module_id.to_string(), source });
+    let hide: Vec<String> = steps.iter().filter(|step| step.action == "install").map(|step| step.module.clone()).collect();
+    let mut versions: Vec<(String, String)> = steps.iter().map(|step| (step.module.clone(), step.version.clone())).collect();
+    versions.push((module_id.to_string(), manifest.version.clone()));
+    replace_modules(
+        state,
+        &space,
+        &placements,
+        &hide,
+        |lock, fingerprints| {
+            for (id, version) in &versions {
+                let entry = lock.modules.entry(id.clone()).or_default();
+                let fingerprint = fingerprints.get(id).map(String::as_str).unwrap_or_default();
+                entry.origin = Some(imported_origin(&marketplace, &clone, id, version, entry.origin.as_ref(), fingerprint));
+            }
+        },
+        &mut |_| {},
+    )?;
     let message =
         format!("Import du module {} v{}{}", display_name(&manifest), manifest.version, steps_summary(&steps));
-    let commit = git::commit_all(&space.root, &message)?;
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
-    Ok(json!({ "module": module_id, "version": manifest.version, "commit": commit, "dependencies": steps }))
+    Ok(json!({ "module": module_id, "version": manifest.version, "dependencies": steps }))
 }
 
 /// Ce que l’installation ou la mise à jour d’un module fait d’une de ses dépendances.
@@ -1388,23 +1557,6 @@ fn broken_message(space: Option<&Space>, module: &str, version: &str, broken: &[
     ))
 }
 
-/// Pose les dépendances prévues ; une dépendance nouvellement installée ne s’affiche pas dans le menu.
-fn apply_dependencies(space: &Space, clone: &Path, marketplace: &Marketplace, steps: &[DependencyStep]) -> AppResult<()> {
-    for step in steps {
-        let origin = Origin {
-            marketplace: marketplace.url.clone(),
-            version: step.version.clone(),
-            commit: last_commit(clone, &step.module),
-            ..Origin::default()
-        };
-        place_module(space, &clone.join(&step.module), &step.module, &origin)?;
-        if step.action == "install" {
-            space.set_visibility(&space::module_key(&step.module), true)?;
-        }
-    }
-    Ok(())
-}
-
 fn steps_summary(steps: &[DependencyStep]) -> String {
     if steps.is_empty() {
         return String::new();
@@ -1455,53 +1607,41 @@ fn installed_module(space: &Space, module_id: &str) -> AppResult<(ModuleManifest
     }
 }
 
-/// Le dossier d’un module installé diffère-t-il de ce qui a été installé ? La référence est le commit de l’espace
-/// qui a inscrit l’origine actuelle (installation ou dernière mise à jour) ; figer ou libérer le module ne
-/// compte pas comme une modification.
+/// Le dossier d’un module installé diffère-t-il de ce qui a été installé ? Son empreinte est comparée à celle notée
+/// dans `alfred.lock.json` ; figer ou libérer le module ne la change pas. Rien n’est lu de l’historique git.
 fn locally_modified(space: &Space, module_id: &str, origin: &Origin) -> bool {
-    changed_since(space, module_id, &origin.commit)
+    !origin.fingerprint.is_empty() && module_lock::dir_fingerprint(&space.module_dir(module_id)) != origin.fingerprint
 }
 
-/// Le dossier du module a-t-il changé depuis le commit de l’espace de travail qui a inscrit `marker` (le commit du
-/// marketplace d’une installation ou d’une publication) dans son manifeste ? L’origine et les publications ne
-/// comptent pas.
-fn changed_since(space: &Space, module_id: &str, marker: &str) -> bool {
-    let root = &space.root;
-    let folder = format!("{MODULES_DIR}/{module_id}");
-    let manifest_path = format!("{folder}/{MODULE_FILE}");
-    let pending = || git::run(root, &["status", "--porcelain", "--", &folder]).is_ok_and(|output| !output.is_empty());
-    if marker.is_empty() {
-        return pending();
+/// Le dossier du module a-t-il changé depuis cette publication ?
+fn changed_since_publication(space: &Space, module_id: &str, publication: &space::Publication) -> bool {
+    !publication.fingerprint.is_empty()
+        && module_lock::dir_fingerprint(&space.module_dir(module_id)) != publication.fingerprint
+}
+
+/// Fichiers du module qui diffèrent du dossier du marketplace `url` au commit `commit` (celui de l’import ou de la
+/// dernière publication) ; `None` si ce contenu n’est pas lisible (marketplace débranché, commit disparu).
+fn changed_files_since(state: &AppState, space: &Space, module_id: &str, url: &str, commit: &str) -> Option<Vec<String>> {
+    let marketplace = load(state).ok()?.into_iter().find(|marketplace| same_url(&marketplace.url, url))?;
+    let files = tree_files(&clone_dir(state, &marketplace.id), commit, module_id)?;
+    let dir = space.module_dir(module_id);
+    let mut changed = module_lock::changed_files(&module_lock::files_digests(&files), &module_lock::dir_digests(&dir));
+    // Un manifeste publié avant `alfred.lock.json` porte en plus son identifiant, et sa mise en forme peut différer :
+    // seul son contenu compte.
+    let manifest = |bytes: &[u8]| {
+        serde_json::from_slice::<Map<String, Value>>(bytes).ok().map(|mut map| {
+            for key in ["id", "origin", "published"] {
+                map.remove(key);
+            }
+            map
+        })
+    };
+    let local = fs::read(dir.join(MODULE_FILE)).ok();
+    let same = files.get(MODULE_FILE).and_then(|bytes| manifest(bytes)).is_some_and(|theirs| local.as_deref().and_then(manifest) == Some(theirs));
+    if same {
+        changed.retain(|file| file != MODULE_FILE);
     }
-    let needle = format!("-S{marker}");
-    let base = git::run(root, &["log", "-1", "--format=%H", &needle, "--", &manifest_path]).unwrap_or_default();
-    if base.is_empty() {
-        // Espace repris sans son historique : seul ce qui n’est pas encore enregistré peut être constaté.
-        return pending();
-    }
-    let untracked = git::run(root, &["ls-files", "--others", "--exclude-standard", "--", &folder]).unwrap_or_default();
-    if !untracked.is_empty() {
-        return true;
-    }
-    let changed = git::run(root, &["diff", "--name-only", &base, "--", &folder]).unwrap_or_default();
-    changed.lines().any(|file| {
-        if file != manifest_path {
-            return true;
-        }
-        let without_origin = |text: &str| {
-            serde_json::from_str::<Map<String, Value>>(text).ok().map(|mut map| {
-                map.remove("origin");
-                map.remove("published");
-                map
-            })
-        };
-        let before = git::run(root, &["show", &format!("{base}:{manifest_path}")]).ok();
-        let now = fs::read_to_string(root.join(&manifest_path)).ok();
-        match (before.as_deref().and_then(without_origin), now.as_deref().and_then(without_origin)) {
-            (Some(before), Some(now)) => before != now,
-            _ => true,
-        }
-    })
+    Some(changed)
 }
 
 fn updates(state: &AppState) -> AppResult<Value> {
@@ -1562,19 +1702,36 @@ fn updates(state: &AppState) -> AppResult<Value> {
     Ok(Value::Array(entries))
 }
 
-/// Remplace un module installé par la version que propose son marketplace, dans un commit de l’espace. Les
-/// données du module vivent dans `.alfred/`, hors de son dossier : seul le choix de le figer est à conserver.
-/// Un module modifié sur place (avec accord, ou retouché à la main) ne perd ses changements que si `replace` le dit :
+/// Ce que l’utilisateur a accepté pour une mise à jour.
+#[derive(Debug, Clone, Default)]
+struct Wanted {
+    /// « Remplacer mes changements » : un module modifié sur place perd ses changements.
+    replace: bool,
+    /// Version vue et acceptée ; une autre version arrivée entre-temps refuse la mise à jour.
+    version: Option<String>,
+    /// Rafraîchir d’abord le marketplace (faux quand un plan vient de le faire).
+    fetch: bool,
+}
+
+/// Remplace un module installé par la version que propose son marketplace, avec ses dépendances, d’un seul tenant
+/// et sans commit. Les données du module vivent dans `.alfred/`, hors de son dossier : seul le choix de le figer est
+/// à conserver. Un module modifié sur place (avec accord, ou retouché à la main) ne perd ses changements que si
 /// l’utilisateur a choisi « Remplacer mes changements ».
-fn update_one(state: &AppState, space: &Space, module_id: &str, replace: bool) -> AppResult<Value> {
+fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted) -> AppResult<Value> {
     let (manifest, origin) = installed_module(space, module_id)?;
     let name = display_name(&manifest).to_string();
-    if !replace && (origin.edited || locally_modified(space, module_id, &origin)) {
+    if !wanted.replace && (origin.edited || locally_modified(space, module_id, &origin)) {
         return Err(AppError::new(format!(
             "Le module « {name} » est modifié sur place : la mise à jour remplacerait ses changements. Choisir dans sa fiche de remplacer ses changements ou de garder sa version."
         )));
     }
-    let (marketplace, dir, available) = match source_of(state, &load(state)?, module_id, &origin) {
+    let marketplaces = load(state)?;
+    if wanted.fetch {
+        if let Some(marketplace) = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, &origin.marketplace)) {
+            fresh(state, marketplace, "Mise à jour")?;
+        }
+    }
+    let (marketplace, dir, available) = match source_of(state, &marketplaces, module_id, &origin) {
         Source::Present { marketplace, dir, manifest } => (marketplace, dir, manifest),
         Source::Withdrawn(marketplace) => {
             return Err(AppError::new(format!(
@@ -1592,84 +1749,156 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, replace: bool) -
     if !is_newer(&available.version, &current) {
         return Err(AppError::new(format!("Le module « {name} » est déjà à jour (v{current}).")));
     }
+    check_seen(&name, wanted.version.as_deref(), &available.version)?;
     let clone = clone_dir(state, &marketplace.id);
     let broken = breaking_dependents(Some(space), module_id, &available.version, &[]);
     if let Some(message) = broken_message(Some(space), module_id, &available.version, &broken) {
         return Err(AppError::new(message));
     }
     let steps = dependency_plan(Some(space), &clone, &marketplace, &available)?;
-    let new_origin = Origin {
-        marketplace: origin.marketplace.clone(),
-        version: available.version.clone(),
-        commit: last_commit(&clone, module_id),
-        detached: false,
-        pinned: origin.pinned,
-        edited: false,
-    };
-    checkpoint(space, "la mise à jour d’un module")?;
-    apply_dependencies(space, &clone, &marketplace, &steps)?;
-    place_module(space, &dir, module_id, &new_origin)?;
+    let mut placements: Vec<Placement> =
+        steps.iter().map(|step| Placement { id: step.module.clone(), source: clone.join(&step.module) }).collect();
+    placements.push(Placement { id: module_id.to_string(), source: dir });
+    let hide: Vec<String> = steps.iter().filter(|step| step.action == "install").map(|step| step.module.clone()).collect();
+    let mut versions: Vec<(String, String)> = steps.iter().map(|step| (step.module.clone(), step.version.clone())).collect();
+    versions.push((module_id.to_string(), available.version.clone()));
+    replace_modules(
+        state,
+        space,
+        &placements,
+        &hide,
+        |lock, fingerprints| {
+            for (id, version) in &versions {
+                let entry = lock.modules.entry(id.clone()).or_default();
+                let fingerprint = fingerprints.get(id).map(String::as_str).unwrap_or_default();
+                entry.origin = Some(imported_origin(&marketplace, &clone, id, version, entry.origin.as_ref(), fingerprint));
+            }
+        },
+        &mut |_| {},
+    )?;
     let message = format!(
         "Mise à jour du module {} v{current} → v{}{}",
         display_name(&available),
         available.version,
         steps_summary(&steps)
     );
-    let commit = git::commit_all(&space.root, &message)?;
     journal(state, space, module_id, &message);
-    Ok(json!({ "module": module_id, "name": display_name(&available), "from": current, "to": available.version, "commit": commit, "dependencies": steps }))
+    Ok(json!({ "module": module_id, "name": display_name(&available), "from": current, "to": available.version, "dependencies": steps }))
 }
 
-fn update_all(state: &AppState) -> AppResult<Value> {
+/// Une mise à jour acceptée dans le plan de « Tout mettre à jour » : le module et la version vue.
+#[derive(Debug, Clone, Deserialize)]
+struct PlannedUpdate {
+    module: String,
+    version: String,
+}
+
+/// Plan de « Tout mettre à jour », après un rafraîchissement de chaque marketplace : ce qui sera mis à jour (avec
+/// ses dépendances), ce qui est gardé parce que modifié sur place (avec les fichiers changés), ce qui est bloqué
+/// (et pourquoi), ce qui est figé, et les marketplaces injoignables. Rien n’est changé.
+fn update_plan(state: &AppState) -> AppResult<Value> {
     let space = state.space()?;
-    let pending = updates(state)?;
-    let (mut updated, mut failed, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-    for entry in pending.as_array().into_iter().flatten() {
-        // Figée, ou bloquée par un module qui demande l’ancienne version majeure : la mise à jour reste signalée.
-        let held = entry["pinned"].as_bool().unwrap_or(false) || !entry["blocked"].is_null();
-        let (Some(module), false, false) = (entry["module"].as_str(), entry["available"].is_null(), held) else {
-            continue;
-        };
-        // Modifié sur place : jamais remplacé en lot ; l’utilisateur choisit depuis sa fiche.
-        if entry["edited"].as_bool().unwrap_or(false) || entry["locallyModified"].as_bool().unwrap_or(false) {
-            kept.push(json!({ "module": module, "name": entry["name"], "available": entry["available"] }));
+    // Un marketplace injoignable garde son erreur ; les autres sont vérifiés quand même.
+    refresh(state, None)?;
+    let entries = updates(state)?;
+    let entries = entries.as_array().cloned().unwrap_or_default();
+    let (mut update, mut kept, mut blocked, mut pinned) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for entry in &entries {
+        let Some(module) = entry["module"].as_str() else { continue };
+        if entry["available"].is_null() {
             continue;
         }
-        match update_one(state, &space, module, false) {
+        let brief = json!({ "module": module, "name": entry["name"], "from": entry["current"], "to": entry["available"] });
+        if entry["pinned"].as_bool().unwrap_or(false) {
+            pinned.push(brief);
+        } else if let Some(reason) = entry["blocked"].as_str() {
+            let mut item = brief;
+            item["reason"] = json!(reason);
+            blocked.push(item);
+        } else if entry["edited"].as_bool().unwrap_or(false) || entry["locallyModified"].as_bool().unwrap_or(false) {
+            let files = space.module(module).ok().and_then(|manifest| manifest.origin).and_then(|origin| {
+                changed_files_since(state, &space, module, &origin.marketplace, &origin.commit)
+            });
+            let mut item = brief;
+            item["files"] = json!(files);
+            item["edited"] = entry["edited"].clone();
+            kept.push(item);
+        } else {
+            let mut item = brief;
+            item["dependencies"] = entry["dependencies"].clone();
+            item["notes"] = entry["notes"].clone();
+            item["changes"] = entry["changes"].clone();
+            item["marketplaceName"] = entry["marketplaceName"].clone();
+            update.push(item);
+        }
+    }
+    // Un module mis à jour avec un autre (sa dépendance) n’a pas de ligne à lui.
+    let carried: BTreeSet<String> = update
+        .iter()
+        .flat_map(|item| item["dependencies"].as_array().cloned().unwrap_or_default())
+        .filter_map(|step| step["module"].as_str().map(str::to_string))
+        .collect();
+    update.retain(|item| !item["module"].as_str().is_some_and(|module| carried.contains(module)));
+    let used: BTreeSet<String> = entries.iter().filter_map(|entry| entry["source"].as_str().map(str::to_string)).collect();
+    let unreachable: Vec<Value> = load(state)?
+        .into_iter()
+        .filter(|marketplace| marketplace.error.is_some() && used.iter().any(|url| same_url(url, &marketplace.url)))
+        .map(|marketplace| json!({ "marketplace": marketplace.id, "name": marketplace.name, "message": marketplace.error }))
+        .collect();
+    Ok(json!({ "update": update, "kept": kept, "blocked": blocked, "pinned": pinned, "unreachable": unreachable }))
+}
+
+/// Applique « Tout mettre à jour » : les modules acceptés dans le plan (sinon, tout ce qu’un plan frais propose),
+/// chacun avec ses dépendances, d’un seul tenant. Un module qui échoue reste tel quel ; les autres continuent.
+fn update_all(state: &AppState, accepted: Option<Vec<PlannedUpdate>>) -> AppResult<Value> {
+    let space = state.space()?;
+    let accepted = match accepted {
+        Some(accepted) => accepted,
+        None => update_plan(state)?["update"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                Some(PlannedUpdate { module: item["module"].as_str()?.to_string(), version: item["to"].as_str()?.to_string() })
+            })
+            .collect(),
+    };
+    let (mut updated, mut failed) = (Vec::new(), Vec::new());
+    for planned in accepted {
+        let name = space.module(&planned.module).map(|manifest| display_name(&manifest).to_string()).unwrap_or_else(|_| planned.module.clone());
+        // Déjà amené à cette version avec un autre module (sa dépendance) : rien à refaire.
+        let current = space.module(&planned.module).ok().and_then(|manifest| manifest.origin).map(|origin| origin.version);
+        if current.as_deref().is_some_and(|current| !is_newer(&planned.version, current)) {
+            updated.push(json!({ "module": planned.module, "name": name, "from": current, "to": current, "already": true }));
+            continue;
+        }
+        let wanted = Wanted { replace: false, version: Some(planned.version.clone()), fetch: false };
+        match update_one(state, &space, &planned.module, &wanted) {
             Ok(result) => updated.push(result),
-            Err(error) => failed.push(json!({ "module": module, "name": entry["name"], "message": error.message })),
+            Err(error) => failed.push(json!({ "module": planned.module, "name": name, "message": error.message })),
         }
     }
     if !updated.is_empty() {
         state.emit("space:changed", Value::Null);
     }
-    Ok(json!({ "updated": updated, "failed": failed, "kept": kept }))
+    Ok(json!({ "updated": updated, "failed": failed }))
 }
 
-/// Réécrit l’origine d’un module dans son manifeste, sans toucher au reste.
+/// Réécrit l’origine d’un module dans `alfred.lock.json`, sans toucher à son dossier ni commiter.
 fn write_origin(space: &Space, module_id: &str, origin: &Origin) -> AppResult<()> {
-    let dir = space.module_dir(module_id);
-    let mut map = read_manifest_map(&dir)?;
-    map.insert("origin".to_string(), serde_json::to_value(origin)?);
-    space::write_json(&dir.join(MODULE_FILE), &Value::Object(map))
+    module_lock::update(&space.root, |lock| {
+        lock.modules.entry(module_id.to_string()).or_default().origin = Some(origin.clone());
+    })
 }
 
 fn pin(state: &AppState, module_id: &str, pinned: bool) -> AppResult<Value> {
     let space = state.space()?;
-    let (manifest, mut origin) = installed_module(&space, module_id)?;
+    let (_, mut origin) = installed_module(&space, module_id)?;
     if origin.pinned == pinned {
         return Ok(json!({ "module": module_id, "pinned": pinned }));
     }
     origin.pinned = pinned;
-    checkpoint(&space, "le changement d’un module")?;
     write_origin(&space, module_id, &origin)?;
-    let name = display_name(&manifest);
-    let message = if pinned {
-        format!("Module {name} figé sur la version {}", origin.version)
-    } else {
-        format!("Module {name} libéré : les mises à jour sont de nouveau proposées")
-    };
-    git::commit_all(&space.root, &message)?;
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "pinned": pinned }))
 }
@@ -1681,11 +1910,8 @@ fn detach(state: &AppState, module_id: &str) -> AppResult<Value> {
     origin.detached = true;
     origin.pinned = false;
     origin.edited = false;
-    checkpoint(&space, "le détachement d’un module")?;
     write_origin(&space, module_id, &origin)?;
-    let message = format!("Détachement du module {}", display_name(&manifest));
-    git::commit_all(&space.root, &message)?;
-    journal(state, &space, module_id, &message);
+    journal(state, &space, module_id, &format!("Détachement du module {}", display_name(&manifest)));
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id }))
 }
@@ -1708,10 +1934,8 @@ pub(crate) fn allow_edits(state: &AppState, module_id: &str) -> AppResult<Value>
         return Ok(json!({ "module": module_id, "edited": true }));
     }
     origin.edited = true;
-    checkpoint(&space, "la modification d’un module")?;
     write_origin(&space, module_id, &origin)?;
     let message = format!("Modification sur place du module {} autorisée", display_name(&manifest));
-    git::commit_all(&space.root, &message)?;
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "edited": true }))
@@ -1734,8 +1958,26 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
             if names.len() > 1 { "ces modules" } else { "ce module" }
         )));
     }
-    checkpoint(&space, "le retrait d’un module")?;
-    remove_tree(&space.module_dir(module_id))?;
+    // Mis de côté d’un renommage avant d’être supprimé : un fichier encore ouvert fait échouer le retrait en entier,
+    // sans laisser un module à moitié effacé.
+    let hold = release_modules(state, &space, &[module_id.to_string()]);
+    let tmp = space.local_dir().join("tmp");
+    fs::create_dir_all(&tmp)?;
+    let kept = tmp.join(format!("{module_id}-retire-{}", uuid::Uuid::new_v4().simple()));
+    rename_dir(&space.module_dir(module_id), &kept).map_err(|error| {
+        AppError::with_detail(
+            format!(
+                "Le module « {} » est en cours d’utilisation : un de ses fichiers est ouvert. Rien n’a changé. Fermer ce qui l’utilise (ou relancer Alfred), puis réessayer.",
+                display_name(&manifest)
+            ),
+            json!({ "error": error.message }),
+        )
+    })?;
+    drop(hold);
+    let _ = remove_tree(&kept);
+    module_lock::update(&space.root, |lock| {
+        lock.modules.remove(module_id);
+    })?;
     crate::permissions::forget_module(state, module_id)?;
     // Ses états gardés (mémoire et disque) partent avec lui.
     crate::states::forget_module(state, &space, module_id);
@@ -1764,12 +2006,11 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
     crate::clients::forget_unused(state, &space)?;
 
     let message = format!("Retrait du module {}", display_name(&manifest));
-    let commit = git::commit_all(&space.root, &message)?;
     journal(state, &space, module_id, &message);
     // La suppression des tables est faite par le module qui tient la base de l’espace, à la réception de ceci.
     state.emit("module:uninstalled", json!({ "module": module_id, "deleteData": delete_data }));
     state.emit("space:changed", Value::Null);
-    Ok(json!({ "module": module_id, "deleteData": delete_data, "commit": commit }))
+    Ok(json!({ "module": module_id, "deleteData": delete_data }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2040,10 +2281,35 @@ struct Release<'a> {
     notes: &'a str,
 }
 
+/// Journal des versions sans les entrées que `keep` écarte ; le texte avant la première entrée est gardé tel quel.
+fn changelog_without(text: &str, keep: impl Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    let mut kept = true;
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("## ") {
+            kept = keep(title.split_whitespace().next().unwrap_or_default().trim_start_matches('v'));
+        }
+        if kept {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Journal des versions publié avec `version` : celui du marketplace (à la première publication, celui du module),
+/// sans les entrées de `version` ou au-delà que le module tenait en attente (elles ont rempli les notes), et la
+/// nouvelle entrée en tête.
+fn release_changelog(marketplace_history: Option<String>, local_history: &str, version: &str, notes: &str) -> String {
+    let history = marketplace_history.unwrap_or_else(|| local_history.to_string());
+    let history = changelog_without(&history, |entry| is_newer(version, entry));
+    with_new_entry(&history, version, notes)
+}
+
 /// Écrit la publication dans le clone (déjà aligné sur le distant), la commite et la pousse. Si le distant a
-/// avancé entre-temps, le clone est réaligné et la publication rejouée une fois par-dessus. `before_push` n’existe
-/// que pour reproduire cette course dans les tests.
-fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn FnMut()) -> AppResult<String> {
+/// avancé entre-temps, le clone est réaligné et la publication rejouée une fois par-dessus. Rend le commit et le
+/// journal des versions publié. `before_push` n’existe que pour reproduire cette course dans les tests.
+fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn FnMut()) -> AppResult<(String, String)> {
     let version = format_version(release.version);
     for attempt in 0..2 {
         let target = clone.join(release.id);
@@ -2055,14 +2321,12 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
                 )));
             }
         }
-        // Le journal des versions du marketplace fait foi ; à la première publication, celui du module s’il en a un.
-        let history = fs::read_to_string(target.join(CHANGELOG))
-            .or_else(|_| fs::read_to_string(release.source.join(CHANGELOG)))
-            .unwrap_or_default();
+        let local_history = fs::read_to_string(release.source.join(CHANGELOG)).unwrap_or_default();
+        let changelog = release_changelog(fs::read_to_string(target.join(CHANGELOG)).ok(), &local_history, &version, release.notes);
         remove_tree(&target)?;
         copy_tree(release.source, &target)?;
         fs::write(target.join(MODULE_FILE), release.manifest)?;
-        fs::write(target.join(CHANGELOG), with_new_entry(&history, &version, release.notes))?;
+        fs::write(target.join(CHANGELOG), &changelog)?;
         let commit = commit_clone(clone, &format!("Publication du module {} v{version}", release.name))?
             .ok_or_else(|| AppError::new("Rien à publier : le marketplace contient déjà exactement ce contenu."))?;
 
@@ -2071,7 +2335,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
             .or_else(|| git::run(clone, &["symbolic-ref", "-q", "--short", "HEAD"]).ok())
             .unwrap_or_else(|| "main".to_string());
         match remote_git(clone, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]) {
-            Ok(_) => return Ok(commit),
+            Ok(_) => return Ok((commit, changelog)),
             Err(error) if attempt == 0 && remote_advanced(&error) => fetch_and_align(clone)?,
             Err(error) if remote_advanced(&error) => {
                 return Err(AppError::with_detail(
@@ -2108,7 +2372,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
         local_map.insert("requires".to_string(), requires.clone());
     }
     let mut published = local_map.clone();
-    // L’origine et les publications décrivent ce poste, pas le module : elles ne se publient pas.
+    // Ancien format : l’origine et les publications décrivent ce poste, pas le module ; elles ne se publient pas.
     published.remove("origin");
     published.remove("published");
     published.insert("id".to_string(), json!(module_id));
@@ -2129,7 +2393,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     }
 
     let clone = clone_dir(state, &marketplace.id);
-    sync_clone(&clone, &marketplace.url)?;
+    fresh(state, &marketplace, "Publication")?;
     // Qui installe le module doit pouvoir installer ses dépendances depuis le même marketplace.
     let requires: Vec<space::Requirement> = match &pinned_requires {
         Some(requires) => serde_json::from_value(requires.clone()).unwrap_or_else(|_| manifest.requires.clone()),
@@ -2161,8 +2425,8 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     }
     let release =
         Release { source: &source, id: module_id, name: &name, version: wanted, manifest: &published_manifest, notes };
-    let commit = match publish_into_clone(&clone, &release, &mut || {}) {
-        Ok(commit) => commit,
+    let (commit, changelog) = match publish_into_clone(&clone, &release, &mut || {}) {
+        Ok(published) => published,
         Err(error) => {
             // Rien ne doit rester dans le clone d’une publication qui n’est pas partie.
             let _ = align(&clone);
@@ -2170,38 +2434,41 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
         }
     };
 
-    // Le module local porte désormais la version publiée : la prochaine publication proposera la suivante.
-    // Il garde aussi la trace de cette publication : l’espace de travail sait que ce module est le sien, publié.
-    checkpoint(&space, "la publication d’un module")?;
-    let mut local = read_manifest_map(&source)?;
-    local.insert("version".to_string(), json!(version));
-    if let Some(requires) = &pinned_requires {
-        local.insert("requires".to_string(), requires.clone());
-    }
-    match manifest.origin.clone().filter(|origin| !origin.detached && same_url(&origin.marketplace, &marketplace.url)) {
-        // Module importé, modifié sur place puis republié sur son marketplace : il en suit de nouveau la version
-        // publiée, sans changement en attente, et redevient en lecture seule.
-        Some(mut origin) => {
-            origin.version = version.clone();
-            origin.commit = commit.clone();
-            origin.edited = false;
-            local.insert("origin".to_string(), serde_json::to_value(&origin)?);
+    // Le module local devient exactement ce qui est parti (manifeste à la nouvelle version, journal des versions) :
+    // la prochaine publication proposera la suivante, et son empreinte dit s’il a changé depuis.
+    fs::write(source.join(MODULE_FILE), &published_manifest)?;
+    fs::write(source.join(CHANGELOG), &changelog)?;
+    let fingerprint = module_lock::dir_fingerprint(&source);
+    let imported_here =
+        manifest.origin.clone().filter(|origin| !origin.detached && same_url(&origin.marketplace, &marketplace.url));
+    module_lock::update(&space.root, |lock| {
+        let entry = lock.modules.entry(module_id.to_string()).or_default();
+        match imported_here {
+            // Module importé, modifié sur place puis republié sur son marketplace : il en suit de nouveau la version
+            // publiée, sans changement en attente, et redevient en lecture seule.
+            Some(mut origin) => {
+                origin.version = version.clone();
+                origin.commit = commit.clone();
+                origin.edited = false;
+                origin.fingerprint = fingerprint.clone();
+                entry.origin = Some(origin);
+            }
+            // L’espace de travail sait que ce module est le sien, publié.
+            None => {
+                entry.published.retain(|publication| !same_url(&publication.marketplace, &marketplace.url));
+                entry.published.push(space::Publication {
+                    marketplace: marketplace.url.clone(),
+                    version: version.clone(),
+                    commit: commit.clone(),
+                    fingerprint: fingerprint.clone(),
+                });
+            }
         }
-        None => {
-            let mut publications: Vec<space::Publication> =
-                local.get("published").and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default();
-            publications.retain(|publication| !same_url(&publication.marketplace, &marketplace.url));
-            publications.push(space::Publication {
-                marketplace: marketplace.url.clone(),
-                version: version.clone(),
-                commit: commit.clone(),
-            });
-            local.insert("published".to_string(), serde_json::to_value(&publications)?);
-        }
-    }
-    space::write_json(&source.join(MODULE_FILE), &Value::Object(local))?;
+    })?;
+    // Le seul commit d’Alfred dans l’espace : le fichier verrouillé, rien d’autre, pour que l’équipe sache quelle
+    // version est publiée.
     let message = format!("Publication du module {name} v{version} sur {}", marketplace.name);
-    git::commit_all(&space.root, &message)?;
+    git::commit_path(&space.root, module_lock::LOCK_FILE, &message)?;
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
     Ok(json!({ "version": version, "commit": commit }))
@@ -2226,7 +2493,7 @@ fn publications(state: &AppState) -> AppResult<Value> {
                 "marketplaceName": marketplace.map(|marketplace| marketplace.name.clone()),
                 "source": publication.marketplace,
                 "version": publication.version,
-                "modified": changed_since(&space, &module_id, &publication.commit),
+                "modified": changed_since_publication(&space, &module_id, publication),
             }));
         }
     }
@@ -2260,17 +2527,13 @@ fn pin_requirements(space: &Space, manifest: &ModuleManifest) -> Option<Value> {
     }
 }
 
-/// Version proposée pour la prochaine publication : la version locale pour une première publication, sinon le
-/// correctif suivant la plus haute des versions locale et publiée.
-fn suggest_version(state: &AppState, module_id: &str, marketplace_id: &str, fresh: bool) -> AppResult<Value> {
-    let space = state.space()?;
-    let manifest = space.module(module_id)?;
-    let marketplace = find(state, marketplace_id)?;
+/// Ce qu’il faut savoir pour publier un module sur un marketplace : version proposée (la version locale pour une
+/// première publication, sinon le correctif suivant la plus haute des versions locale et publiée), notes pré-remplies
+/// avec les entrées de son `CHANGELOG.md` plus récentes que la version publiée, et fichiers changés depuis la
+/// dernière publication (`null` si inconnus ou jamais publié).
+fn publish_info(state: &AppState, space: &Space, manifest: &ModuleManifest, marketplace: &Marketplace) -> Value {
     let clone = clone_dir(state, &marketplace.id);
-    if fresh {
-        // Sans réseau, la proposition repose sur le dernier état connu ; la publication revérifiera.
-        let _ = sync_clone(&clone, &marketplace.url);
-    }
+    let module_id = manifest.id.as_str();
     let local = parse_version(&manifest.version);
     let published = catalog_manifest(&clone, module_id).ok().map(|published| published.version);
     let version = match published.as_deref().map(parse_version) {
@@ -2280,7 +2543,108 @@ fn suggest_version(state: &AppState, module_id: &str, marketplace_id: &str, fres
             [highest[0], highest[1], highest[2] + 1]
         }
     };
-    Ok(json!({ "version": format_version(version), "published": published, "local": manifest.version }))
+    // Dernière publication d’ici sur ce marketplace : celle du module développé ici, ou l’origine d’un module importé
+    // de ce marketplace et modifié sur place.
+    let last = manifest
+        .published
+        .iter()
+        .find(|publication| same_url(&publication.marketplace, &marketplace.url))
+        .map(|publication| (publication.commit.clone(), changed_since_publication(space, module_id, publication)))
+        .or_else(|| {
+            manifest
+                .origin
+                .as_ref()
+                .filter(|origin| !origin.detached && same_url(&origin.marketplace, &marketplace.url))
+                .map(|origin| (origin.commit.clone(), locally_modified(space, module_id, origin)))
+        });
+    let changed_files = last
+        .as_ref()
+        .and_then(|(commit, _)| changed_files_since(state, space, module_id, &marketplace.url, commit));
+    let requires: Vec<&str> = manifest.requires.iter().map(|requirement| requirement.module.as_str()).collect();
+    json!({
+        "module": module_id,
+        "name": display_name(manifest),
+        "local": manifest.version,
+        "published": published,
+        "version": format_version(version),
+        "notes": notes_since(&space.module_dir(module_id), published.as_deref()),
+        "changedFiles": changed_files,
+        "modified": last.as_ref().is_none_or(|(_, modified)| *modified),
+        "publishedHere": last.is_some(),
+        "requires": requires,
+    })
+}
+
+fn suggest_version(state: &AppState, module_id: &str, marketplace_id: &str, fresh: bool) -> AppResult<Value> {
+    let space = state.space()?;
+    let manifest = space.module(module_id)?;
+    let marketplace = find(state, marketplace_id)?;
+    if fresh {
+        // Sans réseau, la proposition repose sur le dernier état connu ; la publication revérifiera.
+        let _ = sync_clone(&clone_dir(state, &marketplace.id), &marketplace.url);
+    }
+    Ok(publish_info(state, &space, &manifest, &marketplace))
+}
+
+/// Modules de l’espace de travail publiables sur un marketplace, dans l’ordre où les publier : chaque dépendance
+/// avant les modules qui s’en servent. `stale` dit pourquoi le marketplace n’a pas pu être rafraîchi.
+fn publish_plan(state: &AppState, marketplace_id: &str) -> AppResult<Value> {
+    let space = state.space()?;
+    let marketplace = find(state, marketplace_id)?;
+    let stale = refresh(state, Some(&marketplace.id)).err().map(|error| error.message);
+    let manifests: Vec<ModuleManifest> = space
+        .module_ids()
+        .into_iter()
+        .filter(|id| id != crate::kept_scripts::PERSONAL_MODULE)
+        .filter_map(|id| space.module(&id).ok())
+        .filter(|manifest| !manifest.read_only())
+        .collect();
+    let ids: BTreeSet<String> = manifests.iter().map(|manifest| manifest.id.clone()).collect();
+    let mut ordered: Vec<&ModuleManifest> = Vec::new();
+    fn visit<'a>(
+        manifest: &'a ModuleManifest,
+        all: &'a [ModuleManifest],
+        ids: &BTreeSet<String>,
+        ordered: &mut Vec<&'a ModuleManifest>,
+        path: &mut Vec<String>,
+    ) {
+        if ordered.iter().any(|done| done.id == manifest.id) || path.contains(&manifest.id) {
+            return;
+        }
+        path.push(manifest.id.clone());
+        for requirement in manifest.requires.iter().filter(|requirement| ids.contains(&requirement.module)) {
+            if let Some(dependency) = all.iter().find(|candidate| candidate.id == requirement.module) {
+                visit(dependency, all, ids, ordered, path);
+            }
+        }
+        path.pop();
+        ordered.push(manifest);
+    }
+    for manifest in &manifests {
+        visit(manifest, &manifests, &ids, &mut ordered, &mut Vec::new());
+    }
+    let modules: Vec<Value> = ordered.into_iter().map(|manifest| publish_info(state, &space, manifest, &marketplace)).collect();
+    Ok(json!({ "modules": modules, "stale": stale }))
+}
+
+/// Ancien format, à l’ouverture d’un espace : l’origine et les publications quittent chaque `module.json` pour
+/// `alfred.lock.json`, sans commit. L’empreinte d’un import est celle du dossier du marketplace au commit installé,
+/// lue dans son clone quand il est là : une retouche faite avant la migration reste visible.
+pub fn migrate_space(state: &AppState, space: &Space) -> usize {
+    let marketplaces = load(state).unwrap_or_default();
+    let mut migrated = 0;
+    for module_id in space.module_ids() {
+        let reference = |url: &str, commit: &str| {
+            let marketplace = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, url))?;
+            tree_files(&clone_dir(state, &marketplace.id), commit, &module_id)
+        };
+        match module_lock::migrate_module(&space.root, &module_id, &reference) {
+            Ok(true) => migrated += 1,
+            Ok(false) => {}
+            Err(error) => log::error!("module « {module_id} » : origine non migrée vers alfred.lock.json ({})", error.message),
+        }
+    }
+    migrated
 }
 
 #[cfg(test)]
@@ -2321,7 +2685,7 @@ mod tests {
     fn a_module_that_cannot_move_is_left_whole() {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
-        let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
+        let (state, space) = desk(root.path(), "poste");
         let installed = space.module_dir("jenkins");
         fs::create_dir_all(installed.join("pages")).unwrap();
         fs::write(installed.join(MODULE_FILE), "{\"name\":\"Jenkins\",\"version\":\"2.0.3\"}\n").unwrap();
@@ -2330,11 +2694,15 @@ mod tests {
         fs::create_dir_all(source.join("pages")).unwrap();
         fs::write(source.join(MODULE_FILE), "{\"name\":\"Jenkins\",\"version\":\"2.2.1\"}\n").unwrap();
         fs::write(source.join("pages").join("echecs.tsx"), PAGE).unwrap();
-        let origin = Origin { version: "2.2.1".into(), ..Origin::default() };
+        let placements = [Placement { id: "jenkins".into(), source: source.clone() }];
+        let record = |lock: &mut Lock, fingerprints: &BTreeMap<String, String>| {
+            lock.modules.entry("jenkins".into()).or_default().origin =
+                Some(Origin { version: "2.2.1".into(), fingerprint: fingerprints["jenkins"].clone(), ..Origin::default() });
+        };
 
         let modules = space.modules_dir();
         fs::set_permissions(&modules, fs::Permissions::from_mode(0o555)).unwrap();
-        let refused = place_module(&space, &source, "jenkins", &origin);
+        let refused = replace_modules(&state, &space, &placements, &[], record, &mut |_| {});
         fs::set_permissions(&modules, fs::Permissions::from_mode(0o755)).unwrap();
         let error = refused.unwrap_err();
         assert!(error.message.contains("en cours d’utilisation"), "{}", error.message);
@@ -2342,11 +2710,77 @@ mod tests {
         assert!(installed.join("pages").join("echecs.tsx").is_file());
         let leftovers = fs::read_dir(space.local_dir().join("tmp")).map(|entries| entries.count()).unwrap_or(0);
         assert_eq!(leftovers, 0, "rien ne doit rester de la tentative");
+        assert!(!space.root.join(module_lock::LOCK_FILE).exists(), "le fichier verrouillé n’est pas écrit");
 
         // Une fois le module libre, le remplacement passe et ne laisse pas l’ancienne version de côté.
-        place_module(&space, &source, "jenkins", &origin).unwrap();
-        assert!(fs::read_to_string(installed.join(MODULE_FILE)).unwrap().contains("2.2.1"));
+        replace_modules(&state, &space, &placements, &[], record, &mut |_| {}).unwrap();
+        assert_eq!(fs::read_to_string(installed.join(MODULE_FILE)).unwrap(), fs::read_to_string(source.join(MODULE_FILE)).unwrap());
         assert_eq!(fs::read_dir(space.local_dir().join("tmp")).unwrap().count(), 0);
+        let origin = space.module("jenkins").unwrap().origin.unwrap();
+        assert_eq!((origin.version.as_str(), origin.fingerprint.clone()), ("2.2.1", module_lock::dir_fingerprint(&installed)));
+    }
+
+    /// Une mise à jour avec sa dépendance réussit en entier ou ne change rien : quand la pose du second module
+    /// échoue (sa copie passée en lecture seule entre les deux : un dossier en lecture seule ne se déplace pas), le
+    /// premier revient à son ancienne version, le second n’a pas bougé, et `alfred.lock.json` n’est pas écrit.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_that_fails_on_its_second_module_changes_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let (state, space) = desk(root.path(), "poste");
+        let catalog = root.path().join("catalogue");
+        for (id, version) in [("crm", "1.0.0"), ("devis", "1.0.0")] {
+            let dir = space.module_dir(id);
+            fs::create_dir_all(dir.join("pages")).unwrap();
+            fs::write(dir.join(MODULE_FILE), format!("{{\"name\":\"{id}\",\"version\":\"{version}\"}}\n")).unwrap();
+            fs::write(dir.join("pages").join("liste.tsx"), PAGE).unwrap();
+            let source = catalog.join(id);
+            fs::create_dir_all(source.join("pages")).unwrap();
+            fs::write(source.join(MODULE_FILE), format!("{{\"name\":\"{id}\",\"version\":\"1.1.0\"}}\n")).unwrap();
+            fs::write(source.join("pages").join("liste.tsx"), format!("{PAGE}// v1.1.0\n")).unwrap();
+        }
+        module_lock::update(&space.root, |lock| {
+            for id in ["crm", "devis"] {
+                lock.modules.entry(id.into()).or_default().origin = Some(Origin { version: "1.0.0".into(), ..Origin::default() });
+            }
+        })
+        .unwrap();
+        let lock_before = fs::read_to_string(space.root.join(module_lock::LOCK_FILE)).unwrap();
+        let placements = [
+            Placement { id: "crm".into(), source: catalog.join("crm") },
+            Placement { id: "devis".into(), source: catalog.join("devis") },
+        ];
+        let tmp = space.local_dir().join("tmp");
+        let failed = replace_modules(
+            &state,
+            &space,
+            &placements,
+            &[],
+            |lock, _| {
+                for id in ["crm", "devis"] {
+                    lock.modules.entry(id.into()).or_default().origin = Some(Origin { version: "1.1.0".into(), ..Origin::default() });
+                }
+            },
+            &mut |index| {
+                if index == 1 {
+                    let copy = fs::read_dir(&tmp)
+                        .unwrap()
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .find(|path| path.file_name().unwrap().to_string_lossy().starts_with("devis-") && !path.to_string_lossy().contains("ancien"))
+                        .unwrap();
+                    fs::set_permissions(copy, fs::Permissions::from_mode(0o555)).unwrap();
+                }
+            },
+        );
+        assert!(failed.unwrap_err().message.contains("Rien n’a changé"));
+        for id in ["crm", "devis"] {
+            assert!(fs::read_to_string(space.module_dir(id).join(MODULE_FILE)).unwrap().contains("1.0.0"), "{id} remis");
+            assert_eq!(fs::read_to_string(space.module_dir(id).join("pages").join("liste.tsx")).unwrap(), PAGE);
+        }
+        assert_eq!(fs::read_to_string(space.root.join(module_lock::LOCK_FILE)).unwrap(), lock_before);
+        assert_eq!(fs::read_dir(space.local_dir().join("tmp")).unwrap().count(), 0, "ni copie ni ancien dossier laissés");
     }
 
     /// Un poste : ses données d’Alfred et son espace ouvert.
@@ -2395,6 +2829,19 @@ mod tests {
         git::run(&space.root, &["log", "-1", "--format=%s"]).unwrap()
     }
 
+    fn published_commit(result: &Value) -> &str {
+        result["commit"].as_str().unwrap()
+    }
+
+    fn commit_count(space: &Space) -> String {
+        git::run(&space.root, &["rev-list", "--all", "--count"]).unwrap_or_default()
+    }
+
+    /// Fichiers du dernier commit de l’espace.
+    fn last_files(space: &Space) -> String {
+        git::run(&space.root, &["show", "--name-only", "--format=", "HEAD"]).unwrap()
+    }
+
     #[tokio::test]
     async fn shares_a_module_from_publication_to_detachment() {
         let root = tempfile::tempdir().unwrap();
@@ -2420,7 +2867,15 @@ mod tests {
         assert_eq!(published["version"], "1.0.0");
         assert_eq!(remote_log(&remote), ["Publication du module Suivi v1.0.0"]);
         assert_eq!(author_space.module("suivi").unwrap().version, "1.0.0");
-        assert!(!git::has_changes(&author_space.root).unwrap(), "l’espace de l’auteur est enregistré");
+        // Un seul commit dans l’espace de l’auteur, limité au fichier verrouillé.
+        assert_eq!(last_message(&author_space), "Publication du module Suivi v1.0.0 sur Équipe");
+        assert_eq!(last_files(&author_space), module_lock::LOCK_FILE);
+        let lock = module_lock::read(&author_space.root).unwrap();
+        let publication = &lock.modules["suivi"].published[0];
+        assert_eq!((publication.version.as_str(), publication.commit.as_str()), ("1.0.0", published_commit(&published)));
+        assert_eq!(publication.fingerprint, module_lock::dir_fingerprint(&author_space.module_dir("suivi")));
+        assert!(!fs::read_to_string(author_space.module_dir("suivi").join(MODULE_FILE)).unwrap().contains("published"));
+        assert!(git::run(&author_space.root, &["status", "--porcelain", "--", module_lock::LOCK_FILE]).unwrap().is_empty());
         let again = call(
             &author,
             "marketplace.publish",
@@ -2450,14 +2905,22 @@ mod tests {
         let shared_manifest = fs::read_to_string(clone_dir(&reader, "marketplace").join("suivi").join(MODULE_FILE)).unwrap();
         assert!(!shared_manifest.contains("origin"), "l’origine ne se publie pas");
 
-        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "suivi" })).await.unwrap();
+        let commits = commit_count(&reader_space);
+        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "suivi", "version": "1.0.0" }))
+            .await
+            .unwrap();
         let installed = reader_space.module("suivi").unwrap();
         let origin = installed.origin.clone().unwrap();
+        assert_eq!(commit_count(&reader_space), commits, "aucun commit dans l’espace");
+        assert!(!fs::read_to_string(reader_space.module_dir("suivi").join(MODULE_FILE)).unwrap().contains("origin"));
+        // Le module installé est identique au dossier du marketplace.
+        let shared = clone_dir(&reader, "marketplace").join("suivi");
+        assert_eq!(module_lock::dir_fingerprint(&reader_space.module_dir("suivi")), module_lock::dir_fingerprint(&shared));
+        assert_eq!(origin.fingerprint, module_lock::dir_fingerprint(&shared));
         assert!(installed.read_only(), "un module installé est en lecture seule");
         assert_eq!((origin.marketplace.as_str(), origin.version.as_str()), (remote.as_str(), "1.0.0"));
         assert_eq!(origin.commit, published["commit"].as_str().unwrap());
         assert!(reader_space.page_file("suivi", "tableau").is_file());
-        assert_eq!(last_message(&reader_space), "Import du module Suivi v1.0.0");
         assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|event| event.name == "space:changed"));
         assert!(reader_space.delete_page("suivi/tableau").is_err(), "pas de modification sur place");
         assert!(call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "suivi" })).await.is_err());
@@ -2530,9 +2993,17 @@ mod tests {
         assert!(kept.message.contains("modifié sur place"), "{}", kept.message);
         assert_ne!(fs::read_to_string(reader_space.page_file("suivi", "tableau")).unwrap(), PAGE);
 
-        // Appliquée sur accord : contenu remplacé, origine à jour, choix de figer conservé, un commit annulable.
-        let updated =
-            call(&reader, "marketplace.update", json!({ "module": "suivi", "replaceChanges": true })).await.unwrap();
+        // Une version vue qui n’est plus la dernière refuse la mise à jour, sans rien changer.
+        let outdated = call(&reader, "marketplace.update", json!({ "module": "suivi", "replaceChanges": true, "version": "1.0.5" }))
+            .await
+            .unwrap_err();
+        assert!(outdated.message.contains("v1.1.0"), "{}", outdated.message);
+
+        // Appliquée sur accord : contenu remplacé, origine à jour, choix de figer conservé, sans commit.
+        let commits = commit_count(&reader_space);
+        let updated = call(&reader, "marketplace.update", json!({ "module": "suivi", "replaceChanges": true, "version": "1.1.0" }))
+            .await
+            .unwrap();
         assert_eq!((updated["from"].as_str(), updated["to"].as_str()), (Some("1.0.0"), Some("1.1.0")));
         let installed = reader_space.module("suivi").unwrap();
         let origin = installed.origin.clone().unwrap();
@@ -2541,7 +3012,7 @@ mod tests {
         assert_eq!(installed.clients[0].id, "crm");
         assert!(reader_space.page_file("suivi", "details").is_file());
         assert_eq!(fs::read_to_string(reader_space.page_file("suivi", "tableau")).unwrap(), PAGE, "retouche locale écrasée");
-        assert_eq!(last_message(&reader_space), "Mise à jour du module Suivi v1.0.0 → v1.1.0");
+        assert_eq!(commit_count(&reader_space), commits, "aucun commit dans l’espace");
         let status = call(&reader, "marketplace.updates", json!({})).await.unwrap();
         assert_eq!(status[0]["available"], Value::Null);
         assert_eq!(status[0]["locallyModified"], false);
@@ -2572,7 +3043,8 @@ mod tests {
         assert!(!reader_space.module_dir("suivi").exists());
         let event = std::iter::from_fn(|| events.try_recv().ok()).find(|event| event.name == "module:uninstalled").unwrap();
         assert_eq!(event.payload, json!({ "module": "suivi", "deleteData": true }));
-        assert!(!git::has_changes(&reader_space.root).unwrap());
+        assert!(!module_lock::read(&reader_space.root).unwrap().modules.contains_key("suivi"));
+        assert_eq!(commit_count(&reader_space), commits, "ni figer, ni détacher, ni retirer ne commitent");
     }
 
     /// Un module importé se modifie sur place après accord : il reste lié à son marketplace, la mise à jour demande
@@ -2602,7 +3074,6 @@ mod tests {
         let origin = edited.origin.clone().unwrap();
         assert!(!edited.read_only() && edited.imported());
         assert!(origin.edited && !origin.detached && origin.version == "1.0.0");
-        assert_eq!(last_message(&reader_space), "Modification sur place du module Suivi autorisée");
         let changed = "export default function Vue() { return null; }\n";
         fs::write(reader_space.page_file("suivi", "tableau"), changed).unwrap();
         git::commit_all(&reader_space.root, "Retouche").unwrap();
@@ -2614,9 +3085,12 @@ mod tests {
         call(&reader, "marketplace.updates", json!({ "refresh": true })).await.unwrap();
         let refused = call(&reader, "marketplace.update", json!({ "module": "suivi" })).await.unwrap_err();
         assert!(refused.message.contains("remplacer ses changements"), "{}", refused.message);
+        let plan = call(&reader, "marketplace.updatePlan", json!({})).await.unwrap();
+        assert_eq!(plan["update"], json!([]));
+        assert_eq!(plan["kept"][0]["module"], "suivi");
+        assert_eq!(plan["kept"][0]["files"], json!(["pages/tableau.tsx"]), "les fichiers changés sont nommés");
         let all = call(&reader, "marketplace.updateAll", json!({})).await.unwrap();
         assert_eq!(all["updated"], json!([]));
-        assert_eq!(all["kept"][0]["module"], "suivi");
         assert_eq!(fs::read_to_string(reader_space.page_file("suivi", "tableau")).unwrap(), changed, "version gardée");
 
         // « Remplacer mes changements » : la v1.1.0 arrive, le module redevient en lecture seule.
@@ -2633,6 +3107,9 @@ mod tests {
         let suggested =
             call(&reader, "marketplace.suggestVersion", json!({ "module": "suivi", "marketplace": "equipe" })).await.unwrap();
         assert_eq!(suggested["version"], "1.1.1");
+        let info =
+            call(&reader, "marketplace.suggestVersion", json!({ "module": "suivi", "marketplace": "equipe" })).await.unwrap();
+        assert_eq!(info["changedFiles"], json!(["pages/tableau.tsx"]));
         publish(reader.clone(), "equipe", "1.1.1").await.unwrap();
         let republished = reader_space.module("suivi").unwrap();
         let origin = republished.origin.clone().unwrap();
@@ -2737,7 +3214,7 @@ mod tests {
                 git::run(&colleague, &["push", "-q", "origin", "HEAD:refs/heads/main"]).unwrap();
             }
         };
-        let commit = publish_into_clone(&clone, &release([1, 0, 0]), &mut colleague_pushes).unwrap();
+        let (commit, _) = publish_into_clone(&clone, &release([1, 0, 0]), &mut colleague_pushes).unwrap();
         assert_eq!(pushes, 2, "la publication a été rejouée une fois");
         assert_eq!(remote_log(&remote), ["Publication du module Suivi v1.0.0", "Publication du module Autre v1.0.0"]);
         assert_eq!(git::run(Path::new(&remote), &["rev-parse", "main"]).unwrap(), commit);
@@ -3011,8 +3488,11 @@ httpd.serve_forever()
         assert!(accesses(&author_space.module("devis").unwrap()).iter().any(|access| access.kind == "module"));
 
         // Installer « devis » installe « crm », masqué du menu, dans le même enregistrement.
-        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "devis" })).await.unwrap();
-        assert_eq!(last_message(&reader_space), "Import du module Devis v1.0.0 (avec CRM v1.0.0)");
+        let installed =
+            call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "devis" })).await.unwrap();
+        assert_eq!(installed["dependencies"][0]["module"], "crm");
+        let lock = module_lock::read(&reader_space.root).unwrap();
+        assert_eq!((lock.modules["crm"].origin.as_ref().unwrap().version.as_str(), lock.modules["devis"].origin.as_ref().unwrap().version.as_str()), ("1.0.0", "1.0.0"));
         let snapshot = reader_space.snapshot().unwrap();
         assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
         let crm = snapshot.modules.iter().find(|module| module.id == "crm").unwrap();
@@ -3031,9 +3511,16 @@ httpd.serve_forever()
         let updates = call(&reader, "marketplace.updates", json!({ "refresh": true })).await.unwrap();
         let entry = updates.as_array().unwrap().iter().find(|entry| entry["module"] == "devis").unwrap();
         assert_eq!(entry["dependencies"][0]["action"], "update");
-        call(&reader, "marketplace.update", json!({ "module": "devis" })).await.unwrap();
+        // Le plan de « Tout mettre à jour » ne montre que « devis » : « crm » vient avec lui.
+        let plan = call(&reader, "marketplace.updatePlan", json!({})).await.unwrap();
+        assert_eq!(plan["update"].as_array().unwrap().len(), 1, "{plan}");
+        assert_eq!(plan["update"][0]["module"], "devis");
+        let all = call(&reader, "marketplace.updateAll", json!({ "modules": [{ "module": "devis", "version": "1.1.0" }] }))
+            .await
+            .unwrap();
+        assert_eq!(all["updated"][0]["dependencies"][0]["module"], "crm", "{all}");
         assert_eq!(reader_space.module("crm").unwrap().version, "1.1.0");
-        assert_eq!(last_message(&reader_space), "Mise à jour du module Devis v1.0.0 → v1.1.0 (avec CRM v1.1.0)");
+        assert_eq!(reader_space.module("crm").unwrap().origin.unwrap().version, "1.1.0");
         assert!(reader_space.snapshot().unwrap().modules.iter().find(|module| module.id == "crm").unwrap().hidden);
 
         // Une fois « devis » parti, « crm » se désinstalle et son réglage d’affichage disparaît avec lui.
@@ -3087,6 +3574,12 @@ httpd.serve_forever()
         let publications = call(&author, "marketplace.publications", json!({})).await.unwrap();
         let entry = publications.as_array().unwrap().iter().find(|entry| entry["module"] == "devis").unwrap();
         assert_eq!(entry["modified"], true, "modifié depuis sa publication");
+        // Le plan de publication les range dans l’ordre des dépendances et nomme ce qui a changé.
+        let plan = call(&author, "marketplace.publishPlan", json!({ "marketplace": "equipe" })).await.unwrap();
+        let order: Vec<&str> = plan["modules"].as_array().unwrap().iter().filter_map(|entry| entry["module"].as_str()).collect();
+        assert_eq!(order, ["crm", "devis"]);
+        assert_eq!(plan["modules"][1]["changedFiles"], json!(["pages/liste.tsx"]));
+        assert_eq!(plan["modules"][1]["version"], "1.0.1");
 
         let (reader, reader_space) = desk(root.path(), "lecteur");
         call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();
@@ -3111,6 +3604,8 @@ httpd.serve_forever()
         assert!(refused.message.contains("nouvelle version majeure"), "{}", refused.message);
         let all = call(&reader, "marketplace.updateAll", json!({})).await.unwrap();
         assert_eq!((all["updated"].as_array().unwrap().len(), all["failed"].as_array().unwrap().len()), (0, 0));
+        let plan = call(&reader, "marketplace.updatePlan", json!({})).await.unwrap();
+        assert_eq!(plan["blocked"][0]["module"], "crm", "{plan}");
         assert_eq!(reader_space.module("crm").unwrap().version, "1.0.1");
 
         // Le marketplace ne tient que la dernière version de chaque module : un « devis » pour la v1 ne s’y publie
