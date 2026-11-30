@@ -149,23 +149,23 @@ describe("conversation d’agent · un tour", () => {
       title: "Ajoute une page Factures",
     });
     // Le harnais charge déjà AGENTS.md : le faire relire coûtait une lecture à chaque message.
-    expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (AGENTS.md)");
-    expect(live.options.instructions).not.toContain("lis /espace/AGENTS.md");
-    expect(live.options.instructions).toContain("une seule fois par conversation");
+    expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (/espace/AGENTS.md)");
+    expect(live.options.instructions).not.toContain("Lis /espace/AGENTS.md");
+    // Par où commencer : la marche à suivre de l’intention, une fois par conversation ; le reste n’est pas recopié.
+    expect(live.options.instructions).toContain("`alfred guide <intention>` une fois par conversation");
+    expect(live.options.instructions).not.toContain("(1) l’interface s’affiche tout de suite");
     // L’agent annonce ce qu’il va faire, puis pose un plan, même sans outil de liste de tâches (`alfred plan`).
     expect(live.options.instructions).toContain("ce que tu as compris");
     expect(live.options.instructions).toContain("`alfred plan`");
-    expect(live.options.instructions).not.toContain("Travaille sans commenter");
-    // La qualité d’une page est rappelée dès le prompt système : recette, auto-revue, une seule proposition.
-    expect(live.options.instructions).toContain("recette de socle-ui");
-    // Moins d’appels : dossier de page fourni, check qui suffit, pas de relecture ni de navigateur.
-    expect(live.options.instructions).toContain("« Dossier de la page »");
-    expect(live.options.instructions).toContain("pas de page_logs, page_snapshot ni read_journal après lui");
-    expect(live.options.instructions).toContain("Ne relis jamais un fichier ni une sortie de commande déjà vus");
+    // Moins d’appels, pas de relecture ni de navigateur ; chaque sortie dit la suite.
+    expect(live.options.instructions).toContain("Ne relis jamais un fichier ni une sortie déjà vus");
     expect(live.options.instructions).toContain("ni navigateur, ni chrome-ai, ni dev-browser");
-    expect(live.options.instructions).toContain("auto-revue sur sa capture");
-    expect(live.options.instructions).toContain("une seule question");
-    expect(live.options.instructions).toContain("(1) l’interface s’affiche tout de suite");
+    expect(live.options.instructions).toContain("(`next`) : suis-la");
+    // Jamais « c’est fait » sans preuve : `alfred verify`, et sa phrase `report` dans le compte rendu.
+    expect(live.options.instructions).toContain("`alfred verify <module/page>`");
+    expect(live.options.instructions).toContain("jamais « vérifié » sans preuve");
+    // Les règles pour construire une page restent dans le prompt système.
+    expect(live.options.instructions).toContain("# Règles pour construire une page");
     expect(live.session.send).toHaveBeenCalledWith("Ajoute une page Factures", [], lastTurn(id).id);
     expect(conversation(id)).toMatchObject({ title: "Ajoute une page Factures", started: true });
     expect(lastTurn(id)).toMatchObject({ status: "running", items: [] });
