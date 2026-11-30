@@ -1143,10 +1143,37 @@ fn place_module(space: &Space, source: &Path, id: &str, origin: &Origin) -> AppR
         let _ = remove_tree(&staging);
         return Err(error);
     }
+    // Remplacement en deux renommages, jamais en supprimant d’abord : sous Windows, un fichier encore ouvert (fonction
+    // en cours, antivirus, indexation) arrête une suppression au milieu et laissait un module sans `module.json`,
+    // absent du menu mais dont le dossier bloquait la réimportation. Un renommage échoue en entier, ou réussit.
     let target = space.module_dir(id);
-    remove_tree(&target)?;
     fs::create_dir_all(space.modules_dir())?;
-    rename_dir(&staging, &target)?;
+    let previous = if target.exists() {
+        let aside = staging.with_file_name(format!("{id}-ancien-{}", uuid::Uuid::new_v4().simple()));
+        if let Err(error) = rename_dir(&target, &aside) {
+            let _ = remove_tree(&staging);
+            return Err(AppError::with_detail(
+                format!(
+                    "Le module « {id} » est en cours d’utilisation : un de ses fichiers est ouvert. Rien n’a changé. Fermer ce qui l’utilise (ou relancer Alfred), puis réessayer."
+                ),
+                json!({ "error": error.message }),
+            ));
+        }
+        Some(aside)
+    } else {
+        None
+    };
+    if let Err(error) = rename_dir(&staging, &target) {
+        if let Some(aside) = &previous {
+            let _ = rename_dir(aside, &target);
+        }
+        let _ = remove_tree(&staging);
+        return Err(error);
+    }
+    // L’ancienne version n’est plus lue : si un fichier la retient encore, elle reste dans `.alfred/tmp`, hors git.
+    if let Some(aside) = previous {
+        let _ = remove_tree(&aside);
+    }
     Ok(())
 }
 
@@ -2284,6 +2311,42 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(calls, 1);
+    }
+
+    /// Un module qui ne peut pas être déplacé (sous Windows : un fichier encore ouvert) reste entier : la mise à jour
+    /// échoue sans rien retirer, au lieu de laisser un dossier sans `module.json`, absent du menu et impossible à
+    /// réimporter. Ici, le dossier `modules` en lecture seule tient lieu de fichier verrouillé.
+    #[cfg(unix)]
+    #[test]
+    fn a_module_that_cannot_move_is_left_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
+        let installed = space.module_dir("jenkins");
+        fs::create_dir_all(installed.join("pages")).unwrap();
+        fs::write(installed.join(MODULE_FILE), "{\"name\":\"Jenkins\",\"version\":\"2.0.3\"}\n").unwrap();
+        fs::write(installed.join("pages").join("echecs.tsx"), PAGE).unwrap();
+        let source = root.path().join("catalogue").join("jenkins");
+        fs::create_dir_all(source.join("pages")).unwrap();
+        fs::write(source.join(MODULE_FILE), "{\"name\":\"Jenkins\",\"version\":\"2.2.1\"}\n").unwrap();
+        fs::write(source.join("pages").join("echecs.tsx"), PAGE).unwrap();
+        let origin = Origin { version: "2.2.1".into(), ..Origin::default() };
+
+        let modules = space.modules_dir();
+        fs::set_permissions(&modules, fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = place_module(&space, &source, "jenkins", &origin);
+        fs::set_permissions(&modules, fs::Permissions::from_mode(0o755)).unwrap();
+        let error = refused.unwrap_err();
+        assert!(error.message.contains("en cours d’utilisation"), "{}", error.message);
+        assert!(fs::read_to_string(installed.join(MODULE_FILE)).unwrap().contains("2.0.3"));
+        assert!(installed.join("pages").join("echecs.tsx").is_file());
+        let leftovers = fs::read_dir(space.local_dir().join("tmp")).map(|entries| entries.count()).unwrap_or(0);
+        assert_eq!(leftovers, 0, "rien ne doit rester de la tentative");
+
+        // Une fois le module libre, le remplacement passe et ne laisse pas l’ancienne version de côté.
+        place_module(&space, &source, "jenkins", &origin).unwrap();
+        assert!(fs::read_to_string(installed.join(MODULE_FILE)).unwrap().contains("2.2.1"));
+        assert_eq!(fs::read_dir(space.local_dir().join("tmp")).unwrap().count(), 0);
     }
 
     /// Un poste : ses données d’Alfred et son espace ouvert.
