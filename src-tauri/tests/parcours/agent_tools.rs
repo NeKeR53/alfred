@@ -135,13 +135,14 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
     desk.ui.frame_errors.lock().unwrap().push(json!({ "page": "courses/article", "phase": "render", "file": "pages/article.tsx", "line": 3 }));
     let check = agent.ok("check", json!({})).await;
     assert_eq!(check["ok"], json!(false));
-    assert_eq!(check["pages"], json!([]));
-    assert_eq!(check["functions"], json!([]));
+    // Par la CLI, `check` ne montre que les champs qui signalent quelque chose, et dit la suite (`next`).
+    assert!(check.get("pages").is_none() && check.get("functions").is_none(), "{check}");
+    assert!(check["next"].as_str().unwrap().contains("alfred check"), "{check}");
     assert_eq!(check["webhooks"][0]["hook"], json!("courses/commande"));
     assert!(check["webhooks"][0]["problem"].as_str().unwrap().contains("declare_function"), "{check}");
     assert_eq!(check["runtimeErrors"][0]["page"], json!("courses/article"));
     assert!(check["clients"].to_string().contains("meteo"), "le client à valider est un problème que l’agent règle");
-    assert_eq!(check["userActions"], json!([]));
+    assert!(check.get("userActions").is_none(), "{check}");
 
     // L’agent corrige ; l’utilisateur a rechargé la page : `check` passe au vert.
     agent.ok("declare_webhook", json!({ "module": "courses", "id": "commande", "description": "Le drive confirme.", "function": "ajouter" })).await;
