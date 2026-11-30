@@ -476,18 +476,25 @@ pub fn install(state: &AppState) -> AppResult<PathBuf> {
         let path = dir.join("alfred.cmd");
         let script = format!("@echo off\r\n\"{}\" {CLI_FLAG} %*\r\n", exe.display());
         write_if_changed(&path, &script)?;
-    } else {
-        let path = dir.join("alfred");
-        let quoted = exe.to_string_lossy().replace('\'', "'\\''");
-        let script = format!("#!/bin/sh\nexec '{quoted}' {CLI_FLAG} \"$@\"\n");
-        write_if_changed(&path, &script)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-        }
+    }
+    // Le script `alfred` sans extension sert aussi sous Windows : OpenCode et Codex y lancent leurs commandes par
+    // `sh` (Git Bash), qui ne trouve pas `alfred.cmd` ; PowerShell et cmd prennent `alfred.cmd` (PATHEXT).
+    let path = dir.join("alfred");
+    write_if_changed(&path, &shell_script(&exe.to_string_lossy()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     }
     Ok(dir)
+}
+
+/// Script `sh` qui relance Alfred en mode CLI. Un chemin Windows y passe en barres obliques (`C:/Program Files/…`),
+/// que Git Bash comprend ; l’apostrophe est échappée pour `sh`.
+fn shell_script(exe: &str) -> String {
+    let path = if exe.contains('\\') { exe.replace('\\', "/") } else { exe.to_string() };
+    let quoted = path.replace('\'', "'\\''");
+    format!("#!/bin/sh\nexec '{quoted}' {CLI_FLAG} \"$@\"\n")
 }
 
 fn write_if_changed(path: &Path, content: &str) -> AppResult<()> {
@@ -543,6 +550,18 @@ mod tests {
             "page": { "type": "string" }, "fullPage": { "type": "boolean" }, "limit": { "type": "integer" },
             "placement": { "oneOf": [] },
         } } })
+    }
+
+    #[test]
+    fn the_sh_script_runs_alfred_from_git_bash_too() {
+        assert_eq!(
+            shell_script(r"C:\Program Files\Alfred\alfred.exe"),
+            format!("#!/bin/sh\nexec 'C:/Program Files/Alfred/alfred.exe' {CLI_FLAG} \"$@\"\n")
+        );
+        assert_eq!(
+            shell_script("/Applications/Alfred's.app/Contents/MacOS/alfred"),
+            format!("#!/bin/sh\nexec '/Applications/Alfred'\\''s.app/Contents/MacOS/alfred' {CLI_FLAG} \"$@\"\n")
+        );
     }
 
     #[test]
