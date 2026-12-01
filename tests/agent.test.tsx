@@ -48,7 +48,8 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   // ChoicePrompt : la carte est nommée par l’action à autoriser, sous l’en-tête « Autorisation demandée ».
   const approval = (await screen.findByText("Autorisation demandée")).closest<HTMLElement>("section") as HTMLElement;
   expect(within(approval).getByText("ls modules")).toBeVisible();
-  expect(screen.getByText("Autorisation requise")).toBeVisible();
+  // Le libellé gagne « · 1 appel d’outils » dès que l’activité de space_overview est prise en compte : selon la vitesse de la machine (lent sous Windows), avant ou après cette ligne.
+  expect(screen.getByText(/^Autorisation requise/)).toBeVisible();
   await user.click(within(approval).getByRole("option", { name: /Autoriser/ }));
   await waitFor(() => expect(backend.agent.approvalAnswer).toBe("allow"));
   const response = backend.agent.written.find((message) => message.type === "control_response") as {
