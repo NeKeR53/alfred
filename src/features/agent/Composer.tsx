@@ -41,7 +41,7 @@ import {
 import type { Conversation, QueuedMessage, UserMessage } from "./model";
 import { ChoicePicker } from "./panel/ChoicePicker";
 import { ModelPicker } from "./panel/ModelPicker";
-import { QueueList, queuedEditable } from "./QueueList";
+import { QueueList } from "./QueueList";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
 import { WatchLines } from "./watches";
@@ -236,10 +236,8 @@ export function Composer({
   const unqueue = useAgents((state) => state.unqueue);
   const sendQueuedNow = useAgents((state) => state.sendQueuedNow);
   const retry = useAgents((state) => state.retry);
-  // Réordonner la file appartient au moteur des conversations : tant qu’il ne le sait pas, la poignée reste masquée.
-  const reorderQueued = useAgents(
-    (state) => (state as { reorderQueued?: (id: string, ids: string[]) => Promise<void> | void }).reorderQueued,
-  );
+  const reorderQueued = useAgents((state) => state.reorderQueued);
+  const editQueued = useAgents((state) => state.editQueued);
   const agentsReady = useAgents((state) => state.ready);
   const lastStatus = useAgents((state) => state.loaded[conversation.id]?.turns.at(-1)?.status);
   const queued = useAgents((state) => state.runtime[conversation.id]?.queued) ?? [];
@@ -483,18 +481,6 @@ export function Composer({
     }
   };
 
-  /**
-   * Reprend un message de la file dans la saisie, pour le corriger avant son départ. Comme dans OneApp, son texte et
-   * ses pastilles remplacent ceux de la saisie ; un message avec pièces jointes ou texte collé ne se reprend pas.
-   */
-  const edit = (item: QueuedMessage) => {
-    if (!queuedEditable(item.message)) return;
-    const message = unqueue(conversationId, item.id);
-    if (!message) return;
-    patch(conversationId, { text: message.text, references: (message.references ?? []).filter(isMention) });
-    requestAnimationFrame(() => composer.current?.focus());
-  };
-
   const removePaste = (id: string) =>
     patch(conversationId, { pastes: numberPastes(draft.pastes.filter((item) => item.id !== id)) });
   const removeAttachment = (path: string) =>
@@ -558,16 +544,23 @@ export function Composer({
             ],
           }))
         }
+        queuePlacement="above"
         queue={
           <QueueList
             queue={queued}
             disabled={locked}
-            onEdit={edit}
+            onChangeText={(item, text) => {
+              try {
+                editQueued(conversationId, item.id, text);
+              } catch (error) {
+                failure("Message non modifié", error);
+              }
+            }}
             onRemove={(item) => unqueue(conversationId, item.id)}
             onSendNow={(item) =>
               void sendQueuedNow(conversationId, item.id).catch((error) => failure("Message non envoyé", error))
             }
-            onReorder={reorderQueued ? (ids) => reorderQueued(conversationId, ids) : undefined}
+            onReorder={(ids) => reorderQueued(conversationId, ids)}
           />
         }
         attachments={

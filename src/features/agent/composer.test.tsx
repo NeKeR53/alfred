@@ -427,14 +427,14 @@ describe("file d’attente", () => {
     expect(rows[0]).toHaveTextContent("$relireVérifie la page");
     expect(rows[1]).toHaveTextContent("Texte collé");
     expect(within(queue).getByRole("button", { name: "Envoyer le message 2 maintenant" })).toBeInTheDocument();
-    // Sans action de réordonnancement dans le store, pas de poignée.
+    // Pile (D-443 de Socle) : pas de poignée, la carte entière se glisse.
     expect(within(queue).queryByRole("button", { name: /Déplacer le message/ })).toBeNull();
     expect(queuedPreview(item("q3", { attachments: [{ path: "/a", name: "a" }] }).message)).toBe(
       "Analyse les fichiers joints.",
     );
   });
 
-  it("la poignée réordonne la file au clavier quand le store sait le faire", async () => {
+  it("Alt + flèche bas sur une carte réordonne la file", async () => {
     // Le store remet sa file dans l’ordre demandé, comme le fera `reorderQueued` du moteur des conversations.
     const reorderQueued = vi.fn(async (id: string, ids: string[]) => {
       const runtime = useAgents.getState().runtime[id];
@@ -459,15 +459,16 @@ describe("file d’attente", () => {
       },
     } as never);
     render(<Composer conversation={conversation("a")} responding />);
-    const handle = await screen.findByRole("button", { name: "Déplacer le message 1" });
-    fireEvent.keyDown(handle, { key: "ArrowDown" });
+    // La saisie se déverrouille au chargement des brouillons : la pile aussi.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
+    const card = within(screen.getByRole("region", { name: /en file/ })).getAllByRole("listitem")[0];
+    fireEvent.keyDown(card, { key: "ArrowDown", altKey: true });
     await waitFor(() => expect(reorderQueued).toHaveBeenCalledWith("a", ["q2", "q1"]));
     const rows = within(screen.getByRole("region", { name: /en file/ })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Second");
-    useAgents.setState({ reorderQueued: undefined } as never);
   });
 
-  it("comme dans OneApp : la file est en tête du cadre de la saisie, et un message part tout de suite", async () => {
+  it("la file est une pile au-dessus du cadre de la saisie, et un message part tout de suite", async () => {
     const sendQueuedNow = vi.fn(async () => undefined);
     useAgents.setState({
       sendQueuedNow,
@@ -482,31 +483,22 @@ describe("file d’attente", () => {
     });
     render(<Composer conversation={conversation("a")} responding />);
     const queue = screen.getByRole("region", { name: /en file/ });
-    // La file est dans le cadre de ChatComposer, au-dessus du champ.
+    // Hors du cadre de ChatComposer, juste au-dessus (queuePlacement="above").
     const input = screen.getByRole("textbox", { name: /^Message à / });
-    let frame = queue.parentElement;
-    while (frame && !frame.contains(input)) frame = frame.parentElement;
-    expect(frame?.contains(screen.getByRole("button", { name: "Envoyer maintenant" }))).toBe(true);
-    expect(queue.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Un seul message : une horloge à la place de la poignée ; « Envoyer maintenant » le fait partir.
-    expect(within(queue).queryByRole("button", { name: /Déplacer le message/ })).toBeNull();
+    const frame = queue.nextElementSibling;
+    expect(frame?.contains(input)).toBe(true);
+    expect(frame?.contains(queue)).toBe(false);
+    // ↑ le fait partir tout de suite.
     const sendNow = within(queue).getByRole("button", { name: "Envoyer le message 1 maintenant" });
     await waitFor(() => expect(sendNow).toBeEnabled());
     fireEvent.click(sendNow);
     expect(sendQueuedNow).toHaveBeenCalledWith("a", "q1");
   });
 
-  it("modifier reprend le texte et les pastilles à la place de la saisie ; pas pour un message avec pièces jointes", async () => {
-    const unqueue = vi.fn((id: string, queuedId: string) => {
-      const runtime = useAgents.getState().runtime[id];
-      const found = runtime.queued.find((entry) => entry.id === queuedId);
-      useAgents.setState({
-        runtime: { [id]: { ...runtime, queued: runtime.queued.filter((entry) => entry.id !== queuedId) } },
-      });
-      return found?.message;
-    });
+  it("clic sur le texte : modification sur place ; pas pour un message avec pièces jointes ou pastilles", async () => {
+    const editQueued = vi.fn();
     useAgents.setState({
-      unqueue,
+      editQueued,
       runtime: {
         a: {
           status: "responding",
@@ -515,17 +507,42 @@ describe("file d’attente", () => {
           queued: [
             item("q1", { text: "Corriger ceci" }),
             item("q2", { text: "Avec fichier", attachments: [{ path: "/a", name: "a" }] }),
+            item("q3", {
+              text: "Vérifie",
+              references: [{ id: "r", offset: 0, kind: "skill", name: "relire", path: "/s" }],
+            }),
           ],
         },
       },
     } as never);
-    await useComposerDrafts.getState().load();
-    useComposerDrafts.getState().patch("a", { text: "Déjà tapé" });
     render(<Composer conversation={conversation("a")} responding />);
-    expect(screen.getByRole("button", { name: "Modifier le message 2" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Modifier le message 1" }));
-    expect(unqueue).toHaveBeenCalledWith("a", "q1");
-    await waitFor(() => expect(useComposerDrafts.getState().read("a").text).toBe("Corriger ceci"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
+    const list = within(screen.getByRole("region", { name: /en file/ }).querySelector("ol") as HTMLElement);
+    fireEvent.click(list.getByText("Avec fichier"));
+    fireEvent.click(list.getByText("Vérifie"));
+    expect(screen.queryByRole("textbox", { name: /Modifier le message/ })).toBeNull();
+    fireEvent.click(list.getByText("Corriger ceci"));
+    const field = screen.getByRole("textbox", { name: "Modifier le message 1" });
+    fireEvent.change(field, { target: { value: "Corriger cela" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(editQueued).toHaveBeenCalledWith("a", "q1", "Corriger cela");
+  });
+
+  it("un message en train de partir quitte la pile", () => {
+    useAgents.setState({
+      runtime: {
+        a: {
+          status: "responding",
+          approvals: [],
+          questions: [],
+          queued: [{ ...item("q1", { text: "Part" }), sending: true }, item("q2", { text: "Attend" })],
+        },
+      },
+    });
+    render(<Composer conversation={conversation("a")} responding />);
+    const queue = screen.getByRole("region", { name: "1 message en file" });
+    expect(within(queue).getAllByRole("listitem")).toHaveLength(1);
+    expect(queue).not.toHaveTextContent("Part");
   });
 
   it("pendant une réponse : « Arrêter l’agent », pas d’aide des raccourcis sous la barre, modèle modifiable", async () => {
