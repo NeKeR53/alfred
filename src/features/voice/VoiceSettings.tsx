@@ -11,7 +11,6 @@ import {
   type SystemVoice,
   saveVoiceSettings,
   type VoiceConfig,
-  type VoiceStatus,
 } from "./api";
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
@@ -59,7 +58,8 @@ const VOICE_SECTIONS = [
 /** Rubrique « Voix » des Réglages : la dictée (Whisper local) et la lecture à voix haute. */
 export function useVoiceSections(): SettingsSection[] {
   const [config, setConfig] = useLastKnown<VoiceConfig | undefined>("reglages/voix", undefined);
-  const [status, setStatus] = useLastKnown<VoiceStatus | undefined>("reglages/voix-etat", undefined);
+  // L’état de la voix n’a qu’une source : `status` du store, que ses actions tiennent à jour (refonte, 2.6).
+  const status = useVoice((state) => state.status);
   const [voices, setVoices] = useLastKnown<SystemVoice[]>("reglages/voix-systeme", []);
   const [loadError, setLoadError] = useState<string>();
   const read = useVoice((state) => state.read);
@@ -71,26 +71,39 @@ export function useVoiceSections(): SettingsSection[] {
     getVoiceSettings()
       .then(setConfig)
       .catch((error) => setLoadError(errorMessage(error)));
-    void useVoice.getState().refresh().then(setStatus);
+    void useVoice.getState().refresh();
     listSystemVoices()
       .then(setVoices)
       .catch(() => setVoices([]));
-  }, [setVoices, setConfig, setStatus]);
+  }, [setVoices, setConfig]);
 
   // Le niveau de Whisper a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
   const reloadAfterWhisper = useCallback(() => {
     void getVoiceSettings().then(setConfig);
-    void useVoice.getState().refresh().then(setStatus);
-  }, [setStatus, setConfig]);
+    void useVoice.getState().refresh();
+  }, [setConfig]);
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */
-  const save = async (next: VoiceConfig) => {
+  const save = async (wanted: VoiceConfig) => {
     const previous = config;
+    // Les réglages d’état viennent de `status` : on n’écrit jamais une copie périmée de `config` par-dessus.
+    const live = useVoice.getState().status;
+    const next: VoiceConfig = live
+      ? {
+          ...wanted,
+          enabled: live.enabled ?? wanted.enabled,
+          dictation: live.dictation ?? wanted.dictation,
+          readNotifications: live.readNotifications ?? wanted.readNotifications,
+          pauseSendMs: live.pauseSendMs ?? wanted.pauseSendMs,
+          readReplies:
+            wanted.readReplies !== previous?.readReplies
+              ? wanted.readReplies
+              : (live.readReplies ?? wanted.readReplies),
+        }
+      : wanted;
     setConfig(next);
     try {
-      const saved = await saveVoiceSettings(next);
-      setStatus(saved);
-      useVoice.setState({ status: saved });
+      useVoice.setState({ status: await saveVoiceSettings(next) });
     } catch (error) {
       setConfig(previous);
       throw error;
@@ -172,9 +185,7 @@ export function useVoiceSections(): SettingsSection[] {
 
   const install = async () => {
     try {
-      const installed = await installAlfredVoice();
-      setStatus(installed);
-      useVoice.setState({ status: installed });
+      useVoice.setState({ status: await installAlfredVoice() });
       notify({
         title: "Voix d’Alfred installée",
         description: "Le modèle se charge à la première lecture.",
@@ -185,18 +196,11 @@ export function useVoiceSections(): SettingsSection[] {
     }
   };
 
-  /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix. */
-  const setPreference = async (preferences: {
-    dictation?: boolean;
-    readNotifications?: boolean;
-    pauseSendMs?: number;
-  }) => {
-    await useVoice.getState().setPreferences(preferences);
-    const next = useVoice.getState().status;
-    if (next) setStatus(next);
-    setConfig((current) => (current ? { ...current, ...preferences } : current));
-  };
+  /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix ; le store tient l’état. */
+  const setPreference = (preferences: { dictation?: boolean; readNotifications?: boolean; pauseSendMs?: number }) =>
+    useVoice.getState().setPreferences(preferences);
 
+  // Les réglages d’état se lisent dans `status` ; `config` ne sert qu’avant sa première lecture.
   const dictation = status?.dictation ?? config.dictation;
   const path = (
     id: string,
@@ -306,12 +310,7 @@ export function useVoiceSections(): SettingsSection[] {
           description:
             "Activée, la voix d’Alfred se charge au démarrage (≈ 4 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
           value: status?.enabled ?? config.enabled,
-          onChange: async (enabled) => {
-            await useVoice.getState().setEnabled(enabled);
-            const next = useVoice.getState().status;
-            if (next) setStatus(next);
-            setConfig((current) => (current ? { ...current, enabled } : current));
-          },
+          onChange: (enabled) => useVoice.getState().setEnabled(enabled),
         },
       ],
     },
@@ -419,7 +418,7 @@ export function useVoiceSections(): SettingsSection[] {
           label: "Lire les réponses aux demandes dictées",
           description:
             "Alfred commence à parler dès sa première phrase, pendant qu’il écrit la suite. Une demande tapée n’est jamais lue. Rouvrir le micro coupe la lecture.",
-          value: config.readReplies,
+          value: status?.readReplies ?? config.readReplies,
           onChange: (readReplies) => save({ ...config, readReplies }),
         },
         {

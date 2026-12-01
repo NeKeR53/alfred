@@ -107,23 +107,23 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Général",
     "Modules",
     "Marketplace",
-    "Apparence",
-    "Ordre du menu",
+    "Apparence et menu",
     "Automatisations",
     "Scripts de l’agent",
     "États",
     "Journal",
     "Agent",
     "Voix",
+    "Accès",
     "Mots de passe et clés",
     "Préférences du suivi",
   ]);
-  // L’espace de travail d’abord, puis Alfred : deux groupes titrés.
+  // Les rubriques d’Alfred sans titre de groupe ; les pages de l’espace placées dans les Réglages suivent, titrées.
   expect(
     within(nav())
       .getAllByText(/^(Espace de travail|Alfred|Pages de l’espace de travail)$/)
       .map((title) => title.textContent),
-  ).toEqual(["Espace de travail", "Alfred", "Pages de l’espace de travail"]);
+  ).toEqual(["Pages de l’espace de travail"]);
   // Les Réglages s’ouvrent sur Général : la liste des espaces de travail.
   expect(await within(settings).findByRole("heading", { name: "Espaces de travail" })).toBeVisible();
   // Les modules installés, en lignes ; « Parcourir le marketplace » mène au catalogue.
@@ -136,9 +136,9 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     Agent: "Harnais",
     Général: "Historique",
     Marketplace: "Aucun marketplace branché",
-    Apparence: "Couleur d’accent",
+    "Apparence et menu": "Pages des Réglages",
+    Accès: "Accès accordés",
     "Mots de passe et clés": "Aucun mot de passe ni clé",
-    "Ordre du menu": "Pages des Réglages",
     Journal: "Aucune exécution",
   };
   for (const [item, text] of Object.entries(expected)) {

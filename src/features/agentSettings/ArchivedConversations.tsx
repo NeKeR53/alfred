@@ -111,7 +111,7 @@ export function useArchivedSection(): SettingsSection {
   return {
     id: "archived",
     title: archived.length ? `Conversations archivées · ${archived.length}` : "Conversations archivées",
-    description: "Masquées de la page Agent, sans rien effacer. Les restaurer les remet dans la liste.",
+    description: "Masquées de la page Agent, sans rien effacer. Les désarchiver les remet dans la liste.",
     actions: [
       {
         id: "remove-all",
@@ -145,7 +145,7 @@ export function useArchivedSection(): SettingsSection {
           return [
             {
               icon: <ArchiveRestore size={16} aria-hidden="true" />,
-              label: `Restaurer ${header.title}`,
+              label: `Désarchiver ${header.title}`,
               onPress: () => void restore(header),
             },
             {

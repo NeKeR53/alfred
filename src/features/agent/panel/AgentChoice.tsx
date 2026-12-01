@@ -1,0 +1,176 @@
+import type { Key } from "react";
+import { ChatOptionButton, DropdownMenu } from "socle-ui";
+import { effortLabel } from "../effort";
+import { ALL_PROVIDERS, type HarnessModel, PROVIDER_LABEL, type Provider, useInstalledProviders } from "../harness";
+import { type ModelChoice, shownModelsOf, useHarnessCatalog, usePreferences } from "./agentPreferences";
+
+/** Clé de « Par défaut » dans le menu de l’effort : une clé vide n’est pas un choix. */
+const DEFAULT_EFFORT = "__defaut";
+
+/** Clé d’un modèle dans le menu : le harnais, puis le modèle (vide : son modèle par défaut). */
+const keyOf = (provider: Provider, model?: string) => `${provider}|${model ?? ""}`;
+
+function parseKey(key: Key): { provider: Provider; model?: string } {
+  const [provider, model] = String(key).split("|") as [Provider, string];
+  return { provider, model: model || undefined };
+}
+
+/** Nom affiché d’un choix : le modèle, ou le harnais pour son modèle par défaut (D-450). */
+function modelName(choice: ModelChoice, models: readonly HarnessModel[]): string {
+  if (!choice.model) return PROVIDER_LABEL[choice.provider];
+  return models.find((model) => model.id === choice.model)?.name ?? choice.model;
+}
+
+/** « Élevé » ; au défaut, « Effort par défaut » (D-450). */
+export function effortChipLabel(effort: string | undefined): string {
+  return effort ? effortLabel(effort) : "Effort par défaut";
+}
+
+/**
+ * Catalogues des harnais proposés, lus en parallèle. Les crochets tournent pour les trois harnais, dans un ordre fixe ;
+ * un harnais non proposé n’est pas lu.
+ */
+function useCatalogs(cwd: string, providers: readonly Provider[]) {
+  const claude = useHarnessCatalog("claude", cwd, providers.includes("claude"));
+  const codex = useHarnessCatalog("codex", cwd, providers.includes("codex"));
+  const opencode = useHarnessCatalog("opencode", cwd, providers.includes("opencode"));
+  return { claude, codex, opencode } satisfies Record<Provider, ReturnType<typeof useHarnessCatalog>>;
+}
+
+/**
+ * Choix du modèle de l’agent, assemblé selon D-450 : deux `ChatOptionButton` sans chevron, chacun ouvre un
+ * `DropdownMenu` à choix coché, au-dessus (`top end`), sur le modèle de `ChoicePicker`.
+ *
+ * - Pastille du modèle : une section par harnais installé, « Par défaut » puis ses modèles affichés ; le harnais se
+ *   déduit du modèle. Harnais fixé : sa section seule, puis « Autres harnais » avec une ligne inactive par harnais.
+ *   En pied, « Choisir les modèles affichés… ».
+ * - Pastille d’effort : « Par défaut » puis les seuls niveaux du modèle ; absente quand le modèle n’en a qu’un.
+ *
+ * Changer de modèle garde l’effort s’il existe pour le nouveau modèle, sinon revient à « Par défaut ».
+ */
+export function AgentChoice({
+  value,
+  cwd,
+  providerLocked,
+  disabled,
+  onChange,
+  onChooseShown,
+}: {
+  value: ModelChoice;
+  cwd: string;
+  /** Harnais fixé : les autres harnais restent visibles, inactifs, avec leur raison. */
+  providerLocked?: boolean;
+  disabled?: boolean;
+  onChange: (choice: ModelChoice) => void;
+  /** « Choisir les modèles affichés… », en pied du menu des modèles. */
+  onChooseShown?: () => void;
+}) {
+  const { shownModels } = usePreferences();
+  // Seuls les harnais installés sont proposés ; celui du choix reste affiché même s’il ne l’est plus.
+  const installed = useInstalledProviders();
+  const providers = ALL_PROVIDERS.filter(
+    (provider) => provider === value.provider || installed === null || installed.includes(provider),
+  );
+  // Harnais fixé : les autres ne se choisissent pas, leurs modèles ne se lisent pas.
+  const catalogs = useCatalogs(cwd, providerLocked ? [value.provider] : providers);
+  const own = catalogs[value.provider];
+  const current = own.models.find((model) => model.id === value.model);
+  const name = modelName(value, own.models);
+  const efforts = current?.efforts ?? [];
+
+  const pick = (key: Key) => {
+    const next = parseKey(key);
+    if (next.provider === value.provider && next.model === value.model) return;
+    const levels = next.model
+      ? (catalogs[next.provider].models.find(({ id }) => id === next.model)?.efforts ?? [])
+      : [];
+    const effort = value.effort && levels.includes(value.effort) ? value.effort : undefined;
+    onChange({ provider: next.provider, ...(next.model ? { model: next.model } : {}), ...(effort ? { effort } : {}) });
+  };
+
+  const section = (provider: Provider) => {
+    const { models, error } = catalogs[provider];
+    const selected = provider === value.provider ? value.model : undefined;
+    const choices = shownModelsOf(models, shownModels[provider], selected);
+    // Un modèle choisi absent du catalogue (renommé, liste en erreur) reste coché.
+    const missing = selected && !choices.some((model) => model.id === selected);
+    return (
+      <DropdownMenu.Section
+        key={provider}
+        title={PROVIDER_LABEL[provider]}
+        selectionMode="single"
+        selectedKeys={[keyOf(value.provider, value.model)]}
+        onSelectionChange={(keys) => {
+          const [next] = [...keys];
+          if (next !== undefined) pick(next);
+        }}
+      >
+        <DropdownMenu.Item id={keyOf(provider)} label="Par défaut" />
+        {missing ? <DropdownMenu.Item id={keyOf(provider, selected)} label={selected} /> : null}
+        {choices.map((model) => (
+          <DropdownMenu.Item key={model.id} id={keyOf(provider, model.id)} label={model.name} />
+        ))}
+        {error ? (
+          <DropdownMenu.Item id={`${provider}#erreur`} label="Liste des modèles" disabledReason={error} />
+        ) : null}
+      </DropdownMenu.Section>
+    );
+  };
+
+  const others = providers.filter((provider) => provider !== value.provider);
+  return (
+    <>
+      <DropdownMenu
+        label="Modèle de l’agent"
+        placement="top end"
+        trigger={<ChatOptionButton label={name} aria-label={`${name} : modèle de l’agent`} isDisabled={disabled} />}
+      >
+        {providerLocked ? section(value.provider) : providers.map(section)}
+        {providerLocked && others.length ? (
+          <DropdownMenu.Section title="Autres harnais">
+            {others.map((provider) => (
+              <DropdownMenu.Item
+                key={provider}
+                id={`${provider}#fixe`}
+                label={PROVIDER_LABEL[provider]}
+                disabledReason="Nouvelle conversation pour changer de harnais."
+              />
+            ))}
+          </DropdownMenu.Section>
+        ) : null}
+        {onChooseShown ? <DropdownMenu.Separator /> : null}
+        {onChooseShown ? <DropdownMenu.Item label="Choisir les modèles affichés…" onAction={onChooseShown} /> : null}
+      </DropdownMenu>
+      {efforts.length ? (
+        <DropdownMenu
+          label="Effort"
+          placement="top end"
+          trigger={
+            <ChatOptionButton
+              label={effortChipLabel(value.effort)}
+              aria-label={`${effortChipLabel(value.effort)} : effort`}
+              isDisabled={disabled}
+            />
+          }
+        >
+          <DropdownMenu.Section
+            title="Effort"
+            selectionMode="single"
+            selectedKeys={[value.effort ?? DEFAULT_EFFORT]}
+            onSelectionChange={(keys) => {
+              const [next] = [...keys];
+              if (next === undefined || String(next) === (value.effort ?? DEFAULT_EFFORT)) return;
+              const { effort: _previous, ...rest } = value;
+              onChange(next === DEFAULT_EFFORT ? rest : { ...rest, effort: String(next) });
+            }}
+          >
+            <DropdownMenu.Item id={DEFAULT_EFFORT} label="Par défaut" />
+            {efforts.map((effort) => (
+              <DropdownMenu.Item key={effort} id={effort} label={effortLabel(effort)} />
+            ))}
+          </DropdownMenu.Section>
+        </DropdownMenu>
+      ) : null}
+    </>
+  );
+}

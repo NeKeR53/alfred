@@ -624,6 +624,7 @@ export class FakeBackend {
       return null;
     },
     "grants.list": () => clone(this.grants),
+    "folders.listAll": () => [],
     "backups.list": () => [],
     "jobs.list": () => [],
     "semantic.model": () => ({ model: "e5", sizeMb: 470, status: "missing", received: null, total: null, error: null }),

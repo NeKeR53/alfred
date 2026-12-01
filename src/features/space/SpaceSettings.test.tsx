@@ -247,7 +247,7 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   expect(lastCall("space.close")).toEqual({});
 });
 
-it("remet les réglages d’avant un commit de l’utilisateur, sans commit, et retire un accès accordé", async () => {
+it("remet les réglages d’avant un commit de l’utilisateur, sans commit", async () => {
   const user = userEvent.setup();
   renderGeneral();
 
@@ -271,17 +271,6 @@ it("remet les réglages d’avant un commit de l’utilisateur, sans commit, et 
   await waitFor(() => expect(notifications()).toContain("Réglages d’avant remis"));
   expect(lastCall("space.restoreFile")).toEqual({ commit: "c2", path: "alfred.json" });
   expect(calls.some((call) => call.command === "space.undo" || call.command === "space.commit")).toBe(false);
-
-  // Accès : le demandeur et la ressource sont nommés comme l’utilisateur les connaît.
-  const access = await screen.findByRole("grid", { name: "Accès accordés" });
-  const named = "Page « Tableau des ventes » (module Ventes) · Client « Jira de l’équipe »";
-  expect(within(access).getByText(named)).toBeInTheDocument();
-  // L’action reprend l’accès entier : la page et le client.
-  await user.click(within(access).getByRole("button", { name: `Retirer l’accès ${named}` }));
-  dialog = await screen.findByRole("alertdialog");
-  await user.click(within(dialog).getByRole("button", { name: "Retirer" }));
-  expect(await screen.findByText("Aucun accès accordé")).toBeInTheDocument();
-  expect(lastCall("grants.revoke")).toEqual({ subject: "page:ventes/tableau", resource: "client:jira" });
 });
 
 const ATELIER = "/Users/test/Espaces de travail/Atelier";

@@ -17,6 +17,7 @@ import { inTauri, pickFolder } from "../../lib/native";
 import { pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { useVoice } from "../voice/store";
 import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts } from "./drafts";
@@ -38,9 +39,9 @@ import {
   referenceDisplayName,
   trimComposerReferences,
 } from "./lib/composerReferences";
-import type { Conversation, QueuedMessage, UserMessage } from "./model";
+import type { Conversation, UserMessage } from "./model";
+import { AgentChoice } from "./panel/AgentChoice";
 import { ChoicePicker } from "./panel/ChoicePicker";
-import { ModelPicker } from "./panel/ModelPicker";
 import { QueueList } from "./QueueList";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
@@ -82,10 +83,11 @@ function ConversationOptions({
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
     <ChatOptions label="Réglages de la conversation" start={status}>
-      <ModelPicker
+      <AgentChoice
         value={{ provider: conversation.provider, model: conversation.model, effort: conversation.effort }}
         cwd={conversation.cwd || spaceDir}
         disabled={locked}
+        onChooseShown={() => openSettings("agents")}
         onChange={(choice) =>
           update(conversation.id, {
             provider: choice.provider,

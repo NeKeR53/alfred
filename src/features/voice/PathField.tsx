@@ -1,4 +1,4 @@
-import { FileSearch, Pencil, X } from "lucide-react";
+import { Eraser, FileSearch, Pencil } from "lucide-react";
 import type { ItemSetting, OpenFormFunction } from "socle-ui";
 import { inTauri, pickFile } from "../../lib/native";
 
@@ -59,7 +59,7 @@ export function pathSetting({
       {
         id: "clear",
         label: `Effacer : ${label}`,
-        icon: <X size={16} aria-hidden="true" />,
+        icon: <Eraser size={16} aria-hidden="true" />,
         isHidden: !clearable || !value,
         onPress: () => onCommit(""),
       },

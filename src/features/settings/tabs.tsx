@@ -4,15 +4,16 @@ import {
   Boxes,
   FolderOpen,
   KeyRound,
-  ListOrdered,
   Mic,
   Palette,
   ScrollText,
+  ShieldCheck,
   SquareCode,
   Store,
   Workflow,
 } from "lucide-react";
 import type { BuiltInTab } from "../../shell/types";
+import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useAutomationsSections } from "../automations/AutomationsSettings";
 import { useJournalSections } from "../journal/JournalSettings";
@@ -25,23 +26,25 @@ import { useStatesSections } from "../states/StatesSettings";
 import { useVaultSections } from "../vault/VaultSettings";
 import { useVoiceSections } from "../voice/VoiceSettings";
 
-const icon = (Icon: typeof Bot) => <Icon size={15} aria-hidden="true" />;
+const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
+
+/** « Apparence et menu » : l’apparence de l’espace de travail, puis l’ordre du menu. */
+function useAppearanceAndMenuSections() {
+  const appearance = useAppearanceSections().map((section) => ({ ...section, title: section.title ?? "Apparence" }));
+  return [...appearance, ...useNavigationSections()];
+}
 
 /**
- * Rubriques des Réglages, dans l’ordre de la barre latérale : d’abord celles de l’espace de travail ouvert (Général,
- * la première, sur laquelle les Réglages s’ouvrent : la liste des espaces de travail et l’historique ; puis ses
- * modules installés, le Marketplace d’où en importer, son apparence, son menu, son journal), puis
- * celles d’Alfred, communes à tous les espaces de travail (agent, voix, mots de passe). Tout ce qui appartient à un
- * module (fonctions, services, webhooks, planifications, tâches de fond) se trouve dans la fiche de ce module.
- * Un trait sépare deux groupes ; un titre annonce l’espace de travail et Alfred ; les pages de l’espace de travail
- * placées dans les Réglages suivent.
+ * Rubriques des Réglages, dans l’ordre de la barre latérale : des préférences seules (refonte des Réglages, 2.1).
+ * Général (les espaces de travail, les sauvegardes, l’historique ; les Réglages s’ouvrent dessus), Apparence et menu,
+ * Agent, Voix, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
+ * latérale. Les pages de l’espace de travail placées dans les Réglages suivent.
  */
 export const settingsTabs: BuiltInTab[] = [
   {
     id: "space",
     label: "Général",
     group: "espace",
-    groupTitle: "Espace de travail",
     icon: icon(FolderOpen),
     useSections: useSpaceSections,
   },
@@ -61,17 +64,11 @@ export const settingsTabs: BuiltInTab[] = [
   },
   {
     id: "appearance",
-    label: "Apparence",
+    label: "Apparence et menu",
     group: "espace",
     icon: icon(Palette),
-    useSections: useAppearanceSections,
-  },
-  {
-    id: "navigation",
-    label: "Ordre du menu",
-    group: "espace",
-    icon: icon(ListOrdered),
-    useSections: useNavigationSections,
+    useSections: useAppearanceAndMenuSections,
+    keywords: ["thème", "mode sombre", "densité", "accent", "ordre du menu", "sections", "onglets", "masquer"],
   },
   {
     id: "automations",
@@ -95,11 +92,18 @@ export const settingsTabs: BuiltInTab[] = [
     id: "agents",
     label: "Agent",
     group: "alfred",
-    groupTitle: "Alfred",
     icon: icon(Bot),
     useSections: useAgentSections,
   },
   { id: "voice", label: "Voix", group: "alfred", icon: icon(Mic), useSections: useVoiceSections },
+  {
+    id: "access",
+    label: "Accès",
+    group: "alfred",
+    icon: icon(ShieldCheck),
+    useSections: useAccessSections,
+    keywords: ["accès accordés", "autorisation", "permission", "dossiers du poste", "dossier"],
+  },
   {
     id: "vault",
     label: "Mots de passe et clés",

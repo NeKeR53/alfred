@@ -109,7 +109,7 @@ describe("conversations d’agent", () => {
     const settings = renderWithSocle(<ArchivedConversations />);
     const list = await settings.findByRole("grid", { name: "Conversations archivées" });
     expect(within(list).getByText("Notes")).toBeTruthy();
-    fireEvent.click(within(list).getByRole("button", { name: "Restaurer Notes" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Désarchiver Notes" }));
     await waitFor(() => expect(database.c2.archived).toBe(false));
     await settings.findByText(/^Aucune conversation archivée/);
   });

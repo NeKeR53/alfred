@@ -1,18 +1,19 @@
 /**
- * Rubrique « Agent » des Réglages, décrite par données pour `SettingsPage` de Socle : état des harnais, harnais,
- * modèle et raisonnement par défaut, modèle de nommage, modèle des pages, modèles affichés, autonomie, éditeur de
- * texte et conversations archivées.
+ * Rubrique « Agent » des Réglages, décrite par données pour `SettingsPage` de Socle (refonte des Réglages, 2.4) :
+ * une ligne par harnais, trois choix par défaut en pastilles (`selects`, D-452), l’autonomie en choix visibles
+ * (`choice`, D-451), l’éditeur de texte et les conversations archivées.
  */
-import { ListChecks, RefreshCw, X } from "lucide-react";
+import { ListChecks, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   Button,
   Checkbox,
-  Dialog,
   EmptyState,
-  SearchField,
-  type SelectOption,
+  Modal,
+  SearchInput,
   type Setting,
+  type SettingMenuSection,
+  type SettingSelectPart,
   type SettingsSection,
   type SettingTag,
 } from "socle-ui";
@@ -38,7 +39,7 @@ import {
   shownModelsOf,
   useAgentPreferences,
   usePreferences,
-} from "../agent/panel/ModelPicker";
+} from "../agent/panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "../agent/store";
 import { useArchivedSection } from "./ArchivedConversations";
 
@@ -69,9 +70,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Valeur des listes pour « aucun choix » : un `Select` de Socle n’a pas d’option vide. */
-const NONE = "__default";
-
 const TEXT_EDITOR_DIRECTORY_PLACEHOLDER = "{{directory}}";
 
 /** Erreur de la commande de l’éditeur, repris de `validateTextEditorCommand` de OneApp. */
@@ -86,47 +84,145 @@ export function validateTextEditorCommand(command: string): string | undefined {
   return undefined;
 }
 
-/** Étiquettes et phrase d’un harnais, d’après sa dernière vérification. */
+/**
+ * État d’un harnais en un seul `Badge`, le plus important (refonte, 2.5, règle 5), et sa phrase : la version, ou ce
+ * qu’il faut faire.
+ */
 function harnessState(provider: Provider, state: Loadable<ProbeResult> | undefined) {
   const label = PROVIDER_LABEL[provider];
-  const tags: SettingTag[] = [];
-  let description: string | undefined;
-  if (!state || state.status === "loading") tags.push({ label: "Vérification…", tone: "pending" });
-  else if (state.status === "error") {
-    tags.push({ label: "État inconnu", tone: "neutral" });
-    description = `L’état de ${label} n’a pas pu être vérifié : ${state.message}`;
-  } else if (!state.value.installed) {
-    tags.push({ label: "Non installé", tone: "danger" });
-    description = `Installez ${label}, puis connectez-vous dans un terminal ; Alfred le détecte à la prochaine vérification.`;
-  } else {
-    tags.push({ label: state.value.version ? `Installé · ${state.value.version}` : "Installé", tone: "success" });
-    if (state.value.loggedIn === true) tags.push({ label: "Connecté", tone: "success" });
-    if (state.value.loggedIn === false) {
-      tags.push({ label: "Non connecté", tone: "pending" });
-      description = `Connectez-vous à ${label} dans un terminal pour qu’Alfred puisse l’utiliser.`;
-    }
-  }
-  return { tags, description };
+  if (!state || state.status === "loading")
+    return { tag: { label: "Vérification…", tone: "pending" } as SettingTag, description: undefined };
+  if (state.status === "error")
+    return {
+      tag: { label: "État inconnu", tone: "neutral" } as SettingTag,
+      description: `L’état de ${label} n’a pas pu être vérifié : ${state.message}`,
+    };
+  if (!state.value.installed)
+    return {
+      tag: { label: "Non installé", tone: "neutral" } as SettingTag,
+      description: `Pas trouvé sur cet ordinateur. Installez ${label}, puis connectez-vous dans un terminal ; Alfred le détecte à la prochaine vérification.`,
+    };
+  const version = state.value.version ? `Version ${state.value.version}` : undefined;
+  if (state.value.loggedIn === false)
+    return {
+      tag: { label: "Non connecté", tone: "warning" } as SettingTag,
+      description: [version, `Connectez-vous à ${label} dans un terminal pour qu’Alfred puisse l’utiliser.`]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  return {
+    tag: { label: state.value.loggedIn === true ? "Connecté" : "Installé", tone: "success" } as SettingTag,
+    description: version,
+  };
 }
 
-/** Options de modèle : « par défaut », le modèle choisi s’il n’est plus listé, puis les modèles affichés. */
-function modelOptions(
-  list: readonly HarnessModel[],
-  current: string | undefined,
-  defaultLabel: string,
-): SelectOption[] {
-  return [
-    { id: NONE, label: defaultLabel },
-    ...(current && !list.some((model) => model.id === current) ? [{ id: current, label: current }] : []),
-    ...list.map((model) => ({ id: model.id, label: model.name })),
-  ];
+/** Clé d’un modèle dans un menu : le harnais, puis le modèle (vide : son modèle par défaut). */
+const keyOf = (provider: Provider, model?: string) => `${provider}|${model ?? ""}`;
+
+function parseKey(key: string): { provider: Provider; model?: string } {
+  const [provider, model] = key.split("|") as [Provider, string];
+  return { provider, model: model || undefined };
 }
 
-function effortOptions(efforts: readonly string[]): SelectOption[] {
-  return [{ id: NONE, label: "Par défaut" }, ...efforts.map((effort) => ({ id: effort, label: effortLabel(effort) }))];
+/** « Comme les conversations » dans le menu du nommage et des pages. */
+const SAME = "__comme";
+/** « Effort par défaut » dans le menu de l’effort. */
+const DEFAULT_EFFORT = "__defaut";
+
+/** Un choix de modèle avec l’effort gardé s’il existe pour le nouveau modèle (D-450). */
+function withEffort(next: { provider: Provider; model?: string }, effort: string | undefined, models: HarnessModel[]) {
+  const levels = next.model ? (models.find((model) => model.id === next.model)?.efforts ?? []) : [];
+  return {
+    provider: next.provider,
+    ...(next.model ? { model: next.model } : {}),
+    ...(effort && levels.includes(effort) ? { effort } : {}),
+  } satisfies ModelChoice;
 }
 
-const fromOption = (id: string) => (id === NONE ? undefined : id);
+/**
+ * Partie « modèle » d’une ligne `selects` (D-452) : une section par harnais, « Modèle par défaut » puis ses modèles
+ * affichés ; le harnais se déduit du modèle. Une liste en erreur le dit dans sa section. `inherit` ajoute en tête
+ * « Comme les conversations ».
+ */
+function modelPart({
+  value,
+  providers,
+  catalog,
+  errorOf,
+  shownModels,
+  inherit,
+  onChange,
+  onChooseShown,
+}: {
+  value: ModelChoice | null;
+  providers: readonly Provider[];
+  catalog: (provider: Provider) => HarnessModel[];
+  errorOf: (provider: Provider) => string | undefined;
+  shownModels: ShownModels;
+  inherit?: string;
+  onChange: (next: ModelChoice | null) => unknown;
+  onChooseShown: () => void;
+}): SettingSelectPart {
+  // Un harnais choisi puis désinstallé reste affiché : le réglage n’est pas perdu en silence.
+  const listed = value && !providers.includes(value.provider) ? [...providers, value.provider] : providers;
+  const sections: SettingMenuSection[] = listed.map((provider) => {
+    const selected = value?.provider === provider ? value.model : undefined;
+    const shown = shownModelsOf(catalog(provider), shownModels[provider], selected);
+    const error = errorOf(provider);
+    return {
+      title: providers.includes(provider) ? PROVIDER_LABEL[provider] : `${PROVIDER_LABEL[provider]} (non installé)`,
+      options: [
+        { id: keyOf(provider), label: "Modèle par défaut" },
+        // Un modèle choisi absent de la liste (renommé, liste en erreur) reste coché.
+        ...(selected && !shown.some((model) => model.id === selected)
+          ? [{ id: keyOf(provider, selected), label: selected }]
+          : []),
+        ...shown.map((model) => ({ id: keyOf(provider, model.id), label: model.name })),
+        ...(error ? [{ id: `${provider}#erreur`, label: "Liste des modèles", disabledReason: error }] : []),
+      ],
+    };
+  });
+  return {
+    id: "model",
+    label: "Modèle",
+    value: value ? keyOf(value.provider, value.model) : SAME,
+    options: inherit ? [{ options: [{ id: SAME, label: inherit }] }, ...sections] : sections,
+    footerAction: { label: "Choisir les modèles affichés…", onPress: onChooseShown },
+    onChange: (key) => {
+      if (key === SAME) return onChange(null);
+      const next = parseKey(key);
+      return onChange(withEffort(next, value?.effort, catalog(next.provider)));
+    },
+  };
+}
+
+/** Partie « effort » : « Effort par défaut », puis les seuls niveaux du modèle ; sans niveau, la pastille disparaît. */
+function effortPart(
+  value: ModelChoice | null,
+  catalog: (provider: Provider) => HarnessModel[],
+  onChange: (next: ModelChoice) => unknown,
+): SettingSelectPart {
+  const efforts = value?.model
+    ? (catalog(value.provider).find((model) => model.id === value.model)?.efforts ?? [])
+    : [];
+  return {
+    id: "effort",
+    label: "Effort",
+    value: value?.effort ?? DEFAULT_EFFORT,
+    options:
+      value && efforts.length
+        ? [
+            { id: DEFAULT_EFFORT, label: "Effort par défaut" },
+            ...efforts.map((effort) => ({ id: effort, label: effortLabel(effort) })),
+          ]
+        : [],
+    onChange: (effort) => {
+      if (!value) return;
+      const { effort: _previous, ...rest } = value;
+      return onChange(effort === DEFAULT_EFFORT ? rest : { ...rest, effort });
+    },
+  };
+}
 
 /** Choix des modèles affichés d’un harnais : une recherche et une case par modèle. */
 function ShownModelsDialog({
@@ -159,7 +255,7 @@ function ShownModelsDialog({
   };
   const shownCount = models.filter(({ id }) => isShown(id)).length;
   return (
-    <Dialog
+    <Modal
       isOpen
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -176,7 +272,7 @@ function ShownModelsDialog({
       }
     >
       <Stack gap="md">
-        <SearchField
+        <SearchInput
           label={`les modèles ${PROVIDER_LABEL[provider]}`}
           onChange={(criteria) => setQuery(criteria.text)}
         />
@@ -199,7 +295,7 @@ function ShownModelsDialog({
           <EmptyState size="compact" title="Aucun modèle trouvé" description="Modifiez votre recherche." />
         )}
       </Stack>
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -226,99 +322,22 @@ function ButtonsFor({
   );
 }
 
-/**
- * Trois lignes d’un modèle choisi à part de celui des conversations (nommage, pages) : le harnais (ou « comme
- * l’agent »), un de ses modèles affichés, et son raisonnement.
- */
-function modelChoiceRows({
-  id,
-  title,
-  description,
-  subject,
-  inheritLabel,
-  modelDefaultLabel,
-  value,
-  providers,
-  catalog,
-  shownModels,
-  onChange,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  subject: string;
-  inheritLabel: string;
-  modelDefaultLabel: string;
-  value: ModelChoice | null;
-  providers: readonly Provider[];
-  catalog: (provider: Provider) => HarnessModel[];
-  shownModels: ShownModels;
-  onChange: (value: ModelChoice | null) => unknown;
-}): Setting[] {
-  const shown = (provider: Provider) =>
-    shownModelsOf(catalog(provider), shownModels[provider], provider === value?.provider ? value?.model : undefined);
-  const provider = value?.provider;
-  const selected = provider ? catalog(provider).find((model) => model.id === value?.model) : undefined;
-  const rows: Setting[] = [
-    {
-      id: `${id}-provider`,
-      type: "select",
-      label: `Harnais ${subject}`,
-      description: `${title} : ${description.charAt(0).toLocaleLowerCase("fr")}${description.slice(1)}`,
-      value: provider ?? NONE,
-      options: [
-        { id: NONE, label: inheritLabel },
-        // Un harnais réglé puis désinstallé reste affiché : le réglage n’est pas perdu en silence.
-        ...(provider && !providers.includes(provider)
-          ? [{ id: provider, label: `${PROVIDER_LABEL[provider]} (non installé)` }]
-          : []),
-        ...providers.map((item) => ({ id: item, label: PROVIDER_LABEL[item] })),
-      ],
-      onChange: (next) => {
-        if (next === NONE) return onChange(null);
-        const first = shown(next as Provider)[0];
-        return onChange({ provider: next as Provider, ...(first ? { model: first.id } : {}) });
-      },
-    },
-  ];
-  if (provider) {
-    rows.push({
-      id: `${id}-model`,
-      type: "select",
-      label: `Modèle ${subject}`,
-      value: value?.model ?? NONE,
-      options: modelOptions(shown(provider), value?.model, modelDefaultLabel),
-      onChange: (next) => onChange({ provider, ...(fromOption(next) ? { model: next } : {}) }),
-    });
-  }
-  if (value && selected?.efforts.length) {
-    rows.push({
-      id: `${id}-effort`,
-      type: "select",
-      label: `Raisonnement ${subject}`,
-      value: value.effort ?? NONE,
-      options: effortOptions(selected.efforts),
-      onChange: (next) =>
-        onChange({ provider: value.provider, model: value.model, ...(fromOption(next) ? { effort: next } : {}) }),
-    });
-  }
-  return rows;
-}
-
-/** Rubrique « Agent » des Réglages. */
+/** Rubrique « Agent » des Réglages : harnais, choix par défaut, autonomie, éditeur, conversations archivées. */
 export function useAgentSections(): SettingsSection[] {
   const defaults = useAgents((state) => state.defaults);
   const ready = useAgents((state) => state.ready);
   const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
   const probes = useHarnesses((state) => state.probes);
   const installed = useInstalledProviders();
-  /** Harnais affichés : les installés ; tous tant que la première vérification n’est pas finie. */
+  /** Harnais proposés dans les choix : les installés ; tous tant que la première vérification n’est pas finie. */
   const PROVIDERS = installed ?? ALL_PROVIDERS;
   const [models, setModels] = useState<Partial<Record<Provider, Loadable<HarnessModel[]>>>>({});
   const preferences = usePreferences();
   const savePreference = useAgentPreferences((state) => state.save);
   const preferencesStatus = useAgentPreferences((state) => state.status);
   const [choosing, setChoosing] = useState<Provider>();
+  // L’éditeur s’active d’abord ici ; il s’enregistre avec sa commande.
+  const [editorWanted, setEditorWanted] = useState(false);
   const archived = useArchivedSection();
 
   useEffect(() => {
@@ -363,31 +382,39 @@ export function useAgentSections(): SettingsSection[] {
     const loaded = models[provider];
     return loaded?.status === "ready" ? loaded.value : [];
   };
+  const errorOf = (provider: Provider) => {
+    const loaded = models[provider];
+    return loaded?.status === "error"
+      ? `Liste des modèles indisponible : ${loaded.message} Vérifiez que le CLI est installé et connecté.`
+      : undefined;
+  };
 
   const checking = ALL_PROVIDERS.some((provider) => probes[provider]?.status === "loading");
   const none = installed !== null && installed.length === 0;
 
-  const harnessRows: Setting[] = PROVIDERS.map((provider) => {
+  const harnessRows: Setting[] = ALL_PROVIDERS.map((provider) => {
     const list = catalog(provider);
     const shown = preferences.shownModels[provider];
     const shownCount = shown ? list.filter(({ id }) => shown.includes(id)).length : list.length;
-    const { tags, description } = harnessState(provider, probes[provider]);
+    const { tag, description } = harnessState(provider, probes[provider]);
+    const usable = installed === null || installed.includes(provider);
     return {
       id: `harness-${provider}`,
       type: "item",
       label: PROVIDER_LABEL[provider],
       description: [
         description,
-        list.length ? `${shownCount} / ${list.length} modèles affichés` : "Aucun modèle chargé",
+        usable && list.length ? `${shownCount} modèles affichés sur ${list.length}` : undefined,
       ]
         .filter(Boolean)
-        .join(" "),
-      tags,
+        .join(" · "),
+      tags: [tag],
       actions: [
         {
           id: "models",
-          label: `Choisir les modèles de ${PROVIDER_LABEL[provider]}`,
+          label: `Choisir les modèles affichés de ${PROVIDER_LABEL[provider]}`,
           icon: <ListChecks size={16} aria-hidden="true" />,
+          isHidden: !usable,
           isDisabled: !list.length,
           onPress: () => setChoosing(provider),
         },
@@ -395,69 +422,52 @@ export function useAgentSections(): SettingsSection[] {
     };
   });
 
-  const modelRows: Setting[] = PROVIDERS.flatMap((provider): Setting[] => {
-    const label = PROVIDER_LABEL[provider];
-    const loaded = models[provider];
-    const value = defaults.models[provider] ?? {};
-    const list = shownModelsOf(catalog(provider), preferences.shownModels[provider], value.model);
-    const selected = list.find((model) => model.id === value.model);
-    const rows: Setting[] = [
-      {
-        id: `model-${provider}`,
-        type: "select",
-        label: `Modèle de ${label}`,
-        description:
-          loaded?.status === "error"
-            ? `Les modèles de ${label} n’ont pas pu être lus : ${loaded.message} Vérifiez que le CLI est installé et connecté.`
-            : !loaded || loaded.status === "loading"
-              ? "Chargement des modèles…"
-              : undefined,
-        value: value.model ?? NONE,
-        isDisabled: loaded?.status !== "ready",
-        options: modelOptions(list, value.model, "Modèle par défaut"),
-        // Comme dans OneApp, changer de modèle revient à son raisonnement par défaut.
-        onChange: (next) =>
-          save({
-            ...defaults,
-            models: { ...defaults.models, [provider]: { model: fromOption(next), effort: undefined } },
-          }),
-      },
-    ];
-    if (loaded?.status === "error") {
-      rows.push({
-        id: `retry-${provider}`,
-        type: "action",
-        label: `Relire les modèles de ${label}`,
-        action: { id: "retry", label: "Réessayer", onPress: () => loadModels(provider) },
-      });
-    }
-    if (selected?.efforts.length) {
-      rows.push({
-        id: `effort-${provider}`,
-        type: "select",
-        label: `Raisonnement de ${label}`,
-        value: value.effort ?? NONE,
-        options: effortOptions(selected.efforts),
-        onChange: (next) =>
-          save({
-            ...defaults,
-            models: { ...defaults.models, [provider]: { model: value.model, effort: fromOption(next) } },
-          }),
-      });
-    }
-    return rows;
+  // Les choix des conversations : le harnais par défaut et son modèle ; chaque harnais garde le sien.
+  const conversations: ModelChoice = { provider: defaults.provider, ...(defaults.models[defaults.provider] ?? {}) };
+  const saveConversations = (next: ModelChoice | null) => {
+    if (!next) return;
+    return save({
+      ...defaults,
+      provider: next.provider,
+      models: { ...defaults.models, [next.provider]: { model: next.model, effort: next.effort } },
+    });
+  };
+  const chooseShown = (value: ModelChoice | null) => () => setChoosing(value?.provider ?? defaults.provider);
+  const choiceRow = (
+    id: string,
+    label: string,
+    description: string,
+    value: ModelChoice | null,
+    onChange: (next: ModelChoice | null) => unknown,
+    inherit?: string,
+  ): Setting => ({
+    id,
+    type: "selects",
+    label,
+    description,
+    selects: [
+      modelPart({
+        value,
+        providers: PROVIDERS,
+        catalog,
+        errorOf,
+        shownModels: preferences.shownModels,
+        inherit,
+        onChange,
+        onChooseShown: chooseShown(value),
+      }),
+      effortPart(value, catalog, onChange),
+    ],
   });
-
-  const choice = (key: "titling" | "pageModel") => (value: ModelChoice | null) => savePreference(key, value);
-  const autonomy = AUTONOMY.find((level) => level.value === defaults.autonomy);
+  const preference = (key: "titling" | "pageModel") => (value: ModelChoice | null) => savePreference(key, value);
   const textEditor = preferences.textEditor?.command ?? "";
+  const editorOn = Boolean(textEditor) || editorWanted;
 
   const sections: SettingsSection[] = [
     {
       id: "harnesses",
       title: "Harnais",
-      description:
-        "Alfred pilote le CLI de l’agent installé sur ce poste. Installation et connexion se font dans un terminal.",
+      description: "Les agents installés sur cet ordinateur. Installation et connexion se font dans un terminal.",
       actions: [
         {
           id: "check",
@@ -499,81 +509,51 @@ export function useAgentSections(): SettingsSection[] {
   ];
 
   if (!none) {
-    sections.push(
-      {
-        id: "conversations",
-        title: "Conversations",
-        description:
-          "Choix utilisés pour toute nouvelle conversation. Ils s’appliquent dès qu’ils sont modifiés ; chaque conversation peut les changer.",
-        settings: [
-          {
-            id: "provider",
-            type: "select",
-            label: "Harnais par défaut",
-            description: "L’agent qui répond quand vous ouvrez une conversation.",
-            value: defaults.provider,
-            options: PROVIDERS.map((provider) => ({ id: provider, label: PROVIDER_LABEL[provider] })),
-            onChange: (provider) => save({ ...defaults, provider: provider as Provider }),
-          },
-        ],
-      },
-      {
-        id: "models",
-        title: "Modèle et raisonnement",
-        description:
-          "Le modèle et le niveau de raisonnement de chaque harnais. Un modèle masqué reste utilisable s’il est déjà choisi.",
-        settings: [
-          ...modelRows,
-          ...modelChoiceRows({
-            id: "titling",
-            title: "Nommage",
-            description: "Le modèle qui donne un nom aux conversations d’après leur premier message.",
-            subject: "du nommage",
-            inheritLabel: "Comme les conversations",
-            modelDefaultLabel: "Modèle par défaut",
-            value: preferences.titling,
-            providers: PROVIDERS,
-            catalog,
-            shownModels: preferences.shownModels,
-            onChange: choice("titling"),
-          }),
-        ],
-      },
-      {
-        id: "pages",
-        title: "Dans les pages",
-        description: "Pour résumer, classer ou rédiger depuis vos pages et vos fonctions.",
-        settings: modelChoiceRows({
-          id: "page-model",
-          title: "Modèle des pages",
-          description: "« Comme l’agent » reprend le harnais, le modèle et le raisonnement des conversations.",
-          subject: "des pages",
-          inheritLabel: "Comme l’agent",
-          modelDefaultLabel: "Modèle de l’agent pour ce harnais",
-          value: preferences.pageModel,
-          providers: PROVIDERS,
-          catalog,
-          shownModels: preferences.shownModels,
-          onChange: choice("pageModel"),
-        }),
-      },
-    );
+    sections.push({
+      id: "defaults",
+      title: "Par défaut",
+      description: "Le modèle et l’effort de départ. Chaque conversation peut les changer.",
+      isLoading: installed === null,
+      settings: [
+        choiceRow(
+          "conversations",
+          "Conversations",
+          "L’agent qui répond quand vous ouvrez une conversation.",
+          conversations,
+          saveConversations,
+        ),
+        choiceRow(
+          "titling",
+          "Nommage",
+          "Le modèle qui donne un nom aux conversations d’après leur premier message.",
+          preferences.titling,
+          preference("titling"),
+          "Comme les conversations",
+        ),
+        choiceRow(
+          "page-model",
+          "Pages et fonctions",
+          "Pour résumer, classer ou rédiger depuis vos pages et vos fonctions.",
+          preferences.pageModel,
+          preference("pageModel"),
+          "Comme les conversations",
+        ),
+      ],
+    });
   }
 
   sections.push(
     {
       id: "autonomy",
-      title: "Autonomie par défaut",
-      description: "Ce que l’agent peut faire sans vous demander. Chaque conversation peut la changer.",
+      title: "Autonomie",
       settings: [
         {
           id: "autonomy",
-          type: "select",
+          type: "choice",
           label: "Autonomie par défaut",
-          description: autonomy?.description,
+          description: "Ce que l’agent peut faire sans vous demander. Chaque conversation peut la changer.",
           value: defaults.autonomy,
-          width: "lg",
-          options: AUTONOMY.map((level) => ({ id: level.value, label: level.label })),
+          options: AUTONOMY.map((level) => ({ id: level.value, label: level.label, description: level.description })),
           onChange: (value) => save({ ...defaults, autonomy: value as Autonomy }),
         },
       ],
@@ -582,28 +562,35 @@ export function useAgentSections(): SettingsSection[] {
       id: "text-editor",
       title: "Éditeur de texte",
       description: "Ouvre le dossier de travail d’une conversation depuis la barre de la page Agent.",
-      actions: [
-        {
-          id: "disable",
-          label: "Désactiver l’éditeur de texte",
-          icon: <X size={16} aria-hidden="true" />,
-          isHidden: !textEditor,
-          onPress: () => savePreference("textEditor", null),
-        },
-      ],
       settings: [
         {
-          id: "command",
-          type: "text",
-          label: "Commande de lancement",
-          description: `Insérez ${TEXT_EDITOR_DIRECTORY_PLACEHOLDER} à l’endroit où le dossier doit être transmis. Les guillemets sont nécessaires si le chemin contient des espaces.`,
-          value: textEditor,
-          width: "lg",
+          id: "enabled",
+          type: "switch",
+          label: "Activer l’éditeur de texte",
+          value: editorOn,
           isDisabled: preferencesStatus === "loading",
-          placeholder: `code --reuse-window "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"`,
-          validate: (value) => (value.trim() ? validateTextEditorCommand(value) : null),
-          onChange: (value) => savePreference("textEditor", value.trim() ? { command: value.trim() } : null),
+          onChange: async (on) => {
+            setEditorWanted(on);
+            if (!on && textEditor) await savePreference("textEditor", null);
+          },
         },
+        ...(editorOn
+          ? [
+              {
+                id: "command",
+                type: "text",
+                label: "Commande de lancement",
+                description: `Insérez ${TEXT_EDITOR_DIRECTORY_PLACEHOLDER} à l’endroit où le dossier doit être transmis. Les guillemets sont nécessaires si le chemin contient des espaces.`,
+                value: textEditor,
+                width: "lg",
+                isDisabled: preferencesStatus === "loading",
+                placeholder: `code --reuse-window "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"`,
+                validate: (value: string) => (value.trim() ? validateTextEditorCommand(value) : null),
+                onChange: (value: string) =>
+                  savePreference("textEditor", value.trim() ? { command: value.trim() } : null),
+              } satisfies Setting,
+            ]
+          : []),
       ],
     },
     archived,

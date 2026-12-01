@@ -1,19 +1,9 @@
 /**
- * Rubriques « Général » et « Apparence » des Réglages, décrites par données pour `SettingsPage` de Socle : les
- * espaces de travail, les sauvegardes, les modèles locaux, les accès accordés et l’historique ; le mode clair ou
- * sombre, la densité et la couleur d’accent.
+ * Rubriques « Général » et « Apparence et menu » des Réglages, décrites par données pour `SettingsPage` de Socle :
+ * les espaces de travail, les sauvegardes, les modèles locaux et l’historique ; le mode clair ou sombre, la densité
+ * et la couleur d’accent, puis l’ordre du menu.
  */
-import {
-  ArrowRightLeft,
-  FolderOpen,
-  FolderSearch,
-  History,
-  Pencil,
-  RefreshCw,
-  RotateCcw,
-  Undo2,
-  X,
-} from "lucide-react";
+import { ArrowRightLeft, FolderOpen, FolderSearch, History, House, Pencil, Undo2, type X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -129,7 +119,12 @@ export function describeResource(resource: string, snapshot: Snapshot | null | u
  * Charge une liste au montage et la relit sur demande ; garde la dernière liste en cas d’échec de relecture. `space`
  * est le chemin de l’espace ouvert : rien n’est lu sans lui, et tout se relit quand il change.
  */
-function useList<Item>(command: string, args: Record<string, unknown>, events: string[], space: string | undefined) {
+export function useList<Item>(
+  command: string,
+  args: Record<string, unknown>,
+  events: string[],
+  space: string | undefined,
+) {
   const [items, setItems] = useState<Item[]>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -242,7 +237,7 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
       {
         id: "welcome",
         label: "Revoir l’accueil",
-        icon: icon(RotateCcw),
+        icon: icon(House),
         onPress: () => startWelcome(true),
       },
     ],
@@ -523,87 +518,9 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
   };
 }
 
-type GrantRow = Grant & { id: string; who: string; what: string; access: string; since: string };
-
 /**
- * La première colonne nomme l’accès en entier (qui, puis à quoi) : `Table` en fait le titre de la ligne, repris par
- * l’action « Retirer l’accès » (Table.md). Deux accès d’une même page à deux clients ont ainsi deux noms distincts.
- */
-const GRANT_COLUMNS: TableColumn[] = [
-  { id: "access", label: "Accès", sortable: true },
-  { id: "since", label: "Depuis", width: 150 },
-];
-
-function useGrantsSection(snapshot: Snapshot | null): SettingsSection {
-  const grants = useList<Grant>("grants.list", {}, [], snapshot?.path);
-  const confirm = useConfirm();
-
-  const revoke = async (grant: GrantRow) => {
-    const accepted = await confirm({
-      title: `Retirer l’accès de ${grant.who} à ${grant.what} ?`,
-      message: "Au prochain usage, Alfred vous redemandera votre accord avant de laisser faire.",
-      confirmLabel: "Retirer",
-      tone: "danger",
-    });
-    if (!accepted) return;
-    try {
-      await invoke("grants.revoke", { subject: grant.subject, resource: grant.resource });
-      notify({ title: "Accès retiré", description: `${grant.who} → ${grant.what}`, tone: "success" });
-      await grants.reload();
-    } catch (failure) {
-      notify({ title: "L’accès n’a pas été retiré", description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  const rows: GrantRow[] = (grants.items ?? [])
-    .map((grant) => ({
-      ...grant,
-      id: `${grant.subject}|${grant.resource}`,
-      who: describeSubject(grant.subject, snapshot),
-      what: describeResource(grant.resource, snapshot),
-      since: formatDate(grant.grantedAt),
-    }))
-    .map((row) => ({ ...row, access: `${row.who} · ${row.what}` }));
-
-  return {
-    id: "grants",
-    title: "Accès accordés",
-    description:
-      "Quand une page ou une fonction veut utiliser un client ou la fonction d’un autre module, Alfred vous demande votre accord une fois, puis s’en souvient.",
-    actions: [{ id: "reload", label: "Actualiser les accès", icon: icon(RefreshCw), onPress: grants.reload }],
-    content: grants.error ? (
-      <Alert announce tone="danger" title="Les accès accordés n’ont pas pu être lus">
-        {grants.error}
-      </Alert>
-    ) : grants.items === undefined ? (
-      <LoadingRows label="Chargement des accès…" />
-    ) : rows.length === 0 ? (
-      <EmptyState
-        size="compact"
-        title="Aucun accès accordé"
-        description="Aucune page n’a encore demandé d’accès à un client ou à une fonction d’un autre module."
-      />
-    ) : (
-      <Table
-        label="Accès accordés"
-        columns={GRANT_COLUMNS}
-        rows={rows}
-        density="compact"
-        isLoading={grants.loading}
-        rowActions={(grant) => [
-          {
-            icon: icon(X),
-            label: "Retirer l’accès",
-            onPress: () => void revoke(grant),
-          },
-        ]}
-      />
-    ),
-  };
-}
-
-/**
- * Rubrique « Général » : les espaces de travail, les sauvegardes, les modèles locaux, les accès et l’historique.
+ * Rubrique « Général » : les espaces de travail, les sauvegardes, les modèles locaux et l’historique. Les accès
+ * accordés sont dans la rubrique « Accès ».
  * Sans espace ouvert, une seule section le dit ; les crochets tournent quand même, sans rien lire.
  */
 export function useSpaceSections(): SettingsSection[] {
@@ -614,7 +531,6 @@ export function useSpaceSections(): SettingsSection[] {
     useSemanticSection(),
     useDecisionsSection(),
     useModelSourceSection(),
-    useGrantsSection(snapshot ?? null),
     useHistorySection(snapshot ?? null),
   ];
   // L’interface d’abord : les titres des sections tout de suite, chacune attend l’espace de travail.

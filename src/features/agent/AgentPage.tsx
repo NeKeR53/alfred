@@ -21,7 +21,7 @@ import { ConversationList, GitSummaryPill, useWorkspaceGit } from "./Conversatio
 import { setCoordinator } from "./delegation";
 import { PROVIDER_LABEL } from "./harness";
 import { type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
-import { modelChoiceLabel, useHarnessModels, usePreferences } from "./panel/ModelPicker";
+import { modelChoiceLabel, useHarnessModels, usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 import "./agent.css";

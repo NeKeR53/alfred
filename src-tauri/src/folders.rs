@@ -94,6 +94,22 @@ pub fn list(state: &AppState, module: &str) -> AppResult<Vec<Folder>> {
     Ok(load_all(state)?.remove(&key(&space.root, module)).unwrap_or_default())
 }
 
+/// Dossiers accordés dans l’espace ouvert, tous modules confondus, avec leur module (Réglages › Accès).
+pub fn list_all(state: &AppState) -> AppResult<Vec<Value>> {
+    let space = state.space()?;
+    let prefix = key(&space.root, "");
+    let mut all = Vec::new();
+    for (owner, folders) in load_all(state)? {
+        let Some(module) = owner.strip_prefix(&prefix) else { continue };
+        for folder in folders {
+            let mut entry = serde_json::to_value(&folder)?;
+            entry["module"] = json!(module);
+            all.push(entry);
+        }
+    }
+    Ok(all)
+}
+
 /// Dossier `id` accordé au module.
 pub fn get(state: &AppState, module: &str, id: &str) -> AppResult<Folder> {
     list(state, module)?.into_iter().find(|folder| folder.id == id).ok_or_else(|| {
@@ -843,6 +859,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     match command {
         // Fiche du module (Réglages › Modules) : la coquille, jamais un cadre.
         "folders.list" => Some(arg::<String>(args, "module").and_then(|module| list(state, &module)).map(|folders| json!(folders))),
+        // Réglages › Accès : les dossiers de tous les modules de l’espace ouvert.
+        "folders.listAll" => Some(list_all(state).map(|folders| json!(folders))),
         "folders.revoke" => Some((|| {
             let module: String = arg(args, "module")?;
             revoke(state, &module, &arg::<String>(args, "folder")?)?;

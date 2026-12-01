@@ -30,7 +30,7 @@ vi.mock("./store", () => ({
 import { RELAUNCH_MESSAGE, RESUME_MESSAGE, RETURN_CONTRACT, runReadyTasks } from "./delegation";
 import { listModels } from "./harness";
 import { INTERFACE_ID } from "./harness/native";
-import { modelChoiceLabel } from "./panel/ModelPicker";
+import { modelChoiceLabel } from "./panel/agentPreferences";
 
 /** Une tâche prête, telle que `agents.tasks.claim` la rend. */
 const claimed = (harness: Record<string, unknown>) => ({

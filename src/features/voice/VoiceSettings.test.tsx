@@ -16,6 +16,7 @@ vi.hoisted(() => {
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
+import { useVoice } from "./store";
 import { useVoiceSections } from "./VoiceSettings";
 
 const render = (_node?: unknown) => renderSections(useVoiceSections, "Voix");
@@ -249,4 +250,19 @@ it("Whisper : passer d’un niveau téléchargé à l’autre, puis en supprimer
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("voice.whisper.remove", { level: "small" });
   expect(await screen.findByRole("button", { name: "Télécharger Whisper small" })).toBeInTheDocument();
   expect(within(row("Whisper tiny")).getByText("Utilisé")).toBeVisible();
+});
+
+// Refonte des Réglages, 2.6 : l’état de la voix n’a qu’une source, `status`. Un autre réglage ne réécrit pas une copie
+// périmée de la dictée par-dessus.
+it("garde la dictée de l’état quand on change un autre réglage", async () => {
+  const user = userEvent.setup();
+  render();
+  await screen.findByRole("button", { name: /Langue de la dictée/ });
+  await waitFor(() => expect(useVoice.getState().status).toBeDefined());
+  useVoice.setState({ status: { ...status(), dictation: false, readNotifications: true, pauseSendMs: 2000 } });
+  expect(await screen.findByText("La dictée est bloquée : aucun micro ne s’ouvre.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Langue de la dictée/ }));
+  await user.click(await screen.findByRole("option", { name: "Anglais" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({ language: "en", dictation: false, readNotifications: true, pauseSendMs: 2000 });
 });

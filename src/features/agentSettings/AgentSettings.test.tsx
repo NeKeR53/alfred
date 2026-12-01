@@ -27,9 +27,9 @@ import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { checkHarnesses, listModels, type Provider, useHarnesses } from "../agent/harness";
 import { probe } from "../agent/harness/native";
-import { useAgentPreferences } from "../agent/panel/ModelPicker";
+import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
-import { optionsOf, pickOption, pressRowAction, renderSections, selectButton } from "../space/sections.test-helper";
+import { pressRowAction, renderSections } from "../space/sections.test-helper";
 import { useAgentSections, validateTextEditorCommand } from "./AgentSettings";
 
 const renderAgent = () => renderSections(useAgentSections, "Agent");
@@ -90,70 +90,103 @@ beforeEach(async () => {
 const lastDefaults = () => settings.filter((item) => item.key === "agents.defaults").at(-1)?.value;
 const lastSetting = (key: string) => settings.filter((item) => item.key === key).at(-1)?.value;
 
-it("montre l’état des harnais et enregistre harnais, modèle, effort et autonomie par défaut", async () => {
-  const user = userEvent.setup();
-  renderAgent();
+/** La pastille d’une ligne `selects` : « <valeur> : <partie> », dans le groupe nommé par la ligne. */
+const chip = (row: string, part: "Modèle" | "Effort") =>
+  within(screen.getByRole("group", { name: row })).queryByRole("button", { name: new RegExp(` : ${part}$`) });
 
-  // État des CLI installés, en toutes lettres ; OpenCode, absent de ce poste, n’apparaît nulle part.
-  expect(await screen.findByText("Installé · 2.1.0")).toBeInTheDocument();
-  expect(screen.getByText("Connecté")).toBeInTheDocument();
+/** Ouvre la pastille d’une ligne et rend les choix de son menu (titres de section compris dans les groupes). */
+async function openChip(user: ReturnType<typeof userEvent.setup>, row: string, part: "Modèle" | "Effort") {
+  await waitFor(() => expect(chip(row, part)).not.toBeNull());
+  await user.click(chip(row, part) as HTMLElement);
+  return screen.findByRole("menu");
+}
+
+async function pick(user: ReturnType<typeof userEvent.setup>, row: string, part: "Modèle" | "Effort", option: string) {
+  const menu = await openChip(user, row, part);
+  await user.click(within(menu).getByRole("menuitemradio", { name: option }));
+}
+
+it("montre une ligne par harnais, avec un seul état", async () => {
+  renderAgent();
+  // Un seul Badge par ligne, le plus important ; OpenCode, absent de ce poste, le dit.
+  expect(await screen.findByText("Connecté")).toBeInTheDocument();
   expect(screen.getByText("Non connecté")).toBeInTheDocument();
-  expect(screen.queryByText("Non installé")).not.toBeInTheDocument();
-  expect(screen.queryByText("OpenCode")).not.toBeInTheDocument();
+  expect(screen.getByText("Non installé")).toBeInTheDocument();
+  expect(screen.getByText(/Version 2\.1\.0/)).toBeInTheDocument();
+  expect(screen.queryByText(/Installé ·/)).toBeNull();
+  // Les modèles d’un harnais non installé ne se lisent pas.
   expect(listModels).not.toHaveBeenCalledWith("opencode", expect.anything());
   expect(listModels).toHaveBeenCalledWith("codex", "/tmp/espace");
+  expect(screen.queryByRole("button", { name: "Choisir les modèles affichés de OpenCode" })).toBeNull();
+});
 
-  // Un catalogue illisible est signalé sans bloquer le reste de l’écran.
-  expect(await screen.findByText(/Les modèles de Codex n’ont pas pu être lus : Non connecté\./)).toBeInTheDocument();
-  expect(await selectButton("Modèle de Codex")).toBeDisabled();
+it("enregistre le modèle et l’effort des conversations dans deux pastilles", async () => {
+  const user = userEvent.setup();
+  renderAgent();
+  await waitFor(() => expect(chip("Conversations", "Modèle")).toHaveTextContent("Modèle par défaut"));
+  // Le modèle par défaut n’a qu’un niveau : pas de pastille d’effort.
+  expect(chip("Conversations", "Effort")).toBeNull();
 
-  // Harnais par défaut : appliqué dès le choix.
-  await pickOption(user, "Harnais par défaut", "Codex");
-  await waitFor(() => expect(lastDefaults()).toMatchObject({ provider: "codex" }));
+  // Une section par harnais installé ; un catalogue illisible le dit dans sa section, sans bloquer le reste.
+  const menu = await openChip(user, "Conversations", "Modèle");
+  const groups = within(menu).getAllByRole("group");
+  expect(groups[0]).toHaveAccessibleName("Claude Code");
+  expect(groups[1]).toHaveAccessibleName("Codex");
+  expect(within(menu).getByText(/Liste des modèles indisponible : Non connecté\./)).toBeInTheDocument();
+  await user.click(within(menu).getByRole("menuitemradio", { name: "Opus" }));
+  await waitFor(() =>
+    expect(lastDefaults()).toMatchObject({ provider: "claude", models: { claude: { model: "opus" } } }),
+  );
 
-  // Modèle puis raisonnement, sur les seuls niveaux du modèle choisi.
-  await waitFor(async () => expect(await selectButton("Modèle de Claude Code")).toBeEnabled());
-  expect(screen.queryByRole("button", { name: /Raisonnement de Claude Code/ })).toBeNull();
-  await pickOption(user, "Modèle de Claude Code", "Opus");
-  await waitFor(() => expect(lastDefaults()).toMatchObject({ models: { claude: { model: "opus" } } }));
-  expect(await optionsOf(user, "Raisonnement de Claude Code")).toHaveLength(4);
-  await pickOption(user, "Raisonnement de Claude Code", /lev|haut/i);
+  // L’effort : « Effort par défaut », puis les seuls niveaux du modèle.
+  const efforts = await openChip(user, "Conversations", "Effort");
+  expect(
+    within(efforts)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["Effort par défaut", "Faible", "Moyen", "Élevé"]);
+  await user.click(within(efforts).getByRole("menuitemradio", { name: "Élevé" }));
   await waitFor(() => expect(lastDefaults()).toMatchObject({ models: { claude: { model: "opus", effort: "high" } } }));
-  // Un autre modèle repart de son raisonnement par défaut.
-  await pickOption(user, "Modèle de Claude Code", "Haiku");
+
+  // Un modèle sans ce niveau repart de l’effort par défaut.
+  await pick(user, "Conversations", "Modèle", "Haiku");
   await waitFor(() => expect(lastDefaults()).toMatchObject({ models: { claude: { model: "haiku" } } }));
   expect((lastDefaults() as { models: { claude: { effort?: string } } }).models.claude.effort).toBeUndefined();
 
-  // Réessayer le catalogue de Codex une fois connecté.
+  // Le harnais se déduit du modèle.
   codexModelsFail = false;
-  await user.click(screen.getByRole("button", { name: "Réessayer" }));
-  await waitFor(async () => expect(await selectButton("Modèle de Codex")).toBeEnabled());
-
-  // Autonomie : le niveau choisi est expliqué.
-  expect(
-    screen.getByText(/carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau/),
-  ).toBeVisible();
-  await pickOption(user, "Autonomie par défaut", "Accord à chaque action");
-  await waitFor(() => expect(lastDefaults()).toMatchObject({ autonomy: "strict" }));
-
-  // Un échec d’enregistrement remet la valeur précédente.
-  settingsFail = true;
-  await pickOption(user, "Autonomie par défaut", "Autonomie totale");
-  await waitFor(() => expect(useAgents.getState().defaults.autonomy).toBe("strict"));
-  await waitFor(async () =>
-    expect(await selectButton("Autonomie par défaut")).toHaveTextContent("Accord à chaque action"),
+  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
+  await pick(user, "Conversations", "Modèle", "GPT-5");
+  await waitFor(() =>
+    expect(lastDefaults()).toMatchObject({ provider: "codex", models: { codex: { model: "gpt-5" } } }),
   );
 });
 
-it("choisit les modèles affichés d’un harnais, depuis sa ligne d’état comme dans OneApp", async () => {
+it("règle l’autonomie par trois choix visibles, et rétablit après un échec", async () => {
   const user = userEvent.setup();
   renderAgent();
-  expect(await screen.findByText(/2 \/ 2 modèles affichés/)).toBeInTheDocument();
+  const group = await screen.findByRole("radiogroup", { name: "Autonomie par défaut" });
+  expect(within(group).getAllByRole("radio")).toHaveLength(3);
+  expect(within(group).getByRole("radio", { name: /Libre dans ses dossiers/ })).toBeChecked();
+  expect(within(group).getByText(/carte d’accord pour lancer une commande/)).toBeVisible();
+  await user.click(within(group).getByRole("radio", { name: /Accord à chaque action/ }));
+  await waitFor(() => expect(lastDefaults()).toMatchObject({ autonomy: "strict" }));
+
+  settingsFail = true;
+  await user.click(within(group).getByRole("radio", { name: /Autonomie totale/ }));
+  await waitFor(() => expect(useAgents.getState().defaults.autonomy).toBe("strict"));
+  await waitFor(() => expect(within(group).getByRole("radio", { name: /Accord à chaque action/ })).toBeChecked());
+});
+
+it("choisit les modèles affichés d’un harnais, depuis sa ligne ou le pied du menu", async () => {
+  const user = userEvent.setup();
+  renderAgent();
+  expect(await screen.findByText(/2 modèles affichés sur 2/)).toBeInTheDocument();
   // Vérifier les harnais relit aussi leurs modèles.
   vi.mocked(listModels).mockClear();
   await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
   await waitFor(() => expect(listModels).toHaveBeenCalledWith("claude", "/tmp/espace"));
-  await pressRowAction(user, "Claude Code", "Choisir les modèles de Claude Code");
+  await pressRowAction(user, "Claude Code", "Choisir les modèles affichés de Claude Code");
   const dialog = await screen.findByRole("dialog", { name: "Modèles Claude Code" });
   expect(within(dialog).getByText(/2 affichés sur 2/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("checkbox", { name: /Haiku/ }));
@@ -162,48 +195,41 @@ it("choisit les modèles affichés d’un harnais, depuis sa ligne d’état com
   // La recherche filtre la liste sans rien changer.
   await user.type(within(dialog).getByRole("combobox", { name: /modèles Claude Code/ }), "opu");
   await waitFor(() => expect(within(dialog).queryByRole("checkbox", { name: /Haiku/ })).toBeNull());
-  await user.click(within(dialog).getByRole("button", { name: "Tout afficher" }));
-  await waitFor(() => expect(lastSetting("agents.shownModels")).toEqual({}));
   await user.click(within(dialog).getByRole("button", { name: "Tout masquer" }));
   await waitFor(() => expect(lastSetting("agents.shownModels")).toEqual({ claude: [] }));
   await user.click(within(dialog).getByRole("button", { name: "Fermer" }));
-  expect(await screen.findByText(/0 \/ 2 modèles affichés/)).toBeInTheDocument();
-  // Masqués, les modèles ne sont plus proposés comme modèle par défaut.
-  expect(await optionsOf(user, "Modèle de Claude Code")).toEqual(["Modèle par défaut"]);
+  expect(await screen.findByText(/0 modèles affichés sur 2/)).toBeInTheDocument();
+  // Masqués, les modèles ne sont plus proposés ; le pied du menu rouvre le choix.
+  const menu = await openChip(user, "Conversations", "Modèle");
+  const [claude] = within(menu).getAllByRole("group");
+  expect(
+    within(claude)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["Modèle par défaut"]);
+  await user.click(within(menu).getByRole("menuitem", { name: "Choisir les modèles affichés…" }));
+  expect(await screen.findByRole("dialog", { name: "Modèles Claude Code" })).toBeInTheDocument();
 });
 
-it("enregistre le modèle de nommage, « Comme les conversations » par défaut", async () => {
+it("enregistre le nommage et les pages, « Comme les conversations » par défaut", async () => {
   const user = userEvent.setup();
   renderAgent();
-  expect(await selectButton("Harnais du nommage")).toHaveTextContent("Comme les conversations");
-  expect(screen.queryByRole("button", { name: /Modèle du nommage/ })).toBeNull();
-  await waitFor(async () => expect(await selectButton("Modèle de Claude Code")).toBeEnabled());
-  await pickOption(user, "Harnais du nommage", "Claude Code");
+  await waitFor(() => expect(chip("Nommage", "Modèle")).toHaveTextContent("Comme les conversations"));
+  expect(chip("Nommage", "Effort")).toBeNull();
+  await waitFor(() => expect(chip("Conversations", "Modèle")).not.toBeNull());
+  await pick(user, "Nommage", "Modèle", "Opus");
   await waitFor(() => expect(lastSetting("agents.titling")).toEqual({ provider: "claude", model: "opus" }));
-  await pickOption(user, "Raisonnement du nommage", /bas|faible|low/i);
+  await pick(user, "Nommage", "Effort", "Faible");
   await waitFor(() =>
     expect(lastSetting("agents.titling")).toEqual({ provider: "claude", model: "opus", effort: "low" }),
   );
-  await pickOption(user, "Harnais du nommage", "Comme les conversations");
+  await pick(user, "Nommage", "Modèle", "Comme les conversations");
   await waitFor(() => expect(lastSetting("agents.titling")).toBeNull());
-});
 
-it("enregistre le modèle des pages, « Comme l’agent » par défaut", async () => {
-  const user = userEvent.setup();
-  renderAgent();
-  expect(screen.getByRole("heading", { name: "Dans les pages" })).toBeInTheDocument();
-  expect(screen.getByText(/Pour résumer, classer ou rédiger depuis vos pages/)).toBeInTheDocument();
-  expect(await optionsOf(user, "Harnais des pages")).toEqual(["Comme l’agent", "Claude Code", "Codex"]);
-  await waitFor(async () => expect(await selectButton("Modèle de Claude Code")).toBeEnabled());
-  await pickOption(user, "Harnais des pages", "Claude Code");
-  await waitFor(() => expect(lastSetting("agents.pageModel")).toEqual({ provider: "claude", model: "opus" }));
-  await pickOption(user, "Modèle des pages", "Haiku");
+  await pick(user, "Pages et fonctions", "Modèle", "Haiku");
   await waitFor(() => expect(lastSetting("agents.pageModel")).toEqual({ provider: "claude", model: "haiku" }));
-  // Le modèle des pages ne touche ni à celui de l’agent ni au nommage.
+  // Le modèle des pages ne touche ni à celui des conversations.
   expect(lastDefaults()).toBeUndefined();
-  expect(lastSetting("agents.titling")).toBeUndefined();
-  await pickOption(user, "Harnais des pages", "Comme l’agent");
-  await waitFor(() => expect(lastSetting("agents.pageModel")).toBeNull());
 });
 
 it("garde visible un harnais réglé pour les pages puis désinstallé", async () => {
@@ -213,14 +239,17 @@ it("garde visible un harnais réglé pour les pages puis désinstallé", async (
     status: "ready",
   });
   renderAgent();
-  expect(await selectButton("Harnais des pages")).toHaveTextContent("OpenCode (non installé)");
-  expect(await optionsOf(user, "Harnais des pages")).toContain("OpenCode (non installé)");
+  const menu = await openChip(user, "Pages et fonctions", "Modèle");
+  expect(within(menu).getByRole("group", { name: "OpenCode (non installé)" })).toBeInTheDocument();
+  expect(within(menu).getByRole("menuitemradio", { name: "Modèle par défaut", checked: true })).toBeInTheDocument();
 });
 
-it("enregistre la commande de l’éditeur quand elle est valide, et la désactive", async () => {
+it("active l’éditeur de texte, enregistre une commande valide, puis le désactive", async () => {
   const user = userEvent.setup();
   renderAgent();
-  const input = screen.getByRole("textbox", { name: "Commande de lancement" });
+  expect(screen.queryByRole("textbox", { name: "Commande de lancement" })).toBeNull();
+  await user.click(await screen.findByRole("switch", { name: "Activer l’éditeur de texte" }));
+  const input = await screen.findByRole("textbox", { name: "Commande de lancement" });
   await waitFor(() => expect(input).toBeEnabled());
   await user.type(input, "code{Enter}");
   expect(await screen.findByText("Ajoutez {{directory}} pour transmettre le dossier à l’éditeur.")).toBeInTheDocument();
@@ -228,8 +257,9 @@ it("enregistre la commande de l’éditeur quand elle est valide, et la désacti
   await user.clear(input);
   await user.type(input, 'code -n "{{{{directory}}"{Enter}');
   await waitFor(() => expect(lastSetting("agents.textEditor")).toEqual({ command: 'code -n "{{directory}}"' }));
-  await user.click(await screen.findByRole("button", { name: "Désactiver l’éditeur de texte" }));
+  await user.click(screen.getByRole("switch", { name: "Activer l’éditeur de texte" }));
   await waitFor(() => expect(lastSetting("agents.textEditor")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Commande de lancement" })).toBeNull());
 });
 
 it("valide la commande de l’éditeur comme OneApp", () => {

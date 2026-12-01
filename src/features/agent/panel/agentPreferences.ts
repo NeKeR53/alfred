@@ -1,19 +1,10 @@
 import { useEffect, useState } from "react";
-import { ChatOptionButton, Popover, RadioButtonGroup, Select } from "socle-ui";
 import { create } from "zustand";
-import { Stack } from "../../../kit";
 import { invoke } from "../../../lib/native";
 import { effortLabel } from "../effort";
-import {
-  ALL_PROVIDERS,
-  type HarnessModel,
-  listModels,
-  PROVIDER_LABEL,
-  type Provider,
-  useInstalledProviders,
-} from "../harness";
-import { EffortSlider } from "./EffortSlider";
+import { type HarnessModel, listModels, PROVIDER_LABEL, type Provider } from "../harness";
 
+/** Choix du modèle de l’agent : le harnais, l’un de ses modèles (absent : son modèle par défaut) et l’effort. */
 export interface ModelChoice {
   provider: Provider;
   model?: string;
@@ -113,11 +104,12 @@ export function shownModelsOf(
  * Modèles d’un harnais, relus quand le harnais ou le dossier change, avec l’erreur de lecture s’il y en a une : une
  * liste vide sans raison laissait l’utilisateur sans piste (harnais absent, serveur qui ne répond pas…).
  */
-export function useHarnessCatalog(provider: Provider, cwd: string) {
+export function useHarnessCatalog(provider: Provider, cwd: string, enabled = true) {
   const [catalog, setCatalog] = useState<{ models: HarnessModel[]; error?: string }>({ models: [] });
   useEffect(() => {
     let active = true;
     setCatalog({ models: [] });
+    if (!enabled) return;
     listModels(provider, cwd).then(
       (models) => active && setCatalog({ models }),
       (failure: unknown) =>
@@ -130,7 +122,7 @@ export function useHarnessCatalog(provider: Provider, cwd: string) {
     return () => {
       active = false;
     };
-  }, [provider, cwd]);
+  }, [provider, cwd, enabled]);
   return catalog;
 }
 
@@ -145,115 +137,3 @@ export function modelChoiceLabel(choice: ModelChoice, models: readonly HarnessMo
   const effort = choice.effort ? effortLabel(choice.effort).toLocaleLowerCase("fr") : undefined;
   return [model ?? `${PROVIDER_LABEL[choice.provider]} · modèle par défaut`, effort].filter(Boolean).join(" · ");
 }
-
-/**
- * Choix du modèle d’une conversation, assemblé selon D-380 : un `ChatOptionButton` (modèle, puis raisonnement en
- * valeur) ouvre un `Popover` de champs sans titre. Le harnais en boutons radio (propre à Alfred), le modèle en liste
- * (les seuls modèles affichés dans les réglages, plus celui déjà choisi), puis le raisonnement en curseur à crans sur
- * les seuls niveaux que ce modèle propose. Le harnais ne change plus une fois la conversation commencée : la session
- * de l’agent y reste attachée.
- */
-export function ModelPicker({
-  value,
-  cwd,
-  providerLocked,
-  disabled,
-  onChange,
-  placement = "above",
-}: {
-  value: ModelChoice;
-  cwd: string;
-  providerLocked?: boolean;
-  disabled?: boolean;
-  onChange: (choice: ModelChoice) => void;
-  placement?: "above" | "below";
-}) {
-  const [open, setOpen] = useState(false);
-  const { models, error: modelsError } = useHarnessCatalog(value.provider, cwd);
-  const { shownModels } = usePreferences();
-  const current = models.find(({ id: model }) => model === value.model);
-  const choices = shownModelsOf(models, shownModels[value.provider], value.model);
-  // Seuls les harnais installés sont proposés ; celui de la conversation reste affiché même s’il ne l’est plus.
-  const installed = useInstalledProviders();
-  const providers = ALL_PROVIDERS.filter(
-    (provider) => provider === value.provider || installed === null || installed.includes(provider),
-  );
-  const others = providers.filter((provider) => provider !== value.provider);
-  const modelName = value.model
-    ? (current?.name ?? value.model)
-    : `${PROVIDER_LABEL[value.provider]} · modèle par défaut`;
-  const effort = value.effort ? effortLabel(value.effort).toLocaleLowerCase("fr") : undefined;
-  const modelOptions = [
-    { id: DEFAULT_MODEL, label: "Modèle par défaut" },
-    ...(value.model && !current ? [{ id: value.model, label: value.model }] : []),
-    ...choices.map((model) => ({ id: model.id, label: model.name })),
-  ];
-  const efforts = current?.efforts ?? [];
-  return (
-    <Popover
-      label="Modèle de l’agent"
-      width={efforts.length > 4 ? "lg" : "md"}
-      placement={placement === "below" ? "bottom start" : "bottom end"}
-      isOpen={open}
-      onOpenChange={setOpen}
-      trigger={
-        <ChatOptionButton
-          label={modelName}
-          value={effort}
-          aria-label={`${modelChoiceLabel(value, models)} : modèle de l’agent`}
-          isDisabled={disabled}
-        />
-      }
-    >
-      <Stack gap="md">
-        {providers.length > 1 ? (
-          <RadioButtonGroup
-            label="Harnais"
-            isRequired
-            orientation="horizontal"
-            value={value.provider}
-            description={
-              providerLocked && others.length > 0
-                ? `Harnais fixé : cette conversation a commencé avec ${PROVIDER_LABEL[value.provider]}. Pour ${others
-                    .map((provider) => PROVIDER_LABEL[provider])
-                    .join(" ou ")}, ouvrez une nouvelle conversation.`
-                : undefined
-            }
-            onChange={(provider) => {
-              if (provider && provider !== value.provider) onChange({ provider: provider as Provider });
-            }}
-          >
-            {providers.map((provider) => (
-              <RadioButtonGroup.Option
-                key={provider}
-                value={provider}
-                isDisabled={providerLocked && provider !== value.provider}
-              >
-                {PROVIDER_LABEL[provider]}
-              </RadioButtonGroup.Option>
-            ))}
-          </RadioButtonGroup>
-        ) : null}
-        <Select
-          label="Modèle"
-          isRequired
-          value={value.model ?? DEFAULT_MODEL}
-          options={modelOptions}
-          description={efforts.length ? undefined : "Raisonnement : par défaut du modèle."}
-          error={modelsError}
-          onChange={(model) =>
-            onChange({ provider: value.provider, model: model && model !== DEFAULT_MODEL ? String(model) : undefined })
-          }
-        />
-        <EffortSlider
-          efforts={efforts}
-          value={value.effort ?? ""}
-          onChange={(next) => onChange({ ...value, effort: next || undefined })}
-        />
-      </Stack>
-    </Popover>
-  );
-}
-
-/** Identifiant du choix « Modèle par défaut » dans la liste (Select n’accepte pas d’identifiant vide). */
-const DEFAULT_MODEL = "__default__";

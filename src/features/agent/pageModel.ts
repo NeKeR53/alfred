@@ -5,7 +5,7 @@
  */
 import { installedOf, usableProvider, useHarnesses } from "./harness/installed";
 import { PROVIDER_LABEL } from "./harness/types";
-import { type ModelChoice, useAgentPreferences } from "./panel/ModelPicker";
+import { type ModelChoice, useAgentPreferences } from "./panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "./store";
 
 export interface PageModel extends ModelChoice {

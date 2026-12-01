@@ -27,7 +27,7 @@ vi.mock("./store", () => ({
 
 import { type FrameIdentity, frameServices } from "../../shell/frameBridge";
 import { bindPageAi } from "./pageAgent";
-import { useAgentPreferences } from "./panel/ModelPicker";
+import { useAgentPreferences } from "./panel/agentPreferences";
 
 const page: FrameIdentity = { kind: "page", module: "notes", reference: "notes/liste" };
 

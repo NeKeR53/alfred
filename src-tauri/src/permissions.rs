@@ -99,8 +99,11 @@ pub async fn ensure(state: &Arc<AppState>, subject: &Subject, resource: &str, la
         .await;
     let granted = matches!(&answer, Ok(value) if value.get("granted").and_then(Value::as_bool) == Some(true));
     if granted {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-        app_db::grant(&db, &space, &key, resource)?;
+        {
+            let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+            app_db::grant(&db, &space, &key, resource)?;
+        }
+        state.emit(GRANTS_CHANGED, Value::Null);
     }
     question.granted.store(granted, Ordering::SeqCst);
     question.answered.fetch_add(1, Ordering::SeqCst);
@@ -111,27 +114,42 @@ pub async fn ensure(state: &Arc<AppState>, subject: &Subject, resource: &str, la
     }
 }
 
+/// Événement émis quand un accord est donné ou retiré : Réglages › Accès se relit seul.
+pub const GRANTS_CHANGED: &str = "grants:changed";
+
 /// Oublie les accords d’une page supprimée (son panneau partage sa clé) : une page recréée sous le même nom
 /// redemandera.
 pub fn forget_page(state: &AppState, reference: &str) -> AppResult<()> {
     let space = state.space()?.root.to_string_lossy().to_string();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::revoke_subject(&db, &space, &format!("page:{reference}"))
+    {
+        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        app_db::revoke_subject(&db, &space, &format!("page:{reference}"))?;
+    }
+    state.emit(GRANTS_CHANGED, Value::Null);
+    Ok(())
 }
 
 /// Oublie les accords d’un module désinstallé : un module installé ensuite sous le même identifiant n’en hérite pas.
 pub fn forget_module(state: &AppState, module: &str) -> AppResult<()> {
     crate::folders::forget_module(state, module)?;
     let space = state.space()?.root.to_string_lossy().to_string();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::revoke_module(&db, &space, module)
+    {
+        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        app_db::revoke_module(&db, &space, module)?;
+    }
+    state.emit(GRANTS_CHANGED, Value::Null);
+    Ok(())
 }
 
 /// Oublie les accords donnés sur une fonction supprimée : une fonction recréée sous ce nom redemandera.
 pub fn forget_function(state: &AppState, reference: &str) -> AppResult<()> {
     let space = state.space()?.root.to_string_lossy().to_string();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::revoke_resource(&db, &space, &format!("function:{reference}"))
+    {
+        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        app_db::revoke_resource(&db, &space, &format!("function:{reference}"))?;
+    }
+    state.emit(GRANTS_CHANGED, Value::Null);
+    Ok(())
 }
 
 /// Longueur maximale d’une adresse ouverte pour une page : au-delà, elle sert à faire sortir des données.

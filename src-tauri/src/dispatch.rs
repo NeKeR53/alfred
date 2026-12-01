@@ -269,11 +269,16 @@ fn grant_chosen_accounts(state: &AppState, space: &Space, args: &Value) -> AppRe
         collect(template.as_deref(), args.get("accounts"));
     }
     let key = space.root.to_string_lossy().to_string();
+    let chosen_empty = chosen.is_empty();
     let db = lock_db(state)?;
     for (module, need, client) in chosen {
         // Un besoin d’une dépendance (`dép/besoin`) est servi par les fonctions de ce module-là.
         let owner = need.split_once('/').map(|(owner, _)| owner.to_string()).unwrap_or(module);
         app_db::grant(&db, &key, &format!("function:{owner}/*"), &format!("client:{client}"))?;
+    }
+    drop(db);
+    if !chosen_empty {
+        state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
     }
     Ok(())
 }

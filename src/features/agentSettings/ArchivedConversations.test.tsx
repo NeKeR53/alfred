@@ -96,7 +96,7 @@ it("trie par date d’archivage et l’affiche, la date de mise à jour servant 
 it("restaure avec une notification, et supprime définitivement après confirmation", async () => {
   const clear = vi.spyOn(useComposerDrafts.getState(), "clear");
   render(<ArchivedConversations />);
-  fireEvent.click(await screen.findByRole("button", { name: "Restaurer Notes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Désarchiver Notes" }));
   await waitFor(() => expect(database.b.archived).toBe(false));
   expect(lastNotification()).toMatchObject({
     title: "Conversation restaurée",

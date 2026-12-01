@@ -8,7 +8,7 @@ import { AgentPage, ConversationTracking } from "./AgentPage";
 import { compareConversations, type GitSummary } from "./ConversationList";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
-import { useAgentPreferences } from "./panel/ModelPicker";
+import { useAgentPreferences } from "./panel/agentPreferences";
 import { AgentPageWithTracking, findConversationTitle, render } from "./socle.test-helper";
 import { useAgents } from "./store";
 

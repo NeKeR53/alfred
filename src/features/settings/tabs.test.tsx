@@ -23,22 +23,13 @@ beforeEach(() => {
   useShell.setState({ view: { kind: "agent" }, activeTab: {} });
 });
 
-it("range Général en tête de l’espace de travail, puis Modules, Marketplace, Apparence, Ordre du menu, Automatisations, Scripts de l’agent, États et Journal", () => {
-  expect(settingsTabs.map((tab) => tab.label)).toEqual([
-    "Général",
-    "Modules",
-    "Marketplace",
-    "Apparence",
-    "Ordre du menu",
-    "Automatisations",
-    "Scripts de l’agent",
-    "États",
-    "Journal",
-    "Agent",
-    "Voix",
-    "Mots de passe et clés",
-  ]);
-  expect(settingsTabs[0]).toMatchObject({ id: "space", groupTitle: "Espace de travail" });
+it("range les rubriques : Général, Apparence et menu, Agent, Voix, puis Accès", () => {
+  const labels = settingsTabs.map((tab) => tab.label);
+  const order = ["Général", "Apparence et menu", "Agent", "Voix", "Accès"].map((label) => labels.indexOf(label));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(order).not.toContain(-1);
+  expect(labels).not.toContain("Ordre du menu");
+  expect(settingsTabs[0]).toMatchObject({ id: "space" });
 });
 
 it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {
@@ -50,7 +41,7 @@ it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {
 it("ouvre la rubrique demandée, et la fiche d’un module dans Modules", () => {
   openSettings("appearance");
   const { unmount } = render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
-  expect(screen.getByText("Rubrique Apparence")).toBeInTheDocument();
+  expect(screen.getByText("Rubrique Apparence et menu")).toBeInTheDocument();
   unmount();
 
   openModuleSettings("crm");

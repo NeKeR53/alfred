@@ -1,4 +1,4 @@
-import { Download, FolderOpen, MoreHorizontal, RefreshCw, Upload, X } from "lucide-react";
+import { Download, FolderOpen, FolderX, MoreHorizontal, RefreshCw, Upload, type X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
@@ -247,7 +247,7 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
           {
             id: "stop",
             label: "Ne plus recopier les sauvegardes",
-            icon: icon(X),
+            icon: icon(FolderX),
             isHidden: !settings?.copyDir,
             onPress: () => changeOrReport({ copyDir: "" }),
           },

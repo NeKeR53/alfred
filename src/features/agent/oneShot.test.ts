@@ -4,7 +4,7 @@ import { useShell } from "../../shell/store";
 import { answerTurn, type FakeSession, fakeAgents } from "./harness/fakeNative.test-helper";
 import { useHarnesses } from "./harness/installed";
 import { complete, oneShot } from "./oneShot";
-import { useAgentPreferences } from "./panel/ModelPicker";
+import { useAgentPreferences } from "./panel/agentPreferences";
 import { useAgents } from "./store";
 
 const native = vi.hoisted(() => {

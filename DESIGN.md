@@ -367,14 +367,18 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.32.1
+### Catalogue de socle-ui 1.34.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
 | Composant | Type | Rôle | Spec à lire |
 |---|---|---|---|
 | `Accordion` | Composant | Bloc secondaire repliable, avec un titre toujours visible : « Options avancées » d'un formulaire, détails d'une erreur, éléments repliés d'un panneau (D-321). | `docs/alfred/socle/specs/Accordion.md` |
-| `AgentActivity` | Composant | `AgentActivity` montre un outil appelé par l'agent sur une ligne ; `ActivityGroup` montre une suite d'outils et la groupe derrière un résumé au-delà de 3, ou du seuil choisi par l'app (D-376, D-390). | `docs/alfred/socle/specs/AgentActivity.md` |
+| `AgentActivity` | Composant | `AgentActivity` montre un outil appelé par l'agent sur une ligne, ou un travail confié à un autre agent (`kind="delegate"`, D-444) ; `ActivityGroup` montre une suite d'outils et la groupe derrière un résumé au-delà de 3, ou du seuil choisi par l'app (D-376, D-390), ou un échange direct entre deux agents (`exchange`, D-446). | `docs/alfred/socle/specs/AgentActivity.md` |
+| `AgentMessage` | Composant | Montre, dans le relevé d'une conversation, un message échangé entre deux agents : qui écrit, à qui, de quelle nature ; le texte se lit au dépli (D-445). | `docs/alfred/socle/specs/AgentMessage.md` |
+| `AgentReport` | Composant | Montre le compte rendu d'un agent à qui du travail a été confié : une ligne repliée avec le statut, le détail au dépli (D-447). `AgentReportBatch` réunit les comptes rendus remis ensemble. | `docs/alfred/socle/specs/AgentReport.md` |
+| `WorkStatus` | Composant | Ligne d'état pendant que l'agent travaille : l'étape en cours et le temps écoulé (D-376). | `docs/alfred/socle/specs/WorkStatus.md` |
+| `WorkSummary` | Composant | Résumé du travail d'un tour terminé : « A travaillé pendant 42 s · 4 outils appelés », replié ; il s'ouvre sur les outils. La réponse de l'agent reste visible, hors du résumé (D-376). | `docs/alfred/socle/specs/WorkSummary.md` |
 | `Alert` | Composant | `Alert` est un encart de message dans le contenu, au-dessus de ce qu'il concerne : un stock bas sur une fiche, une synchronisation impossible au-dessus d'une liste, une adresse vérifiée sous un formulaire. Il dit aussi un état durable de la page ou de l'app (lecture seule, hors ligne, données d'exemple), en tête du contenu : la barre du haut n'en affiche plus (D-253). | `docs/alfred/socle/specs/Alert.md` |
 | `AttachmentChip` | Composant | Pièce jointe d'un message, avant l'envoi : une image, un fichier, ou un long texte collé. On la voit, on l'ouvre (texte), on la retire. | `docs/alfred/socle/specs/AttachmentChip.md` |
 | `Avatar` | Composant | Représenter une personne (ou un compte) par son image ou ses initiales, à côté de son nom. | `docs/alfred/socle/specs/Avatar.md` |
@@ -384,7 +388,10 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `Card` | Composant | `Card` regroupe un contenu court qui forme un tout : un résumé, un chiffre clé, un élément d'une grille. Elle peut être entièrement cliquable quand elle a une seule action principale. | `docs/alfred/socle/specs/Card.md` |
 | `Chart` | Composant | `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution. `Sparkline` dessine la petite courbe d'un chiffre clé, sans axe (dans `Card variant="metric"`, option `trend`). | `docs/alfred/socle/specs/Chart.md` |
 | `ChatComposer` | Composant | Zone de saisie d'un chat avec un agent : écrire un message, citer des ressources (`@fichier`, `/commande`), joindre des fichiers, mettre un message en file pendant une réponse, arrêter l'agent. | `docs/alfred/socle/specs/ChatComposer.md` |
+| `ChatOptions` | Composant | Rangée de réglages sous `ChatComposer` : à gauche un état court, à droite les contrôles de la conversation (modèle, autonomie, jauge de contexte), en boutons texte. | `docs/alfred/socle/specs/ChatOptions.md` |
 | `ChatTranscript` | Composant | Zone défilante d'une conversation avec un agent : colonne centrée de 760 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`). Elle suit la réponse en cours tant que l'utilisateur est en bas (D-375). | `docs/alfred/socle/specs/ChatTranscript.md` |
+| `ChatMessage` | Composant | Un message d'une conversation dans `ChatTranscript` : la bulle de l'utilisateur ou la réponse de l'assistant, avec ses pièces jointes et ses actions (D-375). | `docs/alfred/socle/specs/ChatMessage.md` |
+| `MessageActions` | Composant | Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit (D-375, D-442). | `docs/alfred/socle/specs/MessageActions.md` |
 | `Checkbox` | Composant | `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »). `CheckboxGroup` : plusieurs choix indépendants dans une liste courte, sous un libellé commun. | `docs/alfred/socle/specs/Checkbox.md` |
 | `ChoicePrompt` | Composant | Carte posée au-dessus de la zone de saisie quand l'agent attend une réponse : une question avec des options numérotées, ou une autorisation (D-377). | `docs/alfred/socle/specs/ChoicePrompt.md` |
 | `Code` | Composant | Texte à chasse fixe : identifiant, chemin, commande, valeur technique (`Code`), ou extrait sur plusieurs lignes (`Code block`). | `docs/alfred/socle/specs/Code.md` |
