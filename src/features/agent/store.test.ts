@@ -168,7 +168,7 @@ describe("conversation d’agent · un tour", () => {
     expect(live.options.instructions).toContain("jamais « vérifié » sans preuve");
     // Les règles pour construire une page ne sont plus collées d’office : l’index les nomme (regles-page.md).
     expect(live.options.instructions).not.toContain("# Règles pour construire une page");
-    expect(live.options.instructions.length).toBeLessThan(3_500);
+    expect(live.options.instructions?.length).toBeLessThan(3_500);
     expect(live.session.send).toHaveBeenCalledWith("Ajoute une page Factures", [], lastTurn(id).id);
     expect(conversation(id)).toMatchObject({ title: "Ajoute une page Factures", started: true });
     expect(lastTurn(id)).toMatchObject({ status: "running", items: [] });
