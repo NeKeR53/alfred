@@ -56,8 +56,9 @@ export default async function () {
 
 Puis `alfred grant_access --to "todoist/*" --client todoist`, `alfred check --module todoist`, `alfred open_onboarding --module todoist`.
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Jeton que tu peux obtenir toi-même (`gh auth token`) : `vault_store` avec `fromCommand`, puis `declare_client` avec `auth`. Voir `docs/alfred/guides/service.md`, « Variantes ».
 - OAuth 2, plusieurs comptes, secrets scellés, fichiers, journaux en direct, quotas : `docs/alfred/guides/service.md`.
 - Forme exacte de `client(id)` : `docs/alfred/sections/SDK-6.md`. États partagés : `docs/alfred/sections/SDK-3.md`.
+- Autre besoin : l’index d’AGENTS.md, section 2.

@@ -18,7 +18,7 @@ const guides: Record<string, string> = {
   "docs/espace/PLACEMENT.md": read("docs/espace/PLACEMENT.md"),
   "docs/espace/AGENTS.md": read("docs/espace/AGENTS.md"),
   "docs/espace/SDK.md": read("docs/espace/SDK.md"),
-  "docs/espace/REGLES-PAGE.md": read("docs/espace/REGLES-PAGE.md"),
+  "docs/espace/guides/regles-page.md": read("docs/espace/guides/regles-page.md"),
   // Marches à suivre d’`alfred guide` : leurs exemples complets n’emploient que des composants qui existent.
   ...Object.fromEntries(
     readdirSync(`${process.cwd()}/docs/espace/marches`).map((name) => [

@@ -225,10 +225,6 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     if let (Ok(report), "check") = (&mut outcome, name) {
         compact_check(report);
     }
-    // Budget du tour dépassé : chaque commande le rappelle, quel que soit le harnais.
-    if let (Ok(Value::Object(result)), Some(note)) = (&mut outcome, crate::agents::session::budget_note(state, conversation)) {
-        result.insert("budget".into(), Value::String(note));
-    }
     if let Err(error) = &outcome {
         let duration = started.elapsed().as_millis() as u64;
         functions::journal(state, "agent", name, false, Some(duration), &error.message, error.detail.as_ref());
@@ -1391,7 +1387,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let next = {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
-                    "1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`) dans le même tour. 2. Écris en un seul tour la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon les « Règles pour construire une page » de tes consignes et `designPreferences`. 3. `alfred check --module {module}`, tout corrigé d’un coup. 4. `alfred page_screenshot {page} --full-page true` (ajoute `--examples true` sans données) et les « non » de `selfReview` corrigés d’un coup. 5. Un dernier `alfred check --module {module}`.",
+                    "1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, console ; ajoute `--examples true` sans données) : corrige ce qu’il signale, les « non » de `selfReview` compris. 4. Après tes corrections, relance `alfred verify {page}` ; ton compte rendu cite sa phrase `report`.",
                     prefix = module.replace('-', "_"),
                     page = placed.reference,
                 )

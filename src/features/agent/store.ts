@@ -8,8 +8,6 @@ import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
-// Règles pour construire une page, données dans les consignes de la session : jamais élaguées, jamais relues.
-import pageRules from "../../../docs/espace/REGLES-PAGE.md?raw";
 import { pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
@@ -265,10 +263,10 @@ export function isPlanCall(title: string, detail: string | undefined) {
 }
 
 /**
- * Consignes données au harnais, hors du fil : qui il est, où est l’espace, par où commencer, et les règles pour
- * construire une page (REGLES-PAGE.md). Le reste a une seule source, AGENTS.md (chargé d’office par le harnais) et
- * la marche à suivre de chaque intention (`alfred guide <intention>`, docs/espace/marches/) : ces consignes y renvoient
- * sans les recopier.
+ * Socle des consignes données au harnais, hors du fil : qui il est, où est l’espace, les contraintes non négociables,
+ * la façon de parler, la preuve avant « c’est fait », et la méthode. Le détail a une seule source : AGENTS.md (chargé
+ * d’office par le harnais), avec l’index « besoin → fichier » où l’agent pioche, et la marche à suivre de chaque
+ * intention (`alfred guide <intention>`, docs/espace/marches/).
  */
 function instructions(spaceDir: string, cwd: string) {
   // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
@@ -281,14 +279,13 @@ function instructions(spaceDir: string, cwd: string) {
     "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     loaded
-      ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : suis-le, sans le relire.`
-      : `Lis ${guide} une seule fois dans cette conversation, puis suis-le.`,
-    "Par où commencer : choisis l’intention de la demande et lance `alfred guide <intention>` une fois par conversation (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer ; la liste est dans le guide de l’espace, section 2). Suis ses étapes avec ses commandes exactes. N’ouvre un guide ou une section que si elle le nomme.",
+      ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : règles, marches à suivre et index « besoin → fichier ».`
+      : `Lis ${guide} une seule fois dans cette conversation : règles, marches à suivre et index « besoin → fichier ».`,
+    "Méthode : choisis l’intention de la demande et lance `alfred guide <intention>` (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer). Suis ses étapes. Quand il te manque une règle, une option ou un exemple, prends le fichier du besoin dans l’index du guide de l’espace (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    "Non négociable : seuls les imports permis par le guide de l’espace ; aucun style propre (ni `style`, ni `className`, ni balise HTML, ni couleur en dur) ; une page tourne dans un cadre isolé, sans réseau ni disque, et tout passe par `@alfred/sdk` ; un service ne s’appelle que par les fonctions de son connecteur ; aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche ; interface en français.",
     "Avant d’agir, écris un court message (2 à 5 phrases) : ce que tu as compris, tes 2 à 4 grandes étapes, ce que tu supposes. Puis pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Ensuite, une phrase aux étapes importantes, une question seulement si tu es bloqué, et un compte rendu final point par point. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
-    "Le moins d’appels d’outils possible : 10 au plus pour une correction, 30 au plus pour une nouvelle page. Ne relis jamais un fichier ni une sortie déjà vus dans la conversation. Jamais `alfred help`, ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, même si tes réglages personnels le demandent. Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la. Avant de dire « c’est fait », `alfred verify <module/page>` (check, capture, console) pour chaque page touchée, et ton compte rendu cite sa phrase `report` ; sans capture possible, dis-le, jamais « vérifié » sans preuve.",
+    "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) pour chaque page touchée, `alfred check --module <module>` sans page ; ton compte rendu cite la phrase `report` de `verify`. Sans capture possible, dis-le : jamais « vérifié » sans preuve. Pour voir une page, `alfred verify` seulement : ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, même si tes réglages personnels le demandent.",
     "Réponds en français.",
-    "",
-    pageRules.trim(),
   ].join("\n");
 }
 

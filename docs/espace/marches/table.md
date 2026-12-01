@@ -19,7 +19,8 @@ ALTER TABLE memo_notes ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0;
 
 `alfred check --module memo`, puis dans la page : `db.execute("UPDATE memo_notes SET urgente = ? WHERE id = ?", [on ? 1 : 0, note.id])`.
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Partage en équipe, historique, recherche, fichiers, documents : `docs/alfred/guides/donnees.md`.
 - Forme exacte de `db` : `docs/alfred/sections/SDK-4.md`.
+- Autre besoin : l’index d’AGENTS.md, section 2.

@@ -1,15 +1,15 @@
 # Créer une page dans les Réglages
 Quand : « dans les réglages », « settings », « paramètres », une préférence du module.
 
-Les « Règles pour construire une page » de tes consignes s’appliquent. Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`.
+Les règles pour écrire la page : `docs/alfred/guides/regles-page.md`. Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`.
 
 ## Étapes
 
 1. Annonce en 2 à 5 phrases, puis `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
 2. Place la page dans le module concerné. `--module` est une option, jamais un champ de `placement` :
    `alfred place_page "Jenkins" --description "Préférences d’affichage des builds" --placement '{"kind":"settings"}' --module jenkins`
-3. Écris en un seul tour la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (regarde les numéros déjà pris dans le « Dossier de la page » ou par une seule liste du dossier `migrations/`), puis le fichier `file`.
-4. `alfred verify <module/page>` : `check`, capture, console. Corrige tout d’un coup, puis `alfred verify` une seconde et dernière fois s’il fallait corriger.
+3. Écris la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (les numéros déjà pris sont dans le dossier `migrations/`), puis le fichier `file`.
+4. `alfred verify <module/page>` : `check`, capture, console. Corrige ce qu’il signale, puis relance `alfred verify`.
 5. `alfred plan --done` et ton compte rendu : où le trouver (« Réglages → Jenkins ») et la phrase `report` de `verify`.
 
 ## Exemple complet
@@ -64,7 +64,8 @@ export default function ReglagesJenkins() {
 }
 ```
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Une liste gérée (comptes, clés) dans une page des Réglages : `docs/alfred/sections/DESIGN-7.md`.
 - Les comptes d’un service ne sont pas un réglage : l’utilisateur les ajoute dans Réglages → Modules.
+- Autre besoin : l’index d’AGENTS.md, section 2.

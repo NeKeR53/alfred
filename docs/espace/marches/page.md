@@ -1,7 +1,7 @@
 # Créer une page
 Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ».
 
-Les « Règles pour construire une page » de tes consignes s’appliquent : suis-les sans les relire.
+Les règles pour écrire la page : `docs/alfred/guides/regles-page.md`.
 
 ## Étapes
 
@@ -10,9 +10,9 @@ Les « Règles pour construire une page » de tes consignes s’appliquent : sui
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.
    La sortie donne `page` (« module/page »), `file` (le fichier à écrire) et `recipes`.
-3. Écris en un seul tour, sans rien lire d’autre : la migration `modules/<module>/migrations/0001_<nom>.sql` si la page garde des données, puis le fichier `file`. Tables préfixées par le module (`memo_`).
-4. `alfred verify <module/page>` (ajoute `--examples true` si la page n’a pas de données) : `check`, capture, console. Ouvre la capture, réponds à `selfReview`, corrige tout d’un coup.
-5. Après des corrections, `alfred verify <module/page>` une seconde et dernière fois.
+3. Lis `docs/alfred/guides/regles-page.md` et la recette la plus proche (`recipes`), puis écris la migration `modules/<module>/migrations/0001_<nom>.sql` si la page garde des données, et le fichier `file`. Tables préfixées par le module (`memo_`).
+4. `alfred verify <module/page>` (ajoute `--examples true` si la page n’a pas de données) : `check`, capture, console. Ouvre la capture, réponds à `selfReview`, corrige ce qu’il signale.
+5. Après tes corrections, relance `alfred verify <module/page>`.
 6. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où le trouver (« Menu → Mémo »), la phrase `report` de `verify` telle quelle, ce qui reste.
 
 ## Exemple complet
@@ -89,9 +89,10 @@ export default function Memo() {
 
 Puis `alfred verify memo/memo --examples true` → `verified: true` ; le compte rendu cite « Vérifié : `check` sans erreur ; capture prise, console sans erreur. »
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Données d’un service web (Jira, Outlook…) : `alfred guide service`, puis `useAlfredState`.
 - Panneau de droite, en détail : `docs/alfred/sections/DESIGN-6.md`. Tableau de bord : `DESIGN-10.md`. Autres exemples : `DESIGN-14.md`.
 - Deux places possibles : `docs/alfred/PLACEMENT.md`, section 9.
-- Logo d’une marque, notifications, recherche, menu : `docs/alfred/guides/page.md`.
+- Logo d’une marque, notifications, recherche, menu, page riche : `docs/alfred/guides/page.md`.
+- Autre besoin (liste, saisie, base, fichiers, IA) : l’index d’AGENTS.md, section 2.

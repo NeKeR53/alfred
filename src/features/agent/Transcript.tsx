@@ -242,8 +242,8 @@ export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
 }
 
 /**
- * Libellé du travail en cours, avec le nombre d’appels d’outils du tour : l’utilisateur voit l’agent dépasser son
- * budget (10 pour une correction, 30 pour une page) pendant qu’il travaille, pas seulement dans le bilan.
+ * Libellé du travail en cours, avec le nombre d’appels d’outils du tour : l’utilisateur voit l’effort de l’agent
+ * pendant qu’il travaille, pas seulement dans le bilan.
  */
 export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
   const label = runningLabel(turn, runtime);

@@ -34,8 +34,9 @@ export default async function () {
 
 Puis `alfred check --module memo`, et `alfred run - <<'EOF'` / `return await api.memo.compterNotes({})` / `EOF`.
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Proposée à l’agent (`tool: true`), webhook, travail long, réaction à un autre module, Python vivant, paquets Python : `docs/alfred/guides/fonction.md`, « Variantes ».
 - Tests et données d’exemple, en détail : `docs/alfred/guides/fonction.md`.
 - Contrat exact d’une fonction : `docs/alfred/sections/SDK-2.md`.
+- Autre besoin : l’index d’AGENTS.md, section 2.

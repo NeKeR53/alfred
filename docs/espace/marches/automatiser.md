@@ -29,7 +29,8 @@ Compte rendu : « J’ai préparé un rappel chaque matin de semaine à 8 h. Val
 
 Planification du module (relevé toutes les 10 minutes) : `alfred declare_schedule --module memo --id relever --description "Relève les notes" --function relever --every-minutes 10`.
 
-## Seulement si besoin
+## Pour aller plus loin
 
 - Étapes avec conditions (`when`, `stopIf`, `$prev`), script, agent sans surveillance, webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
 - Notification et compteur sur l’entrée du menu : `docs/alfred/sections/SDK-8.md`.
+- Autre besoin : l’index d’AGENTS.md, section 2.

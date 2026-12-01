@@ -1,6 +1,6 @@
 # Règles pour construire une page
 
-Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces règles sont déjà dans tes consignes : ne les relis pas, et ne lis pas les sections qu’elles résument. Les étapes et les commandes sont dans la marche à suivre (`alfred guide page`, `alfred guide reglages`) ; ces règles disent comment écrire la page.
+Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une page courante (liste, tableau de bord, Réglages). Les étapes et les commandes sont dans la marche à suivre (`alfred guide page`, `alfred guide reglages`) ; ces règles disent comment écrire la page. Pour un cas qu’elles ne couvrent pas, l’index d’AGENTS.md (section 2) dit quel fichier lire.
 
 ## Où va la page
 
@@ -23,11 +23,6 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 - Saisie courte (six champs au plus) : `useOpenForm` appelé par une `Action`. Saisie longue : `FormPage`.
 - Jamais une liste et un détail côte à côte. Jamais de `Tabs` dans le contenu.
 
-## Ne lis pas
-
-- Ni `docs/alfred/guides/page.md` ni `module-json.md` pour une page courante (liste, tableau de bord, Réglages) : ces règles suffisent.
-- Ni les pages d’autres modules pour t’en inspirer : la recette et ces règles suffisent. Ouvre seulement les fichiers que tu modifies, et ceux qu’ils importent.
-
 ## Recette
 
 - Pars de la recette la plus proche (`docs/alfred/socle/recipes/<recette>.md`). Ouvre sa capture `<recette>-clair.png`.
@@ -41,8 +36,8 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 - Personne : `Avatar`. Avancement, quota : `ProgressBar`. Identifiant, commande : `Code`.
 - Chiffre clé : `Card variant="metric"` avec `onPress`, dans une `PageGrid`. Quatre au plus.
 - Jamais `Text`, `Stack` ou `Row` pour bâtir un bloc ou montrer une valeur typée.
-- Chaque composant vient du catalogue de socle-ui. Ne lis sa spec (`docs/alfred/socle/specs/<composant>.md`) que pour une option que ces règles ne donnent pas.
-- Options courantes, sans lire la spec :
+- Chaque composant vient du catalogue de socle-ui. Ses options : sa spec, `docs/alfred/socle/specs/<composant>.md`.
+- Options courantes :
   - `<Toggle isSelected={v} onChange={(v) => …} description="…">Libellé</Toggle>` ;
   - `<Select label="…" value={id} options={[{ id, label }]} onChange={(id) => …} />` ;
   - `<TextInput label="…" value={t} onChange={…} onBlur={enregistrer} />` (enregistre à la sortie du champ) ;
@@ -99,20 +94,4 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et guides/page.md. Ces rè
 
 ## Fin
 
-- `alfred verify <module/page>` quand tous les fichiers sont écrits (check, capture, console), tout corrigé d’un coup (`designWarnings`, `review`, `selfReview` compris), puis un dernier `alfred verify`. Le compte rendu cite sa phrase `report`.
-
-## Quand lire une section
-
-Lis seulement la section du besoin, jamais DESIGN.md ni SDK.md en entier.
-
-- `ListPage` : `docs/alfred/sections/DESIGN-5.md`
-- Panneau de droite (`Drawer`) : `docs/alfred/sections/DESIGN-6.md`
-- Page des Réglages, en détail : `docs/alfred/sections/DESIGN-7.md`
-- Saisie, modale, `FormPage` : `docs/alfred/sections/DESIGN-9.md`
-- Page composée, `DetailPage`, `ChatPage` : `docs/alfred/sections/DESIGN-10.md`
-- Exemples complets : `docs/alfred/sections/DESIGN-14.md`
-- Sélection, onglets ouverts, menu, barre du haut, notifications : `docs/alfred/sections/SDK-8.md`
-- Base du module (`db`) : `docs/alfred/sections/SDK-4.md`
-- Fichiers, dépôt (`useFileDrop`) : `docs/alfred/sections/SDK-9.md`
-- Calcul Python et sa progression : `docs/alfred/sections/SDK-19.md`
-- Table et migration : `docs/alfred/guides/donnees.md`
+- `alfred verify <module/page>` quand tous les fichiers sont écrits : il lance `check`, prend la capture et lit la console. Corrige ce qu’il signale (`designWarnings`, `review`, `selfReview` compris), puis relance-le. Le compte rendu cite sa phrase `report`.

@@ -151,21 +151,24 @@ describe("conversation d’agent · un tour", () => {
     // Le harnais charge déjà AGENTS.md : le faire relire coûtait une lecture à chaque message.
     expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (/espace/AGENTS.md)");
     expect(live.options.instructions).not.toContain("Lis /espace/AGENTS.md");
-    // Par où commencer : la marche à suivre de l’intention, une fois par conversation ; le reste n’est pas recopié.
-    expect(live.options.instructions).toContain("`alfred guide <intention>` une fois par conversation");
+    // La méthode : la marche à suivre de l’intention, puis l’index « besoin → fichier » ; le reste n’est pas recopié.
+    expect(live.options.instructions).toContain("lance `alfred guide <intention>`");
+    expect(live.options.instructions).toContain("prends le fichier du besoin dans l’index");
     expect(live.options.instructions).not.toContain("(1) l’interface s’affiche tout de suite");
     // L’agent annonce ce qu’il va faire, puis pose un plan, même sans outil de liste de tâches (`alfred plan`).
     expect(live.options.instructions).toContain("ce que tu as compris");
     expect(live.options.instructions).toContain("`alfred plan`");
-    // Moins d’appels, pas de relecture ni de navigateur ; chaque sortie dit la suite.
-    expect(live.options.instructions).toContain("Ne relis jamais un fichier ni une sortie déjà vus");
+    // Pas de navigateur, même si les réglages personnels le demandent (Codex les suivait) ; chaque sortie dit la suite.
     expect(live.options.instructions).toContain("ni navigateur, ni chrome-ai, ni dev-browser");
+    // Ni budget chiffré, ni interdiction de lire : l’agent pioche dans l’index.
+    expect(live.options.instructions).not.toMatch(/appels au plus|Ne relis jamais|N’ouvre un guide/);
     expect(live.options.instructions).toContain("(`next`) : suis-la");
     // Jamais « c’est fait » sans preuve : `alfred verify`, et sa phrase `report` dans le compte rendu.
     expect(live.options.instructions).toContain("`alfred verify <module/page>`");
     expect(live.options.instructions).toContain("jamais « vérifié » sans preuve");
-    // Les règles pour construire une page restent dans le prompt système.
-    expect(live.options.instructions).toContain("# Règles pour construire une page");
+    // Les règles pour construire une page ne sont plus collées d’office : l’index les nomme (regles-page.md).
+    expect(live.options.instructions).not.toContain("# Règles pour construire une page");
+    expect(live.options.instructions.length).toBeLessThan(3_500);
     expect(live.session.send).toHaveBeenCalledWith("Ajoute une page Factures", [], lastTurn(id).id);
     expect(conversation(id)).toMatchObject({ title: "Ajoute une page Factures", started: true });
     expect(lastTurn(id)).toMatchObject({ status: "running", items: [] });

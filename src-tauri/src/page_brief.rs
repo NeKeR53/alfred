@@ -108,9 +108,8 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
     let module_dir = space.module_dir(module);
     let page_file = module_dir.join("pages").join(format!("{page}.tsx"));
     let mut lines = vec![
-        "Dossier de la page, préparé par Alfred : tout est déjà là. Ne le recherche pas (ni grep, ni find, ni ls) et ne \
-         relis pas module.json ni les guides pour le retrouver. Ouvre la page ; un fichier de lib/ seulement s’il porte ce \
-         qu’il faut changer. Tout ce que tu ouvres, en un seul tour."
+        "Dossier de la page, préparé par Alfred : chemins des fichiers, module.json résumé, erreurs et console, déjà \
+         relevés."
             .to_string(),
         String::new(),
         format!("Page : {reference}"),
@@ -247,7 +246,8 @@ mod tests {
         .unwrap();
 
         let text = brief(&space, "ventes/suivi@copie").unwrap();
-        assert!(text.contains("Ne le recherche pas"), "{text}");
+        // Le dossier dit ce qu’il contient, sans interdire de chercher : la consigne « ni grep, ni find » est retirée.
+        assert!(text.starts_with("Dossier de la page, préparé par Alfred : chemins des fichiers") && !text.contains("grep"), "{text}");
         assert!(text.contains("Fichier de la page : modules/ventes/pages/suivi.tsx (3 lignes)"), "{text}");
         for file in ["modules/ventes/lib/calcul.ts", "modules/ventes/lib/Carte.tsx", "modules/ventes/lib/outils/index.ts"] {
             assert_eq!(text.matches(file).count(), 1, "{file} une seule fois : {text}");

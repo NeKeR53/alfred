@@ -14,7 +14,8 @@ const PLACEMENT: &str = include_str!("../../docs/espace/PLACEMENT.md");
 const GUIDE: &str = include_str!("../../docs/espace/AGENTS.md");
 const SDK: &str = include_str!("../../docs/espace/SDK.md");
 /// Parties du guide lues à la demande : `AGENTS.md`, chargé d’office par chaque harnais, reste court et y renvoie.
-const GUIDES: [(&str, &str); 6] = [
+const GUIDES: [(&str, &str); 7] = [
+    ("regles-page.md", include_str!("../../docs/espace/guides/regles-page.md")),
     ("page.md", include_str!("../../docs/espace/guides/page.md")),
     ("service.md", include_str!("../../docs/espace/guides/service.md")),
     ("fonction.md", include_str!("../../docs/espace/guides/fonction.md")),
@@ -99,7 +100,7 @@ pub fn marches_index() -> String {
 
 /// Sortie d’`alfred guide [intention]` : la marche demandée, la plus proche de quelques mots, ou l’index.
 pub fn guide(query: &str) -> String {
-    const AFTER: &str = "\n\n---\nSuis ces étapes dans l’ordre, avec ces commandes. Ne lis rien d’autre, sauf ce que « Seulement si besoin » nomme pour ton cas. Cette marche reste dans ton contexte : ne relance pas `alfred guide` pour elle dans cette conversation.";
+    const AFTER: &str = "\n\n---\nSuis ces étapes dans l’ordre, avec ces commandes. Une règle, une option ou un exemple qui manque : « Pour aller plus loin » ci-dessus, ou l’index d’AGENTS.md (section 2, « Index : besoin → fichier »).";
     let wanted = plain(query);
     if let Some((_, text)) = MARCHES.iter().find(|(name, _)| *name == wanted) {
         return format!("{}{AFTER}", text.trim_end());
@@ -122,7 +123,7 @@ pub fn guide(query: &str) -> String {
         }
     }
     let head = if wanted.is_empty() {
-        "Marches à suivre. Choisis celle de la demande et lance `alfred guide <intention>`, une fois par conversation :".to_string()
+        "Marches à suivre. Choisis celle de la demande et lance `alfred guide <intention>` :".to_string()
     } else {
         format!("Aucune marche ne correspond seule à « {} ». Choisis celle de la demande et lance `alfred guide <intention>` :", query.trim())
     };
@@ -215,7 +216,7 @@ fn page_bundles(sections: &[(String, String)]) -> Vec<(String, String)> {
         .enumerate()
         .map(|(index, (names, text))| {
             let head = format!(
-                "> Sections pour écrire une page, partie {} sur {total} : {}. Lis toutes les parties (`PAGE-1.md` à `PAGE-{total}.md`) en un seul tour, une fois par conversation.\n\n",
+                "> Sections pour écrire une page, partie {} sur {total} : {}. Les parties : `PAGE-1.md` à `PAGE-{total}.md`.\n\n",
                 index + 1,
                 names.join(", ")
             );
@@ -519,6 +520,22 @@ mod tests {
             assert!(space.root.join("docs/alfred/guides").join(name).is_file(), "{name}");
             assert!(guide.contains(&format!("`{name}`")), "AGENTS.md ne cite pas {name}");
         }
+        // L’index « besoin → fichier » : chaque fichier qu’il nomme existe (chemin entier, section ou guide).
+        let index = &guide[guide.find("**Index : besoin → fichier.**").expect("AGENTS.md sans index")..guide.find("**Une page réussie**").unwrap()];
+        for cited in index.split('`').skip(1).step_by(2).filter(|part| part.ends_with(".md") && !part.contains('<')) {
+            let found = space.root.join(cited).is_file()
+                || space.root.join("docs/alfred/sections").join(cited).is_file()
+                || space.root.join("docs/alfred/guides").join(cited).is_file();
+            assert!(found || ["SDK.md", "DESIGN.md"].contains(&cited), "index : {cited} absent");
+        }
+        for need in ["`regles-page.md`", "`DESIGN-5.md` et la recette `Catalog`", "`DESIGN-6.md`", "`service.md`", "`donnees.md`", "`specs/<Composant>.md`", "`alfred guide deboguer`", "`page_logs`"] {
+            assert!(index.contains(need), "index sans {need}");
+        }
+        // Le guide dit quoi lire, jamais combien d’appels ni quoi ne pas lire ; une page se vérifie par `verify`.
+        for removed in ["appels au plus", "Budget", "N’ouvre un guide", "Pas de `grep`", "`check` une fois", "ni `page_logs`, ni `page_snapshot`"] {
+            assert!(!guide.contains(removed), "AGENTS.md a encore « {removed} »");
+        }
+        assert!(guide.contains("`alfred verify <module/page>` pour chaque page touchée"));
     }
 
     #[test]
@@ -603,6 +620,10 @@ mod tests {
             let steps = text.split("## Exemple complet").next().unwrap().lines().filter(|line| line.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok())).count();
             assert!((3..=7).contains(&steps), "{name} : {steps} étapes");
             assert!(text.len() < 5_000, "{name} : {} octets", text.len());
+            // Une marche dit quoi lire, jamais quoi ne pas lire ni combien d’appels.
+            for removed in ["Budget", "appels au plus", "Ne lis ", " ne lis ", "un seul tour", "Seulement si besoin", "tes consignes"] {
+                assert!(!text.contains(removed), "{name} : « {removed} »");
+            }
             // Chaque commande citée existe, chaque fichier de doc cité aussi.
             for cited in text.split("alfred ").skip(1) {
                 let command: String = cited.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
