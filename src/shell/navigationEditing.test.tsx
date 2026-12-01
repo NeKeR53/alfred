@@ -1,15 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
-import { MODULE_FOCUS } from "../features/settings/open";
 import { pressRowAction } from "../features/space/sections.test-helper";
 import { invoke, openPageWindow } from "../lib/native";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
 import { useMenuZones } from "./menuZones";
 import { applyLayoutChange } from "./navigationEditing";
-import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden } from "./navigationLayout";
+import { type FullLayout, project, setModuleHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
@@ -207,10 +207,8 @@ describe("réorganisation de la navigation", () => {
     const items = within(menu).getAllByRole("menuitem");
     expect(items[0]).toHaveTextContent("Configurer le module…");
     await user.click(items[0]);
-    const { view, activeTab } = useShell.getState();
-    expect(view).toEqual({ kind: "settings" });
-    expect(activeTab[SETTINGS_SECTION]).toBe("modules");
-    expect(activeTab[MODULE_FOCUS]).toBe("crm");
+    expect(useShell.getState().view).toEqual({ kind: "modules" });
+    expect(useModulesPage.getState().installed).toBe("crm");
 
     // « Suivi » n’a pas de module dans l’espace : pas de fiche à ouvrir.
     act(() => useShell.getState().setView({ kind: "section", id: "suivi/principal" }));
@@ -325,7 +323,7 @@ describe("réorganisation de la navigation", () => {
     expect(lastLayoutCall()?.layout.overrides).toEqual({});
   });
 
-  it("masque un module entier, puis le réaffiche depuis sa section dans l’ordre du menu", async () => {
+  it("masque un module entier ; l’ordre du menu le dit désactivé et mène à sa fiche, sans le réactiver", async () => {
     renderShell(true);
     act(() => useShell.getState().setView({ kind: "settings" }));
     await act(async () => {
@@ -334,11 +332,11 @@ describe("réorganisation de la navigation", () => {
     expect(sidebarLabels()).toEqual(["Suivi", "Compta"]);
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Masquage du module CRM partagé"));
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
-    expect(await screen.findByText("Module CRM partagé masqué")).toBeInTheDocument();
-    await pressRowAction(userEvent.setup(), "Clients", "Réafficher le module CRM partagé");
-    expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
-    await waitFor(() => expect(lastLayoutCall()?.message).toBe("Réaffichage du module CRM partagé"));
-    expect(lastLayoutCall()?.layout.overrides).toEqual({});
+    expect(await screen.findByText("Module CRM partagé désactivé")).toBeInTheDocument();
+    await pressRowAction(userEvent.setup(), "Clients", "Ouvrir la fiche du module CRM partagé");
+    expect(useShell.getState().view).toEqual({ kind: "modules" });
+    expect(useModulesPage.getState().installed).toBe("crm");
+    expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
   });
 
   it("réordonne et renomme sans glisser-déposer depuis les Réglages", async () => {
@@ -415,10 +413,9 @@ describe("sections par instance", () => {
     expect(screen.getByText("En attente d’un compte")).toBeInTheDocument();
     expect(screen.getByText("Le client « Mail » n’a encore aucune instance.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
-    expect(useShell.getState().view).toEqual({ kind: "settings" });
-    // La fiche du module Mail s’ouvre dans l’onglet Modules.
-    expect(useShell.getState().activeTab.réglages).toBe("modules");
-    expect(useShell.getState().activeTab["réglages:module"]).toBe("mail");
+    // La fiche du module Mail s’ouvre dans la page Modules.
+    expect(useShell.getState().view).toEqual({ kind: "modules" });
+    expect(useModulesPage.getState().installed).toBe("mail");
   });
 
   it("sans compte, montre les pages communes d’une section et fait attendre seulement ses pages par compte", () => {

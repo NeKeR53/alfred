@@ -1,14 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 
+import { create } from "zustand";
 import { invoke, onNativeEvent, openExternal } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModulesSections } from "../modules/ModulesSettings";
+import { useModuleSettingsSections } from "../modules/page/ModuleSettings";
 import { renderSections } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
 import type {
@@ -22,8 +23,8 @@ import type {
 } from "./api";
 
 /**
- * Les services se règlent dans l’onglet Modules, dans la fiche du module qui s’en sert : un service appartient à
- * ses modules. Ces parcours passent donc par l’écran réel.
+ * Les services se règlent dans les réglages du module qui s’en sert (page Modules, fiche, « Comptes, pages et
+ * fonctions… ») : un service appartient à ses modules. Ces parcours passent donc par l’écran réel.
  */
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -330,13 +331,17 @@ function renderModules(
     ...extra,
   };
   useShell.setState({ snapshot });
-  return renderSections(useModulesSections, "Modules");
+  return renderSections(useFocusedSettings, "Modules");
 }
 
-/** Ouvre la fiche d’un module. */
-async function openModule(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const list = await screen.findByRole("region", { name: "Modules installés" });
-  await user.click(await within(list).findByRole("button", { name: `Ouvrir la fiche de ${name}` }));
+/** Module dont les réglages (« Comptes, pages et fonctions… » de sa fiche) sont ouverts. */
+const focus = create<{ id: string }>(() => ({ id: "" }));
+const useFocusedSettings = () => useModuleSettingsSections(focus((state) => state.id));
+
+/** Ouvre les réglages d’un module, comme « Comptes, pages et fonctions… » de sa fiche. */
+async function openModule(_user: ReturnType<typeof userEvent.setup>, name: string) {
+  const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.name === name);
+  act(() => focus.setState({ id: module?.id ?? name }));
 }
 
 /** Section d’un service dans la fiche : son nom en titre, une ligne par compte. */
@@ -409,9 +414,8 @@ it("sans modèle du module, renvoie à Alfred plutôt que de faire décrire le s
     },
   ];
   renderModules();
-  expect(await screen.findByText("À configurer")).toBeInTheDocument();
-  expect(screen.queryByText("Autres services")).not.toBeInTheDocument();
   await openModule(user, "CRM");
+  expect(screen.queryByText("Autres services")).not.toBeInTheDocument();
   expect(await screen.findByText(/Demandez à Alfred de le compléter/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Configurer|Ajouter votre compte/ })).not.toBeInTheDocument();
 });

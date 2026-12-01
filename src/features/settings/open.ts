@@ -1,8 +1,6 @@
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
-
-/** Clé de `activeTab` qui demande d’ouvrir la fiche d’un module (voir `openModuleSettings`). */
-export const MODULE_FOCUS = "réglages:module";
+import { openModules } from "../modules/page/open";
 
 /** Ouvre les Réglages sur une rubrique. */
 export function openSettings(tab: string) {
@@ -11,8 +9,12 @@ export function openSettings(tab: string) {
   shell.setActiveTab(SETTINGS_SECTION, tab);
 }
 
-/** Ouvre la fiche d’un module dans la rubrique Modules. */
+/** Ouvre la fiche d’un module, dans la page Modules (onglet Installés). */
 export function openModuleSettings(module: string) {
-  openSettings("modules");
-  useShell.getState().setActiveTab(MODULE_FOCUS, module);
+  openModules({ module });
+}
+
+/** Ouvre le catalogue des modules à importer et les marketplaces branchés : onglet Catalogue de la page Modules. */
+export function openMarketplaces() {
+  openModules({ tab: "catalog" });
 }

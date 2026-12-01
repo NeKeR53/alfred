@@ -13,7 +13,8 @@ vi.hoisted(() => {
 
 import { SettingsModal } from "../../shell/SettingsModal";
 import { useShell } from "../../shell/store";
-import { MODULE_FOCUS, openModuleSettings, openSettings } from "./open";
+import { useModulesPage } from "../modules/page/open";
+import { openMarketplaces, openModuleSettings, openSettings } from "./open";
 import { settingsTabs } from "./tabs";
 
 // Chaque rubrique affiche son seul nom : le test porte sur l’ordre et le choix de la rubrique, pas sur leur contenu.
@@ -29,6 +30,7 @@ it("range les rubriques : Général, Apparence et menu, Agent, Voix, puis Accès
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(order).not.toContain(-1);
   expect(labels).not.toContain("Ordre du menu");
+  for (const moved of ["Modules", "Marketplace", "Mots de passe et clés"]) expect(labels).not.toContain(moved);
   expect(settingsTabs[0]).toMatchObject({ id: "space" });
 });
 
@@ -38,14 +40,15 @@ it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {
   expect(screen.queryByText("Rubrique Modules")).not.toBeInTheDocument();
 });
 
-it("ouvre la rubrique demandée, et la fiche d’un module dans Modules", () => {
+it("ouvre la rubrique demandée ; la fiche d’un module et le catalogue s’ouvrent dans la page Modules", () => {
   openSettings("appearance");
-  const { unmount } = render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
+  render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
   expect(screen.getByText("Rubrique Apparence et menu")).toBeInTheDocument();
-  unmount();
 
   openModuleSettings("crm");
-  render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
-  expect(screen.getByText("Rubrique Modules")).toBeInTheDocument();
-  expect(useShell.getState().activeTab[MODULE_FOCUS]).toBe("crm");
+  expect(useShell.getState().view).toEqual({ kind: "modules" });
+  expect(useModulesPage.getState()).toMatchObject({ tab: "installed", installed: "crm" });
+
+  openMarketplaces();
+  expect(useModulesPage.getState().tab).toBe("catalog");
 });

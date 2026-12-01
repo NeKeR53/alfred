@@ -9,7 +9,7 @@ import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { GrantedFolder } from "../folders/ModuleFolders";
+import type { GrantedFolder } from "../modules/store";
 import { describeResource, describeSubject, type Grant, LoadingRows, useList } from "../space/SpaceSettings";
 
 const icon = (Icon: typeof FolderX) => <Icon size={16} aria-hidden="true" />;

@@ -729,6 +729,25 @@ export class FakeBackend {
     },
     "marketplace.updates": () => [],
     "marketplace.publications": () => [],
+    // État de chaque module, calculé par le cœur : ici, tous actifs et configurés.
+    "modules.overview": () => ({
+      modules: (this.space?.modules ?? []).map((module) => ({
+        module: module.id,
+        name: module.name,
+        version: "1.0.0",
+        description: "",
+        readOnly: false,
+        hidden: false,
+        origin: { kind: "local", name: null, pinned: false, edited: false },
+        setup: { ready: true, left: 0, total: 0 },
+        update: null,
+        publications: [],
+        share: null,
+        status: { label: "Actif", tone: "success" },
+      })),
+    }),
+    "python.envs": () => ({ uv: true, envs: [] }),
+    "folders.list": () => [],
     "marketplace.refresh": () => [],
     "functions.call": (args) => this.functionResult(String(args.function), args.input),
     // Requêtes des cadres : la coquille y joint l’identité du cadre, jamais celle que le message prétend.

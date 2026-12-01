@@ -1644,7 +1644,7 @@ fn changed_files_since(state: &AppState, space: &Space, module_id: &str, url: &s
     Some(changed)
 }
 
-fn updates(state: &AppState) -> AppResult<Value> {
+pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
     // Sans espace ouvert, il n’y a simplement rien à mettre à jour.
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let marketplaces = load(state)?;
@@ -2476,7 +2476,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
 
 /// Modules développés dans l’espace de travail et publiés : sur quel marketplace, en quelle version, et s’ils ont
 /// changé depuis.
-fn publications(state: &AppState) -> AppResult<Value> {
+pub(crate) fn publications(state: &AppState) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let marketplaces = load(state)?;
     let mut entries = Vec::new();

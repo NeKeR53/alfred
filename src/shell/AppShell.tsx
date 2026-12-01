@@ -10,7 +10,7 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { AppWindow, Bot, MoreHorizontal, Plus } from "lucide-react";
+import { AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   type Action,
@@ -25,6 +25,8 @@ import {
   AppShell as SocleShell,
   type TabItem,
 } from "socle-ui";
+import { useModulesFrame } from "../features/modules/page/ModulesPage";
+import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { inTauri, openPageWindow } from "../lib/native";
@@ -300,13 +302,8 @@ export function useSectionFrame({
       action={
         <Button
           variant="primary"
-          onPress={() => {
-            const shell = useShell.getState();
-            shell.setView({ kind: "settings" });
-            shell.setActiveTab(SETTINGS_SECTION, "modules");
-            // Ouvre la fiche du module de la section, où ses comptes se règlent.
-            shell.setActiveTab("réglages:module", sectionId.split("/")[0] ?? "");
-          }}
+          // Ouvre la fiche du module de la section, dans la page Modules : ses comptes s’y règlent.
+          onPress={() => openModules({ module: sectionId.split("/")[0] ?? "" })}
         >
           Ajouter un compte
         </Button>
@@ -431,6 +428,7 @@ const navId = {
   /** Entrée d’une section créée par un module : la clé de sa zone (`section:<module>/<id>`) et l’entrée. */
   sectionEntry: (zone: string, entry: string) => `sentry:${zone}\u0000${entry}`,
   agent: "agent",
+  modules: "modules",
   conversation: (id: string) => `agent:${id}`,
 };
 
@@ -614,6 +612,7 @@ export function AppShell({
     renderPageTools,
     pageActions: shownSection ? (reference) => editor.pageActions(reference, shownSection.id) : undefined,
   });
+  const modulesFrame = useModulesFrame();
 
   if (!snapshot) return null;
 
@@ -627,12 +626,15 @@ export function AppShell({
       : opened.zone.startsWith(SECTION_ZONE)
         ? navId.sectionEntry(opened.zone, opened.id)
         : navId.entry(opened.zone, opened.id);
+  } else if (effective.kind === "modules") {
+    selectedId = navId.modules;
   } else if (effective.kind === "agent" && agentZone?.activeId) {
     selectedId = navId.conversation(agentZone.activeId);
   }
 
   const select = (id: string) => {
     if (id === navId.agent) return setView({ kind: "agent" });
+    if (id === navId.modules) return setView({ kind: "modules" });
     if (id.startsWith("agent:")) {
       agentZone?.onOpen(id.slice("agent:".length));
       return setView({ kind: "agent" });
@@ -675,11 +677,22 @@ export function AppShell({
         id={navId.agent}
         icon={<Bot size={16} aria-hidden="true" />}
         label="Agent"
+        key={navId.agent}
         tabbar
         count={agentCount > 0 ? agentCount : undefined}
         indicator={agentCount === 0 && counts.working > 0 ? "activity" : undefined}
       />
     ) : null;
+
+  const modulesItem = (
+    <Sidebar.Item
+      key={navId.modules}
+      id={navId.modules}
+      icon={<Boxes size={16} aria-hidden="true" />}
+      label="Modules"
+      tabbar
+    />
+  );
 
   const renameConversation = (row: ZoneRow) =>
     editor.rename(`Renommer « ${row.label} »`, row.label, (value) => {
@@ -737,7 +750,8 @@ export function AppShell({
     <Sidebar
       selectedId={selectedId}
       onSelectionChange={select}
-      footer={agentItem}
+      // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une.
+      footer={[agentItem, modulesItem]}
       workspace={
         <Sidebar.Workspace
           workspaces={spaceList(recent, snapshot).map((space) => ({ id: space.path, name: space.name }))}
@@ -811,25 +825,28 @@ export function AppShell({
     );
 
   const onAgent = effective.kind === "agent";
+  const onModules = effective.kind === "modules";
+  const onSection = !onAgent && !onModules;
   return (
     <>
       <SocleShell
         sidebar={sidebar}
-        pageTitle={onAgent ? "Agent" : frame.pageTitle}
-        views={onAgent ? undefined : frame.views}
-        activeView={onAgent ? undefined : frame.activeView}
-        onViewChange={onAgent ? undefined : frame.onViewChange}
-        onViewClose={onAgent ? undefined : frame.onViewClose}
-        actions={onAgent ? <NotificationCenter /> : frame.actions}
-        detail={onAgent ? (agentAvailable ? agentDetail : undefined) : frame.detail}
-        isDetailOpen={onAgent ? undefined : frame.isDetailOpen}
-        onDetailOpenChange={onAgent ? undefined : frame.onDetailOpenChange}
+        pageTitle={onAgent ? "Agent" : onModules ? "Modules" : frame.pageTitle}
+        views={onModules ? modulesFrame.views : onSection ? frame.views : undefined}
+        activeView={onModules ? modulesFrame.activeView : onSection ? frame.activeView : undefined}
+        onViewChange={onModules ? modulesFrame.onViewChange : onSection ? frame.onViewChange : undefined}
+        onViewClose={onSection ? frame.onViewClose : undefined}
+        actions={onSection ? frame.actions : <NotificationCenter />}
+        detail={onAgent ? (agentAvailable ? agentDetail : undefined) : onModules ? modulesFrame.detail : frame.detail}
+        isDetailOpen={onSection ? frame.isDetailOpen : undefined}
+        onDetailOpenChange={onSection ? frame.onDetailOpenChange : undefined}
         detailExpandable
         history={false}
       >
         {onAgent ? agentPage : null}
+        {onModules ? modulesFrame.main : null}
         {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-        <div hidden={onAgent || !shownSection} className="contents">
+        <div hidden={!onSection || !shownSection} className="contents">
           {frame.main}
         </div>
       </SocleShell>

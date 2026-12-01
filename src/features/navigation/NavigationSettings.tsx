@@ -3,7 +3,7 @@
  * les réordonner. Décrit par données pour `SettingsPage` de Socle : une ligne par section, puis les onglets de chaque
  * section qui en a plusieurs, puis les pages placées dans les Réglages.
  */
-import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, History, Pencil } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, History, Pencil, SquareArrowOutUpRight } from "lucide-react";
 import { type PointerEvent, useState } from "react";
 import { type Action, type ItemSetting, type SettingsSection, type SettingTag, useOpenForm } from "socle-ui";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
@@ -16,12 +16,12 @@ import {
   reorderSections,
   reorderTabs,
   SETTINGS_SECTION,
-  setModuleHidden,
   setPageHidden,
   setSectionHidden,
   shift,
 } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
+import { openModules } from "../modules/page/open";
 import { PageHistoryDialog } from "./PageHistory";
 
 /**
@@ -49,7 +49,10 @@ export function DragHandle({
 
 const icon = (Icon: typeof Eye) => <Icon size={16} aria-hidden="true" />;
 
-/** Module masqué qui emporte cette ligne : son action réaffiche le module plutôt que la ligne seule. */
+/**
+ * Module désactivé qui emporte cette ligne. Activer un module se fait seulement dans sa fiche (page Modules) : la
+ * ligne le dit et mène à la fiche, elle ne le réactive pas.
+ */
 function hiddenModuleOf(snapshot: Snapshot, module: string): ModuleSummary | undefined {
   return isModuleHidden(snapshot, module) ? snapshot.modules.find((candidate) => candidate.id === module) : undefined;
 }
@@ -60,7 +63,7 @@ const moduleName = (module: ModuleSummary) => module.name || module.id;
 function tagsOf(owner: ModuleSummary | undefined, hidden: boolean, readOnly: boolean | undefined): SettingTag[] {
   return [
     ...(owner
-      ? [{ label: `Module ${moduleName(owner)} masqué`, tone: "neutral" as const }]
+      ? [{ label: `Module ${moduleName(owner)} désactivé`, tone: "neutral" as const }]
       : hidden
         ? [{ label: "Masquée", tone: "neutral" as const }]
         : []),
@@ -91,12 +94,19 @@ function rowActions({
   onHistory?: () => void;
 }): Action[] {
   return [
-    {
-      id: "toggle",
-      label: owner ? `Réafficher le module ${moduleName(owner)}` : `${hidden ? "Réafficher" : "Masquer"} ${subject}`,
-      icon: icon(hidden ? Eye : EyeOff),
-      onPress: onToggle,
-    },
+    owner
+      ? {
+          id: "module",
+          label: `Ouvrir la fiche du module ${moduleName(owner)}`,
+          icon: icon(SquareArrowOutUpRight),
+          onPress: () => openModules({ module: owner.id }),
+        }
+      : {
+          id: "toggle",
+          label: `${hidden ? "Réafficher" : "Masquer"} ${subject}`,
+          icon: icon(hidden ? Eye : EyeOff),
+          onPress: onToggle,
+        },
     { id: "up", label: `Monter ${subject}`, icon: icon(ArrowUp), isDisabled: first, onPress: () => onMove(-1) },
     { id: "down", label: `Descendre ${subject}`, icon: icon(ArrowDown), isDisabled: last, onPress: () => onMove(1) },
     { id: "rename", label: `Renommer ${subject}`, icon: icon(Pencil), onPress: onRename },
@@ -137,10 +147,7 @@ function pageRows(
           }),
         onRename: () => rename(page),
         onHistory: () => history(page),
-        onToggle: () =>
-          void applyLayoutChange((current) =>
-            owner ? setModuleHidden(current, owner.id, false) : setPageHidden(current, page.reference, !page.hidden),
-          ),
+        onToggle: () => void applyLayoutChange((current) => setPageHidden(current, page.reference, !page.hidden)),
       }),
     };
   });
@@ -197,10 +204,6 @@ export function useNavigationSections(): SettingsSection[] {
         onRename: () => rename("section", section.id, section.label),
         onHistory: only ? () => setHistory(only) : undefined,
         onToggle: () => {
-          if (owner) {
-            void applyLayoutChange((current) => setModuleHidden(current, owner.id, false));
-            return;
-          }
           void applyLayoutChange((current) => setSectionHidden(current, section.id, !hidden));
           // Réafficher la ligne réaffiche aussi la page seule, si elle avait été masquée à part.
           if (hidden && only?.hidden)

@@ -7,7 +7,6 @@ import {
   type Marketplace,
   marketplaceApi,
 } from "../../features/modules/api";
-import { useModuleUpdatesStore } from "../../features/modules/useModuleUpdates";
 import { LoadingRows } from "../../features/space/SpaceSettings";
 import { Stack, Text } from "../../kit";
 import { useShell } from "../store";
@@ -61,7 +60,6 @@ function listNames(names: string[]) {
  * fois les marketplaces branchés et leur catalogue ; elle se passe avec « Plus tard ».
  */
 export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) => ReactNode; onDone: () => void }) {
-  const loadUpdates = useModuleUpdatesStore((state) => state.load);
   const [marketplaces, setMarketplaces] = useState<Marketplace[] | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -140,13 +138,11 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
         failed[keyOf(offer)] = errorMessage(failure);
       }
     }
-    await Promise.all([
-      useShell
-        .getState()
-        .refresh()
-        .catch(() => undefined),
-      loadUpdates(false).catch(() => undefined),
-    ]);
+    // L’état des modules se relit sur l’événement du cœur ; la navigation, elle, doit être à jour avant la suite.
+    await useShell
+      .getState()
+      .refresh()
+      .catch(() => undefined);
     useWelcome.setState((state) => ({
       imported: [...state.imported, ...imported.filter((module) => !state.imported.some(({ id }) => id === module.id))],
     }));

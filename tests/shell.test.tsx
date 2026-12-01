@@ -94,6 +94,14 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Page en cours de création")).toBeVisible();
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
+  // La page Modules, au pied de la barre latérale : trois onglets fixes, une liste, une fiche.
+  await user.click(within(footer).getByRole("row", { name: "Modules" }));
+  expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Catalogue" }));
+  expect(await screen.findByText("Aucun module dans le catalogue")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Comptes et clés" }));
+  expect(await screen.findByRole("heading", { name: "Comptes et clés" })).toBeVisible();
+
   // Retour à la page Agent, puis les Réglages : une fenêtre par-dessus l’app, rubriques dans sa barre latérale.
   await user.click(within(footer).getByRole("row", { name: "Agent" }));
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
@@ -105,8 +113,6 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
   expect(categories()).toEqual([
     "Général",
-    "Modules",
-    "Marketplace",
     "Apparence et menu",
     "Automatisations",
     "Scripts de l’agent",
@@ -115,7 +121,6 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Agent",
     "Voix",
     "Accès",
-    "Mots de passe et clés",
     "Préférences du suivi",
   ]);
   // Les rubriques d’Alfred sans titre de groupe ; les pages de l’espace placées dans les Réglages suivent, titrées.
@@ -126,19 +131,11 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   ).toEqual(["Pages de l’espace de travail"]);
   // Les Réglages s’ouvrent sur Général : la liste des espaces de travail.
   expect(await within(settings).findByRole("heading", { name: "Espaces de travail" })).toBeVisible();
-  // Les modules installés, en lignes ; « Parcourir le marketplace » mène au catalogue.
-  await user.click(within(nav()).getByRole("button", { name: "Modules" }));
-  expect(await within(settings).findByRole("heading", { name: "Modules installés" })).toBeVisible();
-  await user.click(within(settings).getByRole("button", { name: "Parcourir le marketplace" }));
-  expect(await within(settings).findByText(/Aucun marketplace branché/)).toBeVisible();
-
   const expected: Record<string, string> = {
     Agent: "Harnais",
     Général: "Historique",
-    Marketplace: "Aucun marketplace branché",
     "Apparence et menu": "Pages des Réglages",
     Accès: "Accès accordés",
-    "Mots de passe et clés": "Aucun mot de passe ni clé",
     Journal: "Aucune exécution",
   };
   for (const [item, text] of Object.entries(expected)) {
@@ -149,8 +146,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await within(settings).findByTitle("Préférences du suivi")).toBeInTheDocument();
 
   // La recherche réduit la barre latérale ; Échap ferme la fenêtre et rend la page Agent.
-  await user.type(nav().querySelector("input") as HTMLInputElement, "cles");
-  await waitFor(() => expect(categories()).toEqual(["Mots de passe et clés"]));
+  await user.type(nav().querySelector("input") as HTMLInputElement, "voix");
+  await waitFor(() => expect(categories()).toEqual(["Voix"]));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();

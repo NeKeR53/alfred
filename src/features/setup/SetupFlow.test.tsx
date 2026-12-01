@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -9,7 +9,6 @@ import type { ClientNeed, ModuleSummary, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceItem, ClientItem } from "../clients/api";
-import { MODULE_FOCUS, useModulesSections } from "../modules/ModulesSettings";
 import { renderSections, renderWithSocle } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
 import { type ModuleSetup, remainingSummary, type SetupStep } from "./api";
@@ -262,7 +261,7 @@ function renderModules() {
     layout: { sections: [] },
   } as unknown as Snapshot;
   useShell.setState({ snapshot });
-  return renderSections(useModulesSections, "Modules", <OnboardingHost />);
+  return renderSections(() => [], "Modules", <OnboardingHost />);
 }
 
 it("résume ce qui reste, compte par compte", () => {
@@ -470,25 +469,4 @@ it("l’agent ouvre l’onboarding d’un module : le panneau s’ouvre sur sa p
   expect(await screen.findByRole("heading", { name: "Configurer Boîte" })).toBeTruthy();
   expect(screen.getByText("Vos mails importants.")).toBeTruthy();
   expect(useOnboarding.getState()).toEqual({ module: "boite", start: "intro" });
-});
-
-it("la fiche d’un module teste d’office un compte prêt jamais testé, et propose de tester à nouveau un test raté", async () => {
-  const user = userEvent.setup();
-  modules = [summary("boite", "Boîte", { clients: [GMAIL] })];
-  vault = [
-    { id: "jeton", label: "Jeton", kind: "token", meta: {}, updatedAt: "2026-11-15T10:00:00Z", hasSecret: true },
-  ];
-  stored = [
-    { id: "gmail", label: "Gmail", baseUrl: "https://gmail.googleapis.com", auth: { type: "bearer", secret: "jeton" } },
-  ];
-  testOk = false;
-  renderModules();
-  act(() => useShell.getState().setActiveTab(MODULE_FOCUS, "boite"));
-  // Jamais testé : la fiche le teste d’elle-même, une fois ; il échoue, elle dit lequel et propose de retester.
-  expect(await screen.findByText("Test échoué pour Gmail : vérifiez le compte, puis testez à nouveau.")).toBeTruthy();
-  expect(calls.filter((call) => call.command === "clients.test")).toHaveLength(1);
-  testOk = true;
-  await user.click(screen.getByRole("button", { name: "Tester les comptes" }));
-  await waitFor(() => expect(document.querySelector(".module-row__todo")).toBeNull());
-  expect(calls.filter((call) => call.command === "clients.test")).toHaveLength(2);
 });

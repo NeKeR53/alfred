@@ -1,13 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModulesSections } from "./ModulesSettings";
+import { useInstalledTab } from "./page/InstalledTab";
+import { useModulesPage } from "./page/open";
 import type { SplitPlan } from "./reorganize";
-import { renderSections } from "./settingsHarness";
+import { renderWithSocle } from "./settingsHarness";
+import { resetModules, useModules } from "./store";
 
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -120,7 +122,36 @@ function desk() {
       case "marketplace.list":
       case "marketplace.updates":
       case "marketplace.modules":
+      case "marketplace.publications":
+      case "vault.list":
+      case "folders.list":
         return [];
+      case "clients.list":
+        return { clients: [], needs: [], redirectUri: null };
+      case "python.envs":
+        return { uv: true, envs: [] };
+      case "modules.overview":
+        return {
+          modules: modules.map((item) => ({
+            module: item.id,
+            name: item.name,
+            version: item.version,
+            description: "",
+            readOnly: item.readOnly,
+            hidden: false,
+            origin: {
+              kind: item.origin ? "marketplace" : "local",
+              name: item.origin ? "Équipe" : null,
+              pinned: false,
+              edited: false,
+            },
+            setup: { ready: true, left: 0, total: 0 },
+            update: null,
+            publications: [],
+            share: null,
+            status: { label: "Actif", tone: "success" },
+          })),
+        };
       case "modules.merge":
         modules = modules.filter((candidate) => candidate.id !== args.source);
         return { module: args.target, commit: "c1" };
@@ -138,7 +169,24 @@ function desk() {
   return calls;
 }
 
-const list = () => screen.getByRole("region", { name: "Modules installés" });
+function Installed() {
+  const { main, detail } = useInstalledTab();
+  return (
+    <>
+      {main}
+      {detail}
+    </>
+  );
+}
+
+/** Onglet Installés de la page Modules, la fiche de `module` ouverte. */
+async function renderInstalled(module: string, name: string) {
+  resetModules();
+  useModulesPage.setState({ tab: "installed", installed: module });
+  renderWithSocle(<Installed />);
+  await act(() => useModules.getState().reload());
+  await screen.findByRole("group", { name: `Actions sur ${name}` });
+}
 
 async function openModuleMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
   const actions = screen.getByRole("group", { name: `Actions sur ${name}` });
@@ -151,8 +199,7 @@ describe("fusionner et scinder des modules", () => {
   it("fusionne un module local dans un autre, choisi parmi les modules locaux seulement", async () => {
     const user = userEvent.setup();
     const calls = desk();
-    renderSections(useModulesSections, "Modules");
-    await waitFor(() => within(list()).getByText("Notes"));
+    await renderInstalled("notes", "Notes");
 
     await openModuleMenu(user, "Notes");
     await user.click(await screen.findByRole("menuitem", { name: "Fusionner avec…" }));
@@ -170,8 +217,7 @@ describe("fusionner et scinder des modules", () => {
   it("un module installé ne propose ni fusion ni scission", async () => {
     const user = userEvent.setup();
     desk();
-    renderSections(useModulesSections, "Modules");
-    await waitFor(() => within(list()).getByText("Achats"));
+    await renderInstalled("achats", "Achats");
     await openModuleMenu(user, "Achats");
     await screen.findByRole("menuitem", { name: "Détacher…" });
     expect(screen.queryByRole("menuitem", { name: "Fusionner avec…" })).toBeNull();
@@ -181,8 +227,7 @@ describe("fusionner et scinder des modules", () => {
   it("scinde un module : montre ce qui part, bloque ce qui n’est pas sûr, puis crée le module", async () => {
     const user = userEvent.setup();
     const calls = desk();
-    renderSections(useModulesSections, "Modules");
-    await waitFor(() => within(list()).getByText("Ventes"));
+    await renderInstalled("ventes", "Ventes");
 
     await openModuleMenu(user, "Ventes");
     await user.click(await screen.findByRole("menuitem", { name: "Scinder…" }));
