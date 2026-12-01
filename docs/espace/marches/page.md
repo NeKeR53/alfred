@@ -1,7 +1,7 @@
 # Créer une page
 Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ».
 
-Les règles pour écrire la page : `docs/alfred/guides/regles-page.md`.
+Ce qu’il te faut pour écrire la page : les règles, `docs/alfred/guides/regles-page.md`, la recette que rend `place_page`, et l’exemple complet ci-dessous. La recette sert de modèle, plutôt que les pages existantes.
 
 ## Étapes
 

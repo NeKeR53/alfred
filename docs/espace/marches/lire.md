@@ -7,7 +7,7 @@ Une question n’a pas de plan.
 
 1. `alfred api` : une ligne par fonction et par état partagé de l’espace. Si un module te sert, `alfred api <module>` donne ses types exacts.
 2. Un `alfred run` qui enchaîne les appels et rend un résultat court : filtre et compte dans le code, pas dans ta réponse.
-3. Si la lecture échoue faute de compte relié : dis-le en une phrase (« Jenkins n’est pas relié ici : ajoutez votre compte dans Réglages → Modules → Jenkins »). Ne modifie rien.
+3. « Aucun compte relié » est la réponse : chaque fonction et chaque état de ce service passent par le même compte, et seul l’utilisateur peut l’ajouter. Dis-le en une phrase (« Jenkins n’est pas relié ici : ajoutez votre compte dans Réglages → Modules → Jenkins »). Ne modifie rien.
 4. Réponds en phrases courtes, sans tableau ni identifiant technique.
 
 ## Exemple complet

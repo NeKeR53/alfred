@@ -1,14 +1,14 @@
 # Créer une page dans les Réglages
 Quand : « dans les réglages », « settings », « paramètres », une préférence du module.
 
-Les règles pour écrire la page : `docs/alfred/guides/regles-page.md`. Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`.
+Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`. Elle n’a pas de recette (`// Recette : aucune (page des Réglages)`) et ne dépend pas des autres pages du module : sa table et l’exemple complet ci-dessous (lecture, écriture, `announceChange`, champs) suffisent. Les règles communes à toute page : `docs/alfred/guides/regles-page.md`.
 
 ## Étapes
 
 1. Annonce en 2 à 5 phrases, puis `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
 2. Place la page dans le module concerné. `--module` est une option, jamais un champ de `placement` :
    `alfred place_page "Jenkins" --description "Préférences d’affichage des builds" --placement '{"kind":"settings"}' --module jenkins`
-3. Écris la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (les numéros déjà pris sont dans le dossier `migrations/`), puis le fichier `file`.
+3. Écris la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (les numéros déjà pris : les noms de fichiers du dossier `migrations/`), puis le fichier `file`, d’après l’exemple.
 4. `alfred verify <module/page>` : `check`, capture, console. Corrige ce qu’il signale, puis relance `alfred verify`.
 5. `alfred plan --done` et ton compte rendu : où le trouver (« Réglages → Jenkins ») et la phrase `report` de `verify`.
 
@@ -25,7 +25,7 @@ CREATE TABLE jenkins_reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 ```tsx
 // Recette : aucune (page des Réglages)
 import { Stack } from "@alfred/kit";
-import { db, notifyActionError, useAsync } from "@alfred/sdk";
+import { announceChange, db, notifyActionError, useAsync } from "@alfred/sdk";
 import { useEffect, useState } from "react";
 import { Page, PageSection, Select, TextInput, Toggle } from "socle-ui";
 
@@ -42,7 +42,7 @@ export default function ReglagesJenkins() {
   const [prefixe, setPrefixe] = useState("");
   useEffect(() => { if (v) setPrefixe(v.prefixe ?? ""); }, [v]);
   const enregistrer = (cle: string, valeur: string) =>
-    ecrire(cle, valeur).then(reglages.reload, (e) => notifyActionError({ label: "Enregistrer le réglage" }, e));
+    ecrire(cle, valeur).then(() => { reglages.reload(); void announceChange(); }, (e) => notifyActionError({ label: "Enregistrer le réglage" }, e));
   return (
     <Page>
       <PageSection title="Builds" description="Ce que montrent les pages Jenkins."

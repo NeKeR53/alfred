@@ -1384,7 +1384,15 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let placed =
                 space.place_page(&title, icon, description.as_deref().unwrap_or(""), &target, module.as_deref())?;
             state.emit("space:changed", Value::Null);
-            let next = {
+            let next = if matches!(target, PlaceTarget::Settings) {
+                // Une page des Réglages n’a pas de recette : Codex en lisait une, puis les pages voisines.
+                let module = placed.reference.split('/').next().unwrap_or_default();
+                format!(
+                    "Page des Réglages : pas de recette, première ligne `// Recette : aucune (page des Réglages)`. 1. Écris la migration d’une table clé-valeur (`modules/{module}/migrations/<numéro suivant>_reglages.sql`, table `{prefix}_reglages`) et `file`, d’après l’exemple d’`alfred guide reglages`. 2. `alfred verify {page}` : corrige ce qu’il signale, puis relance-le ; ton compte rendu cite sa phrase `report`.",
+                    prefix = module.replace('-', "_"),
+                    page = placed.reference,
+                )
+            } else {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
                     "1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, console ; ajoute `--examples true` sans données) : corrige ce qu’il signale, les « non » de `selfReview` compris. 4. Après tes corrections, relance `alfred verify {page}` ; ton compte rendu cite sa phrase `report`.",
