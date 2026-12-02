@@ -4,7 +4,7 @@
 use super::capture::{ActiveCapture, AudioSource, CaptureSink, CpalSource};
 use super::stt::{self, Transcriber, Turn};
 use super::tts::{KokoroSpeaker, QwenSettings, QwenSpeaker, Speaker, SpeechQueue, SystemSpeaker};
-use super::whisper::LazyWhisper;
+use super::dictation::LocalDictation;
 use super::{VoiceConfig, VoiceError};
 use serde::Serialize;
 use std::sync::Arc;
@@ -66,8 +66,8 @@ pub struct VoiceEngine {
     speech: SpeechQueue,
     partial_interval: Duration,
     listening: Mutex<Option<Listening>>,
-    /// `whisper-server`, lancé à la première écoute ; absent des moteurs de test.
-    whisper: Option<Arc<LazyWhisper>>,
+    /// Le processus de dictée, lancé à la première écoute ; absent des moteurs de test.
+    dictation: Option<Arc<LocalDictation>>,
 }
 
 /// Un appui en cours.
@@ -79,27 +79,27 @@ struct Listening {
 }
 
 impl VoiceEngine {
-    /// Moteur local complet : micro par défaut, voix configurée. `whisper-server` ne démarre
+    /// Moteur local complet : micro par défaut, voix configurée. Le processus de dictée ne démarre
     /// qu'à la première écoute (ou à [`VoiceEngine::warm_up`]) : la parole seule n'en a pas besoin.
     pub fn start(config: &VoiceConfig) -> Result<Self, VoiceError> {
         config.check_speech()?;
-        let whisper = Arc::new(LazyWhisper::new(config.clone()));
+        let dictation = Arc::new(LocalDictation::new(config)?);
         let mut engine = Self::with_backends(
             Backends {
                 source: Arc::new(CpalSource),
-                transcriber: whisper.clone(),
+                transcriber: dictation.clone(),
                 speaker: speaker(config)?,
             },
             config.partial_interval(),
         );
-        engine.whisper = Some(whisper);
+        engine.dictation = Some(dictation);
         Ok(engine)
     }
 
-    /// Lance `whisper-server` s'il ne tourne pas encore et attend que le modèle soit chargé.
+    /// Lance le processus de dictée s'il ne tourne pas encore et attend que le modèle soit chargé.
     pub async fn warm_up(&self) -> Result<(), VoiceError> {
-        match &self.whisper {
-            Some(whisper) => whisper.ready().await.map(|_| ()),
+        match &self.dictation {
+            Some(dictation) => dictation.warm_up().await,
             None => Ok(()),
         }
     }
@@ -116,7 +116,7 @@ impl VoiceEngine {
             speech,
             partial_interval,
             listening: Mutex::new(None),
-            whisper: None,
+            dictation: None,
         }
     }
 
@@ -195,12 +195,12 @@ impl VoiceEngine {
         self.speech.stop();
     }
 
-    /// Arrêt complet : parole coupée, micro fermé, `whisper-server` arrêté proprement.
+    /// Arrêt complet : parole coupée, micro fermé, processus de dictée arrêté.
     pub async fn shutdown(&self) {
         self.speech.stop();
         self.cancel().await;
-        if let Some(whisper) = &self.whisper {
-            whisper.shutdown().await;
+        if let Some(dictation) = &self.dictation {
+            dictation.shutdown().await;
         }
     }
 }

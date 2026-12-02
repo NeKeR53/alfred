@@ -18,7 +18,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Pas d'hypothèse partielle sur moins d'une demi-seconde : Whisper y invente des mots.
 pub(crate) const MIN_PARTIAL_SAMPLES: usize = SAMPLE_RATE as usize / 2;
 
-/// Un backend de reconnaissance : `whisper-server` en local, ou plus tard une API.
+/// Un backend de reconnaissance : transcribe.cpp en local.
 pub trait Transcriber: Send + Sync {
     /// Transcrit `samples` (16 kHz mono) et rend le texte nettoyé.
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>>;
@@ -57,7 +57,7 @@ impl Turn {
 ///
 /// Une seule requête à la fois : les échéances qui tombent pendant une requête sont
 /// sautées, et la suivante porte sur le tampon le plus récent. Chaque hypothèse remplace
-/// donc la précédente sans que rien ne s'accumule, ni ici ni dans `whisper-server`.
+/// donc la précédente sans que rien ne s'accumule, ni ici ni dans le processus de dictée.
 /// Une requête plus longue que `interval` repousse la suivante d'un `interval` entier.
 /// Le moteur abandonne la tâche au relâchement.
 pub(crate) async fn run_partials(

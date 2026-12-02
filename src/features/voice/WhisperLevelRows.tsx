@@ -21,9 +21,9 @@ function errorMessage(error: unknown): string {
 const icon = (Icon: typeof Check) => <Icon size={16} aria-hidden="true" />;
 
 /**
- * Niveaux de Whisper, en lignes de la section Dictée : chacun avec sa taille et ce qu’il apporte. Un niveau
+ * Modèles de dictée (Hugging Face), en lignes de la section Dictée : chacun avec sa taille et ce qu’il apporte. Un niveau
  * téléchargé se choisit d’un clic ; un autre se télécharge par la source des modèles, puis sert aussitôt. En
- * dernier, un fichier ggml déjà sur l’ordinateur.
+ * dernier, un fichier de modèle déjà sur l’ordinateur.
  */
 export function useWhisperLevelRows({
   onChanged,
@@ -32,7 +32,7 @@ export function useWhisperLevelRows({
 }: {
   /** Le niveau choisi a changé côté Alfred : relire les réglages et l’état de la voix. */
   onChanged: () => void;
-  /** Un fichier ggml indiqué à la main, à la place d’un niveau. */
+  /** Un fichier indiqué à la main, à la place d’un niveau. */
   onCustom: (path: string) => Promise<void>;
   openForm: OpenFormFunction;
 }): Setting[] {
@@ -82,12 +82,12 @@ export function useWhisperLevelRows({
       {
         id: "whisper",
         type: "info",
-        label: "Modèle Whisper",
-        value: `Les niveaux de Whisper n’ont pas pu être lus : ${error}`,
+        label: "Modèle de dictée",
+        value: `Les modèles de dictée n’ont pas pu être lus : ${error}`,
       },
     ];
   }
-  if (!levels) return [{ id: "whisper", type: "info", label: "Modèle Whisper", value: "Chargement des niveaux…" }];
+  if (!levels) return [{ id: "whisper", type: "info", label: "Modèle de dictée", value: "Chargement des modèles…" }];
 
   const describe = (level: WhisperLevel) => {
     if (levels.downloading?.level === level.id) {
@@ -108,7 +108,7 @@ export function useWhisperLevelRows({
     return {
       id: `whisper-${level.id}`,
       type: "item",
-      label: `Whisper ${level.id}`,
+      label: `${level.label}`,
       description: describe(level),
       tags: current
         ? [{ label: "Utilisé", tone: "success" }]
@@ -121,32 +121,32 @@ export function useWhisperLevelRows({
         ? [
             {
               id: "use",
-              label: `Utiliser Whisper ${level.id}`,
+              label: `Utiliser ${level.label}`,
               icon: icon(Check),
               isHidden: current,
-              onPress: () => run(() => chooseWhisperLevel(level.id), "Le niveau de Whisper n’a pas été choisi"),
+              onPress: () => run(() => chooseWhisperLevel(level.id), "Le modèle de dictée n’a pas été choisi"),
             },
             {
               id: "remove",
-              label: `Supprimer Whisper ${level.id}`,
+              label: `Supprimer ${level.label}`,
               icon: icon(Trash2),
               confirm: {
-                title: `Supprimer Whisper ${level.id} ?`,
+                title: `Supprimer ${level.label} ?`,
                 message: current
-                  ? `Le fichier (${formatSize(level.bytes)}) est effacé de cet ordinateur. C’est le niveau de la dictée : elle ne marchera plus tant qu’un autre niveau n’est pas choisi ou que celui-ci n’est pas téléchargé à nouveau.`
+                  ? `Le fichier (${formatSize(level.bytes)}) est effacé de cet ordinateur. C’est le modèle de la dictée : elle ne marchera plus tant qu’un autre n’est pas choisi ou que celui-ci n’est pas téléchargé à nouveau.`
                   : `Le fichier (${formatSize(level.bytes)}) est effacé de cet ordinateur. Il pourra être téléchargé à nouveau.`,
                 confirmLabel: "Supprimer",
               },
-              onPress: () => run(() => removeWhisperLevel(level.id), "Le niveau de Whisper n’a pas été supprimé"),
+              onPress: () => run(() => removeWhisperLevel(level.id), "Le modèle de dictée n’a pas été supprimé"),
             },
           ]
         : [
             {
               id: "download",
-              label: `${levels.error?.level === level.id ? "Réessayer" : "Télécharger"} Whisper ${level.id}`,
+              label: `${levels.error?.level === level.id ? "Réessayer" : "Télécharger"} ${level.label}`,
               icon: icon(Download),
               isDisabled: Boolean(levels.downloading) && !busy,
-              onPress: () => run(() => downloadWhisperLevel(level.id), "Le téléchargement de Whisper n’a pas commencé"),
+              onPress: () => run(() => downloadWhisperLevel(level.id), "Le téléchargement du modèle n’a pas commencé"),
             },
           ],
     };
@@ -155,7 +155,8 @@ export function useWhisperLevelRows({
   const custom = pathSetting({
     id: "whisper-custom",
     label: "Fichier existant",
-    description: "Un modèle ggml déjà sur cet ordinateur, à la place d’un niveau téléchargé par Alfred.",
+    description:
+      "Un modèle GGUF, ou ggml de Whisper, déjà sur cet ordinateur, à la place d’un modèle téléchargé par Alfred.",
     value: levels.custom ?? "",
     placeholder: "~/models/ggml-large-v3-turbo.bin",
     clearable: false,

@@ -6,7 +6,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 | --- | --- | --- | --- |
 | Recherche par le sens (Réglages → Général) | `intfloat/multilingual-e5-small` | 470 Mo | Alfred |
 | Décisions locales, `ai.decide` (Réglages → Général) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
-| Dictée (Réglages → Voix) | `ggerganov/whisper.cpp`, un fichier par niveau | 74 Mo à 2,9 Go | Alfred |
+| Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | Qwen3-TTS (`mlx-community/…` sur Mac, `Qwen/…` ailleurs) | ≈ 1 à 4 Go | Python |
 
 Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, ou le miroir de l’entreprise.
@@ -42,7 +42,13 @@ prend sa place dans le cache qu’une fois vérifié.
 
 ## Téléchargement
 
-Alfred suit le déroulé de `snapshot_download`, que la documentation d’Artifactory demande pour résoudre un modèle :
+**Depuis huggingface.co**, Alfred emploie [`hf-hub`](https://crates.io/crates/hf-hub) 1.0.0, la bibliothèque Rust de
+Hugging Face : `snapshot_download` des seuls fichiers du modèle, par Xet quand le dépôt l’annonce. Alfred vérifie
+ensuite l’empreinte SHA-256 des fichiers LFS. Sous Windows, il efface la copie que la bibliothèque laisse dans `blobs/`.
+
+**Depuis un miroir** (réglage ou `HF_ENDPOINT`), Alfred garde le GET simple : Xet irait chercher le contenu chez Hugging
+Face sans passer par le miroir, et la bibliothèque exige des en-têtes (`X-Repo-Commit`) qu’un miroir ne renvoie pas
+forcément. Alfred suit le déroulé de `snapshot_download`, que la documentation d’Artifactory demande pour résoudre un modèle :
 
 1. la liste des fichiers : `GET <source>/api/models/<dépôt>/revision/main?blobs=true`, puis sans `?blobs=true` si
    le miroir le refuse. Elle doit porter chacun des fichiers qu’Alfred lit ;
@@ -53,17 +59,9 @@ Alfred suit le déroulé de `snapshot_download`, que la documentation d’Artifa
 Les redirections (le CDN de huggingface.co) sont suivies par Alfred lui-même : les en-têtes `X-Linked-*` sont lus
 sur la première réponse, et le jeton n’est jamais envoyé à un autre hôte que celui de la source.
 
-[`hf-hub`](https://crates.io/crates/hf-hub) 0.5.0, la bibliothèque Rust de Hugging Face (dépôt
-`huggingface/hf-hub`), sert à l’emplacement du cache et au jeton de `huggingface-cli login`. Son téléchargement n’est
-pas employé : il demande d’abord l’octet 0 de chaque fichier et exige un en-tête `Content-Range`, qu’Artifactory ne
-renvoie pas (« en-tête content-range absent »). Le GET simple est celui de la bibliothèque Python.
-
 Pas de délai d’attente : la première fois, Artifactory peut mettre longtemps à répondre, le temps de récupérer le
 fichier chez Hugging Face. C’est ce que sa documentation obtient en Python avec `etag_timeout=86400` ou
 `HF_HUB_ETAG_TIMEOUT` ; Alfred attend sans limite.
-
-La 1.0 de `hf-hub` n’est pas retenue : elle télécharge par Xet, un protocole à part qu’un miroir ne relaie pas
-forcément et qu’on ne peut pas couper, et ajoute près de 300 dépendances.
 
 TLS : le téléchargement emploie le client HTTP d’Alfred (reqwest, rustls) avec les **certificats racines du système** —
 Trousseau d’accès sur Mac, magasin de certificats sur Windows. Un certificat d’entreprise installé sur le poste est
@@ -84,14 +82,18 @@ La rubrique indique la source utilisée et d’où elle vient.
 Dans l’ordre :
 
 1. le jeton saisi avec l’adresse du réglage, rangé dans le trousseau (il n’est envoyé qu’à cette adresse) ;
-2. la variable **`HF_TOKEN`** ;
-3. le fichier de `huggingface-cli login` : `$HF_HOME/token`, sinon `~/.cache/huggingface/token`.
+2. la variable **`HF_TOKEN`**, sinon `HUGGING_FACE_HUB_TOKEN` ;
+3. le fichier de `huggingface-cli login` : `HF_TOKEN_PATH`, sinon `$HF_HOME/token`, sinon `~/.cache/huggingface/token`.
+   Jamais lu si `HF_HUB_DISABLE_IMPLICIT_TOKEN` vaut vrai.
+
+`HF_HUB_OFFLINE` vrai : aucun téléchargement.
 
 Il part dans l’en-tête `Authorization: Bearer …`. Il n’apparaît dans aucun journal ni message d’erreur.
 
 ## Emplacement
 
-Le cache Hugging Face standard, partagé avec Python : `$HF_HOME/hub`, sinon `~/.cache/huggingface/hub` (sous
+Le cache Hugging Face standard, partagé avec Python : `HF_HUB_CACHE`, sinon `HUGGINGFACE_HUB_CACHE`, sinon `$HF_HOME/hub`, sinon
+`$XDG_CACHE_HOME/huggingface/hub`, sinon `~/.cache/huggingface/hub` (sous
 Windows, `%USERPROFILE%\.cache\huggingface\hub`). Comme en Python, le contenu est dans
 `models--<org>--<nom>/blobs/<etag>` et `models--<org>--<nom>/snapshots/<révision>/<fichier>` le désigne par un lien
 (sous Windows, sans droit de créer un lien, le fichier y est déplacé). Un fichier déjà dans le dossier de la révision
@@ -122,54 +124,41 @@ où `<clé du dépôt>` est le nom affiché dans « Set Up A Hugging Face Client
 
 ## Voix
 
-### Dictée : Whisper
+### Dictée
 
-Réglages → Voix → Dictée propose les niveaux de Whisper, chacun avec sa taille et ce qu’il apporte. Ce sont les
-modèles ggml de whisper.cpp, dans le dépôt Hugging Face `ggerganov/whisper.cpp`. Tous sont multilingues : le français
-est pris en charge par chacun.
+Réglages → Voix → Dictée propose des modèles de Hugging Face, chacun avec sa taille et ce qu’il apporte. Tous
+comprennent le français. Alfred les lit avec **transcribe.cpp** (crate `transcribe-cpp`, le moteur de Handy, MIT).
 
-| Niveau | Fichier | Taille | En une ligne |
+| Modèle | Dépôt | Taille | Licence |
 | --- | --- | --- | --- |
-| tiny | `ggml-tiny.bin` | 74 Mo | le plus rapide, beaucoup de fautes : pour essayer |
-| base | `ggml-base.bin` | 141 Mo | très rapide, fautes fréquentes en français |
-| small | `ggml-small.bin` | 465 Mo | rapide et correct en français : ordinateur modeste |
-| medium | `ggml-medium.bin` | 1,4 Go | précis, lent sans carte graphique |
-| large-v3-turbo | `ggml-large-v3-turbo.bin` | 1,5 Go | presque aussi précis que large-v3, plusieurs fois plus rapide |
-| large-v3 | `ggml-large-v3.bin` | 2,9 Go | le plus précis, lent et gourmand |
+| Parakeet Ultra (conseillé) | `handy-computer/parakeet-ultra-gguf` | 706 Mo | CC BY 4.0 (moondream, d’après NVIDIA) |
+| Parakeet V3 | `handy-computer/parakeet-tdt-0.6b-v3-gguf` | 705 Mo | CC BY 4.0 (NVIDIA) |
+| Qwen3-ASR 0.6B | `handy-computer/Qwen3-ASR-0.6B-gguf` | 811 Mo | Apache 2.0 |
+| Whisper tiny à large-v3 | `ggerganov/whisper.cpp` (`ggml-<niveau>.bin`) | 74 Mo à 2,9 Go | MIT |
 
-« Télécharger » passe par le même code que e5 et Laya (`model_files.rs`) : liste des fichiers, GET simple, empreinte
-annoncée, progression, mêmes erreurs. Le niveau téléchargé sert aussitôt ; un niveau déjà là se choisit d’un clic
-(« Utiliser »). Le dépôt range tous les niveaux : télécharger un niveau avance `refs/main`, et ceux déjà téléchargés
+« Télécharger » passe par le même code que e5 et Laya (`model_files.rs`) : mêmes variables, empreinte, progression et
+erreurs. Le niveau téléchargé sert aussitôt ; un niveau déjà là se choisit d’un clic
+(« Utiliser »). Le dépôt de Whisper range tous ses niveaux : télécharger un niveau avance `refs/main`, et ceux déjà téléchargés
 restent reconnus dans leur révision. Un contenu déjà présent dans `blobs/` sous son empreinte n’est pas retéléchargé.
 
 **Plusieurs niveaux** : chacun peut être téléchargé et garde son état dans la liste (« Téléchargé », « Utilisé »,
 « Conseillé », taille, version). On passe de l’un à l’autre par « Utiliser », sans rien retélécharger ni redémarrer
-Alfred : le moteur de la voix est refait et `whisper-server` relancé avec le nouveau modèle. « Supprimer », après
+Alfred : le moteur de la voix est refait et le processus de dictée relancé avec le nouveau modèle. « Supprimer », après
 confirmation, efface le fichier du niveau dans toutes les révisions du cache, et son contenu (`blobs/`) si plus rien
 ne le désigne ; les autres niveaux restent. Supprimer le niveau de la dictée l’arrête jusqu’à un autre choix. Un
 niveau en cours de téléchargement ne se supprime pas.
 
-**Niveau conseillé** : large-v3-turbo dès 16 Go de mémoire, small en dessous. large-v3-turbo transcrit presque comme
-large-v3 pour une fraction du temps (30 s d’audio en ≈ 1 s sur Mac Apple Silicon) ; il occupe environ 2 Go de mémoire
-en plus de la voix d’Alfred, qui en garde déjà plusieurs. Sur 8 Go, small (moins d’1 Go) laisse la machine respirer.
-Le choix reste à l’utilisateur : le niveau conseillé porte l’étiquette « Conseillé », rien ne se télécharge seul.
-
-**Fichier existant** : la dernière ligne garde le réglage d’avant, un fichier ggml indiqué à la main (ou repris
+**Fichier existant** : la dernière ligne garde le réglage d’avant, un fichier GGUF, ou ggml de Whisper, indiqué à la main (ou repris
 d’Argos). L’indiquer, ou cliquer « Utiliser » quand un niveau est choisi, le remet à la place du niveau.
 
-**whisper-server** (le programme de whisper.cpp qui garde le modèle chargé) n’est pas fourni avec Alfred. Il est
-cherché tel quel s’il a un dossier, sinon dans le `PATH` du terminal et les dossiers usuels (Homebrew…), même quand
-Alfred est ouvert depuis le Dock. Absent, la dictée dit quoi installer :
+**Processus de dictée** : Alfred relance son propre exécutable (`--transcribe-worker`, `voice/stt_worker.rs`), qui
+garde le modèle chargé. Il calcule sur la carte graphique : Metal sur Mac Apple Silicon, Vulkan sous Windows x64 (NVIDIA,
+AMD, Intel). Sans pilote, ou sous Linux, il calcule sur le processeur. S’il tombe, Alfred le relance sur le processeur
+seul et refait la transcription une fois. Une transcription provisoire abandonnée est annulée : la finale n’attend pas.
 
-- Mac : `brew install whisper-cpp` ;
-- Windows : `whisper-bin-x64.zip` dans les Releases de `github.com/ggml-org/whisper.cpp`, décompressé, puis
-  `whisper-server.exe` indiqué dans Réglages → Voix → Serveur whisper.cpp.
-
-**Serveur tombé** : un `whisper-server` qui s’est arrêté (plantage, mémoire épuisée, processus tué) est relancé avant
-l’envoi suivant. S’il tombe en pleine transcription (sous Windows : « Une connexion existante a dû être fermée par
-l’hôte distant (os error 10054) »), Alfred le relance et refait la transcription une fois. S’il retombe, le message
-cite les dernières lignes de son journal et conseille un niveau plus léger ou un nouveau téléchargement du modèle ;
-la dictée suivante repart d’un serveur neuf. Après un changement de réglages, l’ancien serveur n’est jamais relancé.
+**Compiler** : cargo compile le moteur. Il faut CMake (Mac : `brew install cmake`) et, sous Windows, le SDK Vulkan
+(vulkan.lunarg.com). Sous Windows, `build.rs` copie ses DLL dans `src-tauri/transcribe-libs/`, que l’installeur pose à
+côté de l’exécutable.
 
 ### Voix d’Alfred : Qwen3-TTS
 
@@ -225,7 +214,6 @@ cached snapshot folder ») ; un modèle déjà dans le cache reste lu.
 | « le fichier … n’a pas l’empreinte que la source annonce : fichier écarté » | téléchargement abîmé : réessayer |
 | « le fichier … est incomplet (… octets sur …) : fichier écarté » | téléchargement tronqué : réessayer |
 | « la version … du modèle … n’est pas prise en charge par cette version d’Alfred » | la dernière révision a changé de format : mettre à jour Alfred |
-| « le modèle Whisper … n’est pas téléchargé » | niveau choisi absent du cache : Réglages → Voix, Télécharger |
-| « whisper-server (whisper.cpp) est introuvable : … » | whisper.cpp pas installé : la suite du message dit quoi installer |
+| « le modèle … n’est pas téléchargé » | niveau choisi absent du cache : Réglages → Voix, Télécharger |
 | « Qwen : le certificat de … n’est pas reconnu » | Python refuse l’autorité du miroir : certificat de l’entreprise absent du système |
-| « whisper-server s’est arrêté pendant la transcription (…) » | le serveur est retombé après relance : niveau plus léger, ou modèle à télécharger à nouveau |
+| « le moteur de dictée s’est arrêté (…) » | il est retombé sur le processeur après relance : niveau plus léger, ou modèle à télécharger à nouveau |

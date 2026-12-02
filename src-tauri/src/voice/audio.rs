@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 /// Fréquence attendue par Whisper.
 pub const SAMPLE_RATE: u32 = 16_000;
 
-/// whisper.cpp refuse une entrée de moins d'une seconde : on complète par du silence.
+/// Les modèles entendent mal une entrée de moins d'une seconde : on complète par du silence.
 const WHISPER_MIN_SAMPLES: usize = SAMPLE_RATE as usize * 11 / 10;
 /// Longueur du filtre anti-repliement (impaire, pour un retard entier).
 const FIR_TAPS: usize = 63;
@@ -144,37 +144,14 @@ fn low_pass(cutoff: f64) -> Vec<f32> {
     raw.iter().map(|h| (h / sum) as f32).collect()
 }
 
-/// Complète par du silence ce que whisper.cpp jugerait trop court.
-pub fn pad_for_whisper(samples: &[f32]) -> Cow<'_, [f32]> {
+/// Complète par du silence un son trop court.
+pub fn pad_short(samples: &[f32]) -> Cow<'_, [f32]> {
     if samples.len() >= WHISPER_MIN_SAMPLES {
         return Cow::Borrowed(samples);
     }
     let mut padded = samples.to_vec();
     padded.resize(WHISPER_MIN_SAMPLES, 0.0);
     Cow::Owned(padded)
-}
-
-/// Fichier WAV PCM 16 bits, mono, 16 kHz.
-pub fn encode_wav(samples: &[f32]) -> Vec<u8> {
-    let data_len = (samples.len() * 2) as u32;
-    let mut wav = Vec::with_capacity(44 + data_len as usize);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes()); // taille du bloc fmt
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-    wav.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
-    wav.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes()); // octets par seconde
-    wav.extend_from_slice(&2u16.to_le_bytes()); // octets par trame
-    wav.extend_from_slice(&16u16.to_le_bytes()); // bits par échantillon
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    for &sample in samples {
-        let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
-        wav.extend_from_slice(&value.to_le_bytes());
-    }
-    wav
 }
 
 #[cfg(test)]
@@ -269,33 +246,11 @@ mod tests {
     #[test]
     fn short_audio_is_padded_for_whisper() {
         let short = vec![0.1; 1_000];
-        let padded = pad_for_whisper(&short);
+        let padded = pad_short(&short);
         assert_eq!(padded.len(), 17_600);
         assert_eq!(&padded[..1_000], &short[..]);
         assert!(padded[1_000..].iter().all(|&s| s == 0.0));
         let long = vec![0.1; 20_000];
-        assert!(matches!(pad_for_whisper(&long), Cow::Borrowed(_)));
-    }
-
-    #[test]
-    fn wav_header_and_samples() {
-        let wav = encode_wav(&[0.0, 1.0, -1.0, 2.0, 0.5]);
-        assert_eq!(wav.len(), 44 + 10);
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(u32::from_le_bytes(wav[4..8].try_into().unwrap()), 36 + 10);
-        assert_eq!(&wav[8..16], b"WAVEfmt ");
-        assert_eq!(u16::from_le_bytes([wav[20], wav[21]]), 1); // PCM
-        assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1); // mono
-        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
-        assert_eq!(u32::from_le_bytes(wav[28..32].try_into().unwrap()), 32_000);
-        assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 16);
-        assert_eq!(&wav[36..40], b"data");
-        assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 10);
-        let samples: Vec<i16> = wav[44..]
-            .chunks_exact(2)
-            .map(|b| i16::from_le_bytes([b[0], b[1]]))
-            .collect();
-        // Les valeurs hors de [-1, 1] sont écrêtées, pas repliées.
-        assert_eq!(samples, vec![0, 32_767, -32_767, 32_767, 16_384]);
+        assert!(matches!(pad_short(&long), Cow::Borrowed(_)));
     }
 }

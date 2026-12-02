@@ -1,4 +1,4 @@
-/** Voix d’Alfred : dictée (Whisper local) et lecture à voix haute, servies par le backend (`voice.*`). */
+/** Voix d’Alfred : dictée (modèle local) et lecture à voix haute, servies par le backend (`voice.*`). */
 
 import { invoke, onNativeEvent } from "../../lib/native";
 
@@ -6,11 +6,10 @@ import { invoke, onNativeEvent } from "../../lib/native";
 export type TtsBackend = "qwen" | "system" | "kokoro";
 
 export interface VoiceConfig {
-  /** Niveau de Whisper téléchargé par Alfred ; `null` : le fichier `whisperModel` indiqué à la main. */
+  /** Modèle de dictée téléchargé par Alfred ; `null` : le fichier `whisperModel` indiqué à la main. */
   whisperLevel: string | null;
-  /** Fichier ggml de Whisper indiqué à la main, pour qui l’a déjà. */
+  /** Fichier de modèle indiqué à la main, pour qui l’a déjà. */
   whisperModel: string;
-  whisperServer: string;
   language: string;
   voice: string;
   /** Débit de la voix du système, en mots par minute (0 : celui de la voix). */
@@ -40,7 +39,7 @@ export interface VoiceConfig {
 }
 
 export interface VoiceStatus {
-  /** Un modèle Whisper est indiqué. */
+  /** Un modèle de dictée est indiqué. */
   configured: boolean;
   /** Pourquoi la dictée ne peut pas démarrer ; `null` si elle le peut. */
   listenError: string | null;
@@ -84,9 +83,11 @@ export const listSystemVoices = () => invoke<SystemVoice[]>("voice.voices");
 export const installAlfredVoice = () => invoke<VoiceStatus>("voice.qwen.install");
 
 export interface WhisperLevel {
-  /** `tiny`, `base`, `small`, `medium`, `large-v3-turbo`, `large-v3`. */
   id: string;
-  /** Fichier ggml du dépôt ggerganov/whisper.cpp. */
+  /** Nom affiché, « Parakeet Ultra ». */
+  label: string;
+  /** Dépôt Hugging Face. */
+  repo: string;
   file: string;
   bytes: number;
   /** Ce qu’il apporte, en une ligne. */
@@ -97,7 +98,6 @@ export interface WhisperLevel {
 }
 
 export interface WhisperLevels {
-  repo: string;
   levels: WhisperLevel[];
   /** Niveau choisi ; `null` : un fichier indiqué à la main (`custom`), ou rien. */
   current: string | null;

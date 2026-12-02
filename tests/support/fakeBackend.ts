@@ -438,7 +438,7 @@ export class FakeBackend {
     }),
     "voice.status": () => ({
       configured: this.voice.configured,
-      listenError: this.voice.configured ? null : "Réglages vocaux invalides : aucun modèle Whisper n’est indiqué.",
+      listenError: this.voice.configured ? null : "Réglages vocaux invalides : aucun modèle de dictée n’est choisi.",
       speakError: null,
       listening: this.voice.listening,
       readReplies: this.voice.readReplies,
@@ -449,7 +449,7 @@ export class FakeBackend {
     }),
     "voice.listen.start": () => {
       if (!this.voice.dictation) throw new Error("La dictée est bloquée (Réglages, onglet Voix).");
-      if (!this.voice.configured) throw new Error("Réglages vocaux invalides : aucun modèle Whisper n’est indiqué.");
+      if (!this.voice.configured) throw new Error("Réglages vocaux invalides : aucun modèle de dictée n’est choisi.");
       this.voice.listening = true;
       return null;
     },

@@ -10,9 +10,9 @@
 //! (`lfs.sha256` dans la liste des fichiers, sinon l’en-tête `X-Linked-Etag`) ; un fichier sans empreinte
 //! annoncée est accepté sur sa taille. Cela couvre les téléchargements abîmés ou tronqués.
 //!
-//! Le téléchargement suit `snapshot_download` (le déroulé que demande Artifactory) : la liste des fichiers, puis
-//! chaque fichier par un simple GET. Les fichiers vont dans le cache Hugging Face standard, au format de Python et
-//! partagé avec lui (`$HF_HOME/hub`, sinon `~/.cache/huggingface/hub`, calculé par `hf-hub`).
+//! Depuis huggingface.co, le téléchargement passe par la bibliothèque `hf-hub`. Depuis un miroir, il suit le déroulé que
+//! demande Artifactory : la liste des fichiers, puis chaque fichier par un simple GET. Les fichiers vont dans le cache
+//! Hugging Face standard, au format de Python et partagé avec lui (`HF_HUB_CACHE`, `HF_HOME`…).
 //!
 //! **Source** : le réglage d’Alfred (Réglages → Général, « Source des modèles »), sinon la variable `HF_ENDPOINT`,
 //! sinon huggingface.co. Une entreprise y met l’adresse de son miroir, par exemple un dépôt distant Hugging Face
@@ -28,7 +28,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hf_hub::{Cache, Repo};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -61,7 +60,7 @@ impl ModelSpec {
 
     /// `models--<org>--<nom>` dans un cache Hugging Face.
     fn model_cache(&self, hub_cache: &Path) -> PathBuf {
-        hub_cache.join(Repo::model(self.repo.to_string()).folder_name())
+        hub_cache.join(format!("models--{}", self.repo.replace('/', "--")))
     }
 
     /// Dossier d’une révision dans un cache Hugging Face : `models--<org>--<nom>/snapshots/<révision>`.
@@ -198,9 +197,49 @@ pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> Str
     )
 }
 
-/// Cache Hugging Face, comme `hf-hub` le calcule : `$HF_HOME/hub`, sinon `~/.cache/huggingface/hub`.
+/// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
+/// `~/.cache/huggingface`. (hf-hub 1.0 ne lit que `HOME`, absente sous Windows : Alfred lui donne le cache.)
+fn hf_home(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(home) = env("HF_HOME") {
+        return PathBuf::from(home);
+    }
+    if let Some(cache) = env("XDG_CACHE_HOME") {
+        return Path::new(&cache).join("huggingface");
+    }
+    let home = env("HOME").or_else(|| env("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
+    home.join(".cache").join("huggingface")
+}
+
+fn hub_cache_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("hub"))
+}
+
+/// Cache Hugging Face : `HF_HUB_CACHE`, puis `HUGGINGFACE_HUB_CACHE`, puis `hub` dans le dossier de Hugging Face.
 pub fn hub_cache() -> PathBuf {
-    Cache::from_env().path().clone()
+    hub_cache_in(env)
+}
+
+/// Le jeton que donnent les variables : `HF_TOKEN` (ou l’ancien `HUGGING_FACE_HUB_TOKEN`).
+fn env_token() -> Option<String> {
+    env("HF_TOKEN").or_else(|| env("HUGGING_FACE_HUB_TOKEN"))
+}
+
+/// Fichier de `huggingface-cli login` : `HF_TOKEN_PATH`, sinon `token` dans le dossier de Hugging Face.
+fn token_file(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    env("HF_TOKEN_PATH").map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("token"))
+}
+
+/// Une variable de Hugging Face qui vaut vrai, comme en Python : 1, ON, YES, TRUE.
+fn env_true(value: Option<String>) -> bool {
+    value.is_some_and(|value| matches!(value.trim().to_uppercase().as_str(), "1" | "ON" | "YES" | "TRUE"))
+}
+
+/// Le jeton de `huggingface-cli login`, sauf si `HF_HUB_DISABLE_IMPLICIT_TOKEN` l’interdit.
+fn login_token() -> Option<String> {
+    if env_true(env("HF_HUB_DISABLE_IMPLICIT_TOKEN")) {
+        return None;
+    }
+    std::fs::read_to_string(token_file(env)).ok().map(|token| token.trim().to_string()).filter(|token| !token.is_empty())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -309,7 +348,7 @@ async fn setting_token() -> AppResult<Option<String>> {
 async fn source_status(state: &AppState) -> AppResult<Value> {
     let source = source(state)?;
     let has_token = setting_token().await?.is_some();
-    let login_file = Cache::from_env().token_path().is_file();
+    let login_file = token_file(env).is_file();
     Ok(json!({
         "endpoint": source.endpoint,
         "host": host(&source.endpoint),
@@ -317,7 +356,7 @@ async fn source_status(state: &AppState) -> AppResult<Value> {
         "custom": setting(state)?,
         "hasToken": has_token,
         "envEndpoint": env("HF_ENDPOINT").is_some(),
-        "envToken": env("HF_TOKEN").is_some(),
+        "envToken": env_token().is_some(),
         "loginToken": login_file,
         "cacheDir": hub_cache().to_string_lossy(),
     }))
@@ -372,7 +411,7 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
         return status_failure(status, what, host);
     }
     if certificate_refused(failure) {
-        return format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).");
+        return certificate_failure(host);
     }
     if failure.is_timeout() {
         return format!("{host} ne répond pas (délai dépassé).");
@@ -380,6 +419,14 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
     if failure.is_decode() || failure.is_body() {
         return format!("{host} a interrompu ou mal formé sa réponse pour {what}.");
     }
+    unreachable_failure(host)
+}
+
+fn certificate_failure(host: &str) -> String {
+    format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).")
+}
+
+fn unreachable_failure(host: &str) -> String {
     format!("{host} est injoignable. Vérifiez l’adresse de la source et la connexion au réseau.")
 }
 
@@ -437,13 +484,156 @@ pub async fn fetch(
     error: impl Fn(String) -> AppError,
     progress: impl Fn(u64, u64) + Send + Sync + 'static,
 ) -> AppResult<String> {
+    if env_true(env("HF_HUB_OFFLINE")) {
+        return Err(error("la variable HF_HUB_OFFLINE interdit les téléchargements de Hugging Face.".into()));
+    }
     let source = source(state)?;
-    // Ni réglage ni HF_TOKEN : le fichier de `huggingface-cli login` (`$HF_HOME/token`).
-    let token = resolve_token(&source, setting_token().await?, env("HF_TOKEN")).or_else(|| Cache::from_env().token());
+    // Ni réglage ni variable : le fichier de `huggingface-cli login`.
+    let token = resolve_token(&source, setting_token().await?, env_token()).or_else(login_token);
+    if source.origin == Origin::Default {
+        return download_with_library(spec, &source.endpoint, token, &hub_cache(), &error, Arc::new(progress)).await;
+    }
     download(spec, &source, token, &hub_cache(), total_hint, &error, Arc::new(progress)).await
 }
 
-/// Le client HTTP d’un téléchargement : le jeton ne part qu’à l’hôte de la source.
+/// Téléchargement depuis huggingface.co par la bibliothèque `hf-hub` (Xet compris) : `snapshot_download` des seuls
+/// fichiers du modèle. Un miroir passe par [`download`] : Xet irait chercher le contenu chez Hugging Face, sans lui.
+async fn download_with_library(
+    spec: &ModelSpec,
+    endpoint: &str,
+    token: Option<String>,
+    cache: &Path,
+    error: &impl Fn(String) -> AppError,
+    report: Arc<dyn Fn(u64, u64) + Send + Sync>,
+) -> AppResult<String> {
+    let host = host(endpoint);
+    let agent = format!("alfred/{}; hf-hub/1.0.0", env!("CARGO_PKG_VERSION"));
+    let mut builder = hf_hub::HFClient::builder().endpoint(endpoint).cache_dir(cache).user_agent(agent);
+    // Sans jeton, la bibliothèque relirait elle-même les variables et le fichier : la même réponse.
+    if let Some(token) = token {
+        builder = builder.token(token);
+    }
+    let client = builder.build().map_err(|failure| error(library_failure(&failure, spec, &host)))?;
+    let (owner, name) = hf_hub::split_id(spec.repo);
+    let snapshot = client
+        .model(owner, name)
+        .snapshot_download()
+        .allow_patterns(spec.files.iter().map(|file| file.to_string()).collect::<Vec<_>>())
+        .progress(hf_hub::progress::Progress::new(LibraryProgress { report, state: Default::default() }))
+        .send()
+        .await
+        .map_err(|failure| error(library_failure(&failure, spec, &host)))?;
+    if let Some(file) = spec.files.iter().find(|file| !snapshot.join(file).is_file()) {
+        return Err(error(format!("{file} est absent du modèle {} sur {host} : cette version du modèle n’est pas prise en charge par Alfred.", spec.repo)));
+    }
+    verify_snapshot(spec, cache, &snapshot).await.map_err(error)?;
+    Ok(snapshot.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+/// Avancement de la bibliothèque : par fichier (GET) et pour l’ensemble des fichiers Xet.
+struct LibraryProgress {
+    report: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    state: std::sync::Mutex<LibraryBytes>,
+}
+
+#[derive(Default)]
+struct LibraryBytes {
+    total: u64,
+    xet: u64,
+    files: std::collections::HashMap<String, u64>,
+}
+
+impl hf_hub::progress::ProgressHandler for LibraryProgress {
+    fn on_progress(&self, event: &hf_hub::progress::ProgressEvent) {
+        use hf_hub::progress::{DownloadEvent, ProgressEvent};
+        let ProgressEvent::Download(event) = event else { return };
+        let Ok(mut state) = self.state.lock() else { return };
+        match event {
+            DownloadEvent::Start { total_bytes, .. } => state.total = state.total.max(*total_bytes),
+            DownloadEvent::Progress { files } => {
+                for file in files {
+                    state.files.insert(file.filename.clone(), file.bytes_completed);
+                }
+            }
+            DownloadEvent::AggregateProgress { bytes_completed, .. } => state.xet = *bytes_completed,
+            DownloadEvent::Complete => {
+                state.xet = state.total;
+                state.files.clear();
+            }
+        }
+        let received = state.xet + state.files.values().sum::<u64>();
+        let received = if state.total > 0 { received.min(state.total) } else { received };
+        (self.report)(received, state.total.max(received));
+    }
+}
+
+/// Un échec de la bibliothèque, en français, sans jeton.
+fn library_failure(failure: &hf_hub::HFError, spec: &ModelSpec, host: &str) -> String {
+    use hf_hub::HFError;
+    let what = format!("le modèle {}", spec.repo);
+    match failure {
+        HFError::AuthRequired { context } | HFError::Forbidden { context } | HFError::Http { context } | HFError::RateLimited { context, .. } => {
+            let status = reqwest::StatusCode::from_u16(context.status.as_u16()).unwrap_or(reqwest::StatusCode::BAD_GATEWAY);
+            status_failure(status, &what, host)
+        }
+        HFError::RepoNotFound { .. } | HFError::RevisionNotFound { .. } | HFError::EntryNotFound { .. } => {
+            status_failure(reqwest::StatusCode::NOT_FOUND, &what, host)
+        }
+        HFError::Io(failure) => format!("écriture impossible dans le cache des modèles ({failure})."),
+        HFError::CacheLockTimeout { .. } => "un autre programme télécharge déjà ce modèle. Réessayez quand il a fini.".into(),
+        other if certificate_refused(other) => certificate_failure(host),
+        HFError::Request { source, .. } if source.is_timeout() => format!("{host} ne répond pas (délai dépassé)."),
+        HFError::Request { .. } => unreachable_failure(host),
+        HFError::Xet { .. } => format!("{host} a interrompu le téléchargement de {what}. Réessayez."),
+        other => format!("{host} n’a pas répondu comme attendu pour {what} ({other})."),
+    }
+}
+
+/// Contrôle ce que la bibliothèque a rangé : un fichier LFS porte le nom de son empreinte SHA-256 dans `blobs/`.
+/// Un fichier abîmé est écarté. Sous Windows, la bibliothèque copie le contenu au lieu de le lier : la copie en
+/// double de `blobs/` est effacée.
+async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Result<(), String> {
+    let blobs = spec.model_cache(cache).join("blobs");
+    let files: Vec<(String, PathBuf)> = spec.files.iter().map(|file| (file.to_string(), snapshot.join(file))).collect();
+    tokio::task::spawn_blocking(move || {
+        for (file, path) in files {
+            let digest = sha256_of(&path).map_err(|failure| format!("lecture impossible dans le cache des modèles ({failure})."))?;
+            let expected = std::fs::canonicalize(&path).ok().and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
+            if expected.is_some_and(|expected| expected != digest) {
+                let _ = std::fs::canonicalize(&path).map(std::fs::remove_file);
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez."));
+            }
+            if cfg!(windows) {
+                let copy = blobs.join(&digest);
+                if copy.is_file() && std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                    let _ = std::fs::remove_file(copy);
+                }
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|failure| format!("contrôle du modèle interrompu : {failure}"))?
+}
+
+fn sha256_of(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Le client HTTP d’un téléchargement depuis un miroir : le jeton ne part qu’à l’hôte de la source.
 struct Client<'a> {
     http: reqwest::Client,
     token: Option<String>,
@@ -791,8 +981,9 @@ pub fn python_hub_env(source: &Source, token: Option<String>, hub_cache: &Path, 
 /// certificats du système.
 pub async fn python_env(state: &AppState) -> AppResult<PythonHubEnv> {
     let source = source(state)?;
-    let token = resolve_token(&source, setting_token().await?, env("HF_TOKEN"));
-    let mut hub = python_hub_env(&source, token, &hub_cache(), env("HF_HUB_CACHE").is_some());
+    let token = resolve_token(&source, setting_token().await?, env_token());
+    let cache_set = env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).is_some();
+    let mut hub = python_hub_env(&source, token, &hub_cache(), cache_set);
     let bundle = state.data_dir.join("certificats").join("racines-du-systeme.pem");
     let exported = tokio::task::spawn_blocking({
         let bundle = bundle.clone();
@@ -1396,6 +1587,83 @@ except Exception as error:
         link(&model.join("blobs/abc"), &pointer).unwrap();
         assert_eq!(std::fs::read_link(&pointer).unwrap(), Path::new("../../../blobs/abc"));
         assert_eq!(std::fs::read_to_string(&pointer).unwrap(), "contenu");
+    }
+
+    #[test]
+    fn the_hugging_face_variables_decide_the_cache_and_the_token_file() {
+        let with = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+        };
+        let path = |parts: &[&str]| parts.iter().collect::<PathBuf>();
+        assert_eq!(hub_cache_in(with(&[("HOME", "h")])), path(&["h", ".cache", "huggingface", "hub"]));
+        assert_eq!(hub_cache_in(with(&[("USERPROFILE", "u")])), path(&["u", ".cache", "huggingface", "hub"]));
+        assert_eq!(hub_cache_in(with(&[("HOME", "h"), ("XDG_CACHE_HOME", "x")])), path(&["x", "huggingface", "hub"]));
+        assert_eq!(hub_cache_in(with(&[("XDG_CACHE_HOME", "x"), ("HF_HOME", "f")])), path(&["f", "hub"]));
+        assert_eq!(hub_cache_in(with(&[("HF_HOME", "f"), ("HUGGINGFACE_HUB_CACHE", "old")])), path(&["old"]));
+        assert_eq!(hub_cache_in(with(&[("HF_HUB_CACHE", "c"), ("HUGGINGFACE_HUB_CACHE", "old")])), path(&["c"]));
+        assert_eq!(token_file(with(&[("HF_HOME", "f")])), path(&["f", "token"]));
+        assert_eq!(token_file(with(&[("HF_HOME", "f"), ("HF_TOKEN_PATH", "t")])), path(&["t"]));
+        assert!(env_true(Some("yes".into())) && env_true(Some("1".into())));
+        assert!(!env_true(Some("0".into())) && !env_true(None));
+    }
+
+    #[tokio::test]
+    async fn a_damaged_library_file_is_discarded() {
+        let cache = tempfile::tempdir().unwrap();
+        let blobs = SPEC.model_cache(cache.path()).join("blobs");
+        let snapshot = SPEC.snapshot_dir(cache.path(), OWN);
+        std::fs::create_dir_all(&blobs).unwrap();
+        std::fs::create_dir_all(&snapshot).unwrap();
+        let blob = blobs.join(sha(CONTENT));
+        std::fs::write(&blob, CONTENT).unwrap();
+        link_or_copy(&blob, &snapshot.join("config.json")).unwrap();
+        verify_snapshot(&SPEC, cache.path(), &snapshot).await.unwrap();
+        #[cfg(unix)]
+        {
+            std::fs::write(&blob, b"abime").unwrap();
+            let message = verify_snapshot(&SPEC, cache.path(), &snapshot).await.unwrap_err();
+            assert!(message.contains("config.json"), "{message}");
+            assert!(!blob.exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn library_failures_are_readable_and_never_show_the_token() {
+        let cache = tempfile::tempdir().unwrap();
+        let go = |endpoint: String| {
+            let path = cache.path().to_path_buf();
+            async move {
+                download_with_library(&SPEC, &endpoint, Some("jeton-secret".into()), &path, &AppError::new, Arc::new(|_, _| {}))
+                    .await
+                    .unwrap_err()
+                    .message
+            }
+        };
+        let refused = go(serve(mirror_with(Some("autre-jeton"), CONTENT)).await).await;
+        assert!(refused.contains("jeton manquant ou refusé") && !refused.contains("jeton-secret"), "{refused}");
+        let unreachable = go("http://127.0.0.1:9/hf".into()).await;
+        assert!(unreachable.contains("127.0.0.1:9 est injoignable"), "{unreachable}");
+    }
+
+    /// Vrai téléchargement par la bibliothèque (tokenizer d’e5, quelques Mo, dont un fichier LFS ou Xet) :
+    /// `cargo test -- --ignored real_library`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn real_library_download_from_hugging_face() {
+        let cache = tempfile::tempdir().unwrap();
+        let spec = ModelSpec { repo: "intfloat/multilingual-e5-small", legacy_dir: "", legacy_revision: "", files: &["config.json", "tokenizer.json"] };
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let revision = download_with_library(&spec, DEFAULT_ENDPOINT, None, cache.path(), &AppError::new, Arc::new(move |received, total| {
+            log.lock().unwrap().push((received, total));
+        }))
+        .await
+        .unwrap();
+        let installed = spec.installed_in_any_snapshot(cache.path()).unwrap();
+        assert_eq!(installed.revision, revision);
+        let seen = seen.lock().unwrap();
+        let (received, total) = *seen.last().unwrap();
+        assert!(total > 1_000_000 && received == total, "{seen:?}");
     }
 
     /// Certificat signé par une autorité inconnue du système (réseau) : `cargo test -- --ignored certificate`.

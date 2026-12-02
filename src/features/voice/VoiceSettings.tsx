@@ -55,7 +55,7 @@ const VOICE_SECTIONS = [
   { id: "agent", title: "Agent" },
 ];
 
-/** Rubrique « Voix » des Réglages : la dictée (Whisper local) et la lecture à voix haute. */
+/** Rubrique « Voix » des Réglages : la dictée (modèle local) et la lecture à voix haute. */
 export function useVoiceSections(): SettingsSection[] {
   const [config, setConfig] = useLastKnown<VoiceConfig | undefined>("reglages/voix", undefined);
   // L’état de la voix n’a qu’une source : `status` du store, que ses actions tiennent à jour (refonte, 2.6).
@@ -77,7 +77,7 @@ export function useVoiceSections(): SettingsSection[] {
       .catch(() => setVoices([]));
   }, [setVoices, setConfig]);
 
-  // Le niveau de Whisper a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
+  // Le modèle de dictée a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
   const reloadAfterWhisper = useCallback(() => {
     void getVoiceSettings().then(setConfig);
     void useVoice.getState().refresh();
@@ -318,7 +318,7 @@ export function useVoiceSections(): SettingsSection[] {
       id: "dictation",
       title: "Dictée",
       description:
-        "Sur cet ordinateur, avec whisper.cpp : rien ne part sur le réseau. Plus gros, plus précis et plus lent.",
+        "Sur cet ordinateur, avec un modèle téléchargé depuis Hugging Face : votre voix ne part pas sur le réseau.",
       actions: [{ id: "argos", label: "Reprendre les réglages d’Argos", onPress: takeOverArgos }],
       settings: [
         {
@@ -330,14 +330,6 @@ export function useVoiceSections(): SettingsSection[] {
           onChange: (value) => setPreference({ dictation: value }),
         },
         ...whisperRows,
-        path(
-          "server",
-          "Serveur whisper.cpp",
-          "Le programme whisper-server. Sur Mac : brew install whisper-cpp. Sous Windows, Alfred installe lui-même une version qui calcule sur la carte graphique ; un serveur réglé ici sert s’il a déjà son moteur graphique (Vulkan ou CUDA).",
-          config.whisperServer,
-          (whisperServer) => saveOrReport({ ...config, whisperServer: whisperServer || "whisper-server" }),
-          "whisper-server",
-        ),
         {
           id: "language",
           type: "select",

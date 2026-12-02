@@ -1,4 +1,4 @@
-//! Voix d’Alfred : dictée (Whisper local, par `whisper-server`) et lecture à voix haute (voix du système ou
+//! Voix d’Alfred : dictée (modèle local, avec transcribe.cpp) et lecture à voix haute (voix du système ou
 //! Kokoro). Le moteur est repris d’Argos (`argos-voice`), sans l’écoute mains libres.
 //!
 //! Un seul micro pour toute l’application : la page Agent ou une page de l’espace l’ouvre, et seul celui qui l’a
@@ -8,15 +8,14 @@
 mod audio;
 mod capture;
 mod config;
+mod dictation;
 mod engine;
 mod error;
-mod http;
 mod sentences;
 mod stt;
+mod stt_worker;
 mod tts;
-mod whisper;
-mod whisper_gpu;
-mod whisper_models;
+mod dictation_models;
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
@@ -25,6 +24,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, Mutex};
 
 pub use config::VoiceConfig;
+pub use stt_worker::{main as stt_worker_main, WORKER_FLAG as STT_WORKER_FLAG};
 pub use engine::{VoiceEngine, VoiceEvent};
 pub use error::VoiceError;
 
@@ -120,18 +120,12 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     }
     // Niveau de Whisper choisi : son fichier dans le cache, ou ce qui manque.
     if let Some(level) = config.whisper_level.clone() {
-        match whisper_models::find(&level).and_then(whisper_models::Level::path) {
+        match dictation_models::find(&level).and_then(dictation_models::Level::path) {
             Some(path) => config.whisper_model = path,
             None => {
                 config.whisper_model = std::path::PathBuf::new();
                 config.whisper_missing = Some(level);
             }
-        }
-    }
-    // Sous Windows, le whisper-server d’Alfred (carte graphique) remplace celui qui calcule sur le processeur seul.
-    if cfg!(windows) && whisper_gpu::replaces(&config.whisper_server) {
-        if let Some(program) = whisper_gpu::installed(&state.data_dir) {
-            config.whisper_server = program;
         }
     }
     if config.qwen_python.is_none() {
@@ -353,13 +347,6 @@ pub fn preload(state: Arc<AppState>) {
         if !config.enabled || !(alfred_voice || dictation) {
             return;
         }
-        // Avant de lancer le moteur, qui relit les réglages : la dictée et la voix d’Alfred passent par la carte
-        // graphique.
-        if dictation && cfg!(windows) && whisper_gpu::replaces(&config.whisper_server) {
-            if let Err(error) = whisper_gpu::ensure(&state.data_dir).await {
-                log::warn!("{error} La dictée reste sur le processeur.");
-            }
-        }
         if alfred_voice && qwen_torch_misses_gpu(&state, &config) {
             log::info!("Voix d’Alfred : PyTorch calcule sur le processeur alors qu’une carte NVIDIA est là ; il est remplacé.");
             if let Err(error) = install_qwen(&state).await {
@@ -414,7 +401,7 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
     status(state)
 }
 
-/// Arrête le moteur (micro, lecture, `whisper-server`) ; le prochain usage le refait avec les réglages du moment.
+/// Arrête le moteur (micro, lecture, processus de dictée) ; le prochain usage le refait avec les réglages du moment.
 async fn reset() {
     let engine = voice().engine.lock().await.take();
     if let Some(engine) = engine {
@@ -448,7 +435,7 @@ fn describe(owner: &str) -> String {
     }
 }
 
-/// Ouvre le micro pour `who`. Le premier usage lance `whisper-server` et attend que le modèle soit chargé.
+/// Ouvre le micro pour `who`. Le premier usage lance le processus de dictée et attend que le modèle soit chargé.
 async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     if !effective_config(state)?.dictation {
         return Err(AppError::new(DICTATION_BLOCKED));
@@ -589,12 +576,11 @@ async fn stop_speaking() -> AppResult<Value> {
     Ok(Value::Null)
 }
 
-/// État pour les Réglages et le bouton micro : la dictée est-elle réglée, le serveur est-il trouvé ?
+/// État pour les Réglages et le bouton micro : la dictée est-elle réglée ?
 fn status(state: &AppState) -> AppResult<Value> {
     let config = effective_config(state)?;
     let listen = config
         .check()
-        .and_then(|_| whisper::find_server(&config).map(|_| ()))
         .err()
         .map(|error| voice_error(error).message);
     let speak = config
@@ -615,10 +601,10 @@ fn status(state: &AppState) -> AppResult<Value> {
     }))
 }
 
-/// Les niveaux de Whisper, pour Réglages.
+/// Les modèles de dictée, pour Réglages.
 fn whisper_levels(state: &AppState) -> AppResult<Value> {
     let config = load_config(state)?;
-    Ok(whisper_models::status(
+    Ok(dictation_models::status(
         config.whisper_level.as_deref(),
         &config.whisper_model,
     ))
@@ -626,11 +612,11 @@ fn whisper_levels(state: &AppState) -> AppResult<Value> {
 
 /// Choisit un niveau déjà téléchargé : la dictée s’en sert tout de suite (le moteur est refait).
 async fn use_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
-    let level = whisper_models::find(id)
-        .ok_or_else(|| AppError::new(format!("Niveau de Whisper inconnu : {id}.")))?;
+    let level = dictation_models::find(id)
+        .ok_or_else(|| AppError::new(format!("Modèle de dictée inconnu : {id}.")))?;
     if level.path().is_none() {
         return Err(AppError::new(format!(
-            "Le modèle Whisper {id} n’est pas téléchargé."
+            "Le modèle {id} n’est pas téléchargé."
         )));
     }
     let mut config = load_config(state)?;
@@ -638,36 +624,36 @@ async fn use_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> 
     app_db::set_setting(&*lock_db(state)?, SETTING, &serde_json::to_value(config)?)?;
     reset().await;
     preload(state.clone());
-    state.emit(whisper_models::EVENT, Value::Null);
+    state.emit(dictation_models::EVENT, Value::Null);
     whisper_levels(state)
 }
 
 /// Supprime un niveau téléchargé pour libérer la place. Si c’est celui de la dictée, le moteur est arrêté : la
 /// dictée dit alors que le niveau n’est plus téléchargé, jusqu’à ce qu’un autre soit choisi.
 async fn remove_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
-    let level = whisper_models::find(id)
-        .ok_or_else(|| AppError::new(format!("Niveau de Whisper inconnu : {id}.")))?;
-    if whisper_models::downloading() == Some(level.id) {
+    let level = dictation_models::find(id)
+        .ok_or_else(|| AppError::new(format!("Modèle de dictée inconnu : {id}.")))?;
+    if dictation_models::downloading() == Some(level.id) {
         return Err(AppError::new(format!(
-            "Whisper {id} est en cours de téléchargement : attendez la fin pour le supprimer."
+            "{id} est en cours de téléchargement : attendez la fin pour le supprimer."
         )));
     }
     let in_use = load_config(state)?.whisper_level.as_deref() == Some(level.id);
     if in_use {
-        // `whisper-server` lâche le fichier avant qu’il soit effacé.
+        // Le processus de dictée lâche le fichier avant qu’il soit effacé.
         reset().await;
     }
     level
         .spec
         .remove_from_cache(&crate::model_files::hub_cache())
-        .map_err(|error| AppError::new(format!("Whisper {id} n’a pas pu être supprimé : {error}.")))?;
-    state.emit(whisper_models::EVENT, Value::Null);
+        .map_err(|error| AppError::new(format!("{id} n’a pas pu être supprimé : {error}.")))?;
+    state.emit(dictation_models::EVENT, Value::Null);
     whisper_levels(state)
 }
 
 /// Télécharge un niveau par la source des modèles ; une fois là, la dictée s’en sert.
 fn download_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
-    whisper_models::download(state.clone(), id, |state, level| async move {
+    dictation_models::download(state.clone(), id, |state, level| async move {
         if let Err(error) = use_whisper_level(&state, level).await {
             eprintln!("[voix] niveau {level} téléchargé mais pas choisi : {}", error.message);
         }
@@ -942,7 +928,7 @@ mod tests {
         assert!(status["listenError"]
             .as_str()
             .unwrap()
-            .contains("modèle Whisper"));
+            .contains("modèle de dictée"));
         // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas installée, Réglages le dit.
         assert!(status["speakError"]
             .as_str()
@@ -1066,22 +1052,23 @@ mod tests {
             .iter()
             .map(|level| level["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]);
-        assert_eq!(levels["levels"][4]["file"], "ggml-large-v3-turbo.bin");
-        assert!(levels["levels"][4]["bytes"].as_u64().unwrap() > 1_000_000_000);
-        assert!(["small", "large-v3-turbo"].contains(&levels["recommended"].as_str().unwrap()));
+        assert_eq!(ids[0], "parakeet-ultra");
+        assert!(ids.ends_with(&["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]));
+        assert_eq!(levels["levels"][0]["file"], "parakeet-ultra-Q8_0.gguf");
+        assert!(levels["levels"][0]["bytes"].as_u64().unwrap() > 700_000_000);
+        assert_eq!(levels["recommended"], "parakeet-ultra");
         assert_eq!(levels["current"], Value::Null);
         assert_eq!(levels["custom"], Value::Null);
         let error = handle(&state, "voice.whisper.download", &json!({ "level": "large-v2" }))
             .await
             .unwrap()
             .unwrap_err();
-        assert_eq!(error.message, "Niveau de Whisper inconnu : large-v2.");
+        assert_eq!(error.message, "Modèle de dictée inconnu : large-v2.");
         let error = handle(&state, "voice.whisper.remove", &json!({ "level": "large-v2" }))
             .await
             .unwrap()
             .unwrap_err();
-        assert_eq!(error.message, "Niveau de Whisper inconnu : large-v2.");
+        assert_eq!(error.message, "Modèle de dictée inconnu : large-v2.");
         // Un fichier ggml indiqué à la main reste possible, sans niveau.
         let config = VoiceConfig {
             whisper_model: "/m/ggml.bin".into(),

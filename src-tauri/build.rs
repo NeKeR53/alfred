@@ -1,4 +1,28 @@
+/// Copie les DLL de transcribe.cpp dans `transcribe-libs/` : l'installeur les pose à côté de l'exécutable
+/// (`tauri.windows.conf.json`). Rien à faire quand le moteur est lié statiquement (Mac, Linux).
+fn stage_transcribe_libs() {
+    use std::path::{Path, PathBuf};
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let dest = Path::new(env!("CARGO_MANIFEST_DIR")).join("transcribe-libs");
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::create_dir_all(&dest).expect("transcribe-libs");
+    for key in ["DEP_TRANSCRIBE_CPP_RUNTIME_DIR", "DEP_TRANSCRIBE_CPP_MODULE_DIR"] {
+        println!("cargo:rerun-if-env-changed={key}");
+        let Some(dir) = std::env::var_os(key).map(PathBuf::from) else { continue };
+        println!("cargo:rerun-if-changed={}", dir.display());
+        for entry in std::fs::read_dir(&dir).expect("DLL de transcribe.cpp").flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dll")) {
+                std::fs::copy(&path, dest.join(entry.file_name())).expect("copie d'une DLL de transcribe.cpp");
+            }
+        }
+    }
+}
+
 fn main() {
+    stage_transcribe_libs();
     socle_ui::generate();
     let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");

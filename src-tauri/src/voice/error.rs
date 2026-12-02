@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub enum VoiceError {
     #[error("réglages vocaux invalides : {0}")]
     Config(String),
-    #[error("modèle Whisper introuvable : {} (réglage voice.whisper_model)", .0.display())]
+    #[error("modèle de dictée introuvable : {}", .0.display())]
     ModelMissing(PathBuf),
     #[error("impossible de lancer {program} : {source}")]
     Spawn {
@@ -15,10 +15,6 @@ pub enum VoiceError {
         #[source]
         source: io::Error,
     },
-    #[error("{0}")]
-    ServerMissing(String),
-    #[error("whisper-server n'a pas démarré : {0}")]
-    ServerStart(String),
     #[error("transcription impossible : {0}")]
     Transcription(String),
     #[error("micro indisponible : {0}")]

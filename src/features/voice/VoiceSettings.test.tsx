@@ -24,7 +24,6 @@ const render = (_node?: unknown) => renderSections(useVoiceSections, "Voix");
 const config = {
   whisperLevel: null as string | null,
   whisperModel: "/m/ggml.bin",
-  whisperServer: "whisper-server",
   language: "fr",
   voice: "",
   rate: 165,
@@ -45,6 +44,8 @@ let installed: boolean;
 const GB = 1024 * 1024 * 1024;
 const level = (id: string, bytes: number, summary: string) => ({
   id,
+  label: `Whisper ${id}`,
+  repo: "ggerganov/whisper.cpp",
   file: `ggml-${id}.bin`,
   bytes,
   summary,
@@ -59,7 +60,6 @@ let levels: {
   error: { level: string; message: string } | null;
 };
 const levelsState = () => ({
-  repo: "ggerganov/whisper.cpp",
   recommended: "large-v3-turbo",
   recommendedReason: "Conseillé avec 32 Go de mémoire.",
   ...levels,

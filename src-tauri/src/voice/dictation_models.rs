@@ -1,10 +1,10 @@
-//! Niveaux de Whisper téléchargés par Alfred : les modèles ggml de whisper.cpp, publiés dans le dépôt Hugging Face
-//! `ggerganov/whisper.cpp` (`ggml-<niveau>.bin`). Ils passent par la source des modèles (Hugging Face ou le miroir de
-//! l’entreprise) et le même code que les autres modèles locaux (`model_files`) : liste des fichiers, GET simple,
-//! empreinte annoncée, cache Hugging Face partagé avec Python.
+//! Modèles de dictée téléchargés par Alfred depuis Hugging Face : ceux convertis pour transcribe.cpp (GGUF, dépôts
+//! `handy-computer/*`) et les niveaux de Whisper (ggml, dépôt `ggerganov/whisper.cpp`), que le même moteur lit. Ils
+//! passent par la source des modèles (Hugging Face ou le miroir de l’entreprise) et le même code que les autres
+//! modèles locaux (`model_files`) : liste des fichiers, GET simple, empreinte annoncée, cache Hugging Face partagé.
 //!
-//! Le dépôt range tous les niveaux : chacun est un modèle à part, reconnu dans n’importe quelle révision du cache
-//! (télécharger un niveau avance `refs/main`, ceux déjà là restent dans la leur).
+//! Le dépôt de Whisper range tous les niveaux : chacun est un modèle à part, reconnu dans n’importe quelle révision
+//! du cache (télécharger un niveau avance `refs/main`, ceux déjà là restent dans la leur).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,12 +15,14 @@ use crate::error::{AppError, AppResult};
 use crate::model_files::{short_revision, Installed, ModelSpec};
 use crate::state::AppState;
 
-pub const REPO: &str = "ggerganov/whisper.cpp";
+const WHISPER: &str = "ggerganov/whisper.cpp";
 /// Événement poussé à l’interface quand un niveau change (téléchargement, choix).
 pub const EVENT: &str = "voice:whisper";
 
 pub struct Level {
     pub id: &'static str,
+    /// Nom affiché.
+    pub label: &'static str,
     pub spec: ModelSpec,
     /// Taille du fichier, annoncée avant le téléchargement.
     pub bytes: u64,
@@ -28,23 +30,56 @@ pub struct Level {
     pub summary: &'static str,
 }
 
-const fn level(id: &'static str, file: &'static [&'static str], bytes: u64, summary: &'static str) -> Level {
-    Level { id, spec: ModelSpec { repo: REPO, legacy_dir: "", legacy_revision: "", files: file }, bytes, summary }
+const fn level(
+    id: &'static str,
+    label: &'static str,
+    repo: &'static str,
+    file: &'static [&'static str],
+    bytes: u64,
+    summary: &'static str,
+) -> Level {
+    Level { id, label, spec: ModelSpec { repo, legacy_dir: "", legacy_revision: "", files: file }, bytes, summary }
 }
 
-/// Du plus léger au plus précis. Tous multilingues : le français est pris en charge par chacun.
-pub const LEVELS: [Level; 6] = [
-    level("tiny", &["ggml-tiny.bin"], 77_691_713, "Le plus rapide, mais beaucoup de fautes : pour essayer."),
-    level("base", &["ggml-base.bin"], 147_951_465, "Très rapide, encore des fautes fréquentes en français."),
-    level("small", &["ggml-small.bin"], 487_601_967, "Rapide et correct en français : pour un ordinateur modeste."),
-    level("medium", &["ggml-medium.bin"], 1_533_763_059, "Précis en français, mais lent sans carte graphique."),
+/// Les modèles proposés, tous capables de français. Les identifiants sont enregistrés dans les réglages.
+pub const LEVELS: [Level; 9] = [
+    level(
+        "parakeet-ultra",
+        "Parakeet Ultra",
+        "handy-computer/parakeet-ultra-gguf",
+        &["parakeet-ultra-Q8_0.gguf"],
+        740_363_168,
+        "Le plus rapide, précis en français ; 25 langues d’Europe.",
+    ),
+    level(
+        "parakeet-v3",
+        "Parakeet V3",
+        "handy-computer/parakeet-tdt-0.6b-v3-gguf",
+        &["parakeet-tdt-0.6b-v3-Q8_0.gguf"],
+        739_508_576,
+        "L’original de NVIDIA, dont Parakeet Ultra est tiré ; 25 langues d’Europe.",
+    ),
+    level(
+        "qwen3-asr-0.6b",
+        "Qwen3-ASR 0.6B",
+        "handy-computer/Qwen3-ASR-0.6B-gguf",
+        &["Qwen3-ASR-0.6B-Q8_0.gguf"],
+        850_423_456,
+        "30 langues.",
+    ),
+    level("tiny", "Whisper tiny", WHISPER, &["ggml-tiny.bin"], 77_691_713, "Très léger, mais beaucoup de fautes : pour essayer."),
+    level("base", "Whisper base", WHISPER, &["ggml-base.bin"], 147_951_465, "Léger, encore des fautes fréquentes en français."),
+    level("small", "Whisper small", WHISPER, &["ggml-small.bin"], 487_601_967, "Correct en français : pour un ordinateur modeste."),
+    level("medium", "Whisper medium", WHISPER, &["ggml-medium.bin"], 1_533_763_059, "Plus lent que large-v3-turbo, pour une taille proche."),
     level(
         "large-v3-turbo",
+        "Whisper large-v3-turbo",
+        WHISPER,
         &["ggml-large-v3-turbo.bin"],
         1_624_555_275,
-        "Presque aussi précis que large-v3, plusieurs fois plus rapide.",
+        "Presque aussi précis que large-v3, plusieurs fois plus rapide ; 99 langues.",
     ),
-    level("large-v3", &["ggml-large-v3.bin"], 3_095_033_483, "Le plus précis, mais lent et gourmand en mémoire."),
+    level("large-v3", "Whisper large-v3", WHISPER, &["ggml-large-v3.bin"], 3_095_033_483, "Lent et gourmand en mémoire ; 99 langues."),
 ];
 
 pub fn find(id: &str) -> Option<&'static Level> {
@@ -70,45 +105,9 @@ impl Level {
     }
 }
 
-/// Mémoire vive de l’ordinateur, en octets.
-fn total_memory() -> Option<u64> {
-    #[cfg(unix)]
-    {
-        // SAFETY : sysconf ne lit que des constantes du système.
-        let (pages, size) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
-        (pages > 0 && size > 0).then(|| pages as u64 * size as u64)
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        // SAFETY : la structure est initialisée avec sa taille, comme l’API le demande.
-        (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.ullTotalPhys)
-    }
-}
-
-const GIB: u64 = 1024 * 1024 * 1024;
-
-/// Le niveau conseillé : large-v3-turbo dès 16 Go de mémoire, small en dessous. La voix d’Alfred garde déjà
-/// quelques Go en mémoire ; large-v3-turbo en demande environ 2 de plus et small moins d’1.
-pub fn recommended(memory: Option<u64>) -> &'static str {
-    match memory {
-        // Un peu de marge : « 16 Go » s’affiche parfois 15,9.
-        Some(bytes) if bytes < 15 * GIB => "small",
-        _ => "large-v3-turbo",
-    }
-}
-
-fn recommended_reason(memory: Option<u64>) -> String {
-    match memory {
-        Some(bytes) if bytes < 15 * GIB => {
-            format!("Conseillé avec {} Go de mémoire : la voix d’Alfred en garde déjà une partie.", bytes.div_ceil(GIB))
-        }
-        Some(bytes) => format!("Conseillé avec {} Go de mémoire.", bytes.div_ceil(GIB)),
-        None => "Conseillé.".into(),
-    }
-}
+/// Le modèle conseillé : Parakeet Ultra, rapide et léger (moins d’1 Go) sur tous les ordinateurs.
+pub const RECOMMENDED: &str = "parakeet-ultra";
+const RECOMMENDED_REASON: &str = "Conseillé pour dicter en français.";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Téléchargement
@@ -133,7 +132,6 @@ fn model_error(message: String) -> AppError {
 
 /// État des niveaux pour Réglages. `current` : le niveau choisi (absent : un fichier ggml indiqué à la main).
 pub fn status(current: Option<&str>, custom: &std::path::Path) -> Value {
-    let memory = total_memory();
     let download = download_state().lock().ok();
     let downloading = download.as_ref().and_then(|download| download.current);
     let error = download.as_ref().and_then(|download| download.error.clone());
@@ -143,6 +141,8 @@ pub fn status(current: Option<&str>, custom: &std::path::Path) -> Value {
             let installed = level.installed();
             json!({
                 "id": level.id,
+                "label": level.label,
+                "repo": level.spec.repo,
                 "file": level.file(),
                 "bytes": level.bytes,
                 "summary": level.summary,
@@ -152,12 +152,11 @@ pub fn status(current: Option<&str>, custom: &std::path::Path) -> Value {
         })
         .collect();
     json!({
-        "repo": REPO,
         "levels": levels,
         "current": current,
         "custom": (!custom.as_os_str().is_empty()).then(|| custom.to_string_lossy().into_owned()),
-        "recommended": recommended(memory),
-        "recommendedReason": recommended_reason(memory),
+        "recommended": RECOMMENDED,
+        "recommendedReason": RECOMMENDED_REASON,
         "downloading": downloading.map(|(level, received, total)| json!({ "level": level, "received": received, "total": total })),
         "error": error.map(|(level, message)| json!({ "level": level, "message": message })),
     })
@@ -175,11 +174,11 @@ where
     F: FnOnce(Arc<AppState>, &'static str) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send,
 {
-    let level = find(id).ok_or_else(|| AppError::new(format!("Niveau de Whisper inconnu : {id}.")))?;
+    let level = find(id).ok_or_else(|| AppError::new(format!("Modèle de dictée inconnu : {id}.")))?;
     {
         let mut current = download_state().lock().map_err(|_| AppError::new("Téléchargement indisponible."))?;
         if let Some((other, _, _)) = current.current {
-            return Err(AppError::new(format!("Whisper {other} est déjà en cours de téléchargement.")));
+            return Err(AppError::new(format!("{other} est déjà en cours de téléchargement.")));
         }
         current.current = Some((level.id, 0, level.bytes));
         current.error = None;
@@ -215,31 +214,29 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn levels_name_the_ggml_files_of_whisper_cpp() {
-        let files: Vec<&str> = LEVELS.iter().map(Level::file).collect();
-        assert_eq!(
-            files,
-            [
-                "ggml-tiny.bin",
-                "ggml-base.bin",
-                "ggml-small.bin",
-                "ggml-medium.bin",
-                "ggml-large-v3-turbo.bin",
-                "ggml-large-v3.bin"
-            ]
-        );
+    fn every_model_has_its_own_file_and_the_advised_one_exists() {
+        let mut ids: Vec<&str> = LEVELS.iter().map(|level| level.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), LEVELS.len());
+        assert!(LEVELS.iter().all(|level| level.spec.files.len() == 1 && level.bytes > 0));
+        assert!(find(RECOMMENDED).is_some());
+        // Les niveaux de Whisper déjà choisis gardent leur fichier.
         assert_eq!(find("large-v3-turbo").unwrap().spec.repo, "ggerganov/whisper.cpp");
+        assert_eq!(find("large-v3-turbo").unwrap().file(), "ggml-large-v3-turbo.bin");
         assert!(find("large-v2").is_none());
     }
 
-    #[test]
-    fn the_recommended_level_follows_the_memory() {
-        assert_eq!(recommended(Some(8 * GIB)), "small");
-        assert_eq!(recommended(Some(16 * GIB - 100 * 1024 * 1024)), "large-v3-turbo");
-        assert_eq!(recommended(Some(64 * GIB)), "large-v3-turbo");
-        assert_eq!(recommended(None), "large-v3-turbo");
-        assert!(recommended_reason(Some(8 * GIB)).contains("8 Go"));
-        assert!(total_memory().is_some_and(|bytes| bytes > GIB));
+    /// Chaque fichier existe chez Hugging Face, à la taille annoncée (réseau ; ignoré par défaut).
+    #[tokio::test]
+    #[ignore]
+    async fn the_files_are_on_hugging_face() {
+        for level in &LEVELS {
+            let url = format!("https://huggingface.co/api/models/{}/tree/main", level.spec.repo);
+            let files: Value = reqwest::get(url).await.unwrap().json().await.unwrap();
+            let file = files.as_array().unwrap().iter().find(|file| file["path"] == level.file());
+            assert_eq!(file.and_then(|file| file["size"].as_u64()), Some(level.bytes), "{}", level.id);
+        }
     }
 
     /// Un niveau téléchargé à une révision reste reconnu quand un autre avance `refs/main`.
