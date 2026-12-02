@@ -8,6 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=CMakeLists.txt");
     println!("cargo:rerun-if-changed=vendor");
+    println!("cargo:rerun-if-changed=laya");
     println!("cargo:rustc-check-cfg=cfg(qwentts)");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
@@ -46,7 +47,7 @@ fn macos(arch: &str) {
     let object = out.join("qwen.o");
     let mut ld = Command::new("ld");
     ld.args(["-r", "-arch", if metal { "arm64" } else { "x86_64" }, "-platform_version", "macos", "11.0", "11.0"]);
-    ld.args(["-all_load", "-exported_symbol", "_qt_*"]);
+    ld.args(["-all_load", "-exported_symbol", "_qt_*", "-exported_symbol", "_laya_*"]);
     ld.args(names.iter().map(|name| libs.join(name)).filter(|lib| lib.is_file()));
     run(ld.arg("-o").arg(&object));
     let archive = out.join("libqwentts.a");
@@ -68,11 +69,23 @@ fn windows() {
     let short = out.ancestors().nth(3).unwrap_or(&out).join("qw");
     let libs = out.join("libs");
     std::fs::create_dir_all(&libs).expect("libs");
+    // La CI garde les DLL d'un passage à l'autre (la compilation prend une demi-heure) : ce dossier, s'il est donné.
+    println!("cargo:rerun-if-env-changed=QWENTTS_CACHE");
+    let kept = std::env::var_os("QWENTTS_CACHE").map(PathBuf::from);
     for (name, vulkan) in [("cpu", "OFF"), ("vulkan", "ON")] {
+        let file = format!("qwen-{name}.dll");
+        if let Some(dll) = kept.as_ref().map(|dir| dir.join(&file)).filter(|dll| dll.is_file()) {
+            std::fs::copy(dll, libs.join(&file)).expect("DLL gardée");
+            continue;
+        }
         let dir = short.join(&name[..1]);
         let built = config(&dir).generator("Ninja").define("QWEN_DLL", "ON").define("GGML_VULKAN", vulkan).build();
         let dll = built.join("build").join("lib").join("qwen.dll");
-        std::fs::copy(&dll, libs.join(format!("qwen-{name}.dll"))).expect("qwen.dll");
+        std::fs::copy(&dll, libs.join(&file)).expect("qwen.dll");
+        if let Some(dir) = &kept {
+            std::fs::create_dir_all(dir).expect("QWENTTS_CACHE");
+            std::fs::copy(&dll, dir.join(&file)).expect("QWENTTS_CACHE");
+        }
     }
     println!("cargo:lib_dir={}", libs.display());
     println!("cargo:rustc-env=QWENTTS_LIB_DIR={}", libs.display());

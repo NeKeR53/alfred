@@ -160,6 +160,14 @@ seul et refait la transcription une fois. Une transcription provisoire abandonn�
 (vulkan.lunarg.com). Sous Windows, `build.rs` copie ses DLL dans `src-tauri/transcribe-libs/`, que l’installeur pose à
 côté de l’exécutable.
 
+### Décisions : Laya
+
+Sur Mac, Laya calcule dans Alfred avec candle (Metal). Sous Windows x64, il calcule avec ggml
+(`crates/qwentts-sys/laya`, la bibliothèque de la voix) dans un processus à part (`--decide-worker`) : sur la carte
+graphique par Vulkan, sinon sur le processeur. Après une panne, il passe au cran suivant, et pour finir à candle dans
+Alfred. Écart avec le paquet Python : 0,007 au plus sur la carte graphique, 0,00005 sur le processeur (test de référence,
+Mac).
+
 ### Voix d’Alfred : Qwen3-TTS
 
 La voix est calculée par **qwentts.cpp** (MIT), dont les sources figées sont dans `src-tauri/crates/qwentts-sys` (avec

@@ -17,5 +17,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::SPEECH_WORKER_FLAG) {
         std::process::exit(alfred_lib::speech_worker_main(std::env::args_os().skip(2).collect()));
     }
+    // Décisions locales sur la carte graphique, isolées de même.
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::DECIDE_WORKER_FLAG) {
+        std::process::exit(alfred_lib::decide_worker_main(std::env::args_os().skip(2).collect()));
+    }
     alfred_lib::run();
 }

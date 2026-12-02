@@ -423,10 +423,23 @@ struct HeadLayer {
     linear2: Linear,
 }
 
-/// mmBERT-base (ModernBERT) suivi de la tête de décision de Laya (`DecisionModel` du paquet).
+/// Laya : les jetons, les réglages, et le réseau qui calcule.
 struct Laya {
-    device: Device,
     tokens: Tokens,
+    config: AgentConfig,
+    network: Box<dyn Network>,
+}
+
+/// Le réseau : les logits des options d’une séquence (avant température).
+trait Network: Send + Sync {
+    fn logits(&self, sequence: &Sequence, kind: Kind) -> AppResult<Vec<f32>>;
+    /// Ce qui calcule : `Vulkan0`, `MTL0`, `CPU`…
+    fn device(&self) -> String;
+}
+
+/// mmBERT-base (ModernBERT) suivi de la tête de décision de Laya (`DecisionModel` du paquet), avec candle.
+struct CandleNetwork {
+    device: Device,
     /// Gardée en f16 : 256 000 lignes ; seules celles des jetons lus passent en f32.
     embeddings: Tensor,
     embedding_norm: LayerNorm,
@@ -440,7 +453,6 @@ struct Laya {
     scorer_norm: LayerNorm,
     scorer_in: Linear,
     scorer_out: Linear,
-    config: AgentConfig,
 }
 
 fn rope_tables(theta: f64, head_dim: usize, max_len: usize, device: &Device) -> candle_core::Result<(Tensor, Tensor)> {
@@ -453,10 +465,58 @@ fn rope_tables(theta: f64, head_dim: usize, max_len: usize, device: &Device) -> 
 }
 
 impl Laya {
-    fn load(dir: &Path, device: Device) -> AppResult<Self> {
+    /// `network` construit le réseau d’après les réglages de l’encodeur et de la tête.
+    fn load_with(dir: &Path, network: impl FnOnce(&EncoderConfig, &AgentConfig) -> AppResult<Box<dyn Network>>) -> AppResult<Self> {
         let encoder: EncoderConfig = serde_json::from_str(&std::fs::read_to_string(dir.join("encoder/config.json"))?).map_err(model_error)?;
         let config: AgentConfig = serde_json::from_str(&std::fs::read_to_string(dir.join("rl_agent_config.json"))?).map_err(model_error)?;
         let tokens = Tokens::load(&dir.join("tokenizer/tokenizer.json"))?;
+        let network = network(&encoder, &config)?;
+        Ok(Laya { tokens, config, network })
+    }
+
+    fn load(dir: &Path, device: Device) -> AppResult<Self> {
+        Self::load_with(dir, |encoder, config| Ok(Box::new(CandleNetwork::load(dir, device, encoder, config)?)))
+    }
+
+    /// Avec ggml (`qwentts-sys`) : la carte graphique (Vulkan, Metal), ou le processeur seul.
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    fn load_ggml(dir: &Path, cpu_only: bool) -> AppResult<Self> {
+        Self::load_with(dir, |encoder, config| Ok(Box::new(GgmlNetwork::load(dir, cpu_only, encoder, config)?)))
+    }
+
+    fn temperature(&self, kind: Kind, options: usize) -> f64 {
+        let (name, index) = kind.laya();
+        let size = match options {
+            0..=2 => "2",
+            3..=5 => "3-5",
+            6..=10 => "6-10",
+            _ => "11+",
+        };
+        let raw = self.config.temperature_by_options.get(&format!("{name}:{size}")).copied().or_else(|| self.config.temperature.get(index as usize).copied()).unwrap_or(1.0);
+        clamp_temperature(raw)
+    }
+
+    fn decide(&self, request: &Request) -> AppResult<Vec<(String, Answer)>> {
+        let serialized = match &request.state {
+            Value::String(text) => text.clone(),
+            other => python_json(other),
+        };
+        let state = self.tokens.encode(&serialized.replace(MASK, " "))?;
+        // Une conversation (liste) garde ses derniers messages quand elle est trop longue.
+        let truncate_left = request.state.is_array();
+        let mut answers = Vec::with_capacity(request.questions.len());
+        for (id, question) in &request.questions {
+            let sequence = build_sequence(&self.tokens, &state, truncate_left, question, self.config.max_len, self.config.head_max_len)?;
+            let logits = self.network.logits(&sequence, question.kind)?;
+            let temperature = self.temperature(question.kind, logits.len());
+            answers.push((id.clone(), Answer::decode(question, &logits, temperature, sequence.truncated)));
+        }
+        Ok(answers)
+    }
+}
+
+impl CandleNetwork {
+    fn load(dir: &Path, device: Device, encoder: &EncoderConfig, config: &AgentConfig) -> AppResult<Self> {
         let mut weights = candle_core::safetensors::load(dir.join("model.safetensors"), &device).map_err(model_error)?;
         let embeddings = weights
             .remove("encoder.embeddings.tok_embeddings.weight")
@@ -513,9 +573,8 @@ impl Laya {
         let theta = |kind: &str| encoder.rope_parameters.get(kind).map(|rope| rope.rope_theta).unwrap_or(160_000.0);
         let length = config.max_len.max(1);
         let rope = [rope_tables(theta("full_attention"), head_dim, length, &device).map_err(model_error)?, rope_tables(theta("sliding_attention"), head_dim, length, &device).map_err(model_error)?];
-        Ok(Laya {
+        Ok(CandleNetwork {
             device,
-            tokens,
             embeddings,
             embedding_norm,
             layers,
@@ -528,7 +587,6 @@ impl Laya {
             scorer_norm,
             scorer_in,
             scorer_out,
-            config,
         })
     }
 
@@ -552,7 +610,7 @@ impl Laya {
     }
 
     /// Logits des options d’une séquence (avant température).
-    fn logits(&self, sequence: &Sequence, kind: Kind) -> candle_core::Result<Vec<f32>> {
+    fn compute(&self, sequence: &Sequence, kind: Kind) -> candle_core::Result<Vec<f32>> {
         let length = sequence.ids.len();
         let ids = Tensor::new(sequence.ids.as_slice(), &self.device)?;
         let mut h = self.embeddings.index_select(&ids, 0)?.to_dtype(DType::F32)?.unsqueeze(0)?;
@@ -601,35 +659,73 @@ impl Laya {
         let scored = self.scorer_out.forward(&self.scorer_in.forward(&self.scorer_norm.forward(&markers)?)?.gelu_erf()?)?;
         scored.squeeze(1)?.to_vec1::<f32>()
     }
+}
 
-    fn temperature(&self, kind: Kind, options: usize) -> f64 {
-        let (name, index) = kind.laya();
-        let size = match options {
-            0..=2 => "2",
-            3..=5 => "3-5",
-            6..=10 => "6-10",
-            _ => "11+",
-        };
-        let raw = self.config.temperature_by_options.get(&format!("{name}:{size}")).copied().or_else(|| self.config.temperature.get(index as usize).copied()).unwrap_or(1.0);
-        clamp_temperature(raw)
+impl Network for CandleNetwork {
+    fn logits(&self, sequence: &Sequence, kind: Kind) -> AppResult<Vec<f32>> {
+        self.compute(sequence, kind).map_err(model_error)
     }
 
-    fn decide(&self, request: &Request) -> AppResult<Vec<(String, Answer)>> {
-        let serialized = match &request.state {
-            Value::String(text) => text.clone(),
-            other => python_json(other),
+    fn device(&self) -> String {
+        if self.device.is_cpu() { "CPU".into() } else { "Metal".into() }
+    }
+}
+
+/// Le même réseau, calculé par ggml.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+struct GgmlNetwork {
+    network: Mutex<qwentts_sys::Laya>,
+    /// En f16, sur le processeur : seules les lignes des jetons lus passent en f32.
+    embeddings: Tensor,
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+impl GgmlNetwork {
+    fn load(dir: &Path, cpu_only: bool, encoder: &EncoderConfig, config: &AgentConfig) -> AppResult<Self> {
+        let mut weights = candle_core::safetensors::load(dir.join("model.safetensors"), &Device::Cpu).map_err(model_error)?;
+        let embeddings = weights
+            .remove("encoder.embeddings.tok_embeddings.weight")
+            .ok_or_else(|| model_error("poids des jetons absents"))?
+            .to_dtype(DType::F16)
+            .map_err(model_error)?;
+        let rows = |name: &str| weights.get(name).and_then(|tensor| tensor.dim(0).ok()).ok_or_else(|| model_error(format!("poids {name} absent")));
+        let theta = |kind: &str| encoder.rope_parameters.get(kind).map(|rope| rope.rope_theta).unwrap_or(160_000.0) as f32;
+        let shape = qwentts_sys::LayaShape {
+            width: encoder.hidden_size,
+            heads: encoder.num_attention_heads,
+            mlp: rows("encoder.layers.0.mlp.Wi.weight")? / 2,
+            head_layers: config.head_layers,
+            head_mlp: if config.head_layers > 0 { rows("head.layers.0.linear1.weight")? } else { 0 },
+            window: encoder.local_attention / 2,
+            eps: encoder.norm_eps as f32,
+            theta_full: theta("full_attention"),
+            theta_sliding: theta("sliding_attention"),
+            sliding: encoder.layer_types.iter().map(|kind| kind == "sliding_attention").collect(),
         };
-        let state = self.tokens.encode(&serialized.replace(MASK, " "))?;
-        // Une conversation (liste) garde ses derniers messages quand elle est trop longue.
-        let truncate_left = request.state.is_array();
-        let mut answers = Vec::with_capacity(request.questions.len());
-        for (id, question) in &request.questions {
-            let sequence = build_sequence(&self.tokens, &state, truncate_left, question, self.config.max_len, self.config.head_max_len)?;
-            let logits = self.logits(&sequence, question.kind).map_err(model_error)?;
-            let temperature = self.temperature(question.kind, logits.len());
-            answers.push((id.clone(), Answer::decode(question, &logits, temperature, sequence.truncated)));
-        }
-        Ok(answers)
+        // Moitié des cœurs logiques, entre 4 et 8 : au-delà, la mémoire limite.
+        let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(4, 8);
+        let network = qwentts_sys::Laya::load(&shape, cpu_only, threads, |name| {
+            weights.get(name)?.to_dtype(DType::F32).ok()?.flatten_all().ok()?.to_vec1::<f32>().ok()
+        })
+        .map_err(model_error)?;
+        Ok(Self { network: Mutex::new(network), embeddings })
+    }
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+impl Network for GgmlNetwork {
+    fn logits(&self, sequence: &Sequence, kind: Kind) -> AppResult<Vec<f32>> {
+        let read = || -> candle_core::Result<Vec<f32>> {
+            let ids = Tensor::new(sequence.ids.as_slice(), &Device::Cpu)?;
+            self.embeddings.index_select(&ids, 0)?.to_dtype(DType::F32)?.flatten_all()?.to_vec1::<f32>()
+        };
+        let markers: Vec<i32> = sequence.markers.iter().map(|&marker| marker as i32).collect();
+        let network = self.network.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        network.logits(&read().map_err(model_error)?, kind.laya().1 as usize, &markers).map_err(model_error)
+    }
+
+    fn device(&self) -> String {
+        self.network.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device()
     }
 }
 
@@ -731,7 +827,7 @@ fn result_json(request: &Request, answers: &[(String, Answer)]) -> Value {
 
 #[derive(Default)]
 struct ModelState {
-    loaded: Option<Arc<Laya>>,
+    loaded: Option<Arc<Engine>>,
     downloading: Option<(u64, u64)>,
     /// Échec du dernier téléchargement.
     error: Option<String>,
@@ -771,6 +867,171 @@ fn load_installed(installed: &Installed, device: Device) -> AppResult<Laya> {
     })
 }
 
+/// Où calculer sous Windows : 0, le processus sur la carte graphique ; 1, le processus sur le processeur ; 2, dans Alfred
+/// avec candle. Monte d’un cran à chaque panne, jusqu’au prochain lancement d’Alfred.
+static FALLBACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn fall_back(reason: &str) {
+    let level = FALLBACK.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    log::warn!("Décisions : {reason} ; calcul {}", if level == 0 { "sur le processeur" } else { "dans Alfred" });
+}
+
+/// Là où Laya calcule.
+enum Engine {
+    /// Dans Alfred, avec candle : Metal sur Mac, le processeur ailleurs.
+    Local(Box<Laya>),
+    /// Dans son processus, avec ggml (Windows) : une panne du pilote ne ferme pas Alfred.
+    Worker(Worker),
+}
+
+enum Failure {
+    Crashed(String),
+    Refused(AppError),
+}
+
+impl Failure {
+    fn into_error(self) -> AppError {
+        match self {
+            Failure::Crashed(reason) => model_error(reason),
+            Failure::Refused(error) => error,
+        }
+    }
+}
+
+impl Engine {
+    fn start(installed: &Installed) -> AppResult<Self> {
+        while cfg!(all(windows, target_arch = "x86_64")) {
+            let mode = match FALLBACK.load(std::sync::atomic::Ordering::SeqCst) {
+                0 => "gpu",
+                1 => "cpu",
+                _ => break,
+            };
+            let launch = std::env::current_exe().map_err(|error| Failure::Crashed(error.to_string())).and_then(|exe| Worker::start(&exe, &[WORKER_FLAG, mode], &installed.dir));
+            match launch {
+                Ok(worker) => return Ok(Engine::Worker(worker)),
+                Err(failure) => fall_back(&failure.into_error().message),
+            }
+        }
+        Ok(Engine::Local(Box::new(load_installed(installed, compute_device())?)))
+    }
+
+    /// `args` : la demande telle que reçue ; `request`, la même, lue.
+    fn decide(&self, args: &Value, request: &Request) -> Result<Value, Failure> {
+        match self {
+            Engine::Local(laya) => laya.decide(request).map(|answers| result_json(request, &answers)).map_err(Failure::Refused),
+            Engine::Worker(worker) => worker.decide(args),
+        }
+    }
+}
+
+/// Premier argument qui fait de l’exécutable le processus des décisions ; suivent `gpu` ou `cpu` et le dossier du modèle.
+pub const WORKER_FLAG: &str = "--decide-worker";
+/// Lecture du modèle et préparation de la carte graphique.
+const WORKER_READY: std::time::Duration = std::time::Duration::from_secs(120);
+const WORKER_REPLY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Le processus des décisions : une demande JSON par ligne, une réponse par ligne. La fin de son entrée (Alfred arrêté)
+/// le termine.
+struct Worker {
+    pipes: Mutex<Pipes>,
+}
+
+struct Pipes {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    replies: std::sync::mpsc::Receiver<String>,
+}
+
+impl Drop for Pipes {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Worker {
+    fn start(program: &Path, args: &[&str], dir: &Path) -> Result<Self, Failure> {
+        use std::io::BufRead;
+        use std::process::Stdio;
+        let crashed = |what: &str| Failure::Crashed(format!("le processus de calcul {what}"));
+        let mut command = std::process::Command::new(program);
+        command.args(args).arg(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let mut child = command.spawn().map_err(|error| crashed(&format!("n’a pas démarré ({error})")))?;
+        let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Err(crashed("n’a pas démarré")) };
+        let (sender, replies) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(output).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let pipes = Pipes { child, input, replies };
+        let ready = pipes.replies.recv_timeout(WORKER_READY).map_err(|_| crashed("s’est arrêté au chargement"))?;
+        let ready: Value = serde_json::from_str(&ready).map_err(|_| crashed("a mal répondu"))?;
+        match ready["device"].as_str() {
+            Some(device) => log::info!("Décisions : calcul sur {device}"),
+            None => return Err(Failure::Crashed(ready["error"].as_str().unwrap_or("réponse inattendue").to_string())),
+        }
+        Ok(Self { pipes: Mutex::new(pipes) })
+    }
+
+    fn decide(&self, args: &Value) -> Result<Value, Failure> {
+        use std::io::Write;
+        let crashed = || Failure::Crashed("le processus de calcul s’est arrêté".into());
+        let mut pipes = self.pipes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        writeln!(pipes.input, "{args}").and_then(|()| pipes.input.flush()).map_err(|_| crashed())?;
+        let reply = pipes.replies.recv_timeout(WORKER_REPLY).map_err(|_| crashed())?;
+        let mut reply: Value = serde_json::from_str(&reply).map_err(|_| crashed())?;
+        match reply.get_mut("result") {
+            Some(result) => Ok(result.take()),
+            // Un calcul qui échoue sur la carte (mémoire, résultat invalide) est refait sur le processeur.
+            None => Err(Failure::Crashed(reply["error"].as_str().unwrap_or("réponse inattendue").to_string())),
+        }
+    }
+}
+
+/// Le processus des décisions, jusqu’à la fin de son entrée. Sans carte graphique, ggml calcule sur le processeur, cinq fois
+/// plus vite que candle.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    use std::io::BufRead;
+    let [mode, dir] = &args[..] else { return 2 };
+    let loaded = Laya::load_ggml(Path::new(dir), mode == "cpu").and_then(|laya| {
+        let device = laya.network.device();
+        // Une décision à blanc : le calcul sur la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
+        let request = parse_request(&json!({ "text": "Bonjour", "type": "yesno", "question": "Est-ce une salutation ?" }))?;
+        laya.decide(&request)?;
+        Ok((laya, device))
+    });
+    let laya = match loaded {
+        Ok((laya, device)) => {
+            println!("{}", json!({ "device": device }));
+            laya
+        }
+        Err(error) => {
+            println!("{}", json!({ "error": error.message }));
+            return 1;
+        }
+    };
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let reply = serde_json::from_str::<Value>(&line)
+            .map_err(model_error)
+            .and_then(|args| parse_request(&args))
+            .and_then(|request| Ok(result_json(&request, &laya.decide(&request)?)));
+        println!("{}", reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result })));
+    }
+    0
+}
+
+#[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
+pub fn worker_main(_args: Vec<std::ffi::OsString>) -> i32 {
+    println!("{}", json!({ "error": "moteur absent de cet ordinateur" }));
+    1
+}
+
 /// Le tour du modèle : un seul chargement et une seule décision à la fois. Les appels simultanés attendent leur tour,
 /// chacun dans son thread bloquant (jamais celui de la fenêtre ni le moteur asynchrone), au lieu de charger chacun
 /// 647 Mo ou de se disputer le calcul.
@@ -784,14 +1045,14 @@ fn missing_model() -> AppError {
 }
 
 /// Le modèle chargé ; une erreur claire s’il manque ou s’il est abîmé.
-fn model(state: &AppState) -> AppResult<Arc<Laya>> {
+fn model(state: &AppState) -> AppResult<Arc<Engine>> {
     if let Some(loaded) = lock()?.loaded.clone() {
         return Ok(loaded);
     }
     let Some(installed) = installed(state) else {
         return Err(missing_model());
     };
-    match load_installed(&installed, compute_device()) {
+    match Engine::start(&installed) {
         Ok(model) => {
             let model = Arc::new(model);
             let mut current = lock()?;
@@ -845,7 +1106,7 @@ pub fn warm_for_module(state: &Arc<AppState>, module_dir: PathBuf) {
             let _turn = turn();
             if let Ok(model) = model(&state) {
                 if let Ok(request) = parse_request(&json!({ "text": "Bonjour", "type": "yesno", "question": "Est-ce une salutation ?" })) {
-                    let _ = model.decide(&request);
+                    let _ = model.decide(&json!({ "text": "Bonjour", "type": "yesno", "question": "Est-ce une salutation ?" }), &request);
                 }
             }
         }
@@ -936,8 +1197,15 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let request = parse_request(&args)?;
                 let _turn = turn();
                 let model = model(&state)?;
-                let answers = model.decide(&request)?;
-                Ok(result_json(&request, &answers))
+                match model.decide(&args, &request) {
+                    // Le processus de calcul est tombé : la décision est refaite au cran suivant.
+                    Err(Failure::Crashed(reason)) => {
+                        fall_back(&reason);
+                        lock()?.loaded = None;
+                        self::model(&state)?.decide(&args, &request).map_err(Failure::into_error)
+                    }
+                    other => other.map_err(Failure::into_error),
+                }
             })
             .await
             .unwrap_or_else(|_| Err(AppError::new("La décision a échoué.")));
@@ -1040,6 +1308,25 @@ mod tests {
         assert!(uses_decisions(dir.path()));
     }
 
+    /// Le processus des décisions : réponses, échec, arrêt, chargement refusé (faux processus).
+    #[cfg(unix)]
+    #[test]
+    fn the_worker_answers_and_its_failures_are_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |script: &str| Worker::start(Path::new("/bin/sh"), &["-c", script, "faux"], dir.path());
+        let worker = start(
+            r#"echo '{"device":"Vulkan0"}'; while read -r line; do case "$line" in *plante*) exit 1;; *refus*) echo '{"error":"mémoire"}';; *) echo '{"result":{"choice":"a"}}';; esac; done"#,
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(worker.decide(&json!({ "text": "x" })).ok().unwrap(), json!({ "choice": "a" }));
+        assert!(matches!(worker.decide(&json!({ "text": "refus" })), Err(Failure::Crashed(reason)) if reason == "mémoire"));
+        assert!(matches!(worker.decide(&json!({ "text": "plante" })), Err(Failure::Crashed(_))));
+        assert!(matches!(start(r#"echo '{"error":"aucune carte"}'"#), Err(Failure::Crashed(reason)) if reason == "aucune carte"));
+        assert!(matches!(start("exit 3"), Err(Failure::Crashed(_))));
+        assert!(matches!(Worker::start(Path::new("/absent"), &[], dir.path()), Err(Failure::Crashed(_))));
+    }
+
     /// Le vrai modèle, s’il est déjà téléchargé dans `ALFRED_LAYA_DIR` : mêmes décisions que le paquet Python `laya`
     /// 0.4.35 sur les cas de `decisions_golden.json` (même choix, probabilités et confiances à 0,01 près).
     #[test]
@@ -1051,15 +1338,20 @@ mod tests {
             devices.push(Device::Cpu);
         }
         for device in devices {
-            eprintln!("— {device:?}");
-            decides_like_the_python_package_on(Path::new(&dir), device);
+            eprintln!("— candle {device:?}");
+            decides_like_the_python_package_on(|| Laya::load(Path::new(&dir), device));
+        }
+        #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+        for cpu_only in [false, true] {
+            eprintln!("— ggml {}", if cpu_only { "processeur" } else { "carte graphique" });
+            decides_like_the_python_package_on(|| Laya::load_ggml(Path::new(&dir), cpu_only));
         }
     }
 
-    fn decides_like_the_python_package_on(dir: &Path, device: Device) {
+    fn decides_like_the_python_package_on(load: impl FnOnce() -> AppResult<Laya>) {
         let started = std::time::Instant::now();
-        let model = Laya::load(dir, device).unwrap();
-        eprintln!("chargement : {:?}", started.elapsed());
+        let model = load().unwrap();
+        eprintln!("chargement : {:?} ({})", started.elapsed(), model.network.device());
         let single = parse_request(&json!({
             "text": "Bonjour, pouvez-vous m’envoyer la facture de mars avant vendredi ? Merci, Claire",
             "question": "De quoi parle ce message ?",

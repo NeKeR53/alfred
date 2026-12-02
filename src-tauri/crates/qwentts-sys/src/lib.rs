@@ -11,4 +11,8 @@ pub const RATE: u32 = 24_000;
 #[cfg(qwentts)]
 mod engine;
 #[cfg(qwentts)]
+mod laya;
+#[cfg(qwentts)]
 pub use engine::{Engine, Voice};
+#[cfg(qwentts)]
+pub use laya::{Laya, LayaShape};

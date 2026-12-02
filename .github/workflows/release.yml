@@ -42,6 +42,18 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
+      # Les DLL de la voix et des décisions (une demi-heure de compilation) : refaites seulement si leurs sources changent.
+      - uses: actions/cache@v4
+        if: runner.os == 'Windows'
+        with:
+          path: ${{ runner.temp }}/qwentts
+          key: qwentts-${{ runner.os }}-${{ hashFiles('src-tauri/crates/qwentts-sys/**') }}
+
+      - name: Dossier des DLL gardées
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "QWENTTS_CACHE=$RUNNER_TEMP/qwentts" >> "$GITHUB_ENV"
+
       # La dictée (crate transcribe-cpp) compile ses shaders Vulkan.
       - name: Installer le SDK Vulkan
         if: runner.os == 'Windows'

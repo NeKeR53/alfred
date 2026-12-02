@@ -1,6 +1,8 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
 
+use super::laya::{LayaConfig, WeightCb};
+
 /// `QT_ABI_VERSION` de `qwen.h`, dont les structures suivent.
 const ABI: c_int = 6;
 
@@ -69,8 +71,8 @@ struct TtsParams {
 macro_rules! api {
     ($($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         #[allow(non_snake_case)]
-        struct Api {
-            $($name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
+        pub(crate) struct Api {
+            $(pub(crate) $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
             /// La DLL reste chargée aussi longtemps que ses fonctions.
             #[cfg(windows)]
             _library: libloading::Library,
@@ -85,7 +87,7 @@ macro_rules! api {
         }
 
         #[cfg(not(windows))]
-        fn load(_cpu_only: bool) -> Result<Api, String> {
+        pub(crate) fn load(_cpu_only: bool) -> Result<Api, String> {
             Ok(Api { $($name: linked::$name,)* })
         }
 
@@ -112,12 +114,17 @@ api! {
     qt_tts_default_params: fn(*mut TtsParams);
     qt_synthesize: fn(*mut c_void, *const TtsParams, *mut Audio) -> c_int;
     qt_audio_free: fn(*mut Audio);
+    laya_init: fn(*const LayaConfig, bool, c_int, WeightCb, *mut c_void) -> *mut c_void;
+    laya_run: fn(*mut c_void, *const f32, c_int, c_int, *const i32, c_int, *mut f32) -> bool;
+    laya_device: fn(*const c_void) -> *const c_char;
+    laya_free: fn(*mut c_void);
+    laya_last_error: fn() -> *const c_char;
 }
 
 /// `qwen-vulkan.dll`, puis `qwen-cpu.dll` : dans `qwen/` à côté de l'exécutable (installeur), sinon au dossier du build.
 /// La première ne se charge pas sur un PC sans Vulkan.
 #[cfg(windows)]
-fn load(cpu_only: bool) -> Result<Api, String> {
+pub(crate) fn load(cpu_only: bool) -> Result<Api, String> {
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("qwen")));
     let dirs: Vec<std::path::PathBuf> = beside.into_iter().chain([env!("QWENTTS_LIB_DIR").into()]).collect();
     let names: &[&str] = if cpu_only { &["qwen-cpu.dll"] } else { &["qwen-vulkan.dll", "qwen-cpu.dll"] };
@@ -270,9 +277,13 @@ impl Drop for Engine {
 }
 
 fn last_error(api: &Api) -> String {
+    api_error(api.qt_last_error)
+}
+
+pub(crate) fn api_error(message: unsafe extern "C" fn() -> *const c_char) -> String {
     // SAFETY : chaîne de la bibliothèque, lue tout de suite.
     let text = unsafe {
-        let pointer = (api.qt_last_error)();
+        let pointer = message();
         if pointer.is_null() { String::new() } else { CStr::from_ptr(pointer).to_string_lossy().into_owned() }
     };
     if text.trim().is_empty() { "échec sans message".into() } else { text }
