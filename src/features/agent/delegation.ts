@@ -22,8 +22,10 @@
  * attendu se prolonge jusqu’à la fin de la précision, si bien que la tâche ne rend qu’un rapport. Le rapport d’une
  * tâche arrêtée est ignoré par Rust : la coordinatrice n’est pas relancée.
  */
+
 import { extractJson } from "../../lib/jsonSchema";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
 import { lastAssistantText, type Turn } from "./model";
@@ -292,6 +294,7 @@ export function bindDelegation() {
       useAgents.getState().update(conversation, { coordinator: true });
   });
   onNativeEvent("agent:tasks", () => void runReadyTasks().catch(() => undefined));
+  onCoreCatchUp(runReadyTasks);
   void runReadyTasks().catch(() => undefined);
 }
 

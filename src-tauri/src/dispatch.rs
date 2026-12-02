@@ -58,8 +58,11 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             }))
         }
         "ui.waiting" => {
-            let name: String = arg(&args, "name")?;
-            Ok(Value::Array(state.waiting_ui(&name)))
+            // Sans nom : toutes les demandes, avec le leur, pour une interface qui a perdu des événements.
+            match opt_arg::<String>(&args, "name")? {
+                Some(name) => Ok(Value::Array(state.waiting_ui(&name))),
+                None => Ok(json!(state.all_waiting_ui())),
+            }
         }
         "ui.claim" => {
             let id: String = arg(&args, "requestId")?;

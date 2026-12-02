@@ -192,6 +192,9 @@ export function receiveStatesChanged(payload: unknown) {
   if (Array.isArray(keys)) stateHub.changed(keys.filter((key): key is string => typeof key === "string"));
 }
 
+/** Des événements ont été perdus : les états affichés se relisent dans le cœur, sans requête. */
+export const rereadStates = () => stateHub.reread();
+
 /** Modules dont les lectures dépendent de `module` : lui-même et ceux qui en dépendent (`requires`), de proche en proche. */
 export function dependentModules(module: string): string[] {
   const modules = useShell.getState().snapshot?.modules ?? [];

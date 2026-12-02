@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Setting, SettingsSection } from "socle-ui";
 import { Alert } from "socle-ui";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { formatSize } from "./BackupsSection";
 
@@ -68,7 +69,10 @@ export function useLocalModelSection({
 
   useEffect(() => {
     void load();
-    return onNativeEvent(event, () => void load());
+    const stops = [onNativeEvent(event, () => void load()), onCoreCatchUp(load)];
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, [load, event]);
 
   // Pendant le téléchargement, la progression se relit chaque seconde.

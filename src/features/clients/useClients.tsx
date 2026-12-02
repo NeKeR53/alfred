@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type SettingTag, useConfirm } from "socle-ui";
 import { Stack, Text } from "../../kit";
 import { onNativeEvent, openExternal } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { KeyValues } from "../modules/lists";
 import { errorMessage } from "../vault/api";
@@ -106,9 +107,11 @@ export function useClients() {
     });
     // Un secret saisi dans le coffre change l’état « Mot de passe ou clé manquant » d’un service.
     const stopVault = onNativeEvent("vault:changed", () => void load());
+    const stopCatchUp = onCoreCatchUp(load);
     return () => {
       stopClients();
       stopVault();
+      stopCatchUp();
     };
   }, [load]);
 

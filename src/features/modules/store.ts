@@ -101,6 +101,7 @@ const EVENTS = [
   "folders:changed",
   "folders:granted",
   "folders:revoked",
+  "events:lagged",
 ];
 export const BATCH_MS = 250;
 /** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */

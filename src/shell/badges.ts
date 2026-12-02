@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
+import { onCoreCatchUp } from "./coreLag";
 import { useShell } from "./store";
 
 interface BadgeState {
@@ -35,6 +36,9 @@ export function startBadges() {
   onNativeEvent("badges:changed", (payload) => {
     version++;
     useBadges.setState({ counts: (payload as Record<string, number> | null) ?? {} });
+  });
+  onCoreCatchUp(() => {
+    if (path) load();
   });
   let path = useShell.getState().snapshot?.path;
   if (path) load();

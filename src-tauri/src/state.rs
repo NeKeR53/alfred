@@ -34,8 +34,9 @@ pub struct AppState {
     /// Demandes déjà prises en charge par une interface (`ui.claim`) : chacune ne s’exécute qu’une fois, même si
     /// plusieurs interfaces écoutent (fenêtre et navigateur de test en développement).
     claimed: Mutex<HashSet<String>>,
-    /// Questions affichables encore en attente (accords) : une fenêtre ouverte après coup les montre aussi.
-    asked: Mutex<Vec<(String, Value)>>,
+    /// Demandes encore en attente, avec leur nom : une fenêtre ouverte après coup montre les accords, et une interface
+    /// qui a perdu des événements les reprend toutes.
+    asked: Mutex<Vec<AppEvent>>,
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
@@ -59,7 +60,7 @@ impl Drop for Question<'_> {
             pending.remove(id);
         }
         if let Ok(mut asked) = state.asked.lock() {
-            asked.retain(|(_, payload)| payload.get("requestId").and_then(Value::as_str) != Some(id.as_str()));
+            asked.retain(|event| event.payload.get("requestId").and_then(Value::as_str) != Some(id.as_str()));
         }
         if let Ok(mut claimed) = state.claimed.lock() {
             claimed.remove(id);
@@ -151,11 +152,9 @@ impl AppState {
         if let Some(object) = payload.as_object_mut() {
             object.insert("requestId".to_string(), Value::String(id.clone()));
         }
-        // Demandes qu’une interface ouverte plus tard doit retrouver (`ui.waiting`) : un accord, un passage agentique.
-        if name == "permission:ask" || name == "automation:agent" {
-            if let Ok(mut asked) = self.asked.lock() {
-                asked.push((name.to_string(), payload.clone()));
-            }
+        // Une interface ouverte plus tard, ou qui a perdu l’annonce, doit retrouver la demande (`ui.waiting`).
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.push(AppEvent { name: name.to_string(), payload: payload.clone() });
         }
         // Retirée quoi qu’il arrive, même si l’appelant est annulé (script arrêté, connexion fermée) : la question
         // resterait sinon affichée pour toujours.
@@ -183,8 +182,13 @@ impl AppState {
     pub fn waiting_ui(&self, name: &str) -> Vec<Value> {
         self.asked
             .lock()
-            .map(|asked| asked.iter().filter(|(asked, _)| asked == name).map(|(_, payload)| payload.clone()).collect())
+            .map(|asked| asked.iter().filter(|event| event.name == name).map(|event| event.payload.clone()).collect())
             .unwrap_or_default()
+    }
+
+    /// Toutes les demandes encore en attente, telles qu’annoncées (nom et contenu).
+    pub fn all_waiting_ui(&self) -> Vec<AppEvent> {
+        self.asked.lock().map(|asked| asked.clone()).unwrap_or_default()
     }
 
     pub fn resolve_ui(&self, id: &str, result: Result<Value, String>) -> AppResult<()> {

@@ -23,6 +23,9 @@ export const GROUP_MAX_WAIT = 1_000;
 /** Au-delà, une lecture sans réponse ne retient plus les suivantes (ms). */
 export const SLOW_READ = 5_000;
 
+/** Le cœur a dû perdre des événements de cette interface (`coreLag.ts`). */
+const LAGGED = "events:lagged";
+
 export interface DomainState<T> {
   /** Dernière valeur lue ; `undefined` avant la première lecture. */
   data: T | undefined;
@@ -159,6 +162,8 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
         if (!options.accept || options.accept(event, payload)) schedule();
       }),
     );
+    // Des événements ont été perdus pour cette interface, les siens peut-être.
+    if (!options.events.includes(LAGGED)) stops.push(onNativeEvent(LAGGED, schedule));
     stops.push(
       useShell.subscribe((state, before) => {
         if (state.snapshot?.path !== before.snapshot?.path && forgetIfMoved()) void read();

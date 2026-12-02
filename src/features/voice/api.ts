@@ -1,6 +1,7 @@
 /** Voix d’Alfred : dictée (modèle local) et lecture à voix haute, servies par le backend (`voice.*`). */
 
 import { invoke, onNativeEvent } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 
 /** `qwen` : la voix d’Alfred (Qwen3-TTS en local, voix clonée). */
 export type TtsBackend = "qwen" | "system" | "kokoro";
@@ -116,7 +117,12 @@ export const chooseWhisperLevel = (level: string) => invoke<WhisperLevels>("voic
 /** Supprime un niveau téléchargé pour libérer la place. */
 export const removeWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.remove", { level });
 export function onWhisperLevels(handler: () => void): () => void {
-  return onNativeEvent("voice:whisper", () => handler());
+  const stop = onNativeEvent("voice:whisper", () => handler());
+  const stopCatchUp = onCoreCatchUp(handler);
+  return () => {
+    stop?.();
+    stopCatchUp();
+  };
 }
 
 /** Active ou coupe la voix ; rend le nouvel état. */

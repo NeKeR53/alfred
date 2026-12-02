@@ -7,10 +7,11 @@ import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
-import { inTauri, invoke, notifySystem, onNativeEvent } from "../lib/native";
+import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
+import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
-import { callFunction, cancelAgentCode, receiveStatesChanged, runAgentCode } from "./functionHost";
+import { callFunction, cancelAgentCode, receiveStatesChanged, rereadStates, runAgentCode } from "./functionHost";
 import { notify } from "./notifications";
 import { capturePage, reviewPages, SnapshotFrames, screenshotPage } from "./pageSnapshot";
 import { pageWindowReference } from "./pageWindowMode";
@@ -70,6 +71,9 @@ const waitingPermissions: PermissionRequest[] = [];
 function bind() {
   if (bound) return;
   bound = true;
+  // Événements perdus : les demandes qui attendent toujours arrivent quand même, et les états affichés se relisent.
+  onCoreCatchUp(catchUpRequests);
+  onCoreCatchUp(rereadStates);
   onNativeEvent("function:call", async (payload) => {
     const call = payload as {
       requestId: string;
@@ -243,13 +247,14 @@ export function ShellServices() {
     // Une fenêtre ouverte pendant qu’une question attend (fenêtre de page) l’affiche aussi : la réponse donnée
     // ici ou ailleurs la retire partout.
     void invoke<PermissionRequest[]>("ui.waiting", { name: "permission:ask" }).then(
-      (waiting) =>
+      (answer) => {
+        const waiting = Array.isArray(answer) ? answer : [];
+        for (const request of waiting) noteRequest(request.requestId);
         setQueue((current) => [
           ...current,
-          ...(Array.isArray(waiting) ? waiting : []).filter(
-            (request) => !current.some((known) => known.requestId === request.requestId),
-          ),
-        ]),
+          ...waiting.filter((request) => !current.some((known) => known.requestId === request.requestId)),
+        ]);
+      },
       () => undefined,
     );
     // Tranchée ailleurs (une autre fenêtre, ou un délai dépassé) : la demande ne reste pas affichée ici.

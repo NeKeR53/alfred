@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../lib/native";
+import { onCoreCatchUp } from "./coreLag";
 import { findPage } from "./navigationLayout";
 import { notify } from "./notifications";
 import { useShell } from "./store";
@@ -66,6 +67,9 @@ export function startMenuZones() {
   onNativeEvent("menuZones:changed", (payload) => {
     version++;
     useMenuZones.setState({ zones: (payload as Record<string, MenuZone> | null) ?? {} });
+  });
+  onCoreCatchUp(() => {
+    if (path) load();
   });
   let path = useShell.getState().snapshot?.path;
   if (path) load();

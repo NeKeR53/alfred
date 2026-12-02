@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -106,7 +107,10 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
   useEffect(() => {
     if (!space) return;
     void load();
-    return onNativeEvent("backups:changed", () => void load());
+    const stops = [onNativeEvent("backups:changed", () => void load()), onCoreCatchUp(load)];
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, [load, space]);
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */

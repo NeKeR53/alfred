@@ -20,6 +20,7 @@ import {
 } from "socle-ui";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { type Commit, type ResolvedPage, SECTION_COLORS, type SectionColor, type Snapshot } from "../../lib/types";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -169,6 +170,7 @@ export function useList<Item>(
           timer = setTimeout(() => void load(), 250);
         }),
       );
+    stops.push(onCoreCatchUp(load));
     return () => {
       clearTimeout(timer);
       for (const stop of stops) stop();

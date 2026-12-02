@@ -110,6 +110,8 @@ export interface StateHub<Owner> {
   /** La page `owner` revient à l’écran : ses états périmés se relisent. */
   revisit(owner: Owner): Promise<void>;
   changed(keys: readonly string[]): void;
+  /** Des changements ont pu être perdus : relit tous les abonnements (une lecture locale chacun). */
+  reread(): Promise<void>;
   /** Renouvelle les abonnements des pages ouvertes (appelé par un minuteur). */
   renew(): Promise<void>;
   size(): number;
@@ -277,6 +279,9 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
       // Pendant une lecture, ses dépendances ne sont pas encore connues : elle se refait, par prudence.
       for (const watch of watches.values())
         if (watch.reading || [...watch.deps].some((dep) => touched.has(dep))) void reread(watch);
+    },
+    async reread() {
+      await Promise.all([...watches.values()].map(reread));
     },
     async renew() {
       // Un abonnement refusé (cœur pas prêt, module rechargé) se redemande : la page n’a rien à faire.

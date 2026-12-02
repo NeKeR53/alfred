@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FunctionEffect } from "../../lib/types";
+import { onCoreCatchUp } from "../../shell/coreLag";
 
 export type TestStatus = "passed" | "failed" | "skipped";
 
@@ -63,9 +64,11 @@ export function useFunctionTests(module: string) {
     void load();
     const offTested = onNativeEvent("functions:tested", () => void load());
     const offSpace = onNativeEvent("space:changed", () => void load());
+    const offCatchUp = onCoreCatchUp(load);
     return () => {
       offTested();
       offSpace();
+      offCatchUp();
     };
   }, [load, module]);
   return { tests, reload: load };

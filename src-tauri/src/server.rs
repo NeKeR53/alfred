@@ -133,7 +133,8 @@ async fn dev_events(State(state): State<Shared>, headers: HeaderMap) -> Response
     use futures_util::StreamExt;
     let Some(origin) = admitted(&state, &headers, Caller::Shell) else { return refused() };
     let stream = tokio_stream::wrappers::BroadcastStream::new(state.events.subscribe()).filter_map(|event| async {
-        let event = event.ok()?;
+        use tokio_stream::wrappers::errors::BroadcastStreamRecvError::Lagged;
+        let event = event.unwrap_or_else(|Lagged(missed)| crate::events::AppEvent::lagged(missed));
         let data = serde_json::to_string(&event).ok()?;
         Some(Ok::<_, std::convert::Infallible>(format!("data: {data}\n\n")))
     });
@@ -233,6 +234,75 @@ mod tests {
         assert_eq!(get("/__page/host/page", "https://attaquant.example").await.unwrap().status(), 403);
         // Le cadre isolé de la coquille (origine opaque) charge toujours ses scripts.
         assert_eq!(get("/__page/host/page", "null").await.unwrap().status(), 200);
+    }
+
+    /// Une interface lente perd des événements : elle l’apprend, reçoit la suite, et la question perdue reste lisible.
+    /// Vrai des deux chemins, la fenêtre (`events::next`) et le pont de développement ; les autres n’en savent rien.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_interface_that_lags_is_told_and_still_finds_the_question() {
+        use futures_util::StreamExt;
+        let (state, port, _dir) = serve().await;
+        let mut window = state.events.subscribe();
+        let response = reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{port}/__dev/events"))
+            .header("origin", "http://localhost:14730")
+            .send()
+            .await
+            .unwrap();
+        let asking = state.clone();
+        let question = tokio::spawn(async move {
+            asking
+                .ask_ui("permission:ask", json!({ "resource": "client:jira" }), std::time::Duration::from_secs(60))
+                .await
+        });
+        let recorded = async {
+            while state.waiting_ui("permission:ask").is_empty() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), recorded).await.expect("la question est retenue");
+        // De gros événements : le pont, qui n’est pas lu, cesse d’avancer avant la fin de la rafale.
+        let filler = "x".repeat(20_000);
+        for at in 0..3_000 {
+            state.emit("burst", json!({ "at": at, "filler": filler }));
+        }
+        state.emit("after", Value::Null);
+
+        let first = crate::events::next(&mut window).await.unwrap();
+        assert_eq!((first.name.as_str(), &first.payload["missed"]), ("events:lagged", &json!(1_978)));
+        let mut names = Vec::new();
+        while names.last().is_none_or(|name| name != "after") {
+            names.push(crate::events::next(&mut window).await.unwrap().name);
+        }
+        assert_eq!(names.len(), 1_024, "la suite arrive, une seule annonce");
+        assert!(!names.iter().any(|name| name == "events:lagged"));
+
+        let mut stream = response.bytes_stream();
+        let (mut seen, mut missed) = (Vec::new(), 0);
+        let bridge = async {
+            let mut text = Vec::new();
+            while !seen.contains(&"after".to_string()) {
+                text.extend_from_slice(&stream.next().await.unwrap().unwrap());
+                while let Some(end) = text.windows(2).position(|pair| pair == b"\n\n") {
+                    let line: Vec<u8> = text.drain(..end + 2).collect();
+                    let event: Value = serde_json::from_slice(&line["data: ".len()..]).unwrap();
+                    missed += event["payload"]["missed"].as_u64().unwrap_or(0);
+                    seen.push(event["name"].as_str().unwrap().to_string());
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(60), bridge).await.unwrap();
+        let received = seen.iter().filter(|name| *name != "events:lagged").count() as u64;
+        assert!(missed > 0 && seen.contains(&"events:lagged".to_string()), "le pont l’annonce aussi");
+        assert_eq!(received + missed, 3_002, "tout événement est reçu ou compté comme perdu");
+
+        // La question est toujours lisible, avec son nom, et se tranche.
+        let waiting = crate::dispatch::dispatch(state.clone(), "ui.waiting", json!({})).await.unwrap();
+        assert_eq!((&waiting[0]["name"], &waiting[0]["payload"]["resource"]), (&json!("permission:ask"), &json!("client:jira")));
+        let id = waiting[0]["payload"]["requestId"].as_str().unwrap();
+        state.resolve_ui(id, Ok(json!({ "granted": true }))).unwrap();
+        assert_eq!(question.await.unwrap().unwrap()["granted"], true);
+        assert_eq!(crate::dispatch::dispatch(state.clone(), "ui.waiting", json!({})).await.unwrap(), json!([]));
     }
 
     async fn bench_call(port: u16, path: &str, token: Option<&str>) -> reqwest::StatusCode {

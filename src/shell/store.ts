@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
+import { onCoreCatchUp } from "./coreLag";
 import { notify } from "./notifications";
 import { isSecondaryWindow, pageWindowReference } from "./pageWindowMode";
 
@@ -189,6 +190,8 @@ let stopListening: Array<() => void> = [];
 
 /** Tauri crée la fenêtre avant le `setup` qui enregistre l’état du cœur : un appel trop tôt est refusé ainsi. */
 const NOT_READY = /not managed|\.manage\(\)/i;
+/** Refus du cœur quand aucun espace n’est ouvert (`state.rs`). */
+const NO_SPACE = /aucun espace de travail n’est ouvert/i;
 /** Attente du cœur au démarrage : 60 essais espacés de 250 ms, soit 15 s au plus. */
 export const BACKEND_WAIT = { tries: 60, delayMs: 250 };
 
@@ -422,6 +425,37 @@ function listenToCore() {
   // Une instance ajoutée ou retirée change les sections par instance : le menu est relu, sans recharger les
   // pages ouvertes.
   stopListening.push(onNativeEvent("clients:changed", rereadSnapshot));
+  // Événements perdus : `space:changed` ou `space:switched` en était peut-être. L’espace est relu une fois ; la
+  // relecture complète (migrations, pages du module) ne part que si le code d’un module a changé.
+  const caughtUp = async () => {
+    const before = get().snapshot;
+    if (before === undefined) return;
+    const request = snapshotRequest();
+    let snapshot: Snapshot;
+    try {
+      snapshot = await invoke<Snapshot>("space.snapshot");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // Espace fermé ailleurs ; toute autre panne garde ce qui est affiché.
+      if (!NO_SPACE.test(message)) throw error;
+      if (before && !pageWindowReference() && snapshotArrives(request))
+        set({ snapshot: null, view: { kind: "agent" } });
+      return;
+    }
+    // Un autre espace : suivi comme à son ouverture (une fenêtre de page garde le sien).
+    if (snapshot.path !== get().snapshot?.path) {
+      switched();
+      return;
+    }
+    if (!snapshotArrives(request)) return;
+    const code = (from: Snapshot | null) => JSON.stringify(from?.modules.map((module) => [module.id, module.code]));
+    if (code(snapshot) !== code(get().snapshot ?? null)) scheduleRefresh();
+    else {
+      applyTheme(get().theme, snapshot.accent);
+      set({ snapshot });
+    }
+  };
+  stopListening.push(onCoreCatchUp(caughtUp));
 }
 
 /** Place l’espace ouvert en tête des récents, avec son nom du moment. */

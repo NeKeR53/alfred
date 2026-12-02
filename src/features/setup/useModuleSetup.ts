@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { onNativeEvent } from "../../lib/native";
 import type { Uses } from "../../lib/types";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { useShell } from "../../shell/store";
 import { getSetup, type ModuleSetup, type SetupStep } from "./api";
 
@@ -59,6 +60,7 @@ function follow(): () => void {
     const stops = ["clients:changed", "vault:changed", "space:changed"].map((event) =>
       onNativeEvent(event, () => void loadShared()),
     );
+    stops.push(onCoreCatchUp(loadShared));
     stopEvents = () => {
       for (const stop of stops) stop();
     };

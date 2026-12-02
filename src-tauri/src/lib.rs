@@ -267,24 +267,18 @@ pub fn run() {
             let handle = app.handle().clone();
             let mut events = state.events.subscribe();
             tauri::async_runtime::spawn(async move {
-                loop {
-                    match events.recv().await {
-                        Ok(event) => {
-                            blocking::run(|| on_core_event(&handle.state::<Arc<AppState>>(), &event));
-                            // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
-                            // ferment, plutôt que de lire et d’écrire dans le suivant.
-                            if event.name == "space:switched" {
-                                for (label, page) in handle.webview_windows() {
-                                    if label.starts_with(page_windows::PREFIX) {
-                                        let _ = page.close();
-                                    }
-                                }
+                while let Some(event) = events::next(&mut events).await {
+                    blocking::run(|| on_core_event(&handle.state::<Arc<AppState>>(), &event));
+                    // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
+                    // ferment, plutôt que de lire et d’écrire dans le suivant.
+                    if event.name == "space:switched" {
+                        for (label, page) in handle.webview_windows() {
+                            if label.starts_with(page_windows::PREFIX) {
+                                let _ = page.close();
                             }
-                            let _ = handle.emit("alfred:event", event);
                         }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(_) => break,
                     }
+                    let _ = handle.emit("alfred:event", event);
                 }
             });
 

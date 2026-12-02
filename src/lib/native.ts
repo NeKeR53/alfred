@@ -107,12 +107,60 @@ type Listener = (event: NativeEvent) => void;
 const listeners = new Set<Listener>();
 let started = false;
 
+/** Demandes du cœur (accord, question d’agent, fonction à exécuter…) reçues ici et pas encore tranchées. */
+const asked = new Set<string>();
+/** Par relecture en cours, les demandes tranchées depuis son départ : sa réponse peut encore les contenir. */
+const settled = new Set<Set<string>>();
+
+function publish(event: NativeEvent) {
+  const id = requestIdOf(event);
+  if (id && event.name === "ui:resolved") {
+    asked.delete(id);
+    for (const during of settled) during.add(id);
+  } else if (id) {
+    // Déjà rendue par une relecture : l’événement, encore en route, ne la pose pas une seconde fois.
+    if (asked.has(id)) return;
+    asked.add(id);
+  }
+  for (const listener of [...listeners]) listener(event);
+}
+
+function requestIdOf(event: NativeEvent): string | undefined {
+  const id = (event.payload as { requestId?: unknown } | null | undefined)?.requestId;
+  return typeof id === "string" ? id : undefined;
+}
+
+/** Demande reçue autrement que par un événement (`ui.waiting` à l’ouverture) : la relecture ne l’annonce pas deux fois. */
+export function noteRequest(requestId: string) {
+  asked.add(requestId);
+}
+
+/**
+ * Des événements ont été perdus : les demandes encore en attente que cette interface n’a pas reçues lui sont annoncées,
+ * et celles tranchées sans qu’elle l’ait su sont retirées. Une demande déjà reçue n’est pas annoncée une seconde fois.
+ */
+export async function catchUpRequests(): Promise<void> {
+  const before = [...asked];
+  const during = new Set<string>();
+  settled.add(during);
+  try {
+    const waiting = await invoke<NativeEvent[] | null>("ui.waiting");
+    if (!Array.isArray(waiting)) return;
+    const ids = new Set(waiting.map(requestIdOf));
+    for (const id of before)
+      if (!ids.has(id) && asked.has(id)) publish({ name: "ui:resolved", payload: { requestId: id } });
+    for (const event of waiting) {
+      const id = requestIdOf(event);
+      if (id && !asked.has(id) && !during.has(id)) publish(event);
+    }
+  } finally {
+    settled.delete(during);
+  }
+}
+
 async function start() {
   if (started) return;
   started = true;
-  const publish = (event: NativeEvent) => {
-    for (const listener of [...listeners]) listener(event);
-  };
   if (inTauri) {
     const { listen } = await import("@tauri-apps/api/event");
     await listen<NativeEvent>("alfred:event", (event) => publish(event.payload));

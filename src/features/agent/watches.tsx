@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Alert } from "socle-ui";
 import { Stack } from "../../kit";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 import { useAgents } from "./store";
 
 export interface AgentWatch {
@@ -59,6 +60,7 @@ export function bindAgentWatches() {
   onNativeEvent("agent:watches", (payload) => {
     if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches().catch(() => undefined);
   });
+  onCoreCatchUp(deliverWatches);
   void deliverWatches().catch(() => undefined);
 }
 
@@ -72,9 +74,11 @@ function useWatches(conversationId: string): AgentWatch[] {
         .catch(() => undefined);
     load();
     const stop = onNativeEvent("agent:watches", load);
+    const stopCatchUp = onCoreCatchUp(load);
     return () => {
       alive = false;
       stop();
+      stopCatchUp();
     };
   }, [conversationId]);
   return watches;
