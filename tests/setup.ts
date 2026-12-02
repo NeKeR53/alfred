@@ -56,6 +56,9 @@ afterEach(async () => {
   // L’état de configuration lu est commun à l’app : un test ne voit pas celui du précédent.
   const { resetModuleSetup } = await import("../src/features/setup/useModuleSetup");
   resetModuleSetup();
+  // Les stores des domaines (automatisations, états, journal…) sont communs à l’app : un test repart de rien.
+  const { forgetDomainStores } = await import("../src/shell/domainStore");
+  forgetDomainStores();
   // La file de notifications est commune à l’app : un test ne voit pas les toasts du précédent.
   const { notifications } = await import("../src/shell/socle");
   notifications.clear();

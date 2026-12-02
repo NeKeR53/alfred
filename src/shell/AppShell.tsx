@@ -10,7 +10,7 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
+import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   type Action,
@@ -25,6 +25,9 @@ import {
   AppShell as SocleShell,
   type TabItem,
 } from "socle-ui";
+import { ACTIVITY_VIEWS, ActivityPage } from "../features/activity/ActivityPage";
+import { type ActivityTab, useActivityView } from "../features/activity/open";
+import { useActivityAttention } from "../features/activity/useTracked";
 import { useModulesFrame } from "../features/modules/page/ModulesPage";
 import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -430,6 +433,7 @@ const navId = {
   agent: "agent",
   modules: "modules",
   conversation: (id: string) => `agent:${id}`,
+  activity: "activity",
 };
 
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
@@ -593,6 +597,9 @@ export function AppShell({
   useEffect(() => startMenuZones(), []);
   useEffect(() => startOpenViews(), []);
   const sections = useMemo(() => (snapshot?.sections ?? []).filter((section) => !section.hidden), [snapshot]);
+  const activityTab = useActivityView((state) => state.tab);
+  // Les éléments en échec, sur l’entrée Activité ; un échec de partage notifie même page fermée.
+  const activityAttention = useActivityAttention();
 
   const current = view.kind === "section" ? sections.find((section) => section.id === view.id) : undefined;
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
@@ -617,7 +624,7 @@ export function AppShell({
   if (!snapshot) return null;
 
   // Élément sélectionné : l’entrée de zone ouverte, sinon la section ; la conversation ouverte, sinon l’agent.
-  let selectedId = navId.agent;
+  let selectedId = effective.kind === "activity" ? navId.activity : navId.agent;
   if (effective.kind === "section" && shownSection) {
     const page = activeTabs[shownSection.id];
     const opened = page ? activeEntry[page] : undefined;
@@ -635,6 +642,7 @@ export function AppShell({
   const select = (id: string) => {
     if (id === navId.agent) return setView({ kind: "agent" });
     if (id === navId.modules) return setView({ kind: "modules" });
+    if (id === navId.activity) return setView({ kind: "activity" });
     if (id.startsWith("agent:")) {
       agentZone?.onOpen(id.slice("agent:".length));
       return setView({ kind: "agent" });
@@ -694,6 +702,17 @@ export function AppShell({
     />
   );
 
+  const activityItem = (
+    <Sidebar.Item
+      key={navId.activity}
+      id={navId.activity}
+      icon={<Activity size={16} aria-hidden="true" />}
+      label="Activité"
+      tabbar
+      count={activityAttention > 0 ? activityAttention : undefined}
+    />
+  );
+
   const renameConversation = (row: ZoneRow) =>
     editor.rename(`Renommer « ${row.label} »`, row.label, (value) => {
       const next = value.trim();
@@ -750,8 +769,8 @@ export function AppShell({
     <Sidebar
       selectedId={selectedId}
       onSelectionChange={select}
-      // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une.
-      footer={[agentItem, modulesItem]}
+      // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
+      footer={[agentItem, modulesItem, activityItem]}
       workspace={
         <Sidebar.Workspace
           workspaces={spaceList(recent, snapshot).map((space) => ({ id: space.path, name: space.name }))}
@@ -826,18 +845,39 @@ export function AppShell({
 
   const onAgent = effective.kind === "agent";
   const onModules = effective.kind === "modules";
-  const onSection = !onAgent && !onModules;
+  const onActivity = effective.kind === "activity";
+  const onSection = !onAgent && !onModules && !onActivity;
   return (
     <>
       <SocleShell
         sidebar={sidebar}
-        pageTitle={onAgent ? "Agent" : onModules ? "Modules" : frame.pageTitle}
-        views={onModules ? modulesFrame.views : onSection ? frame.views : undefined}
-        activeView={onModules ? modulesFrame.activeView : onSection ? frame.activeView : undefined}
-        onViewChange={onModules ? modulesFrame.onViewChange : onSection ? frame.onViewChange : undefined}
+        pageTitle={onAgent ? "Agent" : onModules ? "Modules" : onActivity ? "Activité" : frame.pageTitle}
+        views={onModules ? modulesFrame.views : onActivity ? ACTIVITY_VIEWS : onSection ? frame.views : undefined}
+        activeView={
+          onModules ? modulesFrame.activeView : onActivity ? activityTab : onSection ? frame.activeView : undefined
+        }
+        onViewChange={
+          onModules
+            ? modulesFrame.onViewChange
+            : onActivity
+              ? (id) => useActivityView.getState().set({ tab: id as ActivityTab })
+              : onSection
+                ? frame.onViewChange
+                : undefined
+        }
         onViewClose={onSection ? frame.onViewClose : undefined}
         actions={onSection ? frame.actions : <NotificationCenter />}
-        detail={onAgent ? (agentAvailable ? agentDetail : undefined) : onModules ? modulesFrame.detail : frame.detail}
+        detail={
+          onAgent
+            ? agentAvailable
+              ? agentDetail
+              : undefined
+            : onModules
+              ? modulesFrame.detail
+              : onActivity
+                ? undefined
+                : frame.detail
+        }
         isDetailOpen={onSection ? frame.isDetailOpen : undefined}
         onDetailOpenChange={onSection ? frame.onDetailOpenChange : undefined}
         detailExpandable
@@ -845,6 +885,7 @@ export function AppShell({
       >
         {onAgent ? agentPage : null}
         {onModules ? modulesFrame.main : null}
+        {onActivity ? <ActivityPage /> : null}
         {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
         <div hidden={!onSection || !shownSection} className="contents">
           {frame.main}

@@ -32,6 +32,8 @@ it("range les rubriques : Général, Apparence et menu, Agent, Voix, puis Accès
   expect(labels).not.toContain("Ordre du menu");
   for (const moved of ["Modules", "Marketplace", "Mots de passe et clés"]) expect(labels).not.toContain(moved);
   expect(settingsTabs[0]).toMatchObject({ id: "space" });
+  for (const moved of ["Automatisations", "Scripts de l’agent", "États", "Journal"])
+    expect(labels).not.toContain(moved);
 });
 
 it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {

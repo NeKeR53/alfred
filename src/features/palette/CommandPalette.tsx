@@ -4,7 +4,7 @@
  * ouverture : une page créée par l’agent y apparaît d’elle-même. Faite d’un `Dialog` et d’un `ComboBox` de Socle :
  * on tape, les flèches parcourent les résultats, Entrée lance.
  */
-import { Bot, MessageSquare, MessageSquarePlus, Moon, Play, Settings, Sun } from "lucide-react";
+import { Activity, Bot, MessageSquare, MessageSquarePlus, Moon, Play, ScrollText, Settings, Sun } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Button, ComboBox, type ComboBoxItem, Modal, TextArea, useSocle } from "socle-ui";
 import { create } from "zustand";
@@ -14,6 +14,7 @@ import type { ResolvedFunction } from "../../lib/types";
 import { NamedIcon, SectionIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
 import { useAgents } from "../agent/store";
 import { openSettings, settingsTabs } from "../settings/tabs";
@@ -220,6 +221,22 @@ export function CommandPalette() {
           section: "Aller à",
           icon: icon16(Bot),
           run: run(() => shell().setView({ kind: "agent" })),
+        },
+        {
+          id: "aller:activité",
+          label: "Activité",
+          description: "Automatisations, états, tâches de fond, partages",
+          section: "Aller à",
+          icon: icon16(Activity),
+          run: run(() => openActivity({ tab: "track" })),
+        },
+        {
+          id: "aller:historique",
+          label: "Activité › Historique",
+          description: "Journal d’exécution",
+          section: "Aller à",
+          icon: icon16(ScrollText),
+          run: run(() => openActivity({ tab: "history" })),
         },
         ...sections.map((section) => ({
           id: `aller:section:${section.id}`,

@@ -76,6 +76,10 @@ it("montre la progression, annule une tâche en cours et reprend une tâche en �
     { command: "jobs.cancel", args: { id: "j1" } },
     { command: "jobs.resume", args: { id: "j2" } },
   ]);
+  // Lu une fois, pour ce seul module et sans plafond ; une action ne relit pas (l’événement « jobs:changed » le fait).
+  expect(calls.filter((call) => call.command === "jobs.list")).toEqual([
+    { command: "jobs.list", args: { module: "import" } },
+  ]);
 });
 
 it("dit l’avancement sans pourcentage quand la fonction n’en donne pas", () => {

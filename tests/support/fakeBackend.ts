@@ -694,6 +694,11 @@ export class FakeBackend {
     }),
     "webhooks.list": () => clone(this.webhooks),
     "schedules.list": () => clone(this.schedules),
+    // Page Activité : l’entrée de la barre latérale lit ce qui tourne seul (vide ici).
+    "automations.list": () => ({ automations: [], functions: [], baseUrl: null, maxAgentMinutes: 120 }),
+    "journal.recentRuns": () => ({}),
+    "states.freshness": () => ({ states: [] }),
+    "scripts.list": () => ({ kept: [], keepDays: 7 }),
     "marketplace.list": () => clone(this.marketplaces),
     "marketplace.add": (args) => {
       const url = String(args.url);

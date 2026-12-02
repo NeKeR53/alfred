@@ -111,18 +111,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const nav = () => within(settings).getByRole("navigation", { name: /Rubriques des réglages/i });
   const categories = () =>
     [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(categories()).toEqual([
-    "Général",
-    "Apparence et menu",
-    "Automatisations",
-    "Scripts de l’agent",
-    "États",
-    "Journal",
-    "Agent",
-    "Voix",
-    "Accès",
-    "Préférences du suivi",
-  ]);
+  expect(categories()).toEqual(["Général", "Apparence et menu", "Agent", "Voix", "Accès", "Préférences du suivi"]);
   // Les rubriques d’Alfred sans titre de groupe ; les pages de l’espace placées dans les Réglages suivent, titrées.
   expect(
     within(nav())
@@ -136,7 +125,6 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     Général: "Historique",
     "Apparence et menu": "Pages des Réglages",
     Accès: "Accès accordés",
-    Journal: "Aucune exécution",
   };
   for (const [item, text] of Object.entries(expected)) {
     await user.click(within(nav()).getByRole("button", { name: item }));
@@ -150,6 +138,15 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await waitFor(() => expect(categories()).toEqual(["Voix"]));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
+  expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();
+
+  // Ce qui tourne seul et le Journal ont leur page : l’entrée Activité du pied de la barre latérale.
+  await user.click(screen.getByRole("row", { name: /^Activité/ }));
+  expect(await screen.findByRole("tab", { name: "Suivi" })).toBeVisible();
+  expect(await screen.findByText("Rien ne tourne seul")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Historique" }));
+  expect(await screen.findByText("Aucune exécution")).toBeVisible();
+  await user.click(screen.getByRole("row", { name: /^Agent/ }));
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();
 
   // Palette de commandes (Cmd+K sur macOS) : elle trouve une page et y mène.

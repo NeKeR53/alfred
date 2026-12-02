@@ -691,7 +691,7 @@ export const jobs = {
 // --- Automatisations ------------------------------------------------------------------------------------------
 
 /**
- * Automatisations de l’utilisateur (Réglages → Automatisations) : une fonction lancée par un planning, un appel
+ * Automatisations de l’utilisateur (la page Activité) : une fonction lancée par un planning, un appel
  * HTTP local ou un script. `trigger` lance celle qui se déclenche « par un script », validée et active, et rend la
  * sortie de sa fonction ; celle-ci reçoit `data` dans `input.event.data` et le demandeur dans `input.event.from`.
  */
@@ -2448,7 +2448,7 @@ let stateSequence = 0;
  * requête ne part pour cela. Une liste d’entités (`jira/mes-tickets`) arrive avec ses objets, chacun rangé une seule
  * fois : relire un ticket met à jour toutes les listes qui le montrent. À l’ouverture et au retour sur la page, Alfred
  * relit l’état en arrière-plan seulement s’il est vide ou plus vieux que son âge maximal (`maxAge` du fournisseur,
- * réglable dans Réglages → États). `name` à `null` : rien n’est suivi.
+ * réglable dans la page Activité). `name` à `null` : rien n’est suivi.
  *
  * ```tsx
  * const nonLus = useAlfredState<Mail[], number>("mail/boite-de-reception", {

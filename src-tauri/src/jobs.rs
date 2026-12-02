@@ -76,13 +76,20 @@ pub fn get(space: &Space, id: &str) -> AppResult<Value> {
 }
 
 /// Tâches de l’espace (ou d’un module), les plus récentes d’abord.
-pub fn list(space: &Space, module: Option<&str>, status: Option<&str>, limit: usize) -> AppResult<Vec<Value>> {
+/// Tâches lues sans plafond : celles d’un module, ou seulement celles qui demandent de l’attention (`open` : en
+/// attente, en cours ou en échec), pour la page Activité. `limit` absent : toutes.
+fn query(space: &Space, module: Option<&str>, status: Option<&str>, open_only: bool, limit: Option<usize>) -> AppResult<Vec<Value>> {
     let db = open(space)?;
     let mut statement = db.prepare(&format!(
         "SELECT {COLUMNS} FROM _alfred_jobs WHERE (?1 IS NULL OR module = ?1) AND (?2 IS NULL OR status = ?2)
-         ORDER BY created_at DESC, rowid DESC LIMIT ?3"
+           AND (?3 = 0 OR status IN ('queued', 'running', 'failed'))
+         ORDER BY created_at DESC, rowid DESC LIMIT ?4"
     ))?;
-    let rows = statement.query_map(params![module, status, limit as i64], row_to_json)?.filter_map(Result::ok).collect();
+    let limit = limit.map_or(-1, |limit| limit as i64);
+    let rows = statement
+        .query_map(params![module, status, i64::from(open_only), limit], row_to_json)?
+        .filter_map(Result::ok)
+        .collect();
     Ok(rows)
 }
 
@@ -466,7 +473,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "jobs.list" => {
                 let status: Option<String> = opt_arg(args, "status")?;
                 let limit: Option<usize> = opt_arg(args, "limit")?;
-                Value::Array(list(&space, module, status.as_deref(), limit.unwrap_or(100).min(500))?)
+                // Depuis l’interface : un module (sa fiche) ou les tâches ouvertes (Activité), sans plafond global.
+                let wanted: Option<String> = if subject.is_none() { opt_arg(args, "module")? } else { None };
+                let open_only = subject.is_none() && opt_arg::<bool>(args, "open")?.unwrap_or(false);
+                let module = module.or(wanted.as_deref());
+                let limit = if module.is_some() || open_only { limit } else { Some(limit.unwrap_or(100).min(500)) };
+                Value::Array(query(&space, module, status.as_deref(), open_only, limit)?)
             }
             "jobs.cancel" => cancel(&space, &id()?, module)?,
             "jobs.resume" => {
@@ -524,11 +536,33 @@ mod tests {
         let id = job["id"].as_str().unwrap();
 
         assert!(owned(&space, id, Some("crm")).is_err(), "un autre module ne la voit pas");
-        assert_eq!(list(&space, Some("crm"), None, 10).unwrap().len(), 0);
+        assert_eq!(query(&space, Some("crm"), None, false, Some(10)).unwrap().len(), 0);
         assert!(remove(&space, id).is_err(), "pas pendant qu’elle attend");
         assert!(resume(&space, id, None).is_err());
         assert_eq!(cancel(&space, id, Some("import")).unwrap()["status"], "cancelled");
         assert_eq!(resume(&space, id, Some("import")).unwrap()["status"], "queued");
+    }
+
+    /// Page Activité et fiche d’un module : les tâches d’un module, ou seulement les ouvertes, sans plafond de 500.
+    #[test]
+    fn jobs_are_read_per_module_and_open_without_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
+        for id in ["import", "crm"] {
+            let mut manifest = crate::space::ModuleManifest { id: id.into(), name: id.into(), ..Default::default() };
+            manifest.functions.push(crate::space::FunctionDecl { id: "lire".into(), ..Default::default() });
+            space.write_module(&manifest).unwrap();
+        }
+        for _ in 0..520 {
+            create(&space, "import", "lire", json!({}), None, "import/page").unwrap();
+        }
+        let crm = create(&space, "crm", "lire", json!({}), None, "crm/page").unwrap();
+        cancel(&space, crm["id"].as_str().unwrap(), None).unwrap();
+        assert_eq!(query(&space, Some("import"), None, false, None).unwrap().len(), 520);
+        assert_eq!(query(&space, Some("crm"), None, false, None).unwrap().len(), 1);
+        let open = query(&space, None, None, true, None).unwrap();
+        assert_eq!(open.len(), 520, "la tâche annulée n’est pas ouverte");
+        assert!(open.iter().all(|job| job["module"] == "import"));
     }
 
     /// De bout en bout, avec une fonction en script : trois étapes, l’état passé de l’une à l’autre, la progression

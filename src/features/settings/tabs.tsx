@@ -1,13 +1,9 @@
-import { Activity, Bot, FolderOpen, Mic, Palette, ScrollText, ShieldCheck, SquareCode, Workflow } from "lucide-react";
+import { Bot, FolderOpen, Mic, Palette, ShieldCheck } from "lucide-react";
 import type { BuiltInTab } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
-import { useAutomationsSections } from "../automations/AutomationsSettings";
-import { useJournalSections } from "../journal/JournalSettings";
 import { useNavigationSections } from "../navigation/NavigationSettings";
-import { useScriptsSections } from "../scripts/ScriptsSettings";
 import { useAppearanceSections, useSpaceSections } from "../space/SpaceSettings";
-import { useStatesSections } from "../states/StatesSettings";
 import { useVoiceSections } from "../voice/VoiceSettings";
 
 const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
@@ -40,24 +36,6 @@ export const settingsTabs: BuiltInTab[] = [
     useSections: useAppearanceAndMenuSections,
     keywords: ["thème", "mode sombre", "densité", "accent", "ordre du menu", "sections", "onglets", "masquer"],
   },
-  {
-    id: "automations",
-    label: "Automatisations",
-    group: "espace",
-    icon: icon(Workflow),
-    useSections: useAutomationsSections,
-    keywords: ["cron", "planning", "webhook", "déclencheur", "script"],
-  },
-  {
-    id: "scripts",
-    label: "Scripts de l’agent",
-    group: "espace",
-    icon: icon(SquareCode),
-    useSections: useScriptsSections,
-    keywords: ["code mode", "alfred run", "exécution", "script gardé", "fonction"],
-  },
-  { id: "states", label: "États", group: "espace", icon: icon(Activity), useSections: useStatesSections },
-  { id: "journal", label: "Journal", group: "espace", icon: icon(ScrollText), useSections: useJournalSections },
   {
     id: "agents",
     label: "Agent",

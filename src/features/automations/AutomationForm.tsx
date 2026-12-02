@@ -1,105 +1,38 @@
 /**
- * Rubrique « Automatisations » des Réglages : ce que l’utilisateur fait exécuter sans le lancer lui-même (voir
- * docs/automatisations.md). Un déclencheur (planning cron, appel HTTP local, script) lance une action : des
- * fonctions dans l’ordre, un script, ou une conversation avec l’agent. Sections : ce qui attend une validation, la
- * liste (une ligne par automatisation : déclencheur, action, dernier et prochain passage, état ; ses actions dans
- * la ligne) et l’historique des passages, étape par étape, lu au Journal. Le formulaire s’ouvre en modale.
+ * Formulaire d’une automatisation de l’espace (voir docs/automatisations.md) : un déclencheur (planning cron, appel
+ * HTTP local, script, un état qui change) lance une action (des fonctions dans l’ordre, un script, ou une
+ * conversation avec l’agent). Il s’ouvre en modale depuis la page Activité.
  */
-import { Check, MessageSquare, Play, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  type Action,
   Alert,
   Button,
   Checkbox,
   Fieldset,
-  LogViewer,
   Modal,
   NumberField,
   RadioButtonGroup,
   Select,
-  type SettingsSection,
   TextArea,
   TextInput,
 } from "socle-ui";
-import { invoke, onNativeEvent } from "../../lib/native";
-import { useLastKnown } from "../../shell/lastKnown";
+import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { type JournalEntry, journalLines } from "../journal/JournalSettings";
 import { errorMessage } from "../vault/api";
-import { openConversation } from "./agentRuns";
 import {
   type AutomationAction,
   type AutomationDraft,
   type AutomationFunction,
   type AutomationItem,
   type AutomationStep,
-  type AutomationsList,
   type AutomationTrigger,
-  actionLabel,
-  automationSecret,
   type ConversationChoice,
-  curlCommand,
   type DeclaredState,
-  listAutomations,
   listConversations,
   listDeclaredStates,
   newAutomationScript,
-  removeAutomation,
-  rotateAutomationSecret,
-  runAutomationNow,
   saveAutomation,
-  setAutomationEnabled,
-  triggerLabel,
-  validateAutomation,
 } from "./api";
-
-const time = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const day = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
-
-/** « 14:42 » aujourd’hui, « mer. 26 nov., 08:00 » un autre jour. */
-export function when(iso: string): string {
-  const date = new Date(iso);
-  return date.toDateString() === new Date().toDateString()
-    ? time.format(date)
-    : `${day.format(date)}, ${time.format(date)}`;
-}
-
-/** Étiquettes de la ligne : l’état, puis l’échec du dernier passage. */
-export function tagsOf(
-  item: AutomationItem,
-): Array<{ label: string; tone: "success" | "warning" | "danger" | "neutral" }> {
-  const tags: Array<{ label: string; tone: "success" | "warning" | "danger" | "neutral" }> = [];
-  if (item.status === "invalid") tags.push({ label: "À corriger", tone: "danger" });
-  else if (item.status === "toValidate") tags.push({ label: "À valider", tone: "warning" });
-  else if (item.status === "paused") tags.push({ label: "En pause", tone: "neutral" });
-  else tags.push({ label: "Active", tone: "success" });
-  if (item.lastStatus === "error" && item.status !== "invalid") tags.push({ label: "Échec", tone: "danger" });
-  return tags;
-}
-
-/** Description de la ligne : déclencheur, action, dernier passage, prochain passage ou problème. */
-export function describe(item: AutomationItem): string {
-  const parts = [triggerLabel(item.trigger), actionLabel(item.action)];
-  if (item.problem) parts.push(item.problem);
-  if (item.target?.problem) parts.push(`${item.target.problem.replace(/^./, (c) => c.toUpperCase())}`);
-  if (item.running || item.lastStatus === "running") parts.push("en cours");
-  else if (item.lastRunAt) parts.push(`${item.lastStatus === "error" ? "échec" : "réussie"} ${when(item.lastRunAt)}`);
-  else parts.push("jamais lancée");
-  if (item.nextRunAt) parts.push(`prochain passage ${when(item.nextRunAt)}`);
-  if (item.status === "toValidate")
-    parts.push(item.createdBy === "agent" ? "créée par l’agent" : "modifiée depuis l’accord");
-  return parts.join(" · ");
-}
-
-async function copy(text: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    notify({ title: done, tone: "success" });
-  } catch (failure) {
-    notify({ title: "La copie a échoué", description: errorMessage(failure), tone: "error" });
-  }
-}
 
 const NONE = "__aucun__";
 
@@ -150,8 +83,8 @@ export function parseInput(text: string): { value?: Record<string, unknown>; err
 }
 
 /**
- * Formulaire de création ou de modification, en modale. `preset` préremplit une création (nom et étapes) : depuis
- * un script gardé (Réglages → Scripts de l’agent, « Créer une automatisation »).
+ * Formulaire de création ou de modification, en modale. `preset` préremplit une création (nom et étapes). Après
+ * l’enregistrement, le cœur émet `automations:changed` : le store relit, le formulaire ne relit rien.
  */
 export function AutomationForm({
   initial,
@@ -159,14 +92,12 @@ export function AutomationForm({
   functions,
   maxMinutes,
   onClose,
-  onScriptCreated,
 }: {
   initial?: AutomationItem;
   preset?: { name: string; steps: AutomationStep[] };
   functions: AutomationFunction[];
   maxMinutes: number;
   onClose: () => void;
-  onScriptCreated: () => void;
 }) {
   const action = initial?.action;
   const [name, setName] = useState(initial?.name ?? preset?.name ?? "");
@@ -267,7 +198,6 @@ export function AutomationForm({
       const made = await newAutomationScript(name.trim() || "script", runtime);
       setScript(made.reference);
       setScriptFile(made.file);
-      onScriptCreated();
       notify({ title: "Script créé", description: made.file, tone: "success" });
     } catch (failure) {
       setError(errorMessage(failure));
@@ -622,271 +552,4 @@ export function AutomationForm({
       </Checkbox>
     </Modal>
   );
-}
-
-/** Ce que l’utilisateur valide, redit avant son accord. */
-export function validationMessage(item: AutomationItem): string {
-  const action = item.action;
-  const what =
-    action.kind === "agent"
-      ? `${action.conversation ? `un message dans la conversation « ${item.target?.title ?? action.conversation} »` : "une conversation neuve avec l’agent"} (${action.maxMinutes} min au plus), consigne : « ${action.instruction.slice(0, 300)} »`
-      : action.kind === "script"
-        ? `le script ${action.function}, dans son état actuel`
-        : action.steps
-            .map(
-              (step, index) =>
-                `${index + 1}. ${step.function} ${JSON.stringify(step.input)}${step.when ? ` si ${step.when}` : ""}`,
-            )
-            .join(" ; ");
-  return `${triggerLabel(item.trigger)} : elle lancera ${what}, sans vous demander.`;
-}
-
-/**
- * Sections de la rubrique : la liste des automatisations, puis l’historique de leurs passages.
- */
-export function useAutomationsSections(): SettingsSection[] {
-  const [data, setData] = useLastKnown<AutomationsList | undefined>("reglages/automatisations", undefined);
-  const [error, setError] = useState<string>();
-  const [editing, setEditing] = useState<AutomationItem | "new">();
-  const [historyOf, setHistoryOf] = useState<string>("all");
-  const [entries, setEntries] = useState<JournalEntry[]>();
-
-  const load = useCallback(async () => {
-    try {
-      setData(await listAutomations());
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  }, [setData]);
-  const loadHistory = useCallback(async (id: string) => {
-    try {
-      setEntries(
-        await invoke<JournalEntry[]>("automations.history", id === "all" ? { limit: 200 } : { id, limit: 200 }),
-      );
-    } catch {
-      setEntries([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const stops = ["automations:changed", "journal:changed", "space:changed"].map((name) =>
-      onNativeEvent(name, () => void load()),
-    );
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [load]);
-  useEffect(() => {
-    void loadHistory(historyOf);
-    return onNativeEvent("journal:changed", () => void loadHistory(historyOf));
-  }, [historyOf, loadHistory]);
-
-  const act = async (work: () => Promise<unknown>, failed: string) => {
-    try {
-      await work();
-    } catch (failure) {
-      notify({ title: failed, description: errorMessage(failure), tone: "error" });
-    } finally {
-      void load();
-    }
-  };
-
-  const runNow = async (item: AutomationItem) => {
-    try {
-      const result = await runAutomationNow(item.id);
-      notify(
-        result.ok
-          ? { title: `${item.name} : passage réussi`, tone: "success" }
-          : { title: `${item.name} : le passage a échoué`, description: result.error, tone: "error" },
-      );
-    } catch (failure) {
-      notify({ title: `${item.name} : le passage n’a pas démarré`, description: errorMessage(failure), tone: "error" });
-    } finally {
-      void load();
-    }
-  };
-
-  const actionsOf = (item: AutomationItem): Action[] => {
-    const webhook = item.trigger.kind === "webhook";
-    const waiting = item.status === "toValidate";
-    return [
-      {
-        id: "validate",
-        label: "Valider et activer",
-        icon: <Check size={16} aria-hidden="true" />,
-        isHidden: !waiting,
-        confirm: {
-          title: `Valider « ${item.name} » ?`,
-          message: validationMessage(item),
-          confirmLabel: "Valider et activer",
-        },
-        onPress: () => act(() => validateAutomation(item.id), "L’automatisation n’a pas été validée"),
-      },
-      {
-        id: "run",
-        label: `Exécuter maintenant ${item.name}`,
-        icon: <Play size={16} aria-hidden="true" />,
-        onPress: () => runNow(item),
-        isHidden: waiting,
-        disabledReason:
-          item.status === "invalid" ? "Corrigez-la d’abord." : item.running ? "Un passage est en cours." : undefined,
-      },
-      {
-        id: "toggle",
-        label: item.enabled ? "Mettre en pause" : "Activer",
-        isHidden: waiting || item.status === "invalid",
-        onPress: () =>
-          act(
-            () => setAutomationEnabled(item.id, !item.enabled),
-            item.enabled ? "L’automatisation n’a pas été mise en pause" : "L’automatisation n’a pas été activée",
-          ),
-      },
-      {
-        id: "conversation",
-        label: "Ouvrir la dernière conversation",
-        icon: <MessageSquare size={16} aria-hidden="true" />,
-        isHidden: !item.lastConversation,
-        onPress: () => (item.lastConversation ? openConversation(item.lastConversation) : undefined),
-      },
-      { id: "edit", label: "Modifier", onPress: () => setEditing(item) },
-      {
-        id: "copy-url",
-        label: "Copier l’adresse",
-        isHidden: !webhook,
-        onPress: () => copy(item.url ?? "", "Adresse copiée"),
-      },
-      {
-        id: "copy-curl",
-        label: "Copier la commande curl",
-        isHidden: !webhook,
-        onPress: async () => {
-          const { secret, url } = await automationSecret(item.id);
-          await copy(curlCommand(url ?? item.url ?? "", secret), "Commande copiée");
-        },
-      },
-      {
-        id: "copy-secret",
-        label: "Copier le secret",
-        isHidden: !webhook,
-        onPress: async () => copy((await automationSecret(item.id)).secret, "Secret copié"),
-      },
-      {
-        id: "rotate",
-        label: "Régénérer le secret",
-        isHidden: !webhook,
-        confirm: {
-          title: `Régénérer le secret de « ${item.name} » ?`,
-          message: "L’ancien secret cesse aussitôt de valoir : l’appelant sera refusé tant qu’il n’a pas le nouveau.",
-          confirmLabel: "Régénérer",
-        },
-        onPress: () =>
-          act(async () => {
-            await rotateAutomationSecret(item.id);
-            notify({ title: "Secret régénéré", description: "Copiez-le chez l’appelant.", tone: "success" });
-          }, "Le secret n’a pas été régénéré"),
-      },
-      {
-        id: "remove",
-        label: "Supprimer",
-        danger: true,
-        confirm: {
-          title: `Supprimer « ${item.name} » ?`,
-          message: "Elle ne partira plus. Son historique reste au Journal.",
-          confirmLabel: "Supprimer",
-        },
-        onPress: () => act(() => removeAutomation(item.id), "L’automatisation n’a pas été supprimée"),
-      },
-    ];
-  };
-
-  const items = data?.automations ?? [];
-  const pending = items.filter((item) => item.status === "toValidate");
-  const others = items.filter((item) => item.status !== "toValidate");
-  const row = (item: AutomationItem) => ({
-    type: "item" as const,
-    id: item.id,
-    label: item.name,
-    description: describe(item),
-    tags: tagsOf(item),
-    actions: actionsOf(item),
-  });
-  const historyOptions = [{ id: "all", label: "Toutes" }, ...items.map((item) => ({ id: item.id, label: item.name }))];
-
-  const pendingSection: SettingsSection[] =
-    pending.length > 0
-      ? [
-          {
-            id: "pending",
-            title: "À valider",
-            description:
-              "Préparées par l’agent, ou modifiées depuis votre accord : elles ne partent qu’après votre validation.",
-            settings: pending.map(row),
-          },
-        ]
-      : [];
-
-  return [
-    ...pendingSection,
-    {
-      id: "automations",
-      title: "Automatisations",
-      description:
-        "Des fonctions lancées sans vous, tant qu’Alfred est ouvert sur cet espace. Rien ne part Alfred fermé, et un passage manqué n’est pas rattrapé.",
-      actions: [
-        {
-          id: "new",
-          label: "Nouvelle automatisation",
-          icon: <Plus size={16} aria-hidden="true" />,
-          primary: true,
-          onPress: () => setEditing("new"),
-        },
-      ],
-      emptyMessage: error
-        ? `Les automatisations n’ont pas pu être lues. ${error}`
-        : data
-          ? pending.length > 0
-            ? "Aucune autre automatisation."
-            : "Aucune automatisation. Créez-en une, ou demandez-la à l’agent : vous la validerez ici."
-          : "Chargement des automatisations…",
-      settings: others.map(row),
-      content: editing ? (
-        <AutomationForm
-          initial={editing === "new" ? undefined : editing}
-          functions={data?.functions ?? []}
-          maxMinutes={data?.maxAgentMinutes ?? 120}
-          onScriptCreated={() => void load()}
-          onClose={() => {
-            setEditing(undefined);
-            void load();
-          }}
-        />
-      ) : undefined,
-    },
-    {
-      id: "history",
-      title: "Historique",
-      description: "Chaque passage : déclencheur, durée, réussite ou échec, sortie. Les refus aussi.",
-      settings: [
-        {
-          type: "select" as const,
-          id: "history-of",
-          label: "Automatisation affichée",
-          value: historyOf,
-          options: historyOptions,
-          onChange: (id: string) => setHistoryOf(id),
-        },
-      ],
-      content: (
-        <LogViewer
-          label="Passages des automatisations"
-          lines={entries ? journalLines(entries) : []}
-          loading={entries === undefined}
-          levels
-          wrap
-        />
-      ),
-    },
-  ];
 }

@@ -623,7 +623,7 @@ pub async fn save(state: &Arc<AppState>, conversation: &str, target: &str, optio
 }
 
 /// Écrit et déclare la fonction tirée de `run`. Gardée par l’agent, elle attend l’accord ; gardée par
-/// l’utilisateur (Réglages → Scripts de l’agent), elle est acceptée aussitôt : c’est lui qui la garde.
+/// l’utilisateur (la page Activité), elle est acceptée aussitôt : c’est lui qui la garde.
 ///
 /// Un nom déjà gardé : la fonction est mise à jour (nouvelle version). Ses paramètres décrits restent, un nouveau
 /// paramètre a une valeur par défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour la
@@ -805,7 +805,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         accept_because(state, &space, &reference, &format!("Script gardé accepté : {}", crate::consents::FULL_REASON))?;
         state.emit(
             "agent:notice",
-            json!({ "title": format!("Fonction « {reference} » gardée"), "description": "Acceptée d’office : la conversation est en « Autonomie totale ». Vous la retrouvez dans Réglages → Scripts de l’agent." }),
+            json!({ "title": format!("Fonction « {reference} » gardée"), "description": "Acceptée d’office : la conversation est en « Autonomie totale ». Vous la retrouvez dans la page Activité." }),
         );
         return Ok(json!({
             "function": reference,
@@ -820,7 +820,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     crate::functions::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
     state.emit(
         "agent:notice",
-        json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans Réglages → Scripts de l’agent." }),
+        json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
     );
     state.emit("space:changed", Value::Null);
     Ok(json!({
@@ -828,7 +828,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         "file": file.to_string_lossy(),
         "status": "toValidate",
         "requires": added,
-        "next": "Dis à l’utilisateur que la fonction l’attend dans Réglages → Scripts de l’agent (« Accepter ») : elle ne tourne qu’après son accord. Ensuite, une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`.",
+        "next": "Dis à l’utilisateur que la fonction l’attend dans la page Activité (« Accepter ») : elle ne tourne qu’après son accord. Ensuite, une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`.",
     }))
 }
 
@@ -869,7 +869,7 @@ pub fn ensure_runnable(state: &AppState, reference: &str, caller: &str) -> AppRe
     let Ok(space) = state.space() else { return Ok(()) };
     if caller != crate::function_tests::CALLER && status_of(state, &space, reference) == Some("toValidate") {
         return Err(AppError::new(format!(
-            "La fonction « {reference} » est un script gardé par l’agent : elle attend l’accord de l’utilisateur (Réglages → Scripts de l’agent)."
+            "La fonction « {reference} » est un script gardé par l’agent : elle attend l’accord de l’utilisateur (la page Activité)."
         )));
     }
     Ok(())
@@ -1133,7 +1133,7 @@ mod tests {
         assert!(save(&state, "conv", "x", KeepOptions::default(), &load(&state, &failed).unwrap()).await.is_err());
     }
 
-    /// Réglages → Scripts de l’agent : la liste (durée comprise), le détail, « Garder » (acceptée aussitôt, puisque
+    /// la page Activité : la liste (durée comprise), le détail, « Garder » (acceptée aussitôt, puisque
     /// l’utilisateur la garde lui-même), puis « Retirer ».
     #[tokio::test(flavor = "multi_thread")]
     async fn the_user_keeps_and_removes_a_script() {

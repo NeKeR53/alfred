@@ -276,6 +276,8 @@ async fn receive(
                     Some(&json!({ "error": error.message })),
                 ),
             }
+            // La page Activité relit le webhook (dernier appel, dernier résultat).
+            state.emit("webhooks:changed", json!({ "hook": hook }));
             result
         }
     });
@@ -328,11 +330,11 @@ fn hook_url(state: &AppState, hook: &str) -> Option<String> {
     state.server().ok().map(|server| format!("http://127.0.0.1:{}/hooks/{hook}", server.port))
 }
 
-fn list(state: &AppState) -> AppResult<Value> {
+fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let mut items = Vec::new();
-    for module in space.module_ids() {
+    for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
         let Ok(manifest) = space.module(&module) else { continue };
         for webhook in &manifest.webhooks {
             let hook = format!("{module}/{}", webhook.id);
@@ -402,7 +404,10 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
 /// Traite les commandes de ce module ; `None` quand la commande ne le concerne pas.
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
-        "webhooks.list" => list(state),
+        "webhooks.list" => match opt_arg::<String>(args, "module") {
+            Ok(module) => list(state, module.as_deref()),
+            Err(error) => Err(error),
+        },
         "webhooks.secret" => (|| {
             let space = state.space()?;
             let hook: String = arg(args, "hook")?;

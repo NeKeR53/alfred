@@ -19,7 +19,12 @@ const quietly = <T>(run: () => Promise<T>): Promise<T | null> =>
     .then(run)
     .catch(() => null);
 
-export type View = { kind: "agent" } | { kind: "modules" } | { kind: "section"; id: string } | { kind: "settings" };
+export type View =
+  | { kind: "agent" }
+  | { kind: "modules" }
+  | { kind: "activity" }
+  | { kind: "section"; id: string }
+  | { kind: "settings" };
 export type Theme = "light" | "dark";
 
 /** Entrée d’une zone du menu ouverte dans une page. */

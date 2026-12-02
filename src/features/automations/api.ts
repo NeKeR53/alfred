@@ -108,23 +108,9 @@ export interface AutomationDraft {
 
 export type RunResult = { ok: true; output: unknown } | { ok: false; error: string };
 
-export const listAutomations = () => invoke<AutomationsList>("automations.list");
 export const saveAutomation = (draft: AutomationDraft) => invoke<{ id: string }>("automations.save", { ...draft });
-export const validateAutomation = (id: string) => invoke<null>("automations.validate", { id });
-export const setAutomationEnabled = (id: string, enabled: boolean) =>
-  invoke<null>("automations.setEnabled", { id, enabled });
-export const removeAutomation = (id: string) => invoke<null>("automations.remove", { id });
-export const runAutomationNow = (id: string) => invoke<RunResult>("automations.runNow", { id });
-export const automationSecret = (id: string) =>
-  invoke<{ secret: string; url: string | null }>("automations.secret", { id });
 export const newAutomationScript = (name: string, runtime: "python" | "ts") =>
   invoke<{ reference: string; file: string }>("automations.newScript", { name, runtime });
-export const rotateAutomationSecret = (id: string) => invoke<{ secret: string }>("automations.rotate", { id });
-
-/** Commande prête à copier pour qu’un autre processus lance l’automatisation. */
-export function curlCommand(url: string, secret: string): string {
-  return `curl -X POST '${url}' -H 'X-Alfred-Secret: ${secret}' -H 'Content-Type: application/json' -d '{}'`;
-}
 
 /** Le déclencheur, en clair. */
 export function triggerLabel(trigger: AutomationTrigger): string {

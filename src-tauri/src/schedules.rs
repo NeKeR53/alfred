@@ -371,12 +371,12 @@ fn function_exists(space: &Space, manifest: &ModuleManifest, function: &str) -> 
         && space.function_file(&manifest.id, function).is_file()
 }
 
-fn list(state: &AppState, now: NaiveDateTime) -> AppResult<Value> {
+fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let db = lock_db(state)?;
     let mut items = Vec::new();
-    for module in space.module_ids() {
+    for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
         let Ok(manifest) = space.module(&module) else { continue };
         for declaration in &manifest.schedules {
             let schedule = format!("{module}/{}", declaration.id);
@@ -502,7 +502,10 @@ async fn run_now(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 /// Traite les commandes de ce module ; `None` quand la commande ne le concerne pas.
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
-        "schedules.list" => list(state, Local::now().naive_local()),
+        "schedules.list" => match opt_arg::<String>(args, "module") {
+            Ok(module) => list(state, Local::now().naive_local(), module.as_deref()),
+            Err(error) => Err(error),
+        },
         "schedules.setEnabled" => set_enabled(state, args),
         "schedules.runNow" => run_now(state, args).await,
         "schedules.declare" => declare(state, args),
@@ -628,7 +631,7 @@ mod tests {
 
     async fn settle(state: &Arc<AppState>, schedule: &str) -> Value {
         for _ in 0..100 {
-            let listed = list(state, Local::now().naive_local()).unwrap();
+            let listed = list(state, Local::now().naive_local(), None).unwrap();
             let item = listed
                 .as_array()
                 .unwrap()

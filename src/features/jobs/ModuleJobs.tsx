@@ -1,8 +1,8 @@
 import { Play, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
 import type { Action, SettingsSection } from "socle-ui";
-import { invoke, onNativeEvent } from "../../lib/native";
+import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
+import { actOnJob, type JobAction, jobsStore } from "./store";
 
 export interface JobItem {
   id: string;
@@ -43,42 +43,20 @@ export function advancement(job: JobItem): string {
 }
 
 /**
- * Section « Tâches de fond » de la fiche d’un module (Réglages → Modules) : ses travaux longs, leur progression,
- * annuler ou reprendre ; aucune section quand le module n’en a lancé aucun. `module` absent : aucune fiche ouverte.
+ * Section « Tâches de fond » de la fiche d’un module : ses travaux longs, leur progression, annuler ou reprendre ;
+ * aucune section quand le module n’en a lancé aucun. `module` absent : aucune fiche ouverte. Les tâches viennent du
+ * store (`jobs.list { module }`, sans plafond) ; une action ne relit pas, `jobs:changed` s’en charge.
  */
 export function useJobsSection(module: string | undefined): SettingsSection | null {
-  const [all, setJobs] = useState<JobItem[]>();
-  const jobs = all?.filter((job) => job.module === module);
-  const [error, setError] = useState<string>();
-
-  const load = useCallback(async () => {
-    try {
-      setJobs(await invoke<JobItem[]>("jobs.list", { limit: 200 }));
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!module) return;
-    void load();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = onNativeEvent("jobs:changed", () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void load(), 200);
-    });
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, [load, module]);
+  const store = jobsStore(module ?? "");
+  useRetain(module ? store : undefined);
+  const jobs = store.use((state) => state.data);
+  const error = store.use((state) => state.error);
 
   if (!module) return null;
-  const act = async (job: JobItem, command: "jobs.cancel" | "jobs.resume" | "jobs.remove", failure: string) => {
+  const act = async (job: JobItem, command: JobAction, failure: string) => {
     try {
-      await invoke(command, { id: job.id });
-      await load();
+      await actOnJob(module, job, command);
     } catch (problem) {
       notify({ title: failure, description: errorMessage(problem), tone: "error" });
     }

@@ -1200,7 +1200,7 @@ pub async fn run(
     let id = automation.id.as_str();
     let opened = state.space()?;
     if !automation.is_validated(&opened) {
-        return Err(refuse(state, id, &origin, "elle est à valider dans Réglages → Automatisations"));
+        return Err(refuse(state, id, &origin, "elle est à valider dans la page Activité"));
     }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
         return Err(refuse(state, id, &origin, "elle est en pause"));
@@ -1680,7 +1680,7 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
         crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
         state.emit(
             "agent:notice",
-            json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans Réglages → Automatisations." }),
+            json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
         );
     }
     state.emit("automations:changed", Value::Null);
@@ -1688,7 +1688,7 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
         "id": automation.id,
         "status": status,
         "next": if status == "toValidate" {
-            "Dis à l’utilisateur que l’automatisation l’attend dans Réglages → Automatisations : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."
+            "Dis à l’utilisateur que l’automatisation l’attend dans la page Activité : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."
         } else {
             "Rien de ce que l’utilisateur a validé n’a changé : l’automatisation garde son état."
         },
@@ -1704,7 +1704,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let automation = existing(&db, &key, &id)?;
     if automation.created_by != "agent" {
         return Err(AppError::new(
-            "Cette automatisation a été créée par l’utilisateur : seul lui peut la supprimer (Réglages → Automatisations).",
+            "Cette automatisation a été créée par l’utilisateur : seul lui peut la supprimer (la page Activité).",
         ));
     }
     db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;

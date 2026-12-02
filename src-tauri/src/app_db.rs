@@ -102,12 +102,26 @@ pub fn record_journal(db: &Connection, entry: &JournalEntry<'_>) -> AppResult<i6
     Ok(db.last_insert_rowid())
 }
 
+/// Filtre d’une lecture du journal : sa source (`kind`), un sujet exact, ou les sujets d’un module (`module/…`).
+#[derive(Default)]
+pub struct JournalFilter<'a> {
+    pub kind: Option<&'a str>,
+    pub subject: Option<&'a str>,
+    pub module: Option<&'a str>,
+}
+
 pub fn read_journal(db: &Connection, space: &str, kind: Option<&str>, limit: u32) -> AppResult<Vec<Value>> {
+    read_journal_filtered(db, space, &JournalFilter { kind, ..JournalFilter::default() }, limit)
+}
+
+pub fn read_journal_filtered(db: &Connection, space: &str, filter: &JournalFilter<'_>, limit: u32) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(
         "SELECT id, at, kind, subject, status, duration_ms, summary, detail FROM journal
-         WHERE space = ?1 AND (?2 IS NULL OR kind = ?2) ORDER BY id DESC LIMIT ?3",
+         WHERE space = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR subject = ?3)
+           AND (?4 IS NULL OR subject = ?4 OR substr(subject, 1, length(?4) + 1) = ?4 || '/')
+         ORDER BY id DESC LIMIT ?5",
     )?;
-    let rows = statement.query_map(params![space, kind, limit], |row| {
+    let rows = statement.query_map(params![space, filter.kind, filter.subject, filter.module, limit], |row| {
         let detail: Option<String> = row.get(7)?;
         Ok(serde_json::json!({
             "id": row.get::<_, i64>(0)?,
@@ -121,6 +135,41 @@ pub fn read_journal(db: &Connection, space: &str, kind: Option<&str>, limit: u32
         }))
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Dernières exécutions de chaque élément qui tourne seul (automatisation, planification, webhook, tâche,
+/// partage), en une lecture : par source et sujet, les `per` plus récentes, la plus ancienne d’abord.
+pub fn recent_runs(db: &Connection, space: &str, kinds: &[&str], per: u32) -> AppResult<Value> {
+    let placeholders = kinds.iter().enumerate().map(|(index, _)| format!("?{}", index + 3)).collect::<Vec<_>>().join(", ");
+    let mut statement = db.prepare(&format!(
+        "SELECT kind, subject, at, status, duration_ms FROM (
+           SELECT kind, subject, at, status, duration_ms, id,
+                  ROW_NUMBER() OVER (PARTITION BY kind, subject ORDER BY id DESC) AS rank
+           FROM journal WHERE space = ?1 AND kind IN ({placeholders})
+         ) WHERE rank <= ?2 ORDER BY id ASC"
+    ))?;
+    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&space, &per];
+    for kind in kinds {
+        values.push(kind);
+    }
+    let mut runs = serde_json::Map::new();
+    let rows = statement.query_map(values.as_slice(), |row| {
+        Ok((
+            format!("{}:{}", row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+            serde_json::json!({
+                "at": row.get::<_, String>(2)?,
+                "ok": row.get::<_, String>(3)? == "ok",
+                "durationMs": row.get::<_, Option<i64>>(4)?,
+            }),
+        ))
+    })?;
+    for row in rows {
+        let (key, run) = row?;
+        if let Value::Array(list) = runs.entry(key).or_insert_with(|| Value::Array(Vec::new())) {
+            list.push(run);
+        }
+    }
+    Ok(Value::Object(runs))
 }
 
 pub fn is_granted(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<bool> {
@@ -257,6 +306,35 @@ pub fn list_grants(db: &Connection, space: &str) -> AppResult<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry<'a>(kind: &'a str, subject: &'a str, ok: bool, ms: u64) -> JournalEntry<'a> {
+        JournalEntry { space: "/espace", kind, subject, status: if ok { "ok" } else { "error" }, duration_ms: Some(ms), summary: "", detail: None }
+    }
+
+    /// Page Activité : le journal se filtre par source, par sujet ou par module (sans attraper « crm-ajouts ») ; les
+    /// dernières durées de chaque élément arrivent en une lecture, la plus ancienne d’abord.
+    #[test]
+    fn the_journal_is_read_per_subject_and_module() {
+        let db = Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        for ms in 1..=15 {
+            record_journal(&db, &entry("schedule", "crm/releve", ms != 15, ms)).unwrap();
+        }
+        record_journal(&db, &entry("function", "crm-ajouts/lire", true, 3)).unwrap();
+        record_journal(&db, &entry("automation", "matin", true, 40)).unwrap();
+        let module = JournalFilter { module: Some("crm"), ..JournalFilter::default() };
+        assert_eq!(read_journal_filtered(&db, "/espace", &module, 100).unwrap().len(), 15);
+        let subject = JournalFilter { subject: Some("matin"), ..JournalFilter::default() };
+        assert_eq!(read_journal_filtered(&db, "/espace", &subject, 100).unwrap()[0]["kind"], "automation");
+
+        let runs = recent_runs(&db, "/espace", &["schedule", "automation"], 12).unwrap();
+        let releve = runs["schedule:crm/releve"].as_array().unwrap();
+        assert_eq!(releve.len(), 12);
+        assert_eq!(releve[0]["durationMs"], 4);
+        assert_eq!(releve[11]["ok"], false);
+        assert_eq!(runs["automation:matin"][0]["durationMs"], 40);
+        assert!(runs.get("function:crm-ajouts/lire").is_none());
+    }
 
     /// Un module retiré emporte les accords qu’il a reçus et ceux donnés sur ses fonctions ; une fonction retirée,
     /// ceux donnés sur elle. Les modules voisins (même préfixe) ne sont pas touchés.

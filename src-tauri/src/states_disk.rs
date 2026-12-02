@@ -10,7 +10,7 @@
 //!   déclaré `persist: false`. Il vit le temps du lancement, en mémoire.
 //! - **Oublié** : une valeur d’une autre version de son contrat, d’un module retiré, d’un état ou d’une entité qui
 //!   n’existe plus, d’un compte supprimé ([`forget_client`]).
-//! - **Âge maximal choisi par l’utilisateur** (Réglages → États), par état : table `overrides`.
+//! - **Âge maximal choisi par l’utilisateur** (la page Activité), par état : table `overrides`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};

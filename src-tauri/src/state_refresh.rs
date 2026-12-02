@@ -98,7 +98,7 @@ impl Status {
     }
 }
 
-/// Âge maximal d’une valeur : celui choisi par l’utilisateur (Réglages → États), sinon celui du fournisseur
+/// Âge maximal d’une valeur : celui choisi par l’utilisateur (la page Activité), sinon celui du fournisseur
 /// (`maxAge`), sinon sa période (`refresh.every`), sinon [`DEFAULT_MAX_AGE`].
 pub(crate) fn max_age(target: &StateTarget) -> Duration {
     crate::states_disk::override_of(&target.scope.space, &target.name())
@@ -622,7 +622,7 @@ pub fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppR
             let ids: Vec<String> = arg(args, "ids")?;
             Ok(json!({ "stale": revisit(&ids) }))
         })(),
-        // Réglages → États : l’âge maximal de chaque état déclaré, celui du fournisseur et celui choisi.
+        // la page Activité : l’âge maximal de chaque état déclaré, celui du fournisseur et celui choisi.
         "states.freshness" => freshness(state),
         "states.setMaxAge" => (|| {
             let name: String = arg(args, "name")?;
@@ -944,7 +944,7 @@ mod tests {
         let _ = (first, second);
     }
 
-    /// L’utilisateur choisit l’âge maximal d’un état (Réglages → États) : il prime sur celui du fournisseur.
+    /// L’utilisateur choisit l’âge maximal d’un état (la page Activité) : il prime sur celui du fournisseur.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_user_max_age_overrides_the_provider_one() {
         let dir = tempfile::tempdir().unwrap();

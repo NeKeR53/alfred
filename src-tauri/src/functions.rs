@@ -360,10 +360,20 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         })(),
         "journal.list" => (|| {
             let kind: Option<String> = opt_arg(args, "kind")?;
+            let subject: Option<String> = opt_arg(args, "subject")?;
+            let module: Option<String> = opt_arg(args, "module")?;
             let limit: Option<u32> = opt_arg(args, "limit")?;
             let space = space_key(state)?;
             let db = db(state)?;
-            Ok(Value::Array(app_db::read_journal(&db, &space, kind.as_deref(), limit.unwrap_or(200).min(1000))?))
+            let filter = app_db::JournalFilter { kind: kind.as_deref(), subject: subject.as_deref(), module: module.as_deref() };
+            Ok(Value::Array(app_db::read_journal_filtered(&db, &space, &filter, limit.unwrap_or(200).min(1000))?))
+        })(),
+        // Page Activité : les dernières exécutions de chaque élément qui tourne seul, pour sa courbe de durée.
+        "journal.recentRuns" => (|| {
+            let per: Option<u32> = opt_arg(args, "per")?;
+            let space = space_key(state)?;
+            let db = db(state)?;
+            app_db::recent_runs(&db, &space, &["automation", "schedule", "webhook", "job", "sync"], per.unwrap_or(12).clamp(1, 50))
         })(),
         "grants.list" => (|| {
             let space = space_key(state)?;
