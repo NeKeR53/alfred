@@ -493,6 +493,16 @@ mod tests {
         assert_eq!(fed, [12]);
     }
 
+    /// Le moteur se charge avec l'application (DLL comprises sous Windows) : seul le modèle manque.
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    #[test]
+    fn the_engine_loads_with_the_application() {
+        for cpu_only in [true, false] {
+            let error = qwentts_sys::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
+            assert!(!error.contains("dll") && !error.contains("introuvable") && !error.contains("inattendue"), "{error}");
+        }
+    }
+
     /// « stop » coupe la phrase en cours et celles en attente ; la suivante est dite.
     #[test]
     fn stop_cuts_what_is_running_and_waiting() {
