@@ -14,7 +14,7 @@ concurrency:
 env:
   # socle-ui est installé en local par yalc (`.yalc/` n'est pas dans le dépôt). La CI le reconstruit depuis
   # NeKeR53/app-design, à ce commit. À mettre à jour à chaque nouvelle installation yalc de socle-ui.
-  SOCLE_UI_REF: 6827d3ef98e79dcfed6b7128171953f89ca32b3a # socle-ui 1.34.0
+  SOCLE_UI_REF: 4814186a5a54ded89be19abc978b358031339bb9 # socle-ui 1.34.1
 
 jobs:
   socle-ui:
