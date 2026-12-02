@@ -219,7 +219,11 @@ async fn background_tasks(provider: &str) {
 /// le PNG rouge par un fichier ; `ALFRED_TEST_MODEL` choisit le modèle (celui de l’utilisateur, par exemple).
 async fn image(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rouge.png");
+    // Une image collée est enregistrée dans le dossier d’échange d’Alfred, hors du dossier de travail, sous
+    // « Application Support » : un chemin avec une espace.
+    let exchange = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(exchange.path().join("Application Support")).unwrap();
+    let path = exchange.path().join("Application Support").join("collage 1.png");
     match std::env::var("ALFRED_TEST_IMAGE") {
         Ok(source) => std::fs::copy(source, &path).map(|_| ()).unwrap(),
         Err(_) => std::fs::write(&path, RED_PNG).unwrap(),
@@ -234,7 +238,7 @@ async fn image(provider: &str) {
         &run.state,
         "agents.send",
         &json!({ "handle": run.handle, "text": "Quelle est la couleur de cette image ? Réponds en un mot.",
-                 "files": [{ "path": path.to_str().unwrap(), "name": "rouge.png", "mimeType": "image/png" }] }),
+                 "files": [{ "path": path.to_str().unwrap(), "name": "collage 1.png", "mimeType": "image/png" }] }),
     )
     .await
     .unwrap()
