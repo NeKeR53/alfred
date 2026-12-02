@@ -10,6 +10,7 @@ import { errorMessage } from "../api";
 import { InstallDialog } from "../dialogs";
 import { type CatalogEntry, moduleActions, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
+import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -79,7 +80,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: "Nom" },
     { id: "source", label: "Source" },
-    { id: "version", label: "Version", type: "code" },
+    { id: "version", label: "Version", type: "number", sortable: false },
     { id: "inSpace", label: "Dans l’espace", type: "status", statuses: IN_SPACE },
   ];
   const sources = (marketplaces ?? []).map((marketplace) => ({ id: marketplace.name, label: marketplace.name }));
@@ -162,17 +163,27 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       title: "Pages",
       summary: module.pages?.length ? String(module.pages.length) : undefined,
       empty: "Aucune page",
-      fields: (module.pages ?? []).map((page) => ({ id: page.id, label: page.title, value: page.description })),
+      content: shortList(
+        "Pages",
+        (module.pages ?? []).map((page) => ({
+          id: page.id,
+          title: page.title,
+          subtitle: page.description || undefined,
+        })),
+      ),
     },
     {
       id: "accounts",
       title: "Comptes",
       empty: "Aucun compte",
-      fields: (module.clients ?? []).map((client) => ({
-        id: client.id,
-        label: client.label || client.id,
-        value: client.optional ? "Facultatif, demandé après l’import" : "Demandé après l’import",
-      })),
+      content: shortList(
+        "Comptes",
+        (module.clients ?? []).map((client) => ({
+          id: client.id,
+          title: client.label || client.id,
+          subtitle: client.optional ? "Facultatif, demandé après l’import" : "Demandé après l’import",
+        })),
+      ),
     },
     {
       id: "functions",
@@ -180,24 +191,27 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       summary: module.functions?.length ? String(module.functions.length) : undefined,
       empty: "Aucune fonction",
       defaultCollapsed: true,
-      fields: (module.functions ?? []).map((fn) => ({ id: fn.id, label: fn.id, value: fn.description })),
+      content: shortList(
+        "Fonctions",
+        (module.functions ?? []).map((fn) => ({ id: fn.id, title: fn.id, subtitle: fn.description || undefined })),
+      ),
     },
     {
       id: "automations",
       title: "Automatisations",
       empty: "Aucune automatisation",
-      fields: [
+      content: shortList("Automatisations", [
         ...(module.schedules ?? []).map((schedule) => ({
           id: `schedule:${schedule.id}`,
-          label: schedule.description || schedule.id,
-          value: cadence(schedule),
+          title: schedule.description || schedule.id,
+          subtitle: cadence(schedule),
         })),
         ...(module.webhooks ?? []).map((webhook) => ({
           id: `webhook:${webhook.id}`,
-          label: webhook.description || webhook.id,
-          value: "Webhook",
+          title: webhook.description || webhook.id,
+          subtitle: "Webhook",
         })),
-      ],
+      ]),
     },
     { id: "share", title: "Partage en équipe", empty: "Se règle après l’import" },
     {

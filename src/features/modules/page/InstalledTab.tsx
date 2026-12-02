@@ -9,10 +9,13 @@ import {
   type DetailField,
   type DetailSection,
   Drawer,
+  List,
+  type ListItemData,
   ListPage,
   type ListPageColumn,
   type ListPageFilter,
   type StatusMap,
+  type TableRowAction,
 } from "socle-ui";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { applyLayoutChange } from "../../../shell/navigationEditing";
@@ -78,6 +81,22 @@ function cadence(schedule: ModuleSummary["schedules"][number]): string {
   return "à la demande";
 }
 
+/**
+ * Courte liste dans une section de la fiche : `List` sans traits (D-400). Le libellé d’une ligne de propriété tient
+ * dans 96 px : un nom de page ou d’automatisation y passerait sur plusieurs lignes. `undefined` sans élément, pour
+ * que la section dise son texte vide.
+ */
+export function shortList(
+  label: string,
+  items: ListItemData[],
+  itemActions?: (item: ListItemData) => TableRowAction[],
+): ReactNode {
+  if (items.length === 0) return undefined;
+  return (
+    <List label={label} items={items} dividers={false} selectionMode="none" {...(itemActions ? { itemActions } : {})} />
+  );
+}
+
 function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count > 1 ? many : one}`;
 }
@@ -135,7 +154,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: "Nom" },
     { id: "origin", label: "Origine" },
-    { id: "version", label: "Version", type: "code" },
+    // Une version se lit comme un nombre : alignée à droite (le texte « 2.4.0 » s’affiche tel quel).
+    { id: "version", label: "Version", type: "number", sortable: false },
     { id: "status", label: "État", type: "status", statuses },
     { id: "share", label: "Partage", type: "status", statuses: SHARE_STATUSES },
   ];
@@ -314,6 +334,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     const env = python.find((candidate) => candidate.module === module.module);
     const granted = folders[module.module];
     const share = module.share;
+    const sectionOfPage = (reference: string) =>
+      snapshot?.sections.find((candidate) => candidate.pages.some((item) => item.reference === reference));
     return [
       {
         id: "configuration",
@@ -322,7 +344,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           {
             id: "enabled",
             label: "Module actif",
-            value: module.hidden ? "Désactivé : ses pages quittent le menu." : "Ses pages sont dans le menu.",
+            value: module.hidden ? "Non" : "Oui",
             action: {
               type: "switch",
               isSelected: !module.hidden,
@@ -375,28 +397,28 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         title: "Pages",
         summary: pages.length ? String(pages.length) : undefined,
         empty: "Aucune page",
-        fields: pages.map((page) => {
-          const section = snapshot?.sections.find((candidate) =>
-            candidate.pages.some((item) => item.reference === page.reference),
-          );
-          return {
-            id: page.reference,
-            label: page.title,
-            value: section?.label ?? "Réglages",
-            ...(section && !section.hidden
-              ? {
-                  action: {
-                    type: "link" as const,
-                    label: "Ouvrir",
+        content: shortList(
+          "Pages",
+          pages.map((page) => {
+            const section = sectionOfPage(page.reference);
+            return { id: page.reference, title: page.title, meta: section?.label ?? "Réglages" };
+          }),
+          (item) => {
+            const section = sectionOfPage(item.id);
+            return section && !section.hidden
+              ? [
+                  {
+                    icon: <SquareArrowOutUpRight {...icon} />,
+                    label: `Ouvrir ${item.title}`,
                     onPress: () => {
-                      useShell.getState().setActiveTab(section.id, page.reference);
+                      useShell.getState().setActiveTab(section.id, item.id);
                       useShell.getState().setView({ kind: "section", id: section.id });
                     },
                   },
-                }
-              : {}),
-          };
-        }),
+                ]
+              : [];
+          },
+        ),
       },
       {
         id: "accounts",
@@ -413,17 +435,19 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               },
             ]
           : undefined,
-        fields: needs.map((need) => {
-          const client = accounts?.clients.clients.find((candidate) => candidate.id === need.client);
-          const status = client ? ACCOUNT_STATUS[client.status] : { label: "À relier", tone: "pending" as const };
-          return {
-            id: need.key,
-            label: need.label,
-            value: status.label,
-            type: "status" as const,
-            statuses: { [status.label]: status },
-          };
-        }),
+        content: shortList(
+          "Comptes",
+          needs.map((need) => {
+            const client = accounts?.clients.clients.find((candidate) => candidate.id === need.client);
+            return {
+              id: need.key,
+              title: need.label,
+              // Le statut d’un élément de `List` se place sur sa deuxième ligne : elle nomme le service relié.
+              subtitle: client ? client.label || client.id : "Aucun service relié",
+              status: client ? ACCOUNT_STATUS[client.status] : { label: "À relier", tone: "pending" as const },
+            };
+          }),
+        ),
       },
       {
         id: "functions",
@@ -431,7 +455,10 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         summary: functions.length ? String(functions.length) : undefined,
         empty: "Aucune fonction",
         defaultCollapsed: true,
-        fields: functions.map((fn) => ({ id: fn.reference, label: fn.id, value: fn.description })),
+        content: shortList(
+          "Fonctions",
+          functions.map((fn) => ({ id: fn.reference, title: fn.id, subtitle: fn.description || undefined })),
+        ),
       },
       {
         id: "automations",
@@ -450,18 +477,18 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
                 },
               ]
             : undefined,
-        fields: [
+        content: shortList("Automatisations", [
           ...schedules.map((schedule) => ({
             id: `schedule:${schedule.id}`,
-            label: schedule.description || schedule.id,
-            value: cadence(schedule),
+            title: schedule.description || schedule.id,
+            subtitle: cadence(schedule),
           })),
           ...webhooks.map((webhook) => ({
             id: `webhook:${webhook.id}`,
-            label: webhook.description || webhook.id,
-            value: "Webhook",
+            title: webhook.description || webhook.id,
+            subtitle: "Webhook",
           })),
-        ],
+        ]),
       },
       {
         id: "share",

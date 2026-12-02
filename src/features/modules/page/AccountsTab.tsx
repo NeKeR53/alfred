@@ -3,7 +3,7 @@
  * pour tous les modules. Un compte se modifie par le parcours de configuration du module qui s’en sert ; une clé
  * seule, par sa fenêtre.
  */
-import { Copy, Pencil, PlugZap, Plus } from "lucide-react";
+import { Copy, Pencil, PlugZap, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import {
   type Action,
@@ -22,6 +22,7 @@ import { type VaultEntry, vaultKindLabel } from "../../vault/api";
 import { VaultEntryDialog } from "../../vault/VaultEntryDialog";
 import { errorMessage } from "../api";
 import { type Accounts, moduleActions, useModules } from "../store";
+import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -246,12 +247,22 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
         title: "Utilisé par",
         summary: client.usedBy.length ? String(client.usedBy.length) : undefined,
         empty: "Aucun module",
-        fields: client.usedBy.map((use) => ({
-          id: use.key,
-          label: use.moduleName,
-          value: use.label,
-          action: { type: "link" as const, label: "Fiche", onPress: () => openModules({ module: use.module }) },
-        })),
+        content: shortList(
+          "Utilisé par",
+          client.usedBy.map((use) => ({ id: use.key, title: use.moduleName, subtitle: use.label })),
+          (item) => {
+            const use = client.usedBy.find((candidate) => candidate.key === item.id);
+            return use
+              ? [
+                  {
+                    icon: <SquareArrowOutUpRight {...icon} />,
+                    label: `Ouvrir la fiche de ${use.moduleName}`,
+                    onPress: () => openModules({ module: use.module }),
+                  },
+                ]
+              : [];
+          },
+        ),
       },
       {
         id: "check",
