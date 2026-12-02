@@ -208,12 +208,12 @@ impl VoiceEngine {
 /// La langue au sens de Qwen3-TTS.
 fn qwen_language(code: &str) -> &'static str {
     match code {
-        "en" => "English",
-        "de" => "German",
-        "es" => "Spanish",
-        "it" => "Italian",
-        "pt" => "Portuguese",
-        _ => "French",
+        "en" => "english",
+        "de" => "german",
+        "es" => "spanish",
+        "it" => "italian",
+        "pt" => "portuguese",
+        _ => "french",
     }
 }
 
@@ -226,12 +226,13 @@ fn speaker(config: &VoiceConfig) -> Result<Arc<dyn Speaker>, VoiceError> {
                 .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
         };
         let speaker = QwenSpeaker::new(QwenSettings {
-            python: required(&config.qwen_python, "Python de Qwen")?,
-            model: config.qwen_model.clone(),
+            program: std::env::current_exe().map_err(|error| VoiceError::Config(format!("exécutable d'Alfred introuvable : {error}")))?,
+            flag: super::speech_worker::WORKER_FLAG.into(),
+            talker: required(&config.qwen_talker, "modèle de la voix")?,
+            codec: required(&config.qwen_codec, "codec de la voix")?,
             reference: required(&config.qwen_reference, "échantillon de voix")?,
             reference_text: config.qwen_reference_text.clone(),
             language: qwen_language(&config.language).into(),
-            hub_env: config.hub_env.clone(),
         });
         // Le modèle se charge tout de suite : la première phrase n'attend pas son chargement.
         speaker.warm_up();

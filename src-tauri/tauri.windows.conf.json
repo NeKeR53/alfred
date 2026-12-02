@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "bundle": { "resources": { "transcribe-libs": "." } },
+  "bundle": { "resources": { "transcribe-libs": ".", "qwen-libs": "qwen" } },
   "app": {
     "windows": [
       {

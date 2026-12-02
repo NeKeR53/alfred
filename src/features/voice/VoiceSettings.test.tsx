@@ -32,8 +32,6 @@ const config = {
   kokoroModel: null,
   kokoroVoices: null,
   kokoroVoice: "ff_siwis",
-  qwenPython: null,
-  qwenModel: "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
   qwenReference: null,
   qwenReferenceText: "Bonsoir.",
   partialIntervalMs: 700,
@@ -126,8 +124,10 @@ beforeEach(() => {
     if (command === "voice.status") return status();
     if (command === "voice.voices") return [];
     if (command === "voice.qwen.install") {
+      // En arrière-plan : l’avancement d’abord, la voix à la relecture suivante.
+      const running = { ...status(), qwenDownload: { received: 0, total: 2 * GB } };
       installed = true;
-      return status();
+      return running;
     }
     throw new Error(`Commande inattendue : ${command}`);
   });
@@ -140,8 +140,9 @@ it("la voix d’Alfred s’installe depuis les Réglages ; en attendant, la voix
     await screen.findByText("La voix d’Alfred n’est pas installée : en attendant, la voix du système parle."),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: /Synthèse/ })).toHaveTextContent("Alfred");
-  await user.click(screen.getByRole("button", { name: "Installer" }));
-  expect(await screen.findByRole("button", { name: "Réinstaller" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Télécharger" }));
+  expect(await screen.findByText(/^Téléchargement : .* sur /)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Télécharger à nouveau" }, { timeout: 3000 })).toBeVisible();
   await waitFor(() => expect(screen.queryByText(/n’est pas installée : en attendant/)).not.toBeInTheDocument());
 });
 

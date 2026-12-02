@@ -11,7 +11,10 @@ mod config;
 mod dictation;
 mod engine;
 mod error;
+mod resample;
 mod sentences;
+mod speech_model;
+mod speech_worker;
 mod stt;
 mod stt_worker;
 mod tts;
@@ -24,6 +27,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, Mutex};
 
 pub use config::VoiceConfig;
+pub use speech_worker::{main as speech_worker_main, WORKER_FLAG as SPEECH_WORKER_FLAG};
 pub use stt_worker::{main as stt_worker_main, WORKER_FLAG as STT_WORKER_FLAG};
 pub use engine::{VoiceEngine, VoiceEvent};
 pub use error::VoiceError;
@@ -76,15 +80,6 @@ fn voice_error(error: VoiceError) -> AppError {
     AppError::new(format!("{first}{}.", chars.as_str().trim_end_matches('.')))
 }
 
-/// Paquets de la voix d’Alfred : mlx-audio sur Mac Apple Silicon (son diffusé pendant le calcul),
-/// qwen-tts (PyTorch) ailleurs. soxr convertit la voix au taux du haut-parleur : sans lui, elle grésille.
-/// truststore fait vérifier les certificats par le système (l’autorité d’une entreprise derrière un miroir) ;
-/// publié depuis github.com/sethmlarson/truststore, avec attestation de provenance sur PyPI.
-const QWEN_PACKAGES: [&str; 4] = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    ["mlx-audio==0.6.5", "sounddevice", "soxr", "truststore==0.10.5"]
-} else {
-    ["qwen-tts==0.1.1", "sounddevice", "soxr", "truststore==0.10.5"]
-};
 /// La voix d’Alfred : l’échantillon cloné par Qwen3-TTS.
 const ALFRED_REFERENCE: &[u8] = include_bytes!("alfred-majordome.wav");
 
@@ -93,31 +88,10 @@ fn voice_dir(state: &AppState) -> std::path::PathBuf {
     state.data_dir.join("voice")
 }
 
-fn qwen_env(state: &AppState) -> std::path::PathBuf {
-    voice_dir(state).join("qwen")
-}
-
-fn qwen_python(state: &AppState) -> std::path::PathBuf {
-    let env = qwen_env(state);
-    if cfg!(windows) {
-        env.join("Scripts").join("python.exe")
-    } else {
-        env.join("bin").join("python")
-    }
-}
-
 /// Les réglages, avec les chemins par défaut de la voix d’Alfred : le Python qu’Alfred installe, et
 /// l’échantillon fourni avec l’application (écrit au besoin dans le dossier de la voix).
 fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     let mut config = load_config(state)?;
-    // Réglage enregistré avant la version MLX, ou avec un ancien défaut MLX (pleine, puis grande en 8 bits) :
-    // sur Mac Apple Silicon, la petite version 8 bits le remplace.
-    if config.qwen_model == config::TORCH_QWEN_MODEL
-        || config.qwen_model == config::MLX_BF16_QWEN_MODEL
-        || config.qwen_model == config::MLX_LARGE_QWEN_MODEL
-    {
-        config.qwen_model = config::DEFAULT_QWEN_MODEL.into();
-    }
     // Niveau de Whisper choisi : son fichier dans le cache, ou ce qui manque.
     if let Some(level) = config.whisper_level.clone() {
         match dictation_models::find(&level).and_then(dictation_models::Level::path) {
@@ -128,8 +102,8 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
             }
         }
     }
-    if config.qwen_python.is_none() {
-        config.qwen_python = Some(qwen_python(state));
+    if let Some((talker, codec)) = speech_model::paths() {
+        (config.qwen_talker, config.qwen_codec) = (Some(talker), Some(codec));
     }
     if config.qwen_reference.is_none() {
         let path = voice_dir(state).join("alfred-majordome.wav");
@@ -146,143 +120,6 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
         config.qwen_reference_text = config::ALFRED_REFERENCE_TEXT.into();
     }
     Ok(config)
-}
-
-/// Installe la voix d’Alfred : un environnement Python avec `qwen-tts`, créé par `uv`. Le modèle
-/// (≈ 4 Go) se télécharge ensuite au premier usage, s’il n’est pas déjà dans le cache de Hugging Face.
-async fn install_qwen(state: &Arc<AppState>) -> AppResult<Value> {
-    let uv = find_program("uv").ok_or_else(|| {
-        AppError::new("L’installation passe par uv, introuvable : installez-le (brew install uv), puis réessayez.")
-    })?;
-    let env = qwen_env(state);
-    std::fs::create_dir_all(voice_dir(state)).map_err(|error| {
-        AppError::new(format!("Dossier de la voix impossible à créer : {error}"))
-    })?;
-    let run = |args: Vec<std::ffi::OsString>| {
-        let uv = uv.clone();
-        async move {
-            let mut command = tokio::process::Command::new(&uv);
-            command
-                .args(&args)
-                // Certificats du système, comme Alfred : un dépôt de paquets derrière l’autorité d’une entreprise passe
-                // (UV_SYSTEM_CERTS depuis uv 0.11, UV_NATIVE_TLS avant).
-                .env("UV_SYSTEM_CERTS", "1")
-                .env("UV_NATIVE_TLS", "1")
-                .stdin(std::process::Stdio::null())
-                .kill_on_drop(true);
-            #[cfg(windows)]
-            command.creation_flags(0x0800_0000);
-            let output = tokio::time::timeout(Duration::from_secs(1200), command.output())
-                .await
-                .map_err(|_| AppError::new("L’installation de la voix a pris plus de 20 minutes."))?
-                .map_err(|error| AppError::new(format!("uv n’a pas pu être lancé : {error}")))?;
-            if output.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
-            Err(AppError::new(format!(
-                "L’installation de la voix a échoué : {}",
-                tail.into_iter().rev().collect::<Vec<_>>().join(" ")
-            )))
-        }
-    };
-    run(vec![
-        "venv".into(),
-        "--allow-existing".into(),
-        "--python".into(),
-        "3.12".into(),
-        env.clone().into(),
-    ])
-    .await?;
-    let mut args: Vec<std::ffi::OsString> = vec![
-        "pip".into(),
-        "install".into(),
-        "--python".into(),
-        qwen_python(state).into(),
-    ];
-    args.extend(QWEN_PACKAGES.iter().map(Into::into));
-    args.extend(torch_gpu_args(&qwen_env(state)).into_iter().map(Into::into));
-    run(args).await?;
-    reset().await;
-    status(state)
-}
-
-/// Hors Mac Apple Silicon (mlx-audio), PyTorch vient de l’index qui va avec la carte graphique : sur PyPI, celui de
-/// Windows ne calcule que sur le processeur. uv lit la version du pilote NVIDIA (`--torch-backend auto`) ; sans
-/// carte NVIDIA, il prend la version processeur. Un PyTorch processeur déjà installé est remplacé.
-fn torch_gpu_args(env: &std::path::Path) -> Vec<String> {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        return Vec::new();
-    }
-    let mut args = vec!["--torch-backend".to_string(), "auto".to_string()];
-    if torch_from_pypi(env) && nvidia_gpu() {
-        for package in ["torch", "torchaudio", "torchvision"] {
-            args.extend(["--reinstall-package".to_string(), package.to_string()]);
-        }
-    }
-    args
-}
-
-/// Version de PyTorch dans l’environnement de Qwen (`2.9.1+cu128`, `2.9.1` de PyPI), d’après son dossier
-/// `torch-<version>.dist-info`.
-fn installed_torch(env: &std::path::Path) -> Option<String> {
-    let site_packages = if cfg!(windows) {
-        vec![env.join("Lib").join("site-packages")]
-    } else {
-        std::fs::read_dir(env.join("lib"))
-            .ok()?
-            .flatten()
-            .map(|entry| entry.path().join("site-packages"))
-            .collect()
-    };
-    site_packages.iter().find_map(|dir| {
-        std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            name.strip_prefix("torch-")?.strip_suffix(".dist-info").map(str::to_string)
-        })
-    })
-}
-
-/// Une carte NVIDIA avec son pilote : `nvidia-smi` est installé avec lui.
-fn nvidia_gpu() -> bool {
-    find_program("nvidia-smi").is_some()
-}
-
-/// PyTorch vient de PyPI (version sans suffixe) : sous Windows, il calcule sur le processeur seul. Après
-/// `--torch-backend auto`, la version porte `+cu…` ou `+cpu` : le remplacement ne se refait pas.
-fn torch_from_pypi(env: &std::path::Path) -> bool {
-    installed_torch(env).is_some_and(|version| !version.contains('+'))
-}
-
-/// La voix d’Alfred, dans l’environnement qu’Alfred installe, calcule sur le processeur alors qu’une carte NVIDIA
-/// est là.
-fn qwen_torch_misses_gpu(state: &AppState, config: &VoiceConfig) -> bool {
-    !cfg!(target_os = "macos")
-        && config.qwen_python.as_deref() == Some(qwen_python(state).as_path())
-        && torch_from_pypi(&qwen_env(state))
-        && nvidia_gpu()
-}
-
-/// Programme trouvé dans le PATH, ou dans les dossiers où Homebrew et uv l’installent.
-fn find_program(name: &str) -> Option<std::path::PathBuf> {
-    let file = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        dirs.push(std::path::PathBuf::from(&home).join(".local").join("bin"));
-        dirs.push(std::path::PathBuf::from(&home).join(".cargo").join("bin"));
-    }
-    dirs.push("/opt/homebrew/bin".into());
-    dirs.push("/usr/local/bin".into());
-    dirs.into_iter()
-        .map(|dir| dir.join(&file))
-        .find(|path| path.is_file())
 }
 
 pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
@@ -303,11 +140,6 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
     let mut slot = voice().engine.lock().await;
     if let Some(engine) = slot.as_ref() {
         return Ok(engine.clone());
-    }
-    // Le modèle de la voix d’Alfred se télécharge par la source des modèles (Hugging Face ou le miroir de
-    // l’entreprise), même quand Alfred est ouvert depuis le Dock ou le menu Démarrer, sans les variables du terminal.
-    if config.tts_backend == config::TTS_QWEN {
-        config.hub_env = crate::model_files::python_env(state).await?;
     }
     // Voix d’Alfred pas encore installée : la voix du système parle en attendant.
     if config.tts_backend == config::TTS_QWEN && config.check_speech().is_err() {
@@ -346,12 +178,6 @@ pub fn preload(state: Arc<AppState>) {
         let dictation = config.check().is_ok();
         if !config.enabled || !(alfred_voice || dictation) {
             return;
-        }
-        if alfred_voice && qwen_torch_misses_gpu(&state, &config) {
-            log::info!("Voix d’Alfred : PyTorch calcule sur le processeur alors qu’une carte NVIDIA est là ; il est remplacé.");
-            if let Err(error) = install_qwen(&state).await {
-                log::warn!("Voix d’Alfred : passage à la carte graphique impossible : {error}");
-            }
         }
         // Construire le moteur lance le processus de la voix d’Alfred, qui charge et préchauffe son modèle.
         let Ok(engine) = engine(&state).await else {
@@ -597,7 +423,8 @@ fn status(state: &AppState) -> AppResult<Value> {
         "dictation": config.dictation,
         "readNotifications": config.read_notifications,
         "pauseSendMs": config.pause_send_ms,
-        "qwenInstalled": qwen_python(state).is_file(),
+        "qwenInstalled": config.qwen_talker.is_some(),
+        "qwenDownload": speech_model::progress(),
     }))
 }
 
@@ -793,7 +620,11 @@ pub async fn handle(
         "voice.preferences.set" => set_preferences(state, args).await,
         "voice.status" => status(state),
         "voice.importArgos" => import_argos(),
-        "voice.qwen.install" => install_qwen(state).await,
+        "voice.qwen.install" => speech_model::download(state.clone(), |state| async move {
+            reset().await;
+            preload(state);
+        })
+        .and_then(|()| status(state)),
         "voice.whisper.levels" => whisper_levels(state),
         "voice.whisper.use" => match arg::<String>(args, "level") {
             Ok(level) => use_whisper_level(state, &level).await,
@@ -852,42 +683,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pytorch_from_pypi_is_told_apart_from_a_gpu_or_cpu_index_one() {
-        let env = tempfile::tempdir().unwrap();
-        assert_eq!(installed_torch(env.path()), None);
-        assert!(!torch_from_pypi(env.path()));
-        let site = if cfg!(windows) {
-            env.path().join("Lib").join("site-packages")
-        } else {
-            env.path().join("lib").join("python3.12").join("site-packages")
-        };
-        std::fs::create_dir_all(site.join("torchaudio-2.9.1.dist-info")).unwrap();
-        std::fs::create_dir_all(site.join("torch-2.9.1.dist-info")).unwrap();
-        assert_eq!(installed_torch(env.path()).as_deref(), Some("2.9.1"));
-        assert!(torch_from_pypi(env.path()));
-        std::fs::remove_dir(site.join("torch-2.9.1.dist-info")).unwrap();
-        std::fs::create_dir_all(site.join("torch-2.9.1+cu128.dist-info")).unwrap();
-        assert!(!torch_from_pypi(env.path()));
-    }
-
-    /// Un ancien défaut de la voix d’Alfred (PyTorch, MLX pleine, MLX grande en 8 bits) est remplacé par le défaut
-    /// actuel ; un modèle choisi à la main est gardé.
-    #[test]
-    fn an_old_default_model_gives_way_to_the_current_one() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        for (stored, expected) in [
-            (config::MLX_LARGE_QWEN_MODEL, config::DEFAULT_QWEN_MODEL),
-            (config::MLX_BF16_QWEN_MODEL, config::DEFAULT_QWEN_MODEL),
-            (config::TORCH_QWEN_MODEL, config::DEFAULT_QWEN_MODEL),
-            ("mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit"),
-        ] {
-            let config = VoiceConfig { qwen_model: stored.into(), ..VoiceConfig::default() };
-            app_db::set_setting(&*lock_db(&state).unwrap(), SETTING, &serde_json::to_value(config).unwrap()).unwrap();
-            assert_eq!(effective_config(&state).unwrap().qwen_model, expected, "{stored}");
-        }
-    }
-
-    #[test]
     fn voice_errors_read_as_sentences() {
         let error = voice_error(VoiceError::Config("la voix Kokoro est obligatoire".into()));
         assert_eq!(
@@ -929,12 +724,13 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("modèle de dictée"));
-        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas installée, Réglages le dit.
-        assert!(status["speakError"]
-            .as_str()
-            .unwrap()
-            .contains("pas installée"));
-        assert_eq!(status["qwenInstalled"], false);
+        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas téléchargée, Réglages le dit.
+        let installed = speech_model::paths().is_some();
+        assert_eq!(status["qwenInstalled"], installed);
+        if !installed {
+            let reason = status["speakError"].as_str().unwrap();
+            assert!(reason.contains("pas installée") || reason.contains("n'existe pas"), "{reason}");
+        }
 
         let config = VoiceConfig {
             language: "en".into(),

@@ -19,6 +19,16 @@ fn stage_transcribe_libs() {
             }
         }
     }
+    // Les bibliothèques de la voix d'Alfred (crates/qwentts-sys), dans leur dossier.
+    println!("cargo:rerun-if-env-changed=DEP_QWENTTS_LIB_DIR");
+    let voice = Path::new(env!("CARGO_MANIFEST_DIR")).join("qwen-libs");
+    let _ = std::fs::remove_dir_all(&voice);
+    std::fs::create_dir_all(&voice).expect("qwen-libs");
+    if let Some(dir) = std::env::var_os("DEP_QWENTTS_LIB_DIR") {
+        for entry in std::fs::read_dir(dir).expect("DLL de la voix").flatten() {
+            std::fs::copy(entry.path(), voice.join(entry.file_name())).expect("copie d'une DLL de la voix");
+        }
+    }
     // Le runtime Visual C++ dont ces DLL ont besoin : sans lui, Alfred ne démarrerait pas sur un PC qui ne l'a pas.
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32");
     for name in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {

@@ -20,9 +20,6 @@ export interface VoiceConfig {
   kokoroModel: string | null;
   kokoroVoices: string | null;
   kokoroVoice: string;
-  /** Python où qwen-tts est installé ; `null` : celui qu’Alfred installe. */
-  qwenPython: string | null;
-  qwenModel: string;
   /** Échantillon de la voix à cloner ; `null` : la voix d’Alfred. */
   qwenReference: string | null;
   qwenReferenceText: string;
@@ -53,8 +50,10 @@ export interface VoiceStatus {
   readNotifications: boolean;
   /** Dictée : un silence de cette durée après avoir parlé envoie le message (0 : jamais). */
   pauseSendMs: number;
-  /** La voix d’Alfred est installée (environnement Python de Qwen3-TTS). */
+  /** Le modèle de la voix d’Alfred est téléchargé. */
   qwenInstalled: boolean;
+  /** Son téléchargement en cours, ou le dernier échec. */
+  qwenDownload?: { received: number; total: number } | { error: string } | null;
 }
 
 export type VoiceEvent =
@@ -80,7 +79,7 @@ export interface SystemVoice {
 }
 export const listSystemVoices = () => invoke<SystemVoice[]>("voice.voices");
 
-/** Installe la voix d’Alfred (quelques minutes) ; rend le nouvel état. */
+/** Télécharge la voix d’Alfred en arrière-plan ; rend l’état, avec l’avancement. */
 export const installAlfredVoice = () => invoke<VoiceStatus>("voice.qwen.install");
 
 export interface WhisperLevel {

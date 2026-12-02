@@ -8,6 +8,7 @@ use crate::voice::VoiceError;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -273,7 +274,7 @@ impl Speaker for KokoroSpeaker {
 }
 
 /// Qwen3-TTS en local, avec une voix clonée d'un échantillon : la voix d'Alfred. Un seul
-/// processus Python garde le modèle chargé ; il calcule les phrases préparées pendant que la
+/// processus garde le modèle chargé ; il calcule les phrases préparées pendant que la
 /// précédente est dite. Couper (lâcher le futur d'une phrase) envoie `stop` au processus,
 /// qui reste chargé.
 #[derive(Clone)]
@@ -287,17 +288,19 @@ enum QwenCommand {
     Stop,
 }
 
-/// Ce qu'il faut pour lancer le processus.
+/// Ce qu'il faut pour lancer le processus de la voix (`speech_worker`).
 #[derive(Debug, Clone)]
 pub struct QwenSettings {
-    pub python: PathBuf,
-    pub model: String,
+    /// L'exécutable d'Alfred, et son premier argument ; un faux dans les tests.
+    pub program: PathBuf,
+    pub flag: String,
+    /// Le modèle et son codec (GGUF).
+    pub talker: PathBuf,
+    pub codec: PathBuf,
     pub reference: PathBuf,
     pub reference_text: String,
-    /// Langue au sens de Qwen : « French », « English »…
+    /// Langue au sens de Qwen : « french », « english »…
     pub language: String,
-    /// `HF_ENDPOINT`, `HF_TOKEN`, `HF_HOME` : le modèle se télécharge par la source des modèles d'Alfred.
-    pub hub_env: crate::model_files::PythonHubEnv,
 }
 
 impl QwenSpeaker {
@@ -361,60 +364,30 @@ struct QwenProcess {
     input: ChildStdin,
     /// Phrases envoyées à ce processus-ci et pas encore dites.
     waiting: Waiting,
+    /// Le processus est sorti ; changé sous le verrou de `waiting`.
+    dead: Arc<AtomicBool>,
 }
 
-/// L'erreur du programme Qwen, lisible : un certificat refusé par Python (miroir des modèles derrière l'autorité
-/// d'une entreprise) est dit en français, avec l'hôte, plutôt que la trace de requests ou d'httpx.
 fn qwen_message(raw: &str) -> String {
-    let lower = raw.to_lowercase();
-    // requests et urllib3 (CERTIFICATE_VERIFY_FAILED), truststore (« certificate is not trusted » sur Mac,
-    // CERT_E_UNTRUSTEDROOT sous Windows), et la cause qu'en retrouve le programme (« certificate refused »).
-    if ["certificate_verify_failed", "certificate verify failed", "certificate refused", "certificate is not trusted", "cert_e_"]
-        .iter()
-        .any(|sign| lower.contains(sign))
-    {
-        let host = ["host='", "host=\"", "https://"]
-            .iter()
-            .find_map(|start| {
-                let rest = &raw[raw.find(start)? + start.len()..];
-                let end = rest.find(['\'', '"', '/', ':', ' ', ')']).unwrap_or(rest.len());
-                Some(&rest[..end]).filter(|host| !host.is_empty())
-            })
-            .unwrap_or("la source des modèles");
-        let reason = lower
-            .find("certificate verify failed: ")
-            .map(|at| &raw[at + "certificate verify failed: ".len()..])
-            .and_then(|rest| rest.split(['(', ')', '\'', '"']).next())
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty())
-            .map(|reason| format!(" (Python : {reason})"))
-            .unwrap_or_default();
-        return format!(
-            "Qwen : le certificat de {host} n'est pas reconnu{reason}. Le modèle de la voix d'Alfred n'a pas pu être \
-téléchargé : vérifiez que le certificat de l'entreprise est installé dans le trousseau (Mac) ou le magasin de \
-certificats (Windows), puis réessayez"
-        );
-    }
-    format!("Qwen : {raw}")
+    format!("voix d'Alfred : {raw}")
 }
 
 impl QwenProcess {
-    fn start(settings: &QwenSettings) -> Result<Self, VoiceError> {
+    fn start(settings: &QwenSettings, cpu_only: &Arc<AtomicBool>) -> Result<Self, VoiceError> {
         let waiting: Waiting = Arc::default();
+        let dead = Arc::new(AtomicBool::new(false));
+        let (died, failed_on_gpu) = (Arc::clone(&dead), Arc::clone(cpu_only));
         let reader_waiting = Arc::clone(&waiting);
-        let program = settings.python.display().to_string();
-        let mut command = Command::new(&settings.python);
+        let program = settings.program.display().to_string();
+        let mut command = Command::new(&settings.program);
         command
-            .args(["-X", "utf8", "-c"])
-            .arg(include_str!("qwen_worker.py"))
-            .arg(&settings.model)
+            .arg(&settings.flag)
+            .arg(&settings.talker)
+            .arg(&settings.codec)
             .arg(&settings.reference)
             .arg(&settings.reference_text)
             .arg(&settings.language)
-            // Pas de télémétrie ni de vérification de version à chaque lancement.
-            .env("HF_HUB_DISABLE_TELEMETRY", "1")
-            .env("TOKENIZERS_PARALLELISM", "false")
-            .envs(settings.hub_env.0.iter().map(|(name, value)| (name, value)))
+            .arg(if cpu_only.load(Ordering::SeqCst) { "cpu" } else { "gpu" })
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -457,9 +430,13 @@ impl QwenProcess {
                     let _ = done.send(result);
                 }
             }
-            // Processus terminé : les phrases en attente échouent, la suivante le relance.
+            // Processus terminé : les phrases en attente échouent, la suivante le relance, sur le processeur seul : une
+            // panne du pilote graphique est la cause la plus probable.
             let message = load_error.unwrap_or_else(|| "le processus s'est arrêté".into());
-            for (_, done) in reader_waiting.lock().expect("verrou Qwen").drain() {
+            failed_on_gpu.store(true, Ordering::SeqCst);
+            let mut reader_waiting = reader_waiting.lock().expect("verrou Qwen");
+            died.store(true, Ordering::SeqCst);
+            for (_, done) in reader_waiting.drain() {
                 let _ = done.send(Err(VoiceError::Speech(qwen_message(&message))));
             }
         });
@@ -467,6 +444,7 @@ impl QwenProcess {
             _child: child,
             input,
             waiting,
+            dead,
         })
     }
 
@@ -480,6 +458,7 @@ impl QwenProcess {
 
 async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<QwenCommand>) {
     let mut process: Option<QwenProcess> = None;
+    let cpu_only = Arc::new(AtomicBool::new(false));
     let mut next_id = 0u64;
     while let Some(command) = commands.recv().await {
         let (message, done) = match command {
@@ -504,8 +483,11 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
         // Un processus mort (tube rompu) est relancé une fois pour cette commande.
         let mut failure = None;
         for _ in 0..2 {
+            if process.as_ref().is_some_and(|process| process.dead.load(Ordering::SeqCst)) {
+                process = None;
+            }
             if process.is_none() {
-                match QwenProcess::start(&settings) {
+                match QwenProcess::start(&settings, &cpu_only) {
                     Ok(started) => process = Some(started),
                     Err(error) => {
                         failure = Some(error);
@@ -515,18 +497,23 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
             }
             let running = process.as_mut().expect("lancé ci-dessus");
             if let Some((id, sender)) = done.take() {
-                running
-                    .waiting
-                    .lock()
-                    .expect("verrou Qwen")
-                    .insert(id, sender);
+                {
+                    let mut waiting = running.waiting.lock().expect("verrou Qwen");
+                    if running.dead.load(Ordering::SeqCst) {
+                        // Sorti entre-temps : la phrase va au suivant.
+                        done = Some((id, sender));
+                        failure = Some(VoiceError::Speech(qwen_message("le processus s'est arrêté")));
+                        continue;
+                    }
+                    waiting.insert(id, sender);
+                }
                 done = None;
                 failure = None;
                 if let Err(error) = running.send(message.clone()).await {
                     // Repris du processus mort pour le confier au suivant.
                     let sender = running.waiting.lock().expect("verrou Qwen").remove(&id);
                     process = None;
-                    failure = Some(VoiceError::Speech(format!("Qwen : {error}")));
+                    failure = Some(VoiceError::Speech(qwen_message(&error.to_string())));
                     done = sender.map(|sender| (id, sender));
                     continue;
                 }
@@ -539,7 +526,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
                 Err(error) => {
                     process = None;
-                    failure = Some(VoiceError::Speech(format!("Qwen : {error}")));
+                    failure = Some(VoiceError::Speech(qwen_message(&error.to_string())));
                 }
             }
         }
@@ -915,7 +902,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Faux Python du worker Qwen : journalise chaque commande dans `log`, répond « ok » à
+    /// Faux processus de la voix : journalise chaque commande dans `log`, répond « ok » à
     /// chaque « say » (sauf « lent », gardé jusqu'au « stop » qui le dit coupé), et meurt sur
     /// « plante ».
     #[cfg(unix)]
@@ -925,8 +912,8 @@ pub(crate) mod tests {
         let python = dir.join("python");
         let script = format!(
             r#"#!/bin/sh
-[ "$1 $2" = "-X utf8" ] || exit 1
-echo "HF_ENDPOINT=$HF_ENDPOINT HF_TOKEN=$HF_TOKEN HF_HOME=$HF_HOME" > {log}.env
+[ "$1" = "--faux" ] || exit 1
+echo "$7" >> {log}.modes
 echo '{{"ready": true}}'
 held=""
 while read -r line; do
@@ -945,12 +932,13 @@ done
         std::fs::write(&python, script).unwrap();
         std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
         let settings = QwenSettings {
-            python,
-            model: "Qwen/Qwen3-TTS-12Hz-1.7B-Base".into(),
+            program: python,
+            flag: "--faux".into(),
+            talker: dir.join("modele.gguf"),
+            codec: dir.join("codec.gguf"),
             reference: dir.join("voix.wav"),
             reference_text: "Bonsoir.".into(),
-            language: "French".into(),
-            hub_env: Default::default(),
+            language: "french".into(),
         };
         (settings, log)
     }
@@ -1004,54 +992,17 @@ done
         );
     }
 
-    /// Le modèle de la voix d'Alfred se télécharge par la source des modèles : le processus Python reçoit
-    /// l'adresse du miroir, le jeton et le cache d'Alfred.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn qwen_is_started_with_the_model_source() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut settings, log) = fake_qwen(dir.path());
-        settings.hub_env = crate::model_files::PythonHubEnv(vec![
-            ("HF_ENDPOINT".into(), "http://127.0.0.1:9/miroir".into()),
-            ("HF_TOKEN".into(), "jeton-secret".into()),
-            ("HF_HOME".into(), "/cache/huggingface".into()),
-        ]);
-        let speaker = QwenSpeaker::new(settings);
-        speaker.speak("Bonjour.".into()).await.unwrap();
-        let env = std::fs::read_to_string(log.with_extension("env")).unwrap();
-        assert_eq!(
-            env.trim(),
-            "HF_ENDPOINT=http://127.0.0.1:9/miroir HF_TOKEN=jeton-secret HF_HOME=/cache/huggingface"
-        );
-    }
-
-    #[test]
-    fn a_refused_certificate_is_explained_in_french() {
-        let raw = "(MaxRetryError(\"HTTPSConnectionPool(host='miroir.exemple.fr', port=443): Max retries exceeded with url: /artifactory/api/huggingfaceml/huggingface/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/main/config.json (Caused by SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1010)')))\"), '(Request ID: 1)')";
-        assert_eq!(
-            qwen_message(raw),
-            "Qwen : le certificat de miroir.exemple.fr n'est pas reconnu (Python : self-signed certificate in \
-certificate chain). Le modèle de la voix d'Alfred n'a pas pu être téléchargé : vérifiez que le certificat de \
-l'entreprise est installé dans le trousseau (Mac) ou le magasin de certificats (Windows), puis réessayez"
-        );
-        // httpx : l'adresse plutôt que host='…'.
-        let httpx = "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1010) https://autre.exemple.fr/api/models";
-        assert!(qwen_message(httpx).starts_with("Qwen : le certificat de autre.exemple.fr n'est pas reconnu (Python : unable to get local issuer certificate)."));
-        // truststore sur Mac, cause retrouvée par le programme sous l'erreur vague de huggingface_hub.
-        let truststore = "certificate refused: ('“miroir.exemple.fr” certificate is not trusted',) (host='miroir.exemple.fr')";
-        assert!(qwen_message(truststore).starts_with("Qwen : le certificat de miroir.exemple.fr n'est pas reconnu. "));
-        assert_eq!(qwen_message("le modèle est introuvable"), "Qwen : le modèle est introuvable");
-    }
-
     #[cfg(unix)]
     #[tokio::test]
     async fn a_crashed_qwen_worker_fails_its_sentence_and_the_next_one_restarts_it() {
         let dir = tempfile::tempdir().unwrap();
-        let (settings, _log) = fake_qwen(dir.path());
+        let (settings, log) = fake_qwen(dir.path());
         let speaker = QwenSpeaker::new(settings);
         let error = speaker.speak("Ceci plante.".into()).await.unwrap_err();
-        assert!(error.to_string().contains("Qwen"), "{error}");
+        assert!(error.to_string().contains("voix d'Alfred"), "{error}");
         speaker.speak("Et ceci passe.".into()).await.unwrap();
+        // Relancé sur le processeur seul.
+        assert_eq!(std::fs::read_to_string(log.with_extension("modes")).unwrap(), "gpu\ncpu\n");
     }
 
     #[tokio::test(start_paused = true)]

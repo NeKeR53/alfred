@@ -936,84 +936,8 @@ fn link_or_copy(blob: &Path, pointer: &Path) -> std::io::Result<()> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Programmes Python (la voix d’Alfred)
+// Certificats du système
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Variables qui mènent la bibliothèque Python de Hugging Face (`from_pretrained`, `snapshot_download`) à la même
-/// source, au même jeton et au même cache qu’Alfred. Le jeton n’apparaît pas dans `Debug`.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct PythonHubEnv(pub Vec<(String, String)>);
-
-impl std::fmt::Debug for PythonHubEnv {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let shown: Vec<String> = self
-            .0
-            .iter()
-            .map(|(name, value)| if name == "HF_TOKEN" { format!("{name}=…") } else { format!("{name}={value}") })
-            .collect();
-        f.debug_tuple("PythonHubEnv").field(&shown).finish()
-    }
-}
-
-/// Calcule ces variables. `HF_ENDPOINT` : la source, si ce n’est pas huggingface.co par défaut. `HF_TOKEN` : le
-/// jeton qu’Alfred enverrait lui-même (sans lui, Python lit le fichier de `huggingface-cli login`). `HF_HOME` : le
-/// dossier du cache d’Alfred, sauf si `HF_HUB_CACHE` le fixe déjà. Avec un miroir, de longs délais : Artifactory
-/// peut mettre longtemps à répondre la première fois (`HF_HUB_ETAG_TIMEOUT` de sa documentation).
-pub fn python_hub_env(source: &Source, token: Option<String>, hub_cache: &Path, hub_cache_env: bool) -> PythonHubEnv {
-    let mut env = Vec::new();
-    if source.origin != Origin::Default {
-        env.push(("HF_ENDPOINT".to_string(), source.endpoint.clone()));
-        env.push(("HF_HUB_ETAG_TIMEOUT".to_string(), "86400".to_string()));
-        env.push(("HF_HUB_DOWNLOAD_TIMEOUT".to_string(), "86400".to_string()));
-    }
-    if let Some(token) = token {
-        env.push(("HF_TOKEN".to_string(), token));
-    }
-    if !hub_cache_env {
-        if let Some(home) = hub_cache.parent().filter(|_| hub_cache.file_name().is_some_and(|name| name == "hub")) {
-            env.push(("HF_HOME".to_string(), home.to_string_lossy().into_owned()));
-        }
-    }
-    PythonHubEnv(env)
-}
-
-/// Les variables pour un programme Python lancé par Alfred, d’après la source des modèles du moment, avec les
-/// certificats du système.
-pub async fn python_env(state: &AppState) -> AppResult<PythonHubEnv> {
-    let source = source(state)?;
-    let token = resolve_token(&source, setting_token().await?, env_token());
-    let cache_set = env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).is_some();
-    let mut hub = python_hub_env(&source, token, &hub_cache(), cache_set);
-    let bundle = state.data_dir.join("certificats").join("racines-du-systeme.pem");
-    let exported = tokio::task::spawn_blocking({
-        let bundle = bundle.clone();
-        move || write_system_roots(&bundle)
-    })
-    .await
-    .map_err(|error| AppError::new(format!("Export des certificats interrompu : {error}")))?;
-    match exported {
-        Ok(_) => hub.0.extend(python_tls_env(&bundle, |name| env(name).is_some())),
-        // Sans le fichier, Python garde ses propres certificats (et truststore, s’il est installé).
-        Err(error) => log::warn!("certificats du système non exportés pour Python : {error}"),
-    }
-    Ok(hub)
-}
-
-/// Variables qui pointent les bibliothèques Python (requests, urllib3, httpx, curl) sur `bundle`, sauf celles que
-/// l’environnement fixe déjà. `ALFRED_CA_BUNDLE` le nomme : le programme qui sait utiliser truststore (le magasin
-/// du système, directement) retire les variables qui désignent ce fichier.
-pub fn python_tls_env(bundle: &Path, already_set: impl Fn(&str) -> bool) -> Vec<(String, String)> {
-    let path = bundle.to_string_lossy().into_owned();
-    let mut vars: Vec<(String, String)> = ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"]
-        .into_iter()
-        .filter(|name| !already_set(name))
-        .map(|name| (name.to_string(), path.clone()))
-        .collect();
-    if !vars.is_empty() {
-        vars.push(("ALFRED_CA_BUNDLE".to_string(), path));
-    }
-    vars
-}
 
 /// Les certificats racines reconnus par le système (Trousseau sur Mac, magasin de certificats sous Windows, y
 /// compris l’autorité installée par une entreprise), écrits en PEM dans `path`. Rend leur nombre.
@@ -1065,19 +989,6 @@ mod tests {
     }
 
     #[test]
-    fn python_is_pointed_at_the_system_roots_unless_already_set() {
-        let bundle = Path::new("/donnees/certificats/racines-du-systeme.pem");
-        let all = python_tls_env(bundle, |_| false);
-        let names: Vec<&str> = all.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "ALFRED_CA_BUNDLE"]);
-        assert!(all.iter().all(|(_, value)| value == "/donnees/certificats/racines-du-systeme.pem"));
-        // Un fichier déjà choisi par l'utilisateur ou l'entreprise est gardé.
-        let kept = python_tls_env(bundle, |name| name == "REQUESTS_CA_BUNDLE");
-        assert!(!kept.iter().any(|(name, _)| name == "REQUESTS_CA_BUNDLE"));
-        assert!(python_tls_env(bundle, |_| true).is_empty());
-    }
-
-    #[test]
     fn the_system_roots_are_written_as_pem() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("certificats").join("racines.pem");
@@ -1086,77 +997,6 @@ mod tests {
         let pem = std::fs::read_to_string(&path).unwrap();
         assert_eq!(pem.matches("-----BEGIN CERTIFICATE-----").count(), count);
         assert!(pem.lines().all(|line| line.len() <= 64));
-    }
-
-    /// Un serveur HTTPS dont le certificat est signé par une autorité privée (celle d'une entreprise) : Python le
-    /// refuse avec ses propres certificats, et l'accepte avec les variables d'Alfred quand l'autorité est dans les
-    /// racines du système. Demande openssl et python3.
-    #[cfg(unix)]
-    #[test]
-    fn python_trusts_a_private_authority_through_the_exported_roots() {
-        use std::process::{Command, Stdio};
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        let openssl = |args: &[&str]| {
-            let status = Command::new("openssl").args(args).current_dir(d).stdout(Stdio::null()).stderr(Stdio::null()).status();
-            status.is_ok_and(|status| status.success())
-        };
-        std::fs::write(d.join("ext.cnf"), "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n").unwrap();
-        let made = openssl(&["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=Autorite privee de test", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"])
-            && openssl(&["req", "-newkey", "rsa:2048", "-nodes", "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=127.0.0.1"])
-            && openssl(&["x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "server.pem", "-days", "2", "-extfile", "ext.cnf"])
-            && openssl(&["x509", "-in", "ca.pem", "-outform", "DER", "-out", "ca.der"]);
-        if !made {
-            eprintln!("openssl indisponible : test sauté");
-            return;
-        }
-        let server_script = r#"
-import http.server, ssl, sys
-httpd = http.server.HTTPServer(("127.0.0.1", 0), type("H", (http.server.BaseHTTPRequestHandler,), {
-    "do_GET": lambda self: (self.send_response(200), self.end_headers(), self.wfile.write(b"ok")),
-    "log_message": lambda self, *a: None}))
-ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-ctx.load_cert_chain("server.pem", "server.key")
-httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-print(httpd.server_address[1], flush=True)
-httpd.serve_forever()
-"#;
-        let Ok(mut server) = Command::new("python3").args(["-c", server_script]).current_dir(d).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
-            eprintln!("python3 indisponible : test sauté");
-            return;
-        };
-        let mut port = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(server.stdout.take().unwrap()), &mut port).unwrap();
-        let url = format!("https://127.0.0.1:{}/", port.trim());
-        // Client : le contexte par défaut de Python, qui lit SSL_CERT_FILE (urllib, httpx), et requests si présent
-        // (REQUESTS_CA_BUNDLE).
-        let client = r#"
-import os, ssl, sys, urllib.request
-try:
-    print(urllib.request.urlopen(sys.argv[1], context=ssl.create_default_context()).read().decode())
-except Exception as error:
-    print(error)
-"#;
-        let fetch = |env: &[(String, String)]| {
-            let output = Command::new("python3")
-                .args(["-c", client, &url])
-                .env_remove("SSL_CERT_FILE")
-                .env_remove("SSL_CERT_DIR")
-                .envs(env.iter().map(|(name, value)| (name, value)))
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&output.stdout).trim().to_string()
-        };
-        let refused = fetch(&[]);
-        assert!(refused.contains("CERTIFICATE_VERIFY_FAILED"), "{refused}");
-        // Les racines « du système » : celles de cet ordinateur et l'autorité privée, comme sur un poste d'entreprise.
-        let mut roots: Vec<Vec<u8>> = rustls_native_certs::load_native_certs().certs.into_iter().map(|cert| cert.to_vec()).collect();
-        roots.push(std::fs::read(d.join("ca.der")).unwrap());
-        let bundle = d.join("racines.pem");
-        write_pem(&bundle, roots.iter().map(Vec::as_slice)).unwrap();
-        let accepted = fetch(&python_tls_env(&bundle, |_| false));
-        let _ = server.kill();
-        assert_eq!(accepted, "ok");
     }
 
     #[test]
@@ -1556,23 +1396,6 @@ except Exception as error:
         assert_eq!(tiny.remove_from_cache(cache.path()).unwrap(), 0);
         let absent = ModelSpec { repo: "org/absent", legacy_dir: "", legacy_revision: "", files: &["x"] };
         assert_eq!(absent.remove_from_cache(cache.path()).unwrap(), 0);
-    }
-
-    #[test]
-    fn python_follows_the_source_the_token_and_the_cache() {
-        let mirror = source("https://hf.exemple.fr/api/huggingfaceml/hf", Origin::Setting);
-        let env = python_hub_env(&mirror, Some("jeton-secret".into()), Path::new("/donnees/huggingface/hub"), false);
-        let get = |name: &str| env.0.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
-        assert_eq!(get("HF_ENDPOINT"), Some("https://hf.exemple.fr/api/huggingfaceml/hf"));
-        assert_eq!(get("HF_TOKEN"), Some("jeton-secret"));
-        assert_eq!(get("HF_HOME"), Some("/donnees/huggingface"));
-        assert_eq!(get("HF_HUB_ETAG_TIMEOUT"), Some("86400"));
-        // Le jeton n’apparaît jamais dans un journal.
-        let shown = format!("{env:?}");
-        assert!(!shown.contains("jeton-secret") && shown.contains("HF_TOKEN=…"), "{shown}");
-        // huggingface.co par défaut, sans jeton : Python garde ses propres réglages (fichier de connexion).
-        let default = python_hub_env(&source(DEFAULT_ENDPOINT, Origin::Default), None, Path::new("/donnees/huggingface/hub"), true);
-        assert!(default.0.is_empty(), "{default:?}");
     }
 
     #[cfg(unix)]

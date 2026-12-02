@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import { formatSize } from "../space/BackupsSection";
 import { LoadingRows } from "../space/SpaceSettings";
 import {
   getVoiceSettings,
@@ -11,6 +12,7 @@ import {
   type SystemVoice,
   saveVoiceSettings,
   type VoiceConfig,
+  type VoiceStatus,
 } from "./api";
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
@@ -55,6 +57,17 @@ const VOICE_SECTIONS = [
   { id: "agent", title: "Agent" },
 ];
 
+/** L’état du modèle de la voix d’Alfred, en une phrase. */
+function voiceModelState(status: VoiceStatus | undefined): string {
+  const download = status?.qwenDownload;
+  if (download && "total" in download)
+    return `Téléchargement : ${formatSize(download.received)} sur ${formatSize(download.total)}.`;
+  if (download && "error" in download) return `Le téléchargement a échoué : ${download.error}`;
+  return status?.qwenInstalled
+    ? "Téléchargée. Le modèle reste en mémoire (≈ 3 Go) pour répondre sans attendre."
+    : "Le modèle Qwen3-TTS (1,3 Go) se télécharge depuis Hugging Face.";
+}
+
 /** Rubrique « Voix » des Réglages : la dictée (modèle local) et la lecture à voix haute. */
 export function useVoiceSections(): SettingsSection[] {
   const [config, setConfig] = useLastKnown<VoiceConfig | undefined>("reglages/voix", undefined);
@@ -87,6 +100,16 @@ export function useVoiceSections(): SettingsSection[] {
         }),
       );
   }, [setVoices, setConfig]);
+
+  // Pendant le téléchargement de la voix d’Alfred, son avancement se relit chaque seconde.
+  const download = status?.qwenDownload;
+  const downloading = Boolean(download && "total" in download);
+  const downloadFailed = Boolean(download && "error" in download);
+  useEffect(() => {
+    if (!downloading) return;
+    const timer = setInterval(() => void useVoice.getState().refresh(), 1000);
+    return () => clearInterval(timer);
+  }, [downloading]);
 
   // Le modèle de dictée a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
   const reloadAfterWhisper = useCallback(() => {
@@ -183,8 +206,6 @@ export function useVoiceSections(): SettingsSection[] {
         ttsBackend: config.ttsBackend,
         voice: config.voice,
         rate: config.rate,
-        qwenPython: config.qwenPython,
-        qwenModel: config.qwenModel,
         qwenReference: config.qwenReference,
         qwenReferenceText: config.qwenReferenceText,
         readReplies: config.readReplies,
@@ -200,13 +221,12 @@ export function useVoiceSections(): SettingsSection[] {
   const install = async () => {
     try {
       useVoice.setState({ status: await installAlfredVoice() });
-      notify({
-        title: "Voix d’Alfred installée",
-        description: "Le modèle se charge à la première lecture.",
-        tone: "success",
-      });
     } catch (error) {
-      notify({ title: "Voix d’Alfred non installée", description: errorMessage(error), tone: "error" });
+      notify({
+        title: "Le téléchargement de la voix n’a pas commencé",
+        description: errorMessage(error),
+        tone: "error",
+      });
     }
   };
 
@@ -232,15 +252,17 @@ export function useVoiceSections(): SettingsSection[] {
             id: "install",
             type: "action",
             label: "Installation",
-            description: status?.qwenInstalled
-              ? "Installée. Le modèle (≈ 4 Go) se charge à la première lecture, puis reste en mémoire."
-              : "Environnement Python de Qwen3-TTS, installé par uv ; le modèle (≈ 4 Go) se télécharge à la première lecture.",
-            action: { id: "install", label: status?.qwenInstalled ? "Réinstaller" : "Installer", onPress: install },
+            description: voiceModelState(status),
+            action: {
+              id: "install",
+              label: status?.qwenInstalled ? "Télécharger à nouveau" : downloadFailed ? "Réessayer" : "Télécharger",
+              onPress: install,
+            },
           },
           path(
             "reference",
             "Voix à cloner",
-            "Un enregistrement de quelques secondes.",
+            "Un enregistrement WAV de quelques secondes.",
             config.qwenReference ?? "",
             (value) => saveOrReport({ ...config, qwenReference: value || null }),
             "la voix du majordome",
@@ -322,7 +344,7 @@ export function useVoiceSections(): SettingsSection[] {
           type: "switch",
           label: "Activer la voix",
           description:
-            "Activée, la voix d’Alfred se charge au démarrage (≈ 4 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
+            "Activée, la voix d’Alfred se charge au démarrage (≈ 3 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
           value: status?.enabled ?? config.enabled,
           onChange: (enabled) => useVoice.getState().setEnabled(enabled),
         },
@@ -372,8 +394,7 @@ export function useVoiceSections(): SettingsSection[] {
           id: "backend",
           type: "select",
           label: "Synthèse",
-          description:
-            "Alfred : sa voix, sur Mac Apple Silicon ou carte NVIDIA. Kokoro n’a qu’une voix française, féminine.",
+          description: "Alfred : sa voix, calculée sur la carte graphique. Kokoro n’a qu’une voix française, féminine.",
           value: config.ttsBackend,
           options: BACKENDS,
           onChange: (ttsBackend) => save({ ...config, ttsBackend: ttsBackend as VoiceConfig["ttsBackend"] }),

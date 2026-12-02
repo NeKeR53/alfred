@@ -74,6 +74,9 @@ candle-transformers = { version = "0.11", default-features = false }
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 # Réglages › Espaces de travail : un espace supprimé part à la corbeille du système, jamais définitivement.
 trash = "5"
+# Voix d'Alfred : Qwen3-TTS en C++ (crates/qwentts-sys), et lecture de l'enregistrement à cloner.
+qwentts-sys = { path = "crates/qwentts-sys" }
+hound = "3.5"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico"] }
 quick-xml = "0.42"
 # Modèles locaux (dictée, décisions, recherche par le sens) : téléchargés depuis huggingface.co par la bibliothèque de

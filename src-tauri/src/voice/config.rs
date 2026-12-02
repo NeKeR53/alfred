@@ -15,22 +15,6 @@ pub const TTS_QWEN: &str = "qwen";
 pub const TTS_SYSTEM: &str = "system";
 pub const TTS_KOKORO: &str = "kokoro";
 
-/// Modèle Qwen3-TTS qui clone la voix de référence.
-/// Sur Mac Apple Silicon, la petite version (0.6B) MLX compressée en 8 bits, choisie à l'écoute : premier son
-/// en moins de 0,2 s, calcul quatre fois plus rapide que la parole, et assez légère pour ne pas pousser le Mac
-/// à relire son swap pendant le calcul (ce qui fait grésiller tout le son du système). Ailleurs, la version
-/// PyTorch.
-pub const DEFAULT_QWEN_MODEL: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    MLX_QWEN_MODEL
-} else {
-    TORCH_QWEN_MODEL
-};
-pub const MLX_QWEN_MODEL: &str = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit";
-/// Grande version MLX 8 bits, le défaut précédent : remplacée par la petite.
-pub const MLX_LARGE_QWEN_MODEL: &str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit";
-/// Version MLX pleine (bf16), un défaut plus ancien : remplacée aussi.
-pub const MLX_BF16_QWEN_MODEL: &str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16";
-pub const TORCH_QWEN_MODEL: &str = "Qwen/Qwen3-TTS-12Hz-1.7B-Base";
 /// Ce que dit l'échantillon de la voix d'Alfred (`alfred-majordome.wav`).
 pub const ALFRED_REFERENCE_TEXT: &str = "Bonsoir, Monsieur. J'ai rangé vos rendez-vous de demain et préparé le résumé de vos messages. Souhaitez-vous que je vous en fasse la lecture ?";
 
@@ -55,9 +39,11 @@ pub struct VoiceConfig {
     pub kokoro_model: Option<PathBuf>,
     pub kokoro_voices: Option<PathBuf>,
     pub kokoro_voice: String,
-    /// Python où `qwen-tts` est installé ; absent : celui qu'Alfred installe.
-    pub qwen_python: Option<PathBuf>,
-    pub qwen_model: String,
+    /// Modèle de la voix d'Alfred et son codec, s'ils sont téléchargés (calculés, jamais enregistrés).
+    #[serde(skip)]
+    pub qwen_talker: Option<PathBuf>,
+    #[serde(skip)]
+    pub qwen_codec: Option<PathBuf>,
     /// Échantillon de la voix à cloner ; absent : la voix d'Alfred, fournie avec l'application.
     pub qwen_reference: Option<PathBuf>,
     /// Texte exact de l'échantillon.
@@ -76,10 +62,6 @@ pub struct VoiceConfig {
     /// Dictée dans la page Agent : un silence de cette durée après avoir parlé termine la dictée et envoie
     /// le message, comme un clic sur le bouton. 0 : jamais, la dictée se termine au clic.
     pub pause_send_ms: u64,
-    /// Source, jeton et cache de Hugging Face pour le programme Python de la voix d'Alfred (calculés au lancement,
-    /// jamais enregistrés).
-    #[serde(skip)]
-    pub hub_env: crate::model_files::PythonHubEnv,
 }
 
 impl Default for VoiceConfig {
@@ -96,8 +78,8 @@ impl Default for VoiceConfig {
             kokoro_model: None,
             kokoro_voices: None,
             kokoro_voice: "ff_siwis".into(),
-            qwen_python: None,
-            qwen_model: DEFAULT_QWEN_MODEL.into(),
+            qwen_talker: None,
+            qwen_codec: None,
             qwen_reference: None,
             qwen_reference_text: ALFRED_REFERENCE_TEXT.into(),
             partial_interval_ms: 700,
@@ -106,7 +88,6 @@ impl Default for VoiceConfig {
             dictation: true,
             read_notifications: false,
             pause_send_ms: 2000,
-            hub_env: Default::default(),
         }
     }
 }
@@ -163,8 +144,8 @@ impl VoiceConfig {
             kokoro_model: argos.kokoro_model,
             kokoro_voices: argos.kokoro_voices,
             kokoro_voice: argos.kokoro_voice.unwrap_or(defaults.kokoro_voice),
-            qwen_python: None,
-            qwen_model: defaults.qwen_model,
+            qwen_talker: None,
+            qwen_codec: None,
             qwen_reference: None,
             qwen_reference_text: defaults.qwen_reference_text,
             partial_interval_ms: argos
@@ -175,7 +156,6 @@ impl VoiceConfig {
             dictation: true,
             read_notifications: false,
             pause_send_ms: defaults.pause_send_ms,
-            hub_env: Default::default(),
         }
         .expanded())
     }
@@ -186,7 +166,6 @@ impl VoiceConfig {
         self.kokoro_python = self.kokoro_python.map(|p| expand_home(&p));
         self.kokoro_model = self.kokoro_model.map(|p| expand_home(&p));
         self.kokoro_voices = self.kokoro_voices.map(|p| expand_home(&p));
-        self.qwen_python = self.qwen_python.map(|p| expand_home(&p));
         self.qwen_reference = self.qwen_reference.map(|p| expand_home(&p));
         self
     }
@@ -228,9 +207,12 @@ impl VoiceConfig {
         match self.tts_backend.as_str() {
             TTS_SYSTEM => Ok(()),
             TTS_QWEN => {
-                if !self.qwen_python.as_ref().is_some_and(|p| p.is_file()) {
+                if !qwentts_sys::available() {
+                    return Err(VoiceError::Config("la voix d'Alfred n'existe pas pour cet ordinateur".into()));
+                }
+                if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| p.is_file())) {
                     return Err(VoiceError::Config(
-                        "la voix d'Alfred n'est pas installée (Réglages, onglet Voix : Installer)"
+                        "la voix d'Alfred n'est pas installée (Réglages, onglet Voix : Télécharger)"
                             .into(),
                     ));
                 }
@@ -239,9 +221,9 @@ impl VoiceConfig {
                         "l'échantillon de la voix à cloner est introuvable".into(),
                     ));
                 }
-                if self.qwen_reference_text.trim().is_empty() || self.qwen_model.trim().is_empty() {
+                if self.qwen_reference_text.trim().is_empty() {
                     return Err(VoiceError::Config(
-                        "le texte de l'échantillon et le modèle sont obligatoires".into(),
+                        "le texte de l'échantillon est obligatoire".into(),
                     ));
                 }
                 Ok(())
@@ -357,10 +339,11 @@ mod tests {
             .check_speech()
             .unwrap_err()
             .to_string()
-            .contains("pas installée"));
-        config.qwen_python = Some(dir.path().join("model.bin"));
+            .contains(if qwentts_sys::available() { "pas installée" } else { "n'existe pas" }));
+        config.qwen_talker = Some(dir.path().join("model.bin"));
+        config.qwen_codec = Some(dir.path().join("model.bin"));
         config.qwen_reference = Some(dir.path().join("model.bin"));
-        assert!(config.check_speech().is_ok());
+        assert_eq!(config.check_speech().is_ok(), qwentts_sys::available());
         config.tts_backend = TTS_SYSTEM.into();
         config.partial_interval_ms = 10;
         assert!(matches!(config.check(), Err(VoiceError::Config(_))));
@@ -378,7 +361,7 @@ mod tests {
         // Le niveau est enregistré, pas ce qui est calculé au lancement.
         let stored = serde_json::to_value(&config).unwrap();
         assert_eq!(stored["whisperLevel"], "small");
-        assert!(stored.get("whisperMissing").is_none() && stored.get("hubEnv").is_none());
+        assert!(stored.get("whisperMissing").is_none() && stored.get("qwenTalker").is_none());
         let back: VoiceConfig = serde_json::from_value(stored).unwrap();
         assert_eq!(back.whisper_missing, None);
     }

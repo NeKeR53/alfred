@@ -1,0 +1,17 @@
+[package]
+name = "qwentts-sys"
+version = "0.1.0"
+edition = "2021"
+description = "Qwen3-TTS en C++ (qwentts.cpp, MIT, commit 2edb35f) et sa liaison Rust"
+license = "MIT"
+links = "qwentts"
+publish = false
+
+[lib]
+doctest = false
+
+[build-dependencies]
+cmake = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"

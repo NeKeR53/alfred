@@ -191,6 +191,14 @@ pub const EXTRACT_PDF_FLAG: &str = documents::EXTRACT_PDF_FLAG;
 /// Argument qui fait de l’exécutable la CLI `alfred` des agents (`agent_cli.rs`).
 pub const CLI_FLAG: &str = agent_cli::CLI_FLAG;
 
+/// Argument qui fait de l’exécutable le processus de la voix d’Alfred (`voice/speech_worker.rs`).
+pub const SPEECH_WORKER_FLAG: &str = voice::SPEECH_WORKER_FLAG;
+
+/// Processus de la voix d’Alfred : rend le code de sortie.
+pub fn speech_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    voice::speech_worker_main(args)
+}
+
 /// Argument qui fait de l’exécutable le processus de dictée (`voice/stt_worker.rs`).
 pub const STT_WORKER_FLAG: &str = voice::STT_WORKER_FLAG;
 
