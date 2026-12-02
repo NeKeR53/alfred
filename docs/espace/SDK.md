@@ -164,7 +164,7 @@ Une erreur non rattrapée (`AlfredError` comprise) termine le script avec un cod
 
 ## 3. Charger des données : `useAsync`, `useAlfredState` et les gabarits
 
-Ordre de priorité de chaque choix (`AGENTS.md`) : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) le moins d’appels au service possible. Une donnée d’un service vient donc d’un état partagé (`useAlfredState`) ; `useAsync` sert à la base du module, aux fichiers et à la recherche.
+Ordre de priorité de chaque choix (`AGENTS.md`) : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) les appels au service sont les plus légers possible. Une donnée d’un service vient donc d’un état partagé (`useAlfredState`) ; `useAsync` sert à la base du module, aux fichiers et à la recherche.
 
 Une page lit sa base avec `useAsync` et passe le résultat au gabarit de `socle-ui` (`ListPage`, `Drawer`, `Page`), qui affiche chargement, erreur et absence :
 

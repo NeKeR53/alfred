@@ -8,7 +8,7 @@ Chaque décision suit cet ordre (une page, un état, une fonction, un connecteur
 
 1. **L’interface s’affiche tout de suite.** Zones, titres, actions et dernières valeurs connues avant toute lecture. Seul le bloc qui attend montre son attente.
 2. **La donnée affichée est juste, ou son âge est visible.** Une page s’abonne à un état partagé, relu dès qu’il dépasse son âge maximal (`maxAge`). Une lecture en échec se voit dans son bloc, avec la donnée gardée.
-3. **Le moins d’appels au service possible.** Un seul rafraîchissement par état pour toutes les pages, incrémental si le service le permet. Aucune fonction au montage. Une écriture dit les états qu’elle change (`touches`).
+3. **Les appels au service les plus légers possible.** Vise la charge réseau et l’attente, pas le plus petit nombre : seulement les champs et les pages utiles, un appel groupé plutôt qu’un par ligne, l’essentiel avant le détail. Un seul rafraîchissement par état pour toutes les pages, incrémental si le service le permet. Aucune fonction au montage. Une écriture dit les états qu’elle change (`touches`).
 
 `check` refuse ce qui contredit cet ordre (`page.md`, « UI d’abord » ; SDK.md, section 3).
 

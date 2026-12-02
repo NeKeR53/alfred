@@ -399,16 +399,16 @@ mod tests {
     #[test]
     fn chaque_guide_pose_l_ordre_de_priorite_en_tete() {
         // Voulu par l’utilisateur, appliqué à chaque décision : l’interface, puis une donnée juste (ou son âge),
-        // puis le moins d’appels au service. AGENTS.md le pose avant tout le reste ; chaque guide le rappelle en tête.
-        let order = ["(1) l’interface s’affiche tout de suite", "(2) la donnée affichée est juste, ou son âge est visible", "(3) le moins d’appels au service possible"];
+        // puis les appels au service les plus légers. AGENTS.md le pose avant tout le reste ; chaque guide le rappelle en tête.
+        let order = ["(1) l’interface s’affiche tout de suite", "(2) la donnée affichée est juste, ou son âge est visible", "(3) les appels au service sont les plus légers possible"];
         let rules = GUIDE.find("## L’ordre de priorité").expect("AGENTS.md sans ordre de priorité");
         assert!(rules < GUIDE.find("## Ta façon de parler").unwrap(), "l’ordre de priorité vient en tête d’AGENTS.md");
-        for expected in ["1. **L’interface s’affiche tout de suite.**", "2. **La donnée affichée est juste, ou son âge est visible.**", "3. **Le moins d’appels au service possible.**"] {
+        for expected in ["1. **L’interface s’affiche tout de suite.**", "2. **La donnée affichée est juste, ou son âge est visible.**", "3. **Les appels au service les plus légers possible.**"] {
             assert!(GUIDE.contains(expected), "AGENTS.md n’a pas « {expected} »");
         }
         let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
         for (name, text) in [("page.md", page), ("PLACEMENT.md", PLACEMENT), ("SDK.md", SDK), ("DESIGN.md", DESIGN)] {
-            let head = &text[..text.find("(3) le moins d’appels").unwrap_or_else(|| panic!("{name} sans l’ordre de priorité"))];
+            let head = &text[..text.find("(3) les appels au service").unwrap_or_else(|| panic!("{name} sans l’ordre de priorité"))];
             assert!(order[..2].iter().all(|step| head.contains(step)), "{name} : ordre incomplet");
         }
         // Ce qui contredisait l’ordre a disparu des exemples.
