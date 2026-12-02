@@ -1,0 +1,151 @@
+# Refonte des Réglages — audit et proposition
+
+Date : 2026-12-01. Statut : proposition, rien n'est implémenté.
+
+## 1. Constat
+
+### 1.1 Les Réglages portent trois choses différentes
+
+La modale Réglages a 12 rubriques, plus les pages de l'espace. Elles mélangent :
+
+| Nature | Rubriques | Ce que socle-ui prévoit |
+|---|---|---|
+| Préférences (un choix qui s'applique tout de suite) | Général, Apparence, Ordre du menu, Agent, Voix | `SettingsPage` |
+| Collections à gérer (chercher, filtrer, ouvrir une fiche) | Modules, Marketplace, Mots de passe et clés, Scripts de l'agent | `ListPage` + `Drawer` (recette « Liste et fiche ») |
+| Suivi de ce qui tourne seul | Automatisations, États, Journal, tâches de fond, partage en équipe | `Page` + `PageGrid` (recette « Tableau de suivi »), `LogViewer` |
+
+La spec de `SettingsPage` exclut « une longue liste qu'on cherche, trie et filtre ». Modules le fait quand même : recherche, filtre en `Select`, écran liste et écran fiche avec un bouton « Tous les modules » ([ModulesSettings.tsx:59](../src/features/modules/ModulesSettings.tsx), [:624](../src/features/modules/ModulesSettings.tsx)). C'est une petite app dans une rubrique.
+
+### 1.2 La fiche d'un module est un assemblage de 8 crochets
+
+La fiche assemble 10 sections venues de 8 fichiers ([ModulesSettings.tsx:281-295](../src/features/modules/ModulesSettings.tsx)). Chaque crochet lit ses données seul, écoute ses événements seul et rend `null` pendant le chargement. Résultat : la fiche se construit par à-coups, et une section peut manquer sans le dire.
+
+La liste des actions d'un module compte jusqu'à 11 entrées (configurer, exporter, figer, modifier sur place, publier, détacher, fusionner, scinder, retirer…) ([:392-451](../src/features/modules/ModulesSettings.tsx)). Huit étiquettes d'état possibles par ligne ([:367-386](../src/features/modules/ModulesSettings.tsx)).
+
+### 1.3 La synchro : pas de couche de données commune
+
+Chaque section appelle `invoke` et écoute des événements natifs elle-même. Problèmes relevés :
+
+1. **Rechargements doublés, sans délai d'attente.** `journal:changed` relance deux lectures dans Automatisations ([AutomationsSettings.tsx:674](../src/features/automations/AutomationsSettings.tsx), [:683](../src/features/automations/AutomationsSettings.tsx)), plus ModuleAutomations et Scripts. Seul le Journal regroupe les événements (250 ms).
+2. **Lecture puis événement puis relecture.** Après une action, `act()` relit, puis l'événement relit encore ([AutomationsSettings.tsx:692](../src/features/automations/AutomationsSettings.tsx), [ModuleAutomations.tsx:349](../src/features/automations/ModuleAutomations.tsx)).
+3. **Cascade à l'import d'un module.** `refreshSpace` + `loadUpdates` à la main, puis l'effet `installedKey`, puis la signature de `useModuleUpdates` : deux lectures des mises à jour, deux du catalogue ([MarketplaceSettings.tsx:123](../src/features/modules/MarketplaceSettings.tsx), [:160](../src/features/modules/MarketplaceSettings.tsx)).
+4. **Deux vérifications réseau des marketplaces** : une à chaque ouverture de la rubrique, une toutes les 30 min ([MarketplaceSettings.tsx:117](../src/features/modules/MarketplaceSettings.tsx), [useModuleUpdates.ts:73](../src/features/modules/useModuleUpdates.ts)). La rubrique Modules en lance une troisième à son ouverture ([ModulesSettings.tsx:170-175](../src/features/modules/ModulesSettings.tsx)).
+5. **L'état « à configurer » se calcule dans l'interface** à partir de trois sources : `useModuleSetup`, `useClients` et le snapshot ([ModulesSettings.tsx:324-331](../src/features/modules/ModulesSettings.tsx)). Avant la première lecture du parcours, une autre règle s'applique : l'étiquette peut changer seule.
+6. **Tout lire, puis filtrer.** Tâches de fond (200 au plus, tous modules), planifications, webhooks, Python : une tâche d'un module peut sortir de la fenêtre des 200 ([ModuleJobs.tsx:56](../src/features/jobs/ModuleJobs.tsx)).
+7. **Partage en équipe** : visible seulement dans la fiche du module ([TeamSync.tsx](../src/features/teamSync/TeamSync.tsx)). Un échec de synchro (toutes les 2 min) ne se voit nulle part ailleurs : ni dans la liste, ni en notification.
+8. **Voix : trois sources pour le même état** (`config`, `status`, store `useVoice`), lues de façon différente selon le réglage ([VoiceSettings.tsx:422](../src/features/voice/VoiceSettings.tsx) contre [:431](../src/features/voice/VoiceSettings.tsx)).
+9. **États** : changer la fraîcheur ne met pas à jour la colonne du tableau, et l'erreur n'est pas attrapée ([StatesSettings.tsx:140](../src/features/states/StatesSettings.tsx)).
+10. **Accès accordés** ne se relit qu'au bouton « Actualiser » : aucun événement ([SpaceSettings.tsx:537](../src/features/space/SpaceSettings.tsx)).
+
+### 1.4 Un même concept, deux endroits
+
+| Concept | Endroit 1 | Endroit 2 |
+|---|---|---|
+| Automatisations | Rubrique Automatisations (modèle, états, secret webhook) | Section Automatisations de la fiche module (autre modèle, autres états, autre secret) |
+| Activer un module | Fiche module, interrupteur | Ordre du menu, « Réafficher » ([NavigationSettings.tsx:142](../src/features/navigation/NavigationSettings.tsx)) |
+| Accès aux dossiers | Général › Accès accordés | Fiche module › Dossiers du poste |
+| Identifiants | Mots de passe et clés | Fiche module › Comptes |
+| Contenu d'un module | Fiche module | Fiche d'une offre du Marketplace, recopiée en lecture seule |
+| Exécutions passées | Journal | Historique des automatisations, Exécutions des scripts |
+
+### 1.5 Le choix de l'agent
+
+Rubrique Agent : 7 sections. Avec 3 harnais installés, la section « Modèle et raisonnement » montre jusqu'à 12 listes déroulantes à la suite : modèle et raisonnement par harnais, puis harnais, modèle et raisonnement du nommage ; « Dans les pages » en ajoute 3 ([AgentSettings.tsx:398-449](../src/features/agentSettings/AgentSettings.tsx), [:233-306](../src/features/agentSettings/AgentSettings.tsx)). Le même choix (harnais, modèle, raisonnement) a trois formes :
+
+- dans la conversation : un volet avec boutons radio, une liste et un curseur à crans ([ModelPicker.tsx](../src/features/agent/panel/ModelPicker.tsx), [EffortSlider.tsx](../src/features/agent/panel/EffortSlider.tsx)) ;
+- dans les Réglages : une liste par valeur, sur des lignes séparées ;
+- pour le nommage et les pages : trois listes qui apparaissent l'une après l'autre.
+
+Le curseur règle 3 à 5 niveaux nommés. Ce n'est pas une valeur approximative : un curseur n'est pas le bon contrôle. L'autonomie est une liste aux libellés longs (« Libre dans ses dossiers, accord ailleurs »). AgentSettings utilise encore `Dialog` et `SearchField`, noms dépréciés.
+
+Note : le volet actuel vient de D-380 (2026-11-24), validé à l'époque. Le changer passe par `/design propose`.
+
+## 2. Proposition
+
+### 2.1 Principe : un lieu par nature de chose
+
+| Lieu | Contenu | Gabarit |
+|---|---|---|
+| **Réglages** (modale) | Préférences seules : Général, Apparence et menu, Agent, Voix, Accès | `SettingsPage` |
+| **Page Modules** (barre latérale) | Onglets fixes : Installés, Catalogue, Comptes et clés | Recette « Liste et fiche » |
+| **Page Activité** (barre latérale) | Onglets fixes : Suivi, Historique | Recette « Tableau de suivi », `LogViewer` |
+
+Les Réglages passent de 12 rubriques à 5.
+
+### 2.2 Page Modules
+
+- **Installés** : `ListPage` en tableau. Colonnes typées : nom, origine, version, état (un seul `Badge`, le plus important), partage. Filtres de `ListPage` à la place du `Select` « Afficher ».
+- **Fiche** dans le `Drawer` : en-tête (nom, origine, version, action principale « Terminer la configuration » ou « Mettre à jour »), puis sections fixes dans le même ordre pour tous : Configuration, Pages, Comptes, Fonctions, Automatisations, Partage en équipe, Dépendances, Données (dossiers, Python, tâches). Une section vide dit « Aucun… », elle ne disparaît pas.
+- **Actions** : 3 visibles au plus ; le reste dans « … », regroupé (Version : figer, détacher, modifier sur place ; Publication : publier ; Organisation : fusionner, scinder ; Retirer, en `danger`).
+- **Catalogue** : la même fiche, en lecture seule, avec « Importer ». Un seul composant de fiche, deux modes. Les sources (marketplaces branchés) passent dans « … » de l'en-tête.
+- **Comptes et clés** : le coffre et les comptes des services, en une liste. Fin du doublon avec la fiche.
+- **Activer un module** : seulement dans la fiche. L'Ordre du menu ne réactive plus de module ; il dit « Module désactivé » avec un lien vers la fiche.
+
+### 2.3 Page Activité
+
+- **Suivi** : un bloc par élément qui tourne seul : automatisations (de l'espace et des modules, **un seul modèle**), états rafraîchis, tâches de fond, partages en équipe, scripts à valider. Filtre `SegmentedControl` : Tout, En échec (n), En cours (n), À valider (n).
+- **Historique** : le Journal (`LogViewer`), filtrable par source. Il remplace l'historique des automatisations et les exécutions des scripts.
+- Un échec de partage en équipe se voit ici et par une notification.
+
+### 2.4 Rubrique Agent : un seul sélecteur, un seul rythme
+
+**Un composant `AgentChoice`** sert partout : conversation, réglage par défaut, nommage, pages. Deux pastilles `ChatOptionButton`, chacune ouvre un `DropdownMenu` à choix coché (le modèle de D-371, déjà utilisé pour l'autonomie) :
+
+```
+[ Opus 5.5 ▾ ]  [ Élevé ▾ ]
+```
+
+- Pastille modèle : une section par harnais installé (titre « Claude Code », « Codex », « OpenCode »), un élément par modèle affiché. Le harnais se déduit du modèle : plus de boutons radio. Harnais fixé : les autres sections restent visibles, inactives avec leur raison (`disabledReason`). En pied : « Choisir les modèles affichés… ».
+- Pastille raisonnement : les seuls niveaux du modèle, « Par défaut » en premier. Absente si le modèle n'a qu'un niveau.
+- Plus de curseur. Plus de `Select` de modèle.
+
+**La rubrique Agent devient :**
+
+| Section | Lignes |
+|---|---|
+| Harnais | Une ligne `item` par harnais : état en `Badge` (Connecté, Non connecté, Non installé), version, action « Modèles affichés ». |
+| Par défaut | Une ligne « Conversations » : `AgentChoice`. Une ligne « Nommage » : `AgentChoice` ou « Comme les conversations ». Une ligne « Pages et fonctions » : idem. |
+| Autonomie | Trois choix visibles avec leur description (voir 2.5). |
+| Éditeur de texte | Inchangé. |
+| Conversations archivées | Inchangé. |
+
+On passe de 12 à 15 listes à 3 lignes de choix.
+
+### 2.5 Règles de rythme pour toute l'app
+
+1. Un contrôle par idée. Une valeur composée (harnais + modèle + raisonnement) = un seul contrôle, le même partout.
+2. Une échelle de niveaux nommés = un choix coché, jamais un curseur. Le curseur reste pour une valeur continue (volume, seuil).
+3. 2 à 4 choix qu'on veut tous voir, avec description = boutons radio. Une liste déroulante seulement au-delà de 5 choix ou pour des valeurs courtes.
+4. Une ligne = un libellé de 4 mots au plus + une description d'une phrase.
+5. Un état = un seul `Badge` par ligne (le plus grave). Le détail va dans la fiche.
+6. Une section garde sa place, même vide, même en chargement (`Skeleton`).
+7. Rien ne s'applique deux fois : une action ne relit pas ce que son événement va relire.
+
+### 2.6 Couche de données (la correction de la synchro)
+
+1. **Un store par domaine** (modules, automatisations, états, agent, voix). Seul le store appelle `invoke` et écoute les événements. Les composants lisent des sélecteurs.
+2. **Un regroupement unique** des événements (250 ms) dans chaque store, comme le Journal le fait déjà.
+3. **Une action ne relit pas** : elle attend l'événement du cœur. Mise à jour optimiste, retour arrière en cas d'échec.
+4. **Le cœur calcule l'état d'un module** : une commande `modules.overview` rend, par module, état de configuration, mise à jour, publication, partage, nombre d'automatisations en échec. Plus de calcul à trois sources dans l'interface.
+5. **Une seule vérification réseau des marketplaces**, tenue par le store (ouverture d'Alfred, toutes les 30 min, bouton « Vérifier »).
+6. **Lectures par module côté cœur** (`jobs.list { module }`, `schedules.list { module }`…), sans plafond global.
+7. Voix : une seule source, `status`.
+
+## 3. Ordre proposé
+
+| Lot | Contenu | Risque | Visible pour l'utilisateur |
+|---|---|---|---|
+| 0 | `/design check`, puis `/design propose` : `AgentChoice` (remplace D-380), ligne de choix radio dans `SettingsPage` (aujourd'hui absente : « Hors design »), Modules et Activité en pages | Nul | Non |
+| 1 | Couche de données (2.6), sans changer l'interface | Moyen | Oui : fin des clignotements et des états faux |
+| 2 | `AgentChoice` dans la conversation et la rubrique Agent | Faible | Oui |
+| 3 | Page Modules (Installés, Catalogue, Comptes et clés) | Élevé | Oui |
+| 4 | Page Activité, fusion des deux modèles d'automatisation | Élevé (cœur) | Oui |
+| 5 | Réglages réduits à 5 rubriques, nettoyage (fichiers partagés, noms dépréciés) | Faible | Oui |
+
+Le lot 1 corrige la synchro seul. Il ne dépend d'aucun choix de design.
+
+## 4. Points hors design (à proposer)
+
+- Ligne de réglage à choix radio avec descriptions : `SettingsPage` n'a que `switch`, `select`, `text`, `action`, `item`, `info`.
+- `AgentChoice` : deux `ChatOptionButton` + `DropdownMenu` à sections. Les composants existent ; l'assemblage contredit D-380.
+- Pied de menu « Choisir les modèles affichés… » dans un `DropdownMenu` à choix coché : à vérifier dans la spec.
