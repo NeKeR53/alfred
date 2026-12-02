@@ -41,6 +41,14 @@ describe("raccourcis remontés par un cadre", () => {
     expect(copy && isShellShortcut(copy)).toBe(false);
   });
 
+  it("remonte F5 seul, sans répétition", () => {
+    const f5 = { key: "F5", code: "F5", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+    expect(frameShortcut(new KeyboardEvent("keydown", { key: "F5", code: "F5" }))).toEqual(f5);
+    expect(frameShortcut(new KeyboardEvent("keydown", { key: "F5", code: "F5", repeat: true }))).toBeUndefined();
+    expect(frameShortcut(new KeyboardEvent("keydown", { key: "F5", code: "F5", shiftKey: true }))).toBeUndefined();
+    expect(parseFrameShortcut(f5)).toEqual(f5);
+  });
+
   it("refuse un message mal formé ou sans Cmd ni Ctrl", () => {
     expect(parseFrameShortcut(null)).toBeUndefined();
     expect(parseFrameShortcut({ key: "k", code: "KeyK" })).toBeUndefined();

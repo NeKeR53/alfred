@@ -1,5 +1,7 @@
 /** Messages échangés entre un cadre isolé (page, panneau, fonctions) et la coquille. */
 
+import { isRefreshKey } from "./refreshKey";
+
 export const ALFRED_MESSAGE = "alfred/1";
 
 export interface FrameRequest {
@@ -35,7 +37,7 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
 /**
  * Raccourci clavier qu’un cadre remonte à la coquille (événement `shortcut`). Le cadre garde le focus clavier :
  * sans ce relais, les raccourcis globaux de la coquille (Cmd+K ou Ctrl+K pour la palette) ne répondent plus dès
- * qu’on a cliqué dans une page. Seules les combinaisons avec Cmd ou Ctrl remontent, jamais la frappe ordinaire.
+ * qu’on a cliqué dans une page. Seules les combinaisons avec Cmd ou Ctrl et F5 remontent, jamais la frappe ordinaire.
  */
 export interface FrameShortcut {
   key: string;
@@ -49,7 +51,7 @@ export interface FrameShortcut {
 type ShortcutSource = Pick<KeyboardEvent, keyof FrameShortcut | "repeat" | "isComposing">;
 
 export function frameShortcut(event: ShortcutSource): FrameShortcut | undefined {
-  if (!(event.metaKey || event.ctrlKey) || event.repeat || event.isComposing) return undefined;
+  if (!(event.metaKey || event.ctrlKey || isRefreshKey(event)) || event.repeat || event.isComposing) return undefined;
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return undefined;
   const { key, code, metaKey, ctrlKey, altKey, shiftKey } = event;
   return { key, code, metaKey, ctrlKey, altKey, shiftKey };
@@ -72,8 +74,7 @@ export function parseFrameShortcut(payload: unknown): FrameShortcut | undefined 
   if (typeof value.key !== "string" || typeof value.code !== "string") return undefined;
   const flags = ["metaKey", "ctrlKey", "altKey", "shiftKey"] as const;
   if (!flags.every((flag) => typeof value[flag] === "boolean")) return undefined;
-  if (!(value.metaKey || value.ctrlKey)) return undefined;
-  return {
+  const shortcut: FrameShortcut = {
     key: value.key,
     code: value.code,
     metaKey: value.metaKey as boolean,
@@ -81,4 +82,5 @@ export function parseFrameShortcut(payload: unknown): FrameShortcut | undefined 
     altKey: value.altKey as boolean,
     shiftKey: value.shiftKey as boolean,
   };
+  return shortcut.metaKey || shortcut.ctrlKey || isRefreshKey(shortcut) ? shortcut : undefined;
 }

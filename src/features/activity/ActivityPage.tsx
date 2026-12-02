@@ -415,6 +415,7 @@ function Track() {
           id: "refresh",
           label: "Actualiser",
           icon: <RefreshCw size={16} aria-hidden="true" />,
+          shortcut: "F5",
           onPress: () => refreshAll(),
         },
       ]}

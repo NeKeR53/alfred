@@ -19,6 +19,7 @@ import { frameKey } from "./frameKeys";
 import { addFrameConsole, addFrameErrorLog, addFrameLog } from "./frameLogs";
 import { registerEntryActions } from "./menuZones";
 import { registerSnapshotTarget } from "./pageSnapshot";
+import { registerRefreshTarget } from "./refreshShortcut";
 import { useShell } from "./store";
 import { onTopBarAction } from "./topBarActions";
 import { onTopBarQuery, topBarQueryOf } from "./topBarSearchStore";
@@ -373,8 +374,18 @@ export function PageFrame({
           if (!shownRef.current && !isChangeMessage(message)) return;
           post({ alfred: ALFRED_MESSAGE, kind: "event", name: "peer", payload: message });
         });
+    // F5 : la page affichée s’actualise (`refreshShortcut.ts`).
+    const stopRefresh =
+      kind === "page" && !capture
+        ? registerRefreshTarget({
+            element: () => frame.current,
+            shown: () => shownRef.current,
+            refresh: () => post({ alfred: ALFRED_MESSAGE, kind: "event", name: "refresh", payload: null }),
+          })
+        : () => undefined;
     return () => {
       snapshot.dispose();
+      stopRefresh();
       window.removeEventListener("message", onMessage);
       stopPeer();
       stopActions();

@@ -6,6 +6,7 @@ import "./styles.css";
 import { App } from "./App";
 import { accentColor } from "./runtime/accent";
 import { bindDevtoolsShortcut } from "./shell/devtools";
+import { bindRefreshShortcut } from "./shell/refreshShortcut";
 import { notifications, soclePlatform, socleStorageKey, useWindowControls, useWindowFullscreen } from "./shell/socle";
 import { useShell } from "./shell/store";
 
@@ -30,6 +31,7 @@ function Root() {
 }
 
 bindDevtoolsShortcut();
+bindRefreshShortcut();
 
 const root = document.getElementById("root");
 if (root) {

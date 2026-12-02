@@ -10,6 +10,7 @@ import {
   initPageState,
   onShellEvent,
   type PageContext,
+  refreshPage,
   request,
   setFrameConfirm,
   shell,
@@ -27,6 +28,7 @@ import {
   useConfirm,
 } from "socle-ui";
 import { frameShortcut, isShellShortcut } from "../sdk/protocol";
+import { isRefreshKey } from "../sdk/refreshKey";
 import { accentColor } from "./accent";
 import { describePage, describeRegion } from "./describePage";
 import { reviewPage } from "./reviewPage";
@@ -235,12 +237,29 @@ window.addEventListener(
   "keydown",
   (event) => {
     const shortcut = frameShortcut(event);
+    if (isRefreshKey(event)) {
+      // Après les écouteurs de la page : celle qui traite F5 elle-même (un terminal) le garde. Sinon la coquille
+      // actualise la page, et le webview ne recharge rien, même touche tenue.
+      window.addEventListener(
+        "keydown",
+        (bubbled) => {
+          if (bubbled !== event || event.defaultPrevented) return;
+          event.preventDefault();
+          if (shortcut) emitToShell("shortcut", shortcut);
+        },
+        { once: true },
+      );
+      return;
+    }
     if (!shortcut) return;
     if (isShellShortcut(shortcut)) event.preventDefault();
     emitToShell("shortcut", shortcut);
   },
   true,
 );
+
+// F5 : la coquille demande à la page de s’actualiser.
+onShellEvent("refresh", () => refreshPage());
 
 // Capture demandée par la coquille pour l’agent (outil `page_snapshot`) : ce que l’utilisateur voit, en texte.
 onShellEvent("describe", (payload) => {

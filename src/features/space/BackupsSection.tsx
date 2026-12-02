@@ -213,7 +213,7 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
       "Les données des modules (leurs tables et leurs fichiers) ne font pas partie de l’historique. Alfred les copie chaque jour et avant chaque changement de structure d’un module.",
     actions: [
       { id: "create", label: "Sauvegarder maintenant", primary: true, onPress: backupNow },
-      { id: "reload", label: "Actualiser les sauvegardes", icon: icon(RefreshCw), onPress: load },
+      { id: "reload", label: "Actualiser les sauvegardes", icon: icon(RefreshCw), shortcut: "F5", onPress: load },
     ],
     settings: [
       {

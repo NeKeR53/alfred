@@ -6,6 +6,7 @@
  */
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ALFRED_MESSAGE, type FrameEvent, type FrameRequest, isFrameMessage } from "./protocol";
+import { isRefreshLabel, pressRefresh } from "./refreshKey";
 import { matchesSearch, searchTerms } from "./textSearch";
 
 export class AlfredSdkError extends Error {
@@ -1954,6 +1955,7 @@ export async function runTopBarAction(action: TopBarAction): Promise<void> {
 
 let listeningActions = false;
 let activateTopBarAction: ((id: string) => void) | null = null;
+let declaredTopBarActions: ReadonlyArray<TopBarActionDescriptor> = [];
 
 /**
  * Bas niveau de `useTopBarActions` : montre des actions dans la barre du haut d’Alfred et rappelle `onActivate(id)`
@@ -1970,8 +1972,10 @@ export function declareTopBarActions(
       if (typeof id === "string") activateTopBarAction?.(id);
     });
   }
-  const send = (list: ReadonlyArray<TopBarActionDescriptor>) =>
+  const send = (list: ReadonlyArray<TopBarActionDescriptor>) => {
+    declaredTopBarActions = list;
     void request("shell.actions.set", { actions: list }).catch(() => undefined);
+  };
   activateTopBarAction = onActivate;
   send(descriptors);
   return {
@@ -1981,6 +1985,7 @@ export function declareTopBarActions(
     dispose: () => {
       if (activateTopBarAction !== onActivate) return;
       activateTopBarAction = null;
+      declaredTopBarActions = [];
       void request("shell.actions.set", { actions: [] }).catch(() => undefined);
     },
   };
@@ -2293,6 +2298,32 @@ export interface AsyncState<Data> {
   reload: () => void;
 }
 
+/** Relectures des données que la page suit (`useAsync`, `useAlfredState`), pour F5. */
+const rereads = new Set<() => unknown>();
+
+function useReread(reread: () => unknown) {
+  useEffect(() => {
+    rereads.add(reread);
+    return () => {
+      rereads.delete(reread);
+    };
+  }, [reread]);
+}
+
+/**
+ * Réservé à l’hôte du cadre : F5. Lance l’action « Actualiser » de la page (dans la page, puis dans la barre du haut) ;
+ * sans cette action, relit les données que la page suit. Une page qui n’en suit aucune ne fait rien.
+ */
+export function refreshPage() {
+  if (pressRefresh(document) !== "none") return;
+  const action = declaredTopBarActions.find((item) => isRefreshLabel(item.label));
+  if (action) {
+    if (!action.disabled && !action.running) activateTopBarAction?.(action.id);
+    return;
+  }
+  for (const reread of [...rereads]) void reread();
+}
+
 /** Mêmes dépendances, une à une (`Object.is`, comme `useEffect`). */
 function sameDeps(a: ReadonlyArray<unknown> | null, b: ReadonlyArray<unknown>): boolean {
   return a !== null && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
@@ -2341,6 +2372,7 @@ export function useAsync<Data>(load: () => Promise<Data>, deps: ReadonlyArray<un
     };
   }, [tick, ...deps]);
   const reload = useCallback(() => setTick((value) => value + 1), []);
+  useReread(reload);
   // Données du module changées ailleurs (reçues de l’équipe) : le chargement se relance de lui-même.
   useEffect(() => onShellEvent("dataChanged", reload), [reload]);
   // L’autre cadre de la page a écrit (`announceChange`) : la liste ou le détail se relit.
@@ -2529,6 +2561,7 @@ export function useAlfredState<Value = unknown, Selected = Value>(
   const refresh = useCallback(async () => {
     if (watch.current) await request("states.refresh", { watch: watch.current }).catch(() => undefined);
   }, []);
+  useReread(refresh);
   const current = view.id === id ? view : { id, data: undefined, push: { loading: Boolean(name), refreshing: false } };
   const errorMessage = current.push.error?.message;
   const error = useMemo(() => (errorMessage ? new AlfredSdkError(errorMessage) : undefined), [errorMessage]);
