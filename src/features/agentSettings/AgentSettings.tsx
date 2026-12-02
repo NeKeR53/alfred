@@ -84,35 +84,43 @@ export function validateTextEditorCommand(command: string): string | undefined {
   return undefined;
 }
 
+/** Le numéro seul : « codex-cli 0.169.0 » ou « 2.1.3 (Claude Code) » donnent « 0.169.0 » et « 2.1.3 ». */
+export function versionNumber(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  return raw.match(/\d+(?:\.\d+)+(?:[-+][\w.]+)?/)?.[0] ?? raw.trim();
+}
+
 /**
- * État d’un harnais en un seul `Badge`, le plus important (refonte, 2.5, règle 5), et sa phrase : la version, ou ce
- * qu’il faut faire.
+ * État d’un harnais en un seul `Badge`, le plus important (refonte, 2.5, règle 5), dans la colonne d’état de la section
+ * (D-456) ; sa version, en `code` (D-454) ; et sa phrase : ce qu’il faut faire, s’il y a lieu.
  */
 function harnessState(provider: Provider, state: Loadable<ProbeResult> | undefined) {
   const label = PROVIDER_LABEL[provider];
   if (!state || state.status === "loading")
-    return { tag: { label: "Vérification…", tone: "pending" } as SettingTag, description: undefined };
+    return { tag: { label: "Vérification…", tone: "pending" } as SettingTag, description: undefined, code: undefined };
   if (state.status === "error")
     return {
       tag: { label: "État inconnu", tone: "neutral" } as SettingTag,
       description: `L’état de ${label} n’a pas pu être vérifié : ${state.message}`,
+      code: undefined,
     };
   if (!state.value.installed)
     return {
       tag: { label: "Non installé", tone: "neutral" } as SettingTag,
       description: `Pas trouvé sur cet ordinateur. Installez ${label}, puis connectez-vous dans un terminal ; Alfred le détecte à la prochaine vérification.`,
+      code: undefined,
     };
-  const version = state.value.version ? `Version ${state.value.version}` : undefined;
+  const code = versionNumber(state.value.version);
   if (state.value.loggedIn === false)
     return {
       tag: { label: "Non connecté", tone: "warning" } as SettingTag,
-      description: [version, `Connectez-vous à ${label} dans un terminal pour qu’Alfred puisse l’utiliser.`]
-        .filter(Boolean)
-        .join(" · "),
+      description: `Connectez-vous à ${label} dans un terminal pour qu’Alfred puisse l’utiliser.`,
+      code,
     };
   return {
     tag: { label: state.value.loggedIn === true ? "Connecté" : "Installé", tone: "success" } as SettingTag,
-    description: version,
+    description: undefined,
+    code,
   };
 }
 
@@ -396,18 +404,17 @@ export function useAgentSections(): SettingsSection[] {
     const list = catalog(provider);
     const shown = preferences.shownModels[provider];
     const shownCount = shown ? list.filter(({ id }) => shown.includes(id)).length : list.length;
-    const { tag, description } = harnessState(provider, probes[provider]);
+    const { tag, description, code } = harnessState(provider, probes[provider]);
     const usable = installed === null || installed.includes(provider);
     return {
       id: `harness-${provider}`,
       type: "item",
       label: PROVIDER_LABEL[provider],
-      description: [
-        description,
-        usable && list.length ? `${shownCount} modèles affichés sur ${list.length}` : undefined,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      code,
+      description:
+        [description, usable && list.length ? `${shownCount} modèles affichés sur ${list.length}` : undefined]
+          .filter(Boolean)
+          .join(" · ") || undefined,
       tags: [tag],
       actions: [
         {
@@ -467,6 +474,7 @@ export function useAgentSections(): SettingsSection[] {
     {
       id: "harnesses",
       title: "Harnais",
+      statusColumn: true,
       description: "Les agents installés sur cet ordinateur. Installation et connexion se font dans un terminal.",
       actions: [
         {

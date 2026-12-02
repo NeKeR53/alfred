@@ -30,7 +30,7 @@ import { probe } from "../agent/harness/native";
 import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
-import { useAgentSections, validateTextEditorCommand } from "./AgentSettings";
+import { useAgentSections, validateTextEditorCommand, versionNumber } from "./AgentSettings";
 
 const renderAgent = () => renderSections(useAgentSections, "Agent");
 
@@ -106,13 +106,23 @@ async function pick(user: ReturnType<typeof userEvent.setup>, row: string, part:
   await user.click(within(menu).getByRole("menuitemradio", { name: option }));
 }
 
+it("garde le numéro seul de la version d’un harnais", () => {
+  expect(versionNumber("2.1.323 (Claude Code)")).toBe("2.1.323");
+  expect(versionNumber("codex-cli 0.169.0")).toBe("0.169.0");
+  expect(versionNumber("opencode v2.4.3")).toBe("2.4.3");
+  expect(versionNumber("1.0.0-beta.2")).toBe("1.0.0-beta.2");
+  expect(versionNumber(null)).toBeUndefined();
+});
+
 it("montre une ligne par harnais, avec un seul état", async () => {
   renderAgent();
   // Un seul Badge par ligne, le plus important ; OpenCode, absent de ce poste, le dit.
   expect(await screen.findByText("Connecté")).toBeInTheDocument();
   expect(screen.getByText("Non connecté")).toBeInTheDocument();
   expect(screen.getByText("Non installé")).toBeInTheDocument();
-  expect(screen.getByText(/Version 2\.1\.0/)).toBeInTheDocument();
+  // La version se lit en code, hors de la description (D-454).
+  expect(screen.getByText("2.1.0")).toBeInTheDocument();
+  expect(screen.queryByText(/Version 2\.1\.0/)).toBeNull();
   expect(screen.queryByText(/Installé ·/)).toBeNull();
   // Les modèles d’un harnais non installé ne se lisent pas.
   expect(listModels).not.toHaveBeenCalledWith("opencode", expect.anything());

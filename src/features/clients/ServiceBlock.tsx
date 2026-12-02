@@ -128,6 +128,8 @@ export function serviceSection({
             onPress: addAccount,
           },
         ],
+    // Les comptes se comparent : leurs états se lisent en colonne (D-456).
+    statusColumn: true,
     emptyMessage:
       client.status === "invalid" && client.instances.length === 0 ? (client.problem ?? UNDESCRIBED) : undefined,
     settings: client.instances.map((instance) => {
