@@ -19,6 +19,11 @@ fn stage_transcribe_libs() {
             }
         }
     }
+    // Le runtime Visual C++ dont ces DLL ont besoin : sans lui, Alfred ne démarrerait pas sur un PC qui ne l'a pas.
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32");
+    for name in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+        std::fs::copy(system.join(name), dest.join(name)).expect("runtime Visual C++ de la machine de build");
+    }
 }
 
 fn main() {
