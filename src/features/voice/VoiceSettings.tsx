@@ -69,17 +69,30 @@ export function useVoiceSections(): SettingsSection[] {
 
   useEffect(() => {
     getVoiceSettings()
-      .then(setConfig)
+      .then((read) => {
+        setConfig(read);
+        setLoadError(undefined);
+      })
       .catch((error) => setLoadError(errorMessage(error)));
     void useVoice.getState().refresh();
     listSystemVoices()
       .then(setVoices)
-      .catch(() => setVoices([]));
+      // La voix choisie reste proposée ; la liste connue aussi.
+      .catch((error: unknown) =>
+        notify({
+          title: "Les voix du système n’ont pas pu être lues",
+          description: errorMessage(error),
+          tone: "error",
+          dedupeKey: "voix:systeme",
+        }),
+      );
   }, [setVoices, setConfig]);
 
   // Le modèle de dictée a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
   const reloadAfterWhisper = useCallback(() => {
-    void getVoiceSettings().then(setConfig);
+    getVoiceSettings()
+      .then(setConfig)
+      .catch((error) => setLoadError(errorMessage(error)));
     void useVoice.getState().refresh();
   }, [setConfig]);
 
@@ -141,7 +154,8 @@ export function useVoiceSections(): SettingsSection[] {
     return sorted;
   }, [voices, config?.voice, config?.language]);
 
-  if (loadError) {
+  // Une relecture en échec garde les réglages déjà lus : seule la première, sans valeur, montre l’échec à leur place.
+  if (loadError && !config) {
     return [
       {
         id: "error",

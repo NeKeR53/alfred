@@ -52,6 +52,17 @@ export type GitChanges = { loading: boolean; groups: GitGroup[] };
 const emptyGit: GitChanges = { loading: false, groups: [] };
 const loadingGit: GitChanges = { loading: true, groups: [] };
 
+/** Lectures de Git en cours, par dossier : la page et le panneau de suivi qui montrent le même état en font une. */
+const readingGit = new Map<string, Promise<GitSummary>>();
+
+function readGit(path: string): Promise<GitSummary> {
+  const running = readingGit.get(path);
+  if (running) return running;
+  const started = invoke<GitSummary>("agentWorkspace.gitSummary", { path }).finally(() => readingGit.delete(path));
+  readingGit.set(path, started);
+  return started;
+}
+
 /**
  * État Git du dossier de travail de la conversation, repris de `useAgentGitChanges` de OneApp : relu au changement de
  * conversation et à chaque fin de tour.
@@ -68,7 +79,7 @@ export function useWorkspaceGit(conversation?: Conversation): GitChanges {
     let cancelled = false;
     setState((previous) => (previous.scope === scope ? previous : { scope, ...loadingGit }));
     const target = { name: conversation?.title ?? "", path: cwd };
-    invoke<GitSummary>("agentWorkspace.gitSummary", { path: cwd }).then(
+    readGit(cwd).then(
       (summary) => !cancelled && setState({ scope, loading: false, groups: [{ ...target, summary }] }),
       () => !cancelled && setState({ scope, loading: false, groups: [{ ...target, error: true }] }),
     );

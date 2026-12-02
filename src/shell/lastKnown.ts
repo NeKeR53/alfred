@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useShell } from "./store";
 
 /**
@@ -14,14 +14,16 @@ const known = new Map<string, unknown>();
 export function useLastKnown<T>(key: string, initial: T): [T, (next: T | ((current: T) => T)) => void] {
   const space = useShell((state) => state.snapshot?.path ?? "");
   const slot = `${space}\u0000${key}`;
-  const [value, setValue] = useState<T>(() => (known.has(slot) ? (known.get(slot) as T) : initial));
+  const first = useRef(initial);
+  const [, redraw] = useState(0);
+  // La valeur se lit toujours à sa place : un autre espace ouvert, l’écran encore affiché ne montre pas l’ancien.
+  const value = known.has(slot) ? (known.get(slot) as T) : first.current;
   const set = useCallback(
-    (next: T | ((current: T) => T)) =>
-      setValue((current) => {
-        const chosen = typeof next === "function" ? (next as (current: T) => T)(current) : next;
-        known.set(slot, chosen);
-        return chosen;
-      }),
+    (next: T | ((current: T) => T)) => {
+      const current = known.has(slot) ? (known.get(slot) as T) : first.current;
+      known.set(slot, typeof next === "function" ? (next as (current: T) => T)(current) : next);
+      redraw((count) => count + 1);
+    },
     [slot],
   );
   return [value, set];

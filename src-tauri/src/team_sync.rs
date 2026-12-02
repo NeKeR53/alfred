@@ -68,7 +68,12 @@ fn link_key(space: &Space, module: &str) -> String {
 
 fn links(state: &AppState) -> AppResult<BTreeMap<String, Link>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    // Des liens illisibles ne sont pas une absence de lien : le réglage suivant les écraserait.
+    match app_db::get_setting(&db, SETTING)? {
+        None | Some(Value::Null) => Ok(BTreeMap::new()),
+        Some(value) => serde_json::from_value(value)
+            .map_err(|error| AppError::new(format!("Les liens des modules partagés sont illisibles : {error}"))),
+    }
 }
 
 fn save_links(state: &AppState, links: &BTreeMap<String, Link>) -> AppResult<()> {
@@ -76,11 +81,18 @@ fn save_links(state: &AppState, links: &BTreeMap<String, Link>) -> AppResult<()>
     app_db::set_setting(&db, SETTING, &serde_json::to_value(links)?)
 }
 
+/// Les liens se relisent, se changent et s’enregistrent d’un bloc : deux synchronisations finissent ensemble.
+fn edit_links() -> std::sync::MutexGuard<'static, ()> {
+    static EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    EDIT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub fn link(state: &AppState, space: &Space, module: &str) -> AppResult<Option<Link>> {
     Ok(links(state)?.remove(&link_key(space, module)))
 }
 
 fn update_link(state: &AppState, space: &Space, module: &str, change: impl FnOnce(&mut Link)) -> AppResult<()> {
+    let _edit = edit_links();
     let mut all = links(state)?;
     if let Some(link) = all.get_mut(&link_key(space, module)) {
         change(link);
@@ -224,25 +236,35 @@ fn local_rows(db: &Connection, table: &str, key: &str) -> AppResult<BTreeMap<Str
     Ok(found)
 }
 
-fn remote_rows(dir: &Path) -> BTreeMap<String, (PathBuf, SharedRow)> {
+/// Lignes du dépôt. Un dossier absent est une table vide ; un dossier ou un fichier illisible est une erreur : pris
+/// pour une absence, il ferait supprimer la ligne de la base locale.
+fn remote_rows(dir: &Path) -> AppResult<BTreeMap<String, (PathBuf, SharedRow)>> {
     let mut found = BTreeMap::new();
-    let Ok(entries) = fs::read_dir(dir) else { return found };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
+        Err(error) => return Err(error.into()),
+    };
+    for entry in entries {
+        let path = entry?.path();
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        if let Some(shared) = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<SharedRow>(&text).ok()) {
-            found.insert(shared.key.clone(), (path, shared));
-        }
+        let shared = serde_json::from_str::<SharedRow>(&fs::read_to_string(&path)?).map_err(|error| {
+            AppError::new(format!(
+                "Le fichier partagé « {} » est illisible ({error}) : rien n’a été synchronisé. Le corriger dans le dépôt de l’équipe.",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ))
+        })?;
+        found.insert(shared.key.clone(), (path, shared));
     }
-    found
+    Ok(found)
 }
 
 fn base_rows(db: &Connection, module: &str, table: &str) -> AppResult<BTreeMap<String, String>> {
     let mut statement = db.prepare("SELECT row_key, hash FROM _alfred_sync_rows WHERE module = ?1 AND tbl = ?2")?;
     let rows = statement.query_map(params![module, table], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-    Ok(rows.filter_map(Result::ok).collect())
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Écrit une ligne venue de l’équipe dans la base (ses seules colonnes connues ici), ou la supprime.
@@ -277,11 +299,47 @@ pub struct Outcome {
     /// Versions locales écartées par un conflit : table, clé, ligne.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<Value>,
+    /// Lignes à envoyer (table, clé, empreinte) : notées comme partagées seulement une fois l’envoi reçu.
+    #[serde(skip)]
+    pending: Vec<(String, String, Option<String>)>,
+}
+
+/// Note l’état partagé d’une ligne : son empreinte, ou son absence.
+fn settle(db: &Connection, module: &str, table: &str, id: &str, hash: Option<&str>) -> AppResult<()> {
+    match hash {
+        Some(hash) => db.execute(
+            "INSERT OR REPLACE INTO _alfred_sync_rows (module, tbl, row_key, hash) VALUES (?1, ?2, ?3, ?4)",
+            params![module, table, id, hash],
+        )?,
+        None => db.execute(
+            "DELETE FROM _alfred_sync_rows WHERE module = ?1 AND tbl = ?2 AND row_key = ?3",
+            params![module, table, id],
+        )?,
+    };
+    Ok(())
+}
+
+/// L’envoi est arrivé : ses lignes sont partagées. Noté avant, un envoi en échec ferait prendre ces lignes pour
+/// supprimées par l’équipe au passage suivant, et les effacerait de la base locale.
+fn settle_sent(space: &Space, module: &str, pending: &[(String, String, Option<String>)]) -> AppResult<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut db = space_db::open(space)?;
+    let transaction = db.transaction()?;
+    for (table, id, hash) in pending {
+        settle(&transaction, module, table, id, hash.as_deref())?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 /// Un passage : fusion dans les deux sens entre la base et le clone (déjà aligné sur le dépôt), écriture des
 /// lignes locales dans le clone et mise à jour de l’état de référence. N’envoie rien.
 fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Outcome> {
+    // Une fusion à la fois : deux modules partagent la base de l’espace (le réseau, lui, se fait en parallèle).
+    static MERGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = MERGE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut db = space_db::open(space)?;
     ensure_state_table(&db)?;
     space_db::set_actor(&db, "partage")?;
@@ -291,7 +349,7 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
         let key = key_column(&transaction, table)?;
         let dir = clone.join(&manifest.id).join(table);
         let local = local_rows(&transaction, table, &key)?;
-        let remote = remote_rows(&dir);
+        let remote = remote_rows(&dir)?;
         let base = base_rows(&transaction, &manifest.id, table)?;
         let ids: BTreeSet<&String> = local.keys().chain(remote.keys()).chain(base.keys()).collect();
         for id in ids {
@@ -317,7 +375,8 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                         }
                     }
                     outcome.sent += 1;
-                    mine_hash
+                    outcome.pending.push((table.clone(), id.clone(), mine_hash));
+                    before
                 }
                 // Changé dans le dépôt seulement : la ligne arrive dans la base.
                 (false, true) => {
@@ -335,20 +394,7 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                     theirs_hash
                 }
             };
-            match settled {
-                Some(hash) => {
-                    transaction.execute(
-                        "INSERT OR REPLACE INTO _alfred_sync_rows (module, tbl, row_key, hash) VALUES (?1, ?2, ?3, ?4)",
-                        params![manifest.id, table, id, hash],
-                    )?;
-                }
-                None => {
-                    transaction.execute(
-                        "DELETE FROM _alfred_sync_rows WHERE module = ?1 AND tbl = ?2 AND row_key = ?3",
-                        params![manifest.id, table, id],
-                    )?;
-                }
-            }
+            settle(&transaction, &manifest.id, table, id, settled.as_deref())?;
         }
     }
     transaction.commit()?;
@@ -374,12 +420,14 @@ pub fn sync_module(state: &AppState, space: &Space, module: &str) -> AppResult<O
         let mut total = Outcome::default();
         for attempt in 0..ATTEMPTS {
             fetch_and_align(&clone)?;
-            let outcome = merge(space, &manifest, &clone)?;
+            let mut outcome = merge(space, &manifest, &clone)?;
+            let pending = std::mem::take(&mut outcome.pending);
             total.received += outcome.received;
             total.conflicts += outcome.conflicts;
             total.replaced.extend(outcome.replaced);
             let label = if manifest.name.is_empty() { &manifest.id } else { &manifest.name };
             let Some(_) = commit_clone(&clone, &format!("Données de {label} : {} ligne(s)", outcome.sent))? else {
+                settle_sent(space, &manifest.id, &pending)?;
                 return Ok(total);
             };
             let branch = remote_branch(&clone)
@@ -387,6 +435,7 @@ pub fn sync_module(state: &AppState, space: &Space, module: &str) -> AppResult<O
                 .unwrap_or_else(|| "main".to_string());
             match remote_git(&clone, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]) {
                 Ok(_) => {
+                    settle_sent(space, &manifest.id, &pending)?;
                     total.sent += outcome.sent;
                     return Ok(total);
                 }
@@ -453,18 +502,30 @@ fn sync_all(state: &AppState) {
     let Ok(space) = state.space() else { return };
     let Ok(all) = links(state) else { return };
     let prefix = format!("{}|", space.root.to_string_lossy());
-    for key in all.keys().filter(|key| key.starts_with(&prefix)) {
-        let module = &key[prefix.len()..];
-        if space.module(module).is_ok_and(|manifest| !manifest.sync.tables.is_empty()) {
-            let Ok(_guard) = RUNNING.lock() else { return };
-            let _ = sync_module(state, &space, module);
-        }
+    let modules: Vec<&str> = all
+        .keys()
+        .filter_map(|key| key.strip_prefix(&prefix))
+        .filter(|module| space.module(module).is_ok_and(|manifest| !manifest.sync.tables.is_empty()))
+        .collect();
+    // Quelques-uns à la fois : un dépôt qui ne répond pas ne fait pas attendre les autres modules.
+    for group in modules.chunks(PARALLEL) {
+        std::thread::scope(|scope| {
+            for module in group {
+                let space = &space;
+                scope.spawn(move || {
+                    let lock = running(&clone_dir(state, space, module));
+                    // Déjà en cours (lancée à la main) : elle tient lieu de celle-ci.
+                    let Ok(_guard) = lock.try_lock() else { return };
+                    let _ = sync_module(state, space, module);
+                });
+            }
+        });
     }
 }
 
 /// Synchronisation régulière tant qu’Alfred est ouvert.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         let mut wake = tokio::time::interval(EVERY);
         wake.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -475,8 +536,15 @@ pub fn start(state: Arc<AppState>) {
     });
 }
 
-/// Une seule synchronisation à la fois : deux passages ne doivent pas écrire le même clone.
-static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Modules synchronisés en même temps.
+const PARALLEL: usize = 4;
+
+/// Une seule synchronisation à la fois par clone : deux passages ne doivent pas écrire le même. Deux modules ne
+/// s’attendent pas.
+fn running(clone: &Path) -> Arc<std::sync::Mutex<()>> {
+    static RUNNING: std::sync::OnceLock<crate::blocking::Keyed<std::sync::Mutex<()>>> = std::sync::OnceLock::new();
+    RUNNING.get_or_init(Default::default).of(clone)
+}
 
 fn status(state: &AppState, space: &Space, module: &str) -> AppResult<Value> {
     let manifest = space.module(module)?;
@@ -513,12 +581,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 if manifest.sync.tables.is_empty() {
                     return Err(AppError::new("Ce module ne déclare aucune table à partager."));
                 }
-                let mut all = links(&state)?;
-                all.insert(link_key(&space, &module), Link { url, ..Link::default() });
-                save_links(&state, &all)?;
+                {
+                    let _edit = edit_links();
+                    let mut all = links(&state)?;
+                    all.insert(link_key(&space, &module), Link { url, ..Link::default() });
+                    save_links(&state, &all)?;
+                }
+                let lock = running(&clone_dir(&state, &space, &module));
+                let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 let _ = remove_tree(&clone_dir(&state, &space, &module));
                 // La première synchronisation dit tout de suite si l’adresse et les accès sont bons.
-                let _guard = RUNNING.lock().map_err(|_| AppError::new("Synchronisation indisponible."))?;
                 let first = sync_module(&state, &space, &module);
                 let mut current = status(&state, &space, &module)?;
                 if let Ok(outcome) = first {
@@ -527,9 +599,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 Ok(current)
             }
             "teamSync.unlink" => {
-                let mut all = links(&state)?;
-                all.remove(&link_key(&space, &module));
-                save_links(&state, &all)?;
+                {
+                    let _edit = edit_links();
+                    let mut all = links(&state)?;
+                    all.remove(&link_key(&space, &module));
+                    save_links(&state, &all)?;
+                }
                 let _ = remove_tree(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
                 if let Ok(db) = space_db::open(&space) {
@@ -539,7 +614,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 status(&state, &space, &module)
             }
             "teamSync.run" => {
-                let _guard = RUNNING.lock().map_err(|_| AppError::new("Synchronisation indisponible."))?;
+                let lock = running(&clone_dir(&state, &space, &module));
+                let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 let outcome = sync_module(&state, &space, &module)?;
                 let mut current = status(&state, &space, &module)?;
                 current["outcome"] = serde_json::to_value(outcome)?;
@@ -634,6 +710,51 @@ mod tests {
         assert_eq!(sync(&lea).await["sent"], json!(1));
         sync(&paul).await;
         assert_eq!(notes(&paul).len(), 1);
+
+        // Le dépôt refuse l’envoi : la note neuve et la note changée restent ici, et partent dès qu’il accepte.
+        let hook = remote.path().join("hooks").join("pre-receive");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        sql(&lea, "INSERT INTO carnet_notes (id, texte) VALUES (?1, ?2)", &["c3", "Hors ligne"]);
+        sql(&lea, "UPDATE carnet_notes SET texte = ?1 WHERE id = ?2", &["Changée hors ligne", "a1"]);
+        for _ in 0..2 {
+            assert!(invoke(&lea, "teamSync.run", json!({ "module": "carnet" })).await.is_err());
+            assert_eq!(
+                notes(&lea),
+                vec![("a1".into(), "Changée hors ligne".into()), ("c3".into(), "Hors ligne".into())],
+                "un envoi en échec ne supprime rien"
+            );
+        }
+        fs::remove_file(&hook).unwrap();
+        assert_eq!(sync(&lea).await["sent"], json!(2));
+        sync(&paul).await;
+        assert_eq!(notes(&paul), notes(&lea));
+
+        // Un fichier illisible dans le dépôt (marqueurs de conflit) est une erreur, pas une suppression.
+        let clone = clone_dir(&paul, &paul.space().unwrap(), "carnet");
+        let table = clone.join("carnet").join("carnet_notes");
+        let file = fs::read_dir(&table).unwrap().flatten().find(|entry| entry.file_name().to_string_lossy().starts_with("c3")).unwrap().path();
+        let shared = fs::read_to_string(&file).unwrap();
+        let publish = |text: &str| {
+            fs::write(&file, text).unwrap();
+            commit_clone(&clone, "à la main").unwrap();
+            remote_git(&clone, &["push", "--quiet", "origin", "HEAD"]).unwrap();
+        };
+        publish("<<<<<<< HEAD\n");
+        let error = invoke(&lea, "teamSync.run", json!({ "module": "carnet" })).await.unwrap_err();
+        assert!(error.message.contains("illisible"), "{}", error.message);
+        assert_eq!(notes(&lea).len(), 2, "aucune note perdue");
+        publish(&shared);
+        sync(&lea).await;
+        assert_eq!(notes(&lea).len(), 2);
+        sql(&lea, "DELETE FROM carnet_notes WHERE id = ?1", &["c3"]);
+        sync(&lea).await;
+        sync(&paul).await;
 
         // Conflit : les deux modifient la même note ; la version déjà partagée (Léa, synchronisée la première)
         // l’emporte chez Paul, et la sienne est gardée au journal.

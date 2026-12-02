@@ -7,6 +7,7 @@ mod app_update;
 mod automations;
 mod backups;
 mod badges;
+mod blocking;
 mod channels;
 mod client_cache;
 mod client_reads;
@@ -34,6 +35,8 @@ mod git_network;
 mod jobs;
 mod kept_scripts;
 mod libraries;
+#[cfg(test)]
+mod loading_ratchet;
 mod marketplace;
 mod model_files;
 mod module_events;
@@ -113,7 +116,20 @@ async fn alfred_agent_spawn(
     args: Value,
     on_event: tauri::ipc::Channel<Value>,
 ) -> Result<Value, AppError> {
-    agents::spawn(state.inner(), &args, agents::Output::Channel(on_event)).await
+    blocking::off_workers(agents::spawn(state.inner(), &args, agents::Output::Channel(on_event))).await
+}
+
+/// Réponse du protocole `alfred-page`.
+fn page_response(page: pages::PageResponse) -> tauri::http::Response<Vec<u8>> {
+    let mut response = tauri::http::Response::builder()
+        .status(page.status)
+        .header("Content-Type", page.content_type)
+        .header("Cache-Control", "no-store")
+        .header("Access-Control-Allow-Origin", "*");
+    if let Some(csp) = &page.csp {
+        response = response.header("Content-Security-Policy", csp);
+    }
+    response.body(page.body).unwrap_or_default()
 }
 
 /// Réaction du cœur à ses propres événements, avant leur envoi à la fenêtre.
@@ -221,19 +237,15 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .register_uri_scheme_protocol("alfred-page", |context, request| {
-            let state = context.app_handle().state::<Arc<AppState>>();
-            let origin = if cfg!(windows) { "http://alfred-page.localhost" } else { "alfred-page:" };
-            let page = pages::respond(&state, request.uri().path(), "", origin);
-            let mut response = tauri::http::Response::builder()
-                .status(page.status)
-                .header("Content-Type", page.content_type)
-                .header("Cache-Control", "no-store")
-                .header("Access-Control-Allow-Origin", "*");
-            if let Some(csp) = &page.csp {
-                response = response.header("Content-Security-Policy", csp);
-            }
-            response.body(page.body).unwrap_or_default()
+        // Asynchrone : un protocole synchrone lit et transpile les fichiers d’un cadre sur le fil principal, et fige
+        // toutes les fenêtres pendant l’ouverture d’une page.
+        .register_asynchronous_uri_scheme_protocol("alfred-page", |context, request, responder| {
+            let state = context.app_handle().state::<Arc<AppState>>().inner().clone();
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let origin = if cfg!(windows) { "http://alfred-page.localhost" } else { "alfred-page:" };
+                responder.respond(page_response(pages::respond(&state, &path, "", origin)));
+            });
         })
         .setup(|app| {
             // Avant tout chargement de page : aucun document de la fenêtre n’a WebRTC.
@@ -258,7 +270,7 @@ pub fn run() {
                 loop {
                     match events.recv().await {
                         Ok(event) => {
-                            on_core_event(&handle.state::<Arc<AppState>>(), &event);
+                            blocking::run(|| on_core_event(&handle.state::<Arc<AppState>>(), &event));
                             // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
                             // ferment, plutôt que de lire et d’écrire dans le suivant.
                             if event.name == "space:switched" {
@@ -331,12 +343,7 @@ pub mod testing {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("port local libre");
         let port = listener.local_addr().expect("adresse locale").port();
         let _ = state.server.set(crate::state::ServerInfo { port });
-        let router = axum::Router::new()
-            .merge(crate::clients::routes())
-            .merge(crate::webhooks::routes())
-            .merge(crate::automations::routes())
-            .merge(crate::script_sdk::routes())
-            .with_state(state.clone());
+        let router = crate::server::routes().with_state(state.clone());
         tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
         });
@@ -359,6 +366,11 @@ pub mod testing {
                 }
             }
         });
+    }
+
+    /// Lance la boucle qui rafraîchit les états partagés, comme au démarrage d’Alfred.
+    pub fn start_state_refresh(state: &Arc<AppState>) {
+        crate::state_refresh::start(state.clone());
     }
 
     /// Lance la boucle de planification, comme au démarrage d’Alfred.

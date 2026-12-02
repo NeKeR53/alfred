@@ -1284,7 +1284,7 @@ pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
         }
         launched.push(automation.id.clone());
         let (state, key) = (state.clone(), key.clone());
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             let _ = run(&state, &key, &automation, Origin::Cron, None).await;
         });
     }
@@ -1337,7 +1337,7 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
         }
         let event = json!({ "state": name, "params": payload.get("params").cloned().unwrap_or_else(|| json!({})), "instance": instance });
         let (state, space_id, origin) = (state.clone(), space_id.clone(), Origin::State(name.to_string()));
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             let _ = run(&state, &space_id, &automation, origin, Some(event)).await;
         });
     }
@@ -1353,7 +1353,7 @@ pub fn start(state: Arc<AppState>) {
             [],
         );
     }
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         loop {
             tick(&state, Local::now().naive_local());
             tokio::time::sleep(WAKE_EVERY).await;
@@ -1424,7 +1424,7 @@ async fn receive(
     }
     let event = crate::webhooks::input_of(&method, &headers, &query, &body);
     // L’action tourne dans sa propre tâche : si l’appelant n’attend plus, elle continue et se journalise seule.
-    let task = tokio::spawn({
+    let task = crate::blocking::spawn({
         let state = state.clone();
         async move { run(&state, &key, &automation, Origin::Http, Some(event)).await }
     });

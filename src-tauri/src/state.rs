@@ -46,6 +46,29 @@ pub struct AppState {
     pub frame_secret: [u8; 32],
 }
 
+/// Demande posée à l’interface : tranchée, expirée ou abandonnée, elle part des listes et des écrans.
+struct Question<'a> {
+    state: &'a AppState,
+    id: String,
+}
+
+impl Drop for Question<'_> {
+    fn drop(&mut self) {
+        let Self { state, id } = self;
+        if let Ok(mut pending) = state.pending.lock() {
+            pending.remove(id);
+        }
+        if let Ok(mut asked) = state.asked.lock() {
+            asked.retain(|(_, payload)| payload.get("requestId").and_then(Value::as_str) != Some(id.as_str()));
+        }
+        if let Ok(mut claimed) = state.claimed.lock() {
+            claimed.remove(id);
+        }
+        // Les interfaces qui l’affichent encore la retirent (accord, question d’agent).
+        state.emit("ui:resolved", serde_json::json!({ "requestId": id }));
+    }
+}
+
 /// Deux UUID v4, soit 244 bits tirés du générateur du système.
 fn random_secret() -> [u8; 32] {
     let mut secret = [0u8; 32];
@@ -58,7 +81,7 @@ impl AppState {
     pub fn new(data_dir: &Path) -> AppResult<Arc<Self>> {
         std::fs::create_dir_all(data_dir)?;
         // Les processus d’agent orphelins d’une instance précédente (fermée sans s’arrêter proprement) s’arrêtent.
-        crate::process_tree::init(data_dir);
+        crate::process_tree::start(data_dir);
         let app_db = Connection::open(data_dir.join("alfred.sqlite"))?;
         crate::app_db::migrate(&app_db)?;
         let (events, _) = broadcast::channel(1024);
@@ -134,19 +157,12 @@ impl AppState {
                 asked.push((name.to_string(), payload.clone()));
             }
         }
+        // Retirée quoi qu’il arrive, même si l’appelant est annulé (script arrêté, connexion fermée) : la question
+        // resterait sinon affichée pour toujours.
+        let question = Question { state: self, id };
         self.emit(name, payload);
         let answer = tokio::time::timeout(timeout, receiver).await;
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.remove(&id);
-        }
-        if let Ok(mut asked) = self.asked.lock() {
-            asked.retain(|(_, payload)| payload.get("requestId").and_then(Value::as_str) != Some(id.as_str()));
-        }
-        if let Ok(mut claimed) = self.claimed.lock() {
-            claimed.remove(&id);
-        }
-        // Tranchée (ou abandonnée) : les interfaces qui l’affichent encore la retirent (accord, question d’agent).
-        self.emit("ui:resolved", serde_json::json!({ "requestId": id }));
+        drop(question);
         match answer {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(message))) => Err(AppError::new(message)),
@@ -211,6 +227,19 @@ mod tests {
         state.resolve_ui(&id, Ok(serde_json::json!({ "granted": true }))).unwrap();
         question.await.unwrap().unwrap();
         assert!(state.waiting_ui("permission:ask").is_empty());
+
+        // Le demandeur est annulé avant la réponse : la question ne reste pas affichée.
+        let asking = state.clone();
+        let abandoned = tokio::spawn(async move {
+            asking.ask_ui("permission:ask", serde_json::json!({}), std::time::Duration::from_secs(60)).await
+        });
+        while state.waiting_ui("permission:ask").is_empty() {
+            tokio::task::yield_now().await;
+        }
+        abandoned.abort();
+        let _ = abandoned.await;
+        assert!(state.waiting_ui("permission:ask").is_empty());
+        assert!(state.pending.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

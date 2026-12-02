@@ -4,7 +4,8 @@
  * des sélecteurs.
  *
  * - Lecture à la première abonnée, puis à chaque événement du domaine, **regroupés** : une seule relecture une fois
- *   au calme (250 ms), comme le Journal le faisait déjà.
+ *   au calme (250 ms), une seconde au plus après le premier événement. Pendant une lecture, les événements en
+ *   demandent une seule autre, à sa fin.
  * - Une action **ne relit pas** : elle applique sa mise à jour optimiste (`patch`), appelle le cœur, et attend
  *   l’événement qu’il émet. En cas d’échec, elle revient en arrière (la fonction rendue par `patch`).
  * - La dernière valeur connue reste en mémoire : une page rouverte s’affiche tout de suite, puis se relit (UI
@@ -17,6 +18,10 @@ import { useShell } from "./store";
 
 /** Délai de regroupement des événements, en millisecondes. */
 export const GROUP_DELAY = 250;
+/** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
+export const GROUP_MAX_WAIT = 1_000;
+/** Au-delà, une lecture sans réponse ne retient plus les suivantes (ms). */
+export const SLOW_READ = 5_000;
 
 export interface DomainState<T> {
   /** Dernière valeur lue ; `undefined` avant la première lecture. */
@@ -78,34 +83,70 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
   let holders = 0;
   let stops: Array<() => void> = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Premier événement de la rafale en attente. */
+  let waitingSince: number | undefined;
   let request = 0;
+  /** Dernière lecture affichée : une réponse plus ancienne, arrivée après elle, ne la remplace pas. */
+  let applied = 0;
+  /** Début de la dernière lecture en cours. */
+  let reading: { id: number; since: number } | undefined;
+  /** Événement reçu pendant une lecture : elle a pu lire avant lui. */
+  let again = false;
   let space = currentSpace();
+
+  /** Oublie ce qui est en cours : aucune réponse d’avant ne s’affiche plus. */
+  const invalidate = () => {
+    applied = ++request;
+    reading = undefined;
+    again = false;
+  };
 
   const read = async () => {
     const current = ++request;
+    reading = { id: current, since: Date.now() };
     try {
       const next = await options.read();
-      if (current !== request) return;
+      if (current <= applied) return;
+      applied = current;
       const previous = use.getState().data;
       use.setState({ data: next, error: undefined, updatedAt: Date.now() });
       options.onRead?.(next, previous);
     } catch (failure) {
-      if (current !== request) return;
+      if (current <= applied) return;
+      applied = current;
       use.setState({ error: errorText(failure) });
+    } finally {
+      if (reading?.id === current) {
+        reading = undefined;
+        if (again && holders > 0) {
+          again = false;
+          schedule();
+        }
+      }
     }
   };
 
-  const schedule = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => void read(), options.delay ?? GROUP_DELAY);
+  const readAfterEvents = () => {
+    timer = undefined;
+    waitingSince = undefined;
+    if (reading && Date.now() - reading.since < SLOW_READ) again = true;
+    else void read();
   };
+
+  function schedule() {
+    const now = Date.now();
+    waitingSince ??= now;
+    clearTimeout(timer);
+    const left = Math.max(0, waitingSince + GROUP_MAX_WAIT - now);
+    timer = setTimeout(readAfterEvents, Math.min(options.delay ?? GROUP_DELAY, left));
+  }
 
   /** Un autre espace de travail : la valeur gardée ne vaut plus. */
   const forgetIfMoved = () => {
     const now = currentSpace();
     if (now === space) return false;
     space = now;
-    request++;
+    invalidate();
     use.setState({ data: undefined, error: undefined, updatedAt: undefined });
     return true;
   };
@@ -128,12 +169,13 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
   const stop = () => {
     clearTimeout(timer);
     timer = undefined;
+    waitingSince = undefined;
     for (const off of stops) off();
     stops = [];
   };
 
   registry.add(() => {
-    request++;
+    invalidate();
     use.setState({ data: undefined, error: undefined, refreshing: false, updatedAt: undefined });
   });
 
@@ -169,7 +211,8 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
       };
     },
     set(data) {
-      request++;
+      // Une lecture partie avant ne remplace pas cette valeur ; un événement reçu pendant elle relira quand même.
+      applied = ++request;
       use.setState({ data, error: undefined, updatedAt: Date.now() });
     },
   };

@@ -227,14 +227,14 @@ pub fn expire(state: &AppState) -> AppResult<usize> {
 /// Surveille les échéances tant qu’Alfred tourne.
 pub fn start(state: Arc<AppState>) {
     let _ = running().set(state.clone());
-    tauri::async_runtime::spawn(async move {
+    tauri::async_runtime::spawn(crate::blocking::off_workers(async move {
         loop {
             if let Err(error) = expire(&state) {
                 log::warn!("échéances des suivis d’agent : {error}");
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
         }
-    });
+    }));
 }
 
 /// Message déposé dans la conversation à la relance.

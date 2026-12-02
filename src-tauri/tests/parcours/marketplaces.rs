@@ -121,7 +121,8 @@ async fn publier_installer_mettre_a_jour_detacher_desinstaller() {
     .await;
     assert!(!tables(&reader, "recettes").await.contains("recettes_ingredients"));
     assert_eq!(reader.invoke("grants.list", json!({})).await, json!([]), "les accords du module sont oubliés");
-    assert!(reader.ui.event_names().contains(&"module:uninstalled".to_string()));
+    // L’interface reçoit l’événement dans sa propre tâche : on l’attend.
+    eventually("le retrait est annoncé", || async { reader.ui.event_names().contains(&"module:uninstalled".to_string()) }).await;
     assert_eq!(reader.history().await, ["Semaine"], "le retrait ne commite rien dans l’espace");
 }
 

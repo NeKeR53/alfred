@@ -15,9 +15,8 @@
 //!   seule commande, comme pour les marketplaces ;
 //! - une opération à la fois par dépôt.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -773,12 +772,40 @@ fn explain_local(error: AppError, action: &str) -> AppError {
 // Commandes
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Une opération à la fois par dépôt : deux pages qui tirent et enregistrent en même temps ne se gênent pas.
-fn repo_lock(dir: &Path) -> Arc<Mutex<()>> {
-    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
-    let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let mut all = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|poison| poison.into_inner());
-    all.entry(key).or_default().clone()
+/// Une opération à la fois par dépôt : deux pages qui tirent et enregistrent en même temps ne se gênent pas. Une
+/// lecture (état, branches, historique, différences) n’attend jamais le réseau : seulement une opération qui change
+/// les fichiers ou les commits. Elle ne verrouille rien (`GIT_OPTIONAL_LOCKS=0`).
+#[derive(Default)]
+struct RepoLock {
+    operation: Mutex<()>,
+    files: RwLock<()>,
+}
+
+fn repo_lock(dir: &Path) -> Arc<RepoLock> {
+    static LOCKS: OnceLock<crate::blocking::Keyed<RepoLock>> = OnceLock::new();
+    LOCKS.get_or_init(Default::default).of(&dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()))
+}
+
+/// Ce qu’une commande attend dans son dépôt.
+enum Wait<'a> {
+    Read { _files: RwLockReadGuard<'a, ()> },
+    /// `fetch`, `push`, `pull` : une à la fois ; les lectures passent pendant l’attente du réseau.
+    Network { _operation: MutexGuard<'a, ()> },
+    Change { _operation: MutexGuard<'a, ()>, _files: RwLockWriteGuard<'a, ()> },
+}
+
+impl RepoLock {
+    fn wait(&self, command: &str) -> Wait<'_> {
+        let operation = || self.operation.lock().unwrap_or_else(|poison| poison.into_inner());
+        match command {
+            "frame.git.fetch" | "frame.git.push" | "frame.git.pull" => Wait::Network { _operation: operation() },
+            _ if journaled(command) => Wait::Change {
+                _operation: operation(),
+                _files: self.files.write().unwrap_or_else(|poison| poison.into_inner()),
+            },
+            _ => Wait::Read { _files: self.files.read().unwrap_or_else(|poison| poison.into_inner()) },
+        }
+    }
 }
 
 fn run_command(command: &str, root: &Path, args: &Value) -> AppResult<Value> {
@@ -793,7 +820,7 @@ fn run_command(command: &str, root: &Path, args: &Value) -> AppResult<Value> {
     }
     let repo = Repo::open(root, &opt_arg::<String>(args, "repo")?.unwrap_or_default())?;
     let lock = repo_lock(&repo.dir);
-    let _guard = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock.wait(command);
     let text = |name: &str| opt_arg::<String>(args, name);
     Ok(match command {
         "frame.git.status" => json!(status(&repo)?),
@@ -923,6 +950,47 @@ mod tests {
         );
         assert_eq!(status.files[2].from.as_deref(), Some("ancien.md"));
         assert!(!status.clean);
+    }
+
+    /// Un distant qui accepte la connexion et ne répond jamais : le dépôt local s’affiche quand même.
+    #[test]
+    fn a_silent_remote_never_holds_the_local_readings() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let (_remote, mine, _theirs) = team(&plain(&base));
+        let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = silent.local_addr().unwrap().port();
+        sh(&mine, &["remote", "set-url", "origin", &format!("http://127.0.0.1:{port}/depot.git")]);
+        std::fs::write(mine.join("neuf.txt"), "x").unwrap();
+        let root = base.join("produit");
+        let args = json!({ "repo": "api" });
+        std::thread::scope(|scope| {
+            let fetching = scope.spawn(|| run_command("frame.git.fetch", &root, &args));
+            // La connexion est arrivée : le réseau est bien en cours.
+            silent.set_nonblocking(true).unwrap();
+            let connection = loop {
+                match silent.accept() {
+                    Ok(connection) => break connection,
+                    Err(_) if fetching.is_finished() => panic!("le réseau n’a pas été joint : {:?}", fetching.join()),
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                }
+            };
+            let (sender, received) = std::sync::mpsc::channel();
+            let (root, args) = (&root, &args);
+            scope.spawn(move || {
+                for command in ["frame.git.status", "frame.git.branches", "frame.git.log", "frame.git.diff"] {
+                    sender.send(run_command(command, root, args)).unwrap();
+                }
+            });
+            for _ in 0..4 {
+                let read = received.recv_timeout(std::time::Duration::from_secs(8)).expect("lecture locale retenue par le réseau");
+                read.unwrap();
+            }
+            assert!(!fetching.is_finished(), "le distant ne répond toujours pas");
+            drop(connection);
+            drop(silent);
+            assert!(fetching.join().unwrap().is_err(), "la panne est dite");
+        });
     }
 
     #[test]

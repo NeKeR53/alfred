@@ -358,7 +358,10 @@ export function useAgentSections(): SettingsSection[] {
 
   const loadModels = useCallback(
     (provider: Provider) => {
-      setModels((current) => ({ ...current, [provider]: { status: "loading" } }));
+      // Une relecture garde la liste affichée jusqu’à la nouvelle.
+      setModels((current) =>
+        current[provider]?.status === "ready" ? current : { ...current, [provider]: { status: "loading" } },
+      );
       listModels(provider, cwd).then(
         (value) => setModels((current) => ({ ...current, [provider]: { status: "ready", value } })),
         (error) =>

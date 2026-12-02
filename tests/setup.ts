@@ -59,6 +59,8 @@ afterEach(async () => {
   // Les stores des domaines (automatisations, états, journal…) sont communs à l’app : un test repart de rien.
   const { forgetDomainStores } = await import("../src/shell/domainStore");
   forgetDomainStores();
+  const { forgetLastKnown } = await import("../src/shell/lastKnown");
+  forgetLastKnown();
   // La file de notifications est commune à l’app : un test ne voit pas les toasts du précédent.
   const { notifications } = await import("../src/shell/socle");
   notifications.clear();

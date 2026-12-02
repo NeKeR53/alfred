@@ -385,7 +385,7 @@ export class FakeBackend {
     return handler(args);
   }
 
-  private readonly handlers: Record<string, (args: Json) => unknown> = {
+  readonly handlers: Record<string, (args: Json) => unknown> = {
     // Dossier de travail d’une conversation : dépôt propre, ouvertures sans effet.
     "agentWorkspace.gitSummary": (args) => ({
       root: String(args.path),

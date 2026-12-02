@@ -2275,7 +2275,12 @@ async fn frame_request(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     let requester = granted.requester();
     let started = Instant::now();
     if let Some(key) = &cache_key {
-        if let Some(cached) = crate::client_cache::get(space, key)? {
+        // Un cache illisible ne prive pas de la donnée : la lecture part vers le service.
+        let kept = crate::client_cache::get(space, key).unwrap_or_else(|error| {
+            log::error!("cache du client {} : {}", client.id, error.message);
+            None
+        });
+        if let Some(cached) = kept {
             let status = cached.get("status").and_then(Value::as_u64);
             journal(state, space, client, call, requester, started, (status, "réponse en cache".to_string()));
             return Ok(cached);

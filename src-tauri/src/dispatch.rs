@@ -21,7 +21,13 @@ fn ui_snapshot(state: &AppState, space: &Space) -> AppResult<Value> {
     Ok(serde_json::to_value(snapshot)?)
 }
 
+/// Traite une commande hors des fils d’exécution asynchrones : une commande qui lit le disque, git ou SQLite ne
+/// retient jamais les autres (`blocking.rs`).
 pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
+    crate::blocking::off_workers(Box::pin(route(state, command, args))).await
+}
+
+async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
     // Chaque domaine traite ses propres commandes ; le reste relève du socle ci-dessous.
     macro_rules! delegate {
         ($($module:ident),*) => {
@@ -356,9 +362,14 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     // Ancien format : origine et publications des modules passent de module.json à alfred.lock.json, sans commit.
     crate::marketplace::migrate_space(state, &space);
     crate::docs::materialize(&space)?;
-    // La copie du jour passe avant les migrations en attente, qui feraient sinon la leur.
-    if let Err(error) = crate::backups::ensure_daily(&space) {
-        log::error!("sauvegarde quotidienne impossible : {}", error.message);
+    // La copie du jour passe avant les migrations en attente, qui feraient sinon la leur. Sans migration en attente,
+    // rien ne change la base : la copie se fait en arrière-plan, et l’espace s’affiche sans l’attendre.
+    if crate::space_db::has_pending_migrations(&space) {
+        if let Err(error) = crate::backups::ensure_daily(&space) {
+            log::error!("sauvegarde quotidienne impossible : {}", error.message);
+        }
+    } else {
+        crate::backups::daily_in_background(state, &space);
     }
     // Les migrations écrites pendant qu’Alfred était fermé passent dès l’ouverture : les pages trouvent leurs tables.
     // Une migration en échec n’empêche pas d’ouvrir l’espace ; `check` la signale.
@@ -391,6 +402,14 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
 
     let watched = Arc::downgrade(state);
     let watch_root = root.clone();
+    // macOS annonce le chemin réel : un espace ouvert par un lien (`/tmp`, dossier lié) ne serait jamais relu.
+    let real_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    // Une rafale d’écritures (l’agent, un `git pull`) s’annonce au plus quatre fois par seconde.
+    let changed = crate::blocking::Coalesced::new(std::time::Duration::from_millis(250), move || {
+        if let Some(state) = watched.upgrade() {
+            state.emit("space:changed", Value::Null);
+        }
+    });
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let Ok(event) = event else { return };
         if matches!(event.kind, notify::EventKind::Access(_)) {
@@ -399,14 +418,13 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
         // Un fichier `.py` d’un module a changé : son noyau Python redémarre.
         crate::python::kernel::kernels().files_changed(&event.paths);
         let relevant = event.paths.iter().any(|path| {
-            path.strip_prefix(&watch_root).is_ok_and(|relative| {
+            let relative = path.strip_prefix(&watch_root).or_else(|_| path.strip_prefix(&real_root));
+            relative.is_ok_and(|relative| {
                 !relative.starts_with(".git") && !relative.starts_with(crate::space::LOCAL_DIR)
             })
         });
         if relevant {
-            if let Some(state) = watched.upgrade() {
-                state.emit("space:changed", Value::Null);
-            }
+            changed.notify();
         }
     })
     .map_err(|error| AppError::new(format!("Surveillance du dossier impossible : {error}")))?;

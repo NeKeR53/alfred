@@ -150,21 +150,40 @@ export async function flushComposerDrafts(): Promise<void> {
   await writing;
 }
 
-/** Pièces jointes encore présentes sur le disque ; les autres sont retirées et signalées. */
-async function availableAttachments(draft: ComposerDraft): Promise<{ draft: ComposerDraft; missing: number }> {
-  if (!inTauri || !draft.attachments.length) return { draft, missing: 0 };
-  const available = await Promise.all(
-    draft.attachments.map(async (attachment) => {
-      try {
-        const stat = await invoke<{ exists: boolean } | null>("files.stat", { path: attachment.path });
-        return stat?.exists ? attachment : undefined;
-      } catch {
-        return undefined;
-      }
-    }),
+/** Vérifications de pièces jointes menées à la fois : un disque réseau lent n’en reçoit pas cent d’un coup. */
+const PARALLEL_STATS = 8;
+
+/**
+ * Cherche, en arrière-plan, les pièces jointes qui ont disparu du disque, puis les retire du brouillon et le signale.
+ * La saisie est déjà prête. Une pièce jointe que le cœur n’a pas pu vérifier n’est pas absente : elle reste.
+ */
+async function dropMissingAttachments(drafts: Record<string, ComposerDraft>): Promise<void> {
+  if (!inTauri) return;
+  const queue = Object.entries(drafts).flatMap(([id, draft]) =>
+    draft.attachments.map(({ path }: DraftAttachment) => ({ id, path })),
   );
-  const attachments = available.filter((item): item is DraftAttachment => Boolean(item));
-  return { draft: { ...draft, attachments }, missing: draft.attachments.length - attachments.length };
+  let missing = 0;
+  const worker = async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      const { id, path } = item;
+      try {
+        const stat = await invoke<{ exists: boolean } | null>("files.stat", { path });
+        if (!stat || stat.exists) continue;
+      } catch (error) {
+        console.warn(`Pièce jointe non vérifiée (${path}) :`, error);
+        continue;
+      }
+      const current = useComposerDrafts.getState().read(id);
+      if (!current.attachments.some((attachment) => attachment.path === path)) continue;
+      missing += 1;
+      useComposerDrafts.getState().update(id, (draft) => ({
+        ...draft,
+        attachments: draft.attachments.filter((attachment) => attachment.path !== path),
+      }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_STATS, queue.length) }, worker));
+  if (missing) reportSave(`${missing} pièce(s) jointe(s) introuvable(s) ont été retirées du brouillon.`);
 }
 
 export const useComposerDrafts = create<DraftsState>((set, get) => ({
@@ -185,26 +204,23 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
         const loaded: Record<string, ComposerDraft> = {};
         const unreadable: string[] = [];
         unreadableRaw = {};
-        let missing = 0;
         for (const [id, value] of entries) {
           try {
-            const checked = await availableAttachments(parseDraft(value));
-            missing += checked.missing;
-            loaded[id] = checked.draft;
+            loaded[id] = parseDraft(value);
           } catch {
             unreadable.push(id);
             unreadableRaw[id] = value;
           }
         }
         if (unreadable.length) reportSave("Un brouillon sauvegardé n’a pas pu être relu.");
-        if (missing) reportSave(`${missing} pièce(s) jointe(s) introuvable(s) ont été retirées du brouillon.`);
         // Ce qui a été tapé pendant le chargement l’emporte sur l’enregistré.
         const drafts = { ...loaded, ...get().drafts };
         for (const [id, seed] of seeds) if (!unreadable.includes(id)) drafts[id] = seed(drafts[id] ?? blankDraft);
         const seeded = seeds.size > 0;
         seeds.clear();
         set({ drafts, unreadable, ready: true, loadError: false });
-        if (missing || seeded) schedule();
+        if (seeded) schedule();
+        void dropMissingAttachments(loaded);
       } catch (error) {
         set({ loadError: true });
         reportSave(failureMessage(error, "Impossible de charger les brouillons."));

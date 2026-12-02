@@ -1153,6 +1153,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */
   let loadedSpace: string | null | undefined;
+  let loading: { space: string | null; promise: Promise<void> } | undefined;
   /** Ferme les CLI de toutes les conversations (fermeture de la fenêtre, passage à un autre espace). */
   const closeAllSessions = () => Promise.all([...sessions.keys()].map((id) => dropSession(id)));
 
@@ -1215,6 +1216,66 @@ export const useAgents = create<AgentState>((set, get) => {
     return idle.length;
   };
 
+  /** Lit les conversations et les choix par défaut de l’espace `spacePath`, et les affiche. */
+  const loadSpace = async (spacePath: string | null) => {
+    let headers: ConversationHeader[];
+    let defaults: AgentDefaults | null;
+    let titling: TitlingModel | null;
+    try {
+      const [list, saved, savedTitling] = await Promise.all([
+        invoke<unknown>("conversations.list"),
+        invoke<AgentDefaults | null>("settings.get", { key: "agents.defaults" }),
+        invoke<TitlingModel | null>("settings.get", { key: "agents.titling" }),
+      ]);
+      // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
+      headers = validateHeaders(list).map(
+        ({ queued: _queued, ...header }: ConversationHeader & { queued?: unknown }) => header,
+      );
+      defaults = saved;
+      titling = savedTitling ?? null;
+    } catch {
+      if (loadedSpace === spacePath) set({ loadError: LOAD_ERROR });
+      return;
+    }
+    // Un autre espace a été ouvert pendant la lecture : sa liste ne s’affiche pas par-dessus.
+    if (loadedSpace !== spacePath) return;
+    const showing = useShell.getState().view.kind === "agent" && !get().activeId;
+    let selected: string | undefined;
+    set((state) => {
+      // Une conversation déjà chargée garde son état vivant ; un tour resté « en cours » sur le disque est arrêté.
+      const known = new Set(headers.map((header) => header.id));
+      const unsaved = Object.values(state.loaded)
+        .filter((conversation) => !known.has(conversation.id))
+        .map(withoutTurns);
+      const merged = [
+        ...unsaved,
+        ...headers.map((header) => {
+          const live = state.loaded[header.id];
+          if (live) return withoutTurns(live);
+          return header.lastStatus === "running" ? { ...header, lastStatus: "cancelled" as const } : header;
+        }),
+      ];
+      // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
+      if (showing) {
+        const visible = merged.filter((header) => !header.archived && header.started);
+        const remembered = rememberedSelected();
+        selected =
+          visible.find((header) => header.id === remembered)?.id ??
+          [...visible].sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
+      }
+      return {
+        headers: merged,
+        defaults: { ...DEFAULTS, ...(defaults ?? {}) },
+        titling,
+        ready: true,
+        loadError: undefined,
+        ...(selected ? { activeId: selected } : {}),
+      };
+    });
+    startBackground();
+    if (selected) await get().open(selected);
+  };
+
   engine = {
     flushStream,
     releaseIdleSessions,
@@ -1228,6 +1289,7 @@ export const useAgents = create<AgentState>((set, get) => {
       clearTimeout(streamTimer);
       streamTimer = undefined;
       silenceWatch.stop();
+      loading = undefined;
     },
   };
 
@@ -1245,65 +1307,19 @@ export const useAgents = create<AgentState>((set, get) => {
       const spacePath = useShell.getState().snapshot?.path ?? null;
       if (loadedSpace !== undefined && loadedSpace !== spacePath) {
         flushStream();
-        await closeAllSessions();
+        // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
+        void closeAllSessions();
         rememberSelected(null);
         set({ headers: [], loaded: {}, runtime: {}, activeId: null, follow: {}, ready: false });
       }
       loadedSpace = spacePath;
-      let headers: ConversationHeader[];
-      let defaults: AgentDefaults | null;
-      let titling: TitlingModel | null;
-      try {
-        const [list, saved, savedTitling] = await Promise.all([
-          invoke<unknown>("conversations.list"),
-          invoke<AgentDefaults | null>("settings.get", { key: "agents.defaults" }),
-          invoke<TitlingModel | null>("settings.get", { key: "agents.titling" }),
-        ]);
-        // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
-        headers = validateHeaders(list).map(
-          ({ queued: _queued, ...header }: ConversationHeader & { queued?: unknown }) => header,
-        );
-        defaults = saved;
-        titling = savedTitling ?? null;
-      } catch {
-        set({ loadError: LOAD_ERROR });
-        return;
-      }
-      const showing = useShell.getState().view.kind === "agent" && !get().activeId;
-      let selected: string | undefined;
-      set((state) => {
-        // Une conversation déjà chargée garde son état vivant ; un tour resté « en cours » sur le disque est arrêté.
-        const known = new Set(headers.map((header) => header.id));
-        const unsaved = Object.values(state.loaded)
-          .filter((conversation) => !known.has(conversation.id))
-          .map(withoutTurns);
-        const merged = [
-          ...unsaved,
-          ...headers.map((header) => {
-            const live = state.loaded[header.id];
-            if (live) return withoutTurns(live);
-            return header.lastStatus === "running" ? { ...header, lastStatus: "cancelled" as const } : header;
-          }),
-        ];
-        // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
-        if (showing) {
-          const visible = merged.filter((header) => !header.archived && header.started);
-          const remembered = rememberedSelected();
-          selected =
-            visible.find((header) => header.id === remembered)?.id ??
-            [...visible].sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
-        }
-        return {
-          headers: merged,
-          defaults: { ...DEFAULTS, ...(defaults ?? {}) },
-          titling,
-          ready: true,
-          loadError: undefined,
-          ...(selected ? { activeId: selected } : {}),
-        };
+      // Deux écrans qui chargent le même espace en même temps partagent la lecture.
+      if (loading?.space === spacePath) return loading.promise;
+      const promise = loadSpace(spacePath).finally(() => {
+        if (loading?.promise === promise) loading = undefined;
       });
-      startBackground();
-      if (selected) await get().open(selected);
+      loading = { space: spacePath, promise };
+      return promise;
     },
 
     retryLoad() {

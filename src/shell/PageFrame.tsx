@@ -18,6 +18,7 @@ import { frameErrors, sanitizeFrameError } from "./frameErrors";
 import { frameKey } from "./frameKeys";
 import { addFrameConsole, addFrameErrorLog, addFrameLog } from "./frameLogs";
 import { registerEntryActions } from "./menuZones";
+import { notify } from "./notifications";
 import { registerSnapshotTarget } from "./pageSnapshot";
 import { registerRefreshTarget } from "./refreshShortcut";
 import { useShell } from "./store";
@@ -151,16 +152,31 @@ export function PageFrame({
   const initialTheme = useRef({ theme, accent });
   // Clé du module de la page : sans elle, le cadre ne charge aucun code (et jamais celui d’un autre module).
   const [key, setKey] = useState<{ module: string; key: string }>();
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` redemande la clé (« Réessayer »).
   useEffect(() => {
     let active = true;
     frameKey(page.module).then(
       (value) => active && setKey({ module: page.module, key: value }),
-      () => undefined,
+      (error: unknown) => {
+        if (!active) return;
+        const message = error instanceof Error ? error.message : String(error);
+        // Sans clé, le cadre reste vide : l’échec se dit, à l’utilisateur et à l’agent, et se réessaie.
+        frameErrors.set(page.reference, sanitizeFrameError({ phase: "load", message }, page.module));
+        if (capture || kind !== "page") return;
+        notify({
+          title: `« ${page.title} » ne s’est pas ouverte`,
+          description: message,
+          tone: "error",
+          dedupeKey: `cadre:${page.reference}`,
+          action: { label: "Réessayer", run: () => setAttempt((count) => count + 1) },
+        });
+      },
     );
     return () => {
       active = false;
     };
-  }, [page.module]);
+  }, [page.module, page.reference, page.title, capture, kind, attempt]);
   const moduleKey = key?.module === page.module ? key.key : undefined;
   const source = useMemo(() => {
     if (!info || !moduleKey) return undefined;

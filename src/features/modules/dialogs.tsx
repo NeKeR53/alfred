@@ -339,6 +339,8 @@ export function PublishDialog({
   );
   const [version, setVersion] = useState("");
   const [published, setPublished] = useState<string | null | undefined>(undefined);
+  /** La dernière version publiée n’a pas pu être lue : ce n’est pas « jamais publié ». */
+  const [unread, setUnread] = useState<string>();
   const [info, setInfo] = useState<PublishInfo | null>(null);
   const [notes, setNotes] = useState("");
   /** Des notes saisies à la main ne sont plus remplacées par celles du CHANGELOG.md. */
@@ -363,6 +365,7 @@ export function PublishDialog({
     if (!target) return;
     let current = true;
     setPublished(undefined);
+    setUnread(undefined);
     setInfo(null);
     marketplaceApi
       .suggestVersion(module.id, target)
@@ -373,17 +376,18 @@ export function PublishDialog({
         if (!typed.current) setVersion(suggestion.version);
         if (!typedNotes.current) setNotes(suggestion.notes ?? "");
       })
-      .catch(() => {
+      .catch((failure: unknown) => {
         // Proposition indisponible : la version se saisit à la main, la publication revérifiera.
-        if (current) setPublished(null);
+        if (current) setUnread(errorMessage(failure));
       });
     return () => {
       current = false;
     };
   }, [module.id, target]);
 
-  const hint =
-    published === undefined
+  const hint = unread
+    ? `La dernière version publiée n’a pas pu être lue : ${unread}`
+    : published === undefined
       ? "Recherche de la dernière version publiée…"
       : published
         ? `Dernière version publiée : ${published}. La nouvelle doit être supérieure.`

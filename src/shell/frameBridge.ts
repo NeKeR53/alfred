@@ -21,7 +21,7 @@ import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from
 import { findPage } from "./navigationLayout";
 import { type NotificationAction, notify } from "./notifications";
 import { cleanView, closeView, type OpenedView, openView, sectionOfPage, useOpenViews, viewKey } from "./openViews";
-import { loadDurablePageMemory, pageMemoryOf, rememberPageValue } from "./pageMemory";
+import { openedPageMemory, rememberPageValue } from "./pageMemory";
 import { pageWindowParams, pageWindowReference } from "./pageWindowMode";
 import { useShell } from "./store";
 import { setTopBarActions } from "./topBarActions";
@@ -441,8 +441,7 @@ export async function handleFrameRequest(
       return frameContext(identity);
     // État retenu de la page (`usePageState`) : par page affichée, instance comprise.
     case "shell.state.get":
-      await loadDurablePageMemory();
-      return pageMemoryOf(identity.reference);
+      return openedPageMemory(identity.reference);
     case "shell.state.set":
       rememberPageValue(identity.reference, params.key, params.value);
       return null;
@@ -625,7 +624,7 @@ export async function handleFrameRequest(
     case "states.refresh": {
       const held = watches.get(identity)?.get(String(params.watch ?? ""));
       if (!held) return null;
-      await held.refresh().catch(() => undefined);
+      await held.refresh();
       return null;
     }
     case "states.unwatch": {

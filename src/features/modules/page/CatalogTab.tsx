@@ -55,7 +55,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
   const checking = useModules((state) => state.checking);
-  const error = useModules((state) => state.error);
+  const error = useModules((state) => state.failures.catalog ?? state.failures.marketplaces);
   const updatedAt = useModules((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.catalog);
   const active = useModulesPage((state) => state.tab === "catalog");

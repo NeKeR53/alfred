@@ -90,6 +90,33 @@ pub fn transpile_at(source: &str, file_name: &str, depth: usize) -> Result<Strin
     transpile_in(source, file_name, depth, &BTreeMap::new())
 }
 
+/// Nombre de pages dont les erreurs sont gardées.
+const KEPT_CHECKS: usize = 4_096;
+
+/// Erreurs d’un fichier, gardées par contenu : l’espace est relu à chaque changement, et une page qui n’a pas changé
+/// n’est pas recompilée. Le code, le nom, la profondeur et les librairies forment la clé : rien à invalider.
+pub fn errors_in(source: &str, file_name: &str, depth: usize, libraries: &BTreeMap<String, String>) -> Vec<Diagnostic> {
+    use sha2::{Digest, Sha256};
+    let key = Sha256::digest(serde_json::json!([source, file_name, depth, libraries]).to_string()).into();
+    kept_errors(key, || transpile_in(source, file_name, depth, libraries).err().unwrap_or_default())
+}
+
+fn kept_errors(key: [u8; 32], check: impl FnOnce() -> Vec<Diagnostic>) -> Vec<Diagnostic> {
+    type Kept = std::collections::HashMap<[u8; 32], Vec<Diagnostic>>;
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<Kept>> = std::sync::OnceLock::new();
+    let kept = || KEPT.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(errors) = kept().get(&key) {
+        return errors.clone();
+    }
+    let errors = check();
+    let mut kept = kept();
+    if kept.len() >= KEPT_CHECKS {
+        kept.clear();
+    }
+    kept.insert(key, errors.clone());
+    errors
+}
+
 /// Comme `transpile_at`, avec les librairies du module (nom importé → fichier d’entrée de `vendor/`) : une page les
 /// importe par leur nom, et ce nom devient le chemin du fichier.
 pub fn transpile_in(
@@ -168,6 +195,18 @@ pub fn transpile_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Une page inchangée n’est pas revérifiée ; une page changée l’est, et ses erreurs ne restent pas.
+    #[test]
+    fn an_unchanged_page_is_checked_once() {
+        let key = [7; 32];
+        assert!(kept_errors(key, Vec::new).is_empty());
+        assert!(kept_errors(key, || panic!("page inchangée recompilée")).is_empty());
+        let check = |source: &str| errors_in(source, "page.tsx", 1, &BTreeMap::new());
+        assert!(!check("const x = ;").is_empty());
+        assert!(check("const x = 1;").is_empty());
+        assert!(!check("const x = ;").is_empty());
+    }
 
     #[test]
     fn transpiles_a_page_and_reports_what_the_agent_must_fix() {

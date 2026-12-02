@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
+import { notify } from "./notifications";
 import { isSecondaryWindow, pageWindowReference } from "./pageWindowMode";
 
 /** Espace déjà ouvert sur ce poste, proposé pour y revenir en un clic. */
@@ -13,11 +14,26 @@ export interface RecentSpace {
 const RECENT_KEY = "spaces.recent";
 const RECENT_LIMIT = 10;
 
-/** Préférence secondaire : une lecture ou une écriture qui échoue ne gêne rien. */
-const quietly = <T>(run: () => Promise<T>): Promise<T | null> =>
-  Promise.resolve()
-    .then(run)
-    .catch(() => null);
+/** Préférence secondaire : sa lecture en échec ne retient ni ne remplace l’affichage (`undefined` : pas lue). */
+const preference = async <T>(key: string): Promise<T | null | undefined> => {
+  try {
+    return await invoke<T | null>("settings.get", { key });
+  } catch (error) {
+    console.warn(`Préférence « ${key} » non lue :`, error);
+    return undefined;
+  }
+};
+
+/** Enregistre une préférence déjà appliquée à l’écran ; un refus se signale. */
+const keepPreference = (key: string, value: unknown, title: string) =>
+  invoke("settings.set", { key, value }).catch((error: unknown) => {
+    notify({
+      title,
+      description: error instanceof Error ? error.message : String(error),
+      tone: "error",
+      dedupeKey: `préférence:${key}`,
+    });
+  });
 
 export type View =
   | { kind: "agent" }
@@ -113,7 +129,63 @@ function applyTheme(theme: Theme, accent: string | null | undefined) {
   else delete document.documentElement.dataset.accent;
 }
 
+/** Les écritures de l’agent arrivent en rafale : une relecture au calme, une seconde au plus après la première. */
+const REFRESH_DELAY = 150;
+const REFRESH_MAX_WAIT = 1_000;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let refreshWaitingSince: number | undefined;
+
+function scheduleRefresh() {
+  const now = Date.now();
+  refreshWaitingSince ??= now;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(
+    () => {
+      refreshWaitingSince = undefined;
+      useShell
+        .getState()
+        .refresh()
+        .catch((error: unknown) => {
+          notify({
+            title: "L’espace de travail n’a pas pu être relu",
+            description: error instanceof Error ? error.message : String(error),
+            tone: "error",
+            dedupeKey: "espace:relecture",
+            action: { label: "Réessayer", run: scheduleRefresh },
+          });
+        });
+    },
+    Math.min(REFRESH_DELAY, Math.max(0, refreshWaitingSince + REFRESH_MAX_WAIT - now)),
+  );
+}
+
+/** Relectures de l’espace : une réponse plus ancienne que celle affichée, ou d’un espace quitté, ne s’affiche pas. */
+let snapshotSequence = 0;
+let snapshotApplied = 0;
+const snapshotRequest = () => ++snapshotSequence;
+function snapshotArrives(request: number): boolean {
+  if (request < snapshotApplied) return false;
+  snapshotApplied = request;
+  return true;
+}
+/** L’espace affiché change d’un coup (ouvert, fermé) : les relectures en cours ne comptent plus. */
+const snapshotReplaced = () => {
+  snapshotApplied = ++snapshotSequence;
+};
+
+/** Relit l’espace sans recharger les pages (données d’exemple, instances). */
+function rereadSnapshot() {
+  if (!useShell.getState().snapshot) return;
+  const request = snapshotRequest();
+  void invoke<Snapshot>("space.snapshot").then(
+    (snapshot) => {
+      if (snapshotArrives(request)) useShell.setState({ snapshot });
+    },
+    (error: unknown) => console.warn("Espace non relu :", error),
+  );
+}
+
+let stopListening: Array<() => void> = [];
 
 /** Tauri crée la fenêtre avant le `setup` qui enregistre l’état du cœur : un appel trop tôt est refusé ainsi. */
 const NOT_READY = /not managed|\.manage\(\)/i;
@@ -156,67 +228,41 @@ export const useShell = create<ShellState>((set, get) => ({
   async start() {
     try {
       const info = await backendInfo();
-      const [snapshot, theme, collapsed, recent] = await Promise.all([
-        // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir.
-        isSecondaryWindow()
-          ? invoke<Snapshot | null>("space.snapshot").catch(() => null)
-          : invoke<Snapshot | null>("space.restore"),
-        invoke<Theme | null>("settings.get", { key: "appearance.theme" }),
-        invoke<boolean | null>("settings.get", { key: "shell.sidebarCollapsed" }),
-        quietly(() => invoke<RecentSpace[] | null>("settings.get", { key: RECENT_KEY })),
-      ]);
-      const resolved = theme ?? systemTheme();
-      applyTheme(resolved, snapshot?.accent);
-      set({
-        info,
-        snapshot,
-        theme: resolved,
-        themeFollowsSystem: theme === null,
-        sidebarCollapsed: collapsed ?? false,
-        recentSpaces: Array.isArray(recent) ? recent : [],
-        startupError: null,
+      // Chaque préférence s’applique dès qu’elle arrive ; aucune ne retient l’espace, ni ne l’empêche de s’afficher.
+      const startedTheme = get().theme;
+      const startedFollowing = get().themeFollowsSystem;
+      void preference<Theme>("appearance.theme").then((theme) => {
+        // Pas lue, ou choisie entre-temps par l’utilisateur : ce qui est à l’écran reste.
+        if (theme === undefined || get().theme !== startedTheme || get().themeFollowsSystem !== startedFollowing)
+          return;
+        const resolved = theme ?? systemTheme();
+        applyTheme(resolved, get().snapshot?.accent);
+        set({ theme: resolved, themeFollowsSystem: theme === null });
       });
+      const startedCollapsed = get().sidebarCollapsed;
+      void preference<boolean>("shell.sidebarCollapsed").then((collapsed) => {
+        if (typeof collapsed === "boolean" && get().sidebarCollapsed === startedCollapsed)
+          set({ sidebarCollapsed: collapsed });
+      });
+      const recent = preference<RecentSpace[]>(RECENT_KEY).then((spaces) => {
+        if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
+      });
+      listenToCore();
+      const request = snapshotRequest();
+      // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir.
+      const snapshot = isSecondaryWindow()
+        ? await invoke<Snapshot | null>("space.snapshot").catch(() => null)
+        : await invoke<Snapshot | null>("space.restore");
+      // Sans espace à rouvrir, l’accueil dépend des espaces récents (premier démarrage ou non) : il les attend.
+      if (!snapshot) await recent;
+      applyTheme(get().theme, snapshot?.accent);
+      if (snapshotArrives(request)) set({ info, snapshot, startupError: null });
+      else set({ info, startupError: null });
       if (snapshot && !isSecondaryWindow()) rememberSpace(snapshot);
       window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
         if (!get().themeFollowsSystem) return;
         applyTheme(systemTheme(), get().snapshot?.accent);
         set({ theme: systemTheme() });
-      });
-      // Les écritures de l’agent arrivent en rafale : une seule relecture une fois le dossier au calme.
-      onNativeEvent("space:changed", () => {
-        clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(() => void get().refresh(), 150);
-      });
-      // Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
-      // plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
-      onNativeEvent("space:switched", () => {
-        if (pageWindowReference()) return;
-        void invoke<Snapshot>("space.snapshot").then(
-          (snapshot) => {
-            if (snapshot.path === get().snapshot?.path) return;
-            applyTheme(get().theme, snapshot.accent);
-            set((state) => ({ snapshot, revision: state.revision + 1, view: { kind: "agent" } }));
-          },
-          () => set({ snapshot: null, view: { kind: "agent" } }),
-        );
-      });
-      // Données d’exemple activées ou quittées ailleurs (fiche du module, autre fenêtre) : la vue est relue, et seules
-      // les pages du module se rechargent (leur adresse change).
-      onNativeEvent("examples:changed", () => {
-        if (!get().snapshot) return;
-        void invoke<Snapshot>("space.snapshot").then(
-          (snapshot) => set({ snapshot }),
-          () => undefined,
-        );
-      });
-      // Une instance ajoutée ou retirée change les sections par instance : le menu est relu, sans recharger les
-      // pages ouvertes.
-      onNativeEvent("clients:changed", () => {
-        if (!get().snapshot) return;
-        void invoke<Snapshot>("space.snapshot").then(
-          (snapshot) => set({ snapshot }),
-          () => undefined,
-        );
       });
     } catch (error) {
       set({ startupError: error instanceof Error ? error.message : String(error), snapshot: null });
@@ -226,8 +272,10 @@ export const useShell = create<ShellState>((set, get) => ({
   async refresh() {
     if (!get().snapshot) return;
     // Les migrations écrites par l’agent passent dès qu’elles apparaissent : la page qui en dépend peut s’afficher.
-    await invoke("db.applyMigrations").catch(() => undefined);
+    const request = snapshotRequest();
+    await invoke("db.applyMigrations").catch((error: unknown) => console.warn("Migrations non appliquées :", error));
     const snapshot = await invoke<Snapshot>("space.snapshot");
+    if (!snapshotArrives(request)) return;
     applyTheme(get().theme, snapshot.accent);
     set((state) => ({ snapshot, revision: state.revision + 1 }));
     // Un espace renommé garde son nouveau nom dans la liste des récents.
@@ -240,6 +288,7 @@ export const useShell = create<ShellState>((set, get) => ({
       "space.open",
       options?.existing ? { path, name, existing: true } : { path, name },
     );
+    snapshotReplaced();
     applyTheme(get().theme, snapshot.accent);
     set((state) => ({ snapshot, revision: state.revision + 1, view: { kind: "agent" } }));
     rememberSpace(snapshot);
@@ -255,6 +304,7 @@ export const useShell = create<ShellState>((set, get) => ({
 
   async closeSpace() {
     await invoke("space.close");
+    snapshotReplaced();
     set({ snapshot: null, view: { kind: "agent" } });
   },
 
@@ -330,16 +380,49 @@ export const useShell = create<ShellState>((set, get) => ({
   toggleSidebar() {
     const sidebarCollapsed = !get().sidebarCollapsed;
     set({ sidebarCollapsed });
-    void invoke("settings.set", { key: "shell.sidebarCollapsed", value: sidebarCollapsed });
+    void keepPreference("shell.sidebarCollapsed", sidebarCollapsed, "Le menu replié n’a pas été enregistré");
   },
 
   setTheme(theme) {
     const resolved = theme ?? systemTheme();
     applyTheme(resolved, get().snapshot?.accent);
     set({ theme: resolved, themeFollowsSystem: theme === null });
-    void invoke("settings.set", { key: "appearance.theme", value: theme });
+    void keepPreference("appearance.theme", theme, "Le thème n’a pas été enregistré");
   },
 }));
+
+/** Suit les événements du cœur, avant même le premier affichage : un changement pendant le démarrage se voit. */
+function listenToCore() {
+  // Un second démarrage remplace les abonnements du premier : jamais deux relectures par événement.
+  for (const stop of stopListening) stop?.();
+  const { getState: get, setState: set } = useShell;
+  stopListening = [onNativeEvent("space:changed", scheduleRefresh)];
+  // Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
+  // plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
+  const switched = () => {
+    if (pageWindowReference()) return;
+    // Pendant le démarrage, `space.restore` rend lui-même l’espace ouvert.
+    if (get().snapshot === undefined) return;
+    const request = snapshotRequest();
+    void invoke<Snapshot>("space.snapshot").then(
+      (snapshot) => {
+        if (!snapshotArrives(request) || snapshot.path === get().snapshot?.path) return;
+        applyTheme(get().theme, snapshot.accent);
+        set((state) => ({ snapshot, revision: state.revision + 1, view: { kind: "agent" } }));
+      },
+      () => {
+        if (snapshotArrives(request)) set({ snapshot: null, view: { kind: "agent" } });
+      },
+    );
+  };
+  stopListening.push(onNativeEvent("space:switched", switched));
+  // Données d’exemple activées ou quittées ailleurs (fiche du module, autre fenêtre) : la vue est relue, et seules
+  // les pages du module se rechargent (leur adresse change).
+  stopListening.push(onNativeEvent("examples:changed", rereadSnapshot));
+  // Une instance ajoutée ou retirée change les sections par instance : le menu est relu, sans recharger les
+  // pages ouvertes.
+  stopListening.push(onNativeEvent("clients:changed", rereadSnapshot));
+}
 
 /** Place l’espace ouvert en tête des récents, avec son nom du moment. */
 function rememberSpace(snapshot: Pick<Snapshot, "path" | "name">) {
@@ -361,9 +444,11 @@ let recentWrites: Promise<unknown> = Promise.resolve();
 function updateRecents(change: (spaces: RecentSpace[]) => RecentSpace[]) {
   useShell.setState({ recentSpaces: change(useShell.getState().recentSpaces) });
   recentWrites = recentWrites.then(async () => {
-    const stored = await quietly(() => invoke<RecentSpace[] | null>("settings.get", { key: RECENT_KEY }));
+    const stored = await preference<RecentSpace[]>(RECENT_KEY);
+    // La liste enregistrée n’a pas pu être lue : écrire celle d’ici effacerait peut-être des espaces.
+    if (stored === undefined) return;
     const recentSpaces = change(Array.isArray(stored) ? stored : useShell.getState().recentSpaces);
     useShell.setState({ recentSpaces });
-    await quietly(() => invoke("settings.set", { key: RECENT_KEY, value: recentSpaces }));
+    await keepPreference(RECENT_KEY, recentSpaces, "Les espaces récents n’ont pas été enregistrés");
   });
 }

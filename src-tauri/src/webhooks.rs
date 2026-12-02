@@ -258,7 +258,7 @@ async fn receive(
     let summary = format!("reçu → fonction {reference}");
     let started = Instant::now();
     // La fonction tourne dans sa propre tâche : si l’émetteur n’attend plus, elle continue et se journalise seule.
-    let task = tokio::spawn({
+    let task = crate::blocking::spawn({
         let state = state.clone();
         let reference = reference.clone();
         async move {

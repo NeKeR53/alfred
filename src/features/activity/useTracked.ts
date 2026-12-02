@@ -19,8 +19,10 @@ const openJobs = jobsStore("*");
 export const TRACK_STORES = [automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore] as const;
 
 export function useTracked(): {
-  /** `undefined` tant que les automatisations ne sont pas lues (le reste s’ajoute à son arrivée). */
+  /** Ce qui est déjà lu ; `undefined` tant que rien ne l’est. Chaque domaine s’ajoute à son arrivée. */
   items: Tracked[] | undefined;
+  /** Vrai quand chaque domaine a répondu (valeur ou échec) : sans élément, il n’y en a vraiment aucun. */
+  complete: boolean;
   /** Les lectures en échec, en clair. */
   errors: string[];
   /** Dernière lecture des automatisations (ms). */
@@ -31,20 +33,22 @@ export function useTracked(): {
   const automationsError = automationsStore.use((state) => state.error);
   const updatedAt = automationsStore.use((state) => state.updatedAt);
   const runs = runsStore.use((state) => state.data);
+  const runsError = runsStore.use((state) => state.error);
   const states = statesStore.use((state) => state.data);
   const statesError = statesStore.use((state) => state.error);
   const jobs = openJobs.use((state) => state.data);
   const jobsError = openJobs.use((state) => state.error);
   const kept = keptStore.use((state) => state.data);
+  const keptError = keptStore.use((state) => state.error);
   const syncs = teamSyncStore.use((state) => state.data);
   const syncError = teamSyncStore.use((state) => state.error);
   const modules = useShell((state) => state.snapshot?.modules);
 
   const items = useMemo(
     () =>
-      automations
+      automations || states || jobs || syncs || kept
         ? tracked({
-            automations: unify(automations, runs),
+            automations: automations ? unify(automations, runs) : undefined,
             refreshers: states?.refreshers,
             jobs,
             syncs,
@@ -59,9 +63,18 @@ export function useTracked(): {
     automationsError && `les automatisations (${automationsError})`,
     statesError && `les états (${statesError})`,
     jobsError && `les tâches de fond (${jobsError})`,
+    keptError && `les scripts gardés (${keptError})`,
+    runsError && `les dernières exécutions (${runsError})`,
     syncError && `le partage en équipe (${syncError})`,
   ].filter((error): error is string => Boolean(error));
-  return { items, errors, updatedAt };
+  const complete = [
+    automations ?? automationsError,
+    states ?? statesError,
+    jobs ?? jobsError,
+    kept ?? keptError,
+    syncs ?? syncError,
+  ].every((answer) => answer !== undefined);
+  return { items, complete, errors, updatedAt };
 }
 
 /** Ce qui demande l’attention, pour le compteur de l’entrée Activité : les éléments en échec. */

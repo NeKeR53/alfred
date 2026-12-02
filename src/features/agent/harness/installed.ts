@@ -11,12 +11,40 @@ import type { Provider } from "./types";
 export const ALL_PROVIDERS: readonly Provider[] = ["claude", "codex", "opencode"];
 
 export type Probe =
-  | { status: "loading" }
-  | { status: "ready"; value: ProbeResult }
-  | { status: "error"; message: string };
+  /** `known` : le résultat d’avant, gardé pendant une nouvelle vérification. */
+  { status: "loading"; known?: Probe } | { status: "ready"; value: ProbeResult } | { status: "error"; message: string };
 
 interface HarnessesState {
   probes: Partial<Record<Provider, Probe>>;
+}
+
+/**
+ * Harnais trouvés au lancement précédent, sur ce poste : l’Agent et ses conversations s’affichent avec eux, sans
+ * attendre que chaque CLI ait répondu ; la vérification du lancement les remplace.
+ */
+const REMEMBERED_KEY = "alfred.agents.installed";
+
+function rememberedProviders(): Provider[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(REMEMBERED_KEY) ?? "[]");
+    return Array.isArray(value) ? ALL_PROVIDERS.filter((provider) => value.includes(provider)) : [];
+  } catch {
+    // Stockage indisponible : comme au premier lancement, la vérification décide.
+    return [];
+  }
+}
+
+function rememberProviders(probes: Partial<Record<Provider, Probe>>) {
+  const before = rememberedProviders();
+  const next = ALL_PROVIDERS.filter((provider) => {
+    const state = probes[provider];
+    return state?.status === "ready" ? state.value.installed : before.includes(provider);
+  });
+  try {
+    localStorage.setItem(REMEMBERED_KEY, JSON.stringify(next));
+  } catch {
+    // Sans stockage, le prochain lancement vérifie d’abord.
+  }
 }
 
 export const useHarnesses = create<HarnessesState>(() => ({ probes: {} }));
@@ -25,7 +53,8 @@ export const useHarnesses = create<HarnessesState>(() => ({ probes: {} }));
 export function checkHarnesses(): Promise<void> {
   return Promise.all(
     ALL_PROVIDERS.map(async (provider) => {
-      useHarnesses.setState((state) => ({ probes: { ...state.probes, [provider]: { status: "loading" } } }));
+      const known = useHarnesses.getState().probes[provider];
+      useHarnesses.setState((state) => ({ probes: { ...state.probes, [provider]: { status: "loading", known } } }));
       let result: Probe;
       try {
         result = { status: "ready", value: await probe(provider) };
@@ -33,6 +62,7 @@ export function checkHarnesses(): Promise<void> {
         result = { status: "error", message: error instanceof Error ? error.message : String(error) };
       }
       useHarnesses.setState((state) => ({ probes: { ...state.probes, [provider]: result } }));
+      rememberProviders(useHarnesses.getState().probes);
     }),
   ).then(() => undefined);
 }
@@ -47,10 +77,13 @@ export function installedOf(probes: Partial<Record<Provider, Probe>>): Provider[
     return state && state.status !== "loading";
   });
   if (!known) {
-    // Pendant une nouvelle vérification, on garde ce qu’on savait déjà.
+    // Pendant une vérification, on garde ce qu’on savait déjà : de cette session, sinon du lancement précédent.
+    const remembered = rememberedProviders();
     const previous = ALL_PROVIDERS.filter((provider) => {
       const state = probes[provider];
-      return state?.status === "ready" && state.value.installed;
+      const known = state?.status === "loading" ? state.known : state;
+      if (known?.status === "ready") return known.value.installed;
+      return known?.status === "error" || remembered.includes(provider);
     });
     return previous.length > 0 ? previous : null;
   }

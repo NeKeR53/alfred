@@ -203,7 +203,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         current.downloading = Some((0, MODEL_SIZE_MB * 1024 * 1024));
         current.error = None;
     }
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         let result = fetch_all(&state).await;
         if let Ok(mut current) = model_state().lock() {
             current.downloading = None;
@@ -523,7 +523,7 @@ pub fn kick() {
 
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
             let Some(space) = state.try_space() else { continue };

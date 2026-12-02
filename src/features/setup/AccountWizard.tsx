@@ -13,6 +13,7 @@ import { Button, Checkbox, RadioButtonGroup, TextInput } from "socle-ui";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
+import { notify } from "../../shell/notifications";
 import { urlError } from "../clients/AccountEditor";
 import {
   type AuthType,
@@ -207,16 +208,25 @@ export function AccountWizard({
   const browser = method?.type === "oauth2";
 
   // L’identifiant enregistré se montre à nouveau quand on reprend un compte ; le secret, jamais.
+  const loginField = fields.login?.name;
   useEffect(() => {
     const secretId = editing?.secret;
-    if (!secretId || !fields.login) return;
+    if (!secretId || !loginField) return;
     void listVault()
       .then((entries) => {
         const entry = entries.find((item) => item.id === secretId);
-        if (entry && fields.login) setLogin(entry.meta[fields.login.name] ?? "");
+        // Un identifiant déjà tapé n’est pas remplacé par celui qui arrive.
+        if (entry) setLogin((typed) => typed || (entry.meta[loginField] ?? ""));
       })
-      .catch(() => undefined);
-  }, [editing?.secret, fields.login]);
+      .catch((failure: unknown) =>
+        notify({
+          title: "Le coffre n’a pas pu être lu",
+          description: failure instanceof Error ? failure.message : String(failure),
+          tone: "error",
+          dedupeKey: "coffre:lecture",
+        }),
+      );
+  }, [editing?.secret, loginField]);
 
   // Retour de la connexion dans le navigateur : dès que le compte est connecté, je le teste.
   const target = saved.current;

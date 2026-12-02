@@ -4,7 +4,7 @@
  * et la couleur d’accent, puis l’ordre du menu.
  */
 import { ArrowRightLeft, FolderOpen, FolderSearch, History, House, Pencil, Undo2, type X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   type ColorScheme,
@@ -20,6 +20,7 @@ import {
 } from "socle-ui";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { type Commit, type ResolvedPage, SECTION_COLORS, type SectionColor, type Snapshot } from "../../lib/types";
+import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { startWelcome } from "../../shell/welcome/store";
@@ -125,27 +126,38 @@ export function useList<Item>(
   events: string[],
   space: string | undefined,
 ) {
-  const [items, setItems] = useState<Item[]>();
+  const [items, setItems] = useLastKnown<Item[] | undefined>(`liste/${command}/${JSON.stringify(args)}`, undefined);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   const key = JSON.stringify(args);
   const eventKey = events.join(",");
 
+  // Une réponse plus ancienne que celle affichée, ou d’un autre espace, ne la remplace pas.
+  const asked = useRef(0);
+  const applied = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `space` relance la lecture quand l’espace change.
   const load = useCallback(async () => {
+    const request = ++asked.current;
     setLoading(true);
     try {
-      setItems(await invoke<Item[]>(command, JSON.parse(key)));
+      const next = await invoke<Item[]>(command, JSON.parse(key));
+      if (request < applied.current) return;
+      applied.current = request;
+      setItems(next);
       setError(undefined);
     } catch (failure) {
+      if (request < applied.current) return;
+      applied.current = request;
       setError(errorMessage(failure));
     } finally {
-      setLoading(false);
+      if (request === asked.current) setLoading(false);
     }
-  }, [command, key, space]);
+  }, [command, key, space, setItems]);
 
   useEffect(() => {
     if (!space) return;
+    applied.current = asked.current + 1;
+    asked.current = applied.current;
     void load();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stops = eventKey

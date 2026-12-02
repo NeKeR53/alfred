@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type SettingsSection, useOpenForm } from "socle-ui";
 import { invoke } from "../../lib/native";
+import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 
 export interface ModelSource {
@@ -40,7 +41,7 @@ const normalize = (address: string) => address.trim().replace(/\/+$/, "");
  * (Artifactory…), avec un jeton facultatif rangé dans le trousseau. `edit` ouvre le formulaire en modale.
  */
 export function useModelSource() {
-  const [source, setSource] = useState<ModelSource>();
+  const [source, setSource] = useLastKnown<ModelSource | undefined>("modeles/source", undefined);
   const [error, setError] = useState<string>();
   const openForm = useOpenForm();
 
@@ -51,7 +52,7 @@ export function useModelSource() {
     } catch (failure) {
       setError(errorMessage(failure));
     }
-  }, []);
+  }, [setSource]);
 
   useEffect(() => {
     void load();

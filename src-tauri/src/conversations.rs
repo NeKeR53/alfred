@@ -239,7 +239,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let db = db(state)?;
             let text: Option<String> =
                 db.query_row("SELECT data FROM conversations WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
-            Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
+            // Absente : `null`. Illisible : une erreur, sinon la coquille la croirait vide et l’écraserait.
+            match text {
+                Some(text) => serde_json::from_str(&text)
+                    .map_err(|error| AppError::new(format!("Cette conversation est illisible : {error}"))),
+                None => Ok(Value::Null),
+            }
         })(),
         "conversations.save" => (|| {
             let conversation = args.get("conversation").cloned().unwrap_or(Value::Null);

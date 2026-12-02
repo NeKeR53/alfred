@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../lib/native";
 import { findPage } from "./navigationLayout";
+import { notify } from "./notifications";
 import { useShell } from "./store";
 
 export type MenuEntryStatus = "ok" | "warning" | "error" | "running" | "waiting";
@@ -50,21 +51,30 @@ let started = false;
 export function startMenuZones() {
   if (started) return;
   started = true;
-  const load = () =>
+  // Une lecture dépassée (événement reçu depuis, autre espace ouvert) ne remplace rien.
+  let version = 0;
+  const load = () => {
+    const read = ++version;
     void invoke<Record<string, MenuZone>>("menuZones.list").then(
-      (zones) => useMenuZones.setState({ zones: zones ?? {} }),
-      () => useMenuZones.setState({ zones: {} }),
+      (zones) => {
+        if (read === version) useMenuZones.setState({ zones: zones ?? {} });
+      },
+      // Pas lus : ce qui est affiché reste ; le prochain événement les remplace.
+      (error: unknown) => console.warn("menuZones.list :", error),
     );
-  onNativeEvent("menuZones:changed", (payload) =>
-    useMenuZones.setState({ zones: (payload as Record<string, MenuZone> | null) ?? {} }),
-  );
+  };
+  onNativeEvent("menuZones:changed", (payload) => {
+    version++;
+    useMenuZones.setState({ zones: (payload as Record<string, MenuZone> | null) ?? {} });
+  });
   let path = useShell.getState().snapshot?.path;
   if (path) load();
   useShell.subscribe((state) => {
     if (state.snapshot?.path === path) return;
     path = state.snapshot?.path;
+    version++;
+    useMenuZones.setState({ zones: {} });
     if (path) load();
-    else useMenuZones.setState({ zones: {} });
   });
 }
 
@@ -91,8 +101,19 @@ export function moveEntry(zonePage: string, zone: MenuZone, id: string, step: -1
   if (index < 0 || target < 0 || target >= ids.length) return false;
   [ids[index], ids[target]] = [ids[target], ids[index]];
   // Affiché tout de suite ; Rust confirme par `menuZones:changed`.
-  useMenuZones.setState((state) => ({ zones: { ...state.zones, [zonePage]: { ...zone, userOrder: ids } } }));
-  void invoke("menuZones.reorder", { page: zonePage, order: ids }).catch(() => undefined);
+  const moved = { ...zone, userOrder: ids };
+  useMenuZones.setState((state) => ({ zones: { ...state.zones, [zonePage]: moved } }));
+  void invoke("menuZones.reorder", { page: zonePage, order: ids }).catch((error: unknown) => {
+    // Refusé : l’ordre d’avant revient, sauf si la zone a changé entre-temps.
+    useMenuZones.setState((state) =>
+      state.zones[zonePage] === moved ? { zones: { ...state.zones, [zonePage]: zone } } : {},
+    );
+    notify({
+      title: "L’entrée n’a pas été déplacée",
+      description: error instanceof Error ? error.message : String(error),
+      tone: "error",
+    });
+  });
   return true;
 }
 

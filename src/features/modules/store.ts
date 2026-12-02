@@ -6,11 +6,14 @@
  * - Les événements du cœur sont regroupés (250 ms) : une rafale ne relit qu’une fois.
  * - Une action ne relit rien : elle attend l’événement que le cœur émet après elle.
  * - Une seule vérification réseau des marketplaces : à l’ouverture d’Alfred, toutes les 30 minutes, et au bouton.
+ *   Ce que le cœur sait déjà s’affiche sans l’attendre, et chaque lecture s’affiche dès son arrivée : une commande
+ *   muette ou en échec ne retient que sa propre donnée, qui garde sa dernière valeur.
  * - Un partage en équipe qui passe en échec produit une notification.
  */
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import { type ClientsOverview, deleteClient, deleteInstance, listClients, testClient } from "../clients/api";
 import { deleteVaultEntry, listVault, type VaultEntry } from "../vault/api";
 import {
@@ -100,7 +103,20 @@ const EVENTS = [
   "folders:revoked",
 ];
 export const BATCH_MS = 250;
+/** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
+export const BATCH_MAX_WAIT_MS = 1_000;
 export const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+/** Parties lues séparément : une partie en échec ne vide ni ne retient les autres. */
+export type ModulesPart =
+  | "overview"
+  | "updates"
+  | "publications"
+  | "marketplaces"
+  | "catalog"
+  | "accounts"
+  | "python"
+  | "folders";
 
 interface ModulesState {
   /** `undefined` avant la première lecture. */
@@ -116,8 +132,10 @@ interface ModulesState {
   folders: Record<string, GrantedFolder[]>;
   /** Lecture en cours, avec des données déjà là. */
   loading: boolean;
-  /** Dernier échec de lecture, ou `undefined`. */
+  /** Dernier échec de lecture, ou `undefined` ; les parties lues restent affichées. */
   error: string | undefined;
+  /** Échec de lecture de chaque partie ; une partie absente a réussi sa dernière lecture. */
+  failures: Partial<Record<ModulesPart, string>>;
   /** Date de la dernière lecture réussie. */
   updatedAt: number | undefined;
   /** Vérification réseau des marketplaces en cours. */
@@ -162,20 +180,88 @@ export const moduleActions = {
 };
 
 let generation = 0;
+/** Dernière lecture affichée de chaque partie : une réponse plus ancienne, arrivée après, ne la remplace pas. */
+const applied: Partial<Record<ModulesPart, number>> = {};
 let catalogWanted = false;
 
-async function readCatalog(marketplaces: Marketplace[]): Promise<CatalogEntry[]> {
-  const lists = await Promise.all(
-    marketplaces.map(async (marketplace) => {
-      const modules = await marketplaceApi.modules(marketplace.id).catch(() => [] as CatalogModule[]);
-      return modules.map((module) => ({ key: `${marketplace.id}/${module.id}`, marketplace, module }));
-    }),
-  );
-  return lists.flat();
+const ORDER: ModulesPart[] = [
+  "overview",
+  "marketplaces",
+  "accounts",
+  "updates",
+  "catalog",
+  "publications",
+  "python",
+  "folders",
+];
+
+/** Les échecs après la lecture d’une partie, et celui à montrer. */
+function withFailure(current: ModulesState["failures"], part: ModulesPart, failure: string | undefined) {
+  const failures: ModulesState["failures"] = { ...current };
+  if (failure === undefined) delete failures[part];
+  else failures[part] = failure;
+  const first = ORDER.find((candidate) => failures[candidate] !== undefined);
+  return { failures, error: first ? failures[first] : undefined };
 }
 
-const readFolders = (module: string) =>
-  invoke<GrantedFolder[]>("folders.list", { module }).catch(() => [] as GrantedFolder[]);
+/** Lit une partie et l’affiche dès son arrivée ; un échec garde la dernière valeur et se voit dans `error`. */
+async function readPart<T>(
+  part: ModulesPart,
+  request: number,
+  read: () => Promise<T>,
+  show: (value: T) => Partial<ModulesState>,
+): Promise<T | undefined> {
+  const settle = (patch: Partial<ModulesState>, failure: string | undefined) => {
+    if (request < (applied[part] ?? 0)) return;
+    applied[part] = request;
+    useModules.setState((state) => ({ ...patch, ...withFailure(state.failures, part, failure) }));
+  };
+  try {
+    const value = await read();
+    settle(show(value), undefined);
+    return value;
+  } catch (failure) {
+    settle({}, errorMessage(failure));
+    return undefined;
+  }
+}
+
+/** Le catalogue : chaque marketplace s’affiche dès qu’il est lu ; un marketplace en échec garde ses lignes. */
+function readCatalog(marketplaces: Marketplace[], request: number) {
+  return readPart(
+    "catalog",
+    request,
+    async () => {
+      const known = useModules.getState().catalog ?? [];
+      const failed: string[] = [];
+      const lists = await Promise.all(
+        marketplaces.map(async (marketplace) => {
+          try {
+            const modules = await marketplaceApi.modules(marketplace.id);
+            return modules.map(
+              (module: CatalogModule): CatalogEntry => ({
+                key: `${marketplace.id}/${module.id}`,
+                marketplace,
+                module,
+              }),
+            );
+          } catch (failure) {
+            failed.push(`${marketplace.name} : ${errorMessage(failure)}`);
+            return known.filter((entry) => entry.marketplace.id === marketplace.id);
+          }
+        }),
+      );
+      const catalog = lists.flat();
+      if (failed.length === 0) return catalog;
+      if (request >= (applied.catalog ?? 0)) useModules.setState({ catalog });
+      throw new Error(failed.join(" · "));
+    },
+    (catalog) => ({ catalog }),
+  );
+}
+
+/** Dossiers d’un module, pour sa fiche ; un échec garde les dossiers connus. */
+const readFolders = (module: string) => invoke<GrantedFolder[]>("folders.list", { module });
 
 /** Partages passés en échec depuis la lecture précédente. */
 export function newShareFailures(before: ModuleOverview[] | undefined, after: ModuleOverview[]): ModuleOverview[] {
@@ -199,82 +285,84 @@ export const useModules = create<ModulesState>((set, get) => ({
   folders: {},
   loading: false,
   error: undefined,
+  failures: {},
   updatedAt: undefined,
   checking: false,
 
   async reload() {
     const request = ++generation;
     set({ loading: true });
-    try {
-      const known = Object.keys(get().folders);
-      const [overview, updates, publications, marketplaces, clients, vault, python, folders] = await Promise.all([
-        invoke<{ modules: ModuleOverview[] }>("modules.overview"),
-        marketplaceApi.updates(false),
-        marketplaceApi.publications().catch(() => [] as ModulePublication[]),
-        marketplaceApi.list(),
-        listClients(),
-        listVault(),
-        invoke<{ envs: PythonEnv[] }>("python.envs")
-          .then((result) => result.envs)
-          .catch(() => [] as PythonEnv[]),
-        Promise.all(known.map((module) => readFolders(module))),
-      ]);
-      const catalog = catalogWanted ? await readCatalog(marketplaces) : get().catalog;
-      // Une réponse dépassée par une lecture plus récente ne l’écrase pas.
-      if (request !== generation) return;
-      const before = get().overview;
-      set({
-        overview: overview.modules,
-        updates,
-        publications,
-        marketplaces,
-        catalog,
-        accounts: { clients, vault },
-        python,
-        folders: Object.fromEntries(known.map((module, index) => [module, folders[index] ?? []])),
-        loading: false,
-        error: undefined,
-        updatedAt: Date.now(),
-      });
-      for (const failed of newShareFailures(before, overview.modules)) {
-        notify({
-          title: `Partage de ${failed.name} en échec`,
-          description: failed.share?.lastError ?? undefined,
-          tone: "error",
-          source: "Modules",
-          action: { label: "Ouvrir la fiche", run: () => openModulesHook.current?.(failed.module) },
-        });
-      }
-    } catch (failure) {
-      if (request === generation) set({ loading: false, error: errorMessage(failure) });
-    }
+    await Promise.all([
+      readOverview(request),
+      readSources(request, () => marketplaceApi.updates(false)),
+      readPart("publications", request, marketplaceApi.publications, (publications) => ({ publications })),
+      readPart(
+        "accounts",
+        request,
+        async () => {
+          const [clients, vault] = await Promise.all([listClients(), listVault()]);
+          return { clients, vault };
+        },
+        (accounts) => ({ accounts }),
+      ),
+      readPart(
+        "python",
+        request,
+        () => invoke<{ envs: PythonEnv[] }>("python.envs"),
+        ({ envs }) => ({ python: envs }),
+      ),
+      // Les seules fiches ouvertes : le cœur n’a pas de lecture groupée pour une partie des modules.
+      ...Object.keys(get().folders).map((module) => get().loadFolders(module)),
+    ]);
+    if (request === generation) set({ loading: false });
   },
 
   async check() {
     if (get().checking) return;
     set({ checking: true });
+    let updates: ModuleUpdate[] | undefined;
     try {
       // Un marketplace injoignable garde son erreur dans la liste ; les autres sont vérifiés quand même.
-      await marketplaceApi.updates(true);
+      updates = await marketplaceApi.updates(true);
     } catch (failure) {
       notify({ title: "Vérification des mises à jour impossible", description: errorMessage(failure), tone: "error" });
     } finally {
       set({ checking: false });
     }
-    // La vérification réseau n’émet aucun événement : la relecture est la sienne, pas un doublon.
-    await get().reload();
+    // La vérification réseau n’émet aucun événement. Elle ne change que ce qui vient des marketplaces : le reste
+    // (comptes, coffre, Python, dossiers, publications) n’est pas relu.
+    const request = ++generation;
+    const checked = updates;
+    await Promise.all([
+      readOverview(request),
+      readSources(request, checked ? async () => checked : () => marketplaceApi.updates(false)),
+    ]);
+    if (request === generation) set({ loading: false });
   },
 
   async loadCatalog() {
     catalogWanted = true;
-    const marketplaces = get().marketplaces ?? (await marketplaceApi.list());
-    const catalog = await readCatalog(marketplaces);
-    set({ marketplaces, catalog });
+    const request = ++generation;
+    const known = get().marketplaces;
+    const marketplaces =
+      known ??
+      (await readPart("marketplaces", request, marketplaceApi.list, (list) => ({ marketplaces: list }))) ??
+      get().marketplaces;
+    if (marketplaces) await readCatalog(marketplaces, request);
   },
 
   async loadFolders(module) {
-    const folders = await readFolders(module);
-    set((state) => ({ folders: { ...state.folders, [module]: folders } }));
+    try {
+      const folders = await readFolders(module);
+      set((state) => ({
+        folders: { ...state.folders, [module]: folders },
+        ...withFailure(state.failures, "folders", undefined),
+      }));
+    } catch (failure) {
+      // Les dossiers connus restent ; l’échec se voit.
+      const text = errorMessage(failure);
+      set((state) => withFailure(state.failures, "folders", text));
+    }
   },
 
   async addMarketplace(url) {
@@ -290,6 +378,37 @@ export const useModules = create<ModulesState>((set, get) => ({
     await get().reload();
   },
 }));
+
+/** L’état des modules, calculé par le cœur ; un partage qui passe en échec prévient. */
+async function readOverview(request: number) {
+  const before = useModules.getState().overview;
+  const read = await readPart(
+    "overview",
+    request,
+    () => invoke<{ modules: ModuleOverview[] }>("modules.overview"),
+    ({ modules }) => ({ overview: modules, updatedAt: Date.now() }),
+  );
+  if (!read || useModules.getState().overview !== read.modules) return;
+  for (const failed of newShareFailures(before, read.modules)) {
+    notify({
+      title: `Partage de ${failed.name} en échec`,
+      description: failed.share?.lastError ?? undefined,
+      tone: "error",
+      source: "Modules",
+      action: { label: "Ouvrir la fiche", run: () => openModulesHook.current?.(failed.module) },
+    });
+  }
+}
+
+/** Ce qui vient des marketplaces : les mises à jour, les marketplaces branchés, et le catalogue s’il est ouvert. */
+async function readSources(request: number, updates: () => Promise<ModuleUpdate[]>) {
+  await Promise.all([
+    readPart("updates", request, updates, (list) => ({ updates: list })),
+    readPart("marketplaces", request, marketplaceApi.list, (marketplaces) => ({ marketplaces })).then((marketplaces) =>
+      catalogWanted && marketplaces ? readCatalog(marketplaces, request) : undefined,
+    ),
+  ]);
+}
 
 /** Ouverture d’une fiche depuis une notification ; fournie par la page Modules (évite une dépendance circulaire). */
 export const openModulesHook: { current: ((module: string) => void) | undefined } = { current: undefined };
@@ -310,11 +429,30 @@ export function startModules(): () => void {
   users += 1;
   if (users === 1) {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let waitingSince: number | undefined;
     const schedule = () => {
+      const now = Date.now();
+      waitingSince ??= now;
       clearTimeout(timer);
-      timer = setTimeout(() => void useModules.getState().reload(), BATCH_MS);
+      timer = setTimeout(
+        () => {
+          waitingSince = undefined;
+          void useModules.getState().reload();
+        },
+        Math.min(BATCH_MS, Math.max(0, waitingSince + BATCH_MAX_WAIT_MS - now)),
+      );
     };
     const stops = EVENTS.map((name) => onNativeEvent(name, schedule));
+    // Un autre espace de travail : les modules et les comptes du précédent ne s’affichent plus, puis tout se relit.
+    stops.push(
+      useShell.subscribe((state, before) => {
+        if (state.snapshot?.path === before.snapshot?.path || !before.snapshot) return;
+        forgetModules();
+        schedule();
+      }),
+    );
+    // Ce que le cœur sait déjà, tout de suite ; le réseau en arrière-plan.
+    void useModules.getState().reload();
     void useModules.getState().check();
     const interval = setInterval(() => void useModules.getState().check(), CHECK_INTERVAL_MS);
     stop = () => {
@@ -332,13 +470,11 @@ export function startModules(): () => void {
   };
 }
 
-/** Remet la couche à zéro (tests). */
-export function resetModules() {
-  stop?.();
-  stop = undefined;
-  users = 0;
-  generation = 0;
-  catalogWanted = false;
+/** Oublie tout ce qui a été lu ; une lecture en cours ne s’affichera plus. */
+function forgetModules() {
+  generation++;
+  for (const part of ORDER) applied[part] = generation + 1;
+  generation++;
   useModules.setState({
     overview: undefined,
     updates: [],
@@ -350,7 +486,17 @@ export function resetModules() {
     folders: {},
     loading: false,
     error: undefined,
+    failures: {},
     updatedAt: undefined,
-    checking: false,
   });
+}
+
+/** Remet la couche à zéro (tests). */
+export function resetModules() {
+  stop?.();
+  stop = undefined;
+  users = 0;
+  catalogWanted = false;
+  forgetModules();
+  useModules.setState({ checking: false });
 }

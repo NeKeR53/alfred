@@ -277,7 +277,7 @@ pub fn kick() {
 
 /// Démarre la boucle qui fait avancer les tâches de l’espace ouvert.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(5), runner().wake.notified()).await;
             if let Some(space) = state.try_space() {
@@ -324,7 +324,7 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
         db.execute("UPDATE _alfred_jobs SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::app_db::now()])?;
         let state = state.clone();
         let space = space.clone();
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             run_job(&state, &space, &id).await;
             if let Ok(mut running) = runner().running.lock() {
                 running.retain(|(running_id, _)| running_id != &id);

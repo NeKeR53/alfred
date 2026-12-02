@@ -34,8 +34,8 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { AutomationForm } from "../automations/AutomationForm";
 import { automationsStore } from "../automations/store";
-import { isFailure, JOURNAL_KINDS, journalLines } from "../journal/lines";
-import { journalStore } from "../journal/store";
+import { JOURNAL_KINDS, journalLines } from "../journal/lines";
+import { journalStore, runsStore } from "../journal/store";
 import { acceptKept, removeKept } from "../scripts/store";
 import { ageOptions } from "../states/model";
 import { chooseMaxAge, statesStore } from "../states/store";
@@ -50,9 +50,6 @@ export const ACTIVITY_VIEWS: Array<{ id: ActivityTab; label: string; closable: f
   { id: "track", label: "Suivi", closable: false },
   { id: "history", label: "Historique", closable: false },
 ];
-
-/** Kinds du journal qui sont des exécutions d’éléments suivis. */
-const RUN_KINDS = new Set(["automation", "schedule", "webhook", "job", "sync"]);
 
 /** L’heure, rafraîchie régulièrement : « il y a 3 min » avance seul. */
 function useNow(every = 30_000) {
@@ -120,9 +117,10 @@ interface RunRow {
 
 /** Les dernières exécutions, tous éléments confondus (sous la grille, 8 lignes au plus). */
 function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () => void; now: number }) {
-  const store = journalStore({});
-  useRetain(store);
-  const entries = store.use((state) => state.data);
+  // Les mêmes exécutions que les courbes, déjà lues : pas une relecture de 500 lignes du journal pour en montrer 8.
+  useRetain(runsStore);
+  const runs = runsStore.use((state) => state.data);
+  const error = runsStore.use((state) => state.error);
   const names = useMemo(
     () =>
       new Map(
@@ -130,26 +128,31 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
       ),
     [items],
   );
-  const rows: RunRow[] = (entries ?? [])
-    .filter((entry) => RUN_KINDS.has(entry.kind))
+  const rows: RunRow[] = Object.entries(runs ?? {})
+    .flatMap(([key, list]) => list.map((run, index) => ({ key, run, id: `${key}#${index}` })))
+    .filter(({ run }) => !Number.isNaN(new Date(run.at).getTime()))
+    .sort((left, right) => new Date(right.run.at).getTime() - new Date(left.run.at).getTime())
     .slice(0, 8)
-    .map((entry) => ({
-      id: String(entry.id),
-      // Une automatisation supprimée garde ses exécutions : on le dit, plutôt que de montrer un identifiant nu.
-      name:
-        names.get(`${entry.kind}:${entry.subject}`) ??
-        (entry.kind === "automation" ? `${entry.subject} (supprimée)` : entry.subject),
-      ok: !isFailure(entry),
-      start: relativeTime(new Date(entry.at).getTime(), now),
-      duration: entry.durationMs === null ? "—" : formatMs(entry.durationMs),
-    }));
+    .map(({ key, run, id }) => {
+      const at = key.indexOf(":");
+      const subject = key.slice(at + 1);
+      return {
+        id,
+        // Une automatisation supprimée garde ses exécutions : on le dit, plutôt que de montrer un identifiant nu.
+        name: names.get(key) ?? (key.slice(0, at) === "automation" ? `${subject} (supprimée)` : subject),
+        ok: run.ok,
+        start: relativeTime(new Date(run.at).getTime(), now),
+        duration: run.durationMs === null ? "—" : formatMs(run.durationMs),
+      };
+    });
   return (
     <PageSection
       framed
       title="Dernières exécutions"
-      state={entries === undefined ? "loading" : "ready"}
+      state={runs !== undefined ? "ready" : error ? "error" : "loading"}
+      onRetry={() => void runsStore.refresh()}
       actions={[{ id: "history", label: "Voir l’historique", primary: true, onPress: onHistory }]}
-      empty={entries && rows.length === 0 ? { title: "Aucune exécution pour l’instant" } : undefined}
+      empty={runs && rows.length === 0 ? { title: "Aucune exécution pour l’instant" } : undefined}
     >
       <Table<RunRow>
         label="Dernières exécutions"
@@ -268,7 +271,7 @@ function FreshnessChoice({ item, onClose }: { item: Tracked; onClose: () => void
 }
 
 function Track() {
-  const { items, errors, updatedAt } = useTracked();
+  const { items, complete, errors, updatedAt } = useTracked();
   const view = useActivityView();
   const modules = useShell((state) => state.snapshot?.modules);
   const automations = automationsStore.use((state) => state.data);
@@ -316,9 +319,9 @@ function Track() {
   ];
 
   let grid: ReactNode;
-  if (!visible || !scoped) {
+  if (!visible || !scoped || (scoped.length === 0 && !complete)) {
     grid =
-      errors.length > 0 && !automations ? (
+      errors.length > 0 && complete ? (
         <PageSection framed title="Activité" state="error" onRetry={() => void refreshAll()} />
       ) : (
         <PageSection framed title="Activité" state="loading" />
@@ -376,16 +379,17 @@ function Track() {
     );
   }
 
-  const footer = scoped
-    ? [
-        tracked(scoped.length),
-        `${n.fail} en échec`,
-        `${n.review} à valider`,
-        updatedAt ? `mis à jour ${relativeTime(updatedAt, now)}` : undefined,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : undefined;
+  const footer =
+    scoped && (complete || scoped.length > 0)
+      ? [
+          tracked(scoped.length),
+          `${n.fail} en échec`,
+          `${n.review} à valider`,
+          updatedAt ? `mis à jour ${relativeTime(updatedAt, now)}` : undefined,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined;
 
   return (
     <Page
@@ -423,7 +427,7 @@ function Track() {
       isRefreshing={refreshing}
       footer={footer}
     >
-      {errors.length > 0 && automations ? (
+      {errors.length > 0 && visible ? (
         <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void refreshAll() }}>
           {`Lecture impossible pour ${errors.join(", ")}. Les autres éléments restent à jour.`}
         </Alert>

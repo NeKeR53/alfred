@@ -43,6 +43,8 @@ pub const MIN_EVERY: Duration = if cfg!(test) { Duration::ZERO } else { Duration
 pub const GAP: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(250) };
 /// Lectures simultanées au plus.
 const MAX_RUNNING: usize = 4;
+/// Lectures simultanées d’un même module : un service qui ne répond pas laisse toujours une place aux autres.
+const MAX_RUNNING_PER_MODULE: usize = MAX_RUNNING - 1;
 /// Recul maximal après des échecs.
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 /// Un abonnement de page non renouvelé par sa coquille expire.
@@ -153,6 +155,12 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Réveille la boucle : un abonné attend une lecture, elle part sans attendre le prochain passage.
+fn wake() -> &'static tokio::sync::Notify {
+    static WAKE: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    WAKE.get_or_init(tokio::sync::Notify::new)
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default()
 }
@@ -195,6 +203,7 @@ pub fn subscribe(target: StateTarget, by: &str, ttl: Duration) -> String {
         }
     }
     registry.subscriptions.insert(id.clone(), Subscription { target, by: by.to_string(), expires: Instant::now() + ttl });
+    wake().notify_one();
     id
 }
 
@@ -212,6 +221,9 @@ pub fn revisit(ids: &[String]) -> usize {
             status.next = Instant::now();
             count += 1;
         }
+    }
+    if count > 0 {
+        wake().notify_one();
     }
     count
 }
@@ -322,15 +334,30 @@ fn input_for(target: &StateTarget, param: Option<&str>) -> Map<String, Value> {
 }
 
 /// Lance ce qui est dû : un passage de la boucle. Rend les lectures lancées (les tests les attendent).
+#[cfg(test)]
 pub fn tick(state: &Arc<AppState>) -> Vec<tokio::task::JoinHandle<()>> {
-    let Some(space) = state.try_space() else { return Vec::new() };
+    pass(state).0
+}
+
+/// Un passage de la boucle : les lectures lancées, et s’il en reste à lancer que seul l’écart [`GAP`] retient.
+fn pass(state: &Arc<AppState>) -> (Vec<tokio::task::JoinHandle<()>>, bool) {
+    let Some(space) = state.try_space() else { return (Vec::new(), false) };
+    let mut waiting = false;
     let targets = watched(state, &space);
     let mut handles = Vec::new();
     let mut registry = registry();
     // Le dernier abonné est parti : la cible s’arrête (seules celles de l’espace ouvert sont en jeu : états et entités).
     let marker = format!("\u{1f}{}\u{1f}", space.root.to_string_lossy());
     registry.statuses.retain(|key, status| !key.contains(&marker) || targets.contains_key(key) || status.running);
-    let mut running = registry.statuses.iter().filter(|(key, status)| key.contains(&marker) && status.running).count();
+    let mut running = 0;
+    let mut by_module: HashMap<String, usize> = HashMap::new();
+    for (key, _) in registry.statuses.iter().filter(|(key, status)| key.contains(&marker) && status.running) {
+        running += 1;
+        *by_module.entry(module_of(key)).or_default() += 1;
+    }
+    // Les plus en retard d’abord : sans ordre, une cible pouvait être doublée à chaque passage.
+    let mut targets: Vec<(String, Watched)> = targets.into_iter().collect();
+    targets.sort_by_key(|(key, _)| registry.statuses.get(key).map(|status| status.next));
     for (key, watched) in targets {
         // Automatisation, état `always` : suivis sans abonnement, leur échéance part de l’âge de leur valeur.
         if !registry.statuses.contains_key(&key) {
@@ -338,10 +365,12 @@ pub fn tick(state: &Arc<AppState>) -> Vec<tokio::task::JoinHandle<()>> {
         }
         let Some(status) = registry.statuses.get(&key).cloned() else { continue };
         let now = Instant::now();
-        if status.running || status.next > now || running >= MAX_RUNNING {
+        let module = module_of(&key);
+        if status.running || status.next > now || running >= MAX_RUNNING || by_module.get(&module).is_some_and(|count| *count >= MAX_RUNNING_PER_MODULE) {
             continue;
         }
         if registry.last_start.is_some_and(|last| now.duration_since(last) < GAP) {
+            waiting = true;
             break;
         }
         let policy = watched.target.declared.refresh.clone();
@@ -364,13 +393,19 @@ pub fn tick(state: &Arc<AppState>) -> Vec<tokio::task::JoinHandle<()>> {
         }
         registry.last_start = Some(now);
         running += 1;
+        *by_module.entry(module).or_default() += 1;
         let state = state.clone();
         let space = space.clone();
-        handles.push(tokio::spawn(async move {
+        handles.push(crate::blocking::spawn(async move {
             run(&state, &space, &watched.target, &function.0, function.1.as_deref()).await;
         }));
     }
-    handles
+    (handles, waiting)
+}
+
+/// Module d’une clé du magasin : `etat␟espace␟exemples␟module/id␟…`.
+fn module_of(key: &str) -> String {
+    key.split('\u{1f}').nth(3).and_then(|name| name.split('/').next()).unwrap_or_default().to_string()
 }
 
 /// Fonction de lecture qui alimente un état sans politique (la première qui le déclare), ou une entité suivie seule
@@ -454,6 +489,8 @@ fn finish(state: &Arc<AppState>, target: &StateTarget, reference: &str, started:
     if let Err(error) = &outcome {
         crate::functions::journal(state, "function", reference, false, None, &format!("Rafraîchissement de {} en échec : {}", target.name(), error.message), None);
     }
+    // Une place s’est libérée : la lecture suivante part sans attendre le prochain passage.
+    wake().notify_one();
     // Les abonnés relisent la valeur et l’état du rafraîchissement (heure, erreur).
     state.emit(CHANGED, json!({ "keys": [target.key] }));
     state.emit("states:refreshers", Value::Null);
@@ -467,6 +504,7 @@ pub fn refresh_now(key: &str) -> bool {
     if !status.running {
         status.next = Instant::now();
         status.forced = true;
+        wake().notify_one();
     }
     true
 }
@@ -500,6 +538,7 @@ pub fn module_written(state: &AppState, module: &str, function: Option<&str>) {
         if let Some(status) = registry.statuses.get_mut(&key).filter(|status| !status.running) {
             status.next = Instant::now();
             status.forced = true;
+            wake().notify_one();
         }
     }
 }
@@ -567,10 +606,13 @@ fn freshness(state: &AppState) -> AppResult<Value> {
 
 /// Démarre la boucle ; appelée une fois au lancement d’Alfred.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         loop {
-            tick(&state);
-            tokio::time::sleep(WAKE_EVERY).await;
+            let (_, waiting) = pass(&state);
+            // Une lecture due part dès que l’écart le permet, pas au réveil suivant : une page de huit états
+            // attendait sinon huit secondes.
+            let pause = if waiting { GAP } else { WAKE_EVERY };
+            let _ = tokio::time::timeout(pause, wake().notified()).await;
         }
     });
 }

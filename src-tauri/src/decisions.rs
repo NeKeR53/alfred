@@ -896,7 +896,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         current.downloading = Some((0, MODEL_BYTES));
         current.error = None;
     }
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         let notified = std::sync::atomic::AtomicU64::new(0);
         let notifier = state.clone();
         let result = crate::model_files::fetch(&SPEC, &state, MODEL_BYTES, model_error, move |received, total| {

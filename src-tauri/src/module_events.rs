@@ -222,7 +222,7 @@ pub fn kick() {
 }
 
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(5), courier().wake.notified()).await;
             if let Some(space) = state.try_space() {
@@ -248,7 +248,7 @@ fn dispatch_pending(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
         }
         let state = state.clone();
         let space = space.clone();
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             if let Err(error) = deliver_all(&state, &space, &subscriber).await {
                 log::error!("livraison à {subscriber} : {}", error.message);
             }
@@ -388,7 +388,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         })(),
         _ => return None,
     };
-    if result.is_ok() {
+    // Une lecture n’annonce rien : un écran qui relit à l’annonce tournerait sans fin.
+    if result.is_ok() && command != "events.deliveries" {
         state.emit("events:changed", Value::Null);
     }
     Some(result)

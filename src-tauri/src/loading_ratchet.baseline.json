@@ -1,0 +1,36 @@
+{
+  "blocking": {
+    "agent_setup.rs": 3,
+    "agent_tools.rs": 5,
+    "agents/session.rs": 1,
+    "automations.rs": 14,
+    "backups.rs": 2,
+    "conversations.rs": 5,
+    "dispatch.rs": 7,
+    "folders.rs": 1,
+    "functions.rs": 2,
+    "kept_scripts.rs": 6,
+    "libraries.rs": 8,
+    "model_files.rs": 6,
+    "module_files.rs": 1,
+    "permissions.rs": 1,
+    "transport.rs": 2,
+    "voice/mod.rs": 11,
+    "voice/tts.rs": 2,
+    "voice/whisper.rs": 1
+  },
+  "spawn": {
+    "agents/opencode/mod.rs": 4,
+    "app_update.rs": 1,
+    "blocking.rs": 1,
+    "lib.rs": 4,
+    "oauth.rs": 1,
+    "server.rs": 1,
+    "transport.rs": 2,
+    "voice/engine.rs": 1,
+    "voice/mod.rs": 2,
+    "voice/tts.rs": 3,
+    "voice/whisper.rs": 1,
+    "voice/whisper_models.rs": 1
+  }
+}

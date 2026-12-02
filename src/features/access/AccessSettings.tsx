@@ -70,16 +70,30 @@ function useGrantsSection(snapshot: Snapshot | null): SettingsSection {
       since: formatDate(grant.grantedAt),
     }))
     .map((row) => ({ ...row, access: `${row.who} · ${row.what}` }));
+  const table = (
+    <Table
+      label="Accès accordés"
+      columns={GRANT_COLUMNS}
+      rows={rows}
+      density="compact"
+      isLoading={grants.loading}
+      rowActions={(grant) => [{ icon: icon(ShieldOff), label: "Retirer l’accès", onPress: () => void revoke(grant) }]}
+    />
+  );
 
   return {
     id: "grants",
     title: "Accès accordés",
     description:
       "Quand une page ou une fonction veut utiliser un client ou la fonction d’un autre module, Alfred vous demande votre accord une fois, puis s’en souvient.",
+    // Une relecture en échec garde les accès déjà lus, et le dit.
     content: grants.error ? (
-      <Alert announce tone="danger" title="Les accès accordés n’ont pas pu être lus">
-        {grants.error}
-      </Alert>
+      <>
+        <Alert announce tone="danger" title="Les accès accordés n’ont pas pu être lus">
+          {grants.error}
+        </Alert>
+        {rows.length > 0 ? table : null}
+      </>
     ) : grants.items === undefined ? (
       <LoadingRows label="Chargement des accès…" />
     ) : rows.length === 0 ? (
@@ -89,14 +103,7 @@ function useGrantsSection(snapshot: Snapshot | null): SettingsSection {
         description="Aucune page n’a encore demandé d’accès à un client ou à une fonction d’un autre module."
       />
     ) : (
-      <Table
-        label="Accès accordés"
-        columns={GRANT_COLUMNS}
-        rows={rows}
-        density="compact"
-        isLoading={grants.loading}
-        rowActions={(grant) => [{ icon: icon(ShieldOff), label: "Retirer l’accès", onPress: () => void revoke(grant) }]}
-      />
+      table
     ),
   };
 }
@@ -123,18 +130,17 @@ function useFoldersSection(snapshot: Snapshot | null): SettingsSection {
     description:
       "Dossiers de votre ordinateur que les modules peuvent lire, modifier et gérer avec Git. Un accès se retire ici ou dans la fiche du module.",
   };
-  if (folders.error)
-    return {
-      ...base,
-      content: (
-        <Alert announce tone="danger" title="Les dossiers n’ont pas pu être lus">
-          {folders.error}
-        </Alert>
-      ),
-    };
+  const failure = folders.error ? (
+    <Alert announce tone="danger" title="Les dossiers n’ont pas pu être lus">
+      {folders.error}
+    </Alert>
+  ) : undefined;
+  // Sans aucune lecture réussie, l’échec seul ; sinon la dernière liste reste, sous l’échec.
+  if (failure && !folders.items?.length) return { ...base, content: failure };
   if (folders.items === undefined) return { ...base, content: <LoadingRows label="Chargement des dossiers…" /> };
   return {
     ...base,
+    content: failure,
     emptyMessage: "Aucun dossier du poste n’est accordé à un module.",
     settings: folders.items.map((folder) => {
       const owner = moduleName(folder.module);

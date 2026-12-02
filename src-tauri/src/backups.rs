@@ -320,12 +320,29 @@ pub fn delete(space: &Space, id: &str) -> AppResult<()> {
 
 /// Copie quotidienne, si la dernière a plus d’un jour.
 pub fn ensure_daily(space: &Space) -> AppResult<Option<BackupInfo>> {
+    // Une copie du jour à la fois : l’ouverture de l’espace et la boucle horaire peuvent la demander ensemble.
+    static DAILY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = DAILY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let last = list(space).into_iter().find(|backup| backup.reason == Reason::Quotidienne);
     let due = last.is_none_or(|backup| age(&backup.created_at).is_none_or(|age| age >= Duration::from_secs(86_400)));
     if !due || !has_data(space) {
         return Ok(None);
     }
     create(space, Reason::Quotidienne, None).map(Some)
+}
+
+/// Copie quotidienne sans faire attendre l’ouverture de l’espace ; l’écran des sauvegardes est prévenu s’il y en a une.
+pub fn daily_in_background(state: &Arc<AppState>, space: &Space) {
+    let (state, space) = (Arc::downgrade(state), space.clone());
+    std::thread::spawn(move || match ensure_daily(&space) {
+        Ok(Some(_)) => {
+            if let Some(state) = state.upgrade() {
+                state.emit("backups:changed", Value::Null);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => log::error!("sauvegarde quotidienne impossible : {}", error.message),
+    });
 }
 
 /// Rien à sauvegarder dans un espace sans aucune donnée de module.
@@ -648,7 +665,7 @@ fn describe(migrations: &[String]) -> String {
 
 /// Copie quotidienne vérifiée à l’ouverture de l’espace puis toutes les heures.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         let mut wake = tokio::time::interval(Duration::from_secs(3_600));
         wake.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

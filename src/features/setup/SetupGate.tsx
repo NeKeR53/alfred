@@ -9,9 +9,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, EmptyState } from "socle-ui";
 import { Row } from "../../kit";
-import type { Uses } from "../../lib/types";
+import type { Snapshot, Uses } from "../../lib/types";
 import { setExampleMode, useExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import { listClients, testClient } from "../clients/api";
 import type { SetupStep, SetupStepState } from "./api";
 import { openOnboarding } from "./Onboarding";
@@ -63,13 +64,74 @@ export async function verify(steps: SetupStep[], again = false) {
   const states = again ? ["untested", "failed"] : ["untested"];
   const wanted = new Set(steps.filter((step) => states.includes(step.state)).map((step) => step.client));
   const { clients } = await listClients();
-  for (const client of clients.filter((candidate) => wanted.has(candidate.id))) {
-    for (const instance of client.instances.filter(
-      (item) => item.status === "ready" && (!item.lastTest || (again && !item.lastTest.ok)),
-    )) {
-      await testClient(client.id, client.simple ? undefined : instance.id);
+  const targets = clients
+    .filter((candidate) => wanted.has(candidate.id))
+    .flatMap((client) =>
+      client.instances
+        .filter((item) => item.status === "ready" && (!item.lastTest || (again && !item.lastTest.ok)))
+        .map((instance) => ({ client: client.id, instance: client.simple ? undefined : instance.id })),
+    );
+  // Quelques tests à la fois ; un compte qui ne répond pas ne retient pas les autres.
+  const queue = [...targets];
+  const failures: unknown[] = [];
+  const worker = async () => {
+    for (let target = queue.shift(); target; target = queue.shift()) {
+      try {
+        await testOnce(target.client, target.instance);
+      } catch (error) {
+        failures.push(error);
+      }
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_TESTS, targets.length) }, worker));
+  if (failures.length > 0) throw failures[0];
+}
+
+const PARALLEL_TESTS = 4;
+/** Tests en cours : deux pages qui attendent le même compte partagent son test. */
+const testing = new Map<string, ReturnType<typeof testClient>>();
+
+function testOnce(client: string, instance: string | undefined) {
+  const key = `${client}#${instance ?? ""}`;
+  const running = testing.get(key);
+  if (running) return running;
+  const started = testClient(client, instance).finally(() => testing.delete(key));
+  testing.set(key, started);
+  return started;
+}
+
+/** Au-delà, la page s’affiche sans attendre l’état de ses comptes : il la remplacera s’il lui en manque un. */
+export const SETUP_WAIT_MS = 1_000;
+/** Au-delà, la page s’affiche pendant qu’un service lent est encore vérifié. */
+export const VERIFY_WAIT_MS = 3_000;
+
+/** Vrai si ni le module ni ceux dont il dépend ne demandent de compte : sa page n’a aucun état à attendre. */
+export function needsNoAccount(snapshot: Snapshot | null | undefined, module: string): boolean {
+  const modules = new Map((snapshot?.modules ?? []).map((item) => [item.id, item]));
+  const seen = new Set<string>();
+  const queue = [module];
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const item = modules.get(id);
+    if (!item || (item.clients ?? []).length > 0) return false;
+    queue.push(...(item.requires ?? []).map((need) => need.module));
   }
+  return true;
+}
+
+/** Vrai une fois `active` depuis plus de `ms`. */
+function useOverdue(active: boolean, ms: number): boolean {
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setOverdue(false);
+      return;
+    }
+    const timer = setTimeout(() => setOverdue(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return overdue;
 }
 
 export function SetupGate({
@@ -102,16 +164,24 @@ export function SetupGate({
     verified.current = true;
     setChecking(true);
     void verify(left)
-      .catch(() => undefined)
+      // Un test qui n’a pas pu partir laisse le compte « à tester » : la page d’attente le dit et le propose.
+      .catch((error: unknown) => console.warn("Vérification des comptes :", error))
       .finally(() => {
         setChecking(false);
         void load();
       });
   }, [onlyUntested, left, load]);
 
-  if (examples) return <>{children}</>;
-  // L’état n’est pas encore lu : rien plutôt qu’une page qui céderait aussitôt la place à la page d’attente.
-  if (modules === undefined) return null;
+  const free = useShell((state) => needsNoAccount(state.snapshot, module));
+  const unread = modules === undefined;
+  const unreadTooLong = useOverdue(unread && !free && !examples, SETUP_WAIT_MS);
+  const checkingTooLong = useOverdue(checking, VERIFY_WAIT_MS);
+
+  if (examples || free) return <>{children}</>;
+  // L’état n’est pas encore lu : rien un instant, plutôt qu’une page qui céderait aussitôt la place à celle d’attente.
+  if (unread) return unreadTooLong ? children : null;
+  // Un service lent ne retient pas la page : ses comptes sont prêts, seul leur test est en cours.
+  if (checking && checkingTooLong) return <>{children}</>;
   if (left.length === 0) return <>{children}</>;
   const size = compact ? "compact" : "default";
   if (checking) {

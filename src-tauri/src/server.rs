@@ -47,12 +47,22 @@ fn router(state: Shared, dev: bool) -> Router {
     {
         router = router.merge(crate::verify::routes());
     }
-    router
+    router.layer(axum::middleware::from_fn(off_workers)).merge(routes()).with_state(state)
+}
+
+/// Routes de l’application (retour OAuth, webhooks, automatisations, pont `/sdk`) : leur travail bloquant ne tient
+/// aucun fil d’exécution.
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
         .merge(crate::clients::routes())
         .merge(crate::webhooks::routes())
         .merge(crate::automations::routes())
         .merge(crate::script_sdk::routes())
-        .with_state(state)
+        .layer(axum::middleware::from_fn(off_workers))
+}
+
+async fn off_workers(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    crate::blocking::off_workers(next.run(request)).await
 }
 
 /// Seule la coquille de développement (Vite) pilote le pont : toute autre page web ouverte sur le poste en est

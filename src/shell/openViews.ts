@@ -88,7 +88,7 @@ function save() {
     stored[section] = { views: list, ...(active[section] ? { active: active[section] } : {}) };
   }
   void invoke("settings.set", { key: `shell.views:${path}`, value: Object.keys(stored).length ? stored : null }).catch(
-    () => undefined,
+    (error: unknown) => console.warn("Onglets ouverts non enregistrés :", error),
   );
 }
 
@@ -161,9 +161,8 @@ export function startOpenViews() {
     persisted = null;
     void invoke<Record<string, { views?: OpenedView[]; active?: string }> | null>("settings.get", {
       key: `shell.views:${path}`,
-    })
-      .catch(() => null)
-      .then((stored) => {
+    }).then(
+      (stored) => {
         if (useShell.getState().snapshot?.path !== path) return;
         const views: Record<string, OpenedView[]> = {};
         const active: Record<string, string> = {};
@@ -175,13 +174,25 @@ export function startOpenViews() {
           views[section] = list;
           if (entry.active && list.some((view) => viewKey(view) === entry.active)) active[section] = entry.active;
         }
+        // Ouvert pendant la lecture : l’onglet reste, et celui que l’utilisateur regarde n’est pas changé.
+        const opened = useOpenViews.getState().views;
+        for (const [section, list] of Object.entries(opened)) {
+          const keys = new Set(list.map(viewKey));
+          views[section] = [...(views[section] ?? []).filter((view) => !keys.has(viewKey(view))), ...list].slice(
+            -VIEW_LIMIT,
+          );
+        }
         useOpenViews.setState({ views });
         for (const [section, key] of Object.entries(active)) {
           const view = findView(section, key);
-          if (view) useShell.getState().showView(section, key, view.page);
+          if (view && !opened[section]?.length) useShell.getState().showView(section, key, view.page);
         }
         persisted = path;
-      });
+        if (Object.values(opened).some((list) => list.length > 0)) save();
+      },
+      // Les onglets mémorisés n’ont pas pu être lus : rien n’est enregistré par-dessus.
+      (error: unknown) => console.warn("Onglets mémorisés non lus :", error),
+    );
   };
   let path = useShell.getState().snapshot?.path;
   if (path) load(path);

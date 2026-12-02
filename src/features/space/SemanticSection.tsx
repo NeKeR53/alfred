@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Setting, SettingsSection } from "socle-ui";
 import { Alert } from "socle-ui";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { useLastKnown } from "../../shell/lastKnown";
 import { formatSize } from "./BackupsSection";
 
 /** État d’un modèle local téléchargé à la demande (recherche par le sens, décisions). */
@@ -53,7 +54,7 @@ export function useLocalModelSection({
   rowLabel: string;
   describe: (model: LocalModel | undefined) => string;
 }): SettingsSection {
-  const [model, setModel] = useState<LocalModel>();
+  const [model, setModel] = useLastKnown<LocalModel | undefined>(`modele/${command}`, undefined);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
@@ -63,7 +64,7 @@ export function useLocalModelSection({
     } catch (failure) {
       setError(errorMessage(failure));
     }
-  }, [command]);
+  }, [command, setModel]);
 
   useEffect(() => {
     void load();

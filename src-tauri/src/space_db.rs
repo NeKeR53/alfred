@@ -6,7 +6,7 @@ use std::sync::Arc;
 use base64::Engine;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -244,6 +244,30 @@ pub fn apply_migrations(space: &Space) -> AppResult<Vec<MigrationProblem>> {
     Ok(problems)
 }
 
+/// L’espace a-t-il une migration jamais appliquée ? Une base illisible compte comme telle : le chemin prudent.
+pub fn has_pending_migrations(space: &Space) -> bool {
+    let files: Vec<(String, String)> = space
+        .module_ids()
+        .into_iter()
+        .flat_map(|module| {
+            let names: Vec<String> = std::fs::read_dir(space.module_dir(&module).join("migrations"))
+                .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect())
+                .unwrap_or_default();
+            names.into_iter().filter(|name| name.ends_with(".sql")).map(move |name| (module.clone(), name))
+        })
+        .collect();
+    if files.is_empty() {
+        return false;
+    }
+    let applied = || -> AppResult<std::collections::HashSet<(String, String)>> {
+        let db = open(space)?;
+        let mut statement = db.prepare("SELECT module, name FROM _alfred_migrations")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    };
+    applied().map_or(true, |applied| files.iter().any(|file| !applied.contains(file)))
+}
+
 /// Migrations en attente d’un module et, pour un module d’ajouts, du module qu’il complète : appliquées avant chaque
 /// requête d’une page ou d’une fonction, pour qu’une table déclarée existe sans attendre un rafraîchissement de
 /// l’interface ni un `check` de l’agent. Une migration en échec reste signalée par `check`.
@@ -280,9 +304,13 @@ fn apply_module_migrations(space: &Space, module: &str, problems: &mut Vec<Migra
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.ends_with(".sql"))
         .collect();
+    if files.is_empty() {
+        return Ok(false);
+    }
     files.sort();
+    // Une connexion pour la vérification de tout le module : une par fichier ouvrait la base des centaines de fois par relecture.
+    let db = open(space)?;
     for file in files {
-        let db = open(space)?;
         let sql = match std::fs::read_to_string(dir.join(&file)) {
             Ok(sql) => sql,
             Err(error) => {
@@ -297,7 +325,8 @@ fn apply_module_migrations(space: &Space, module: &str, problems: &mut Vec<Migra
                 params![module, file],
                 |row| row.get(0),
             )
-            .ok();
+            // Une base occupée n’est pas une migration jamais passée : elle repasserait.
+            .optional()?;
         match applied {
             // Appliquée avant que les empreintes existent : celle du fichier actuel est adoptée.
             Some(None) => {
@@ -323,6 +352,8 @@ fn apply_module_migrations(space: &Space, module: &str, problems: &mut Vec<Migra
             }
             None => crate::backups::before_migration(space, module, &file),
         }
+        // Sa propre connexion : rien (table temporaire, réglage) ne passe d’une migration à la suivante.
+        let db = open(space)?;
         // La transaction est ouverte et close par Alfred : la migration ne peut pas la terminer elle-même (son
         // autoriseur refuse `BEGIN`/`COMMIT`), si bien qu’un refus l’annule toujours en entier.
         db.execute_batch("BEGIN;")?;

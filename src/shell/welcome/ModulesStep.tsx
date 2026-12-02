@@ -76,16 +76,24 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
     try {
       const list = await marketplaceApi.list();
       setMarketplaces(list);
+      // Un marketplace en échec le dit ; les modules des autres se proposent quand même.
+      const failed: string[] = [];
       const catalogs = await Promise.all(
         list.map(async (marketplace) => {
-          const modules = await marketplaceApi.modules(marketplace.id);
-          return modules.map((module) => ({ marketplace, module }));
+          try {
+            const modules = await marketplaceApi.modules(marketplace.id);
+            return modules.map((module) => ({ marketplace, module }));
+          } catch (failure) {
+            failed.push(list.length > 1 ? `${marketplace.name} : ${errorMessage(failure)}` : errorMessage(failure));
+            return [];
+          }
         }),
       );
       setOffers(catalogs.flat());
+      if (failed.length > 0) setReadError(failed.join(" · "));
     } catch (failure) {
       setMarketplaces((current) => current ?? []);
-      setOffers([]);
+      setOffers((current) => current ?? []);
       setReadError(errorMessage(failure));
     }
   }, []);

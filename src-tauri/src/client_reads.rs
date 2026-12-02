@@ -39,9 +39,33 @@ pub enum Source {
 
 type Cell = Arc<OnceCell<AppResult<Value>>>;
 
-fn inflight() -> &'static Mutex<HashMap<String, Cell>> {
-    static INFLIGHT: OnceLock<Mutex<HashMap<String, Cell>>> = OnceLock::new();
+/// Une lecture en vol et le nombre de ses demandeurs.
+struct Flight {
+    cell: Cell,
+    readers: usize,
+}
+
+fn inflight() -> &'static Mutex<HashMap<String, Flight>> {
+    static INFLIGHT: OnceLock<Mutex<HashMap<String, Flight>>> = OnceLock::new();
     INFLIGHT.get_or_init(Mutex::default)
+}
+
+/// Demandeur d’une lecture en vol. Le retrait est fait par le premier qui a la réponse, sinon (tous annulés) par le
+/// dernier qui part.
+struct Entry<'a> {
+    key: &'a str,
+    cell: Cell,
+}
+
+impl Drop for Entry<'_> {
+    fn drop(&mut self) {
+        let mut map = inflight().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(flight) = map.get_mut(self.key).filter(|flight| Arc::ptr_eq(&flight.cell, &self.cell)) else { return };
+        flight.readers -= 1;
+        if flight.readers == 0 || self.cell.initialized() {
+            map.remove(self.key);
+        }
+    }
 }
 
 /// Clé d’une lecture : compte, empreinte du client (adresse, authentification, en-têtes), méthode, chemin,
@@ -66,23 +90,22 @@ where
 {
     let (cell, leader) = {
         let mut map = inflight().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match map.get(key) {
-            Some(cell) => (cell.clone(), false),
+        match map.get_mut(key) {
+            Some(flight) => {
+                flight.readers += 1;
+                (flight.cell.clone(), false)
+            }
             None => {
                 let cell: Cell = Arc::new(OnceCell::new());
-                map.insert(key.to_string(), cell.clone());
+                map.insert(key.to_string(), Flight { cell: cell.clone(), readers: 1 });
                 (cell, true)
             }
         }
     };
-    // Le premier arrivé fait la requête ; s’il est annulé, le suivant la reprend (`OnceCell`).
+    // Le premier arrivé fait la requête ; s’il est annulé, le suivant la reprend (`OnceCell`). L’entrée part avec la
+    // réponse, ou avec le dernier demandeur annulé : restée là, elle servirait sa réponse pour toujours.
+    let _entry = Entry { key, cell: cell.clone() };
     let result = cell.get_or_init(perform).await.clone();
-    if leader {
-        let mut map = inflight().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if map.get(key).is_some_and(|current| Arc::ptr_eq(current, &cell)) {
-            map.remove(key);
-        }
-    }
     (result, if leader { Source::Fetched } else { Source::Joined })
 }
 
@@ -117,6 +140,32 @@ mod tests {
         assert_eq!(first.1, Source::Fetched);
         assert_eq!(second.1, Source::Joined);
         assert_eq!(second.0.unwrap()["body"], json!(["ALF-1"]));
+
+        // Le premier demandeur part (page fermée) : le second reprend la requête, et rien ne reste après lui.
+        let gone = tokio::spawn({
+            let (k, calls) = (k.clone(), calls.clone());
+            async move { read(&k, || slow(calls)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let kept = tokio::spawn({
+            let (k, calls) = (k.clone(), calls.clone());
+            async move { read(&k, || slow(calls)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        gone.abort();
+        assert_eq!(kept.await.unwrap().1, Source::Joined);
+        assert_eq!(calls.swap(1, Ordering::SeqCst), 3);
+        assert!(!inflight().lock().unwrap().contains_key(&k), "la réponse n’est pas gardée pour la lecture suivante");
+        // Tous annulés : rien ne reste non plus.
+        let alone = tokio::spawn({
+            let (k, calls) = (k.clone(), calls.clone());
+            async move { read(&k, || slow(calls)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        alone.abort();
+        let _ = alone.await;
+        assert!(!inflight().lock().unwrap().contains_key(&k), "une lecture abandonnée ne laisse rien");
+        calls.store(1, Ordering::SeqCst);
 
         // Après la réponse, rien n’est gardé : la lecture suivante rappelle le service.
         assert_eq!(read(&k, || slow(calls.clone())).await.1, Source::Fetched);

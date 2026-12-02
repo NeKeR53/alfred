@@ -9,11 +9,12 @@
 //! appartient à l’utilisateur : Alfred n’y commite rien, sauf le fichier verrouillé à la publication d’un module.
 //! Une opération sur plusieurs modules (une mise à jour avec ses dépendances) réussit en entier ou ne change rien.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock, RwLockWriteGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -51,6 +52,61 @@ const COMMANDS: [&str; 18] = [
 /// Une seule opération à la fois : deux commandes ne doivent pas déplacer le même clone, ni remplacer les mêmes
 /// modules (vérification périodique pendant une publication, par exemple).
 static OPERATIONS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Contenu des clones et des modules installés : une lecture locale le partage ; une opération qui les change le tient
+/// seule. L’attente du réseau ne le tient jamais ([`network`]) : avec un dépôt qui ne répond pas, le catalogue et les
+/// mises à jour connues s’affichent quand même.
+static CLONES: RwLock<()> = RwLock::new(());
+
+thread_local! {
+    /// Tenu par ce fil pour toute une opération.
+    static HELD: RefCell<Option<RwLockWriteGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+fn hold() -> RwLockWriteGuard<'static, ()> {
+    CLONES.write().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Attend le réseau sans retenir les lectures : rien n’est encore changé, l’opération reprend les clones ensuite.
+fn network<T>(work: impl FnOnce() -> T) -> T {
+    let held = HELD.with(|held| held.borrow_mut().take()).is_some();
+    let result = work();
+    if held {
+        let guard = hold();
+        HELD.with(|held| *held.borrow_mut() = Some(guard));
+    }
+    result
+}
+
+/// Change un clone, seul.
+fn exclusive<T>(work: impl FnOnce() -> T) -> T {
+    let _guard = if HELD.with(|held| held.borrow().is_some()) { None } else { Some(hold()) };
+    work()
+}
+
+/// Ce qu’une commande fait des clones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Réglages seulement.
+    None,
+    /// Lit l’état connu : n’attend jamais le réseau.
+    Read,
+    /// Rafraîchit des clones, puis lit : une à la fois, sans retenir les lectures.
+    Refresh,
+    /// Change des modules ou un clone : une à la fois, seule.
+    Change,
+}
+
+fn reach(command: &str, args: &Value) -> Reach {
+    let refresh = args.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+    match command {
+        "marketplace.list" | "marketplace.publications" => Reach::None,
+        "marketplace.modules" => Reach::Read,
+        "marketplace.updates" | "marketplace.suggestVersion" if !refresh => Reach::Read,
+        "marketplace.updates" | "marketplace.suggestVersion" | "marketplace.refresh" | "marketplace.add"
+        | "marketplace.updatePlan" | "marketplace.publishPlan" => Reach::Refresh,
+        _ => Reach::Change,
+    }
+}
 
 /// Traite les commandes de ce module ; `None` quand la commande ne le concerne pas.
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -58,11 +114,34 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return None;
     }
     let (state, command, args) = (state.clone(), command.to_string(), args.clone());
-    // La liste ne lit que les réglages : elle n’attend pas derrière un rafraîchissement réseau en cours.
-    let _guard = if matches!(command.as_str(), "marketplace.list" | "marketplace.publications") { None } else { Some(OPERATIONS.lock().await) };
+    let reach = reach(&command, &args);
+    // Une lecture n’attend pas derrière un rafraîchissement réseau en cours.
+    let _guard = if matches!(reach, Reach::Refresh | Reach::Change) { Some(OPERATIONS.lock().await) } else { None };
     // Git et le disque sont bloquants : tout le traitement quitte le fil asynchrone.
-    let outcome = tokio::task::spawn_blocking(move || run(&state, &command, &args)).await;
+    let outcome = tokio::task::spawn_blocking(move || match reach {
+        Reach::None | Reach::Refresh => run(&state, &command, &args),
+        Reach::Read => {
+            let _shared = CLONES.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+            run(&state, &command, &args)
+        }
+        Reach::Change => {
+            let guard = hold();
+            HELD.with(|held| *held.borrow_mut() = Some(guard));
+            let _release = FreeClones;
+            run(&state, &command, &args)
+        }
+    })
+    .await;
     Some(outcome.unwrap_or_else(|_| Err(AppError::new("L’opération sur les marketplaces a été interrompue."))))
+}
+
+/// Rend les clones à la fin d’une opération, même interrompue par une panique.
+struct FreeClones;
+
+impl Drop for FreeClones {
+    fn drop(&mut self) {
+        HELD.with(|held| held.borrow_mut().take());
+    }
 }
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
@@ -144,7 +223,12 @@ struct Marketplace {
 
 fn load(state: &AppState) -> AppResult<Vec<Marketplace>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    // Une liste illisible n’est pas une liste vide : l’ajout suivant l’écraserait.
+    match app_db::get_setting(&db, SETTING)? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(value) => serde_json::from_value(value)
+            .map_err(|error| AppError::new(format!("La liste des marketplaces est illisible : {error}"))),
+    }
 }
 
 fn save(state: &AppState, marketplaces: &[Marketplace]) -> AppResult<()> {
@@ -298,6 +382,9 @@ fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     Ok(Value::Null)
 }
 
+/// Marketplaces rafraîchis en même temps.
+const PARALLEL_REFRESH: usize = 4;
+
 /// Rafraîchit un marketplace, ou tous. Pour un seul, l’échec est renvoyé ; pour tous, il est noté sur chaque
 /// marketplace fautif sans empêcher de vérifier les autres.
 fn refresh(state: &AppState, only: Option<&str>) -> AppResult<Value> {
@@ -308,8 +395,30 @@ fn refresh(state: &AppState, only: Option<&str>) -> AppResult<Value> {
         }
     }
     let mut failure = None;
-    for marketplace in marketplaces.iter_mut().filter(|marketplace| only.is_none_or(|id| marketplace.id == id)) {
-        match sync_clone(&clone_dir(state, &marketplace.id), &marketplace.url) {
+    let mut wanted: Vec<&mut Marketplace> =
+        marketplaces.iter_mut().filter(|marketplace| only.is_none_or(|id| marketplace.id == id)).collect();
+    // Quelques-uns à la fois : un marketplace qui ne répond pas ne fait pas attendre les autres.
+    let outcomes: Vec<AppResult<()>> = network(|| {
+        let mut outcomes = Vec::new();
+        for group in wanted.chunks(PARALLEL_REFRESH) {
+            outcomes.extend(std::thread::scope(|scope| {
+                let running: Vec<_> = group
+                    .iter()
+                    .map(|marketplace| {
+                        let (clone, url) = (clone_dir(state, &marketplace.id), marketplace.url.as_str());
+                        scope.spawn(move || sync_clone(&clone, url))
+                    })
+                    .collect();
+                running
+                    .into_iter()
+                    .map(|task| task.join().unwrap_or_else(|_| Err(AppError::new("Le rafraîchissement a été interrompu."))))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        outcomes
+    });
+    for (marketplace, outcome) in wanted.iter_mut().zip(outcomes) {
+        match outcome {
             Ok(()) => {
                 marketplace.error = None;
                 marketplace.error_detail = None;
@@ -545,7 +654,7 @@ fn ssh_command(dir: &Path) -> Option<String> {
         .or_else(|| git::run(dir, &["config", "--get", "core.sshCommand"]).ok())
         .filter(|command| !command.trim().is_empty())
         .unwrap_or_else(|| "ssh".to_string());
-    Some(format!("{configured} -o BatchMode=yes -o ConnectTimeout=20"))
+    Some(format!("{configured} -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"))
 }
 
 pub(crate) fn stderr_of(error: &AppError) -> String {
@@ -596,10 +705,12 @@ pub(crate) fn clone_into(url: &str, target: &Path) -> AppResult<()> {
 /// publication interrompue se rejoue depuis l’espace. Une panne du réseau ou du serveur ne fait rien refaire.
 fn sync_clone(clone: &Path, url: &str) -> AppResult<()> {
     if !clone.join(".git").exists() {
-        remove_tree(clone)?;
-        return clone_into(url, clone);
+        return network(|| {
+            remove_tree(clone)?;
+            clone_into(url, clone)
+        });
     }
-    match fetch_and_align(clone) {
+    match network(|| fetch(clone)).and_then(|()| exclusive(|| align_repaired(clone))) {
         Ok(()) => Ok(()),
         Err(error) if !git_network::remote_failure(&stderr_of(&error)) => {
             log::warn!("clone de marketplace illisible, refait à neuf ({}) : {}", error.message, stderr_of(&error));
@@ -613,12 +724,14 @@ fn sync_clone(clone: &Path, url: &str) -> AppResult<()> {
 fn reclone(clone: &Path, url: &str) -> AppResult<()> {
     let name = clone.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let fresh = clone.with_file_name(format!(".{name}-repris-{}", uuid::Uuid::new_v4().simple()));
-    clone_into(url, &fresh)?;
-    if let Err(error) = remove_tree(clone) {
-        let _ = remove_tree(&fresh);
-        return Err(error);
-    }
-    rename_dir(&fresh, clone)
+    network(|| clone_into(url, &fresh))?;
+    exclusive(|| {
+        if let Err(error) = remove_tree(clone) {
+            let _ = remove_tree(&fresh);
+            return Err(error);
+        }
+        rename_dir(&fresh, clone)
+    })
 }
 
 fn remote_ref_exists(clone: &Path, name: &str) -> bool {
@@ -653,6 +766,12 @@ fn repair_clone(clone: &Path, stderr: &str) -> bool {
 }
 
 pub(crate) fn fetch_and_align(clone: &Path) -> AppResult<()> {
+    fetch(clone)?;
+    align_repaired(clone)
+}
+
+/// Récupère le distant (réseau) ; les fichiers du clone ne changent pas.
+fn fetch(clone: &Path) -> AppResult<()> {
     let fetch = ["fetch", "--prune", "--quiet", "origin"];
     let fetched = match remote_git(clone, &fetch) {
         Err(error) if repair_clone(clone, &stderr_of(&error)) => remote_git(clone, &fetch),
@@ -663,6 +782,10 @@ pub(crate) fn fetch_and_align(clone: &Path) -> AppResult<()> {
         // Dépôt cloné vide puis alimenté, ou branche par défaut supprimée : on redemande au distant laquelle suivre.
         let _ = remote_git(clone, &["remote", "set-head", "origin", "--auto"]);
     }
+    Ok(())
+}
+
+fn align_repaired(clone: &Path) -> AppResult<()> {
     match align(clone) {
         Err(error) if repair_clone(clone, &stderr_of(&error)) => align(clone),
         other => other,

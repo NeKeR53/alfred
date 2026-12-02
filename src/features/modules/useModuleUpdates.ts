@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { countPendingUpdates, startModules, useModules } from "./store";
 
 export { countPendingUpdates } from "./store";
@@ -8,6 +9,7 @@ export { countPendingUpdates } from "./store";
  * seule vérification réseau à l’ouverture puis toutes les 30 minutes, quel que soit le nombre d’utilisateurs.
  */
 export function useModuleUpdates(): number {
-  useEffect(() => startModules(), []);
+  // Une fenêtre de page, ou celle des agents, ne montre pas les modules : elle ne relit rien et ne vérifie pas le réseau.
+  useEffect(() => (isSecondaryWindow() ? undefined : startModules()), []);
   return useModules((state) => countPendingUpdates(state.updates));
 }

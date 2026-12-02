@@ -206,12 +206,22 @@ export function AccountEditor({
   useEffect(() => {
     void listVault()
       .then(setEntries)
-      .catch(() => setEntries([]));
+      // Coffre non lu : on ne sait pas si un secret est enregistré ; le formulaire ne dit pas qu’il n’y en a pas.
+      .catch((failure: unknown) =>
+        notify({
+          title: "Le coffre n’a pas pu être lu",
+          description: failure instanceof Error ? failure.message : String(failure),
+          tone: "error",
+          dedupeKey: "coffre:lecture",
+        }),
+      );
   }, []);
   // L’identifiant déjà enregistré se montre ; le secret, jamais (Alfred ne le renvoie pas).
+  const loginField = fields.login?.name;
   useEffect(() => {
-    if (stored && fields.login) setLogin(stored.meta[fields.login.name] ?? "");
-  }, [stored, fields.login]);
+    // Un identifiant déjà tapé n’est pas remplacé par celui qui arrive.
+    if (stored && loginField) setLogin((typed) => typed || (stored.meta[loginField] ?? ""));
+  }, [stored, loginField]);
 
   /** L’adresse du compte ne se demande que si le module n’en fixe pas une. */
   const askUrl = !simple && (!client.baseUrl || Boolean(initial?.url));

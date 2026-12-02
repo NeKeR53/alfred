@@ -20,21 +20,30 @@ let started = false;
 export function startBadges() {
   if (started) return;
   started = true;
-  const load = () =>
+  // Une lecture dépassée (événement reçu depuis, autre espace ouvert) ne remplace rien.
+  let version = 0;
+  const load = () => {
+    const read = ++version;
     void invoke<Record<string, number>>("badges.list").then(
-      (counts) => useBadges.setState({ counts: counts ?? {} }),
-      () => useBadges.setState({ counts: {} }),
+      (counts) => {
+        if (read === version) useBadges.setState({ counts: counts ?? {} });
+      },
+      // Pas lus : ce qui est affiché reste ; le prochain événement les remplace.
+      (error: unknown) => console.warn("badges.list :", error),
     );
-  onNativeEvent("badges:changed", (payload) =>
-    useBadges.setState({ counts: (payload as Record<string, number> | null) ?? {} }),
-  );
+  };
+  onNativeEvent("badges:changed", (payload) => {
+    version++;
+    useBadges.setState({ counts: (payload as Record<string, number> | null) ?? {} });
+  });
   let path = useShell.getState().snapshot?.path;
   if (path) load();
   useShell.subscribe((state) => {
     if (state.snapshot?.path === path) return;
     path = state.snapshot?.path;
+    version++;
+    useBadges.setState({ counts: {} });
     if (path) load();
-    else useBadges.setState({ counts: {} });
   });
 }
 

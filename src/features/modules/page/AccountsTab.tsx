@@ -114,7 +114,7 @@ const STATUSES: StatusMap = {
 
 export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
   const accounts = useModules((state) => state.accounts);
-  const error = useModules((state) => state.error);
+  const error = useModules((state) => state.failures.accounts);
   const loading = useModules((state) => state.loading);
   const updatedAt = useModules((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.accounts);

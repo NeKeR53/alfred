@@ -55,27 +55,36 @@ fn orphans(entries: &[(u32, u32)], parents: &HashMap<u32, u32>, me: u32) -> Vec<
         .collect()
 }
 
-/// À appeler une fois au démarrage, avec le dossier des données d’Alfred : arrête les processus orphelins d’une
-/// instance précédente, puis tient le registre de celle-ci.
-pub(crate) fn init(data_dir: &std::path::Path) {
+/// À appeler une fois au démarrage, avec le dossier des données d’Alfred : tient le registre de cette instance tout de
+/// suite, et arrête en arrière-plan les processus orphelins d’une instance précédente (jusqu’à `GRACE_PERIOD` chacun :
+/// la fenêtre ne les attend pas).
+pub(crate) fn start(data_dir: &std::path::Path) {
     let path = data_dir.join("agent-processes.txt");
-    let _guard = REGISTRY_LOCK.lock();
-    let entries = read_registry(&path);
-    let me = std::process::id();
-    if !entries.is_empty() {
-        if let Ok(parents) = parent_map() {
-            for pid in orphans(&entries, &parents, me) {
-                let _ = terminate_orphan(pid, &parents);
-            }
-            // Ceux d’une autre instance encore ouverte restent à elle.
-            let kept: Vec<(u32, u32)> = entries
-                .into_iter()
-                .filter(|(pid, owner)| *owner != me && parents.contains_key(owner) && parents.contains_key(pid))
-                .collect();
-            write_registry(&path, &kept);
-        }
+    let previous = read_registry(&path);
+    let _ = REGISTRY.set(path.clone());
+    if !previous.is_empty() {
+        std::thread::spawn(move || clean(&path, &previous));
     }
-    let _ = REGISTRY.set(path);
+}
+
+/// Arrête les orphelins de `previous` (le registre lu au démarrage) et retire les entrées mortes. Le registre n’est
+/// verrouillé que pour son écriture : un agent lancé entre-temps n’attend pas, et son entrée reste.
+fn clean(path: &std::path::Path, previous: &[(u32, u32)]) {
+    let me = std::process::id();
+    let Ok(parents) = parent_map() else { return };
+    for pid in orphans(previous, &parents, me) {
+        let _ = terminate_orphan(pid, &parents);
+    }
+    let _guard = REGISTRY_LOCK.lock();
+    let kept: Vec<(u32, u32)> = read_registry(path)
+        .into_iter()
+        // Ceux d’une autre instance encore ouverte restent à elle ; ceux lancés depuis le démarrage restent à celle-ci.
+        .filter(|entry| {
+            let (pid, owner) = *entry;
+            !previous.contains(entry) || (owner != me && parents.contains_key(&owner) && parents.contains_key(&pid))
+        })
+        .collect();
+    write_registry(path, &kept);
 }
 
 fn track(pid: u32) {
@@ -355,10 +364,18 @@ mod tests {
         // Instance disparue : un identifiant qui ne tourne pas.
         let gone = (4_000_000..4_100_000).find(|pid| !parent_map().unwrap().contains_key(pid)).unwrap();
         write_registry(&dir.path().join("agent-processes.txt"), &[(orphan, gone)]);
-        init(dir.path());
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        start(dir.path());
+        assert!(started.elapsed() < std::time::Duration::from_millis(50), "le démarrage n’attend pas l’arrêt");
+        let deadline = started + std::time::Duration::from_secs(10);
+        let registry = dir.path().join("agent-processes.txt");
+        while (parent_map().unwrap().contains_key(&orphan) || !read_registry(&registry).is_empty())
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         assert!(!parent_map().unwrap().contains_key(&orphan), "l’orphelin est arrêté");
-        assert!(read_registry(&dir.path().join("agent-processes.txt")).is_empty());
+        assert!(read_registry(&registry).is_empty());
     }
 
     #[cfg(not(windows))]

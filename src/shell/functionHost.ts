@@ -15,11 +15,14 @@ interface Host {
   frame: HTMLIFrameElement;
   ready: Promise<void>;
   pending: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>;
-  revision: number;
+  /** Ferme le cadre : les appels qui l’attendent, ou qui attendent sa réponse, échouent avec `error`. */
+  close: (error: Error) => void;
 }
 
 const hosts = new Map<string, Host>();
 const CALL_TIMEOUT_MS = 120_000;
+/** Un cadre qui ne se charge pas rend la main : l’appel échoue, et le suivant recrée le cadre. */
+export const HOST_READY_MS = 30_000;
 const MAX_ACTIVE_CALLS = 40;
 let active = 0;
 let sequence = 0;
@@ -67,19 +70,31 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
     ...(examples ? { examples: true } : {}),
   };
   let markReady: () => void = () => undefined;
+  let failReady: (error: Error) => void = () => undefined;
+  let loading: ReturnType<typeof setTimeout> | undefined;
+  const key = hostKey(module, examples, accounts);
   const host: Host = {
     frame,
     pending: new Map(),
-    revision,
+    close: (error) => {
+      clearTimeout(loading);
+      if (hosts.get(key) === host) hosts.delete(key);
+      window.removeEventListener("message", listen);
+      frame.remove();
+      failReady(error);
+      for (const settle of host.pending.values()) settle.reject(error);
+      host.pending.clear();
+    },
     ready: Promise.all([
       keyed,
-      new Promise<void>((resolve) => {
+      new Promise<void>((resolve, reject) => {
         markReady = resolve;
+        failReady = reject;
       }),
-    ]).then(() => undefined),
+    ]).then(() => clearTimeout(loading)),
   };
   const post = (message: FrameMessage) => frame.contentWindow?.postMessage(message, "*");
-  window.addEventListener("message", (event) => {
+  const listen = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || !isFrameMessage(event.data)) return;
     const message = event.data;
     if (message.kind === "event") {
@@ -112,14 +127,18 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
           },
         }),
     );
-  });
+  };
+  window.addEventListener("message", listen);
   document.body.append(frame);
-  // Clé refusée (Alfred redémarré, module invalide) : le prochain appel recrée le cadre.
-  const key = hostKey(module, examples, accounts);
-  host.ready.catch(() => {
-    if (hosts.get(key) === host) hosts.delete(key);
-    frame.remove();
-  });
+  // Clé refusée (Alfred redémarré, module invalide), cadre qui ne se charge pas : le prochain appel recrée le cadre.
+  host.ready.catch((error: unknown) => host.close(error instanceof Error ? error : new Error(String(error))));
+  loading = setTimeout(
+    () =>
+      host.close(
+        new AlfredError({ message: `Les fonctions du module « ${module} » ne se sont pas chargées à temps.` }),
+      ),
+    HOST_READY_MS,
+  );
   return host;
 }
 
@@ -146,11 +165,7 @@ export function resetFunctionHosts() {
   stateHub.clear();
   runningByModule.clear();
   inflightReads.clear();
-  for (const host of hosts.values()) {
-    for (const settle of host.pending.values())
-      settle.reject(new AlfredError({ message: "L’espace de travail a été fermé." }));
-    host.frame.remove();
-  }
+  for (const host of [...hosts.values()]) host.close(new AlfredError({ message: "L’espace de travail a été fermé." }));
   hosts.clear();
 }
 
@@ -248,7 +263,7 @@ export async function callFunction(
         accounts,
         examples: sample,
         output,
-      }).catch(() => undefined);
+      }).catch((error: unknown) => console.warn(`États de « ${reference} » non mis à jour :`, error));
     return output;
   };
   if (declared?.effect === "read") {
@@ -288,7 +303,7 @@ async function executeFunction(
     await useShell
       .getState()
       .refresh()
-      .catch(() => undefined);
+      .catch((error: unknown) => console.warn("Espace non relu :", error));
     snapshot = useShell.getState().snapshot;
     declared = snapshot?.functions.find((candidate) => candidate.reference === reference);
   }

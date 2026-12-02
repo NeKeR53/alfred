@@ -319,7 +319,7 @@ fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> (Vec<String>, bool) {
             let Some(slot) = Slot::take(&key, &schedule) else { continue };
             launched.push(schedule);
             let (state, key, module) = (state.clone(), key.clone(), module.clone());
-            tokio::spawn(async move {
+            crate::blocking::spawn(async move {
                 let _ = run(&state, key, module, declaration, false, slot).await;
             });
         }
@@ -329,7 +329,7 @@ fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> (Vec<String>, bool) {
 
 /// Lance la boucle de planification ; appelée une fois au démarrage d’Alfred, dans le runtime tokio.
 pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         // Toutes les 30 secondes, ou chaque seconde tant qu’un relevé rapproché l’exige.
         loop {
             let (_, fast) = tick(&state, Local::now().naive_local());

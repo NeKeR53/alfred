@@ -23,25 +23,48 @@ const settingsStore: DurableStore = {
   save: (value) => invoke("settings.set", { key: SETTING, value }),
 };
 let store: DurableStore = settingsStore;
-let loaded: Promise<void> | undefined;
+let loaded: Promise<boolean> | undefined;
+/** Une page ne s’ouvre pas plus tard que cela pour attendre la disposition de ses panneaux. */
+export const DURABLE_WAIT_MS = 1_000;
 let pendingSave: ReturnType<typeof setTimeout> | undefined;
 
 export const isDurablePageKey = (key: string) => key.startsWith(DURABLE_PREFIX);
 
-/** Reprend une fois les valeurs durables enregistrées ; une valeur déjà retenue pendant la session l’emporte. */
-export function loadDurablePageMemory(): Promise<void> {
+/**
+ * Reprend une fois les valeurs durables enregistrées ; une valeur déjà retenue pendant la session l’emporte. Rend
+ * faux si elles n’ont pas pu être lues : le prochain appel réessaie, et rien ne s’enregistre par-dessus.
+ */
+export function loadDurablePageMemory(): Promise<boolean> {
   loaded ??= store
     .load()
     .then((stored) => {
-      if (!stored || typeof stored !== "object") return;
+      if (!stored || typeof stored !== "object") return true;
       for (const [reference, values] of Object.entries(stored as Stored)) {
         if (!values || typeof values !== "object") continue;
         const durable = Object.fromEntries(Object.entries(values).filter(([key]) => isDurablePageKey(key)));
         memory.set(reference, { ...durable, ...(memory.get(reference) ?? {}) });
       }
+      return true;
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      loaded = undefined;
+      console.warn("Disposition des pages non lue :", error);
+      return false;
+    });
   return loaded;
+}
+
+/** L’état retenu d’une page, sans attendre au-delà de `DURABLE_WAIT_MS` la lecture des valeurs durables. */
+export async function openedPageMemory(reference: string): Promise<Record<string, unknown>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    loadDurablePageMemory(),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, DURABLE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  return pageMemoryOf(reference);
 }
 
 function durableSnapshot(): Stored {
@@ -59,8 +82,8 @@ function scheduleSave() {
     pendingSave = undefined;
     // Jamais avant d’avoir repris l’enregistré : on l’écraserait.
     void loadDurablePageMemory()
-      .then(() => store.save(durableSnapshot()))
-      .catch(() => undefined);
+      .then((read) => (read ? store.save(durableSnapshot()) : undefined))
+      .catch((error: unknown) => console.warn("Disposition des pages non enregistrée :", error));
   }, 250);
 }
 

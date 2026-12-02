@@ -90,6 +90,14 @@ interface Watch<Owner> {
   deps: Set<string>;
   last: StatePush;
   subscription: Promise<string | undefined>;
+  /** Identifiant de cet abonnement, une fois pris ; un abonnement sans réponse ne retient pas les autres. */
+  subscribed: string | undefined;
+  /** Le cœur a refusé l’abonnement : la valeur n’est plus tenue à jour, et la page le voit. */
+  refused: { message: string } | undefined;
+  /** Une lecture de la valeur est en cours. */
+  reading: boolean;
+  /** Un changement annoncé pendant cette lecture : elle a pu lire avant lui. */
+  again: boolean;
   /** « Actualiser » en attente : chacun attend que le nombre de lectures dépasse `runs`. */
   waiters: { runs: number; done: () => void }[];
 }
@@ -120,7 +128,15 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
     watch.push(watch.last);
   };
 
-  const reread = async (watch: Watch<Owner>) => {
+  const messageOf = (error: unknown) => ({ message: error instanceof Error ? error.message : String(error) });
+
+  /** Une lecture à la fois par abonnement : les demandes faites pendant elle n’en font qu’une autre, à sa fin. */
+  const reread = async (watch: Watch<Owner>): Promise<void> => {
+    if (watch.reading) {
+      watch.again = true;
+      return;
+    }
+    watch.reading = true;
     try {
       const read = await services.get(watch.owner, watch.request);
       if (!watches.has(watch.id)) return;
@@ -138,14 +154,35 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
         refreshing: status?.running === true || watch.waiters.length > 0,
         updatedAt: read.updatedAt ?? undefined,
         checkedAt: read.checkedAt ?? undefined,
-        error: status?.lastError ? { message: status.lastError } : undefined,
+        error: status?.lastError ? { message: status.lastError } : watch.refused,
         status,
       });
       for (const waiter of finished) waiter.done();
     } catch (error) {
-      send(watch, { error: { message: error instanceof Error ? error.message : String(error) }, loading: false });
+      if (watches.has(watch.id)) send(watch, { error: messageOf(error), loading: false });
+    } finally {
+      watch.reading = false;
+      if (watch.again && watches.has(watch.id)) {
+        watch.again = false;
+        void reread(watch);
+      }
     }
   };
+
+  /** L’abonnement au cœur : le fournisseur rafraîchit l’état tant qu’il a un abonné. */
+  const subscribe = (watch: Watch<Owner>) =>
+    services.subscribe(watch.owner, watch.request).then(
+      (subscribed) => {
+        watch.refused = undefined;
+        watch.subscribed = subscribed;
+        return subscribed;
+      },
+      (error: unknown) => {
+        watch.refused = messageOf(error);
+        if (watches.has(watch.id)) send(watch, { error: watch.refused, loading: false });
+        return undefined;
+      },
+    );
 
   const drop = (watch: Watch<Owner>) => {
     watches.delete(watch.id);
@@ -174,13 +211,14 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
           status: undefined,
         },
         waiters: [],
-        // L’abonnement au cœur : le fournisseur rafraîchit l’état tant qu’il a un abonné.
-        subscription: services.subscribe(owner, request).catch((error: unknown) => {
-          send(watch, { error: { message: error instanceof Error ? error.message : String(error) }, loading: false });
-          return undefined;
-        }),
+        subscribed: undefined,
+        refused: undefined,
+        reading: false,
+        again: false,
+        subscription: Promise.resolve(undefined),
       };
       watches.set(id, watch);
+      watch.subscription = subscribe(watch);
       // La valeur connue tout de suite, puis relue une fois l’abonnement pris (le fournisseur a pu partir).
       void reread(watch);
       void watch.subscription.then(() => reread(watch));
@@ -197,10 +235,14 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
       const watch = watches.get(id);
       if (!watch) return;
       send(watch, { refreshing: true });
-      const asked = (await services.refresh(watch.owner, watch.request).catch(() => undefined)) as
-        | { runs?: number; reading?: boolean }
-        | null
-        | undefined;
+      let asked: { runs?: number; reading?: boolean } | null | undefined;
+      try {
+        asked = (await services.refresh(watch.owner, watch.request)) as typeof asked;
+      } catch (error) {
+        // « Actualiser » refusé : la valeur reste, son échec se voit.
+        if (watches.has(id)) send(watch, { refreshing: false, error: messageOf(error) });
+        return;
+      }
       if (!asked?.reading || typeof asked.runs !== "number") {
         send(watch, { refreshing: watch.last.status?.running === true || watch.waiters.length > 0 });
         return;
@@ -225,21 +267,37 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
     },
     async revisit(owner) {
       if (!services.revisit) return;
-      const mine = [...watches.values()].filter((watch) => watch.owner === owner);
-      const ids = (await Promise.all(mine.map((watch) => watch.subscription))).filter((id): id is string =>
-        Boolean(id),
+      const ids = [...watches.values()].flatMap((watch) =>
+        watch.owner === owner && watch.subscribed ? [watch.subscribed] : [],
       );
       if (ids.length > 0) await services.revisit(ids).catch(() => undefined);
     },
     changed(keys) {
       const touched = new Set(keys);
-      for (const watch of watches.values()) if ([...watch.deps].some((dep) => touched.has(dep))) void reread(watch);
+      // Pendant une lecture, ses dépendances ne sont pas encore connues : elle se refait, par prudence.
+      for (const watch of watches.values())
+        if (watch.reading || [...watch.deps].some((dep) => touched.has(dep))) void reread(watch);
     },
     async renew() {
-      const ids = (await Promise.all([...watches.values()].map((watch) => watch.subscription))).filter(
-        (id): id is string => Boolean(id),
-      );
-      if (ids.length > 0) await services.renew(ids).catch(() => undefined);
+      // Un abonnement refusé (cœur pas prêt, module rechargé) se redemande : la page n’a rien à faire.
+      for (const watch of watches.values())
+        if (watch.refused) {
+          watch.refused = undefined;
+          watch.subscription = subscribe(watch);
+          void watch.subscription.then((subscribed) => (subscribed ? reread(watch) : undefined));
+        }
+      const held = [...watches.values()].filter((watch) => watch.subscribed);
+      const ids = held.flatMap((watch) => (watch.subscribed ? [watch.subscribed] : []));
+      if (ids.length === 0) return;
+      const answer = (await services.renew(ids).catch(() => undefined)) as { renewed?: number } | null | undefined;
+      // Le cœur en a oublié (poste en veille plus de 90 s) : sans réabonnement, la page resterait figée sans le dire.
+      if (typeof answer?.renewed === "number" && answer.renewed < ids.length)
+        for (const watch of held.filter((candidate) => watches.has(candidate.id))) {
+          const before = watch.subscription;
+          watch.subscription = subscribe(watch);
+          void before.then((old) => (old ? services.unsubscribe(old) : undefined)).catch(() => undefined);
+          void watch.subscription.then(() => reread(watch));
+        }
     },
     size() {
       return watches.size;

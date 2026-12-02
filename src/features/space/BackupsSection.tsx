@@ -1,8 +1,9 @@
 import { Download, FolderOpen, FolderX, MoreHorizontal, RefreshCw, Upload, type X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
+import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { ModuleExportDialog } from "./ModuleDataDialog";
@@ -74,34 +75,33 @@ const COLUMNS: TableColumn[] = [
  * restauration de tout l’espace de travail ou d’un module, export et import des données d’un module.
  */
 export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
-  const [backups, setBackups] = useState<BackupInfo[]>();
-  const [settings, setSettings] = useState<BackupSettings>();
+  const [backups, setBackups] = useLastKnown<BackupInfo[] | undefined>("sauvegardes/liste", undefined);
+  const [settings, setSettings] = useLastKnown<BackupSettings | undefined>("sauvegardes/reglages", undefined);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   /** Modale d’export ou d’import des données d’un module. */
   const [transfer, setTransfer] = useState<"export" | "import">();
   const confirm = useConfirm();
+  const asked = useRef(0);
   const space = snapshot?.path;
   const modules = snapshot?.modules ?? [];
   const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `space` relit les sauvegardes quand l’espace change.
   const load = useCallback(async () => {
+    const request = ++asked.current;
+    const latest = () => request === asked.current;
     setLoading(true);
-    try {
-      const [list, current] = await Promise.all([
-        invoke<BackupInfo[]>("backups.list"),
-        invoke<BackupSettings>("backups.settings"),
-      ]);
-      setBackups(list);
-      setSettings(current);
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setLoading(false);
-    }
-  }, [space]);
+    // Les réglages ne dépendent pas de la liste des copies (disque) : chacun s’affiche dès qu’il est lu.
+    const outcomes = await Promise.allSettled([
+      invoke<BackupInfo[]>("backups.list").then((list) => latest() && setBackups(list)),
+      invoke<BackupSettings>("backups.settings").then((current) => latest() && setSettings(current)),
+    ]);
+    if (!latest()) return;
+    const failed = outcomes.find((outcome) => outcome.status === "rejected");
+    setError(failed ? errorMessage(failed.reason) : undefined);
+    setLoading(false);
+  }, [space, setBackups, setSettings]);
 
   useEffect(() => {
     if (!space) return;
