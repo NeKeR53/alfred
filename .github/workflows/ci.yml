@@ -101,5 +101,7 @@ jobs:
       - name: Tests de l'interface
         run: pnpm test
 
+      # Même si un test de l'interface a échoué : les deux résultats comptent.
       - name: Tests Rust
+        if: ${{ !cancelled() }}
         run: cargo test --manifest-path src-tauri/Cargo.toml
