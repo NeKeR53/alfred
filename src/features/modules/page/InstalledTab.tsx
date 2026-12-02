@@ -33,6 +33,7 @@ import { countPendingUpdates, type ModuleOverview, moduleActions, useModules } f
 import { ShareLinkDialog } from "./dialogs";
 import { ModuleSettingsDialog } from "./ModuleSettings";
 import { openModules, useModulesPage } from "./open";
+import { installedSummary } from "./summary";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 const NO_MODULES: ModuleSummary[] = [];
@@ -273,6 +274,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       storageId="modules/installes"
       rows={rows}
       columns={columns}
+      itemName={{ one: "module", other: "modules" }}
+      summary={overview ? installedSummary(overview) : undefined}
       filters={filters}
       search={{ label: "les modules" }}
       selectedId={selected}

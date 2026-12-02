@@ -24,6 +24,7 @@ import { errorMessage } from "../api";
 import { type Accounts, moduleActions, useModules } from "../store";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
+import { accountsSummary } from "./summary";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -138,6 +139,8 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       storageId="modules/comptes"
       rows={rows}
       columns={columns}
+      itemName={{ one: "compte ou clé", other: "comptes et clés" }}
+      summary={rows ? accountsSummary(rows.map((row) => STATUSES[row.status]?.tone)) : undefined}
       filters={[
         {
           id: "type",

@@ -12,6 +12,7 @@ import { type CatalogEntry, moduleActions, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
+import { catalogSummary } from "./summary";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -103,6 +104,8 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       storageId="modules/catalogue"
       rows={rows}
       columns={columns}
+      itemName={{ one: "module", other: "modules" }}
+      summary={rows ? catalogSummary(rows.map((row) => row.inSpace)) : undefined}
       filters={[{ id: "source", label: "Source", allLabel: "Toutes les sources", options: sources }]}
       search={{ label: "le catalogue" }}
       selectedId={selected}
