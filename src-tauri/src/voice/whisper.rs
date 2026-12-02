@@ -29,6 +29,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lignes de stderr gardées pour expliquer un échec de démarrage.
 const STDERR_TAIL: usize = 20;
 
+/// Cœurs donnés à whisper.cpp quand il calcule sur le processeur (4 par défaut) : la moitié des cœurs logiques, qui
+/// approche les cœurs physiques, entre 4 et 8. Au-delà, la mémoire limite et le reste de l'ordinateur ralentit.
+fn threads() -> usize {
+    let logical = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+    (logical / 2).clamp(4, 8)
+}
+
 /// Un `whisper-server` en cours d'exécution, sur un port libre de la boucle locale.
 /// Lâcher la valeur tue le process ; [`WhisperServer::shutdown`] l'arrête proprement.
 pub struct WhisperServer {
@@ -51,6 +58,7 @@ impl WhisperServer {
             .arg(&config.whisper_model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["--language", &config.language])
+            .args(["--threads", &threads().to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());

@@ -333,7 +333,7 @@ export function useVoiceSections(): SettingsSection[] {
         path(
           "server",
           "Serveur whisper.cpp",
-          "Le programme whisper-server (sur Mac : brew install whisper-cpp ; sous Windows : whisper-bin-x64.zip de github.com/ggml-org/whisper.cpp).",
+          "Le programme whisper-server. Sur Mac : brew install whisper-cpp. Sous Windows, Alfred installe lui-même une version qui calcule sur la carte graphique ; un serveur réglé ici sert s’il a déjà son moteur graphique (Vulkan ou CUDA).",
           config.whisperServer,
           (whisperServer) => saveOrReport({ ...config, whisperServer: whisperServer || "whisper-server" }),
           "whisper-server",

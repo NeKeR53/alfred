@@ -15,6 +15,7 @@ mod sentences;
 mod stt;
 mod tts;
 mod whisper;
+mod whisper_gpu;
 mod whisper_models;
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -127,6 +128,12 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
             }
         }
     }
+    // Sous Windows, le whisper-server d’Alfred (carte graphique) remplace celui qui calcule sur le processeur seul.
+    if cfg!(windows) && whisper_gpu::replaces(&config.whisper_server) {
+        if let Some(program) = whisper_gpu::installed(&state.data_dir) {
+            config.whisper_server = program;
+        }
+    }
     if config.qwen_python.is_none() {
         config.qwen_python = Some(qwen_python(state));
     }
@@ -201,9 +208,66 @@ async fn install_qwen(state: &Arc<AppState>) -> AppResult<Value> {
         qwen_python(state).into(),
     ];
     args.extend(QWEN_PACKAGES.iter().map(Into::into));
+    args.extend(torch_gpu_args(&qwen_env(state)).into_iter().map(Into::into));
     run(args).await?;
     reset().await;
     status(state)
+}
+
+/// Hors Mac Apple Silicon (mlx-audio), PyTorch vient de l’index qui va avec la carte graphique : sur PyPI, celui de
+/// Windows ne calcule que sur le processeur. uv lit la version du pilote NVIDIA (`--torch-backend auto`) ; sans
+/// carte NVIDIA, il prend la version processeur. Un PyTorch processeur déjà installé est remplacé.
+fn torch_gpu_args(env: &std::path::Path) -> Vec<String> {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return Vec::new();
+    }
+    let mut args = vec!["--torch-backend".to_string(), "auto".to_string()];
+    if torch_from_pypi(env) && nvidia_gpu() {
+        for package in ["torch", "torchaudio", "torchvision"] {
+            args.extend(["--reinstall-package".to_string(), package.to_string()]);
+        }
+    }
+    args
+}
+
+/// Version de PyTorch dans l’environnement de Qwen (`2.9.1+cu128`, `2.9.1` de PyPI), d’après son dossier
+/// `torch-<version>.dist-info`.
+fn installed_torch(env: &std::path::Path) -> Option<String> {
+    let site_packages = if cfg!(windows) {
+        vec![env.join("Lib").join("site-packages")]
+    } else {
+        std::fs::read_dir(env.join("lib"))
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path().join("site-packages"))
+            .collect()
+    };
+    site_packages.iter().find_map(|dir| {
+        std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.strip_prefix("torch-")?.strip_suffix(".dist-info").map(str::to_string)
+        })
+    })
+}
+
+/// Une carte NVIDIA avec son pilote : `nvidia-smi` est installé avec lui.
+fn nvidia_gpu() -> bool {
+    find_program("nvidia-smi").is_some()
+}
+
+/// PyTorch vient de PyPI (version sans suffixe) : sous Windows, il calcule sur le processeur seul. Après
+/// `--torch-backend auto`, la version porte `+cu…` ou `+cpu` : le remplacement ne se refait pas.
+fn torch_from_pypi(env: &std::path::Path) -> bool {
+    installed_torch(env).is_some_and(|version| !version.contains('+'))
+}
+
+/// La voix d’Alfred, dans l’environnement qu’Alfred installe, calcule sur le processeur alors qu’une carte NVIDIA
+/// est là.
+fn qwen_torch_misses_gpu(state: &AppState, config: &VoiceConfig) -> bool {
+    !cfg!(target_os = "macos")
+        && config.qwen_python.as_deref() == Some(qwen_python(state).as_path())
+        && torch_from_pypi(&qwen_env(state))
+        && nvidia_gpu()
 }
 
 /// Programme trouvé dans le PATH, ou dans les dossiers où Homebrew et uv l’installent.
@@ -288,6 +352,19 @@ pub fn preload(state: Arc<AppState>) {
         let dictation = config.check().is_ok();
         if !config.enabled || !(alfred_voice || dictation) {
             return;
+        }
+        // Avant de lancer le moteur, qui relit les réglages : la dictée et la voix d’Alfred passent par la carte
+        // graphique.
+        if dictation && cfg!(windows) && whisper_gpu::replaces(&config.whisper_server) {
+            if let Err(error) = whisper_gpu::ensure(&state.data_dir).await {
+                log::warn!("{error} La dictée reste sur le processeur.");
+            }
+        }
+        if alfred_voice && qwen_torch_misses_gpu(&state, &config) {
+            log::info!("Voix d’Alfred : PyTorch calcule sur le processeur alors qu’une carte NVIDIA est là ; il est remplacé.");
+            if let Err(error) = install_qwen(&state).await {
+                log::warn!("Voix d’Alfred : passage à la carte graphique impossible : {error}");
+            }
         }
         // Construire le moteur lance le processus de la voix d’Alfred, qui charge et préchauffe son modèle.
         let Ok(engine) = engine(&state).await else {
@@ -787,6 +864,25 @@ pub async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pytorch_from_pypi_is_told_apart_from_a_gpu_or_cpu_index_one() {
+        let env = tempfile::tempdir().unwrap();
+        assert_eq!(installed_torch(env.path()), None);
+        assert!(!torch_from_pypi(env.path()));
+        let site = if cfg!(windows) {
+            env.path().join("Lib").join("site-packages")
+        } else {
+            env.path().join("lib").join("python3.12").join("site-packages")
+        };
+        std::fs::create_dir_all(site.join("torchaudio-2.9.1.dist-info")).unwrap();
+        std::fs::create_dir_all(site.join("torch-2.9.1.dist-info")).unwrap();
+        assert_eq!(installed_torch(env.path()).as_deref(), Some("2.9.1"));
+        assert!(torch_from_pypi(env.path()));
+        std::fs::remove_dir(site.join("torch-2.9.1.dist-info")).unwrap();
+        std::fs::create_dir_all(site.join("torch-2.9.1+cu128.dist-info")).unwrap();
+        assert!(!torch_from_pypi(env.path()));
+    }
 
     /// Un ancien défaut de la voix d’Alfred (PyTorch, MLX pleine, MLX grande en 8 bits) est remplacé par le défaut
     /// actuel ; un modèle choisi à la main est gardé.
