@@ -2,7 +2,7 @@
  * Onglet Installés de la page Modules (recette « Liste et fiche ») : les modules de l’espace en tableau, et la fiche
  * du module choisi dans le panneau de détail, en sections fixes, dans le même ordre pour tous.
  */
-import { Download, FolderX, KeyRound, Link2, Plus, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
+import { Activity, Download, FolderX, KeyRound, Link2, Plus, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type Action,
@@ -19,6 +19,7 @@ import { applyLayoutChange } from "../../../shell/navigationEditing";
 import { setModuleHidden } from "../../../shell/navigationLayout";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
+import { openActivity } from "../../activity/open";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
 import { ModuleExportDialog } from "../../space/ModuleDataDialog";
@@ -437,6 +438,18 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         title: "Automatisations",
         summary: schedules.length + webhooks.length ? String(schedules.length + webhooks.length) : undefined,
         empty: "Aucune automatisation",
+        // Le suivi (état, relance, journal) est dans la page Activité, filtrée sur ce module.
+        actions:
+          schedules.length + webhooks.length
+            ? [
+                {
+                  id: "activity",
+                  label: "Suivre dans Activité",
+                  icon: <Activity {...icon} />,
+                  onPress: () => openActivity({ module: module.module }),
+                },
+              ]
+            : undefined,
         fields: [
           ...schedules.map((schedule) => ({
             id: `schedule:${schedule.id}`,

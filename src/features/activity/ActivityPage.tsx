@@ -135,7 +135,10 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
     .slice(0, 8)
     .map((entry) => ({
       id: String(entry.id),
-      name: names.get(`${entry.kind}:${entry.subject}`) ?? entry.subject,
+      // Une automatisation supprimée garde ses exécutions : on le dit, plutôt que de montrer un identifiant nu.
+      name:
+        names.get(`${entry.kind}:${entry.subject}`) ??
+        (entry.kind === "automation" ? `${entry.subject} (supprimée)` : entry.subject),
       ok: !isFailure(entry),
       start: relativeTime(new Date(entry.at).getTime(), now),
       duration: entry.durationMs === null ? "—" : formatMs(entry.durationMs),
