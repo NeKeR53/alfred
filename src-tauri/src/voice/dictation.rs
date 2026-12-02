@@ -76,24 +76,28 @@ fn line(request: &Request) -> Vec<u8> {
 
 impl Worker {
     async fn start(launch: &Launch, model: &std::path::Path, cpu_only: bool) -> Result<Self, Failure> {
-        let mut command = Command::new(&launch.program);
-        command
-            .args(&launch.args)
-            .arg(model)
-            .arg(if cpu_only { "cpu" } else { "gpu" })
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000);
-        let mut child = command.spawn().map_err(|error| Failure::Refused(format!("lancement impossible : {error}")))?;
+        // Lancer un processus occupe le fil : hors des fils d’exécution asynchrones.
+        let mut child = crate::blocking::run(|| {
+            let mut command = Command::new(&launch.program);
+            command
+                .args(&launch.args)
+                .arg(model)
+                .arg(if cpu_only { "cpu" } else { "gpu" })
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            #[cfg(windows)]
+            command.creation_flags(0x0800_0000);
+            command.spawn()
+        })
+        .map_err(|error| Failure::Refused(format!("lancement impossible : {error}")))?;
         let mut stdin = child.stdin.take().expect("stdin est redirigé");
         let mut stdout = BufReader::new(child.stdout.take().expect("stdout est redirigé")).lines();
         let mut log = BufReader::new(child.stderr.take().expect("stderr est redirigé")).split(b'\n');
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         let tail = Arc::clone(&stderr);
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             while let Ok(Some(bytes)) = log.next_segment().await {
                 let text = String::from_utf8_lossy(&bytes).trim().to_string();
                 let mut tail = tail.lock().expect("verrou stderr");
@@ -117,7 +121,7 @@ impl Worker {
             Err(_) => return Err(Failure::Crashed(format!("modèle pas chargé en {} s", READY_TIMEOUT.as_secs()))),
         }
         let (input, mut lines) = mpsc::unbounded_channel::<Vec<u8>>();
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             while let Some(bytes) = lines.recv().await {
                 if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
                     return;
@@ -127,7 +131,7 @@ impl Worker {
         let pending = Pending::default();
         let alive = Arc::new(AtomicBool::new(true));
         let (waiting, living) = (Arc::clone(&pending), Arc::clone(&alive));
-        tokio::spawn(async move {
+        crate::blocking::spawn(async move {
             while let Ok(Some(text)) = stdout.next_line().await {
                 let (id, result) = match serde_json::from_str(&text) {
                     Ok(Reply::Text { id, text }) => (id, Ok(text)),

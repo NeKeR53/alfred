@@ -16,8 +16,7 @@
     "permissions.rs": 1,
     "transport.rs": 2,
     "voice/mod.rs": 11,
-    "voice/tts.rs": 2,
-    "voice/whisper.rs": 1
+    "voice/tts.rs": 2
   },
   "spawn": {
     "agents/opencode/mod.rs": 4,
@@ -29,8 +28,6 @@
     "transport.rs": 2,
     "voice/engine.rs": 1,
     "voice/mod.rs": 2,
-    "voice/tts.rs": 3,
-    "voice/whisper.rs": 1,
-    "voice/whisper_models.rs": 1
+    "voice/tts.rs": 3
   }
 }

@@ -183,7 +183,7 @@ where
         current.current = Some((level.id, 0, level.bytes));
         current.error = None;
     }
-    tokio::spawn(async move {
+    crate::blocking::spawn(async move {
         let notifier = state.clone();
         let notified = std::sync::atomic::AtomicU64::new(0);
         let result = crate::model_files::fetch(&level.spec, &state, level.bytes, model_error, move |received, total| {
