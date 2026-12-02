@@ -2130,9 +2130,17 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
 
     let message = format!("Retrait du module {}", display_name(&manifest));
     journal(state, &space, module_id, &message);
-    // La suppression des tables est faite par le module qui tient la base de l’espace, à la réception de ceci.
+    // Ici et dans cet espace, pas à la réception d’un événement : perdu, il laisserait les données ; en retard, il
+    // viserait l’espace ouvert entre-temps.
+    let dropped = if delete_data { crate::space_db::drop_module(&space, module_id) } else { Ok(()) };
     state.emit("module:uninstalled", json!({ "module": module_id, "deleteData": delete_data }));
     state.emit("space:changed", Value::Null);
+    dropped.map_err(|error| {
+        AppError::with_detail(
+            format!("Le module « {} » est retiré, mais ses données n’ont pas pu être supprimées.", display_name(&manifest)),
+            json!({ "error": error.message }),
+        )
+    })?;
     Ok(json!({ "module": module_id, "deleteData": delete_data }))
 }
 
@@ -3160,10 +3168,20 @@ mod tests {
         let catalog = call(&reader, "marketplace.modules", json!({ "id": "marketplace" })).await.unwrap();
         assert_eq!((catalog[0]["installed"].clone(), catalog[0]["conflict"].clone()), (Value::Null, json!(true)));
 
-        // Désinstallation : le dossier part, le choix sur les données est transmis à qui tient la base.
+        // Désinstallation : le dossier part, et ses données avec lui, sans dépendre d’un abonné aux événements.
+        let db = crate::space_db::open(&reader_space).unwrap();
+        db.execute_batch("CREATE TABLE suivi_essai (id TEXT); CREATE TABLE autre_essai (id TEXT);").unwrap();
         let mut events = reader.events.subscribe();
         call(&reader, "marketplace.uninstall", json!({ "module": "suivi", "deleteData": true })).await.unwrap();
         assert!(!reader_space.module_dir("suivi").exists());
+        let left: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE name LIKE '%_essai'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(left, ["autre_essai"]);
         let event = std::iter::from_fn(|| events.try_recv().ok()).find(|event| event.name == "module:uninstalled").unwrap();
         assert_eq!(event.payload, json!({ "module": "suivi", "deleteData": true }));
         assert!(!module_lock::read(&reader_space.root).unwrap().modules.contains_key("suivi"));

@@ -454,7 +454,7 @@ pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
     let db = open(space)?;
     let prefix = table_prefix(module);
     let mut statement = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
     let longer: Vec<String> =
         space.module_ids().iter().filter(|id| id.as_str() != module).map(|id| table_prefix(id)).filter(|other| other.starts_with(&prefix)).collect();
     for table in tables

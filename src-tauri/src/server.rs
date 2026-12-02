@@ -243,6 +243,8 @@ mod tests {
         use futures_util::StreamExt;
         let (state, port, _dir) = serve().await;
         let mut window = state.events.subscribe();
+        let mut switches = crate::state::SpaceSwitches::new(&state);
+        state.emit("space:switched", Value::Null);
         let response = reqwest::Client::new()
             .get(format!("http://127.0.0.1:{port}/__dev/events"))
             .header("origin", "http://localhost:14730")
@@ -269,7 +271,9 @@ mod tests {
         state.emit("after", Value::Null);
 
         let first = crate::events::next(&mut window).await.unwrap();
-        assert_eq!((first.name.as_str(), &first.payload["missed"]), ("events:lagged", &json!(1_978)));
+        assert_eq!((first.name.as_str(), &first.payload["missed"]), ("events:lagged", &json!(1_979)));
+        // L’espace a changé et l’événement s’est perdu : cela se voit quand même, une seule fois.
+        assert!(switches.happened(&state) && !switches.happened(&state));
         let mut names = Vec::new();
         while names.last().is_none_or(|name| name != "after") {
             names.push(crate::events::next(&mut window).await.unwrap().name);

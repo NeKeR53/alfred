@@ -132,18 +132,6 @@ fn page_response(page: pages::PageResponse) -> tauri::http::Response<Vec<u8>> {
     response.body(page.body).unwrap_or_default()
 }
 
-/// Réaction du cœur à ses propres événements, avant leur envoi à la fenêtre.
-fn on_core_event(state: &AppState, event: &events::AppEvent) {
-    // Désinstallation avec suppression des données : les tables du module partent avec lui.
-    if event.name == "module:uninstalled" && event.payload.get("deleteData").and_then(Value::as_bool) == Some(true) {
-        if let (Some(module), Ok(space)) = (event.payload.get("module").and_then(Value::as_str), state.space()) {
-            if let Err(error) = space_db::drop_module(&space, module) {
-                log::error!("tables du module {module} non supprimées : {error}");
-            }
-        }
-    }
-}
-
 /// Ouvre l’inspecteur web de la fenêtre qui appelle (Cmd+Option+I, ou Ctrl+Maj+I, dans l’interface). Seulement dans
 /// un binaire de développement : une version installée n’embarque pas l’inspecteur (Tauri ne compile
 /// `open_devtools` qu’avec `debug_assertions`, et la fonctionnalité `devtools` n’est pas activée), et la commande y
@@ -265,13 +253,13 @@ pub fn run() {
 
             // Les événements du cœur partent vers la fenêtre ; le pont de développement s’y abonne aussi.
             let handle = app.handle().clone();
+            let mut switches = state::SpaceSwitches::new(&state);
             let mut events = state.events.subscribe();
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events::next(&mut events).await {
-                    blocking::run(|| on_core_event(&handle.state::<Arc<AppState>>(), &event));
                     // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
-                    // ferment, plutôt que de lire et d’écrire dans le suivant.
-                    if event.name == "space:switched" {
+                    // ferment, plutôt que de lire et d’écrire dans le suivant, même si l’événement s’est perdu.
+                    if switches.happened(&handle.state::<Arc<AppState>>()) {
                         for (label, page) in handle.webview_windows() {
                             if label.starts_with(page_windows::PREFIX) {
                                 let _ = page.close();
@@ -342,24 +330,6 @@ pub mod testing {
             let _ = axum::serve(listener, router).await;
         });
         port
-    }
-
-    /// Abonne le cœur à ses propres événements, comme le fait `run` (suppression des tables d’un module désinstallé).
-    pub fn start_core_events(state: &Arc<AppState>) {
-        let mut events = state.events.subscribe();
-        let state = Arc::downgrade(state);
-        tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(event) => match state.upgrade() {
-                        Some(state) => super::on_core_event(&state, &event),
-                        None => break,
-                    },
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(_) => break,
-                }
-            }
-        });
     }
 
     /// Lance la boucle qui rafraîchit les états partagés, comme au démarrage d’Alfred.

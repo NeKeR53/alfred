@@ -321,7 +321,6 @@ impl Desk {
         memory_keyring();
         let state = AppState::new(&root.join(format!("{name}-donnees"))).unwrap();
         let port = testing::start_server(&state).await;
-        testing::start_core_events(&state);
         let ui = Arc::new(Ui::default());
         ui.start(&state);
         let space = root.join(format!("{name}-espace"));

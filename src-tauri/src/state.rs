@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rusqlite::Connection;
@@ -45,6 +46,8 @@ pub struct AppState {
     pub delegate_closers: Mutex<HashMap<String, String>>,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
     pub frame_secret: [u8; 32],
+    /// Nombre de changements d’espace : un changement se voit même si son événement est perdu (`SpaceSwitches`).
+    switches: AtomicU64,
 }
 
 /// Demande posée à l’interface : tranchée, expirée ou abandonnée, elle part des listes et des écrans.
@@ -67,6 +70,21 @@ impl Drop for Question<'_> {
         }
         // Les interfaces qui l’affichent encore la retirent (accord, question d’agent).
         state.emit("ui:resolved", serde_json::json!({ "requestId": id }));
+    }
+}
+
+/// Suit les changements d’espace sans dépendre de leur événement.
+pub struct SpaceSwitches(u64);
+
+impl SpaceSwitches {
+    pub fn new(state: &AppState) -> Self {
+        Self(state.switches.load(Ordering::SeqCst))
+    }
+
+    /// L’espace a-t-il changé depuis le dernier appel ?
+    pub fn happened(&mut self, state: &AppState) -> bool {
+        let now = state.switches.load(Ordering::SeqCst);
+        std::mem::replace(&mut self.0, now) != now
     }
 }
 
@@ -99,10 +117,14 @@ impl AppState {
             agent_tokens: Mutex::new(HashMap::new()),
             delegate_closers: Mutex::new(HashMap::new()),
             frame_secret: random_secret(),
+            switches: AtomicU64::new(0),
         }))
     }
 
     pub fn emit(&self, name: &str, payload: Value) {
+        if name == "space:switched" {
+            self.switches.fetch_add(1, Ordering::SeqCst);
+        }
         // Aucun abonné : l’événement est simplement perdu.
         let _ = self.events.send(AppEvent { name: name.to_string(), payload });
     }
