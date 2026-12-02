@@ -215,6 +215,44 @@ async fn background_tasks(provider: &str) {
     run.close().await;
 }
 
+/// Une image jointe au message : l’agent la reçoit et répond, sans que la session tombe. `ALFRED_TEST_IMAGE` remplace
+/// le PNG rouge par un fichier ; `ALFRED_TEST_MODEL` choisit le modèle (celui de l’utilisateur, par exemple).
+async fn image(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rouge.png");
+    match std::env::var("ALFRED_TEST_IMAGE") {
+        Ok(source) => std::fs::copy(source, &path).map(|_| ()).unwrap(),
+        Err(_) => std::fs::write(&path, RED_PNG).unwrap(),
+    }
+    let mut extra = model(provider);
+    extra["autonomy"] = json!("auto");
+    if let Ok(chosen) = std::env::var("ALFRED_TEST_MODEL") {
+        extra["model"] = json!(chosen);
+    }
+    let mut run = start(provider, dir.path().to_str().unwrap(), extra).await;
+    session::handle(
+        &run.state,
+        "agents.send",
+        &json!({ "handle": run.handle, "text": "Quelle est la couleur de cette image ? Réponds en un mot.",
+                 "files": [{ "path": path.to_str().unwrap(), "name": "rouge.png", "mimeType": "image/png" }] }),
+    )
+    .await
+    .unwrap()
+    .unwrap_or_else(|error| panic!("{provider} : envoi refusé : {error}"));
+    let events = run.until(idle).await;
+    assert!(!events.iter().any(|event| event["type"] == "error"), "{provider} : {events:?}");
+    assert!(!answer(&events).is_empty(), "{provider} : pas de réponse : {events:?}");
+    run.close().await;
+}
+
+/// PNG rouge de 2 × 2 pixels.
+const RED_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02,
+    0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41,
+    0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x44, 0x0c, 0x10, 0x0a, 0x00, 0x1f, 0xee, 0x03, 0xfd, 0x8b, 0x5f, 0x14,
+    0xd4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
 /// Le catalogue des modèles se lit sur un serveur qui vient de démarrer : depuis OpenCode 2.4, ses plugins se
 /// chargent en arrière-plan et la première lecture peut être vide.
 #[tokio::test(flavor = "multi_thread")]
@@ -252,6 +290,9 @@ reel!(opencode_conversation, "opencode", conversation);
 reel!(claude_espace_de_travail, "claude", workspace);
 reel!(codex_espace_de_travail, "codex", workspace);
 reel!(opencode_espace_de_travail, "opencode", workspace);
+reel!(opencode_image, "opencode", image);
+reel!(claude_image, "claude", image);
+reel!(codex_image, "codex", image);
 
 /// Essai du guide de placement : dans un espace de test neuf (jamais celui de l’utilisateur), l’agent reçoit une
 /// demande de module avec les consignes d’Alfred, propose (plan, maquette, question), puis construit après « oui ».
