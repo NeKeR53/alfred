@@ -47,7 +47,7 @@ fn macos(arch: &str) {
     let object = out.join("qwen.o");
     let mut ld = Command::new("ld");
     ld.args(["-r", "-arch", if metal { "arm64" } else { "x86_64" }, "-platform_version", "macos", "11.0", "11.0"]);
-    ld.args(["-all_load", "-exported_symbol", "_qt_*", "-exported_symbol", "_laya_*"]);
+    ld.args(["-all_load", "-exported_symbol", "_qt_*", "-exported_symbol", "_laya_*", "-exported_symbol", "_e5_*"]);
     ld.args(names.iter().map(|name| libs.join(name)).filter(|lib| lib.is_file()));
     run(ld.arg("-o").arg(&object));
     let archive = out.join("libqwentts.a");

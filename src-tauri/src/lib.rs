@@ -16,6 +16,7 @@ mod code_mode;
 mod commands;
 mod composer;
 mod consents;
+mod compute_worker;
 mod conversations;
 mod decisions;
 mod design_lint;
@@ -190,6 +191,14 @@ pub const EXTRACT_PDF_FLAG: &str = documents::EXTRACT_PDF_FLAG;
 
 /// Argument qui fait de l’exécutable la CLI `alfred` des agents (`agent_cli.rs`).
 pub const CLI_FLAG: &str = agent_cli::CLI_FLAG;
+
+/// Argument qui fait de l’exécutable le processus de la recherche par le sens (`module_semantic.rs`).
+pub const EMBED_WORKER_FLAG: &str = module_semantic::WORKER_FLAG;
+
+/// Processus de la recherche par le sens : rend le code de sortie.
+pub fn embed_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    module_semantic::worker_main(args)
+}
 
 /// Argument qui fait de l’exécutable le processus des décisions (`decisions.rs`).
 pub const DECIDE_WORKER_FLAG: &str = decisions::WORKER_FLAG;

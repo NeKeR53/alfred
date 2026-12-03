@@ -160,6 +160,13 @@ seul et refait la transcription une fois. Une transcription provisoire abandonn�
 (vulkan.lunarg.com). Sous Windows, `build.rs` copie ses DLL dans `src-tauri/transcribe-libs/`, que l’installeur pose à
 côté de l’exécutable.
 
+### Recherche par le sens : e5
+
+Sur Mac et sous Windows x64, e5 calcule avec ggml (`crates/qwentts-sys/laya/e5.cpp`) dans un processus à part
+(`--embed-worker`) : carte graphique (Metal, Vulkan), sinon processeur. Après une panne, le lot est refait au cran
+suivant, et pour finir avec candle dans Alfred. Les vecteurs sont ceux de candle (1 − cosinus < 0,00001, test
+`ggml_gives_the_vectors_of_candle`) : un index déjà calculé reste valable.
+
 ### Décisions : Laya
 
 Sur Mac, Laya calcule dans Alfred avec candle (Metal). Sous Windows x64, il calcule avec ggml

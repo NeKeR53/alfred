@@ -1,13 +1,14 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
 
+use super::e5::E5Config;
 use super::laya::{LayaConfig, WeightCb};
 
 /// `QT_ABI_VERSION` de `qwen.h`, dont les structures suivent.
 const ABI: c_int = 6;
 
 #[repr(C)]
-struct InitParams {
+pub(crate) struct InitParams {
     abi_version: c_int,
     talker_path: *const c_char,
     codec_path: *const c_char,
@@ -19,7 +20,7 @@ struct InitParams {
 }
 
 #[repr(C)]
-struct VoiceRef {
+pub(crate) struct VoiceRef {
     spk: *mut f32,
     spk_dim: c_int,
     codes: *mut i32,
@@ -28,18 +29,18 @@ struct VoiceRef {
 }
 
 #[repr(C)]
-struct Audio {
+pub(crate) struct Audio {
     samples: *mut f32,
     n_samples: c_int,
     sample_rate: c_int,
     channels: c_int,
 }
 
-type CancelCb = extern "C" fn(*mut c_void) -> bool;
-type ChunkCb = extern "C" fn(*const f32, c_int, *mut c_void) -> bool;
+pub(crate) type CancelCb = extern "C" fn(*mut c_void) -> bool;
+pub(crate) type ChunkCb = extern "C" fn(*const f32, c_int, *mut c_void) -> bool;
 
 #[repr(C)]
-struct TtsParams {
+pub(crate) struct TtsParams {
     abi_version: c_int,
     text: *const c_char,
     lang: *const c_char,
@@ -119,6 +120,11 @@ api! {
     laya_device: fn(*const c_void) -> *const c_char;
     laya_free: fn(*mut c_void);
     laya_last_error: fn() -> *const c_char;
+    e5_init: fn(*const E5Config, bool, c_int, WeightCb, *mut c_void) -> *mut c_void;
+    e5_run: fn(*mut c_void, *const f32, c_int, *mut f32) -> bool;
+    e5_device: fn(*const c_void) -> *const c_char;
+    e5_free: fn(*mut c_void);
+    e5_last_error: fn() -> *const c_char;
 }
 
 /// `qwen-vulkan.dll`, puis `qwen-cpu.dll` : dans `qwen/` à côté de l'exécutable (installeur), sinon au dossier du build.

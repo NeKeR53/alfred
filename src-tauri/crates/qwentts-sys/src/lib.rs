@@ -9,9 +9,13 @@ pub fn available() -> bool {
 pub const RATE: u32 = 24_000;
 
 #[cfg(qwentts)]
+mod e5;
+#[cfg(qwentts)]
 mod engine;
 #[cfg(qwentts)]
 mod laya;
+#[cfg(qwentts)]
+pub use e5::{E5Shape, E5};
 #[cfg(qwentts)]
 pub use engine::{Engine, Voice};
 #[cfg(qwentts)]

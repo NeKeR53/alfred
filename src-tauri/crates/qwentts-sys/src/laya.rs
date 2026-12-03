@@ -32,6 +32,23 @@ pub(crate) struct LayaConfig {
     sliding: *const u8,
 }
 
+/// Rappel d'un poids ; `data` désigne un `&mut dyn FnMut(&str) -> Option<Vec<f32>>`.
+pub(crate) extern "C" fn on_weight(name: *const c_char, out: *mut f32, count: i64, data: *mut c_void) -> bool {
+    // SAFETY : `data` est la fermeture de l'appel en cours, `out` a la place de `count` flottants.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        let weight = &mut *(data as *mut &mut dyn FnMut(&str) -> Option<Vec<f32>>);
+        let Ok(name) = CStr::from_ptr(name).to_str() else { return false };
+        match weight(name) {
+            Some(values) if values.len() as i64 == count => {
+                std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len());
+                true
+            }
+            _ => false,
+        }
+    }))
+    .unwrap_or(false)
+}
+
 pub(crate) type WeightCb = extern "C" fn(*const c_char, *mut f32, i64, *mut c_void) -> bool;
 
 /// Laya chargé : les jetons et leurs plongements restent à l'appelant.
@@ -47,21 +64,6 @@ unsafe impl Send for Laya {}
 impl Laya {
     /// Charge le modèle ; `weight` rend les valeurs d'un poids par son nom.
     pub fn load(shape: &LayaShape, cpu_only: bool, threads: usize, mut weight: impl FnMut(&str) -> Option<Vec<f32>>) -> Result<Self, String> {
-        extern "C" fn on_weight(name: *const c_char, out: *mut f32, count: i64, data: *mut c_void) -> bool {
-            // SAFETY : `data` est la fermeture de l'appel en cours, `out` a la place de `count` flottants.
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-                let weight = &mut *(data as *mut &mut dyn FnMut(&str) -> Option<Vec<f32>>);
-                let Ok(name) = CStr::from_ptr(name).to_str() else { return false };
-                match weight(name) {
-                    Some(values) if values.len() as i64 == count => {
-                        std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len());
-                        true
-                    }
-                    _ => false,
-                }
-            }))
-            .unwrap_or(false)
-        }
         let api = load(cpu_only)?;
         let sliding: Vec<u8> = shape.sliding.iter().map(|slides| u8::from(*slides)).collect();
         let config = LayaConfig {

@@ -18,6 +18,7 @@ use candle_core::{DType, Device, IndexOp, Tensor, D};
 use candle_nn::{LayerNorm, Linear, Module};
 use serde_json::{json, Map, Value};
 
+use crate::compute_worker::{Failure, Worker};
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
 use crate::state::AppState;
@@ -702,9 +703,7 @@ impl GgmlNetwork {
             theta_sliding: theta("sliding_attention"),
             sliding: encoder.layer_types.iter().map(|kind| kind == "sliding_attention").collect(),
         };
-        // Moitié des cœurs logiques, entre 4 et 8 : au-delà, la mémoire limite.
-        let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(4, 8);
-        let network = qwentts_sys::Laya::load(&shape, cpu_only, threads, |name| {
+        let network = qwentts_sys::Laya::load(&shape, cpu_only, crate::compute_worker::threads(), |name| {
             weights.get(name)?.to_dtype(DType::F32).ok()?.flatten_all().ok()?.to_vec1::<f32>().ok()
         })
         .map_err(model_error)?;
@@ -884,20 +883,6 @@ enum Engine {
     Worker(Worker),
 }
 
-enum Failure {
-    Crashed(String),
-    Refused(AppError),
-}
-
-impl Failure {
-    fn into_error(self) -> AppError {
-        match self {
-            Failure::Crashed(reason) => model_error(reason),
-            Failure::Refused(error) => error,
-        }
-    }
-}
-
 impl Engine {
     fn start(installed: &Installed) -> AppResult<Self> {
         while cfg!(all(windows, target_arch = "x86_64")) {
@@ -919,111 +904,32 @@ impl Engine {
     fn decide(&self, args: &Value, request: &Request) -> Result<Value, Failure> {
         match self {
             Engine::Local(laya) => laya.decide(request).map(|answers| result_json(request, &answers)).map_err(Failure::Refused),
-            Engine::Worker(worker) => worker.decide(args),
+            Engine::Worker(worker) => worker.call(args),
         }
     }
 }
 
 /// Premier argument qui fait de l’exécutable le processus des décisions ; suivent `gpu` ou `cpu` et le dossier du modèle.
 pub const WORKER_FLAG: &str = "--decide-worker";
-/// Lecture du modèle et préparation de la carte graphique.
-const WORKER_READY: std::time::Duration = std::time::Duration::from_secs(120);
-const WORKER_REPLY: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Le processus des décisions : une demande JSON par ligne, une réponse par ligne. La fin de son entrée (Alfred arrêté)
-/// le termine.
-struct Worker {
-    pipes: Mutex<Pipes>,
-}
-
-struct Pipes {
-    child: std::process::Child,
-    input: std::process::ChildStdin,
-    replies: std::sync::mpsc::Receiver<String>,
-}
-
-impl Drop for Pipes {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Worker {
-    fn start(program: &Path, args: &[&str], dir: &Path) -> Result<Self, Failure> {
-        use std::io::BufRead;
-        use std::process::Stdio;
-        let crashed = |what: &str| Failure::Crashed(format!("le processus de calcul {what}"));
-        let mut command = std::process::Command::new(program);
-        command.args(args).arg(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        let mut child = command.spawn().map_err(|error| crashed(&format!("n’a pas démarré ({error})")))?;
-        let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Err(crashed("n’a pas démarré")) };
-        let (sender, replies) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for line in std::io::BufReader::new(output).lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        let pipes = Pipes { child, input, replies };
-        let ready = pipes.replies.recv_timeout(WORKER_READY).map_err(|_| crashed("s’est arrêté au chargement"))?;
-        let ready: Value = serde_json::from_str(&ready).map_err(|_| crashed("a mal répondu"))?;
-        match ready["device"].as_str() {
-            Some(device) => log::info!("Décisions : calcul sur {device}"),
-            None => return Err(Failure::Crashed(ready["error"].as_str().unwrap_or("réponse inattendue").to_string())),
-        }
-        Ok(Self { pipes: Mutex::new(pipes) })
-    }
-
-    fn decide(&self, args: &Value) -> Result<Value, Failure> {
-        use std::io::Write;
-        let crashed = || Failure::Crashed("le processus de calcul s’est arrêté".into());
-        let mut pipes = self.pipes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        writeln!(pipes.input, "{args}").and_then(|()| pipes.input.flush()).map_err(|_| crashed())?;
-        let reply = pipes.replies.recv_timeout(WORKER_REPLY).map_err(|_| crashed())?;
-        let mut reply: Value = serde_json::from_str(&reply).map_err(|_| crashed())?;
-        match reply.get_mut("result") {
-            Some(result) => Ok(result.take()),
-            // Un calcul qui échoue sur la carte (mémoire, résultat invalide) est refait sur le processeur.
-            None => Err(Failure::Crashed(reply["error"].as_str().unwrap_or("réponse inattendue").to_string())),
-        }
-    }
-}
-
 /// Le processus des décisions, jusqu’à la fin de son entrée. Sans carte graphique, ggml calcule sur le processeur, cinq fois
 /// plus vite que candle.
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    use std::io::BufRead;
     let [mode, dir] = &args[..] else { return 2 };
-    let loaded = Laya::load_ggml(Path::new(dir), mode == "cpu").and_then(|laya| {
-        let device = laya.network.device();
-        // Une décision à blanc : le calcul sur la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
-        let request = parse_request(&json!({ "text": "Bonjour", "type": "yesno", "question": "Est-ce une salutation ?" }))?;
-        laya.decide(&request)?;
-        Ok((laya, device))
-    });
-    let laya = match loaded {
-        Ok((laya, device)) => {
-            println!("{}", json!({ "device": device }));
-            laya
-        }
-        Err(error) => {
-            println!("{}", json!({ "error": error.message }));
-            return 1;
-        }
-    };
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-        let reply = serde_json::from_str::<Value>(&line)
-            .map_err(model_error)
-            .and_then(|args| parse_request(&args))
-            .and_then(|request| Ok(result_json(&request, &laya.decide(&request)?)));
-        println!("{}", reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result })));
-    }
-    0
+    crate::compute_worker::serve(
+        || {
+            let laya = Laya::load_ggml(Path::new(dir), mode == "cpu")?;
+            // Une décision à blanc : la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
+            let request = parse_request(&json!({ "text": "Bonjour", "type": "yesno", "question": "Est-ce une salutation ?" }))?;
+            laya.decide(&request)?;
+            let device = laya.network.device();
+            Ok((laya, device))
+        },
+        |laya, args| {
+            let request = parse_request(args)?;
+            Ok(result_json(&request, &laya.decide(&request)?))
+        },
+    )
 }
 
 #[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
@@ -1306,25 +1212,6 @@ mod tests {
         assert!(!uses_decisions(dir.path()));
         std::fs::write(dir.path().join("pages/tri.tsx"), "const tri = await ai.decide({ text, preset: \"email\" });").unwrap();
         assert!(uses_decisions(dir.path()));
-    }
-
-    /// Le processus des décisions : réponses, échec, arrêt, chargement refusé (faux processus).
-    #[cfg(unix)]
-    #[test]
-    fn the_worker_answers_and_its_failures_are_told() {
-        let dir = tempfile::tempdir().unwrap();
-        let start = |script: &str| Worker::start(Path::new("/bin/sh"), &["-c", script, "faux"], dir.path());
-        let worker = start(
-            r#"echo '{"device":"Vulkan0"}'; while read -r line; do case "$line" in *plante*) exit 1;; *refus*) echo '{"error":"mémoire"}';; *) echo '{"result":{"choice":"a"}}';; esac; done"#,
-        )
-        .ok()
-        .unwrap();
-        assert_eq!(worker.decide(&json!({ "text": "x" })).ok().unwrap(), json!({ "choice": "a" }));
-        assert!(matches!(worker.decide(&json!({ "text": "refus" })), Err(Failure::Crashed(reason)) if reason == "mémoire"));
-        assert!(matches!(worker.decide(&json!({ "text": "plante" })), Err(Failure::Crashed(_))));
-        assert!(matches!(start(r#"echo '{"error":"aucune carte"}'"#), Err(Failure::Crashed(reason)) if reason == "aucune carte"));
-        assert!(matches!(start("exit 3"), Err(Failure::Crashed(_))));
-        assert!(matches!(Worker::start(Path::new("/absent"), &[], dir.path()), Err(Failure::Crashed(_))));
     }
 
     /// Le vrai modèle, s’il est déjà téléchargé dans `ALFRED_LAYA_DIR` : mêmes décisions que le paquet Python `laya`

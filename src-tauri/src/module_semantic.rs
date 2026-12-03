@@ -6,7 +6,7 @@
 //! Le modèle (environ 470 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général. Des
 //! déclencheurs d’Alfred mettent chaque ligne écrite en file ; une boucle de fond calcule les vecteurs en attente.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{valid_id, IndexDecl, Space};
 use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
+use crate::compute_worker::{Failure, Worker};
 use crate::state::AppState;
 
 const MODEL: &str = "intfloat/multilingual-e5-small";
@@ -109,6 +110,177 @@ impl Embedder for E5 {
     }
 }
 
+/// Premier argument qui fait de l’exécutable le processus de la recherche par le sens ; suivent `gpu` ou `cpu` et le
+/// dossier du modèle.
+pub const WORKER_FLAG: &str = "--embed-worker";
+
+/// e5 calculé par ggml (`qwentts-sys`) : la carte graphique (Metal, Vulkan), ou le processeur seul.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+struct GgmlE5 {
+    network: Mutex<qwentts_sys::E5>,
+    tokenizer: tokenizers::Tokenizer,
+    /// Plongements des jetons, sur le processeur.
+    words: candle_core::Tensor,
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+impl GgmlE5 {
+    fn load(dir: &Path, cpu_only: bool) -> AppResult<Self> {
+        use candle_core::{DType, Device};
+        #[derive(serde::Deserialize)]
+        struct Config {
+            hidden_size: usize,
+            num_attention_heads: usize,
+            intermediate_size: usize,
+            num_hidden_layers: usize,
+            max_position_embeddings: usize,
+            layer_norm_eps: f64,
+            hidden_act: String,
+        }
+        let config: Config = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json"))?).map_err(model_error)?;
+        if config.hidden_act != "gelu" {
+            return Err(model_error(format!("activation {} non prise en charge", config.hidden_act)));
+        }
+        let tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).map_err(model_error)?;
+        let mut weights = candle_core::safetensors::load(dir.join("model.safetensors"), &Device::Cpu).map_err(model_error)?;
+        let words = weights
+            .remove("embeddings.word_embeddings.weight")
+            .ok_or_else(|| model_error("poids des jetons absents"))?
+            .to_dtype(DType::F32)
+            .map_err(model_error)?;
+        let shape = qwentts_sys::E5Shape {
+            width: config.hidden_size,
+            heads: config.num_attention_heads,
+            mlp: config.intermediate_size,
+            layers: config.num_hidden_layers,
+            positions: config.max_position_embeddings,
+            eps: config.layer_norm_eps as f32,
+        };
+        let network = qwentts_sys::E5::load(shape, cpu_only, crate::compute_worker::threads(), |name| {
+            weights.get(name)?.to_dtype(DType::F32).ok()?.flatten_all().ok()?.to_vec1::<f32>().ok()
+        })
+        .map_err(model_error)?;
+        Ok(Self { network: Mutex::new(network), tokenizer, words })
+    }
+
+    fn device(&self) -> String {
+        self.network.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device()
+    }
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+impl Embedder for GgmlE5 {
+    /// Un texte à la fois : sans remplissage, le vecteur est celui du lot masqué de candle.
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        use candle_core::{Device, Tensor};
+        let prefix = if query { "query: " } else { "passage: " };
+        let network = self.network.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        texts
+            .iter()
+            .map(|text| {
+                let encoding = self.tokenizer.encode(format!("{prefix}{text}"), true).map_err(model_error)?;
+                let ids = &encoding.get_ids()[..encoding.get_ids().len().min(MAX_TOKENS)];
+                let words = Tensor::new(ids, &Device::Cpu)
+                    .and_then(|ids| self.words.index_select(&ids, 0))
+                    .and_then(|words| words.flatten_all())
+                    .and_then(|words| words.to_vec1::<f32>())
+                    .map_err(model_error)?;
+                network.embed(&words).map_err(model_error)
+            })
+            .collect()
+    }
+}
+
+/// Le processus de la recherche par le sens, jusqu’à la fin de son entrée.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    let [mode, dir] = &args[..] else { return 2 };
+    crate::compute_worker::serve(
+        || {
+            let model = GgmlE5::load(Path::new(dir), mode == "cpu")?;
+            // À blanc : la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
+            model.embed(&["Bonjour".to_string()], true)?;
+            let device = model.device();
+            Ok((model, device))
+        },
+        |model, args| {
+            let texts: Vec<String> = serde_json::from_value(args["texts"].clone()).map_err(model_error)?;
+            Ok(json!(model.embed(&texts, args["query"] == json!(true))?))
+        },
+    )
+}
+
+#[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
+pub fn worker_main(_args: Vec<std::ffi::OsString>) -> i32 {
+    println!("{}", json!({ "error": "moteur absent de cet ordinateur" }));
+    1
+}
+
+/// Où calculer : 0, le processus sur la carte graphique ; 1, le processus sur le processeur ; 2, dans Alfred avec
+/// candle. Monte d’un cran à chaque panne, jusqu’au prochain lancement d’Alfred.
+static FALLBACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn fall_back(reason: &str) {
+    let level = FALLBACK.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    log::warn!("Recherche par le sens : {reason} ; calcul {}", if level == 0 { "sur le processeur" } else { "dans Alfred" });
+}
+
+/// e5 dans son processus ; un lot qui échoue est refait au cran suivant.
+struct RemoteE5 {
+    dir: PathBuf,
+    engine: Mutex<RemoteEngine>,
+}
+
+enum RemoteEngine {
+    Worker(Worker),
+    Local(Box<E5>),
+}
+
+impl RemoteE5 {
+    fn load(dir: &Path) -> AppResult<Self> {
+        Ok(Self { dir: dir.into(), engine: Mutex::new(Self::start(dir)?) })
+    }
+
+    fn start(dir: &Path) -> AppResult<RemoteEngine> {
+        while cfg!(any(target_os = "macos", all(windows, target_arch = "x86_64"))) {
+            let mode = match FALLBACK.load(std::sync::atomic::Ordering::SeqCst) {
+                0 => "gpu",
+                1 => "cpu",
+                _ => break,
+            };
+            let launch = std::env::current_exe().map_err(|error| Failure::Crashed(error.to_string())).and_then(|exe| Worker::start(&exe, &[WORKER_FLAG, mode], dir));
+            match launch {
+                Ok(worker) => return Ok(RemoteEngine::Worker(worker)),
+                Err(failure) => fall_back(&failure.into_error().message),
+            }
+        }
+        Ok(RemoteEngine::Local(Box::new(E5::load(dir)?)))
+    }
+}
+
+impl Embedder for RemoteE5 {
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut engine = self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        loop {
+            let reason = match &*engine {
+                RemoteEngine::Local(model) => return model.embed(texts, query),
+                RemoteEngine::Worker(worker) => match worker.call(&json!({ "texts": texts, "query": query })) {
+                    Ok(vectors) => match serde_json::from_value::<Vec<Vec<f32>>>(vectors) {
+                        Ok(vectors) if vectors.len() == texts.len() => return Ok(vectors),
+                        _ => "réponse inattendue".to_string(),
+                    },
+                    Err(failure) => failure.into_error().message,
+                },
+            };
+            fall_back(&reason);
+            *engine = Self::start(&self.dir)?;
+        }
+    }
+}
+
 #[derive(Default)]
 struct ModelState {
     loaded: Option<Arc<dyn Embedder>>,
@@ -148,7 +320,7 @@ fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     let Some(installed) = installed(state) else {
         return Ok(None);
     };
-    let loaded: Arc<dyn Embedder> = match E5::load(&installed.dir) {
+    let loaded: Arc<dyn Embedder> = match RemoteE5::load(&installed.dir) {
         Ok(model) => Arc::new(model),
         Err(error) => {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
@@ -658,5 +830,37 @@ mod tests {
         let score = |vector: &Vec<f32>| vector.iter().zip(query).map(|(a, b)| a * b).sum::<f32>();
         assert!(score(&passages[0]) > score(&passages[1]));
         use_embedder(Arc::new(model));
+    }
+
+    /// ggml rend les vecteurs de candle, donc un index déjà calculé reste valable (`ALFRED_E5_DIR` ; ignoré par défaut).
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    #[test]
+    #[ignore]
+    fn ggml_gives_the_vectors_of_candle() {
+        let Ok(dir) = std::env::var("ALFRED_E5_DIR") else { return };
+        let dir = Path::new(&dir);
+        let phrase = "facture du mois de mars pour la maison, réglée par virement le 12 avril ";
+        let texts: Vec<String> = [1, 3, 8, 40, 80].iter().flat_map(|n| [phrase.repeat(*n), format!("{n} Recette de la tarte aux pommes 🍎 " ), format!("Meeting notes {n}")]).collect();
+        let timed = |name: &str, model: &dyn Embedder| {
+            for (count, words) in [(1usize, 1usize), (16, 8), (16, 40)] {
+                let batch: Vec<String> = (0..count).map(|i| format!("{i} {}", phrase.repeat(words))).collect();
+                model.embed(&batch, false).unwrap();
+                let started = std::time::Instant::now();
+                model.embed(&batch, false).unwrap();
+                eprintln!("{name} : {count} textes × {words} : {:?}", started.elapsed());
+            }
+        };
+        let reference = E5::load(dir).unwrap();
+        timed("candle", &reference);
+        // Un par un et en lot : le remplissage de candle ne change rien.
+        let expected = reference.embed(&texts, false).unwrap();
+        for cpu_only in [false, true] {
+            let model = GgmlE5::load(dir, cpu_only).unwrap();
+            timed(&model.device(), &model);
+            let got = model.embed(&texts, false).unwrap();
+            let worst = expected.iter().zip(&got).map(|(a, b)| 1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>()).fold(0.0, f32::max);
+            eprintln!("{} : plus grand écart (1 − cosinus) {worst}", model.device());
+            assert!(worst < 1e-3, "{worst}");
+        }
     }
 }
