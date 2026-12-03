@@ -8,7 +8,7 @@ import { agentModel } from "./pageModel";
 import type { ModelChoice } from "./panel/agentPreferences";
 import { useAgents } from "./store";
 
-/** Conversations montrées dans le panneau : au-delà, la liste ralentit ; les plus anciennes sont dans la page Agent. */
+/** Conversations montrées à la fois dans la liste d’une page : au-delà, elle ralentit ; « Afficher plus » les ajoute. */
 export const SHOWN_CONVERSATIONS = 100;
 
 export const ownedBy = (header: ConversationHeader, reference: string) =>

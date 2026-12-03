@@ -339,6 +339,7 @@ function SlotList({
   const [own, setOwn] = useState<Set<string>>();
   const [error, setError] = useState<string>();
   const [renaming, setRenaming] = useState<ConversationHeader>();
+  const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
   const candidates = useMemo(() => pageConversations(headers, page), [headers, page]);
   const count = candidates.length;
   useEffect(() => {
@@ -359,10 +360,7 @@ function SlotList({
       active = false;
     };
   }, [page, count]);
-  const listed = useMemo(
-    () => candidates.filter((header) => own?.has(header.id)).slice(0, SHOWN_CONVERSATIONS),
-    [candidates, own],
-  );
+  const listed = useMemo(() => candidates.filter((header) => own?.has(header.id)), [candidates, own]);
   if (error && !own) return <EmptyState size="compact" title={t.agent.slot.notRead} description={error} />;
   return (
     <Stack fill scroll>
@@ -381,7 +379,8 @@ function SlotList({
         />
       ) : null}
       <ConversationList
-        conversations={listed}
+        conversations={listed.slice(0, limit)}
+        onShowMore={listed.length > limit ? () => setLimit(limit + SHOWN_CONVERSATIONS) : undefined}
         known={headers}
         activeId={slot.selected ?? null}
         title={t.agent.conversations}

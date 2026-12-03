@@ -7,6 +7,7 @@ export const agent = {
   conversation: "Conversation",
   conversations: "Conversations",
   newConversation: "Nouvelle conversation",
+  showMoreConversations: "Afficher plus de conversations",
   conversationOf: (title: string) => `Conversation de ${title}`,
   conversationName: "Nom de la conversation",
   conversationsNotLoaded: "Conversations non chargées",

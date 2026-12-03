@@ -8,6 +8,7 @@ export const agent: typeof reference = {
   conversation: "Conversation",
   conversations: "Conversations",
   newConversation: "New conversation",
+  showMoreConversations: "Show more conversations",
   conversationOf: (title: string) => `Conversation with ${title}`,
   conversationName: "Conversation name",
   conversationsNotLoaded: "Conversations not loaded",

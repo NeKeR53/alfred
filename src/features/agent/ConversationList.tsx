@@ -270,6 +270,7 @@ export function ConversationList({
   onOpen,
   rowActions,
   title,
+  onShowMore,
   orderKey = "agent-suivi",
   withList = true,
 }: {
@@ -288,6 +289,8 @@ export function ConversationList({
   rowActions?: (header: ConversationHeader) => Action[];
   /** Titre du panneau avec la liste. */
   title?: string;
+  /** Conversations plus anciennes à montrer ; absent, tout est là. */
+  onShowMore?: () => void;
   /** Clé de l’ordre des sections choisi par l’utilisateur. */
   orderKey?: string;
   /**
@@ -431,7 +434,10 @@ export function ConversationList({
   return (
     <>
       <Drawer
-        header={{ title: title ?? t.agent.page.tracking }}
+        header={{
+          title: title ?? t.agent.page.tracking,
+          actions: onShowMore ? [{ id: "more", label: t.agent.showMoreConversations, onPress: onShowMore }] : [],
+        }}
         sections={conversations.length ? [...listSection, ...detailSections] : []}
         reorderable
         orderKey={orderKey}
