@@ -581,8 +581,12 @@ impl Inner {
         let input = request["input"].clone();
         // La CLI `alfred` seule, sans rien d’enchaîné : le cœur vérifie chaque commande, rien à demander.
         let alfred_cli = !self.one_shot
-            && tool == "Bash"
-            && input["command"].as_str().is_some_and(crate::agent_cli::is_alfred_command);
+            && input["command"].as_str().is_some_and(|command| match tool {
+                "Bash" => crate::agent_cli::is_alfred_command(command),
+                // Windows sans Git Bash : Claude Code passe par PowerShell.
+                "PowerShell" => crate::agent_cli::is_alfred_powershell(command),
+                _ => false,
+            });
         let decision = if alfred_cli { Decision::Allow } else { decide(tool, self.autonomy, self.one_shot) };
         match decision {
             Decision::Allow => {

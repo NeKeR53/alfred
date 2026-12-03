@@ -4,6 +4,7 @@
  * autre.
  */
 
+import type { ReactNode } from "react";
 import { requestReveal } from "../features/vault/SecretReveal";
 import {
   AlfredError,
@@ -15,6 +16,7 @@ import {
   pickFolder,
   pickSaveFile,
 } from "../lib/native";
+import type { AgentSlot } from "./agentSlots";
 import { isKnownPage } from "./badges";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
 import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from "./menuZones";
@@ -306,6 +308,17 @@ export const frameServices: {
   startAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
   sendToAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
   oneShot?: (identity: FrameIdentity, request: Params) => Promise<unknown>;
+  createAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
+  listAgentConversations?: (identity: FrameIdentity) => Promise<unknown>;
+  openAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
+  watchAgentConversations?: (page: string, changed: () => void) => () => void;
+  /** Vue d’un emplacement de conversation (`agentSlots.tsx`). */
+  renderAgentSlot?: (
+    identity: FrameIdentity,
+    slot: AgentSlot,
+    shown: boolean,
+    onAction: (action: { open?: string; create?: true }) => void,
+  ) => ReactNode;
   /** Lit une notification à voix haute, si l’utilisateur l’a permis (Réglages › Voix). */
   announce?: (text: string) => void;
 } = {};
@@ -657,6 +670,15 @@ export async function handleFrameRequest(
     case "ai.oneShot":
       if (!frameServices.oneShot) throw new AlfredError({ message: "L’IA n’est pas prête." });
       return frameServices.oneShot(identity, params);
+    case "agents.create":
+      if (!frameServices.createAgentConversation) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
+      return frameServices.createAgentConversation(identity, params);
+    case "agents.list":
+      if (!frameServices.listAgentConversations) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
+      return frameServices.listAgentConversations(identity);
+    case "agents.open":
+      if (!frameServices.openAgentConversation) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
+      return frameServices.openAgentConversation(identity, params);
     case "ai.startAgent":
       if (!frameServices.startAgent) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
       return frameServices.startAgent(identity, params);

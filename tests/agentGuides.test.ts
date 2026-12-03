@@ -54,8 +54,20 @@ const socleNames = new Set([
   ...Object.keys(socleEditor),
   ...typeNames,
 ]);
-/** Ce qui n’est pas de socle-ui mais peut paraître en JSX dans un exemple : `@alfred/kit`, icônes, `Fragment`. */
-const otherComponents = new Set(["Stack", "Row", "Text", "Notice", "Fragment", ...Object.keys(lucide)]);
+/** Composants du SDK : ceux que `src/sdk/index.ts` exporte vraiment. */
+const sdkComponents = [...read("src/sdk/agentSlots.ts").matchAll(/export function ([A-Z]\w*)/g)].map(
+  (match) => match[1],
+);
+/** Ce qui n’est pas de socle-ui mais peut paraître en JSX dans un exemple : `@alfred/kit`, SDK, icônes, `Fragment`. */
+const otherComponents = new Set([
+  ...sdkComponents,
+  "Stack",
+  "Row",
+  "Text",
+  "Notice",
+  "Fragment",
+  ...Object.keys(lucide),
+]);
 const deprecated: [string, string][] = readDeprecated(ai);
 
 describe("guides de l’agent et socle-ui installé", () => {

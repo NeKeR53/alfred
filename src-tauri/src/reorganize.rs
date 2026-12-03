@@ -691,6 +691,10 @@ pub fn merge(
             "UPDATE agent_scopes SET module = ?2 WHERE module = ?1",
             params![source, target],
         );
+        let _ = db.execute(
+            "UPDATE agent_page_specs SET module = ?2, page = ?2 || substr(page, length(?1) + 1) WHERE module = ?1 AND space = ?3",
+            params![source, target, key],
+        );
     }
     crate::agent_pages::carry_conversations(state, space, &|page| {
         page.strip_prefix(&format!("{source}/")).map(|rest| format!("{target}/{rest}"))

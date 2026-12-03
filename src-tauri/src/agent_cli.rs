@@ -578,9 +578,31 @@ pub fn is_alfred_command(command: &str) -> bool {
     quoted && !tag.is_empty() && body.trim_end().lines().last().map(str::trim) == Some(tag) && safe(head)
 }
 
+/// Comme `is_alfred_command`, pour PowerShell : en plus, ni sous-expression (`(…)`, `@(…)`), ni bloc, ni variable, qui
+/// y exécutent ou lisent autre chose, même entre guillemets doubles.
+pub fn is_alfred_powershell(command: &str) -> bool {
+    !command.contains("<<") && !command.contains(['(', ')', '{', '}', '$', '@', '\n', '\r']) && is_alfred_command(command)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn powershell_lets_only_a_plain_alfred_command_through() {
+        assert!(is_alfred_powershell("alfred call mes-docs/chercher --mot \"contrat ACME\""));
+        for command in [
+            "alfred call a/b --mot (Remove-Item x)",
+            "alfred call a/b --mot \"$(Remove-Item x)\"",
+            "alfred call a/b --mot $env:SECRET",
+            "alfred api; Remove-Item x",
+            "alfred api | Out-File x",
+            "alfred api\nRemove-Item x",
+            "Remove-Item x",
+        ] {
+            assert!(!is_alfred_powershell(command), "{command}");
+        }
+    }
 
     fn tool() -> Value {
         json!({ "name": "page_screenshot", "inputSchema": { "type": "object", "required": ["page"], "properties": {

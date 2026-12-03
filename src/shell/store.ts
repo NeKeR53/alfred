@@ -74,6 +74,10 @@ interface ShellState {
   agentPanel: Record<string, string>;
   /** Conversation affichée par une page agent (`module/page` → conversation). */
   pageConversation: Record<string, string>;
+  /** Dernière reprise (« Repartir d’ici ») faite depuis une page : l’emplacement de l’origine la montre. */
+  forked: { page: string; from: string; to: string } | null;
+  /** Conversations montrées par un emplacement de page (`agentSlots.tsx`), avec leur nombre d’emplacements. */
+  embedded: Record<string, number>;
   /**
    * Entrée du menu ouverte dans une page (`module/page` → entrée) : la page la lit dans `usePageContext().entry`.
    * Ouvrir la section par son entrée l’efface.
@@ -108,7 +112,8 @@ interface ShellState {
   clearEntries: (pages: string[]) => void;
   togglePanel: (page: string) => void;
   setPanelVisible: (page: string, visible: boolean) => void;
-  showPageConversation: (page: string, conversation: string) => void;
+  showPageConversation: (page: string, conversation: string, forkedFrom?: string) => void;
+  showEmbedded: (conversation: string, shown: boolean) => void;
   showAgentPanel: (page: string, conversation: string) => void;
   closeAgentPanel: (page: string) => void;
   toggleSidebar: () => void;
@@ -226,6 +231,8 @@ export const useShell = create<ShellState>((set, get) => ({
   panelHidden: {},
   agentPanel: {},
   pageConversation: {},
+  forked: null,
+  embedded: {},
   activeEntry: {},
   sidebarCollapsed: false,
   recentSpaces: [],
@@ -373,8 +380,17 @@ export const useShell = create<ShellState>((set, get) => ({
   togglePanel: (page) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !state.panelHidden[page] } })),
   setPanelVisible: (page, visible) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !visible } })),
 
-  showPageConversation: (page, conversation) =>
-    set((state) => ({ pageConversation: { ...state.pageConversation, [page]: conversation } })),
+  showPageConversation: (page, conversation, forkedFrom) =>
+    set((state) => ({
+      pageConversation: { ...state.pageConversation, [page]: conversation },
+      ...(forkedFrom ? { forked: { page, from: forkedFrom, to: conversation } } : {}),
+    })),
+  showEmbedded: (conversation, shown) =>
+    set((state) => {
+      const { [conversation]: count = 0, ...rest } = state.embedded;
+      const next = count + (shown ? 1 : -1);
+      return { embedded: next > 0 ? { ...rest, [conversation]: next } : rest };
+    }),
   showAgentPanel: (page, conversation) =>
     set((state) => ({
       agentPanel: { ...state.agentPanel, [page]: conversation },

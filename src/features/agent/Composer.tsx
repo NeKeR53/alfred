@@ -14,7 +14,7 @@ import {
   type MentionTrigger,
 } from "socle-ui";
 import { inTauri, pickFolder } from "../../lib/native";
-import { pageTakesDrop } from "../../shell/fileDrop";
+import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { openSettings } from "../settings/open";
@@ -226,6 +226,8 @@ export function Composer({
   status,
   placeholder = "Que puis-je mettre en place pour vous ?",
   onDraggingChange,
+  quiet = false,
+  dropWithin,
 }: {
   conversation: Conversation;
   responding: boolean;
@@ -238,6 +240,10 @@ export function Composer({
   status?: ReactNode;
   /** Invite d’une conversation encore vide. */
   placeholder?: string;
+  /** Saisie placée dans une page : elle ne prend pas le focus quand elle s’affiche. */
+  quiet?: boolean;
+  /** Zone qui reçoit les fichiers déposés ; absente, toute la fenêtre. */
+  dropWithin?: () => HTMLElement | null;
   /** Fichiers survolés : la page couvre sa zone de dépôt, comme celle de OneApp. */
   onDraggingChange?: (dragging: boolean) => void;
 }) {
@@ -323,7 +329,7 @@ export function Composer({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus voulu au changement de conversation.
   useEffect(() => {
-    composer.current?.focus();
+    if (!quiet) composer.current?.focus();
   }, [conversationId]);
 
   // Une image jointe sans vignette (brouillon relu, capture déposée) reçoit la sienne.
@@ -403,7 +409,9 @@ export function Composer({
         const { payload } = event;
         // Une page de l’espace qui reçoit des fichiers (`useFileDrop`) prend ceux déposés sur elle ; la conversation,
         // ceux déposés ailleurs dans la fenêtre.
-        const toPage = payload.type !== "leave" && pageTakesDrop(payload.position);
+        const elsewhere =
+          payload.type !== "leave" && dropWithin !== undefined && !dropIsWithin(dropWithin(), payload.position);
+        const toPage = payload.type !== "leave" && (elsewhere || pageTakesDrop(payload.position));
         if (payload.type === "over" || payload.type === "enter") setDragging(!toPage);
         else if (payload.type === "leave") setDragging(false);
         else if (payload.type === "drop") {
@@ -419,7 +427,7 @@ export function Composer({
       cancelled = true;
       stop?.();
     };
-  }, [attach, setDragging]);
+  }, [attach, setDragging, dropWithin]);
 
   const triggers = useMemo<MentionTrigger[]>(
     () =>

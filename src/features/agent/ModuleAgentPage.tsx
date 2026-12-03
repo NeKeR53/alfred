@@ -17,10 +17,11 @@ import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
-import { type Autonomy, PROVIDER_LABEL, useInstalledProviders } from "./harness";
+import { type Autonomy, useInstalledProviders } from "./harness";
 import type { ConversationHeader } from "./model";
 import { usePageChoice } from "./pageChoices";
-import { agentModel, declaredModel, pageAgentModelOf, sameModel } from "./pageModel";
+import { ownedBy, pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
+import { declaredModel, pageAgentModelOf, sameModel } from "./pageModel";
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 
@@ -33,16 +34,6 @@ const reportLoad = (error: unknown) => {
 /** Autonomie initiale : accord à chaque action, sauf mode « espace de travail ». Jamais l’autonomie totale. */
 export function initialAutonomy(decl: AgentPageDecl): Autonomy {
   return decl.mode === "espace-de-travail" ? "workspace" : "strict";
-}
-
-const ownedBy = (header: ConversationHeader, reference: string) =>
-  Boolean(header.origin?.agent) && header.origin?.reference === reference && !header.archived;
-
-/** Conversations commencées de la page, la plus récemment utilisée d’abord. */
-export function pageConversations(headers: readonly ConversationHeader[], reference: string): ConversationHeader[] {
-  return headers
-    .filter((header) => header.started && ownedBy(header, reference))
-    .sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 /** Conversation affichée : celle choisie pendant la session, sinon la dernière utilisée, sinon le brouillon. */
@@ -65,9 +56,6 @@ function useCurrent(reference: string) {
   const conversation = useAgents((state) => (id ? state.loaded[id] : undefined));
   return { headers, id, conversation };
 }
-
-/** Conversations montrées dans le panneau : au-delà, la liste ralentit ; les plus anciennes sont dans la page Agent. */
-export const SHOWN_CONVERSATIONS = 100;
 
 interface Prepared {
   cwd: string;
@@ -229,10 +217,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     },
   ];
 
-  // Conversation reprise dont le harnais a disparu : elle garde son historique, l’utilisateur choisit de continuer.
-  const missing =
-    conversation?.started && installed?.length && !installed.includes(conversation.provider) ? conversation : undefined;
-  const replacement = missing ? (installed?.includes(choice.provider) ? choice : agentModel(defaults)) : undefined;
+  const harnessAlert = useHarnessAlert(conversation, choice);
   const asking = useRef(false);
   const ask = (text: string) => {
     if (!draft || asking.current) return;
@@ -271,21 +256,8 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
               >
                 {problem}
               </Alert>
-            ) : missing && replacement ? (
-              <Alert
-                tone="warning"
-                action={{
-                  label: `Continuer avec ${PROVIDER_LABEL[replacement.provider]}`,
-                  onPress: () =>
-                    update(missing.id, {
-                      provider: replacement.provider,
-                      model: replacement.model,
-                      effort: replacement.effort,
-                    }),
-                }}
-              >
-                {`${PROVIDER_LABEL[missing.provider]}, utilisé par cette conversation, n’est plus installé.`}
-              </Alert>
+            ) : harnessAlert ? (
+              harnessAlert
             ) : draft && choice.fallback && preferences !== "loading" ? (
               <Alert>{`${choice.fallback}. Vous pouvez choisir un autre modèle sous la saisie.`}</Alert>
             ) : undefined

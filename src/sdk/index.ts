@@ -2682,3 +2682,15 @@ export function usePageState<T>(key: string, initial: T | (() => T)): [T, Dispat
 }
 
 export { loadPdf, loadTerminal } from "./engines";
+
+// --- Conversations d’agent placées dans une page -----------------------------------------------------------------
+
+export {
+  AgentConversation,
+  AgentConversationList,
+  type AgentSpec,
+  agents,
+  type PageConversation,
+  type SlotHeight,
+  useAgentConversations,
+} from "./agentSlots";

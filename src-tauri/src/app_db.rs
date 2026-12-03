@@ -20,6 +20,13 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
          CREATE TABLE IF NOT EXISTS conversations (
            id TEXT PRIMARY KEY, space TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS conversations_space ON conversations (space, updated_at DESC);
+         CREATE TABLE IF NOT EXISTS agent_page_specs (
+             conversation TEXT PRIMARY KEY,
+             space TEXT NOT NULL,
+             module TEXT NOT NULL,
+             page TEXT NOT NULL,
+             spec TEXT NOT NULL
+         );
          CREATE TABLE IF NOT EXISTS agent_scopes (
            conversation TEXT PRIMARY KEY, module TEXT NOT NULL, functions TEXT NOT NULL);",
     )?;

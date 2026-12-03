@@ -3,6 +3,7 @@ import { useReadyServicesReload } from "../features/setup/useModuleSetup";
 import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage, parseFrameShortcut } from "../sdk/protocol";
+import { AgentSlots, useAgentSlots } from "./agentSlots";
 import { useExampleMode } from "./examples";
 import { type DropFrameHandle, registerDropFrame } from "./fileDrop";
 import {
@@ -135,6 +136,8 @@ export function PageFrame({
   /** Ce que la page a montré dans la coquille, rejoué quand elle réapparaît (`PRESENTED`). */
   const presented = useRef(new Map<string, { method: string; params: Record<string, unknown> }>());
   const fileDrop = useRef<DropFrameHandle | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const { slots, receive: receiveSlot, clear: clearSlots } = useAgentSlots();
   useEffect(() => {
     if (capture) return;
     const registered = registerDropFrame(
@@ -204,6 +207,7 @@ export function PageFrame({
     const reference = identity.reference;
     if (kind === "page") mountedPages.set(reference, (mountedPages.get(reference) ?? 0) + 1);
     return () => {
+      clearSlots();
       const others = kind === "page" ? (mountedPages.get(reference) ?? 1) - 1 : 0;
       if (kind === "page") {
         if (others > 0) mountedPages.set(reference, others);
@@ -213,7 +217,7 @@ export function PageFrame({
       // Un cadre masqué ne retire pas ce que montre un autre cadre de la même page, affiché.
       releaseFrame(identity, shownRef.current || others === 0);
     };
-  }, [source, capture, kind, identity]);
+  }, [source, capture, kind, identity, clearSlots]);
 
   // Le cadre réapparaît : il remontre ce qu’il montrait, et lit ce qui a changé pendant qu’il était masqué.
   const wasShown = useRef(shown);
@@ -255,6 +259,7 @@ export function PageFrame({
           frameErrors.set(identity.reference, sanitizeFrameError(message.payload, identity.module));
           addFrameErrorLog(identity.reference, message.payload);
         }
+        if (message.name === "agentSlot" && !capture) receiveSlot(message.payload);
         if (message.name === "log") addFrameConsole(identity.reference, message.payload);
         if (message.name === "ready") addFrameLog(identity.reference, "info", "Page chargée.");
         // Un nouveau document dans le cadre : il redemandera le dépôt s’il le veut (avant `ready`, rien n’est monté).
@@ -390,6 +395,22 @@ export function PageFrame({
           if (!shownRef.current && !isChangeMessage(message)) return;
           post({ alfred: ALFRED_MESSAGE, kind: "event", name: "peer", payload: message });
         });
+    // Conversations placées par la page : leur liste a changé, ou l’utilisateur en a repris une.
+    const stopAgents = capture
+      ? () => undefined
+      : frameServices.watchAgentConversations?.(entryPage, () =>
+          post({ alfred: ALFRED_MESSAGE, kind: "event", name: "agentsChanged", payload: null }),
+        );
+    const stopForks = useShell.subscribe((state, previous) => {
+      const { forked } = state;
+      if (capture || !forked || forked === previous.forked || forked.page !== entryPage) return;
+      post({
+        alfred: ALFRED_MESSAGE,
+        kind: "event",
+        name: "agentForked",
+        payload: { from: forked.from, to: forked.to },
+      });
+    });
     // F5 : la page affichée s’actualise (`refreshShortcut.ts`).
     const stopRefresh =
       kind === "page" && !capture
@@ -402,6 +423,8 @@ export function PageFrame({
     return () => {
       snapshot.dispose();
       stopRefresh();
+      stopAgents?.();
+      stopForks();
       window.removeEventListener("message", onMessage);
       stopPeer();
       stopActions();
@@ -412,18 +435,31 @@ export function PageFrame({
       stopTheme();
       stopEntryActions();
     };
-  }, [identity, identityKey, capture, kind, token, post]);
+  }, [identity, identityKey, capture, kind, token, post, receiveSlot]);
 
   if (!source) return null;
   return (
-    <iframe
-      ref={frame}
-      className="page-frame block h-full min-h-0 w-full flex-1 border-0 bg-surface"
-      title={page.title}
-      src={source}
-      sandbox="allow-scripts allow-forms"
-      referrerPolicy="no-referrer"
-    />
+    <div ref={setBox} className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+      <iframe
+        ref={frame}
+        className="page-frame block h-full min-h-0 w-full flex-1 border-0 bg-surface"
+        title={page.title}
+        src={source}
+        sandbox="allow-scripts allow-forms"
+        referrerPolicy="no-referrer"
+      />
+      {capture ? null : (
+        <AgentSlots
+          identity={identity}
+          slots={slots}
+          shown={shown}
+          container={box}
+          onAction={(slot, action) =>
+            post({ alfred: ALFRED_MESSAGE, kind: "event", name: "agentSlotAction", payload: { slot, ...action } })
+          }
+        />
+      )}
+    </div>
   );
 }
 

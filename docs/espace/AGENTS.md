@@ -61,7 +61,7 @@ Tu as des services en plus des pages : partage en équipe, recherche, historique
   - des pièces jointes ou des rapports → les **fichiers** et les **documents** (PDF, Excel, CSV) ;
   - du texte à classer, trier ou filtrer par une question fermée (quelle équipe, quelle catégorie, urgent ou non, hameçonnage ou non) → la **décision locale** (`ai.decide`) : rapide, sur l’ordinateur, gratuite, qui ne rédige rien, avec un degré de certitude pour laisser l’utilisateur trancher les cas douteux ;
   - du texte à résumer, extraire, rédiger, ou une décision qui demande de raisonner ou de lire un long document → l’**IA** dans la page (une réponse structurée, ou une conversation dans le panneau de droite) ;
-  - un agent, un chat, des questions libres → une **page agent** (`page.md`), jamais un faux chat en `ai.oneShot` ;
+  - un agent, un chat, des questions libres → une **conversation d’agent** (`page.md`), jamais un faux chat ;
   - une opération que l’utilisateur voudra vous demander de vive voix → une fonction **proposée à l’agent**, et la **voix** pour lire ou dicter ;
   - un même service utilisé par plusieurs pages ou modules → un **connecteur** complet ;
   - un besoin que ses modules couvrent déjà ailleurs, ou qu’un module de son marketplace couvre → s’en servir plutôt que refaire.
@@ -113,7 +113,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 - Des fichiers, un dépôt sur la page (`useFileDrop`) → `SDK-9.md`
 - Lire ou relier un service, un client, OAuth 2, des secrets → `service.md` ; la forme de `client(id)` → `SDK-6.md`
 - Une fonction : variantes, tests, données d’exemple, automatisation, webhook → `fonction.md` ; son contrat exact → `SDK-2.md`
-- Une page agent → `page.md`, `module-json.md`
+- Une conversation d’agent dans une page → `page.md`
 - L’IA dans une page (`ai.decide`, `ai.oneShot`, conversation) → `SDK-7.md`
 - Un calcul Python et sa progression → `SDK-19.md`
 - Les fichiers de l’espace, la forme de `module.json` → `module-json.md`

@@ -47,6 +47,24 @@ export function rememberPageChoice(reference: string, choice: ModelChoice): void
   );
 }
 
+/** Lit le choix gardé de la page, une fois ; un choix fait entre-temps l’emporte. Illisible, il n’en impose aucun. */
+export async function loadPageChoice(reference: string): Promise<ModelChoice | null> {
+  const key = pageChoiceKey(reference);
+  const known = usePageChoices.getState().values[key];
+  if (known !== undefined) return known;
+  try {
+    const saved = validChoice(await invoke<unknown>("settings.get", { key }));
+    if (usePageChoices.getState().values[key] === undefined) set(key, saved);
+  } catch (error) {
+    notify({
+      title: "Choix du modèle non lu",
+      description: error instanceof Error ? error.message : String(error),
+      tone: "error",
+    });
+  }
+  return usePageChoices.getState().values[key] ?? null;
+}
+
 /** Choix gardé de la page : `undefined` tant qu’il n’est pas lu. Un choix fait entre-temps l’emporte sur la lecture. */
 export function usePageChoice(reference: string): ModelChoice | null | undefined {
   const space = useShell((state) => state.snapshot?.path);

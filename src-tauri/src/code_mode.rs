@@ -47,6 +47,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "alfred run <fichier.ts | -> [--input '{…}'] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
         "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. En « Autonomie totale », pas de carte. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; elle reste « à valider » jusqu’à l’accord de l’utilisateur (acceptée d’office en « Autonomie totale »). Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
+    (
+        "call",
+        "alfred call <module/fonction> [--champ valeur …] [--json '{…}']",
+        "Appelle une seule fonction et rend sa sortie. Une option par champ de l’entrée (`--mot \"ACME\"`), d’après son schéma (`alfred api module/fonction`). Aucun document en ligne ni guillemet JSON : la même commande vaut sous sh, PowerShell et cmd. Mêmes règles que `alfred run` : périmètre, entrées imposées, accord pour une écriture.",
+    ),
     ("runs", "alfred runs [--limit n]", "Exécutions de Code Mode gardées 7 jours : id, date, réussite, nombre d’appels, début du code."),
 ];
 
@@ -99,6 +104,7 @@ pub async fn handle(
 ) -> Option<AppResult<Value>> {
     match command {
         "api" => Some(api(state, conversation, argv)),
+        "call" => Some(call_command(state, conversation, argv, stdin, cwd).await),
         "run" => Some(run_command(state, conversation, argv, stdin, cwd).await),
         "runs" => Some(options(argv, &["limit"]).and_then(|(_, named)| {
             let limit = named.get("limit").and_then(Value::as_str).and_then(|raw| raw.parse().ok()).unwrap_or(20usize);
@@ -106,6 +112,40 @@ pub async fn handle(
         })),
         _ => None,
     }
+}
+
+/// `alfred call module/fonction --champ valeur` : une fonction, ses champs en options, sans code à citer.
+async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value> {
+    let target = argv.first().filter(|value| value.contains('/') && !value.starts_with("--")).ok_or_else(|| {
+        AppError::new("Donne la fonction : `alfred call module/fonction --champ valeur`. `alfred api` les liste.")
+    })?;
+    let scope = crate::agent_tools::scope_of(state, conversation);
+    let snapshot = state.space()?.snapshot()?;
+    let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
+    let schema = crate::agent_tools::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
+    let tool = json!({ "name": "call", "inputSchema": schema });
+    let input = crate::agent_cli::parse_args(&tool, &argv[1..], stdin, cwd)?;
+    let reference = function.reference.clone();
+    let outcome = call_once(state, conversation, &reference, input).await;
+    crate::functions::journal(
+        state,
+        "agent",
+        "alfred call",
+        outcome.is_ok(),
+        None,
+        &format!("{reference} : {}", if outcome.is_ok() { "ok" } else { "échec" }),
+        Some(&json!({ "conversation": conversation, "calls": [reference] })),
+    );
+    let mut value = outcome?;
+    let text = serde_json::to_string(&value).unwrap_or_default();
+    let size = text.chars().count();
+    if size > MAX_OUTPUT {
+        value = json!({
+            "result": text.chars().take(MAX_OUTPUT / 2).collect::<String>(),
+            "truncated": format!("Sortie de {size} caractères coupée (limite {MAX_OUTPUT}) : demande moins, ou filtre avec `alfred run`."),
+        });
+    }
+    Ok(value)
 }
 
 /// Options d’une commande de Code Mode : `--nom valeur` et valeurs sans nom.
@@ -783,6 +823,11 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 /// Appel d’une fonction comme depuis le code d’un agent (`api.call`), pour les tests du cœur sans interface.
 #[cfg(test)]
 pub async fn call_as_agent(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
+    call_once(state, conversation, reference, input).await
+}
+
+/// Un seul appel, avec les mêmes contrôles que le code d’un agent : périmètre, entrées imposées, accord, durée.
+async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let run = Arc::new(Run {
         conversation: conversation.to_string(),

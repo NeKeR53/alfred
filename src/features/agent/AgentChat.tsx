@@ -2,8 +2,8 @@
  * Une conversation en pleine page : barre d’outils, relevé, question de l’agent et saisie (`ChatPage` de socle-ui).
  * Partagée par la page Agent et par les pages agent des modules.
  */
-import { type ReactNode, useState } from "react";
-import { type Action, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type Action, ActionBar, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
 import { Composer } from "./Composer";
@@ -32,6 +32,8 @@ export function AgentChat({
   onRenamingChange,
   toolbarEnd,
   shown = true,
+  embedded = "page",
+  quiet = false,
 }: {
   conversation?: Conversation;
   /** Titre affiché sans conversation. */
@@ -52,7 +54,16 @@ export function AgentChat({
   toolbarEnd?: ReactNode;
   /** Faux : page gardée montée, masquée ; la saisie rend le focus et les fichiers déposés à la page affichée. */
   shown?: boolean;
+  /**
+   * `container` : dans une colonne, un panneau ou une modale, le relevé et la saisie se posent dans le conteneur
+   * (spec de ChatPage) ; `page` : le gabarit ChatPage. Les composants sont les mêmes.
+   */
+  embedded?: "page" | "container";
+  /** Placée par une page : la saisie reste discrète, même en pleine page. */
+  quiet?: boolean;
 }) {
+  const surface = useRef<HTMLDivElement>(null);
+  const withinSurface = useCallback(() => surface.current, []);
   const spacePath = useShell((state) => state.snapshot?.path);
   const runtime = useAgents((state) => (conversation ? state.runtime[conversation.id] : undefined)) ?? idle;
   const rename = useAgents((state) => state.rename);
@@ -60,107 +71,129 @@ export function AgentChat({
   const retrySave = useAgents((state) => state.retrySave);
   const [dragging, setDragging] = useState(false);
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
-  return (
-    <ChatPage
-      actionsLabel="la conversation"
-      actions={actions}
-      toolbar={
-        <Row gap="sm">
-          <div className="agents-page__title">
-            <InlineEdit
-              key={conversation?.id}
-              label="Nom de la conversation"
-              value={conversation?.title ?? title}
-              isDisabled={!conversation?.started}
-              isEditing={renaming}
-              onEditingChange={onRenamingChange}
-              maxLength={MAX_TITLE_LENGTH}
-              // Vide, l’ancien nom est gardé.
-              onSave={(next) => {
-                if (conversation && next.trim() && next.trim() !== conversation.title)
-                  void rename(conversation.id, next);
-              }}
-            />
-          </div>
-          {/* Comme la portée de l’agent dans OneApp : le harnais en contexte du titre ; l’origine va au-dessus du relevé. */}
-          {conversation ? (
-            <Text as="span" tone="muted" size="meta">
-              {PROVIDER_LABEL[conversation.provider]}
-            </Text>
-          ) : null}
-          {toolbarEnd}
-        </Row>
-      }
-      // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
-      isDraggingFiles={dragging}
-      alerts={
-        saveError || alerts ? (
-          <>
-            {saveError ? (
-              <Alert
-                tone="danger"
-                action={{
-                  label: "Réessayer la sauvegarde",
-                  onPress: () => void retrySave(),
-                }}
-              >
-                {saveError}
-              </Alert>
-            ) : null}
-            {alerts}
-          </>
-        ) : undefined
-      }
-      // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
-      question={
-        conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined
-      }
-      composer={
-        conversation && shown ? (
-          <Composer
-            conversation={conversation}
-            responding={runtime.status !== "idle"}
-            status={<GitSummaryPill git={git} />}
-            placeholder={placeholder}
-            onDraggingChange={setDragging}
-          />
-        ) : undefined
-      }
-    >
-      {/* Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle. */}
-      {loading && !loadError ? (
-        <ChatTranscript
-          empty={
-            <SkeletonGroup label="Chargement des conversations…">
-              <Skeleton width="60%" />
-              <Skeleton />
-              <Skeleton width="80%" />
-              <Skeleton width="40%" />
-            </SkeletonGroup>
-          }
-        />
-      ) : loadError ? (
-        <ChatTranscript
-          empty={
-            <Alert tone="danger" action={{ label: "Réessayer", onPress: onRetryLoad }}>
-              L’historique des agents n’a pas pu être chargé.
-            </Alert>
-          }
-        />
-      ) : conversation?.turns.length ? (
-        <Transcript
-          conversation={conversation}
-          runtime={runtime}
-          context={{
-            modelLabel: modelChoiceLabel(
-              { provider: conversation.provider, model: conversation.model, effort: conversation.effort },
-              models,
-            ),
+  const toolbar = (
+    <Row gap="sm">
+      <div className="agents-page__title">
+        <InlineEdit
+          key={conversation?.id}
+          label="Nom de la conversation"
+          value={conversation?.title ?? title}
+          isDisabled={!conversation?.started}
+          isEditing={renaming}
+          onEditingChange={onRenamingChange}
+          maxLength={MAX_TITLE_LENGTH}
+          // Vide, l’ancien nom est gardé.
+          onSave={(next) => {
+            if (conversation && next.trim() && next.trim() !== conversation.title) void rename(conversation.id, next);
           }}
         />
-      ) : (
-        <ChatTranscript label={conversation ? `Conversation de ${conversation.title}` : undefined} empty={empty} />
-      )}
-    </ChatPage>
+      </div>
+      {/* Comme la portée de l’agent dans OneApp : le harnais en contexte du titre ; l’origine va au-dessus du relevé. */}
+      {conversation ? (
+        <Text as="span" tone="muted" size="meta">
+          {PROVIDER_LABEL[conversation.provider]}
+        </Text>
+      ) : null}
+      {toolbarEnd}
+    </Row>
+  );
+  const notices =
+    saveError || alerts ? (
+      <>
+        {saveError ? (
+          <Alert
+            tone="danger"
+            action={{
+              label: "Réessayer la sauvegarde",
+              onPress: () => void retrySave(),
+            }}
+          >
+            {saveError}
+          </Alert>
+        ) : null}
+        {alerts}
+      </>
+    ) : undefined;
+  const question =
+    conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
+  const composer =
+    conversation && shown ? (
+      <Composer
+        conversation={conversation}
+        responding={runtime.status !== "idle"}
+        status={<GitSummaryPill git={git} />}
+        placeholder={placeholder}
+        onDraggingChange={setDragging}
+        // Dans une page, la saisie ne prend ni le focus à l’affichage, ni les fichiers déposés ailleurs.
+        quiet={embedded === "container" || quiet}
+        dropWithin={embedded === "container" || quiet ? withinSurface : undefined}
+      />
+    ) : undefined;
+  // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
+  const transcript =
+    loading && !loadError ? (
+      <ChatTranscript
+        empty={
+          <SkeletonGroup label="Chargement des conversations…">
+            <Skeleton width="60%" />
+            <Skeleton />
+            <Skeleton width="80%" />
+            <Skeleton width="40%" />
+          </SkeletonGroup>
+        }
+      />
+    ) : loadError ? (
+      <ChatTranscript
+        empty={
+          <Alert tone="danger" action={{ label: "Réessayer", onPress: onRetryLoad }}>
+            L’historique des agents n’a pas pu être chargé.
+          </Alert>
+        }
+      />
+    ) : conversation?.turns.length ? (
+      <Transcript
+        conversation={conversation}
+        runtime={runtime}
+        context={{
+          modelLabel: modelChoiceLabel(
+            { provider: conversation.provider, model: conversation.model, effort: conversation.effort },
+            models,
+          ),
+        }}
+      />
+    ) : (
+      <ChatTranscript label={conversation ? `Conversation de ${conversation.title}` : undefined} empty={empty} />
+    );
+  if (embedded === "container")
+    return (
+      <div ref={surface} className="agent-embed">
+        <div className="agent-embed__bar">
+          {toolbar}
+          <ActionBar zone="toolbar" subject="la conversation" actions={actions} />
+        </div>
+        <div className="agent-embed__transcript">{transcript}</div>
+        <div className="agent-embed__foot">
+          {notices}
+          {question}
+          {composer}
+        </div>
+      </div>
+    );
+  return (
+    <div ref={surface} className="agent-embed">
+      <ChatPage
+        actionsLabel="la conversation"
+        actions={actions}
+        toolbar={toolbar}
+        // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
+        isDraggingFiles={dragging}
+        alerts={notices}
+        // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
+        question={question}
+        composer={composer}
+      >
+        {transcript}
+      </ChatPage>
+    </div>
   );
 }

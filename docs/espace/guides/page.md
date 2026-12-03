@@ -4,31 +4,93 @@ Guide de l’espace de travail Alfred, partie à lire pour cette tâche. Le rest
 
 Chaque choix suit l’ordre de priorité d’`AGENTS.md` : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) les appels au service sont les plus légers possible.
 
-## Page agent
+## Conversation d’agent dans une page
 
-Une page qui est une conversation avec un agent : l’utilisateur y choisit le harnais, le modèle, l’effort et l’autonomie, joint des fichiers, dicte, met en file, arrête, accorde, reprend ses conversations. Le module n’écrit **pas de TSX** : il déclare `agent` dans `module.json`, et Alfred dessine la page avec la page Agent.
+L’utilisateur parle à un agent dans une page : il choisit le harnais, le modèle, l’effort et l’autonomie, joint, dicte, met en file, arrête, accorde, copie, cite, reprend d’un message. C’est la vue de la page Agent, la même. Le module ne la redessine jamais.
 
 | Demande | À prendre |
 |---|---|
-| Parler, poser des questions libres, choisir le modèle, joindre, suivre les outils | Page agent |
-| Une réponse de forme fixe sur ce qui est affiché (résumé, champs, catégorie) | `ai.oneShot` dans la page |
-| Une tâche lancée par un bouton, suivie à côté de la page | `ai.startAgent` (panneau de droite) |
+| Une page qui n’est qu’une conversation | Page agent : `place_page --agent`, sans TSX |
+| Une conversation placée (colonne, panneau de droite, modale, onglet), ou plusieurs | `AgentConversation` dans la page |
+| La liste des conversations de la page | `AgentConversationList` |
+| Une réponse de forme fixe (résumé, champs, catégorie) | `ai.oneShot` |
+| Une tâche lancée par un bouton | `ai.startAgent` |
 
-Exemple : des questions sur un dossier indexé. `indexer` (tâche planifiée ou bouton de la page « Documents ») remplit l’index ; `chercher` (`effect: "read"`, testée) rend `[{ chemin, page, extrait, score }]`. L’agent ne reçoit que `chercher` :
+### Placer une conversation
 
+```tsx
+// Recette : aucune (deux conversations)
+import { useState } from "react";
+import { Page, PageGrid } from "socle-ui";
+import { AgentConversation, AgentConversationList, type AgentSpec, agents, useAgentConversations } from "@alfred/sdk";
+
+const agent: AgentSpec = {
+  instruction: "Réponds à partir des documents. Cherche d’abord avec documents/chercher. Cite chaque fichier par un lien.",
+  functions: ["chercher"],
+  folder: { id: "documents" },
+  suggestions: ["Quelles sont les échéances de ce mois ?"],
+};
+
+export default function Questions() {
+  const { data } = useAgentConversations();
+  const [choisie, setChoisie] = useState<string>();
+  const courante = choisie ?? data?.[0]?.id;
+  const nouvelle = async () => setChoisie((await agents.create(agent)).id);
+  return (
+    <Page actions={[{ id: "nouvelle", label: "Nouvelle conversation", primary: true, onPress: nouvelle }]}>
+      <PageGrid columns={2}>
+        <AgentConversationList selected={courante} onOpen={setChoisie} onCreate={nouvelle} />
+        {courante ? <AgentConversation conversation={courante} onOpen={setChoisie} /> : null}
+      </PageGrid>
+    </Page>
+  );
+}
 ```
-alfred place_page "Questions" --description "Vos documents répondent, avec leurs sources." --icon message-circle-question \
-  --placement '{"kind":"tab","section":"documents/principal"}' \
-  --agent '{"instruction":"Réponds à partir des documents. Cherche d’abord avec documents/chercher, plusieurs fois si besoin. Cite chaque fichier utilisé par un lien vers son chemin, avec la page. Si rien ne répond, dis-le.","functions":["chercher"],"folder":{"id":"documents"},"suggestions":["Quelles sont les échéances de ce mois ?"]}'
-```
+
+Où la placer :
+- **Pleine page** : `<AgentConversation height="fill" />` seul, sans gabarit autour.
+- **À gauche ou à droite** : `PageGrid`, colonnes égales ; l’ordre décide du côté. Une colonne étroite est hors design.
+- **Panneau de droite** : une page `panel`, dans une section de `Drawer` ; elle montre les conversations de sa page. L’identifiant passe par `shell.publish`.
+- **Modale** : dans `Modal` (`size="xl"`).
+- Une conversation demande 220 px sur 240 px au moins.
 
 Règles :
-- Les `functions` listées sont les **seules** qu’il peut appeler : ni les autres lectures du module, ni sa base, ni ses états. Une entrée à ne pas laisser au modèle s’impose (`{ "name": "chercher", "input": { "collection": "contrats" } }`).
-- `instruction` dit le rôle, les sources à citer, quoi faire sans réponse. Pas de choix de modèle dans le texte.
-- `provider`, `model`, `effort` sont un départ : le choix de l’utilisateur l’emporte et reste pour cette page. Ne les donne que s’il l’a demandé.
-- Autonomie de départ : accord à chaque action (`mode` absent). `"espace-de-travail"` laisse l’agent **écrire** dans son dossier sans demander : seulement si la page doit produire des fichiers, jamais sur un dossier surveillé.
-- **Limite.** Le périmètre borne les fonctions d’Alfred, pas les outils natifs du harnais : l’agent lit les fichiers de son dossier de travail, et selon le harnais d’autres fichiers du poste (voir `conversations.md`). Ne promets pas un cloisonnement du disque.
-- Vérifie par `alfred verify <module/page>` (déclaration) et `alfred run` (chaque fonction). Il n’y a rien à capturer.
+- `agents.create` fige l’agent. Le changer, c’est créer une autre conversation. L’utilisateur l’accorde à son premier message.
+- La page ne lit ni titre ni texte, n’écrit pas de message, ne change pas l’autonomie. `agents.list` rend l’identifiant, l’état et les dates.
+- La vue est posée au-dessus du cadre. Sous un menu ou une modale de la page, elle ne répond plus ; presque toute cachée par un défilement, non plus. Ne pose rien dessus.
+- Une conversation vit dans la fenêtre principale, pas dans une fenêtre à part.
+
+### Page agent, sans TSX
+
+```
+alfred place_page "Questions" --description "Vos documents répondent, avec leurs sources." --icon message-circle-question --json @page.json
+```
+
+`page.json` (un fichier : aucune citation à échapper sous PowerShell ou cmd) :
+
+```json
+{ "placement": { "kind": "tab", "section": "documents/principal" },
+  "agent": { "instruction": "Réponds à partir des documents. Cherche d’abord avec documents/chercher. Cite chaque fichier.", "functions": ["chercher"], "folder": { "id": "documents" } } }
+```
+
+### Choisir l’agent
+
+- Les `functions` listées sont les **seules** qu’il peut appeler : ni les autres lectures du module, ni sa base, ni ses états. Une entrée à ne pas laisser au modèle s’impose (`{ name: "chercher", input: { collection: "contrats" } }`).
+- `instruction` dit le rôle, les sources à citer, quoi faire sans réponse.
+- `provider`, `model`, `effort` sont un départ : le choix de l’utilisateur l’emporte et reste pour cette page.
+- `mode` absent : accord à chaque action. `"espace-de-travail"` laisse l’agent **écrire** dans son dossier : jamais sur un dossier surveillé.
+- **Windows.** Écris les fonctions en TypeScript (`folders`, `files`, `db`) ou en `python` / `pwsh` : `bash` n’y est pas toujours. Compare les chemins sans tenir compte de la casse. Rends des chemins absolus complets.
+- **Limite.** Le périmètre borne les fonctions d’Alfred, pas les outils natifs du harnais (voir `conversations.md`).
+
+### Convertir un faux chat
+
+Un faux chat : une page avec un champ de question, et une fonction qui cherche puis fait un `ai.oneShot`.
+1. Lis la page et sa fonction. Garde l’indexation telle quelle.
+2. Sépare la recherche : une fonction `effect: "read"`, testée, qui rend les passages (`[{ chemin, page, extrait, score }]`), sans IA.
+3. Vérifie que le dossier est accordé (`folders.list`) ; sinon, une page le fait choisir (`folders.pick`).
+4. Remplace le chat par `AgentConversation`, ou par une page agent si la page n’a rien d’autre (supprime alors le `.tsx`).
+5. Retire la fonction de réponse si plus rien ne l’appelle. Garde les tables : les anciens échanges restent lisibles, ils ne deviennent pas des conversations.
+6. `alfred check`, puis `alfred call module/chercher --champ "…"` pour la fonction, et `alfred verify` pour la page.
 
 ## Créer une page
 

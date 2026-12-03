@@ -455,6 +455,7 @@ export const useAgents = create<AgentState>((set, get) => {
    */
   const isViewed = (id: string) => {
     const shell = useShell.getState();
+    if (shell.embedded[id]) return true;
     if (shell.view.kind === "agent") return get().activeId === id;
     if (shell.view.kind !== "section") return false;
     const page = shell.activeTab[shell.view.id];
@@ -1598,9 +1599,19 @@ export const useAgents = create<AgentState>((set, get) => {
         forkedFrom: { id: source.id, title: source.title },
         ...(needsAutoTitle(conversation.title, siblings) ? { autoTitle: true } : {}),
       }));
+      if (source.origin?.agent) {
+        // La reprise garde l’agent de la page ; sans lui, elle ne doit pas exister.
+        try {
+          await invoke("agentPages.inherit", { from: source.id, to: created.id });
+        } catch (error) {
+          await get().remove(created.id);
+          throw error;
+        }
+      }
       await save(created.id);
       // Depuis une page agent, la reprise s’affiche dans cette page ; ailleurs, dans la page Agent.
-      if (source.origin?.agent) useShell.getState().showPageConversation(source.origin.reference, created.id);
+      if (source.origin?.agent)
+        useShell.getState().showPageConversation(source.origin.reference, created.id, source.id);
       if (!source.origin?.agent || useShell.getState().view.kind === "agent") await get().open(created.id);
       notify({
         title: "Nouvelle conversation",

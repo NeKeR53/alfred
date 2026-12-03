@@ -902,6 +902,22 @@ export async function trier(ticket: { id: number; titre: string }) {
 }
 ```
 
+### `agents` : conversations d’agent placées dans une page
+
+```ts
+agents.create(spec: AgentSpec): Promise<{ id: string }>;   // conversation vide, agent figé
+agents.list(): Promise<PageConversation[]>;                // celles de cette page : id, state, started, dates
+agents.open(id: string): Promise<void>;                    // dans la page Agent
+useAgentConversations(): { data?: PageConversation[]; error?: string };
+
+<AgentConversation conversation={id} height="normal" | "fill" onOpen={(id) => …} />
+<AgentConversationList selected={id} onOpen={(id) => …} onCreate={() => …} />
+```
+
+`AgentSpec` : `instruction`, `functions`, `folder`, `provider`, `model`, `effort`, `mode` (`"accord"` par défaut, `"espace-de-travail"`), `suggestions` (4 au plus). Exemple et placements : `guides/page.md`.
+
+Alfred pose la vue au-dessus du cadre : la page ne la dessine pas, ne lit pas la saisie, ne donne aucun accord. Une page ne voit que ses conversations. `ai.sendToAgent` et `ai.watch` refusent ces conversations : l’utilisateur seul y parle. `onOpen` de `AgentConversation` reçoit la conversation née de « Repartir d’ici ». Huit emplacements par page au plus. Pas depuis une fonction.
+
 ### `voice` : lire à voix haute et dicter
 
 ```ts

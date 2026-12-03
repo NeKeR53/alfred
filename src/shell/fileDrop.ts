@@ -123,6 +123,14 @@ export function pageTakesDrop(position: DropPosition | undefined): boolean {
   return frameAt(position) !== null;
 }
 
+/** Les fichiers sont-ils déposés sur cette zone de la coquille ? */
+export function dropIsWithin(zone: HTMLElement | null, position: DropPosition | undefined): boolean {
+  if (!zone || !position) return false;
+  const ratio = window.devicePixelRatio || 1;
+  const hit = document.elementFromPoint?.(position.x / ratio, position.y / ratio);
+  return Boolean(hit && zone.contains(hit));
+}
+
 /** « 2 fichiers non ajoutés » : chaque nom avec sa raison, trois au plus. */
 export function refusedNotice(refused: readonly Refused[]): { title: string; description: string } {
   const title = refused.length > 1 ? `${refused.length} fichiers non ajoutés` : "1 fichier non ajouté";

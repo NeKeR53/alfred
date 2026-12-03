@@ -1,0 +1,387 @@
+/** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
+import { Archive, Bot, ExternalLink, Pencil } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { type Action, ActionBar, Button, EmptyState, Modal, TextInput } from "socle-ui";
+import { AlfredError, invoke } from "../../lib/native";
+import type { AgentSlot } from "../../shell/agentSlots";
+import { declaredReference, type FrameIdentity } from "../../shell/frameBridge";
+import { notify } from "../../shell/notifications";
+import { pageWindowReference } from "../../shell/pageWindowMode";
+import { useShell } from "../../shell/store";
+import { AgentChat } from "./AgentChat";
+import { useArchiveConversation } from "./AgentPage";
+import { ConversationList, useWorkspaceGit } from "./ConversationList";
+import type { Autonomy } from "./harness";
+import { type ConversationHeader, MAX_TITLE_LENGTH } from "./model";
+import { loadPageChoice } from "./pageChoices";
+import { pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
+import { declaredModel, pageAgentModelOf } from "./pageModel";
+import { useAgentPreferences } from "./panel/agentPreferences";
+import { bindAgentQuestions, useAgents } from "./store";
+import { conversationState } from "./summary";
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Page (ou page hôte d’un panneau) à qui appartiennent les conversations. */
+export const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
+
+const subjectOf = (identity: FrameIdentity) => ({
+  kind: identity.kind === "panel" ? "panel" : "page",
+  module: identity.module,
+  reference: slotPage(identity).replace(/@[^@/]*$/, "") || declaredReference(identity),
+});
+
+function requirePage(identity: FrameIdentity) {
+  if (identity.kind === "function" || identity.capture)
+    throw new AlfredError({ message: "Une conversation se place dans une page ou son panneau." });
+  // Une fenêtre à part a son propre magasin : deux fenêtres écriraient la même conversation.
+  if (pageWindowReference())
+    throw new AlfredError({ message: "Les conversations d’une page s’ouvrent dans la fenêtre principale." });
+}
+
+/** Conversations de la page, vérifiées par le cœur : celles qu’elle a créées, et leurs reprises. */
+async function mine(identity: FrameIdentity): Promise<Set<string>> {
+  return new Set(await invoke<string[]>("frame.agents.mine", { subject: subjectOf(identity) }));
+}
+
+async function loaded() {
+  bindAgentQuestions();
+  const agents = useAgents.getState();
+  if (!agents.ready) await agents.load();
+  const { loadError } = useAgents.getState();
+  if (loadError) throw new AlfredError({ message: loadError });
+}
+
+/** `agents.create` : conversation vide, dont le cœur fige l’agent. Rien n’est accordé avant le premier message. */
+export async function createPageConversation(identity: FrameIdentity, params: Record<string, unknown>) {
+  requirePage(identity);
+  const spec = params.spec && typeof params.spec === "object" ? (params.spec as Record<string, unknown>) : {};
+  const declared = declaredModel(spec);
+  await loaded();
+  const page = slotPage(identity);
+  const saved = await loadPageChoice(page);
+  const preferences = useAgentPreferences.getState();
+  if (preferences.status === "idle") await preferences.load();
+  const choice = pageAgentModelOf(
+    useAgents.getState().defaults,
+    useAgentPreferences.getState().values.pageModel,
+    saved,
+    declared,
+  );
+  const suggestions = Array.isArray(spec.suggestions) ? spec.suggestions.map(String).slice(0, 4) : [];
+  const conversation = useAgents.getState().create({
+    provider: choice.provider,
+    model: choice.model,
+    effort: choice.effort,
+    cwd: "",
+    autonomy: "strict",
+    origin: { reference: page, title: pageTitle(page), agent: true, ...(suggestions.length ? { suggestions } : {}) },
+  });
+  try {
+    const { autonomy } = await invoke<{ autonomy: Autonomy }>("frame.agents.define", {
+      subject: subjectOf(identity),
+      conversation: conversation.id,
+      spec,
+    });
+    // Un modèle « Par défaut » choisi reste le défaut ; l’écriture garde la conversation après un redémarrage.
+    useAgents.getState().update(conversation.id, { autonomy, model: choice.model, effort: choice.effort });
+  } catch (error) {
+    await useAgents.getState().remove(conversation.id);
+    throw error;
+  }
+  return { id: conversation.id };
+}
+
+function pageTitle(reference: string): string {
+  const snapshot = useShell.getState().snapshot;
+  const pages = snapshot?.sections.flatMap((section) => section.pages) ?? [];
+  return pages.find((page) => page.reference === reference)?.title ?? reference;
+}
+
+/** `agents.list` : ni titre ni texte, la page ne lit pas ce que l’utilisateur écrit. */
+export async function listPageConversations(identity: FrameIdentity) {
+  requirePage(identity);
+  await loaded();
+  const own = await mine(identity);
+  const { headers, runtime } = useAgents.getState();
+  return headers
+    .filter((header) => own.has(header.id) && !header.archived)
+    .sort((left, right) => right.updatedAt - left.updatedAt)
+    .map((header) => ({
+      id: header.id,
+      state: conversationState(header, runtime[header.id]),
+      started: header.started,
+      createdAt: header.createdAt,
+      updatedAt: header.updatedAt,
+    }));
+}
+
+/** `agents.open` : la conversation s’affiche dans la page Agent. */
+export async function openPageConversation(identity: FrameIdentity, params: Record<string, unknown>) {
+  requirePage(identity);
+  const id = String(params.id ?? "");
+  if (!(await mine(identity)).has(id)) throw new AlfredError({ message: "Cette conversation n’est pas à cette page." });
+  await useAgents.getState().show(id);
+  return null;
+}
+
+/** Vérifie auprès du cœur que la conversation est à la page ; `undefined` tant qu’il n’a pas répondu. */
+function useOwned(identity: FrameIdentity, conversation: string | undefined) {
+  const [state, setState] = useState<{ id?: string; owned?: boolean; error?: string }>({});
+  // biome-ignore lint/correctness/useExhaustiveDependencies: l’identité est un objet stable, sa page ne change pas.
+  useEffect(() => {
+    if (!conversation) return;
+    let active = true;
+    mine(identity).then(
+      (own) => active && setState({ id: conversation, owned: own.has(conversation) }),
+      (error) => active && setState({ id: conversation, error: errorText(error) }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [conversation, slotPage(identity)]);
+  return state.id === conversation ? state : {};
+}
+
+function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; slot: AgentSlot; shown: boolean }) {
+  const id = slot.conversation ?? "";
+  const ready = useAgents((state) => state.ready);
+  const loadError = useAgents((state) => state.loadError);
+  const load = useAgents((state) => state.load);
+  const known = useAgents((state) => state.headers.some((header) => header.id === id));
+  const stored = useAgents((state) => state.loaded[id]);
+  const ensureLoaded = useAgents((state) => state.ensureLoaded);
+  const show = useAgents((state) => state.show);
+  const update = useAgents((state) => state.update);
+  const send = useAgents((state) => state.send);
+  const showEmbedded = useShell((state) => state.showEmbedded);
+  const archive = useArchiveConversation();
+  const owned = useOwned(identity, slot.conversation);
+  // Rien n’est montré avant que le cœur ait dit que la conversation est à cette page.
+  const conversation = owned.owned ? stored : undefined;
+  const [renaming, setRenaming] = useState(false);
+  const git = useWorkspaceGit(shown ? conversation : undefined);
+  const alert = useHarnessAlert(conversation);
+  useEffect(() => {
+    if (!ready)
+      void loaded().catch((error) =>
+        notify({ title: "Conversations non chargées", description: errorText(error), tone: "error" }),
+      );
+  }, [ready]);
+  useEffect(() => {
+    if (ready && owned.owned && known) void ensureLoaded(id);
+  }, [ready, owned.owned, known, id, ensureLoaded]);
+  // Dossier prévu : connu sans toucher au disque, vérifié par le cœur au premier message.
+  const waiting = owned.owned && conversation && !conversation.started && !conversation.cwd;
+  const reference = conversation?.origin?.reference;
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!waiting || !reference) return;
+    let active = true;
+    invoke<{ cwd: string; problem: string | null } | null>("agentPages.prepare", { reference, conversation: id }).then(
+      (prepared) => {
+        if (!active || !prepared) return;
+        setProblem(prepared.problem);
+        const latest = useAgents.getState().loaded[id];
+        if (prepared.cwd && latest?.origin && !latest.started && !latest.cwd)
+          update(id, { cwd: prepared.cwd, origin: { ...latest.origin, cwd: prepared.cwd } });
+      },
+      (error) => active && setProblem(errorText(error)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [waiting, reference, id, update]);
+  useEffect(() => {
+    if (!shown || !owned.owned) return;
+    showEmbedded(id, true);
+    return () => showEmbedded(id, false);
+  }, [shown, owned.owned, id, showEmbedded]);
+  const unread = conversation?.unread;
+  useEffect(() => {
+    if (shown && unread) update(id, { unread: false });
+  }, [shown, unread, id, update]);
+
+  if (owned.error) return <EmptyState size="compact" title="Conversation non vérifiée" description={owned.error} />;
+  if (owned.owned === false || (ready && owned.owned && !known))
+    return (
+      <EmptyState
+        size="compact"
+        title="Conversation introuvable"
+        description="Elle n’est pas à cette page, ou n’existe plus."
+      />
+    );
+  const actions: Action[] = [
+    {
+      id: "open",
+      label: "Ouvrir dans la page Agent",
+      icon: <ExternalLink size={15} />,
+      isHidden: !conversation?.started,
+      onPress: () => void show(id),
+    },
+    {
+      id: "archive",
+      label: `Archiver ${conversation?.title ?? ""}`,
+      icon: <Archive size={16} />,
+      isHidden: !conversation?.started,
+      onPress: () => conversation && archive(id, conversation.title),
+    },
+    { id: "rename", label: "Renommer", isHidden: !conversation?.started, onPress: () => setRenaming(true) },
+  ];
+  return (
+    <AgentChat
+      conversation={conversation}
+      title="Conversation"
+      actions={actions}
+      git={git}
+      loading={!ready || !conversation}
+      loadError={Boolean(loadError)}
+      onRetryLoad={() => void load()}
+      renaming={renaming}
+      onRenamingChange={setRenaming}
+      shown={shown}
+      quiet
+      embedded={slot.fill ? "page" : "container"}
+      placeholder="Posez votre question…"
+      alerts={problem ? <EmptyState size="compact" title="Dossier à accorder" description={problem} /> : alert}
+      empty={
+        <EmptyState
+          title={conversation?.origin?.title ?? "Conversation"}
+          description="Posez votre question."
+          suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
+            id: String(index),
+            label: text,
+            onPress: () =>
+              void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
+                notify({ title: "Message non envoyé", description: errorText(error), tone: "error" }),
+              ),
+          }))}
+        />
+      }
+    />
+  );
+}
+
+function RenameModal({ header, onClose }: { header: ConversationHeader; onClose: () => void }) {
+  const rename = useAgents((state) => state.rename);
+  const [title, setTitle] = useState(header.title);
+  return (
+    <Modal
+      isOpen
+      onOpenChange={(open) => !open && onClose()}
+      title="Renommer la conversation"
+      size="sm"
+      footer={
+        <>
+          <Button onPress={onClose}>Annuler</Button>
+          <Button
+            variant="primary"
+            isDisabled={!title.trim()}
+            onPress={() => {
+              void rename(header.id, title);
+              onClose();
+            }}
+          >
+            Renommer
+          </Button>
+        </>
+      }
+    >
+      <TextInput label="Nom" value={title} onChange={setTitle} maxLength={MAX_TITLE_LENGTH} autoFocus />
+    </Modal>
+  );
+}
+
+function SlotList({
+  identity,
+  slot,
+  onAction,
+}: {
+  identity: FrameIdentity;
+  slot: AgentSlot;
+  onAction: (action: { open?: string; create?: true }) => void;
+}) {
+  const headers = useAgents((state) => state.headers);
+  const ready = useAgents((state) => state.ready);
+  const archive = useArchiveConversation();
+  const page = slotPage(identity);
+  const [own, setOwn] = useState<Set<string>>();
+  const [error, setError] = useState<string>();
+  const [renaming, setRenaming] = useState<ConversationHeader>();
+  const candidates = useMemo(() => pageConversations(headers, page), [headers, page]);
+  const count = candidates.length;
+  useEffect(() => {
+    if (!ready) void loaded().catch((failure) => setError(errorText(failure)));
+  }, [ready]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `count` relit quand une conversation est ajoutée ou reprise.
+  useEffect(() => {
+    let active = true;
+    mine(identity).then(
+      (next) => {
+        if (!active) return;
+        setOwn(next);
+        setError(undefined);
+      },
+      (failure) => active && setError(errorText(failure)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [page, count]);
+  const listed = useMemo(
+    () => candidates.filter((header) => own?.has(header.id)).slice(0, SHOWN_CONVERSATIONS),
+    [candidates, own],
+  );
+  if (error && !own) return <EmptyState size="compact" title="Conversations non lues" description={error} />;
+  return (
+    <div className="agent-slot__list">
+      {slot.canCreate ? (
+        <ActionBar
+          zone="section"
+          subject="les conversations"
+          actions={[
+            {
+              id: "new",
+              label: "Nouvelle conversation",
+              icon: <Bot size={16} />,
+              onPress: () => onAction({ create: true }),
+            },
+          ]}
+        />
+      ) : null}
+      <ConversationList
+        conversations={listed}
+        known={headers}
+        activeId={slot.selected ?? null}
+        title="Conversations"
+        orderKey="agent-slot"
+        onOpen={(id) => onAction({ open: id })}
+        onArchive={(header) => archive(header.id, header.title)}
+        rowActions={(header) => [
+          { id: "rename", label: "Renommer", icon: <Pencil size={14} />, onPress: () => setRenaming(header) },
+        ]}
+      />
+      {renaming ? <RenameModal header={renaming} onClose={() => setRenaming(undefined)} /> : null}
+    </div>
+  );
+}
+
+export function AgentSlotView({
+  identity,
+  slot,
+  shown,
+  onAction,
+}: {
+  identity: FrameIdentity;
+  slot: AgentSlot;
+  shown: boolean;
+  onAction: (action: { open?: string; create?: true }) => void;
+}) {
+  if (pageWindowReference())
+    return <EmptyState size="compact" title="Conversation" description="Elle s’ouvre dans la fenêtre principale." />;
+  return slot.kind === "list" ? (
+    <SlotList identity={identity} slot={slot} onAction={onAction} />
+  ) : (
+    <SlotConversation key={slot.conversation} identity={identity} slot={slot} shown={shown} />
+  );
+}

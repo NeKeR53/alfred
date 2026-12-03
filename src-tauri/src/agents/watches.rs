@@ -259,6 +259,8 @@ pub fn ensure_owned(state: &AppState, args: &Value, conversation: &str) -> AppRe
         .ok()
         .and_then(|db| crate::app_db::agent_scope(&db, conversation).ok().flatten());
     match scope {
+        // Conversation d’une page : l’utilisateur seul y parle ; le code du module n’y écrit ni ne la relance.
+        Some(scope) if scope.only => Err(AppError::new("Cette conversation appartient à l’utilisateur : le code d’une page n’y écrit pas.")),
         Some(scope) if scope.module == subject.module => Ok(()),
         _ => Err(AppError::new("Cette conversation n’a pas été lancée par ce module.")),
     }

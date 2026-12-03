@@ -11,6 +11,7 @@ import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
+import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
 import { Composer } from "./Composer";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
@@ -18,6 +19,7 @@ import { oneShot } from "./oneShot";
 import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
+import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
 import "./agent.css";
 
@@ -180,6 +182,33 @@ async function runAgent(
 
 /** Branche l’IA des pages sur les harnais : à appeler une fois au démarrage de la coquille. */
 export function bindPageAi() {
+  frameServices.createAgentConversation = createPageConversation;
+  frameServices.listAgentConversations = listPageConversations;
+  frameServices.openAgentConversation = openPageConversation;
+  frameServices.renderAgentSlot = (identity, slot, shown, onAction) => (
+    <AgentSlotView identity={identity} slot={slot} shown={shown} onAction={onAction} />
+  );
+  // Une conversation créée, archivée ou qui change d’état : sa page relit sa liste.
+  frameServices.watchAgentConversations = (page, changed) => {
+    const keyOf = () => {
+      const { headers, runtime } = useAgents.getState();
+      return headers
+        .filter((header) => header.origin?.agent && header.origin.reference === page)
+        .map(
+          (header) =>
+            `${header.id}:${header.archived}:${header.started}:${conversationState(header, runtime[header.id])}`,
+        )
+        .join();
+    };
+    let last = keyOf();
+    return useAgents.subscribe((state, previous) => {
+      if (state.headers === previous.headers && state.runtime === previous.runtime) return;
+      const next = keyOf();
+      if (next === last) return;
+      last = next;
+      changed();
+    });
+  };
   frameServices.startAgent = startAgent;
   frameServices.sendToAgent = async (identity, options) => {
     const conversationId = String(options.conversationId ?? "");

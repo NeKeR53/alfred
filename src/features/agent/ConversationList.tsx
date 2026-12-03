@@ -1,6 +1,6 @@
 import { Archive } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
+import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
 import { invoke } from "../../lib/native";
 import type { Commit, FileLines } from "../../lib/types";
 import {
@@ -267,6 +267,7 @@ export function ConversationList({
   git = emptyGit,
   onArchive,
   onOpen,
+  rowActions,
   title = "Suivi des conversations",
   orderKey = "agent-suivi",
   withList = true,
@@ -282,6 +283,8 @@ export function ConversationList({
   onArchive?: (header: ConversationHeader) => void;
   /** Ouvre une conversation de la liste ; absent, la page Agent l’affiche. */
   onOpen?: (id: string) => void;
+  /** Actions de plus sur chaque ligne, avant « Archiver ». */
+  rowActions?: (header: ConversationHeader) => Action[];
   /** Titre du panneau avec la liste. */
   title?: string;
   /** Clé de l’ordre des sections choisi par l’utilisateur. */
@@ -346,6 +349,7 @@ export function ConversationList({
             const header = byId.get(node.id);
             return onArchive && header
               ? [
+                  ...(rowActions?.(header) ?? []),
                   {
                     id: "archive",
                     label: `Archiver ${conversationLabel(header)}`,
