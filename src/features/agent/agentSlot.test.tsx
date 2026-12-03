@@ -326,7 +326,6 @@ describe("conversation placée dans une page", () => {
     const turns = Array.from({ length: 200 }, (_, n) => ({ ...stored("x").turns[0], id: `t${n}` }));
     database = ["a", "b", "c", "d"].map((id) => stored(id, { turns }));
     own = ["a", "b", "c", "d"];
-    const started = performance.now();
     render(
       <main>
         {own.map((id) => (
@@ -335,20 +334,7 @@ describe("conversation placée dans une page", () => {
       </main>,
     );
     await waitFor(() => expect(screen.getAllByRole("textbox", { name: /^Message à/ })).toHaveLength(4));
-    console.info(`4 conversations de 200 tours : ${Math.round(performance.now() - started)} ms`);
-    const typed = performance.now();
-    await userEvent.type(screen.getByRole("textbox", { name: "Message à Titre b" }), "Bonjour");
-    console.info(`7 touches : ${Math.round(performance.now() - typed)} ms`);
-  });
-
-  it("référence de frappe : la page Agent seule", async () => {
-    const turns = Array.from({ length: 200 }, (_, n) => ({ ...stored("x").turns[0], id: `t${n}` }));
-    database = [stored("a", { turns })];
-    render(<AgentPage />);
-    await act(() => useAgents.getState().open("a"));
-    const field = await screen.findByRole("textbox", { name: "Message à Titre a" });
-    const typed = performance.now();
-    await userEvent.type(field, "Bonjour");
-    console.info(`page Agent, 7 touches : ${Math.round(performance.now() - typed)} ms`);
+    // Chaque relevé borne ses tours affichés : quatre longues conversations ne montent pas 800 tours.
+    expect(screen.getAllByText(/^Question [a-d]$|^Question x$/).length).toBeLessThan(400);
   });
 });
