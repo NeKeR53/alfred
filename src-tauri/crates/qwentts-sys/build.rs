@@ -57,6 +57,12 @@ fn macos(arch: &str) {
     println!("cargo:rustc-link-lib=static=qwentts");
     println!("cargo:rustc-link-lib=c++");
     println!("cargo:rustc-link-lib=framework=Foundation");
+    // `@available` (ggml-metal, ici et dans le moteur de dictée) appelle une fonction de compiler-rt quand l'app vise un
+    // macOS plus ancien que celui du build ; rustc ne lie pas cette bibliothèque.
+    let clang = Command::new("clang").arg("-print-resource-dir").output().expect("clang");
+    let resources = PathBuf::from(String::from_utf8_lossy(&clang.stdout).trim());
+    println!("cargo:rustc-link-search=native={}", resources.join("lib").join("darwin").display());
+    println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
     if metal {
         println!("cargo:rustc-link-lib=framework=Metal");
         println!("cargo:rustc-link-lib=framework=MetalKit");
