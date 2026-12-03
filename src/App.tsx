@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { AgentPage, ConversationTracking } from "./features/agent/AgentPage";
+import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { isAgentsWindow } from "./features/agent/agentsWindow";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
@@ -57,6 +57,7 @@ export function App() {
   const updates = useModuleUpdates();
   const agentSummary = useAgentSummary();
   const agentZone = useAgentZone();
+  const agentTitle = useAgentTitle();
   const tabs = useMemo(
     () =>
       settingsTabs.map((tab) =>
@@ -99,6 +100,8 @@ export function App() {
     <>
       <AppShell
         agent={<AgentPage />}
+        agentTitle={agentTitle}
+        agentActions={<AgentTopBarActions />}
         agentDetail={<ConversationTracking withList={false} />}
         agentSummary={agentSummary}
         agentZone={agentZone}

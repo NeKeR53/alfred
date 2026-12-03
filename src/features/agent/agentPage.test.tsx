@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { AgentPage, ConversationTracking } from "./AgentPage";
+import { ConversationTracking } from "./AgentPage";
 import { compareConversations, type GitSummary } from "./ConversationList";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
 import { useAgentPreferences } from "./panel/agentPreferences";
-import { AgentPageWithTracking, findConversationTitle, render } from "./socle.test-helper";
+import { AgentPageWithTracking, findConversationTitle, MainAgentPage, render } from "./socle.test-helper";
 import { useAgents } from "./store";
 
 const native = vi.hoisted(() => {
@@ -108,6 +108,24 @@ describe("page Agent", () => {
     expect(await screen.findByRole("textbox", { name: "Nom de la conversation" })).toHaveValue("Factures");
   });
 
+  it("fenêtre principale : nom et actions dans la barre du haut, sans second en-tête, et F2 renomme", async () => {
+    const user = userEvent.setup();
+    render(<MainAgentPage />);
+    await findConversationTitle("Factures");
+    const page = within(screen.getByRole("region", { name: "Agent" }));
+    expect(page.queryByText("Factures")).toBeNull();
+    expect(page.queryByRole("button", { name: "Ouvrir le dossier dans l’explorateur" })).toBeNull();
+    const bar = within(screen.getByRole("banner"));
+    expect(bar.getByRole("button", { name: "Ouvrir le dossier dans l’explorateur" })).toBeEnabled();
+
+    fireEvent.keyDown(window, { key: "F2" });
+    const input = await screen.findByRole("textbox", { name: /Nom de la conversation/ });
+    expect(input).toHaveValue("Factures");
+    await user.clear(input);
+    await user.type(input, "Factures de novembre{Enter}");
+    await findConversationTitle("Factures de novembre");
+  });
+
   it("ouvre le dossier de travail dans l’explorateur, et dans l’éditeur une fois choisi", async () => {
     render(<AgentPageWithTracking />);
     await findConversationTitle("Factures");
@@ -162,7 +180,7 @@ describe("page Agent", () => {
   it("fenêtre principale : le panneau de détail garde les modifications, sans la liste des conversations", async () => {
     render(
       <>
-        <AgentPage />
+        <MainAgentPage />
         <aside aria-label="Détail">
           <ConversationTracking withList={false} />
         </aside>
@@ -185,7 +203,7 @@ describe("page Agent", () => {
     });
     render(
       <>
-        <AgentPage />
+        <MainAgentPage />
         <aside aria-label="Détail">
           <ConversationTracking withList={false} />
         </aside>
@@ -251,7 +269,7 @@ describe("page Agent", () => {
     useAgents.setState({ stopTask });
     render(
       <>
-        <AgentPage />
+        <MainAgentPage />
         <aside aria-label="Détail">
           <ConversationTracking withList={false} />
         </aside>
@@ -287,7 +305,7 @@ describe("page Agent", () => {
   it("sans plan, le panneau de détail n’a pas de section Plan", async () => {
     render(
       <aside aria-label="Détail">
-        <AgentPage />
+        <MainAgentPage />
         <ConversationTracking withList={false} />
       </aside>,
     );

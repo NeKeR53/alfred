@@ -79,7 +79,9 @@ export function usePreferences(): AgentPreferences {
   const values = useAgentPreferences((state) => state.values);
   const status = useAgentPreferences((state) => state.status);
   useEffect(() => {
-    if (status === "idle") void useAgentPreferences.getState().load();
+    // L’état courant, pas celui du rendu : deux composants montés ensemble ne lisent qu’une fois.
+    const state = useAgentPreferences.getState();
+    if (status === "idle" && state.status === "idle") void state.load();
   }, [status]);
   return values;
 }

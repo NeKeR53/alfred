@@ -21,6 +21,7 @@ export function AgentChat({
   conversation,
   title = "Agent",
   actions,
+  header = true,
   git,
   loading,
   loadError,
@@ -39,6 +40,8 @@ export function AgentChat({
   /** Titre affiché sans conversation. */
   title?: string;
   actions: Action[];
+  /** Faux : le titre et les actions sont déjà dans la barre du haut ; la page n’a pas de barre d’outils. */
+  header?: boolean;
   git: ReturnType<typeof useWorkspaceGit>;
   loading: boolean;
   loadError: boolean;
@@ -183,8 +186,8 @@ export function AgentChat({
     <div ref={surface} className="agent-embed">
       <ChatPage
         actionsLabel="la conversation"
-        actions={actions}
-        toolbar={toolbar}
+        actions={header ? actions : undefined}
+        toolbar={header ? toolbar : undefined}
         // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
         isDraggingFiles={dragging}
         alerts={notices}

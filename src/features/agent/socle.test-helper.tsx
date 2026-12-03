@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { createNotifications, SocleProvider } from "socle-ui";
 import { expect } from "vitest";
-import { AgentPage, ConversationTracking } from "./AgentPage";
+import { AgentPage, AgentTopBarActions, useAgentTitle } from "./AgentPage";
 
 /** `render` de Testing Library, dans un `SocleProvider` comme à la racine de l’app (`src/main.tsx`). */
 export function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper">) {
@@ -16,22 +16,28 @@ export function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper"
   return renderBase(ui, { ...options, wrapper });
 }
 
-/** La page Agent et son suivi des conversations, comme dans la fenêtre Agent détachée. */
-export function AgentPageWithTracking() {
+/** La page Agent de la fenêtre principale : son nom et ses actions sont dans la barre du haut (AppShell). */
+export function MainAgentPage() {
   return (
     <>
+      <header>
+        <h1 data-testid="agent-title">{useAgentTitle()}</h1>
+        <AgentTopBarActions />
+      </header>
       <AgentPage />
-      <aside aria-label="Suivi des conversations">
-        <ConversationTracking />
-      </aside>
     </>
   );
 }
 
-/** Attend que le nom de la conversation ouverte, en tête de la page Agent, soit `name`. */
+/** La page Agent et son suivi des conversations, dans la fenêtre Agent détachée. */
+export function AgentPageWithTracking() {
+  return <AgentPage detached />;
+}
+
+/** Attend que le nom de la conversation ouverte (barre du haut, ou en-tête de la fenêtre détachée) soit `name`. */
 export async function findConversationTitle(name: string) {
   await waitFor(() => {
-    const title = document.querySelector(".agents-page__title");
+    const title = document.querySelector("[data-testid='agent-title'], .agents-page__title");
     expect(title?.textContent?.replace("Modifier « Nom de la conversation »", "").trim()).toBe(name);
   });
 }

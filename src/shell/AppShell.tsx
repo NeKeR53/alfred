@@ -595,6 +595,8 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
 
 export function AppShell({
   agent,
+  agentTitle,
+  agentActions,
   agentDetail,
   agentZone,
   settingsTabs,
@@ -606,6 +608,10 @@ export function AppShell({
 }: {
   /** Contenu de la page Agent. */
   agent: ReactNode;
+  /** Nom de la conversation ouverte : le nom de la page Agent dans la barre du haut. */
+  agentTitle?: string;
+  /** Actions de la conversation ouverte, dans la barre du haut. */
+  agentActions?: ReactNode;
   /** Panneau de détail de la page Agent : les détails de la conversation ouverte (bouton de la barre du haut, Mod+.). */
   agentDetail?: ReactNode;
   /**
@@ -922,7 +928,15 @@ export function AppShell({
         sidebar={sidebar}
         pageIcon={pageIcon}
         pageHue={pageHue}
-        pageTitle={onAgent ? "Agent" : onModules ? "Modules" : onActivity ? "Activité" : frame.pageTitle}
+        pageTitle={
+          onAgent
+            ? (agentAvailable && agentTitle) || "Agent"
+            : onModules
+              ? "Modules"
+              : onActivity
+                ? "Activité"
+                : frame.pageTitle
+        }
         views={onModules ? modulesFrame.views : onActivity ? ACTIVITY_VIEWS : onSection ? frame.views : undefined}
         activeView={
           onModules ? modulesFrame.activeView : onActivity ? activityTab : onSection ? frame.activeView : undefined
@@ -937,7 +951,16 @@ export function AppShell({
                 : undefined
         }
         onViewClose={onSection ? frame.onViewClose : undefined}
-        actions={onSection ? frame.actions : <NotificationCenter />}
+        actions={
+          onSection ? (
+            frame.actions
+          ) : (
+            <>
+              {onAgent && agentAvailable ? agentActions : null}
+              <NotificationCenter />
+            </>
+          )
+        }
         detail={
           onAgent
             ? agentAvailable
