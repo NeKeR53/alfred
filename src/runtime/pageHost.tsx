@@ -14,10 +14,12 @@ import {
   request,
   setFrameConfirm,
   shell,
+  useTopBarActions,
 } from "@alfred/sdk";
 import { Component, type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  type Action,
   Code,
   createNotifications,
   EmptyState,
@@ -25,6 +27,7 @@ import {
   type NotifyOptions,
   type Platform,
   SocleProvider,
+  TopBarActionsProvider,
   useConfirm,
 } from "socle-ui";
 import { frameShortcut, isShellShortcut } from "../sdk/protocol";
@@ -164,6 +167,28 @@ function ConfirmBridge() {
   return null;
 }
 
+/**
+ * Les actions des gabarits de socle-ui (`Page`, `ListPage`) montent dans la barre du haut d’Alfred (D-474 de Socle),
+ * par `useTopBarActions` : pas de second bandeau sous la barre. Une page seulement : un panneau garde ses actions, et
+ * une capture de l’agent n’a pas la barre du haut sur son image.
+ */
+const actionsInTopBar = params.get("kind") === "page" && params.get("capture") !== "1";
+
+function TopBarBridge({ actions }: { actions: ReadonlyArray<Action> }) {
+  useTopBarActions(actions);
+  return null;
+}
+
+function TemplateActions({ children }: { children: ReactNode }) {
+  const [actions, setActions] = useState<ReadonlyArray<Action> | null>(null);
+  return (
+    <TopBarActionsProvider onChange={(next) => setActions(next)}>
+      {actions ? <TopBarBridge actions={actions} /> : null}
+      {children}
+    </TopBarActionsProvider>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState(accent);
   useEffect(() => {
@@ -182,7 +207,7 @@ function Frame({ children }: { children: ReactNode }) {
       {...(current ? { accent: current } : {})}
     >
       <ConfirmBridge />
-      {children}
+      {actionsInTopBar ? <TemplateActions>{children}</TemplateActions> : children}
     </SocleProvider>
   );
 }

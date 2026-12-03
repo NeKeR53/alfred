@@ -138,7 +138,7 @@ Choisir entre les trois :
 
 Une page ne met jamais une liste et un détail côte à côte : la liste dans le contenu, le détail dans le panneau de droite, l’élément entier dans un onglet ouvert. Une `DetailPage` ne montre pas les propriétés : elles vont dans le panneau (D-210).
 
-**Vue d’ensemble d’abord** (layout-rules, D-404 ; DESIGN.md, section 2). Une zone, une responsabilité (section 2). Avant le gabarit, répartis la demande : un usage par onglet fixe, l’élément sélectionné au panneau, l’élément entier dans un onglet ouvert, les actions dans l’en-tête du gabarit ou la barre du haut. Le contenu garde le reste, sur toute la largeur, et tient ses informations clés sur un écran. Une page qui empile des blocs dans une colonne étroite (une question, des exemples, une zone de dépôt, une liste, une réponse) mélange plusieurs usages : sépare-les (exemple en section 11.4).
+**Vue d’ensemble d’abord** (layout-rules, D-404 ; DESIGN.md, section 2). Une zone, une responsabilité (section 2). Avant le gabarit, répartis la demande : un usage par onglet fixe, l’élément sélectionné au panneau, l’élément entier dans un onglet ouvert, les actions de la page dans `actions` du gabarit, qu’Alfred monte dans la barre du haut (celles d’un élément ouvert dans l’en-tête de sa `DetailPage`). Le contenu garde le reste, sur toute la largeur, et tient ses informations clés sur un écran. Une page qui empile des blocs dans une colonne étroite (une question, des exemples, une zone de dépôt, une liste, une réponse) mélange plusieurs usages : sépare-les (exemple en section 11.4).
 
 **L’ordre du contenu.** Chaque gabarit a ses zones (layout-rules, « Gabarits ») ; chaque spec a une partie « Contenu » qui dit quoi écrire et dans quel ordre. Lis-les avant de ranger les informations :
 
@@ -156,14 +156,14 @@ Une action est une **`Action`** (`id`, `label`, `icon`, `onPress`, `primary`, `d
 
 | L’action touche… | Elle va dans… | Zone (D-111) |
 |---|---|---|
-| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `header` |
+| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `topbar` : Alfred les monte dans la barre du haut ; la page n’a pas d’en-tête (socle-ui D-474) |
 | Une ligne | `rowActions` de `ListPage` | `row` (une icône visible, le reste dans « … », D-114) |
 | Les lignes cochées | `selectionActions` de `ListPage` (`selectionMode="multiple"`) | `toolbar` |
 | L’élément ouvert dans un onglet | `actions` de `DetailPage` | `header` |
 | L’élément sélectionné, dans le panneau | `header.actions` du `Drawer` | `section` |
 | Une propriété de cet élément | `action` de sa ligne dans le `Drawer` | ligne (D-059) |
 | Un groupe de propriétés | `actions` de la section du `Drawer` | `section` |
-| Toute une `Page` composée | `actions` de `Page`, ou `useTopBarActions` | `toolbar`, ou `topbar` |
+| Toute une `Page` composée | `actions` de `Page` | `topbar` : Alfred les monte dans la barre du haut ; pas de barre d’outils sans `toolbar` (socle-ui D-474) |
 | Un bloc d’une `Page` | `actions` de `PageSection` | `section` |
 | Une zone vide | l’action `primary` de la `ListPage` revient seule ; `empty.action` d’une `PageSection` | `empty` |
 
