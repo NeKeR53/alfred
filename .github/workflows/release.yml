@@ -11,7 +11,48 @@ permissions:
   contents: write
 
 jobs:
+  # socle-ui vient de yalc (`.yalc/` n'est pas dans le dépôt) : reconstruite au commit que la CI vérifie (ci.yml).
+  socle-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: ref
+        name: Lire SOCLE_UI_REF dans ci.yml
+        run: |
+          ref=$(sed -nE 's/^ *SOCLE_UI_REF: ([0-9a-f]{40}).*/\1/p' .github/workflows/ci.yml)
+          test -n "$ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: NeKeR53/app-design
+          ref: ${{ steps.ref.outputs.ref }}
+          path: app-design
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-design/design-system/package-lock.json
+
+      - name: Construire et empaqueter socle-ui
+        working-directory: app-design/design-system
+        run: |
+          npm ci
+          npm run build
+          mkdir -p "$RUNNER_TEMP/socle"
+          npm pack --pack-destination "$RUNNER_TEMP/socle"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: socle-ui
+          path: ${{ runner.temp }}/socle/*.tgz
+          retention-days: 1
+
   build:
+    needs: socle-ui
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +67,17 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: socle-ui
+          path: socle-pack
+
+      - name: Installer socle-ui à la place de yalc
+        shell: bash
+        run: |
+          mkdir -p .yalc/socle-ui
+          tar -xzf socle-pack/*.tgz -C .yalc/socle-ui --strip-components=1
 
       - uses: pnpm/action-setup@v4
 
@@ -82,6 +134,16 @@ jobs:
 
             **Windows** : lancer l'installeur `.msi` ou `-setup.exe`. L'application n'est pas signée : si
             SmartScreen s'affiche, cliquer sur « Informations complémentaires », puis « Exécuter quand même ».
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  # Brouillon jusqu'ici : la version n'est publiée que si macOS et Windows sont construits.
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
