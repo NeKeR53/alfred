@@ -1,8 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Sidebar, AppShell as SocleShell } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { useSectionFrame } from "./AppShell";
+import { setAgentPageBar } from "./agentPageBar";
 import { useShell } from "./store";
 import type { PageToolsRenderer } from "./types";
 
@@ -102,4 +104,32 @@ it("place les outils de la page avant la cloche du centre de notifications", () 
   const tool = within(bar).getByRole("button", { name: "Corriger l’interface" });
   const bell = within(bar).getByRole("button", { name: /notification/i });
   expect(tool.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+const agent = { ...page("questions", "Questions"), missing: false, agent: { instruction: "Réponds.", functions: [] } };
+
+function AgentHarness() {
+  const frame = useSectionFrame({
+    title: "Suivi",
+    sectionId: "suivi/principal",
+    pages: [agent],
+    renderAgentPage: { main: () => <p>Conversation</p>, detail: () => null },
+    renderPageTools: () => <button type="button">Corriger l’interface</button>,
+    pageActions: () => [{ id: "page-rename", label: "Renommer l’onglet…", onPress: () => undefined }],
+  });
+  return <div>{frame.actions}</div>;
+}
+
+it("garde la cible et le « … » sur une page agent, avec les actions de sa conversation", async () => {
+  const retire = setAgentPageBar(agent.reference, {
+    title: "Ma question",
+    actions: [{ id: "new", label: "Nouvelle conversation", icon: <span />, onPress: () => undefined }],
+  });
+  render(<AgentHarness />);
+  const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
+  expect(names.slice(0, 3)).toEqual(["Nouvelle conversation", "Plus d'actions", "Corriger l’interface"]);
+  expect(names[3]).toMatch(/notification/i);
+  await userEvent.click(screen.getByRole("button", { name: "Plus d'actions" }));
+  expect(await screen.findByRole("menuitem", { name: "Renommer l’onglet…" })).toBeTruthy();
+  retire();
 });

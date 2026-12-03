@@ -28,13 +28,17 @@ export function rectBetween(
 
 /** Bloc de contexte joint au message : où est l’élément, dans quel fichier, et ce qu’il contient. */
 export function fixContext(
-  page: Pick<ResolvedPage, "reference" | "module" | "id" | "title">,
+  page: Pick<ResolvedPage, "reference" | "module" | "id" | "title" | "agent">,
   shot: { width: number; height: number },
   rect: Rect | null,
   region: FixRegion | null,
   capture: string,
   brief = "",
 ): string {
+  // Une page agent n’a pas de fichier : Alfred la dessine d’après sa déclaration.
+  const where = page.agent
+    ? `Page : ${page.reference} (« ${page.title} »), page agent sans fichier TSX : elle se change dans modules/${page.module}/module.json (champ \`agent\` de la page « ${page.id} »)`
+    : `Page : ${page.reference} (« ${page.title} »), fichier modules/${page.module}/pages/${page.id}.tsx (et les fichiers qu’il importe)`;
   // Claude Code et OpenCode ne reçoivent que le chemin de l’image : sans consigne, ils ne l’ouvrent pas.
   const lines = rect
     ? [
@@ -42,11 +46,13 @@ export function fixContext(
         `Avant toute chose, ouvre et regarde cette capture : ${capture}`,
         "Repère l’élément dans le cadre rouge et dans le code avant de modifier quoi que ce soit ; ne touche pas au reste de la page sans nécessité.",
         "",
-        `Page : ${page.reference} (« ${page.title} »), fichier modules/${page.module}/pages/${page.id}.tsx (et les fichiers qu’il importe)`,
+        where,
         `Cadre : x=${rect.x}, y=${rect.y}, ${rect.width} × ${rect.height} px, sur une fenêtre de ${shot.width} × ${shot.height} px.`,
         ...(region?.page === null
           ? [
-              "L’élément encadré fait partie de l’interface d’Alfred (barre de gauche, en-tête ou panneau de droite), hors des pages.",
+              page.agent
+                ? "L’élément encadré est dessiné par Alfred (conversation de la page, barre de gauche, en-tête ou panneau de droite). Ce qui vient de la page se change dans sa déclaration : consigne, fonctions, dossier, modèle, suggestions."
+                : "L’élément encadré fait partie de l’interface d’Alfred (barre de gauche, en-tête ou panneau de droite), hors des pages.",
             ]
           : region?.page && region.page !== page.reference
             ? [`L’élément encadré se trouve dans la page ${region.page}.`]
@@ -56,7 +62,7 @@ export function fixContext(
         "La demande de l’utilisateur porte sur la fenêtre d’Alfred telle qu’elle est affichée sur la capture jointe.",
         `Avant toute chose, ouvre et regarde cette capture : ${capture}`,
         "",
-        `Page : ${page.reference} (« ${page.title} »), fichier modules/${page.module}/pages/${page.id}.tsx (et les fichiers qu’il importe)`,
+        where,
         `Capture de toute la fenêtre (${shot.width} × ${shot.height} px).`,
       ];
   if (region?.path.length)

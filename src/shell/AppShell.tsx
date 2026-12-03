@@ -397,7 +397,7 @@ export function useSectionFrame({
             }}
           />
         ) : null}
-        {page && !page.agent && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
+        {page && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
         <NotificationCenter />
       </>
     ),

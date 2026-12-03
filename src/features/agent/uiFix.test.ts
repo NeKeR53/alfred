@@ -40,4 +40,15 @@ describe("fixContext", () => {
     expect(text).toContain("Pas de page_logs");
     expect(text.endsWith("Dossier de la page…")).toBe(true);
   });
+
+  it("vise la déclaration d’une page agent, qui n’a pas de fichier", () => {
+    const agent = { ...page, agent: { instruction: "Réponds.", functions: [] } };
+    for (const rect of [null, { x: 10, y: 20, width: 100, height: 40 }]) {
+      const region = rect && { path: [], text: "", truncated: false, page: null };
+      const text = fixContext(agent, { width: 800, height: 600 }, rect, region, "/tmp/c.png");
+      expect(text).toContain("modules/taches/module.json (champ `agent` de la page « liste »)");
+      expect(text).not.toContain("liste.tsx");
+      expect(text.includes("conversation de la page")).toBe(rect !== null);
+    }
+  });
 });
