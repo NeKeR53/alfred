@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { messages } from "../../i18n";
 import type { AgentSummary } from "../../shell/types";
 import type { ConversationHeader, ConversationRuntime } from "./model";
+import { listedConversations } from "./pageOrigin";
 import { useAgents } from "./store";
 
 /**
@@ -44,14 +45,13 @@ export function conversationState(
 /**
  * Résumé des conversations pour la pastille du menu, comme l’entrée Agents de OneApp : d’abord celles qui attendent
  * une réponse, sinon celles qui travaillent ou attendent leur tour, sinon celles à consulter (terminées ou en échec).
- * Les trois compteurs servent au libellé de l’entrée, qui les cite tous.
+ * Une conversation de page n’y compte pas : sa page la montre. Les trois compteurs servent au libellé de l’entrée, qui les cite tous.
  */
 export function useAgentSummary(): AgentSummary | undefined {
   const headers = useAgents((state) => state.headers);
   const runtime = useAgents((state) => state.runtime);
   return useMemo(() => {
-    const visible = headers.filter((header) => !header.archived && header.started);
-    return agentSummary(visible.map((header) => conversationState(header, runtime[header.id])));
+    return agentSummary(listedConversations(headers).map((header) => conversationState(header, runtime[header.id])));
   }, [headers, runtime]);
 }
 

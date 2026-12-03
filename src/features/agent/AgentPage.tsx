@@ -10,16 +10,12 @@ import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import { setCoordinator } from "./delegation";
-import type { ConversationHeader } from "./model";
+import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** Conversations montrées dans le suivi : commencées et non archivées. */
-const visibleConversations = (headers: readonly ConversationHeader[]) =>
-  headers.filter((header) => !header.archived && header.started);
 
 /**
  * Archive, puis propose de revenir en arrière ; les conversations archivées se retrouvent dans Réglages › Agents.
@@ -51,7 +47,7 @@ export function ConversationTracking({ withList = true }: { withList?: boolean }
   const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
-  const visible = useMemo(() => visibleConversations(headers), [headers]);
+  const visible = useMemo(() => listedConversations(headers), [headers]);
   const git = useWorkspaceGit(conversation);
   const archiveConversation = useArchiveConversation();
   return (
@@ -221,7 +217,7 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
     detached && conversation?.started && !renaming ? () => setRenaming(true) : undefined,
   );
 
-  const visible = useMemo(() => visibleConversations(headers), [headers]);
+  const visible = useMemo(() => listedConversations(headers), [headers]);
 
   // Une conversation est toujours ouverte : la saisie est disponible dès l’arrivée sur la page.
   useEffect(() => {
