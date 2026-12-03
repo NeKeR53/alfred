@@ -13,6 +13,9 @@ Règles :
 - Avant d'écrire une page, partir de la recette la plus proche (node_modules/socle-ui/ai/recipes/).
 - Toute UI utilise uniquement les composants, patterns et tokens de socle-ui.
 - Ne jamais créer un composant qui en remplace un existant, ni surcharger son style.
+- socle-ui s'applique tel qu'il est décrit : aucune règle CSS d'Alfred ne vise un composant socle-ui (ni `.socle-*`,
+  ni `data-rac`, ni balise nue comme `input` ou `button`, ni correctif local). Un défaut de socle-ui se corrige dans
+  socle-ui (`/design propose`).
 - Toute demande d'UI passe d'abord par /design check.
 - Si la spec ne prévoit pas ce qui est demandé : répondre « Hors design », ne rien
   implémenter localement, et proposer /design propose.
