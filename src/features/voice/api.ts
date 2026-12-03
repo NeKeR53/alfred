@@ -115,14 +115,18 @@ export const downloadWhisperLevel = (level: string) => invoke<WhisperLevels>("vo
 export const chooseWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.use", { level });
 /** Supprime un niveau téléchargé pour libérer la place. */
 export const removeWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.remove", { level });
-export function onWhisperLevels(handler: () => void): () => void {
-  const stop = onNativeEvent("voice:whisper", () => handler());
+/** `handler` à chaque annonce du cœur, et quand l’interface en retard se remet à jour. */
+function onVoiceNews(event: string, handler: () => void): () => void {
+  const stop = onNativeEvent(event, () => handler());
   const stopCatchUp = onCoreCatchUp(handler);
   return () => {
     stop?.();
     stopCatchUp();
   };
 }
+export const onWhisperLevels = (handler: () => void) => onVoiceNews("voice:whisper", handler);
+/** La voix d’Alfred : avancement et fin de son téléchargement. */
+export const onAlfredVoice = (handler: () => void) => onVoiceNews("voice:qwen", handler);
 
 /** Active ou coupe la voix ; rend le nouvel état. */
 export const setVoiceEnabled = (enabled: boolean) => invoke<VoiceStatus>("voice.enabled.set", { enabled });

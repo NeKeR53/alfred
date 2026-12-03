@@ -135,6 +135,11 @@ beforeEach(() => {
 
 it("la voix d’Alfred s’installe depuis les Réglages ; en attendant, la voix du système parle", async () => {
   const user = userEvent.setup();
+  let changed: (() => void) | undefined;
+  vi.mocked(onNativeEvent).mockImplementation((event, handler) => {
+    if (event === "voice:qwen") changed = () => handler(null);
+    return () => undefined;
+  });
   render();
   expect(
     await screen.findByText("La voix d’Alfred n’est pas installée : en attendant, la voix du système parle."),
@@ -142,7 +147,9 @@ it("la voix d’Alfred s’installe depuis les Réglages ; en attendant, la voix
   expect(screen.getByRole("button", { name: /Synthèse/ })).toHaveTextContent("Alfred");
   await user.click(screen.getByRole("button", { name: "Télécharger" }));
   expect(await screen.findByText(/^Téléchargement : .* sur /)).toBeVisible();
-  expect(await screen.findByRole("button", { name: "Télécharger à nouveau" }, { timeout: 3000 })).toBeVisible();
+  // Alfred annonce la fin : l’état est relu.
+  changed?.();
+  expect(await screen.findByRole("button", { name: "Télécharger à nouveau" })).toBeVisible();
   await waitFor(() => expect(screen.queryByText(/n’est pas installée : en attendant/)).not.toBeInTheDocument());
 });
 

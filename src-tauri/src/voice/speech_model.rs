@@ -2,6 +2,7 @@
 //! source des modèles et le même code que les autres (`model_files`), en arrière-plan.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
@@ -10,7 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::model_files::ModelSpec;
 use crate::state::AppState;
 
-/// Événement poussé à l’interface quand le téléchargement finit.
+/// Événement poussé à l’interface quand le téléchargement avance ou finit.
 const EVENT: &str = "voice:qwen";
 const SPEC: ModelSpec = ModelSpec {
     repo: "Serveurperso/Qwen3-TTS-GGUF",
@@ -60,10 +61,16 @@ where
         }
         *download = Download { current: Some((0, BYTES)), error: None };
     }
-    tokio::spawn(async move {
-        let result = crate::model_files::fetch(&SPEC, &app, BYTES, AppError::new, |received, total| {
+    crate::blocking::spawn(async move {
+        let notifier = app.clone();
+        let notified = AtomicU64::new(0);
+        let result = crate::model_files::fetch(&SPEC, &app, BYTES, AppError::new, move |received, total| {
             if let Ok(mut download) = state().lock() {
                 download.current = Some((received, total));
+            }
+            if received >= notified.load(Ordering::Relaxed) + 8 * 1024 * 1024 {
+                notified.store(received, Ordering::Relaxed);
+                notifier.emit(EVENT, Value::Null);
             }
         })
         .await;

@@ -9,6 +9,7 @@ import {
   importArgosVoice,
   installAlfredVoice,
   listSystemVoices,
+  onAlfredVoice,
   type SystemVoice,
   saveVoiceSettings,
   type VoiceConfig,
@@ -101,15 +102,10 @@ export function useVoiceSections(): SettingsSection[] {
       );
   }, [setVoices, setConfig]);
 
-  // Pendant le téléchargement de la voix d’Alfred, son avancement se relit chaque seconde.
   const download = status?.qwenDownload;
-  const downloading = Boolean(download && "total" in download);
   const downloadFailed = Boolean(download && "error" in download);
-  useEffect(() => {
-    if (!downloading) return;
-    const timer = setInterval(() => void useVoice.getState().refresh(), 1000);
-    return () => clearInterval(timer);
-  }, [downloading]);
+  // Alfred annonce l’avancement et la fin du téléchargement de sa voix.
+  useEffect(() => onAlfredVoice(() => void useVoice.getState().refresh()), []);
 
   // Le modèle de dictée a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
   const reloadAfterWhisper = useCallback(() => {
