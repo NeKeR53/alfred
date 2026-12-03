@@ -17,6 +17,7 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useNotifications } from "../../shell/notifications";
 import { DictationButton } from "./DictationButton";
+import { isDictationKey } from "./dictationKey";
 import { useVoice } from "./store";
 
 let configured: boolean;
@@ -114,4 +115,46 @@ it("après avoir parlé, une pause assez longue termine la dictée et envoie le 
   useVoice.setState({ heardAt: Date.now() });
   await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Bonjour Alfred"), { timeout: 2000 });
   expect(invoke).toHaveBeenCalledWith("voice.listen.stop");
+});
+
+const press = () => {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const event = new KeyboardEvent("keydown", {
+    key: "D",
+    shiftKey: true,
+    metaKey: mac,
+    ctrlKey: !mac,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  return event;
+};
+
+it("Cmd+Maj+D ouvre la dictée, puis la termine et envoie", async () => {
+  const onTranscript = vi.fn();
+  render(<DictationButton onTranscript={onTranscript} />);
+  await screen.findByRole("button", { name: "Dicter un message" });
+  expect(press().defaultPrevented).toBe(true);
+  await screen.findByRole("button", { name: "Terminer la dictée et envoyer" });
+  press();
+  await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Bonjour Alfred"));
+  expect(onTranscript).toHaveBeenCalledTimes(1);
+});
+
+it("Cmd+Maj+D ne fait rien quand la voix est coupée", async () => {
+  enabled = false;
+  render(<DictationButton onTranscript={() => undefined} />);
+  await screen.findByRole("button", { name: "Activer la voix" });
+  expect(press().defaultPrevented).toBe(false);
+  expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("voice.listen.start");
+});
+
+it("le raccourci demande Cmd et Maj sous macOS, Ctrl et Maj ailleurs", () => {
+  const keys = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "D", shiftKey: true, ...init });
+  expect(isDictationKey(keys({ metaKey: true }), true)).toBe(true);
+  expect(isDictationKey(keys({ ctrlKey: true }), false)).toBe(true);
+  expect(isDictationKey(keys({ ctrlKey: true }), true)).toBe(false);
+  expect(isDictationKey(keys({ metaKey: true, shiftKey: false }), true)).toBe(false);
+  expect(isDictationKey(keys({ metaKey: true, altKey: true }), true)).toBe(false);
+  expect(isDictationKey(keys({ metaKey: true, repeat: true }), true)).toBe(false);
 });
