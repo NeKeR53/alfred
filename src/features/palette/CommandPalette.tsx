@@ -1,18 +1,19 @@
 /**
- * Palette de commandes : Cmd+K (macOS) ou Ctrl+K l’ouvre et la ferme. Elle mène à chaque page et onglet, lance les
+ * Palette de commandes : son raccourci (Cmd+K ou Ctrl+K par défaut) l’ouvre et la ferme. Elle mène à chaque page et onglet, lance les
  * fonctions de l’espace, ouvre les conversations avec l’agent et bascule le thème. La liste se recalcule à chaque
  * ouverture : une page créée par l’agent y apparaît d’elle-même. Faite d’un `Dialog` et d’un `ComboBox` de Socle :
  * on tape, les flèches parcourent les résultats, Entrée lance.
  */
 import { Activity, Bot, MessageSquare, MessageSquarePlus, Moon, Play, ScrollText, Settings, Sun } from "lucide-react";
-import { type FormEvent, useEffect, useId, useState } from "react";
-import { Button, ComboBox, type ComboBoxItem, Modal, TextArea, useSocle } from "socle-ui";
+import { type FormEvent, useId, useState } from "react";
+import { Button, ComboBox, type ComboBoxItem, formatShortcut, Modal, TextArea, useSocle } from "socle-ui";
 import { create } from "zustand";
 import { Row, Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ResolvedFunction } from "../../lib/types";
 import { NamedIcon, SectionIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
+import { isMac, useShortcut, useShortcutKeys } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
@@ -38,10 +39,13 @@ export const fold = (text: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
-const isMac = () => {
-  const platform = useShell.getState().info?.platform;
-  if (platform) return platform === "macos";
-  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** Noms des touches hors macOS, dans la langue de l’interface. */
+const KEY_NAMES = {
+  keyShift: "Maj",
+  keyBackspace: "Retour arrière",
+  keyDelete: "Suppr",
+  keyEnter: "Entrée",
+  keyEscape: "Échap",
 };
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
@@ -173,16 +177,8 @@ export function CommandPalette() {
   const socle = useSocle();
   const [inputFor, setInputFor] = useState<ResolvedFunction>();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "k" || event.altKey || event.shiftKey) return;
-      if (!(isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
-      event.preventDefault();
-      usePalette.getState().toggle();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useShortcut("palette", () => usePalette.getState().toggle());
+  const keys = useShortcutKeys("palette");
 
   const close = () => {
     setOpen(false);
@@ -327,7 +323,7 @@ export function CommandPalette() {
       description={
         inputFor
           ? undefined
-          : `Tapez pour chercher ; flèches pour choisir, Entrée pour lancer. ${isMac() ? "⌘K" : "Ctrl+K"} ferme.`
+          : `Tapez pour chercher ; flèches pour choisir, Entrée pour lancer.${keys ? ` ${formatShortcut(keys, isMac(), KEY_NAMES)} ferme.` : ""}`
       }
     >
       {inputFor ? (

@@ -1,4 +1,5 @@
-import { Bot, FolderOpen, Mic, Palette, ShieldCheck } from "lucide-react";
+import { Bot, FolderOpen, Keyboard, Mic, Palette, ShieldCheck } from "lucide-react";
+import { useShortcutSections } from "../../shell/ShortcutSettings";
 import type { BuiltInTab } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
@@ -17,7 +18,7 @@ function useAppearanceAndMenuSections() {
 /**
  * Rubriques des Réglages, dans l’ordre de la barre latérale : des préférences seules (refonte des Réglages, 2.1).
  * Général (les espaces de travail, les sauvegardes, l’historique ; les Réglages s’ouvrent dessus), Apparence et menu,
- * Agent, Voix, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
+ * Agent, Voix, Raccourcis, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
  * latérale. Les pages de l’espace de travail placées dans les Réglages suivent.
  */
 export const settingsTabs: BuiltInTab[] = [
@@ -44,6 +45,14 @@ export const settingsTabs: BuiltInTab[] = [
     useSections: useAgentSections,
   },
   { id: "voice", label: "Voix", group: "alfred", icon: icon(Mic), useSections: useVoiceSections },
+  {
+    id: "shortcuts",
+    label: "Raccourcis",
+    group: "alfred",
+    icon: icon(Keyboard),
+    useSections: useShortcutSections,
+    keywords: ["raccourci", "clavier", "touche", "dictée", "palette"],
+  },
   {
     id: "access",
     label: "Accès",

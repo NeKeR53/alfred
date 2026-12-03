@@ -1,0 +1,127 @@
+/**
+ * Raccourcis clavier d’Alfred que l’utilisateur peut changer (Réglages › Raccourcis) : un seul registre, lu par les
+ * écouteurs, les info-bulles et la palette. Seuls les raccourcis changés sont enregistrés ; les autres suivent leur
+ * valeur par défaut. Un cadre de page remonte ses combinaisons à la coquille (`frameShortcut`).
+ */
+import { useEffect, useRef } from "react";
+import { matchesShortcut, type ShortcutKeys } from "socle-ui";
+import { create } from "zustand";
+import { invoke } from "../lib/native";
+import { useShell } from "./store";
+
+const KEY = "shell.shortcuts";
+
+export const SHORTCUTS = {
+  palette: { label: "Palette de commandes", description: "L’ouvrir et la fermer.", keys: "Mod+K" },
+  newConversation: { label: "Nouvelle conversation", description: undefined, keys: "Mod+N" },
+  dictation: {
+    label: "Dictée",
+    description: "Ouvrir le micro, puis terminer et envoyer.",
+    keys: "Mod+Shift+D",
+  },
+  renameConversation: { label: "Renommer la conversation", description: undefined, keys: "F2" },
+} as const satisfies Record<string, { label: string; description: string | undefined; keys: string }>;
+
+export type ShortcutId = keyof typeof SHORTCUTS;
+export const SHORTCUT_IDS = Object.keys(SHORTCUTS) as ShortcutId[];
+
+/** Combinaisons fixes, que l’utilisateur ne peut pas prendre. */
+export const FIXED_SHORTCUTS: Record<string, string> = {
+  "Mod+F": "Rechercher dans la page",
+  F5: "Actualiser la page",
+  "Mod+C": "Copier",
+  "Mod+X": "Couper",
+  "Mod+V": "Coller",
+  "Mod+A": "Tout sélectionner",
+  "Mod+Z": "Annuler",
+  "Mod+Shift+Z": "Rétablir",
+  "Mod+Y": "Rétablir",
+  "Mod+Enter": "Envoyer le message",
+  "Mod+.": "Panneau de détail",
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Mod+${index + 1}`, "Vues ouvertes"])),
+};
+
+type Custom = Partial<Record<ShortcutId, string | null>>;
+
+interface ShortcutsState {
+  custom: Custom;
+  /** Les réglages enregistrés ont été lus : sans cela, en écrire un effacerait les autres. */
+  loaded: boolean;
+  load: () => Promise<void>;
+  set: (id: ShortcutId, keys: string | null) => Promise<void>;
+}
+
+/** Ne garde que ce qu’Alfred connaît : une action connue, une combinaison ou rien. */
+function readCustom(stored: unknown): Custom {
+  if (typeof stored !== "object" || stored === null) return {};
+  const custom: Custom = {};
+  for (const id of SHORTCUT_IDS) {
+    const keys = (stored as Record<string, unknown>)[id];
+    if (keys === null || typeof keys === "string") custom[id] = keys;
+  }
+  return custom;
+}
+
+export const useShortcuts = create<ShortcutsState>((set, get) => ({
+  custom: {},
+  loaded: false,
+
+  async load() {
+    set({ custom: readCustom(await invoke<unknown>("settings.get", { key: KEY })), loaded: true });
+  },
+
+  /** Un refus rejette : la ligne des Réglages reprend l’ancienne valeur et le signale (D-204). */
+  async set(id, keys) {
+    if (!get().loaded) await get().load();
+    const previous = get().custom;
+    const { [id]: _, ...others } = previous;
+    const custom = keys === SHORTCUTS[id].keys ? others : { ...others, [id]: keys };
+    set({ custom });
+    try {
+      await invoke("settings.set", { key: KEY, value: Object.keys(custom).length ? custom : null });
+    } catch (error) {
+      set({ custom: previous });
+      throw error;
+    }
+  },
+}));
+
+/** Le raccourci du moment ; nul si l’utilisateur l’a retiré. */
+export function shortcutOf(id: ShortcutId, custom: Custom = useShortcuts.getState().custom): string | null {
+  const keys = custom[id];
+  return keys === undefined ? SHORTCUTS[id].keys : keys;
+}
+
+export const useShortcutKeys = (id: ShortcutId): string | null => useShortcuts((state) => shortcutOf(id, state.custom));
+
+/** L’action qui a déjà cette combinaison, autre que `id`. */
+export function shortcutOwner(keys: string, id: ShortcutId, custom: Custom): string | undefined {
+  const other = SHORTCUT_IDS.find((known) => known !== id && shortcutOf(known, custom) === keys);
+  return other ? SHORTCUTS[other].label : FIXED_SHORTCUTS[keys];
+}
+
+export const isMac = () => {
+  const platform = useShell.getState().info?.platform;
+  if (platform) return platform === "macos";
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+};
+
+export const isShortcut = (id: ShortcutId, event: ShortcutKeys): boolean =>
+  matchesShortcut(event, shortcutOf(id), isMac());
+
+/** Branche `action` sur le raccourci tant qu’elle est fournie. Une touche déjà traitée, ou répétée, est ignorée. */
+export function useShortcut(id: ShortcutId, action: (() => void) | undefined): void {
+  const latest = useRef(action);
+  latest.current = action;
+  const active = action !== undefined;
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !isShortcut(id, event)) return;
+      event.preventDefault();
+      latest.current?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [id, active]);
+}

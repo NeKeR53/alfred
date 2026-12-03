@@ -26,7 +26,9 @@ beforeEach(() => {
 
 it("range les rubriques : Général, Apparence et menu, Agent, Voix, puis Accès", () => {
   const labels = settingsTabs.map((tab) => tab.label);
-  const order = ["Général", "Apparence et menu", "Agent", "Voix", "Accès"].map((label) => labels.indexOf(label));
+  const order = ["Général", "Apparence et menu", "Agent", "Voix", "Raccourcis", "Accès"].map((label) =>
+    labels.indexOf(label),
+  );
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(order).not.toContain(-1);
   expect(labels).not.toContain("Ordre du menu");

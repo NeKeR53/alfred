@@ -1,17 +1,14 @@
 import { Mic, Square, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import { IconButton } from "socle-ui";
-import { isDictationKey } from "./dictationKey";
+import { useShortcut, useShortcutKeys } from "../../shell/shortcuts";
 import { useVoice } from "./store";
 import "./voice.css";
-
-/** Le raccourci affiché par l’info-bulle du micro. */
-const SHORTCUT = "Mod+Shift+D";
 
 /**
  * Voix dans le composer de l’agent : un interrupteur qui active ou coupe la voix (et arrête la lecture en cours),
  * puis le micro. Un clic sur le micro ouvre la dictée (et coupe la lecture), un second la termine et remet la
- * transcription à `onTranscript` ; Cmd+Maj+D (Ctrl+Maj+D hors macOS) fait comme le clic. Le micro est absent tant que la dictée n’est pas réglée ou qu’elle est bloquée (Réglages › Voix).
+ * transcription à `onTranscript` ; son raccourci fait comme le clic. Le micro est absent tant que la dictée n’est pas réglée ou qu’elle est bloquée (Réglages › Voix).
  */
 export function DictationButton({ onTranscript }: { onTranscript: (text: string) => void }) {
   const status = useVoice((state) => state.status);
@@ -47,20 +44,22 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   // Dictée bloquée (Réglages › Voix), coupée ou pas réglée : ni micro ni raccourci pour l’ouvrir.
   const offered = Boolean(status?.enabled && status.dictation !== false && (status.configured || dictation !== "idle"));
   const canStart = offered && !status?.listenError;
-  useEffect(() => {
-    if (!offered) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isDictationKey(event)) return;
-      event.preventDefault();
-      if (useVoice.getState().dictation === "listening") {
-        void finish().then((text) => {
-          if (text) deliver.current(text);
-        });
-      } else if (canStart) void start();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [offered, canStart, start, finish]);
+  useShortcut(
+    "dictation",
+    offered
+      ? () => {
+          if (useVoice.getState().dictation !== "listening") {
+            if (canStart) void start();
+            return;
+          }
+          void finish().then((text) => {
+            if (text) deliver.current(text);
+          });
+        }
+      : undefined,
+  );
+  const keys = useShortcutKeys("dictation");
+  const shortcut = keys ? { shortcut: keys } : {};
 
   if (!status) return null;
 
@@ -99,7 +98,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
         <IconButton
           icon={<Square size={11} aria-hidden="true" />}
           label="Terminer la dictée et envoyer"
-          shortcut={SHORTCUT}
+          {...shortcut}
           onPress={async () => {
             const text = await finish();
             if (text) onTranscript(text);
@@ -114,7 +113,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
       <IconButton
         icon={<Mic size={14} aria-hidden="true" />}
         label="Dicter un message"
-        shortcut={SHORTCUT}
+        {...shortcut}
         isDisabled={Boolean(status.listenError)}
         onPress={() => void start()}
       />

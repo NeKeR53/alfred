@@ -111,7 +111,15 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const nav = () => within(settings).getByRole("navigation", { name: /Rubriques des réglages/i });
   const categories = () =>
     [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(categories()).toEqual(["Général", "Apparence et menu", "Agent", "Voix", "Accès", "Préférences du suivi"]);
+  expect(categories()).toEqual([
+    "Général",
+    "Apparence et menu",
+    "Agent",
+    "Voix",
+    "Raccourcis",
+    "Accès",
+    "Préférences du suivi",
+  ]);
   // Les rubriques d’Alfred sans titre de groupe ; les pages de l’espace placées dans les Réglages suivent, titrées.
   expect(
     within(nav())

@@ -14,6 +14,7 @@ import {
 import { Row, Text } from "../../kit";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { openAgentsWindow } from "./agentsWindow";
 import { Composer } from "./Composer";
@@ -119,18 +120,8 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
     void load().catch(reportLoad);
   }, [load, spacePath]);
 
-  // F2 renomme la conversation ouverte, comme « Renommer {titre} » dans OneApp.
-  useEffect(() => {
-    if (!conversation?.started || renaming) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "F2" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      setRenaming(true);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [conversation?.started, renaming]);
+  // F2 par défaut : renomme la conversation ouverte, comme « Renommer {titre} » dans OneApp.
+  useShortcut("renameConversation", conversation?.started && !renaming ? () => setRenaming(true) : undefined);
 
   const openInEditor = async () => {
     if (!conversation?.cwd || !textEditor) return;

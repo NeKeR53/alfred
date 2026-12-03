@@ -17,7 +17,6 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useNotifications } from "../../shell/notifications";
 import { DictationButton } from "./DictationButton";
-import { isDictationKey } from "./dictationKey";
 import { useVoice } from "./store";
 
 let configured: boolean;
@@ -147,14 +146,4 @@ it("Cmd+Maj+D ne fait rien quand la voix est coupée", async () => {
   await screen.findByRole("button", { name: "Activer la voix" });
   expect(press().defaultPrevented).toBe(false);
   expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("voice.listen.start");
-});
-
-it("le raccourci demande Cmd et Maj sous macOS, Ctrl et Maj ailleurs", () => {
-  const keys = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "D", shiftKey: true, ...init });
-  expect(isDictationKey(keys({ metaKey: true }), true)).toBe(true);
-  expect(isDictationKey(keys({ ctrlKey: true }), false)).toBe(true);
-  expect(isDictationKey(keys({ ctrlKey: true }), true)).toBe(false);
-  expect(isDictationKey(keys({ metaKey: true, shiftKey: false }), true)).toBe(false);
-  expect(isDictationKey(keys({ metaKey: true, altKey: true }), true)).toBe(false);
-  expect(isDictationKey(keys({ metaKey: true, repeat: true }), true)).toBe(false);
 });

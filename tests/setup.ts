@@ -22,6 +22,8 @@ if (typeof window !== "undefined") {
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView ??= () => {};
+  // La carte du SegmentedControl glisse (socle-ui 1.36.4).
+  Element.prototype.getAnimations ??= () => [];
 }
 
 // Chaque rendu de test est enveloppé dans `SocleProvider`, comme l’app (src/main.tsx) : confirmations, formulaires

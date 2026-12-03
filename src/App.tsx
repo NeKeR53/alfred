@@ -15,6 +15,7 @@ import { useAgentZone } from "./shell/agentZone";
 import { NewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
 import { ShellServices } from "./shell/services";
+import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
 import { Accueil, ShortWelcome } from "./shell/welcome/Accueil";
@@ -33,6 +34,11 @@ export function App() {
     // fenêtre principale et celle des agents (jamais une fenêtre de page).
     if (!pageWindowReference()) bindAutomationAgents();
     void start();
+    // Illisibles, les raccourcis par défaut servent ; en changer un relit d’abord les autres.
+    useShortcuts
+      .getState()
+      .load()
+      .catch((error: unknown) => console.warn("Raccourcis non lus :", error));
     // Quels agents sont installés : un agent absent n’est proposé nulle part.
     void checkHarnesses();
   }, [start]);
