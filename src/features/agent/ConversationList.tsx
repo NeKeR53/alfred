@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
 import { invoke } from "../../lib/native";
 import type { Commit, FileLines } from "../../lib/types";
+import { notify } from "../../shell/notifications";
 import {
   type ConversationNode,
   conversationLabel,
@@ -12,6 +13,7 @@ import {
 } from "./conversationTree";
 import type { Conversation, ConversationHeader } from "./model";
 import { planSection } from "./panel/PlanSteps";
+import { TaskModal } from "./panel/TaskModal";
 import { delegateTasks, tasksSection, useTaskClock } from "./panel/TasksSection";
 import { useAgents } from "./store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "./summary";
@@ -308,6 +310,33 @@ export function ConversationList({
     ...(active ? delegateTasks(conversations, active.id, (id) => states.get(id) ?? "idle") : []),
   ];
   const taskClock = useTaskClock(activeTasks);
+  // Tâche ouverte dans sa modale : elle se ferme si une autre conversation prend la place.
+  const [opened, setOpened] = useState<{ conversation: string; taskId: string }>();
+  const openedTask =
+    opened && opened.conversation === active?.id
+      ? activeTasks.find((task) => task.taskId === opened.taskId)
+      : undefined;
+  const stop = async (taskId: string) => {
+    if (!active) return;
+    await stopTask(active.id, taskId).catch((error: unknown) => {
+      notify({
+        title: "Tâche non arrêtée",
+        description: error instanceof Error ? error.message : String(error),
+        tone: "error",
+      });
+    });
+  };
+  const taskModal =
+    active && openedTask ? (
+      <TaskModal
+        conversation={active}
+        task={openedTask}
+        activities={runtime[active.id]?.taskActivities?.[openedTask.taskId]}
+        onStop={() => stop(openedTask.taskId)}
+        onOpenConversation={(id) => void (onOpen ?? open)(id)}
+        onClose={() => setOpened(undefined)}
+      />
+    ) : null;
   const sorted = [...conversations].sort(compareConversations);
   const attention = sorted.filter(({ id }) => ["attention", "error"].includes(states.get(id) ?? ""));
   const working = sorted.filter(({ id }) => states.get(id) === "working");
@@ -366,10 +395,9 @@ export function ConversationList({
   const plan = planSection(active?.plan);
   const tasks = active
     ? tasksSection(activeTasks, taskClock, {
-        conversation: active,
         activities: runtime[active.id]?.taskActivities,
-        onStop: (taskId) => stopTask(active.id, taskId),
-        onOpen: (id) => void (onOpen ?? open)(id),
+        onStop: stop,
+        onOpen: (taskId) => setOpened({ conversation: active.id, taskId }),
       })
     : undefined;
   const detailSections: DetailSection[] = active
@@ -387,23 +415,29 @@ export function ConversationList({
   if (!withList) {
     // Fenêtre principale : seulement les détails de la conversation ouverte.
     return (
-      <Drawer
-        header={{ title: "Détails de la conversation" }}
-        sections={detailSections}
-        reorderable
-        orderKey="agent-conversation"
-        emptyMessage="Aucune conversation ouverte."
-      />
+      <>
+        <Drawer
+          header={{ title: "Détails de la conversation" }}
+          sections={detailSections}
+          reorderable
+          orderKey="agent-conversation"
+          emptyMessage="Aucune conversation ouverte."
+        />
+        {taskModal}
+      </>
     );
   }
   // Sans conversation, la liste n’afficherait qu’une phrase « Aucune… » : le suivi n’a pas de section.
   return (
-    <Drawer
-      header={{ title }}
-      sections={conversations.length ? [...listSection, ...detailSections] : []}
-      reorderable
-      orderKey={orderKey}
-      emptyMessage="Aucune conversation."
-    />
+    <>
+      <Drawer
+        header={{ title }}
+        sections={conversations.length ? [...listSection, ...detailSections] : []}
+        reorderable
+        orderKey={orderKey}
+        emptyMessage="Aucune conversation."
+      />
+      {taskModal}
+    </>
   );
 }

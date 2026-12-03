@@ -309,11 +309,13 @@ describe("page Agent", () => {
       "sleep 601 min ",
       "Relire le moduleExécuté cat a.txt",
     ]);
-    // Dépliée, la ligne montre le déroulé du sous-agent, hors du fil.
+    // La ligne ouvre une modale : le déroulé n’est jamais dans le panneau.
     fireEvent.click(within(section).getByRole("button", { name: "Relire le module, Exécuté cat a.txt" }));
-    const course = within(section).getByRole("group", { name: "Relire le module" });
-    expect(within(course).getByRole("button", { name: "Mission" })).toBeInTheDocument();
-    expect(course).toHaveTextContent("cat a.txt");
+    const dialog = screen.getByRole("dialog", { name: "Relire le module" });
+    expect(within(dialog).getByRole("button", { name: "Mission" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("cat a.txt");
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Plan, modifications, puis ce qui tourne en arrière-plan.
     const regions = within(screen.getByLabelText("Détail"))
       .getAllByRole("region")

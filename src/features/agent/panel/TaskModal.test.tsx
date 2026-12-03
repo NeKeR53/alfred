@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentTask, TaskOutput } from "../harness";
 import type { Conversation } from "../model";
 import { useAgents } from "../store";
-import { TaskDetail } from "./TaskDetail";
+import { TaskModal } from "./TaskModal";
 import { SHOWN_FINISHED, tasksSection } from "./TasksSection";
 
 const conversation = { id: "c1", cwd: "/espace", turns: [] } as unknown as Conversation;
@@ -20,6 +20,12 @@ const task = (extra: Partial<AgentTask> = {}): AgentTask => ({
   output: true,
   ...extra,
 });
+const base = {
+  conversation,
+  onStop: async () => undefined,
+  onOpenConversation: () => undefined,
+  onClose: () => undefined,
+};
 const show = (node: React.ReactNode) => render(<SocleProvider>{node}</SocleProvider>);
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -31,7 +37,7 @@ afterEach(() => {
 it("une sortie qui ne répond jamais laisse voir la commande, et une seule lecture part", async () => {
   const read = vi.fn(() => new Promise<TaskOutput>(() => undefined));
   useAgents.setState({ taskOutput: read });
-  show(<TaskDetail conversation={conversation} task={task()} />);
+  show(<TaskModal {...base} task={task()} />);
   expect(screen.getByText("npm run dev")).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(20_000));
   expect(read).toHaveBeenCalledTimes(1);
@@ -43,7 +49,7 @@ it("une lecture en échec se dit et garde la dernière sortie ; replié, plus ri
     .mockResolvedValueOnce({ text: "prêt", size: 5 })
     .mockRejectedValue(new Error("Sortie illisible"));
   useAgents.setState({ taskOutput: read });
-  const view = show(<TaskDetail conversation={conversation} task={task()} />);
+  const view = show(<TaskModal {...base} task={task()} />);
   expect(await screen.findByText("prêt")).toBeInTheDocument();
   expect(read).toHaveBeenLastCalledWith("c1", "b1", 5);
   expect(await screen.findByText("Sortie illisible")).toBeInTheDocument();
@@ -57,7 +63,7 @@ it("une lecture en échec se dit et garde la dernière sortie ; replié, plus ri
 it("une commande finie montre la fin de sa sortie sans rien lire", async () => {
   const read = vi.fn();
   useAgents.setState({ taskOutput: read });
-  show(<TaskDetail conversation={conversation} task={task({ status: "completed", result: "fini" })} />);
+  show(<TaskModal {...base} task={task({ status: "completed", result: "fini" })} />);
   expect(screen.getByText("fini")).toBeInTheDocument();
   expect(read).not.toHaveBeenCalled();
 });
@@ -72,7 +78,6 @@ it("cinq cents tâches finies : toutes comptées, les plus récentes listées", 
     }),
   );
   const section = tasksSection(tasks, Date.now(), {
-    conversation,
     onStop: async () => undefined,
     onOpen: () => undefined,
   });
@@ -84,19 +89,22 @@ it("cinq cents tâches finies : toutes comptées, les plus récentes listées", 
   expect(screen.getByText("Tâche 499")).toBeInTheDocument();
 });
 
-it("un délégué se déplie sur sa conversation", () => {
-  const onOpen = vi.fn();
-  const section = tasksSection(
-    [task({ taskId: "delegue:d1", kind: "agent", title: "Notes", detail: undefined })],
-    Date.now(),
-    {
-      conversation,
-      onStop: async () => undefined,
-      onOpen,
-    },
+it("un délégué montre sa conversation, même si elle n’arrive jamais, et s’ouvre en entier", () => {
+  const ensureLoaded = vi.fn(() => new Promise<void>(() => undefined));
+  useAgents.setState({ ensureLoaded, loaded: {}, loadError: undefined });
+  const onOpenConversation = vi.fn();
+  const onClose = vi.fn();
+  show(
+    <TaskModal
+      {...base}
+      task={task({ taskId: "delegue:d1", kind: "agent", title: "Notes", stoppable: false, detail: undefined })}
+      onOpenConversation={onOpenConversation}
+      onClose={onClose}
+    />,
   );
-  show(section?.content);
-  fireEvent.click(screen.getByRole("button", { name: "Notes" }));
-  fireEvent.click(screen.getByText("Ouvrir la conversation"));
-  expect(onOpen).toHaveBeenCalledWith("d1");
+  expect(screen.getByRole("dialog", { name: "Notes" })).toBeInTheDocument();
+  expect(ensureLoaded).toHaveBeenCalledWith("d1");
+  fireEvent.click(screen.getByRole("button", { name: "Ouvrir la conversation" }));
+  expect(onOpenConversation).toHaveBeenCalledWith("d1");
+  expect(onClose).toHaveBeenCalled();
 });

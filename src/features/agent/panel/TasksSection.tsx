@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask, Link } from "socle-ui";
-import { notify } from "../../../shell/notifications";
+import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
 import { activityItems } from "../Activities";
 import type { AgentTask, TaskActivity } from "../harness";
-import type { Conversation, ConversationHeader } from "../model";
+import type { ConversationHeader } from "../model";
 import type { ConversationState } from "../summary";
-import { TaskDetail, turnActivity } from "./TaskDetail";
+import { turnActivity } from "./TaskModal";
 
 /**
  * Délégués d’une coordinatrice, comme tâches de fond de sa conversation : en cours tant que leur conversation
@@ -33,10 +32,6 @@ export function delegateTasks(
       };
     });
 }
-
-/** Conversation d’un délégué, d’après sa tâche. */
-const delegateOf = (task: AgentTask) =>
-  task.taskId.startsWith("delegue:") ? task.taskId.slice("delegue:".length) : undefined;
 
 /** Une commande qui bloque la réponse ne compte comme tâche qu’au-delà de cette durée : un `ls` n’est pas une tâche. */
 export const LONG_COMMAND_MS = 5000;
@@ -90,54 +85,38 @@ export function taskStep(task: AgentTask, activities: readonly TaskActivity[] = 
 
 /**
  * Section « Tâches en arrière-plan » du panneau de la conversation : commandes de fond, sous-agents et commandes
- * longues. Une tâche en cours dit sa durée et son étape, s’arrête quand l’agent sait l’arrêter seule, et se déplie sur
- * son déroulé ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
+ * longues. Une tâche en cours dit sa durée et son étape, s’arrête quand l’agent sait l’arrêter seule, et s’ouvre dans
+ * une modale ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
  */
 export function tasksSection(
   tasks: readonly AgentTask[],
   now: number,
   {
-    conversation,
     activities = {},
     onStop,
     onOpen,
   }: {
-    conversation: Conversation;
     /** Outils de chaque sous-agent (`ConversationRuntime.taskActivities`). */
     activities?: Readonly<Record<string, TaskActivity[]>>;
+    /** Arrête une tâche ; l’échec se dit. */
     onStop: (taskId: string) => Promise<void>;
-    /** Ouvre la conversation d’un délégué. */
-    onOpen: (conversationId: string) => void;
+    /** Ouvre la modale d’une tâche. */
+    onOpen: (taskId: string) => void;
   },
 ): DetailSection | undefined {
   const { running, finished } = shownTasks(tasks, now);
   if (!running.length && !finished.length) return undefined;
-  const stop = (task: AgentTask) => () =>
-    onStop(task.taskId).catch((error: unknown) => {
-      notify({
-        title: "Tâche non arrêtée",
-        description: error instanceof Error ? error.message : String(error),
-        tone: "error",
-      });
-    });
-  const common = (task: AgentTask) => {
-    const delegate = delegateOf(task);
-    return {
-      id: task.taskId,
-      title: task.title,
-      kind: task.kind,
-      startedAt: task.startedAt,
-      detail: delegate ? (
-        <Link onPress={() => onOpen(delegate)}>Ouvrir la conversation</Link>
-      ) : (
-        <TaskDetail conversation={conversation} task={task} activities={activities[task.taskId]} />
-      ),
-    };
-  };
+  const common = (task: AgentTask) => ({
+    id: task.taskId,
+    title: task.title,
+    kind: task.kind,
+    startedAt: task.startedAt,
+    onOpen: () => onOpen(task.taskId),
+  });
   const items: BackgroundTask[] = running.map((task) => ({
     ...common(task),
     step: taskStep(task, activities[task.taskId]),
-    ...(task.stoppable ? { onStop: stop(task) } : {}),
+    ...(task.stoppable ? { onStop: () => onStop(task.taskId) } : {}),
   }));
   const history: FinishedBackgroundTask[] = finished.slice(0, SHOWN_FINISHED).map((task) => ({
     ...common(task),
