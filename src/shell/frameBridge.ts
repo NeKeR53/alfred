@@ -20,6 +20,7 @@ import type { AgentSlot } from "./agentSlots";
 import { isKnownPage } from "./badges";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
 import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from "./menuZones";
+import { answerMockup, MOCKUP_MODULE } from "./mockups";
 import { findPage } from "./navigationLayout";
 import { type NotificationAction, notify } from "./notifications";
 import { cleanView, closeView, type OpenedView, openView, sectionOfPage, useOpenViews, viewKey } from "./openViews";
@@ -440,6 +441,7 @@ export async function handleFrameRequest(
   /** Pousse un événement vers ce cadre (états partagés) ; absent, ces demandes sont refusées. */
   push?: FramePush,
 ): Promise<unknown> {
+  if (identity.module === MOCKUP_MODULE) return answerMockup(method, () => frameContext(identity));
   // Le backend reçoit la page déclarée (les accords valent pour toutes ses instances) et, à part, son instance.
   const subject = {
     kind: identity.kind,

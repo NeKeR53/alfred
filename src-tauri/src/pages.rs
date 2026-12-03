@@ -88,6 +88,12 @@ fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn module_script(state: &AppState, module: &str, rest: &str) -> PageResponse {
+    if module == crate::mockups::MODULE {
+        return match crate::mockups::script(rest) {
+            Some(js) => PageResponse::new(200, "text/javascript; charset=utf-8", js),
+            None => PageResponse::not_found(),
+        };
+    }
     let Some(space) = state.try_space() else { return PageResponse::not_found() };
     if !crate::space::valid_id(module) {
         return PageResponse::not_found();
@@ -188,6 +194,9 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &serd
     }
     Some((|| {
         let module: String = crate::error::arg(args, "module")?;
+        if module == crate::mockups::MODULE {
+            return Ok(serde_json::json!({ "key": frame_key(state, &module) }));
+        }
         if !crate::space::valid_id(&module) {
             return Err(crate::error::AppError::new("Module inconnu."));
         }

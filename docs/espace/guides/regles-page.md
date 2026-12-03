@@ -5,6 +5,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 ## Où va la page
 
 - « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
+- Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` seulement après l'accord.
 - Nouveau domaine de travail : nouvelle entrée du menu, `{"kind":"menu","label":"…","icon":"…"}`. C'est le défaut quand l'utilisateur dit « page ».
 - Autre vue d'une section existante, ou l'utilisateur dit « onglet » : `{"kind":"tab","section":"module/section"}`.
 - Propriétés de l'élément sélectionné : panneau de droite, `{"kind":"panel","page":"module/page"}`. Seulement si la page publie une sélection.

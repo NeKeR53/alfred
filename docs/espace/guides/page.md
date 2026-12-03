@@ -97,6 +97,7 @@ Un faux chat : une page avec un champ de question, et une fonction qui cherche p
 **Les commandes du parcours**, avec leur usage :
 
 ```
+alfred mockup "<titre>" [--code -] [--panel true] [--selection '<valeur publiée>']
 alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}'
 alfred check [module]
 alfred page_screenshot <module/page> [--full-page true] [--examples true] [--selection '<valeur publiée>']
@@ -113,7 +114,7 @@ alfred db_query <module> "<sql>" [--params '[…]']
 1. Appelle `space_overview` : sections, pages, panneaux, modules, fonctions, clients, problèmes.
 2. **Répartis d’abord la demande.** Une zone de l’écran porte une responsabilité, et une seule (PLACEMENT.md, section 2, « Pourquoi et quand prendre chaque zone » ; DESIGN.md, section 2) : chaque usage distinct est une vue, donc une page à part (poser des questions et gérer des documents : deux pages, « Questions » et « Documents ») ; le détail de l’élément sélectionné (une fiche, une source citée, un PDF) ira au panneau de droite ; l’élément ouvert en entier, dans un onglet (`views.open`) ; les objets que l’utilisateur suit, en sous-entrées du menu (`menu.setEntries`) ; les actions, dans l’en-tête ou la barre du haut. Puis appelle `place_page` pour chaque vue, avec `title` (en français), `description`, `icon` (nom Lucide en minuscules et tirets, par exemple `list-checks`) et `placement` : la première vue crée l’entrée du menu, les suivantes en sont des onglets (`tab`). Une page demandée devient une **nouvelle entrée du menu** (`menu`), même si une section existante traite du même sujet. Un onglet (`tab`) quand l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures »). Le panneau de droite pour les propriétés de l’élément sélectionné, les Réglages pour une préférence du module (PLACEMENT.md, section 3). Si deux places conviennent et que la demande ne tranche pas, pose la question avec ta recommandation (PLACEMENT.md, section 9) ; n’invente jamais une place.
 
-   Pour une nouvelle page, un nouveau module ou un changement de structure, suis le parcours de PLACEMENT.md, section 10 : les questions qui manquent (but, données et compte, actions, fraîcheur), une à la fois avec ta recommandation et sa raison ; puis une proposition concrète, ou deux variantes, avec la maquette et sa capture ; puis la construction, après l’accord. Sans réponse claire, ta recommandation est le défaut.
+   Pour une nouvelle page, un nouveau module ou un changement de structure, suis le parcours de PLACEMENT.md, section 10 : les questions qui manquent (but, données et compte, actions, fraîcheur), une à la fois avec ta recommandation et sa raison ; puis une proposition concrète, ou deux variantes, avec la maquette (`alfred mockup`, qui ne crée rien) ; puis `place_page` et la construction, après l’accord. Dans ce parcours, `place_page` ne vient jamais avant l’accord. Sans réponse claire, ta recommandation est le défaut.
 
    Les emplacements :
    - `{ "kind": "menu", "label": "Suivi", "icon": "list-checks", "color": "blue" }` : nouvelle entrée du menu, donc nouveau module ; `color` parmi `steel`, `blue`, `violet`, `pink`, `red`, `orange`, `green`, `teal` ;

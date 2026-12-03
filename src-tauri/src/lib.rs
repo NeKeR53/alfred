@@ -39,6 +39,7 @@ mod libraries;
 #[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
+mod mockups;
 mod model_files;
 mod module_events;
 mod module_files;

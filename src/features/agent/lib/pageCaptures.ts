@@ -66,7 +66,8 @@ const isScreenshot = (item: TurnItem): item is Extract<TurnItem, { kind: "activi
   (isVerify(item)
     ? item.status === "completed" || item.status === "failed"
     : item.status === "completed" &&
-      (/page_screenshot\b/.test(item.title) || /\balfred\s+page[_-]screenshot\b/.test(item.detail ?? "")));
+      (/page_screenshot\b|(?:alfred_|mcp__alfred__)mockup\b/.test(item.title) ||
+        /\balfred(?:\.exe|\.cmd)?\s+(?:page[_-]screenshot|mockup)\b/.test(item.detail ?? "")));
 
 /** Chemin de la capture lu dans une sortie tronquée (début coupé à l’enregistrement) : `"capture": "…"`. */
 function captureInText(content: string): string | undefined {

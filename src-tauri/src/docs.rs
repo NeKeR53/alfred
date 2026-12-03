@@ -383,6 +383,8 @@ mod tests {
             "**questions, proposition, puis construction**",
             "| La fraîcheur |",
             "**Un défaut raisonnable.**",
+            "**Une maquette seule.**",
+            "**Une maquette ne crée rien**",
             "jamais plus de deux",
             "\"why\":",
             "Par défaut, il n’existe pas",

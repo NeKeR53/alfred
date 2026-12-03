@@ -9,6 +9,8 @@ import { useEffect, useState } from "react";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage } from "../sdk/protocol";
 import { frameErrors } from "./frameErrors";
+import { type FrameLogEntry, frameLogs, readFrameLogs } from "./frameLogs";
+import { type MockupRequest, mockupPage, mockupReference } from "./mockups";
 import { PageFrame } from "./PageFrame";
 import { useShell } from "./store";
 
@@ -245,9 +247,11 @@ async function askFrame(
   extra: Record<string, unknown>,
   timeout: number,
   examples = false,
-  options: { viewport?: Viewport; quiet?: boolean; selection?: { value: unknown } } = {},
+  options: { viewport?: Viewport; quiet?: boolean; selection?: { value: unknown }; mockup?: MockupRequest } = {},
 ): Promise<{ located: NonNullable<ReturnType<typeof findPage>>; displayed: boolean; answer: Record<string, unknown> }> {
-  const located = findPage(useShell.getState().snapshot, reference);
+  const located: ReturnType<typeof findPage> = options.mockup
+    ? { page: mockupPage(options.mockup), kind: options.mockup.panel ? "panel" : "page" }
+    : findPage(useShell.getState().snapshot, reference);
   if (!located) throw new Error(`La page « ${reference} » n’existe pas dans l’espace de travail.`);
   // En données d’exemple, la page affichée ne sert que si elle les montre déjà ; sinon un cadre invisible les charge.
   // Un élément choisi pour un panneau se montre toujours dans un cadre invisible : l’écran de l’utilisateur ne bouge pas.
@@ -384,6 +388,33 @@ export async function screenshotPage(
     clipped: image.clipped,
     runtimeError: frameErrors.get(reference) ?? null,
   };
+}
+
+/** Image d’une maquette (`alfred mockup`) : elle n’est dans aucune section, son cadre invisible la dessine une fois. */
+export async function screenshotMockup(
+  mockup: MockupRequest,
+  selection?: { value: unknown },
+  timeout = 15_000,
+): Promise<PageScreenshotResult & { logs: FrameLogEntry[] }> {
+  const reference = mockupReference(mockup.id);
+  try {
+    const { answer } = await askFrame(reference, "screenshot", { fullPage: true }, timeout, false, {
+      mockup,
+      selection,
+    });
+    return {
+      page: reference,
+      title: mockup.title,
+      displayed: false,
+      ...frameImage(answer),
+      mimeType: "image/png",
+      runtimeError: frameErrors.get(reference) ?? null,
+      logs: readFrameLogs({ page: reference, levels: ["error", "warn"], limit: 20 }),
+    };
+  } finally {
+    frameErrors.delete(reference);
+    frameLogs.delete(reference);
+  }
 }
 
 export interface PageRegion {

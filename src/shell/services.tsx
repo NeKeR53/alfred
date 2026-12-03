@@ -12,8 +12,9 @@ import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
 import { callFunction, cancelAgentCode, receiveStatesChanged, rereadStates, runAgentCode } from "./functionHost";
+import type { MockupRequest } from "./mockups";
 import { notify } from "./notifications";
-import { capturePage, reviewPages, SnapshotFrames, screenshotPage } from "./pageSnapshot";
+import { capturePage, reviewPages, SnapshotFrames, screenshotMockup, screenshotPage } from "./pageSnapshot";
 import { pageWindowReference } from "./pageWindowMode";
 import { useShell } from "./store";
 
@@ -132,8 +133,16 @@ function bind() {
       fullPage?: boolean;
       examples?: boolean;
       selection?: unknown;
+      mockup?: MockupRequest;
     };
     if (!(await claimCapture(request.requestId))) return;
+    if (request.mockup) {
+      screenshotMockup(request.mockup, chosen(request)).then(
+        (image) => resolve(request.requestId, image),
+        (error) => reject(request.requestId, error),
+      );
+      return;
+    }
     screenshotPage(request.page, {
       fullPage: request.fullPage === true,
       examples: request.examples === true,

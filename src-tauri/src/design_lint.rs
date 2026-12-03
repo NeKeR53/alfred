@@ -649,7 +649,6 @@ fn matches_library(source: &str, library: &str) -> bool {
 /// Remarques de design sur le fichier d’une page ; vide si la page ne se lit pas (ses erreurs sont dites ailleurs).
 /// `placement` : où la page est placée (zone principale, Réglages ou panneau de droite). Sans le chemin du fichier,
 /// les composants importés d’un autre fichier du module ne sont pas suivis : voir `lint_file`.
-#[cfg(test)]
 pub fn lint(source: &str, placement: Placement) -> Vec<Diagnostic> {
     let none = |_: &Path| None;
     lint_with(source, placement, Path::new("page.tsx"), &rows::Sources::new(&none))

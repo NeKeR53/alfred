@@ -7,7 +7,8 @@ Ce qu’il te faut pour écrire la page : les règles, `docs/alfred/guides/regle
 
 1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
    Un agent, un chat, des questions libres, un choix de modèle : lis « Conversation d’agent dans une page » (`docs/alfred/guides/page.md`) avant de placer.
-2. Place la page. Nouvelle entrée du menu (le défaut) :
+2. Maquette ou page à valider : `alfred mockup` d’abord, sans rien placer (`docs/alfred/PLACEMENT.md`, section 10).
+   Après l’accord, place la page. Nouvelle entrée du menu (le défaut) :
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.
    La sortie donne `page` (« module/page »), `file` (le fichier à écrire) et `recipes`.
