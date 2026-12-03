@@ -12,8 +12,8 @@ import { plainText, QUESTION_BLOCK_LANGUAGE, type Turn } from "./model";
 
 interface Reading {
   turnId: string;
-  /** Longueur du texte brut (Markdown) déjà confié à la synthèse. */
-  sent: number;
+  /** Longueur du texte brut (Markdown) déjà confié à la synthèse, par message. */
+  sent: Map<string, number>;
   /** Les envois partent dans l’ordre, après l’ouverture de la lecture. */
   chain: Promise<unknown>;
   failed: boolean;
@@ -28,14 +28,6 @@ function wanted(turn: Turn): boolean {
   return status?.enabled !== false && status?.readReplies !== false;
 }
 
-/** Texte dit du tour : ses messages dans l’ordre, sans le bloc de question (il devient une carte). */
-function spokenSource(turn: Turn): string {
-  return turn.items
-    .flatMap((item) => (item.kind === "message" && item.content.trim() ? [item.content] : []))
-    .join("\n\n")
-    .split(`\`\`\`${QUESTION_BLOCK_LANGUAGE}`)[0];
-}
-
 /** Ce qui précède la dernière fin de phrase (ou de ligne), hors d’un bloc de code encore ouvert. */
 export function completeSentences(markdown: string): string {
   let text = markdown;
@@ -46,13 +38,43 @@ export function completeSentences(markdown: string): string {
   return end < 0 ? "" : text.slice(0, end);
 }
 
-/** Confie à la synthèse le texte brut au-delà de ce qui a déjà été envoyé, mis en texte simple. */
-function send(reading: Reading, raw: string) {
-  if (raw.length <= reading.sent) return;
-  const delta = plainText(raw.slice(reading.sent));
-  reading.sent = raw.length;
-  if (!delta) return;
-  reading.chain = reading.chain.then(() => (reading.failed ? undefined : addStreamedSpeech(` ${delta}`)));
+/**
+ * Confie à la synthèse le texte nouveau du tour, sans le bloc de question (il devient une carte). Un message est clos
+ * par la fin du tour, par un autre message, ou par une activité s’il finit sur une ponctuation : une activité peut
+ * aussi arriver au milieu d’une phrase encore en cours d’écriture.
+ */
+function sendNew(reading: Reading, turn: Turn, ended: boolean) {
+  const lastMessage = turn.items.reduce(
+    (last, item, index) => (item.kind === "message" && item.content.trim() ? index : last),
+    -1,
+  );
+  for (const [index, item] of turn.items.entries()) {
+    if (item.kind !== "message" || !item.content.trim()) continue;
+    const [content, question] = item.content.split(`\`\`\`${QUESTION_BLOCK_LANGUAGE}`);
+    const closed =
+      ended ||
+      index < lastMessage ||
+      question !== undefined ||
+      (index < turn.items.length - 1 && /[.!?…:;]["»”’)\]*_`]*\s*$/.test(content));
+    send(reading, item.id, closed ? content : completeSentences(content), closed);
+    if (question !== undefined) return;
+  }
+}
+
+/**
+ * Le blanc final est rendu au texte, que `plainText` retire : sans lui, la synthèse garderait la dernière phrase
+ * jusqu’au texte suivant (« 3. » peut devenir « 3.5 »). Un message clos finit sur un saut de ligne.
+ */
+function send(reading: Reading, itemId: string, raw: string, closed: boolean) {
+  const sent = reading.sent.get(itemId) ?? 0;
+  if (raw.length <= sent) return;
+  const slice = raw.slice(sent);
+  reading.sent.set(itemId, raw.length);
+  const delta = plainText(slice);
+  const end = closed || /\n\s*$/.test(slice) ? "\n" : " ";
+  const text = delta ? ` ${delta}${end}` : end;
+  if (text === " ") return;
+  reading.chain = reading.chain.then(() => (reading.failed ? undefined : addStreamedSpeech(text)));
 }
 
 /** Le tour a reçu du texte : dit les nouvelles phrases complètes. */
@@ -60,14 +82,14 @@ export function readAlong(conversationId: string, turn: Turn | undefined) {
   if (turn?.status !== "running" || !wanted(turn)) return;
   let reading = readings.get(conversationId);
   if (reading?.turnId !== turn.id) {
-    const opened: Reading = { turnId: turn.id, sent: 0, chain: Promise.resolve(), failed: false };
+    const opened: Reading = { turnId: turn.id, sent: new Map(), chain: Promise.resolve(), failed: false };
     opened.chain = beginStreamedSpeech().catch(() => {
       opened.failed = true;
     });
     reading = opened;
     readings.set(conversationId, reading);
   }
-  send(reading, completeSentences(spokenSource(turn)));
+  sendNew(reading, turn, false);
 }
 
 /**
@@ -78,7 +100,7 @@ export function finishReading(conversationId: string, turn: Turn, status: Turn["
   const reading = readings.get(conversationId);
   if (!reading || reading.turnId !== turn.id) return false;
   readings.delete(conversationId);
-  if (status === "done") send(reading, spokenSource(turn));
+  if (status === "done") sendNew(reading, turn, true);
   reading.chain = reading.chain.then(() => (reading.failed ? undefined : endStreamedSpeech())).catch(() => undefined);
   return true;
 }

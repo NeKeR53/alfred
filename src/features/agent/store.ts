@@ -867,6 +867,8 @@ export const useAgents = create<AgentState>((set, get) => {
             }),
           };
         });
+        // L’outil clôt le message écrit avant lui : sa dernière phrase est dite sans attendre la suite.
+        readAlong(id, current(id)?.turns.at(-1));
         return;
       case "activityDelta":
         patchItem(id, event.itemId, (turn) => {

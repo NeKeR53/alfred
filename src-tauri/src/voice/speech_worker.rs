@@ -420,10 +420,19 @@ where
         },
         move |error| {
             eprintln!("haut-parleur : {error}");
-            errors.lost.store(true, Ordering::SeqCst);
+            if closes_output(error.kind()) {
+                errors.lost.store(true, Ordering::SeqCst);
+            }
         },
         None,
     )
+}
+
+/// Le flux est-il perdu ? Une surcharge passagère (fréquente pendant le calcul de la voix), un changement de
+/// périphérique suivi par le système ou une priorité refusée ne l'arrêtent pas : le fermer tronquerait la phrase.
+fn closes_output(kind: cpal::ErrorKind) -> bool {
+    use cpal::ErrorKind::{DeviceChanged, RealtimeDenied, Xrun};
+    !matches!(kind, DeviceChanged | RealtimeDenied | Xrun)
 }
 
 #[cfg(test)]
@@ -485,6 +494,13 @@ mod tests {
             [json!({"id":1,"ok":true}), json!({"id":2,"ok":true}), json!({"id":3,"error":"panne de calcul"}), json!({"id":4,"ok":true})]
         );
         assert_eq!(fed, [4; 6]);
+    }
+
+    #[test]
+    fn a_passing_audio_glitch_keeps_the_output_open() {
+        use cpal::ErrorKind::*;
+        assert!([Xrun, DeviceChanged, RealtimeDenied].into_iter().all(|kind| !closes_output(kind)));
+        assert!([DeviceNotAvailable, StreamInvalidated, BackendError].into_iter().all(closes_output));
     }
 
     #[test]
