@@ -6,7 +6,6 @@ import { formatSize } from "../space/BackupsSection";
 import { LoadingRows } from "../space/SpaceSettings";
 import {
   getVoiceSettings,
-  importArgosVoice,
   installAlfredVoice,
   listSystemVoices,
   onAlfredVoice,
@@ -193,27 +192,6 @@ export function useVoiceSections(): SettingsSection[] {
       content: <LoadingRows label={`Chargement : ${section.title}`} rows={2} />,
     }));
 
-  const takeOverArgos = async () => {
-    try {
-      const argos = await importArgosVoice();
-      // La voix reste celle d’Alfred : seuls la dictée et les fichiers de Kokoro sont repris.
-      await save({
-        ...argos,
-        ttsBackend: config.ttsBackend,
-        voice: config.voice,
-        rate: config.rate,
-        qwenReference: config.qwenReference,
-        qwenReferenceText: config.qwenReferenceText,
-        readReplies: config.readReplies,
-        dictation: config.dictation,
-        readNotifications: config.readNotifications,
-      });
-      notify({ title: "Réglages d’Argos repris", description: "Dictée et fichiers de Kokoro.", tone: "success" });
-    } catch (error) {
-      notify({ title: "Réglages d’Argos non repris", description: errorMessage(error), tone: "error" });
-    }
-  };
-
   const install = async () => {
     try {
       useVoice.setState({ status: await installAlfredVoice() });
@@ -351,7 +329,6 @@ export function useVoiceSections(): SettingsSection[] {
       title: "Dictée",
       description:
         "Sur cet ordinateur, avec un modèle téléchargé depuis Hugging Face : votre voix ne part pas sur le réseau.",
-      actions: [{ id: "argos", label: "Reprendre les réglages d’Argos", onPress: takeOverArgos }],
       settings: [
         {
           id: "allow",

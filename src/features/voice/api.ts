@@ -68,8 +68,6 @@ export type VoiceEvent =
 export const getVoiceSettings = () => invoke<VoiceConfig>("voice.settings.get");
 export const saveVoiceSettings = (config: VoiceConfig) => invoke<VoiceStatus>("voice.settings.set", { config });
 export const getVoiceStatus = () => invoke<VoiceStatus>("voice.status");
-/** Réglages vocaux d’Argos, s’il est installé ; rien n’est enregistré. */
-export const importArgosVoice = () => invoke<VoiceConfig>("voice.importArgos");
 
 export interface SystemVoice {
   id: string;

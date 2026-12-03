@@ -148,8 +148,8 @@ confirmation, efface le fichier du niveau dans toutes les révisions du cache, e
 ne le désigne ; les autres niveaux restent. Supprimer le niveau de la dictée l’arrête jusqu’à un autre choix. Un
 niveau en cours de téléchargement ne se supprime pas.
 
-**Fichier existant** : la dernière ligne garde le réglage d’avant, un fichier GGUF, ou ggml de Whisper, indiqué à la main (ou repris
-d’Argos). L’indiquer, ou cliquer « Utiliser » quand un niveau est choisi, le remet à la place du niveau.
+**Fichier existant** : la dernière ligne garde le réglage d’avant, un fichier GGUF, ou ggml de Whisper, indiqué à la
+main. L’indiquer, ou cliquer « Utiliser » quand un niveau est choisi, le remet à la place du niveau.
 
 **Processus de dictée** : Alfred relance son propre exécutable (`--transcribe-worker`, `voice/stt_worker.rs`), qui
 garde le modèle chargé. Il calcule sur la carte graphique : Metal sur Mac Apple Silicon, Vulkan sous Windows x64 (NVIDIA,

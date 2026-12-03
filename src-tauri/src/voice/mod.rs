@@ -488,37 +488,6 @@ fn download_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     whisper_levels(state)
 }
 
-/// Réglages repris d’Argos : la section `[voice]` de `~/.argos/config.toml` (sous Windows,
-/// `%LOCALAPPDATA%\Argos\data\config.toml`). Rien n’est enregistré : les Réglages les montrent d’abord.
-fn import_argos() -> AppResult<Value> {
-    let candidates = [
-        std::env::var_os("HOME").map(|home| {
-            std::path::PathBuf::from(home)
-                .join(".argos")
-                .join("config.toml")
-        }),
-        std::env::var_os("LOCALAPPDATA").map(|dir| {
-            std::path::PathBuf::from(dir)
-                .join("Argos")
-                .join("data")
-                .join("config.toml")
-        }),
-    ];
-    let Some(path) = candidates.into_iter().flatten().find(|path| path.is_file()) else {
-        return Err(AppError::new(
-            "Argos n’est pas installé sur cet ordinateur : aucun config.toml trouvé.",
-        ));
-    };
-    let text = std::fs::read_to_string(&path).map_err(|error| {
-        AppError::new(format!(
-            "Lecture de {} impossible : {error}",
-            path.display()
-        ))
-    })?;
-    let config = VoiceConfig::from_argos_toml(&text).map_err(voice_error)?;
-    Ok(serde_json::to_value(config)?)
-}
-
 /// Voix du système, pour les choisir dans les Réglages : `{ id, label, language }`.
 async fn system_voices() -> AppResult<Value> {
     #[cfg(target_os = "macos")]
@@ -619,7 +588,6 @@ pub async fn handle(
         },
         "voice.preferences.set" => set_preferences(state, args).await,
         "voice.status" => status(state),
-        "voice.importArgos" => import_argos(),
         "voice.qwen.install" => speech_model::download(state.clone(), |state| async move {
             reset().await;
             preload(state);

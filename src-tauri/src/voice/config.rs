@@ -1,5 +1,4 @@
 //! Réglages vocaux d'Alfred, gardés en JSON dans les réglages de l'application (clé `voice`).
-//! Ceux d'Argos (section `[voice]` de `~/.argos/config.toml`) peuvent être repris tels quels.
 
 use crate::voice::VoiceError;
 use serde::{Deserialize, Serialize};
@@ -104,62 +103,7 @@ pub fn default_voice() -> &'static str {
 /// Un peu plus lent que la normale (≈ 180 mots par minute) : une diction posée.
 pub const DEFAULT_RATE: u32 = 165;
 
-/// La section `[voice]` d'Argos, en snake_case ; `tts_backend = "say"` y désigne la voix du système.
-#[derive(Deserialize)]
-struct ArgosDocument {
-    voice: Option<ArgosVoice>,
-}
-
-#[derive(Deserialize)]
-struct ArgosVoice {
-    whisper_model: Option<PathBuf>,
-    language: Option<String>,
-    kokoro_python: Option<PathBuf>,
-    kokoro_model: Option<PathBuf>,
-    kokoro_voices: Option<PathBuf>,
-    kokoro_voice: Option<String>,
-    partial_interval_ms: Option<u64>,
-}
-
 impl VoiceConfig {
-    /// Lit la section `[voice]` d'un `config.toml` d'Argos (les autres sections sont ignorées).
-    /// La dictée et les fichiers de Kokoro sont repris ; la voix reste celle d'Alfred, car celles
-    /// d'Argos (Thomas, ff_siwis) ne sont pas la sienne.
-    pub fn from_argos_toml(text: &str) -> Result<Self, VoiceError> {
-        let document: ArgosDocument =
-            toml::from_str(text).map_err(|error| VoiceError::Config(error.to_string()))?;
-        let argos = document
-            .voice
-            .ok_or_else(|| VoiceError::Config("section [voice] absente".into()))?;
-        let defaults = Self::default();
-        Ok(Self {
-            whisper_level: None,
-            whisper_model: argos.whisper_model.unwrap_or_default(),
-            whisper_missing: None,
-            language: argos.language.unwrap_or(defaults.language),
-            voice: defaults.voice,
-            rate: defaults.rate,
-            tts_backend: defaults.tts_backend,
-            kokoro_python: argos.kokoro_python,
-            kokoro_model: argos.kokoro_model,
-            kokoro_voices: argos.kokoro_voices,
-            kokoro_voice: argos.kokoro_voice.unwrap_or(defaults.kokoro_voice),
-            qwen_talker: None,
-            qwen_codec: None,
-            qwen_reference: None,
-            qwen_reference_text: defaults.qwen_reference_text,
-            partial_interval_ms: argos
-                .partial_interval_ms
-                .unwrap_or(defaults.partial_interval_ms),
-            read_replies: true,
-            enabled: true,
-            dictation: true,
-            read_notifications: false,
-            pause_send_ms: defaults.pause_send_ms,
-        }
-        .expanded())
-    }
-
     /// Les chemins avec `~/` développé.
     pub fn expanded(mut self) -> Self {
         self.whisper_model = expand_home(&self.whisper_model);
@@ -269,34 +213,6 @@ fn expand_home(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn argos_settings_are_taken_over() {
-        let text = "[api]\nlisten = \"127.0.0.1:1\"\n\n[voice]\nwhisper_model = \"~/m/ggml.bin\"\nlanguage = \"en\"\n\
-                    tts_backend = \"kokoro\"\nkokoro_voice = \"ff_siwis\"\npartial_interval_ms = 500\nhands_free = true\n";
-        let config = VoiceConfig::from_argos_toml(text).unwrap();
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(config.whisper_model, PathBuf::from(home).join("m/ggml.bin"));
-        assert_eq!(config.language, "en");
-        assert_eq!(config.tts_backend, TTS_QWEN, "la voix reste celle d'Alfred");
-        assert_eq!(config.voice, default_voice());
-        assert_eq!(config.partial_interval_ms, 500);
-        assert!(config.read_replies);
-    }
-
-    #[test]
-    fn say_becomes_the_system_voice_and_a_missing_section_is_reported() {
-        let config =
-            VoiceConfig::from_argos_toml("[voice]\ntts_backend = \"say\"\nvoice = \"Thomas\"\n")
-                .unwrap();
-        assert_eq!(config.tts_backend, TTS_QWEN);
-        assert_eq!(config.voice, default_voice());
-        assert!(!config.configured());
-        assert!(matches!(
-            VoiceConfig::from_argos_toml("[api]\nlisten = \"x\"\n"),
-            Err(VoiceError::Config(_))
-        ));
-    }
 
     #[test]
     fn json_settings_fill_missing_fields_with_defaults() {

@@ -101,7 +101,6 @@ dependencies = [
  "tokio-stream",
  "tokio-tungstenite",
  "tokio-util",
- "toml 1.2.1+spec-1.1.0",
  "transcribe-cpp",
  "trash",
  "url",
