@@ -458,6 +458,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (shell.view.kind === "agent") return get().activeId === id;
     if (shell.view.kind !== "section") return false;
     const page = shell.activeTab[shell.view.id];
+    if (page && shell.pageConversation[page] === id) return true;
     return Boolean(page) && shell.agentPanel[page] === id && !shell.panelHidden[page];
   };
   /**
@@ -1031,11 +1032,16 @@ export const useAgents = create<AgentState>((set, get) => {
   };
 
   /** Consignes de la session : celles d’Alfred, la question bloquante, et l’historique quand la session est neuve. */
-  const sessionInstructions = (conversation: Conversation, currentTurnId: string | undefined, replay: boolean) => {
+  const sessionInstructions = (
+    conversation: Conversation,
+    currentTurnId: string | undefined,
+    replay: boolean,
+    pageInstructions?: string,
+  ) => {
     const spaceDir = useShell.getState().snapshot?.path;
     return (
       [
-        spaceDir ? instructions(spaceDir, conversation.cwd) : "",
+        pageInstructions ?? (spaceDir ? instructions(spaceDir, conversation.cwd) : ""),
         QUESTION_INSTRUCTIONS,
         // Comme OneApp : la consigne des outils de fichiers de Codex précède l’historique rejoué.
         conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",
@@ -1050,26 +1056,48 @@ export const useAgents = create<AgentState>((set, get) => {
    * Session vivante de la conversation. La session du harnais est reprise quand elle existe ; sinon, ou si le CLI
    * refuse de la reprendre, une session neuve reçoit l’historique dans ses consignes, comme dans OneApp.
    */
-  const ensureSession = async (conversation: Conversation, currentTurnId?: string): Promise<HarnessSession> => {
+  const ensureSession = async (requested: Conversation, currentTurnId?: string): Promise<HarnessSession> => {
+    let conversation = requested;
     await closings.get(conversation.id);
     const live = sessions.get(conversation.id);
-    const wanted = signature(conversation);
+    let wanted = signature(conversation);
     if (live && live.signature === wanted) return live.session;
     const generation = nextGeneration(conversation.id);
     if (live) {
       sessions.delete(conversation.id);
       await live.session.close().catch(() => undefined);
     }
+    // Page agent : l’accord, le dossier et le périmètre sont revus par le cœur avant chaque session, quel que soit le
+    // harnais ou le modèle choisi ; sans eux, rien ne s’ouvre. Une reprise (« Repartir d’ici ») passe aussi par là.
+    let pageInstructions: string | undefined;
+    if (conversation.origin?.agent) {
+      const granted = await invoke<{ cwd: string; instructions: string }>("agentPages.authorize", {
+        reference: conversation.origin.reference,
+        conversation: conversation.id,
+      });
+      if (generations.get(conversation.id) !== generation)
+        throw new Error("L’envoi a été arrêté pendant l’ouverture de la session.");
+      pageInstructions = granted.instructions;
+      // Le dossier prévu par la page suit sa déclaration ; celui qu’a choisi l’utilisateur reste le sien.
+      const { cwd, origin } = conversation;
+      const planned = !cwd || cwd === origin.cwd;
+      const next = { cwd: planned ? granted.cwd : cwd, origin: { ...origin, cwd: granted.cwd } };
+      if (next.cwd !== cwd || origin.cwd !== granted.cwd)
+        patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
+      conversation = { ...conversation, ...next };
+      wanted = signature(conversation);
+    }
     const shell = useShell.getState();
     const open = (resumeSessionId: string | undefined) =>
       createSession({
         provider: conversation.provider,
         cwd: conversation.cwd,
-        spaceDir: shell.snapshot?.path,
+        // Une page agent n’ouvre pas tout l’espace à son harnais : seulement son dossier de travail.
+        spaceDir: conversation.origin?.agent ? undefined : shell.snapshot?.path,
         conversation: conversation.id,
         model: conversation.model,
         effort: conversation.effort,
-        instructions: sessionInstructions(conversation, currentTurnId, !resumeSessionId),
+        instructions: sessionInstructions(conversation, currentTurnId, !resumeSessionId, pageInstructions),
         resumeSessionId,
         autonomy: conversation.autonomy,
         title: conversation.title,
@@ -1571,7 +1599,9 @@ export const useAgents = create<AgentState>((set, get) => {
         ...(needsAutoTitle(conversation.title, siblings) ? { autoTitle: true } : {}),
       }));
       await save(created.id);
-      await get().open(created.id);
+      // Depuis une page agent, la reprise s’affiche dans cette page ; ailleurs, dans la page Agent.
+      if (source.origin?.agent) useShell.getState().showPageConversation(source.origin.reference, created.id);
+      if (!source.origin?.agent || useShell.getState().view.kind === "agent") await get().open(created.id);
       notify({
         title: "Nouvelle conversation",
         description: `Reprise de ${source.title} à partir de ce message.`,

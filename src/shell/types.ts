@@ -6,6 +6,12 @@ import type { ZoneRow } from "./MenuZone";
 /** Affiche une conversation d’agent dans le panneau de droite ; `close` rend la place au panneau de la page. */
 export type AgentPanelRenderer = (conversation: string, close: () => void) => ReactNode;
 
+/** Page agent d’un module, rendue par la coquille hors du cadre isolé : la page, et son panneau de droite. */
+export interface AgentPageRenderer {
+  main: (page: ResolvedPage, shown: boolean) => ReactNode;
+  detail: (page: ResolvedPage) => ReactNode;
+}
+
 /**
  * Outils de la barre du haut pour la page affichée (« Corriger un élément ») ; `container` est la zone de la page,
  * où l’outil peut poser un calque.

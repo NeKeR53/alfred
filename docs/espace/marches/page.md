@@ -6,6 +6,7 @@ Ce qu’il te faut pour écrire la page : les règles, `docs/alfred/guides/regle
 ## Étapes
 
 1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
+   Un agent, un chat, des questions libres, un choix de modèle : c’est une **page agent**, sans TSX (`docs/alfred/guides/page.md`, « Page agent ») ; ajoute `--agent '{…}'` à `place_page`, écris ses fonctions, puis passe à l’étape 4.
 2. Place la page. Nouvelle entrée du menu (le défaut) :
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.

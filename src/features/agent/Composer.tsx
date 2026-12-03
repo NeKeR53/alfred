@@ -40,6 +40,7 @@ import {
   trimComposerReferences,
 } from "./lib/composerReferences";
 import type { Conversation, UserMessage } from "./model";
+import { rememberPageChoice } from "./pageChoices";
 import { AgentChoice } from "./panel/AgentChoice";
 import { ChoicePicker } from "./panel/ChoicePicker";
 import { QueueList } from "./QueueList";
@@ -77,8 +78,10 @@ function ConversationOptions({
   const update = useAgents((state) => state.update);
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   const started = conversation.turns.length > 0;
-  const folder =
-    conversation.cwd === spaceDir
+  // Page agent dont le dossier n’est pas encore connu : il se vérifie au premier message.
+  const folder = !conversation.cwd
+    ? "Dossier de la page"
+    : conversation.cwd === spaceDir
       ? "Dossier de l’espace de travail"
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
@@ -88,15 +91,17 @@ function ConversationOptions({
         cwd={conversation.cwd || spaceDir}
         disabled={locked}
         onChooseShown={() => openSettings("agents")}
-        onChange={(choice) =>
+        onChange={(choice) => {
+          // Page agent d’un module : ce choix vaut aussi pour ses conversations suivantes.
+          if (conversation.origin?.agent) rememberPageChoice(conversation.origin.reference, choice);
           update(conversation.id, {
             provider: choice.provider,
             model: choice.model,
             effort: choice.effort,
             // Comme dans OneApp : un autre harnais ne peut pas reprendre la session ; la suivante rejoue l’historique.
             ...(choice.provider !== conversation.provider ? { sessionId: undefined } : {}),
-          })
-        }
+          });
+        }}
       />
       <ChoicePicker
         name="Autonomie de l’agent"
@@ -219,6 +224,7 @@ export function Composer({
   responding,
   compact = false,
   status,
+  placeholder = "Que puis-je mettre en place pour vous ?",
   onDraggingChange,
 }: {
   conversation: Conversation;
@@ -230,6 +236,8 @@ export function Composer({
    * pendant une réponse et tant qu’un message attend dans la file.
    */
   status?: ReactNode;
+  /** Invite d’une conversation encore vide. */
+  placeholder?: string;
   /** Fichiers survolés : la page couvre sa zone de dépôt, comme celle de OneApp. */
   onDraggingChange?: (dragging: boolean) => void;
 }) {
@@ -520,9 +528,7 @@ export function Composer({
         references={live.mentions}
         onChange={type}
         onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
-        placeholder={
-          dictating ?? (conversation.turns.length ? "Répondre à l’agent…" : "Que puis-je mettre en place pour vous ?")
-        }
+        placeholder={dictating ?? (conversation.turns.length ? "Répondre à l’agent…" : placeholder)}
         runningPlaceholder={dictating}
         triggers={triggers}
         isRunning={responding}

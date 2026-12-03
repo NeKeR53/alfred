@@ -115,7 +115,10 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
         format!("Page : {reference}"),
         format!("Espace : {}", root.to_string_lossy()),
     ];
-    if !page_file.is_file() {
+    let agent = space.module(module).is_ok_and(|manifest| manifest.pages.iter().any(|decl| decl.id == page && decl.agent.is_some()));
+    if agent {
+        lines.push("Page agent : pas de fichier ; elle se change dans module.json (champ `agent`).".to_string());
+    } else if !page_file.is_file() {
         lines.push(format!("Fichier de la page : {} (n’existe pas encore)", shown(root, &page_file)));
     } else {
         let source = std::fs::read_to_string(&page_file).unwrap_or_default();

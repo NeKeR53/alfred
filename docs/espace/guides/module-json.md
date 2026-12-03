@@ -122,3 +122,33 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 - `functions[].examples` : données d’exemple d’une fonction de connecteur (voir « Données d’exemple » dans `fonction.md`), rendues à la place du service en mode exemple.
 - `webhooks[].function`, `schedules[].function` : identifiant d’une fonction **du même module**, sans préfixe.
 - `schedules` : `everyMinutes` (au moins 1), `everySeconds` (au moins 5) **ou** `at` (« HH:MM », heure locale, une fois par jour), un seul des trois ; `input` est passé à la fonction (`{}` par défaut).
+
+### Page agent : le champ `agent` d’une page
+
+```json
+{
+  "id": "questions",
+  "title": "Questions",
+  "description": "Vos documents répondent, avec leurs sources.",
+  "placement": { "kind": "tab", "section": "principal" },
+  "agent": {
+    "instruction": "Réponds à partir des documents. Cherche avec documents/chercher et cite les fichiers.",
+    "functions": ["chercher", { "name": "lister", "input": { "collection": "contrats" } }],
+    "folder": { "id": "documents", "path": "contrats" },
+    "provider": "claude", "model": "opus", "effort": "high",
+    "mode": "accord",
+    "suggestions": ["Quels contrats expirent bientôt ?"]
+  }
+}
+```
+
+| Champ | Sens |
+|---|---|
+| `instruction` | Obligatoire. Rôle de l’agent dans cette page. |
+| `functions` | Seules fonctions que l’agent appelle : `"fonction"`, `"module/fonction"` (accord de l’utilisateur), ou `{ name, input }` (entrées imposées). 32 au plus. |
+| `folder` | Dossier de travail : un dossier accordé au module, et un sous-dossier. Absent : le dossier du module. |
+| `provider`, `model`, `effort` | Choix de départ. `model` et `effort` demandent `provider` (`claude`, `codex`, `opencode`). Un harnais absent cède la place, avec une explication. |
+| `mode` | Autonomie de départ : `accord` (défaut, une carte à chaque action) ou `espace-de-travail`. L’autonomie totale ne se choisit que dans la saisie. |
+| `suggestions` | Questions d’exemple, 4 au plus : un clic pose la question. |
+
+La page n’a pas de fichier TSX. Elle va dans une section (`tab`), sans `perInstance`. `check` signale une fonction absente, un harnais ou un mode inconnu. Changer `agent` s’applique à la prochaine session, sans recréer la page.

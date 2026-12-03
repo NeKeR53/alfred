@@ -252,6 +252,9 @@ fn rewrite_manifest(
             Placement::Settings => {}
         }
         page.uses.functions.iter_mut().for_each(&mut swap);
+        if let Some(agent) = &mut page.agent {
+            agent.functions.iter_mut().for_each(|offered| swap(offered.name_mut()));
+        }
     }
     for function in &mut manifest.functions {
         function.uses.functions.iter_mut().for_each(&mut swap);
@@ -689,6 +692,9 @@ pub fn merge(
             params![source, target],
         );
     }
+    crate::agent_pages::carry_conversations(state, space, &|page| {
+        page.strip_prefix(&format!("{source}/")).map(|rest| format!("{target}/{rest}"))
+    })?;
     Ok(MergeReport {
         pages: absorbed.pages.len(),
         functions: absorbed.functions.len(),
@@ -741,9 +747,12 @@ fn usage(space: &Space, module: &ModuleManifest) -> Usage {
     let mut calls = BTreeMap::new();
     for page in &module.pages {
         let text = read_source(&space.page_file(&module.id, &page.id));
+        // Une page agent n’a pas de TSX : ses fonctions sont dans sa déclaration.
+        let mut uses = page.uses.functions.clone();
+        uses.extend(page.agent.iter().flat_map(|agent| agent.functions.iter().map(|offered| offered.name().to_string())));
         calls.insert(
             format!("page:{}", page.id),
-            mentioned(&text, &page.uses.functions),
+            mentioned(&text, &uses),
         );
     }
     for function in &module.functions {
@@ -1174,6 +1183,12 @@ pub fn split(
             .iter()
             .map(|id| qualify(id, &|id| plan.functions.iter().any(|moved| moved == id)))
             .collect();
+        if let Some(agent) = &mut page.agent {
+            for offered in &mut agent.functions {
+                let name = offered.name_mut();
+                *name = qualify(name, &|id| plan.functions.iter().any(|moved| moved == id));
+            }
+        }
         target.pages.push(page);
     }
     origin.pages.retain(|page| !selected.contains(&page.id));
@@ -1321,6 +1336,7 @@ pub fn split(
         }
         None
     })?;
+    crate::agent_pages::carry_conversations(state, space, &|page| moving.get(page).cloned())?;
     Ok(created)
 }
 
@@ -1338,6 +1354,7 @@ mod tests {
             placement,
             uses: Uses::default(),
             per_instance: None,
+            agent: None,
         }
     }
 

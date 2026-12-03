@@ -26,6 +26,7 @@ vi.mock("./store", () => ({
 }));
 
 import { type FrameIdentity, frameServices } from "../../shell/frameBridge";
+import { useHarnesses } from "./harness";
 import { bindPageAi } from "./pageAgent";
 import { useAgentPreferences } from "./panel/agentPreferences";
 
@@ -125,5 +126,48 @@ describe("agent lancé par une page", () => {
       expect.objectContaining({ provider: "codex", model: "gpt-5", effort: "high" }),
     );
     expect(journal()).toEqual([expect.objectContaining({ summary: "Conversation d’agent via Codex · gpt-5" })]);
+  });
+
+  it("prend le harnais, le modèle et l’effort demandés, sans changer l’accord", async () => {
+    setPageModel({ provider: "codex", model: "gpt-5" });
+    await frameServices.startAgent?.(page, {
+      instruction: "Classe",
+      provider: "claude",
+      model: "opus",
+      effort: "high",
+    });
+    expect(mocks.agents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "claude", model: "opus", effort: "high" }),
+    );
+    expect(mocks.invoke).toHaveBeenCalledWith("frame.agents.authorize", {
+      subject: { kind: "page", module: "notes", reference: "notes/liste" },
+      conversation: "conv-1",
+      functions: [],
+    });
+  });
+
+  it("remplace un harnais demandé mais absent, et le dit au journal", async () => {
+    useHarnesses.setState({
+      probes: {
+        claude: { status: "ready", value: { installed: true } },
+        codex: { status: "ready", value: { installed: false } },
+        opencode: { status: "ready", value: { installed: false } },
+      } as never,
+    });
+    await frameServices.startAgent?.(page, { instruction: "Classe", provider: "codex" });
+    useHarnesses.setState({ probes: {} });
+    expect(mocks.agents.create).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude" }));
+    expect(journal()).toEqual([
+      expect.objectContaining({ summary: expect.stringContaining("n’est pas installé : Claude Code le remplace") }),
+    ]);
+  });
+
+  it.each([
+    [{ provider: "gpt" }, "Harnais inconnu"],
+    [{ model: "opus" }, "demandent `provider`"],
+    [{ provider: "claude", model: "opus; rm" }, "`model` invalide"],
+  ])("refuse un modèle mal déclaré %#", async (options, text) => {
+    await expect(frameServices.startAgent?.(page, { instruction: "Classe", ...options })).rejects.toThrow(text);
+    expect(mocks.agents.create).not.toHaveBeenCalled();
   });
 });

@@ -276,7 +276,7 @@ fn root_of(folder: &Folder) -> AppResult<PathBuf> {
 }
 
 /// Composants d’un chemin relatif donné par un module ; refuse tout ce qui sortirait du dossier.
-fn components(relative: &str) -> AppResult<Vec<String>> {
+pub(crate) fn components(relative: &str) -> AppResult<Vec<String>> {
     if relative.len() > 4096 || relative.contains('\0') {
         return Err(AppError::new("Chemin invalide."));
     }

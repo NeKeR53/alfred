@@ -1468,6 +1468,14 @@ export interface AgentStartOptions {
    * sortirait est refusé. `"complet"` : il fait ce qu’il veut, sans aucune demande d’autorisation.
    */
   mode?: "espace-de-travail" | "complet";
+  /**
+   * Harnais, modèle et effort de la conversation ; `model` et `effort` demandent `provider`. Absent, ou harnais pas
+   * installé : « Dans les pages » (Réglages → Agent), et le journal l’explique. Le choix ne change ni l’accord ni le
+   * périmètre.
+   */
+  provider?: "claude" | "codex" | "opencode";
+  model?: string;
+  effort?: string;
   /** Conversation qui répartit le travail entre d’autres agents (outils de délégation). */
   coordinator?: boolean;
   /** Schéma JSON du résultat attendu en fin de conversation. */

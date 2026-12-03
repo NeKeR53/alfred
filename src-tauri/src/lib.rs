@@ -47,6 +47,7 @@ mod module_lock;
 mod module_search;
 mod module_semantic;
 mod modules_overview;
+mod agent_pages;
 mod agent_tools;
 mod menu;
 mod menu_sections;

@@ -274,7 +274,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
         .flatten()
         .filter(|declared| {
             let provider = declared["provider"].as_str().unwrap_or_default();
-            scope.as_ref().is_none_or(|scope| scope.module == provider)
+            scope.as_ref().is_none_or(|scope| scope.module == provider && !scope.only)
         })
         .collect();
     let write_note = |function: &ResolvedFunction| match (function.effect == Some(Effect::Read), scope.is_some()) {
@@ -615,7 +615,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     let function = resolve(&snapshot.functions, args)?;
     if !crate::agent_tools::reaches(run.scope.as_ref(), &function.reference) {
         return Err(AppError::new(format!(
-            "« {} » est hors du module de cette conversation.",
+            "« {} » est hors du module ou des fonctions de cette conversation.",
             function.reference
         )));
     }
@@ -758,7 +758,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let run = active(args)?;
     let name: String = arg(args, "name")?;
     let (provider, _) = name.split_once('/').ok_or_else(|| AppError::new("État attendu : « module/etat »."))?;
-    if run.scope.as_ref().is_some_and(|scope| scope.module != provider) {
+    if run.scope.as_ref().is_some_and(|scope| scope.module != provider || scope.only) {
         return Err(AppError::new(format!("L’état « {name} » est hors du module de cette conversation.")));
     }
     count(&run, format!("état {name}"))?;

@@ -72,6 +72,8 @@ interface ShellState {
   panelHidden: Record<string, boolean>;
   /** Conversation d’agent affichée dans le panneau de droite d’une page (`module/page` → conversation). */
   agentPanel: Record<string, string>;
+  /** Conversation affichée par une page agent (`module/page` → conversation). */
+  pageConversation: Record<string, string>;
   /**
    * Entrée du menu ouverte dans une page (`module/page` → entrée) : la page la lit dans `usePageContext().entry`.
    * Ouvrir la section par son entrée l’efface.
@@ -106,6 +108,7 @@ interface ShellState {
   clearEntries: (pages: string[]) => void;
   togglePanel: (page: string) => void;
   setPanelVisible: (page: string, visible: boolean) => void;
+  showPageConversation: (page: string, conversation: string) => void;
   showAgentPanel: (page: string, conversation: string) => void;
   closeAgentPanel: (page: string) => void;
   toggleSidebar: () => void;
@@ -222,6 +225,7 @@ export const useShell = create<ShellState>((set, get) => ({
   activeView: {},
   panelHidden: {},
   agentPanel: {},
+  pageConversation: {},
   activeEntry: {},
   sidebarCollapsed: false,
   recentSpaces: [],
@@ -369,6 +373,8 @@ export const useShell = create<ShellState>((set, get) => ({
   togglePanel: (page) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !state.panelHidden[page] } })),
   setPanelVisible: (page, visible) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !visible } })),
 
+  showPageConversation: (page, conversation) =>
+    set((state) => ({ pageConversation: { ...state.pageConversation, [page]: conversation } })),
   showAgentPanel: (page, conversation) =>
     set((state) => ({
       agentPanel: { ...state.agentPanel, [page]: conversation },

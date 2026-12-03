@@ -4,6 +4,32 @@ Guide de l’espace de travail Alfred, partie à lire pour cette tâche. Le rest
 
 Chaque choix suit l’ordre de priorité d’`AGENTS.md` : (1) l’interface s’affiche tout de suite ; (2) la donnée affichée est juste, ou son âge est visible ; (3) les appels au service sont les plus légers possible.
 
+## Page agent
+
+Une page qui est une conversation avec un agent : l’utilisateur y choisit le harnais, le modèle, l’effort et l’autonomie, joint des fichiers, dicte, met en file, arrête, accorde, reprend ses conversations. Le module n’écrit **pas de TSX** : il déclare `agent` dans `module.json`, et Alfred dessine la page avec la page Agent.
+
+| Demande | À prendre |
+|---|---|
+| Parler, poser des questions libres, choisir le modèle, joindre, suivre les outils | Page agent |
+| Une réponse de forme fixe sur ce qui est affiché (résumé, champs, catégorie) | `ai.oneShot` dans la page |
+| Une tâche lancée par un bouton, suivie à côté de la page | `ai.startAgent` (panneau de droite) |
+
+Exemple : des questions sur un dossier indexé. `indexer` (tâche planifiée ou bouton de la page « Documents ») remplit l’index ; `chercher` (`effect: "read"`, testée) rend `[{ chemin, page, extrait, score }]`. L’agent ne reçoit que `chercher` :
+
+```
+alfred place_page "Questions" --description "Vos documents répondent, avec leurs sources." --icon message-circle-question \
+  --placement '{"kind":"tab","section":"documents/principal"}' \
+  --agent '{"instruction":"Réponds à partir des documents. Cherche d’abord avec documents/chercher, plusieurs fois si besoin. Cite chaque fichier utilisé par un lien vers son chemin, avec la page. Si rien ne répond, dis-le.","functions":["chercher"],"folder":{"id":"documents"},"suggestions":["Quelles sont les échéances de ce mois ?"]}'
+```
+
+Règles :
+- Les `functions` listées sont les **seules** qu’il peut appeler : ni les autres lectures du module, ni sa base, ni ses états. Une entrée à ne pas laisser au modèle s’impose (`{ "name": "chercher", "input": { "collection": "contrats" } }`).
+- `instruction` dit le rôle, les sources à citer, quoi faire sans réponse. Pas de choix de modèle dans le texte.
+- `provider`, `model`, `effort` sont un départ : le choix de l’utilisateur l’emporte et reste pour cette page. Ne les donne que s’il l’a demandé.
+- Autonomie de départ : accord à chaque action (`mode` absent). `"espace-de-travail"` laisse l’agent **écrire** dans son dossier sans demander : seulement si la page doit produire des fichiers, jamais sur un dossier surveillé.
+- **Limite.** Le périmètre borne les fonctions d’Alfred, pas les outils natifs du harnais : l’agent lit les fichiers de son dossier de travail, et selon le harnais d’autres fichiers du poste (voir `conversations.md`). Ne promets pas un cloisonnement du disque.
+- Vérifie par `alfred verify <module/page>` (déclaration) et `alfred run` (chaque fonction). Il n’y a rien à capturer.
+
 ## Créer une page
 
 **Les commandes du parcours**, avec leur usage :

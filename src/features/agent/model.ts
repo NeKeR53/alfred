@@ -123,8 +123,12 @@ export interface Conversation {
   started: boolean;
   /** Session du harnais, reprise au message suivant. */
   sessionId?: string;
-  /** Page qui a lancé la conversation (mode agentique). */
-  origin?: { reference: string; title: string };
+  /**
+   * Page qui a lancé la conversation (mode agentique). `agent` : conversation d’une page agent ; son accord et son
+   * périmètre sont revus à chaque ouverture de session. `cwd` : dossier prévu par la page, pour le distinguer d’un
+   * dossier choisi par l’utilisateur.
+   */
+  origin?: { reference: string; title: string; agent?: boolean; cwd?: string };
   /** Conversation coordinatrice : elle confie des tâches à d’autres agents (outils de délégation). */
   coordinator?: boolean;
   /** Coordinatrice dont cette conversation est la tâche déléguée, et la clé de cette tâche. */
@@ -409,7 +413,15 @@ function validHeader(value: unknown): boolean {
     optional(value.preview, isString) &&
     optional(value.archivedAt, isTime) &&
     optional(value.autoTitle, (flag) => typeof flag === "boolean") &&
-    optional(value.origin, (origin) => isObject(origin) && isString(origin.reference) && isString(origin.title)) &&
+    optional(
+      value.origin,
+      (origin) =>
+        isObject(origin) &&
+        isString(origin.reference) &&
+        isString(origin.title) &&
+        optional(origin.agent, (flag) => typeof flag === "boolean") &&
+        optional(origin.cwd, isString),
+    ) &&
     optional(value.lastStatus, (status) => TURN_STATUSES.has(String(status))) &&
     optional(value.pendingQuestion, isString) &&
     optional(value.queued, validQueue) &&

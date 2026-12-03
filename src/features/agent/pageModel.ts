@@ -3,8 +3,9 @@
  * section « Dans les pages » (préférence `agents.pageModel`), sinon celui de l’agent. Un harnais réglé pour les pages
  * qui n’est plus installé cède la place à celui de l’agent, et le choix est expliqué (`fallback`).
  */
-import { installedOf, usableProvider, useHarnesses } from "./harness/installed";
-import { PROVIDER_LABEL } from "./harness/types";
+import { AlfredError } from "../../lib/native";
+import { ALL_PROVIDERS, installedOf, usableProvider, useHarnesses } from "./harness/installed";
+import { PROVIDER_LABEL, type Provider } from "./harness/types";
 import { type ModelChoice, useAgentPreferences } from "./panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "./store";
 
@@ -34,6 +35,69 @@ export function pageModelOf(defaults: AgentDefaults, setting: ModelChoice | null
     };
   if (!setting.model) return { provider: setting.provider, ...(defaults.models[setting.provider] ?? {}) };
   return { provider: setting.provider, model: setting.model, ...(setting.effort ? { effort: setting.effort } : {}) };
+}
+
+/** Harnais, modèle et effort écrits par un module (page agent, `ai.startAgent`) ; une valeur fausse est refusée. */
+export function declaredModel(options: { provider?: unknown; model?: unknown; effort?: unknown }): ModelChoice | null {
+  const { provider, model, effort } = options;
+  if (provider === undefined || provider === null) {
+    if (model !== undefined || effort !== undefined)
+      throw new AlfredError({
+        message: "`model` et `effort` demandent `provider` : un modèle appartient à un harnais.",
+      });
+    return null;
+  }
+  if (!ALL_PROVIDERS.includes(provider as Provider))
+    throw new AlfredError({
+      message: `Harnais inconnu : « ${String(provider)} ». Harnais : ${ALL_PROVIDERS.join(", ")}.`,
+    });
+  for (const [name, value] of Object.entries({ model, effort }))
+    if (value !== undefined && (typeof value !== "string" || !/^[A-Za-z0-9\-_.:/[\]]{1,200}$/.test(value)))
+      throw new AlfredError({ message: `\`${name}\` invalide : « ${String(value)} ».` });
+  return {
+    provider: provider as Provider,
+    ...(model ? { model: model as string } : {}),
+    ...(effort ? { effort: effort as string } : {}),
+  };
+}
+
+/**
+ * Modèle d’une page agent : le choix de l’utilisateur pour cette page, sinon celui du module, sinon « Dans les
+ * pages ». Un harnais absent cède la place au suivant, avec l’explication. Tant que les harnais ne sont pas connus,
+ * le choix est pris tel quel : rien n’attend leur réponse.
+ */
+export function pageAgentModelOf(
+  defaults: AgentDefaults,
+  setting: ModelChoice | null | undefined,
+  saved: ModelChoice | null | undefined,
+  declared: ModelChoice | null | undefined,
+): PageModel {
+  const installed = installedOf(useHarnesses.getState().probes);
+  let absent: string | undefined;
+  for (const [choice, reason] of [
+    [saved, "choisi pour cette page"],
+    [declared, "prévu par la page"],
+  ] as const) {
+    if (!choice) continue;
+    if (!installed || installed.includes(choice.provider)) {
+      // Le module qui ne nomme qu’un harnais prend le modèle réglé pour lui ; « Par défaut » choisi reste le défaut.
+      const model =
+        choice === declared && !choice.model ? { ...(defaults.models[choice.provider] ?? {}), ...choice } : choice;
+      return {
+        ...model,
+        ...(absent ? { fallback: `${absent} : ${PROVIDER_LABEL[choice.provider]} le remplace` } : {}),
+      };
+    }
+    absent ??= `${PROVIDER_LABEL[choice.provider]}, ${reason}, n’est pas installé`;
+  }
+  const page = pageModelOf(defaults, setting);
+  if (!absent) return page;
+  return {
+    ...page,
+    fallback: installed?.length
+      ? `${absent} : ${PROVIDER_LABEL[page.provider]} le remplace`
+      : `${absent}, et aucun autre harnais non plus`,
+  };
 }
 
 /** Lit les réglages au besoin, puis rend le modèle des pages et celui de l’agent (le repli). */

@@ -1,39 +1,18 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import {
-  type Action,
-  Alert,
-  ChatPage,
-  ChatTranscript,
-  EmptyState,
-  InlineEdit,
-  NotificationCenter,
-  Skeleton,
-  SkeletonGroup,
-} from "socle-ui";
-import { Row, Text } from "../../kit";
+import { type Action, EmptyState, NotificationCenter } from "socle-ui";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
+import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
-import { Composer } from "./Composer";
-import { ConversationList, GitSummaryPill, useWorkspaceGit } from "./ConversationList";
+import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import { setCoordinator } from "./delegation";
-import { PROVIDER_LABEL } from "./harness";
-import { type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
-import { modelChoiceLabel, useHarnessModels, usePreferences } from "./panel/agentPreferences";
+import type { ConversationHeader } from "./model";
+import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
-import { ConversationQuestion, Transcript } from "./Transcript";
 import "./agent.css";
-
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
-
-/**
- * État d’enregistrement exposé par le magasin des conversations (lot du moteur) : lu seulement s’il existe, pour les
- * bandeaux repris de OneApp.
- */
-type Persistence = { loadError?: string; saveError?: string; retrySave?: () => Promise<void> };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -45,7 +24,7 @@ const visibleConversations = (headers: readonly ConversationHeader[]) =>
  * Archive, puis propose de revenir en arrière ; les conversations archivées se retrouvent dans Réglages › Agents.
  * Comme dans OneApp, l’affichage n’attend ni l’arrêt du travail en cours ni l’enregistrement.
  */
-function useArchiveConversation() {
+export function useArchiveConversation() {
   const archive = useAgents((state) => state.archive);
   const unarchive = useAgents((state) => state.unarchive);
   return (id: string, title: string) => {
@@ -93,24 +72,19 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
-  const runtime = useAgents((state) => (state.activeId ? state.runtime[state.activeId] : undefined)) ?? idle;
   const ready = useAgents((state) => state.ready);
   const load = useAgents((state) => state.load);
   const open = useAgents((state) => state.open);
   const create = useAgents((state) => state.create);
-  const rename = useAgents((state) => state.rename);
   const markUnread = useAgents((state) => state.markUnread);
-  const loadError = useAgents((state) => (state as Persistence).loadError);
-  const saveError = useAgents((state) => (state as Persistence).saveError);
-  const retrySave = useAgents((state) => (state as Persistence).retrySave);
+  const loadError = useAgents((state) => state.loadError);
   const [renaming, setRenaming] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const git = useWorkspaceGit(conversation);
   const { textEditor } = usePreferences();
 
   /** Sans état d’erreur dans le magasin, l’échec reste signalé par une notification. */
   const reportLoad = (error: unknown) => {
-    if (!(useAgents.getState() as Persistence).loadError)
+    if (!useAgents.getState().loadError)
       notify({ title: "Conversations non chargées", description: errorText(error), tone: "error" });
   };
 
@@ -150,9 +124,6 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
 
   // Un brouillon abandonné ne s’accumule pas : « Nouvelle conversation » réutilise celui qui est ouvert.
   const draft = conversation && !conversation.started ? conversation : undefined;
-  // Comme la portée de l’agent dans OneApp : le harnais en contexte du titre ; l’origine va au-dessus du relevé.
-  const context = conversation ? PROVIDER_LABEL[conversation.provider] : undefined;
-  const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
 
   const failed = (title: string) => (error: unknown) =>
     notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
@@ -223,107 +194,23 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
       {/* Colonne de la conversation : son titre et ses actions, puis le relevé ; dans la fenêtre détachée, le suivi
         des conversations est à côté. */}
       <div className="agents-page__lead">
-        <ChatPage
-          actionsLabel="la conversation"
+        <AgentChat
+          conversation={conversation}
           actions={actions}
-          toolbar={
-            <Row gap="sm">
-              <div className="agents-page__title">
-                <InlineEdit
-                  key={conversation?.id}
-                  label="Nom de la conversation"
-                  value={conversation?.title ?? "Agent"}
-                  isDisabled={!conversation?.started}
-                  isEditing={renaming}
-                  onEditingChange={setRenaming}
-                  maxLength={MAX_TITLE_LENGTH}
-                  // Vide, l’ancien nom est gardé.
-                  onSave={(title) => {
-                    if (conversation && title.trim() && title.trim() !== conversation.title)
-                      void rename(conversation.id, title);
-                  }}
-                />
-              </div>
-              {context ? (
-                <Text as="span" tone="muted" size="meta">
-                  {context}
-                </Text>
-              ) : null}
-              {detached ? <NotificationCenter /> : null}
-            </Row>
+          git={git}
+          loading={!ready}
+          loadError={Boolean(loadError)}
+          onRetryLoad={() => void load().catch(reportLoad)}
+          renaming={renaming}
+          onRenamingChange={setRenaming}
+          toolbarEnd={detached ? <NotificationCenter /> : null}
+          empty={
+            <EmptyState
+              title="Que puis-je faire pour vous ?"
+              description="Dites-moi ce dont vous avez besoin : je le mets en place et je vous dis où le trouver."
+            />
           }
-          // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
-          isDraggingFiles={dragging}
-          alerts={
-            saveError ? (
-              <Alert
-                tone="danger"
-                action={
-                  retrySave
-                    ? { label: "Réessayer la sauvegarde", onPress: () => void retrySave().catch(() => undefined) }
-                    : undefined
-                }
-              >
-                {saveError}
-              </Alert>
-            ) : undefined
-          }
-          // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
-          question={conversation ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined}
-          composer={
-            conversation ? (
-              <Composer
-                conversation={conversation}
-                responding={runtime.status !== "idle"}
-                status={<GitSummaryPill git={git} />}
-                onDraggingChange={setDragging}
-              />
-            ) : undefined
-          }
-        >
-          {/* Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle. */}
-          {!ready && !loadError ? (
-            <ChatTranscript
-              empty={
-                <SkeletonGroup label="Chargement des conversations…">
-                  <Skeleton width="60%" />
-                  <Skeleton />
-                  <Skeleton width="80%" />
-                  <Skeleton width="40%" />
-                </SkeletonGroup>
-              }
-            />
-          ) : loadError ? (
-            <ChatTranscript
-              empty={
-                <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void load().catch(reportLoad) }}>
-                  L’historique des agents n’a pas pu être chargé.
-                </Alert>
-              }
-            />
-          ) : conversation?.turns.length ? (
-            <Transcript
-              conversation={conversation}
-              runtime={runtime}
-              context={{
-                modelLabel: modelChoiceLabel(
-                  { provider: conversation.provider, model: conversation.model, effort: conversation.effort },
-                  models,
-                ),
-              }}
-            />
-          ) : (
-            <ChatTranscript
-              label={conversation ? `Conversation de ${conversation.title}` : undefined}
-              empty={
-                <EmptyState
-                  title="Que puis-je faire pour vous ?"
-                  description="Dites-moi ce dont vous avez besoin : je le mets en place et je vous dis où le trouver."
-                />
-              }
-            />
-          )}
-        </ChatPage>
+        />
       </div>
       {detached ? (
         // Fenêtre Agent détachée : pas d’AppShell, le suivi reste à côté de la conversation.

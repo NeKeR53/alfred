@@ -15,7 +15,8 @@ import { Composer } from "./Composer";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
 import { oneShot } from "./oneShot";
-import { modelSummary, resolvePageModel } from "./pageModel";
+import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
+import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 import "./agent.css";
@@ -34,7 +35,17 @@ async function startAgent(identity: FrameIdentity, options: Record<string, unkno
   if (!instruction) throw new AlfredError({ message: "Lancer un agent demande une consigne (`instruction`)." });
   const started = performance.now();
   // Le modèle réglé pour les pages (Réglages → Agent, « Dans les pages »), sinon celui de l’agent.
-  const { page: model } = await resolvePageModel();
+  const declared = declaredModel(options);
+  const { page: pageModel } = await resolvePageModel();
+  // Le harnais demandé par le module, s’il est installé ; il ne change rien au périmètre ni à l’accord.
+  const model = declared
+    ? pageAgentModelOf(
+        useAgents.getState().defaults,
+        useAgentPreferences.getState().values.pageModel,
+        undefined,
+        declared,
+      )
+    : pageModel;
   const record = (ok: boolean, summary: string, conversation?: string) =>
     invoke("journal.record", {
       kind: "agent",

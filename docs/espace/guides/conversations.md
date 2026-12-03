@@ -11,6 +11,18 @@ Une conversation lancée par `ai.startAgent` porte la consigne d’une page, pas
 
 Elle n’a que `check`, `db_schema`, `db_query`, `wait_for_event` et `cancel_wait`, limités au module de la page, et Code Mode (`alfred api`, `alfred run`) pour les lectures du module et les fonctions que la page t’offre. Certaines ont des **entrées imposées** par la page : elles n’apparaissent pas dans leur type et tu ne peux pas les changer. Si la consigne demande autre chose (toucher à un autre module, à la structure de l’espace), ne le fais pas et dis-le dans ta réponse.
 
+## Conversation d’une page agent
+
+L’utilisateur y parle lui-même, dans une page qu’un module a déclarée (`agent`, guides/module-json.md). Tu suis la consigne de la page, puis ses messages. Tu n’as que les fonctions choisies par la page (`alfred api` les liste) et `alfred plan` : ni `check`, ni base, ni états, ni autres lectures du module. Tu ne construis rien dans l’espace. Cite les fichiers par un lien vers leur chemin.
+
+Avant chaque session, Alfred relit `module.json`, l’accord de l’utilisateur et le dossier accordé, puis refixe le périmètre. Le harnais, le modèle, l’autonomie ou le dossier que l’utilisateur choisit dans la saisie ne changent jamais les fonctions permises. Une conversation reprise (« Repartir d’ici ») repasse par le même contrôle. Si la page disparaît, la conversation ne repart pas.
+
+**Limite réelle.** Le périmètre borne les fonctions d’Alfred, pas les outils natifs du harnais :
+- tous lisent les fichiers du dossier de travail sans demander ;
+- en « Accord à chaque action », Claude Code et OpenCode demandent avant d’écrire, de lancer une commande ou de sortir du dossier ; Codex tourne dans un bac à sable en lecture seule, qui peut lire **tout le disque** ;
+- sans `folder`, le dossier de travail est celui du module : son code se lit ;
+- l’utilisateur peut choisir une autonomie plus large, ou un autre dossier avant son premier message : l’agent y gagne des fichiers, jamais des fonctions.
+
 ## Attendre un événement
 
 `wait_for_event` (`event` : « module/evenement », `match` facultatif, `timeoutMinutes` de 1 à 10 080, 60 par défaut, `label` montré à l’utilisateur) pose un **suivi** : quand l’événement arrive — fin d’une CI, d’une automatisation — ou à l’échéance, Alfred dépose son contenu dans ta conversation et te relance, même après un redémarrage. Pose-le puis termine ton tour ; ne fais pas de boucle d’attente. `cancel_wait` (`id`) l’annule. L’utilisateur voit chaque suivi au-dessus de la saisie (« Relance à la fin de … ») et peut l’annuler ; archiver la conversation les arrête tous.

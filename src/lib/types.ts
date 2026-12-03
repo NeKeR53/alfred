@@ -35,6 +35,21 @@ export interface ResolvedPage {
   accounts?: Record<string, string>;
   /** La page attend un compte : ce qu’il faut faire, montré à sa place. */
   waiting?: string | null;
+  /** Page agent : rendue par la coquille, sans fichier TSX. */
+  agent?: AgentPageDecl;
+}
+
+/** Champ `agent` d’une page dans `module.json` ; le cœur relit lui-même ce qui touche au périmètre. */
+export interface AgentPageDecl {
+  instruction: string;
+  functions: Array<string | { name: string; input: Record<string, unknown> }>;
+  folder?: { id: string; path?: string };
+  provider?: string;
+  model?: string;
+  effort?: string;
+  /** `accord` (par défaut) ou `espace-de-travail`. */
+  mode?: string;
+  suggestions?: string[];
 }
 
 /** Modèle de page d’un module : l’utilisateur en fait des pages et des onglets. */

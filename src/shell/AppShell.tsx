@@ -61,6 +61,7 @@ import { sectionHues } from "./sectionHues";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
 import type {
+  AgentPageRenderer,
   AgentPanelRenderer,
   AgentSummary,
   AgentZone,
@@ -70,6 +71,7 @@ import type {
 } from "./types";
 
 export type {
+  AgentPageRenderer,
   AgentPanelRenderer,
   AgentSummary,
   AgentZone,
@@ -85,6 +87,7 @@ function SpacePage({
   host,
   view,
   shown = true,
+  renderAgentPage,
 }: {
   page: ResolvedPage;
   kind: "page" | "panel";
@@ -93,7 +96,26 @@ function SpacePage({
   view?: (OpenedView & { section: string }) | null;
   /** Faux : page gardée montée, masquée (`keptPages.ts`). */
   shown?: boolean;
+  renderAgentPage?: AgentPageRenderer;
 }) {
+  if (page.agent) {
+    const [error] = page.errors;
+    if (error) return <EmptyState title="Page à corriger" description={error.message} />;
+    // Une fenêtre à part a son propre magasin de conversations : deux fenêtres écriraient la même conversation.
+    if (!renderAgentPage || kind === "panel")
+      return (
+        <EmptyState
+          title="Page agent"
+          description="Cette page s’ouvre dans la fenêtre principale d’Alfred."
+          size={kind === "panel" ? "compact" : "default"}
+        />
+      );
+    return (
+      <SetupGate module={page.module} uses={page.uses}>
+        {renderAgentPage.main(page, shown)}
+      </SetupGate>
+    );
+  }
   if (page.missing) {
     return (
       <EmptyState
@@ -212,6 +234,7 @@ export function useSectionFrame({
   waiting: sectionWaiting,
   detachable = true,
   renderAgentPanel,
+  renderAgentPage,
   renderPageTools,
   pageActions,
 }: {
@@ -227,6 +250,7 @@ export function useSectionFrame({
   /** Propose d’ouvrir la page affichée dans sa propre fenêtre (pas dans une fenêtre de page elle-même). */
   detachable?: boolean;
   renderAgentPanel?: AgentPanelRenderer;
+  renderAgentPage?: AgentPageRenderer;
   renderPageTools?: PageToolsRenderer;
   /** Actions de la coquille sur la page affichée (renommer, déplacer…), dans le « … » de la barre du haut. */
   pageActions?: (reference: string) => Action[];
@@ -320,6 +344,8 @@ export function useSectionFrame({
   const detail =
     waiting || !page ? undefined : agentConversation && renderAgentPanel ? (
       renderAgentPanel(agentConversation, () => closeAgentPanel(page.reference))
+    ) : page.agent && !page.errors.length && renderAgentPage ? (
+      renderAgentPage.detail(page)
     ) : panel ? (
       <SpacePage
         key={`${activeId ?? ""}:${panel.reference}`}
@@ -345,7 +371,7 @@ export function useSectionFrame({
     actions: (
       <>
         {actions.length ? <ActionBar actions={actions} zone="topbar" subject={page?.title ?? title} /> : null}
-        {detachable && inTauri && live && page ? (
+        {detachable && inTauri && live && page && !page.agent ? (
           <IconButton
             icon={<AppWindow size={16} aria-hidden="true" />}
             label="Ouvrir dans une nouvelle fenêtre"
@@ -367,7 +393,7 @@ export function useSectionFrame({
             }}
           />
         ) : null}
-        {page && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
+        {page && !page.agent && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
         <NotificationCenter />
       </>
     ),
@@ -388,7 +414,13 @@ export function useSectionFrame({
             hidden={entry.key !== shownKey}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
-            <SpacePage page={entry.page} kind="page" view={entry.view} shown={entry.key === shownKey} />
+            <SpacePage
+              page={entry.page}
+              kind="page"
+              view={entry.view}
+              shown={entry.key === shownKey}
+              renderAgentPage={renderAgentPage}
+            />
           </div>
         ))}
         {body ? <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div> : null}
@@ -568,6 +600,7 @@ export function AppShell({
   settingsTabs,
   renderAgentPanel,
   renderPageTools,
+  renderAgentPage,
   agentSummary,
   agentAvailable = true,
 }: {
@@ -588,6 +621,7 @@ export function AppShell({
   /** Rubriques intégrées des Réglages ; les pages de l’espace placées dans les Réglages s’y ajoutent. */
   settingsTabs: BuiltInTab[];
   renderAgentPanel?: AgentPanelRenderer;
+  renderAgentPage?: AgentPageRenderer;
   renderPageTools?: PageToolsRenderer;
 }) {
   const snapshot = useShell((state) => state.snapshot);
@@ -629,6 +663,7 @@ export function AppShell({
     pages: shownSection?.pages ?? [],
     waiting: shownSection?.waiting,
     renderAgentPanel,
+    renderAgentPage,
     renderPageTools,
     pageActions: shownSection ? (reference) => editor.pageActions(reference, shownSection.id) : undefined,
   });

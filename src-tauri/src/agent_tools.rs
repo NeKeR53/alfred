@@ -28,9 +28,15 @@ pub(crate) fn scope_of(state: &AppState, conversation: &str) -> Option<AgentScop
 /// l’utilisateur a accordées au demandeur.
 pub(crate) fn reaches(scope: Option<&AgentScope>, reference: &str) -> bool {
     scope.is_none_or(|scope| {
-        reference.split_once('/').is_some_and(|(module, _)| module == scope.module)
+        (!scope.only && reference.split_once('/').is_some_and(|(module, _)| module == scope.module))
             || scope.functions.iter().any(|allowed| allowed == reference)
     })
+}
+
+/// Outil de construction ou de lecture permis à une conversation de ce périmètre : une page agent n’a que son plan et
+/// ses fonctions.
+fn scoped_tool(scope: &AgentScope, name: &str) -> bool {
+    if scope.only { name == "plan" } else { SCOPED_TOOLS.contains(&name) }
 }
 
 /// Outils qu’une conversation lancée par un module peut utiliser : rien qui change la structure de l’espace ni qui
@@ -38,12 +44,15 @@ pub(crate) fn reaches(scope: Option<&AgentScope>, reference: &str) -> bool {
 /// Clé du résultat d’un outil qui porte une image : la CLI l’écrit en PNG.
 const IMAGE_KEY: &str = crate::agent_cli::IMAGE_KEY;
 
+/// Une page agent n’a ni cadre ni TSX : rien à capturer.
+const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la page Agent, il n’y a rien à capturer. `alfred verify` contrôle sa déclaration.";
+
 const SCOPED_TOOLS: [&str; 6] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
-#[derive(serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
-enum OfferedFunction {
+pub enum OfferedFunction {
     Name(String),
     Fixed { name: String, input: serde_json::Map<String, Value> },
 }
@@ -69,14 +78,35 @@ async fn authorize_agent(state: &Shared, args: &Value) -> AppResult<Value> {
     let conversation: String = arg(args, "conversation")?;
     let functions: Vec<OfferedFunction> = opt_arg(args, "functions")?.unwrap_or_default();
     let autonomy = page_autonomy(opt_arg::<String>(args, "mode")?.as_deref())?;
-    // Le dossier est vérifié avant toute demande : un dossier non accordé n’a pas à déranger l’utilisateur.
     let folder: Option<Value> = opt_arg(args, "folder")?;
-    let cwd = match &folder {
+    let folder = match &folder {
         Some(folder) => {
             let id = folder["id"].as_str().ok_or_else(|| AppError::new("Le dossier de l’agent demande son `id`."))?;
-            let sub = folder["path"].as_str();
-            crate::folders::resolve_dir(state, &subject.module, id, sub)?
+            Some((id.to_string(), folder["path"].as_str().map(str::to_string)))
         }
+        None => None,
+    };
+    let cwd = grant_agent(state, GrantRequest { subject, conversation, functions, folder, only: false }).await?;
+    Ok(json!({ "cwd": cwd.to_string_lossy(), "autonomy": autonomy }))
+}
+
+/// Ce qu’un demandeur veut pour la conversation qu’il lance.
+pub(crate) struct GrantRequest {
+    pub subject: Subject,
+    pub conversation: String,
+    pub functions: Vec<OfferedFunction>,
+    /// Dossier accordé au module, et sous-dossier.
+    pub folder: Option<(String, Option<String>)>,
+    /// Page agent : seules ces fonctions (`AgentScope::only`).
+    pub only: bool,
+}
+
+/// Accords et périmètre d’une conversation lancée par une page ou une fonction ; rend le dossier de travail vérifié.
+pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppResult<std::path::PathBuf> {
+    let GrantRequest { subject, conversation, functions, folder, only } = request;
+    // Le dossier est vérifié avant toute demande : un dossier non accordé n’a pas à déranger l’utilisateur.
+    let cwd = match &folder {
+        Some((id, sub)) => crate::folders::resolve_dir(state, &subject.module, id, sub.as_deref())?,
         None => state.space()?.root.join("modules").join(&subject.module),
     };
     if !cwd.is_dir() {
@@ -89,13 +119,10 @@ async fn authorize_agent(state: &Shared, args: &Value) -> AppResult<Value> {
         "un agent (une conversation qu’elle lance et dont elle lit la réponse)",
     )
     .await?;
-    let mut scope = AgentScope { module: subject.module.clone(), ..AgentScope::default() };
+    let mut scope = AgentScope { module: subject.module.clone(), only, ..AgentScope::default() };
     for offered in functions {
-        let (reference, input) = match offered {
-            OfferedFunction::Name(name) => (name, None),
-            OfferedFunction::Fixed { name, input } => (name, Some(Value::Object(input))),
-        };
-        let reference = if reference.contains('/') { reference } else { format!("{}/{reference}", subject.module) };
+        let reference = offered.reference(&subject.module);
+        let input = offered.input().cloned().map(Value::Object);
         let Some((module, name)) = reference.split_once('/') else {
             return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
         };
@@ -115,7 +142,7 @@ async fn authorize_agent(state: &Shared, args: &Value) -> AppResult<Value> {
     }
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     app_db::set_agent_scope(&db, &conversation, &scope)?;
-    Ok(json!({ "cwd": crate::folders::plain(&cwd).to_string_lossy(), "autonomy": autonomy }))
+    Ok(crate::folders::plain(&cwd))
 }
 
 /// `edit_module` : l’agent veut écrire dans un module importé. L’utilisateur répond par une carte ; sur son accord,
@@ -471,6 +498,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "icon": { "type": "string", "description": "Nom d’icône Lucide pour la page." },
                 "placement": placement,
                 "module": { "type": "string", "description": "Module où ranger une page des Réglages ; inutile dans les autres cas." },
+                "agent": { "type": "object", "description": "Page agent, sans TSX : une conversation complète (choix du harnais, du modèle, de l’effort et de l’autonomie, pièces jointes, arrêt, accords), avec les seules fonctions choisies. `instruction` obligatoire ; `functions` (`\"fonction\"` ou `{ name, input }`), `folder` (`{ id, path }`), `provider`, `model`, `effort`, `mode` (`accord` par défaut, ou `espace-de-travail`), `suggestions` (4 au plus). À prendre quand l’utilisateur demande un agent, un chat ou des questions sur des données (guides/page.md)." },
             }),
             &["title"],
         ),
@@ -938,8 +966,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
     ];
     let scope = scope_of(state, conversation);
-    if scope.is_some() {
-        list.retain(|tool| tool["name"].as_str().is_some_and(|name| SCOPED_TOOLS.contains(&name)));
+    if let Some(scope) = &scope {
+        list.retain(|tool| tool["name"].as_str().is_some_and(|name| scoped_tool(scope, name)));
     }
     // Une conversation ouverte par l’utilisateur (ou une coordinatrice de page) répartit son travail entre d’autres
     // agents ; ses délégués n’ont jamais ces outils.
@@ -1331,6 +1359,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 scope.module
             ))
         };
+        if !scoped_tool(scope, name) {
+            return Err(out_of_scope());
+        }
         let module_arg = || opt_arg::<String>(args, "module").ok().flatten();
         match name {
             "check" | "db_schema" | "db_query" => {
@@ -1381,8 +1412,25 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 icon: icon.clone(),
                 color: None,
             });
+            let agent = match opt_arg::<Value>(args, "agent")? {
+                Some(agent) if matches!(target, PlaceTarget::Menu { .. } | PlaceTarget::Tab { .. }) => {
+                    Some(crate::agent_pages::check_new(&agent)?)
+                }
+                Some(_) => return Err(AppError::new("Une page agent se place dans une section du menu, ni en panneau ni dans les Réglages.")),
+                None => None,
+            };
             let placed =
                 space.place_page(&title, icon, description.as_deref().unwrap_or(""), &target, module.as_deref())?;
+            if let Some(agent) = agent {
+                space.set_page_agent(&placed.reference, agent)?;
+                state.emit("space:changed", Value::Null);
+                return Ok(json!({
+                    "page": placed.reference,
+                    "title": title,
+                    "moduleDirectory": placed.module_dir,
+                    "next": format!("Page agent enregistrée dans module.json : pas de fichier TSX à écrire. Déclare et écris chaque fonction de `agent.functions` (`declare_function`), puis `alfred verify {}`.", placed.reference),
+                }));
+            }
             state.emit("space:changed", Value::Null);
             let next = if matches!(target, PlaceTarget::Settings) {
                 // Une page des Réglages n’a pas de recette : Codex en lisait une, puis les pages voisines.
@@ -1636,6 +1684,11 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                     );
                 } else if !page.errors.is_empty() {
                     pages.push(json!({ "page": page.reference, "errors": page.errors }));
+                } else if page.agent.is_some() {
+                    // Page agent : Alfred la dessine ; un TSX du même nom ne sert à rien.
+                    if space.page_file(&page.module, &page.id).exists() {
+                        pages.push(json!({ "page": page.reference, "problem": "Page agent : supprimer son fichier TSX, qui n’est jamais affiché." }));
+                    }
                 } else if !page.read_only {
                     // Une page qui compile est relue contre DESIGN.md : chaque remarque est à corriger.
                     let file = space.page_file(&page.module, &page.id);
@@ -1815,6 +1868,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let reference = page_reference(&snapshot, args)?;
             let page = find_page(&snapshot, &reference)
                 .ok_or_else(|| unknown_page(&snapshot, &reference))?;
+            if page.agent.is_some() {
+                return Err(AppError::new(AGENT_PAGE_NOTE));
+            }
             if page.missing {
                 return Err(AppError::new(format!(
                     "Le fichier de la page « {reference} » n’est pas encore écrit : écrire la page, appeler `check`, puis la capturer."
@@ -1844,6 +1900,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let reference = page_reference(&snapshot, args)?;
             let page = find_page(&snapshot, &reference)
                 .ok_or_else(|| unknown_page(&snapshot, &reference))?;
+            if page.agent.is_some() {
+                return Err(AppError::new(AGENT_PAGE_NOTE));
+            }
             if page.missing {
                 return Err(AppError::new(format!(
                     "Le fichier de la page « {reference} » n’est pas encore écrit : écrire la page, appeler `check`, puis la capturer."
@@ -1890,6 +1949,16 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             compact_check(&mut report);
             if let Some(object) = report.as_object_mut() {
                 object.remove("next");
+            }
+            if page.agent.is_some() {
+                let clean = !report["pages"].as_array().into_iter().flatten().any(|item| item["page"] == reference.as_str())
+                    && ["files", "migrations", "structure"].iter().all(|field| report.get(*field).is_none());
+                let summary = if clean {
+                    "Page agent déclarée sans erreur (`check`) ; Alfred la dessine lui-même, sans capture ; sa conversation n’est pas essayée."
+                } else {
+                    "Non vérifié : `check` signale des erreurs dans la déclaration de la page agent ou dans son module."
+                };
+                return Ok(json!({ "page": reference, "verified": clean, "check": report, "report": summary, "next": if clean { "Essaie chaque fonction offerte avec `alfred run`, puis cite `report` dans ton compte rendu." } else { "Corrige `agent` dans module.json, puis relance `alfred verify`." } }));
             }
             let mut shot_args = json!({ "page": reference, "fullPage": true, "examples": opt_arg::<bool>(args, "examples")?.unwrap_or(false) });
             if let Some(selection) = args.get("selection") {

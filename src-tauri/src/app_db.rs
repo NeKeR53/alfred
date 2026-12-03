@@ -238,6 +238,8 @@ pub struct AgentScope {
     pub functions: Vec<String>,
     /// Entrées imposées par le demandeur, par fonction (« module/fonction ») : le modèle ne peut pas les changer.
     pub inputs: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Page agent : seules les fonctions listées, ni les autres lectures du module, ni sa base, ni ses états.
+    pub only: bool,
 }
 
 pub fn set_agent_scope(db: &Connection, conversation: &str, scope: &AgentScope) -> AppResult<()> {
@@ -263,6 +265,10 @@ pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<Agen
             match item {
                 serde_json::Value::String(name) => scope.functions.push(name),
                 serde_json::Value::Object(mut object) => {
+                    if object.get("only") == Some(&serde_json::Value::Bool(true)) {
+                        scope.only = true;
+                        continue;
+                    }
                     let Some(serde_json::Value::String(name)) = object.remove("name") else { continue };
                     if let Some(input) = object.remove("input").filter(serde_json::Value::is_object) {
                         scope.inputs.insert(name.clone(), input);
@@ -286,6 +292,7 @@ fn scoped_functions(scope: &AgentScope) -> serde_json::Value {
                 Some(input) => serde_json::json!({ "name": name, "input": input }),
                 None => serde_json::Value::String(name.clone()),
             })
+            .chain(scope.only.then(|| serde_json::json!({ "only": true })))
             .collect(),
     )
 }

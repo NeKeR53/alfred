@@ -266,6 +266,9 @@ export function ConversationList({
   active,
   git = emptyGit,
   onArchive,
+  onOpen,
+  title = "Suivi des conversations",
+  orderKey = "agent-suivi",
   withList = true,
 }: {
   conversations: readonly ConversationHeader[];
@@ -277,6 +280,12 @@ export function ConversationList({
   git?: GitChanges;
   /** Chaque conversation s’archive depuis sa ligne, même au travail, comme les agents de OneApp. */
   onArchive?: (header: ConversationHeader) => void;
+  /** Ouvre une conversation de la liste ; absent, la page Agent l’affiche. */
+  onOpen?: (id: string) => void;
+  /** Titre du panneau avec la liste. */
+  title?: string;
+  /** Clé de l’ordre des sections choisi par l’utilisateur. */
+  orderKey?: string;
   /**
    * Faux dans la fenêtre principale : la sidebar montre déjà les conversations, le panneau ne garde que les détails
    * de la conversation ouverte. Vrai dans la fenêtre Agent détachée, qui n'a pas de sidebar.
@@ -329,7 +338,7 @@ export function ConversationList({
           selectedIds={activeId ? [activeId] : []}
           onSelectionChange={(ids) => {
             const [id] = ids;
-            if (id && id !== activeId) void open(id);
+            if (id && id !== activeId) void (onOpen ?? open)(id);
           }}
           expandedIds={expansion.expandedIds}
           onExpandedChange={expansion.onExpandedChange}
@@ -378,10 +387,10 @@ export function ConversationList({
   // Sans conversation, la liste n’afficherait qu’une phrase « Aucune… » : le suivi n’a pas de section.
   return (
     <Drawer
-      header={{ title: "Suivi des conversations" }}
+      header={{ title }}
       sections={conversations.length ? [...listSection, ...detailSections] : []}
       reorderable
-      orderKey="agent-suivi"
+      orderKey={orderKey}
       emptyMessage="Aucune conversation."
     />
   );

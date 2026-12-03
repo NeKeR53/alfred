@@ -1180,7 +1180,7 @@ fn describe(manifest: &ModuleManifest) -> Value {
         "version": manifest.version,
         "description": manifest.description,
         "pages": manifest.pages.iter().map(|page| json!({
-            "id": page.id, "title": page.title, "description": page.description,
+            "id": page.id, "title": page.title, "description": page.description, "agent": page.agent.is_some(),
         })).collect::<Vec<_>>(),
         "functions": manifest.functions.iter().map(|function| json!({
             "id": function.id, "description": function.description, "tool": function.tool, "effect": function.effect,
@@ -2319,6 +2319,14 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     let mut problems = Vec::new();
 
     for page in &manifest.pages {
+        if page.agent.is_some() {
+            // Page agent : pas de TSX, sa déclaration part avec le manifeste.
+            let exists = |owner: &str, name: &str| space.module(owner).is_ok_and(|other| other.functions.iter().any(|function| function.id == name));
+            for message in crate::agent_pages::problems(manifest, page, &exists) {
+                problems.push(Problem { file: "module.json".into(), line: None, column: None, message: format!("Page « {} » : {message}", page.title) });
+            }
+            continue;
+        }
         let file = format!("pages/{}.tsx", page.id);
         if !dir.join(&file).is_file() {
             let message = format!("La page « {} » est déclarée mais son fichier n’existe pas.", page.title);

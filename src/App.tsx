@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { AgentPage, ConversationTracking } from "./features/agent/AgentPage";
 import { isAgentsWindow } from "./features/agent/agentsWindow";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
+import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
 import { useAgentSummary } from "./features/agent/summary";
 import { UiFixTool } from "./features/agent/uiFix";
@@ -18,8 +19,14 @@ import { ShellServices } from "./shell/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
+import type { AgentPageRenderer } from "./shell/types";
 import { Accueil, ShortWelcome } from "./shell/welcome/Accueil";
 import { useWelcome } from "./shell/welcome/store";
+
+const agentPages: AgentPageRenderer = {
+  main: (page, shown) => <ModuleAgentPage key={page.reference} page={page} shown={shown} />,
+  detail: (page) => <ModuleAgentDetail key={page.reference} page={page} />,
+};
 
 export function App() {
   const snapshot = useShell((state) => state.snapshot);
@@ -98,6 +105,7 @@ export function App() {
         agentAvailable={agentAvailable}
         settingsTabs={tabs}
         renderAgentPanel={(conversation, close) => <AgentPanel conversationId={conversation} onClose={close} />}
+        renderAgentPage={agentPages}
         renderPageTools={(page, container) => <UiFixTool key={page.reference} page={page} container={container} />}
       />
       <ShellServices />

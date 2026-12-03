@@ -71,7 +71,9 @@ function FillRemaining({ children }: { children: ReactNode }) {
 }
 
 function spacePageContent(page: ResolvedPage) {
-  return page.missing ? (
+  return page.agent ? (
+    <EmptyState title="Page à corriger" description="Une page agent se place dans une section du menu." />
+  ) : page.missing ? (
     <EmptyState title="Page en cours de création" description="Je n’ai pas encore écrit son contenu." />
   ) : (
     <FillRemaining>

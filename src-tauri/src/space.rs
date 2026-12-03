@@ -574,6 +574,9 @@ pub struct PageDecl {
     /// attend. L’utilisateur choisit ce compte pour chaque copie de la page (`layout.menu`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_instance: Option<String>,
+    /// Page agent : rendue par la coquille, sans fichier TSX (`agent_pages.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::agent_pages::AgentPageDecl>,
 }
 
 /// Ce dont une page ou une fonction déclare avoir besoin. L’accès n’est accordé que par l’utilisateur.
@@ -862,6 +865,9 @@ pub struct ResolvedPage {
     pub accounts: BTreeMap<String, String>,
     /// La page attend un compte : ce qu’il faut faire, montré à la place de la page.
     pub waiting: Option<String>,
+    /// Page agent : sa déclaration ; la coquille la rend elle-même.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::agent_pages::AgentPageDecl>,
 }
 
 /// Page qui est pour chaque compte d’un client : ce que la fiche d’un compte propose d’ajouter.
@@ -1318,6 +1324,7 @@ impl Space {
             placement,
             uses: Uses::default(),
             per_instance: None,
+            agent: None,
         });
         self.write_module(&module)?;
         Ok(PlacedPage {
@@ -1327,6 +1334,20 @@ impl Space {
             module: module.id,
             page: page_id,
         })
+    }
+
+    /// Fait d’une page une page agent (`agent_pages.rs`).
+    pub fn set_page_agent(&self, reference: &str, agent: crate::agent_pages::AgentPageDecl) -> AppResult<()> {
+        let (module_id, page_id) =
+            reference.split_once('/').ok_or_else(|| AppError::new("Page désignée par « module/page » attendue."))?;
+        let mut module = self.writable_module(module_id)?;
+        let page = module
+            .pages
+            .iter_mut()
+            .find(|page| page.id == page_id)
+            .ok_or_else(|| AppError::new(format!("La page « {reference} » n’existe pas.")))?;
+        page.agent = Some(agent);
+        self.write_module(&module)
     }
 
     fn panel_of(&self, page_reference: &str) -> AppResult<Option<String>> {
@@ -1717,6 +1738,14 @@ impl Space {
                 let overridden = page_override(&reference);
                 let file = self.page_file(&module.id, &page.id);
                 let (missing, errors) = match fs::read_to_string(&file) {
+                    // Page agent : pas de TSX ; sa déclaration se vérifie à la place.
+                    _ if page.agent.is_some() => {
+                        let exists = |owner: &str, name: &str| {
+                            modules.iter().any(|other| other.id == owner && other.functions.iter().any(|function| function.id == name))
+                        };
+                        let found = crate::agent_pages::problems(module, page, &exists);
+                        (false, found.into_iter().map(|message| Diagnostic { message, line: None, column: None }).collect())
+                    }
                     Ok(source) => (false, transpile::errors_in(&source, "page.tsx", 1, &libraries(&module.id))),
                     Err(_) => (true, Vec::new()),
                 };
@@ -1740,6 +1769,7 @@ impl Space {
                     template: reference.clone(),
                     accounts: BTreeMap::new(),
                     waiting: None,
+                    agent: page.agent.clone(),
                     reference,
                 };
                 pages.push((resolved, placement));
