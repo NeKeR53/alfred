@@ -20,7 +20,7 @@ const idle: ConversationRuntime = { status: "idle", approvals: [], questions: []
 export function AgentChat({
   conversation,
   title = "Agent",
-  actions,
+  actions = [],
   header = true,
   git,
   loading,
@@ -29,8 +29,8 @@ export function AgentChat({
   alerts,
   empty,
   placeholder,
-  renaming,
-  onRenamingChange,
+  renaming = false,
+  onRenamingChange = () => undefined,
   toolbarEnd,
   shown = true,
   embedded = "page",
@@ -39,7 +39,7 @@ export function AgentChat({
   conversation?: Conversation;
   /** Titre affiché sans conversation. */
   title?: string;
-  actions: Action[];
+  actions?: Action[];
   /** Faux : le titre et les actions sont déjà dans la barre du haut ; la page n’a pas de barre d’outils. */
   header?: boolean;
   git: ReturnType<typeof useWorkspaceGit>;
@@ -52,8 +52,8 @@ export function AgentChat({
   empty: ReactNode;
   /** Invite de la saisie d’une conversation vide. */
   placeholder?: string;
-  renaming: boolean;
-  onRenamingChange: (renaming: boolean) => void;
+  renaming?: boolean;
+  onRenamingChange?: (renaming: boolean) => void;
   toolbarEnd?: ReactNode;
   /** Faux : page gardée montée, masquée ; la saisie rend le focus et les fichiers déposés à la page affichée. */
   shown?: boolean;

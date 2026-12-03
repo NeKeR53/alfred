@@ -7,10 +7,11 @@
  * harnais et leurs modèles ne sont jamais attendus. L’accord et le dossier se vérifient au premier message (`store.ts`).
  */
 import { Archive, Bot, ExternalLink } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, Alert, EmptyState } from "socle-ui";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import type { AgentPageDecl, ResolvedPage } from "../../lib/types";
+import { setAgentPageBar } from "../../shell/agentPageBar";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
@@ -24,6 +25,7 @@ import { ownedBy, pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from
 import { declaredModel, pageAgentModelOf, sameModel } from "./pageModel";
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
+import { useRenameConversation } from "./useRenameConversation";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const reportLoad = (error: unknown) => {
@@ -84,7 +86,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const saved = usePageChoice(reference);
   const installed = useInstalledProviders();
   const git = useWorkspaceGit(shown ? conversation : undefined);
-  const [renaming, setRenaming] = useState(false);
+  const rename = useRenameConversation(conversation);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -184,38 +186,51 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
       update(draft.id, { cwd: prepared.cwd, origin: { ...draft.origin, cwd: prepared.cwd } });
   }, [draft, choice, prepared, update]);
 
-  useShortcut("renameConversation", shown && conversation?.started && !renaming ? () => setRenaming(true) : undefined);
+  useShortcut("renameConversation", shown && conversation?.started ? () => void rename() : undefined);
 
-  const actions: Action[] = [
-    {
-      id: "new",
-      label: "Nouvelle conversation",
-      icon: <Bot size={16} />,
-      isDisabled: !ready || Boolean(draft),
-      onPress: newDraft,
-    },
-    {
-      id: "open",
-      label: "Ouvrir dans la page Agent",
-      icon: <ExternalLink size={15} />,
-      isHidden: !conversation?.started,
-      onPress: () => conversation && void show(conversation.id),
-    },
-    {
-      id: "archive",
-      label: `Archiver ${conversation?.title ?? ""}`,
-      icon: <Archive size={16} />,
-      isHidden: !conversation?.started,
-      onPress: () => conversation && archive(conversation.id, conversation.title),
-    },
-    {
-      id: "rename",
-      label: "Renommer",
-      shortcut: "F2",
-      isHidden: !conversation?.started,
-      onPress: () => setRenaming(true),
-    },
-  ];
+  // Le nom et les actions vont dans la barre du haut. La barre ne change qu’avec ce qu’elle montre ; un clic exécute
+  // toujours la version courante des actions.
+  const latest = useRef({ newDraft, rename });
+  latest.current = { newDraft, rename };
+  const conversationId = conversation?.id;
+  const conversationTitle = conversation?.title;
+  const started = Boolean(conversation?.started);
+  const canStart = ready && !draft;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `archive` et `show` ne changent pas ce que la barre montre.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const actions: Action[] = [
+      {
+        id: "new",
+        label: "Nouvelle conversation",
+        icon: <Bot size={16} />,
+        isDisabled: !canStart,
+        onPress: () => latest.current.newDraft(),
+      },
+      {
+        id: "open",
+        label: "Ouvrir dans la page Agent",
+        icon: <ExternalLink size={15} />,
+        isHidden: !started,
+        onPress: () => conversationId && void show(conversationId),
+      },
+      {
+        id: "archive",
+        label: `Archiver ${conversationTitle ?? ""}`,
+        icon: <Archive size={16} />,
+        isHidden: !started,
+        onPress: () => conversationId && archive(conversationId, conversationTitle ?? ""),
+      },
+      {
+        id: "rename",
+        label: "Renommer la conversation",
+        shortcut: "F2",
+        isHidden: !started,
+        onPress: () => void latest.current.rename(),
+      },
+    ];
+    return setAgentPageBar(reference, { title: conversationTitle, actions });
+  }, [shown, reference, conversationId, conversationTitle, started, canStart]);
 
   const harnessAlert = useHarnessAlert(conversation, choice);
   const asking = useRef(false);
@@ -235,13 +250,11 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         <AgentChat
           conversation={conversation}
           title={title}
-          actions={actions}
+          header={false}
           git={git}
           loading={!ready || (Boolean(id) && !conversation)}
           loadError={Boolean(loadError)}
           onRetryLoad={() => void load().catch(reportLoad)}
-          renaming={renaming}
-          onRenamingChange={setRenaming}
           shown={shown}
           placeholder="Posez votre question…"
           alerts={

@@ -1,6 +1,6 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type Action, ActionBar, EmptyState, NotificationCenter, useOpenForm } from "socle-ui";
+import { useEffect, useMemo, useState } from "react";
+import { type Action, ActionBar, EmptyState, NotificationCenter } from "socle-ui";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
@@ -9,9 +9,10 @@ import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import { setCoordinator } from "./delegation";
-import { type ConversationHeader, MAX_TITLE_LENGTH } from "./model";
+import type { ConversationHeader } from "./model";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
+import { useRenameConversation } from "./useRenameConversation";
 import "./agent.css";
 
 /** Nom affiché tant qu’aucune conversation n’est ouverte (chargement, échec de lecture). */
@@ -176,35 +177,7 @@ export function useAgentTitle(): string {
 /** Actions de la page Agent dans la barre du haut de la fenêtre principale ; le nom s’y change dans un formulaire. */
 export function AgentTopBarActions() {
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
-  const openForm = useOpenForm();
-  const renaming = useRef(false);
-  const rename = async () => {
-    if (!conversation || renaming.current) return;
-    renaming.current = true;
-    const { id, title } = conversation;
-    try {
-      await openForm({
-        title: `Renommer « ${title} »`,
-        fields: [
-          {
-            name: "title",
-            label: "Nom de la conversation",
-            autoComplete: "off",
-            isRequired: true,
-            maxLength: MAX_TITLE_LENGTH,
-          },
-        ],
-        initialValues: { title },
-        submitLabel: "Renommer",
-        onSubmit: async (values) => {
-          const next = String(values.title ?? "").trim();
-          if (next && next !== title) await useAgents.getState().rename(id, next);
-        },
-      });
-    } finally {
-      renaming.current = false;
-    }
-  };
+  const rename = useRenameConversation(conversation);
   // F2 par défaut, comme « Renommer {titre} » dans OneApp.
   useShortcut("renameConversation", conversation?.started ? () => void rename() : undefined);
   const actions = useConversationActions({ detached: false, onRename: () => void rename() });

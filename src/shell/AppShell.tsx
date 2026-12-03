@@ -35,6 +35,7 @@ import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { inTauri, openPageWindow } from "../lib/native";
 import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from "../lib/types";
 import { accountName } from "./accountName";
+import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
 import { EXAMPLE_HINT, setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
@@ -305,6 +306,8 @@ export function useSectionFrame({
   const panelHidden = useShell((state) => (page ? state.panelHidden[page.reference] : undefined));
   const setPanelVisible = useShell((state) => state.setPanelVisible);
   const described = useTopBarActionStore((state) => (page ? state.actions[page.reference] : undefined));
+  // Page agent de module : sa conversation donne le nom et les actions de la barre.
+  const agentBar = useAgentPageBars((state) => (page?.agent ? state.bars[page.reference] : undefined));
   const main = useRef<HTMLDivElement>(null);
   const live = Boolean(page && !builtInTab && !waiting);
   // Les pages visitées restent montées, masquées : y revenir les retrouve telles quelles (`keptPages.ts`).
@@ -317,7 +320,8 @@ export function useSectionFrame({
   );
   keptRef.current = kept;
 
-  const actions: Action[] = live && page ? [...frameActions(page.reference, described)] : [];
+  const actions: Action[] =
+    live && page ? [...(agentBar?.actions ?? []), ...frameActions(page.reference, described)] : [];
   // Renommer, déplacer… visent la page de l’onglet fixe, pas un onglet ouvert sur un élément.
   if (live && page && pageActions && !openedView) actions.push(...pageActions(page.reference));
 
@@ -357,7 +361,7 @@ export function useSectionFrame({
     ) : undefined;
 
   return {
-    pageTitle: title,
+    pageTitle: (live && agentBar?.title) || title,
     views: views.length > 1 ? views : undefined,
     activeView: activeId,
     onViewChange: (id) => {

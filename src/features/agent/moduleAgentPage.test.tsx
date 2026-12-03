@@ -1,12 +1,14 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ActionBar } from "socle-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentPageDecl, ResolvedPage, Snapshot } from "../../lib/types";
+import { useAgentPageBars } from "../../shell/agentPageBar";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { useComposerDrafts } from "./drafts";
 import { createSession, type HarnessSession, listModels, type SessionOptions, useHarnesses } from "./harness";
-import { ModuleAgentDetail, ModuleAgentPage } from "./ModuleAgentPage";
+import { ModuleAgentDetail, ModuleAgentPage as Page } from "./ModuleAgentPage";
 import type { Conversation } from "./model";
 import { pageChoiceKey, usePageChoices } from "./pageChoices";
 import { useAgentPreferences } from "./panel/agentPreferences";
@@ -34,6 +36,20 @@ vi.mock("./harness", async (original) => ({
 }));
 
 const REFERENCE = "fichiers/questions";
+/** La page et sa part de la barre du haut, que la coquille dessine (`useSectionFrame`). */
+function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: boolean }) {
+  const bar = useAgentPageBars((state) => state.bars[page.reference]);
+  return (
+    <>
+      <header>
+        <h1>{bar?.title}</h1>
+        <ActionBar zone="topbar" subject="la conversation" actions={bar?.actions ?? []} />
+      </header>
+      <Page page={page} shown={shown} />
+    </>
+  );
+}
+
 const never = () => new Promise<never>(() => undefined);
 
 function agentPage(agent: Partial<AgentPageDecl> = {}): ResolvedPage {
@@ -333,6 +349,23 @@ describe("page agent d’un module", () => {
     render(<ModuleAgentPage page={agentPage({ folder: { id: "docs" } })} shown />);
     expect(await screen.findByText(/Le dossier « docs » n’est pas accordé/)).toBeInTheDocument();
     expect(await screen.findByText("Question recente")).toBeInTheDocument();
+  });
+
+  it("met le nom et les actions de sa conversation dans la barre du haut, sans second en-tête ; F2 renomme", async () => {
+    database = [stored("recente", 3_000)];
+    const { rerender } = render(<ModuleAgentPage page={agentPage()} shown />);
+    expect(await screen.findByRole("heading", { name: "Conversation recente" })).toBeInTheDocument();
+    const inside = within(screen.getByRole("region", { name: "Questions" }));
+    expect(inside.queryByText("Conversation recente")).toBeNull();
+    expect(inside.queryByRole("button", { name: "Nouvelle conversation" })).toBeNull();
+    fireEvent.keyDown(window, { key: "F2" });
+    const input = await screen.findByRole("textbox", { name: /Nom de la conversation/ });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Contrats{Enter}");
+    await waitFor(() => expect(useAgentPageBars.getState().bars[REFERENCE]?.title).toBe("Contrats"));
+    // Masquée, elle rend la barre.
+    rerender(<ModuleAgentPage page={agentPage()} shown={false} />);
+    expect(useAgentPageBars.getState().bars[REFERENCE]).toBeUndefined();
   });
 
   it("masquée, elle rend la saisie à la page affichée", async () => {
