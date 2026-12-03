@@ -15,7 +15,7 @@
     "module_files.rs": 1,
     "permissions.rs": 1,
     "transport.rs": 2,
-    "voice/mod.rs": 11,
+    "voice/mod.rs": 8,
     "voice/tts.rs": 2
   },
   "spawn": {
