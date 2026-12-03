@@ -159,7 +159,8 @@ export function Activities({
   onOpenFile?: (path: string) => void;
 }) {
   // Les appels qui se suivent forment une seule ligne repliée, même pour un outil seul et pendant le travail :
-  // « 1 outil · 1 en cours », « 7 outils · 2 en cours » (D-390, D-391). Dépliée, elle montre une ligne par appel.
+  // « 1 outil · 1 en cours », « 7 outils · 2 en cours » (D-390, D-391). Dépliée, elle montre une ligne par appel ;
+  // repliée, aucun appel ne se voit, même en échec (D-471).
   return (
     <ActivityGroup
       items={activities.flatMap((activity) => activityItems(activity, onOpenFile))}

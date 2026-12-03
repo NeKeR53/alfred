@@ -638,6 +638,20 @@ describe("outils groupés", () => {
     rerender(<Activities activities={[tool("a", "completed"), tool("b", "completed"), tool("c", "completed")]} />);
     expect(screen.getByRole("button", { name: "3 outils exécutés" })).toBeInTheDocument();
   });
+
+  it("repliée, aucun appel ne se voit, même en échec : le résumé compte l’échec (D-471)", () => {
+    const tool = (id: string, status: string) =>
+      ({ kind: "activity", id, activityKind: "command", title: `Exécuté commande ${id}`, status }) as never;
+    render(<Activities activities={[tool("a", "completed"), tool("b", "failed")]} />);
+    const line = screen.getByRole("button", { name: "2 outils exécutés · 1 en échec" });
+    expect(screen.queryByText("commande b")).toBeNull();
+    expect(screen.queryByText("Échec")).toBeNull();
+    fireEvent.click(line);
+    expect(screen.getByText("commande b")).toBeInTheDocument();
+    expect(screen.getByText("Échec")).toBeInTheDocument();
+    fireEvent.click(line);
+    expect(screen.queryByText("commande b")).toBeNull();
+  });
 });
 
 describe("outil seul", () => {
