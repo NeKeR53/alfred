@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use super::content::{content_files, is_document, pretty, readable};
 use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
-    now_ms, AgentTask, DeliveryState, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
+    AgentTask, DeliveryState, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
@@ -268,7 +268,7 @@ fn task_status(status: &str) -> TaskStatus {
 /// Tâches de Codex 0.169 lues dans les éléments du fil : chaque commande en cours (`commandExecution`, qui bloque la
 /// réponse), et chaque sous-agent lancé par `spawnAgent`, en arrière-plan jusqu’à ce qu’un appel suivant (`wait`,
 /// `closeAgent`…) rapporte sa fin dans `agentsStates`. `codex app-server` n’offre ni liste des terminaux de fond ni
-/// arrêt d’une tâche seule : aucune n’est `stoppable`.
+/// arrêt d’une commande seule ; un sous-agent de Codex 0.169 (`subAgentActivity`) s’interrompt par son tour.
 pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::ThreadItem, completed: bool) -> Vec<AgentTask> {
     use g::ThreadItem as T;
     let mut changed = Vec::new();
@@ -279,15 +279,12 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
             } else {
                 task_status(&status_text(status))
             };
-            let task = tasks.entry(id.clone()).or_insert_with(|| AgentTask {
-                task_id: id.clone(),
-                kind: TaskKind::Command,
-                title: command.lines().next().unwrap_or(command).trim().to_owned(),
-                background: false,
-                status: TaskStatus::Running,
-                started_at: started_at_ms.map(|at| at as u64).unwrap_or_else(now_ms),
-                ended_at: None,
-                stoppable: false,
+            let task = tasks.entry(id.clone()).or_insert_with(|| {
+                let mut task = AgentTask::new(id, TaskKind::Command, command.lines().next().unwrap_or(command));
+                task.started_at = started_at_ms.map(|at| at as u64).unwrap_or(task.started_at);
+                task.detail = Some(command.clone());
+                task.item_id = Some(id.clone());
+                task
             });
             if status.finished() {
                 task.finish(status, completed_at_ms.map(|at| at as u64));
@@ -301,16 +298,10 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
                     if tasks.contains_key(thread) {
                         continue;
                     }
-                    let task = AgentTask {
-                        task_id: thread.clone(),
-                        kind: TaskKind::Agent,
-                        title: title.unwrap_or("Sous-agent").to_owned(),
-                        background: true,
-                        status: TaskStatus::Running,
-                        started_at: started_at_ms.map(|at| at as u64).unwrap_or_else(now_ms),
-                        ended_at: None,
-                        stoppable: false,
-                    };
+                    let mut task = AgentTask::new(thread, TaskKind::Agent, title.unwrap_or_default());
+                    task.background = true;
+                    task.started_at = started_at_ms.map(|at| at as u64).unwrap_or(task.started_at);
+                    task.detail = prompt.clone();
                     tasks.insert(thread.clone(), task.clone());
                     changed.push(task);
                 }
@@ -319,7 +310,7 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
             for (thread, state) in agents_states {
                 let status = task_status(&status_text(&state.status));
                 let Some(task) = tasks.get_mut(thread).filter(|task| task.kind == TaskKind::Agent) else { continue };
-                if status.finished() {
+                if status.finished() && !task.status.finished() {
                     task.finish(status, None);
                     let task = task.clone();
                     changed.retain(|known| known.task_id != task.task_id);
@@ -327,9 +318,33 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
                 }
             }
         }
+        // Codex 0.169 : un sous-agent s’annonce par son fil et son chemin (« /root/lire_fichier »).
+        T::SubAgentActivityThreadItem { agent_path, agent_thread_id, kind, started_at_ms, .. } => {
+            let at = started_at_ms.map(|at| at as u64);
+            match (kind, tasks.get_mut(agent_thread_id)) {
+                (g::SubAgentActivityKind::Started, None) => {
+                    let name = agent_path.rsplit('/').next().unwrap_or_default().replace('_', " ");
+                    let mut task = AgentTask::new(agent_thread_id, TaskKind::Agent, &name);
+                    task.background = true;
+                    task.stoppable = true;
+                    task.started_at = at.unwrap_or(task.started_at);
+                    tasks.insert(agent_thread_id.clone(), task.clone());
+                    changed.push(task);
+                }
+                (g::SubAgentActivityKind::Completed | g::SubAgentActivityKind::Interrupted, Some(task))
+                    if !task.status.finished() =>
+                {
+                    let completed = matches!(kind, g::SubAgentActivityKind::Completed);
+                    task.finish(if completed { TaskStatus::Completed } else { TaskStatus::Stopped }, at);
+                    changed.push(task.clone());
+                }
+                _ => {}
+            }
+        }
         _ => {}
     }
-    tasks.retain(|_, task| !task.status.finished());
+    // Un sous-agent fini peut recevoir une suite : il reste suivi.
+    tasks.retain(|_, task| task.kind == TaskKind::Agent || !task.status.finished());
     changed
 }
 
@@ -465,6 +480,53 @@ struct State {
     closed: bool,
     /// Commandes et sous-agents en cours (`track_tasks`).
     tasks: HashMap<String, AgentTask>,
+    /// Tour en cours de chaque sous-agent, pour l’interrompre seul.
+    child_turns: HashMap<String, String>,
+}
+
+/// Suite d’un sous-agent (fil `thread`, autre que celui de la conversation) : ses outils vont dans sa tâche, sa réponse
+/// en devient le compte rendu. Rien n’atteint le fil de la conversation, ni la fin de son tour.
+fn track_child(state: &mut State, thread: &str, method: &str, params: &Value) -> Vec<HarnessEvent> {
+    let Some(task) = state.tasks.get_mut(thread).filter(|task| task.kind == TaskKind::Agent) else { return Vec::new() };
+    let before = task.clone();
+    let mut out = Vec::new();
+    match method {
+        "turn/started" => {
+            if let Some(turn) = params["turn"]["id"].as_str() {
+                state.child_turns.insert(thread.to_owned(), turn.to_owned());
+            }
+            task.restart();
+        }
+        "turn/completed" => {
+            state.child_turns.remove(thread);
+            if !task.status.finished() {
+                task.finish(task_status(params["turn"]["status"].as_str().unwrap_or("completed")), None);
+            }
+        }
+        "error" => {
+            if let Some(error) = error_notice(params).filter(|error| !error.will_retry) {
+                task.result = Some(error.message);
+            }
+        }
+        "item/started" | "item/completed" => {
+            let completed = method == "item/completed";
+            let item = serde_json::from_value::<g::ThreadItem>(params["item"].clone()).ok();
+            if let Some(g::ThreadItem::AgentMessageThreadItem { text, .. }) = &item {
+                if completed && !text.trim().is_empty() {
+                    task.result = Some(text.clone());
+                }
+            } else if let Some(activity) = item.and_then(|item| activity_from_item(&item, completed)) {
+                if activity.kind != ActivityKind::Analysis {
+                    out.push(HarnessEvent::TaskActivity { task_id: thread.to_owned(), activity });
+                }
+            }
+        }
+        _ => {}
+    }
+    if *task != before {
+        out.push(HarnessEvent::Task(task.clone()));
+    }
+    out
 }
 
 struct Inner {
@@ -505,6 +567,19 @@ impl Inner {
             return;
         }
         let params = &message["params"];
+        // Fil d’un sous-agent : il partage la connexion, pas la conversation.
+        if let Some(thread) = params["threadId"].as_str() {
+            let child = self.state.lock().ok().and_then(|mut state| {
+                let child = state.thread_id.as_deref().is_some_and(|main| main != thread);
+                child.then(|| track_child(&mut state, thread, method, params))
+            });
+            if let Some(events) = child {
+                for event in events {
+                    self.emit(event);
+                }
+                return;
+            }
+        }
         // Les derniers éléments d’un tour interrompu arriveraient dans le tour suivant.
         if let Some(turn) = params["turnId"].as_str() {
             if self.state.lock().is_ok_and(|state| state.interrupted.contains(turn)) {
@@ -689,7 +764,7 @@ impl Inner {
                 return;
             }
             state.closed = true;
-            stopped = state.tasks.drain().map(|(_, task)| task).collect();
+            stopped = state.tasks.drain().map(|(_, task)| task).filter(|task| !task.status.finished()).collect();
             state.approvals.drain().map(|(id, _)| id).collect()
         };
         for id in approvals {
@@ -909,6 +984,20 @@ impl Codex {
         };
         self.inner.emit(HarnessEvent::status(SessionStatus::Idle));
         result
+    }
+
+    /// Interrompt un seul sous-agent : le tour en cours de son fil.
+    pub async fn stop_task(&self, task: &str) -> AppResult<()> {
+        let turn = {
+            let state = self.inner.state.lock().map_err(|_| unavailable())?;
+            if state.closed {
+                return Err(AppError::new("La discussion Codex est fermée."));
+            }
+            state.child_turns.get(task).cloned()
+        };
+        let turn = turn.ok_or_else(|| AppError::new("Cette tâche ne s’arrête pas seule, ou elle est déjà terminée."))?;
+        let params = typed::<g::TurnInterruptParams>(json!({ "threadId": task, "turnId": turn }))?;
+        self.rpc.request("turn/interrupt", params).await.map(|_| ())
     }
 
     pub fn close(&self) {
@@ -1145,6 +1234,30 @@ mod tests {
         let wait = item(json!({ "type": "collabAgentToolCall", "id": "w1", "tool": "wait", "status": "completed",
             "senderThreadId": "t0", "receiverThreadIds": ["t1"], "agentsStates": { "t1": { "status": "completed", "message": "ok" } } }));
         assert_eq!(track_tasks(&mut tasks, &wait, true)[0].status, TaskStatus::Completed);
-        assert!(tasks.is_empty());
+        assert!(track_tasks(&mut tasks, &wait, true).is_empty());
+    }
+
+    #[test]
+    fn a_sub_agent_keeps_its_course_out_of_the_conversation() {
+        let mut state = State { thread_id: Some("main".into()), ..State::default() };
+        let started = serde_json::from_value::<g::ThreadItem>(json!({ "type": "subAgentActivity", "id": "call_1", "kind": "started",
+            "model": "gpt-6-luna", "reasoningEffort": "high", "agentThreadId": "t1", "agentPath": "/root/read_file", "startedAtMs": 7 }))
+        .unwrap();
+        let task = track_tasks(&mut state.tasks, &started, true).pop().unwrap();
+        assert_eq!((task.title.as_str(), task.background, task.stoppable, task.started_at), ("read file", true, true, 7));
+        assert!(track_child(&mut state, "inconnu", "turn/started", &json!({ "turn": { "id": "u0" } })).is_empty());
+        track_child(&mut state, "t1", "turn/started", &json!({ "turn": { "id": "u1" } }));
+        assert_eq!(state.child_turns["t1"], "u1");
+        let command = json!({ "item": { "type": "commandExecution", "id": "e1", "command": "cat a.txt", "cwd": "/projet",
+            "status": "completed", "aggregatedOutput": "bonjour", "commandActions": [], "source": "agent" } });
+        let events = track_child(&mut state, "t1", "item/completed", &command);
+        assert!(matches!(&events[..], [HarnessEvent::TaskActivity { task_id, activity }]
+            if task_id == "t1" && activity.content.as_deref() == Some("bonjour")));
+        let said = json!({ "item": { "type": "agentMessage", "id": "m1", "text": "bonjour" } });
+        assert!(matches!(&track_child(&mut state, "t1", "item/completed", &said)[..], [HarnessEvent::Task(task)]
+            if task.result.as_deref() == Some("bonjour")));
+        let ended = track_child(&mut state, "t1", "turn/completed", &json!({ "turn": { "id": "u1", "status": "completed" } }));
+        assert!(matches!(&ended[..], [HarnessEvent::Task(task)] if task.status == TaskStatus::Completed));
+        assert!(state.child_turns.is_empty());
     }
 }

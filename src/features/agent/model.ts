@@ -10,6 +10,7 @@ import type {
   Autonomy,
   PlanStep,
   Provider,
+  TaskActivity,
 } from "./harness";
 import { type ComposerReference, type ComposerReferenceMention, referenceInstructions } from "./lib/composerReferences";
 
@@ -182,6 +183,8 @@ export interface ConversationRuntime {
   queued: QueuedMessage[];
   /** Tâches de l’agent de la session (commandes de fond, sous-agents), en cours et finies. Non enregistrées. */
   tasks?: Record<string, AgentTask>;
+  /** Outils appelés par chaque sous-agent de `tasks`, du plus ancien au plus récent. Non enregistrés. */
+  taskActivities?: Record<string, TaskActivity[]>;
 }
 
 export interface QueuedMessage {

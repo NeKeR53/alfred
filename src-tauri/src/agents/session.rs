@@ -556,17 +556,38 @@ async fn cancel(args: &Value) -> AppResult<Value> {
     Ok(Value::Null)
 }
 
-/// Arrête une seule tâche de l’agent (commande de fond, sous-agent). Seul Claude Code le permet (`stop_task`) ; Codex
-/// n’offre aucun arrêt par tâche à un client de `codex app-server`, OpenCode n’annonce pas de tâches.
+/// Arrête une seule tâche de l’agent (commande de fond, sous-agent). Claude Code arrête les deux (`stop_task`) ;
+/// Codex et OpenCode n’interrompent seuls que leurs sous-agents (`AgentTask.stoppable`).
 async fn stop_task(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let task: String = arg(args, "taskId")?;
     super::simple_value("tâche", &task)?;
     match &entry(&handle)?.driver {
         Driver::Claude(claude) => claude.stop_task(&task).await,
-        _ => Err(AppError::new("Cet agent ne sait pas arrêter une tâche seule. Interrompez sa réponse.")),
+        Driver::Codex(codex) => codex.stop_task(&task).await,
+        Driver::Opencode(opencode) => opencode.stop_task(&task).await,
     }?;
     Ok(Value::Null)
+}
+
+/// Fin de la sortie d’une commande de fond (`AgentTask.output`), lue dans le fichier que le harnais a annoncé. Avec
+/// `known` (taille déjà lue), répond quand la sortie change, ou après `task_output::WAIT` : l’interface n’a pas de
+/// minuterie.
+async fn task_output(args: &Value) -> AppResult<Value> {
+    let handle: String = arg(args, "handle")?;
+    let task: String = arg(args, "taskId")?;
+    super::simple_value("tâche", &task)?;
+    let path = match &entry(&handle)?.driver {
+        Driver::Claude(claude) => claude.task_output(&task),
+        Driver::Opencode(opencode) => opencode.task_output(&task),
+        Driver::Codex(_) => None,
+    };
+    let path = path.ok_or_else(|| AppError::new("La sortie de cette tâche n’est pas lisible."))?;
+    let known: Option<u64> = crate::error::opt_arg(args, "known")?;
+    let (text, size) = super::task_output::changed(path, known)
+        .await
+        .map_err(|error| AppError::new(format!("Sortie de la tâche illisible : {error}")))?;
+    Ok(serde_json::json!({ "text": text, "size": size }))
 }
 
 /// Ferme la session et arrête son CLI ; une poignée inconnue est déjà fermée. `owner` : l’interface qui la ferme ;
@@ -631,6 +652,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.answer" => answer(args).await,
         "agents.cancel" => cancel(args).await,
         "agents.stopTask" => stop_task(args).await,
+        "agents.taskOutput" => task_output(args).await,
         "agents.close" => close(state, args).await,
         "agents.models" => models(args).await,
         _ => return None,

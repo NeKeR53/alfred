@@ -127,7 +127,7 @@ const actionLines = (action: ActivityAction) =>
 const FILE_TITLE = /^(Read|Lire|Lecture de|Edited|Modified|Modifié)\s+(\S+)(.*)$/i;
 
 /** Lignes Socle d’une activité : une par fichier touché, le fichier s’ouvrant d’un clic ; sinon une seule. */
-function activityItems(activity: Activity, onOpenFile?: (path: string) => void): ActivityItem[] {
+export function activityItems(activity: Activity, onOpenFile?: (path: string) => void): ActivityItem[] {
   const actions = fileActions(activity);
   if (!actions.length) return [activityItem(activity, onOpenFile)];
   return actions.map((action, index) => {

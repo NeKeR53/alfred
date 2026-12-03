@@ -13,6 +13,7 @@ import type {
   InputFile,
   Provider,
   SessionOptions,
+  TaskOutput,
 } from "./types";
 
 /** Options d’une session ; un appel unique n’a ni outil, ni demande d’accord, ni trace dans l’historique du CLI. */
@@ -189,10 +190,9 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
         }
       : {}),
     answer: (approvalId, optionId) => invoke<void>("agents.answer", { handle, approvalId, optionId }),
-    // Seul Claude Code arrête une tâche seule (requête de contrôle `stop_task`).
-    ...(options.provider === "claude"
-      ? { stopTask: (taskId: string) => invoke<void>("agents.stopTask", { handle, taskId }) }
-      : {}),
+    stopTask: (taskId) => invoke<void>("agents.stopTask", { handle, taskId }),
+    taskOutput: (taskId, known) =>
+      invoke<TaskOutput>("agents.taskOutput", { handle, taskId, ...(known === undefined ? {} : { known }) }),
     cancel: () => invoke<void>("agents.cancel", { handle }),
     close,
   };

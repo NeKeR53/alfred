@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { type BackgroundTask, BackgroundTasks, type DetailSection } from "socle-ui";
+import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask, Link } from "socle-ui";
 import { notify } from "../../../shell/notifications";
-import type { AgentTask } from "../harness";
-import type { ConversationHeader } from "../model";
+import { activityItems } from "../Activities";
+import type { AgentTask, TaskActivity } from "../harness";
+import type { Conversation, ConversationHeader } from "../model";
 import type { ConversationState } from "../summary";
+import { TaskDetail, turnActivity } from "./TaskDetail";
 
 /**
  * Délégués d’une coordinatrice, comme tâches de fond de sa conversation : en cours tant que leur conversation
@@ -32,6 +34,10 @@ export function delegateTasks(
     });
 }
 
+/** Conversation d’un délégué, d’après sa tâche. */
+const delegateOf = (task: AgentTask) =>
+  task.taskId.startsWith("delegue:") ? task.taskId.slice("delegue:".length) : undefined;
+
 /** Une commande qui bloque la réponse ne compte comme tâche qu’au-delà de cette durée : un `ls` n’est pas une tâche. */
 export const LONG_COMMAND_MS = 5000;
 
@@ -43,8 +49,10 @@ export function shownTasks(tasks: readonly AgentTask[], now: number) {
   const long = (task: AgentTask) => (task.endedAt ?? now) - task.startedAt >= LONG_COMMAND_MS;
   const shown = tasks.filter((task) => task.background || task.kind === "agent" || long(task));
   const running = shown.filter((task) => task.status === "running").sort((a, b) => a.startedAt - b.startedAt);
-  const finished = shown.filter((task) => task.status !== "running");
-  return { running, finished: finished.length, failed: finished.filter((task) => task.status === "failed").length };
+  const finished = shown
+    .filter((task) => task.status !== "running")
+    .sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt));
+  return { running, finished };
 }
 
 /**
@@ -68,18 +76,42 @@ export function useTaskClock(tasks: readonly AgentTask[]) {
   return Date.now();
 }
 
+/** Tâches finies listées : les plus récentes ; le compte les dit toutes. */
+export const SHOWN_FINISHED = 50;
+
+/** Étape en cours d’un sous-agent : son dernier outil encore ouvert, sinon son dernier outil. */
+export function taskStep(task: AgentTask, activities: readonly TaskActivity[] = []): string | undefined {
+  if (task.status !== "running") return undefined;
+  const last = [...activities].reverse().find((activity) => activity.status === "running") ?? activities.at(-1);
+  if (!last) return undefined;
+  const item = activityItems(turnActivity(task, last)).at(-1);
+  return item && [item.verb, item.object].filter(Boolean).join(" ");
+}
+
 /**
  * Section « Tâches en arrière-plan » du panneau de la conversation : commandes de fond, sous-agents et commandes
- * longues, chacune avec sa durée et son bouton d’arrêt quand l’agent sait l’arrêter seule (Claude Code) ; puis le
- * compte des tâches finies et des échecs. Rien tant qu’aucune tâche n’a été vue.
+ * longues. Une tâche en cours dit sa durée et son étape, s’arrête quand l’agent sait l’arrêter seule, et se déplie sur
+ * son déroulé ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
  */
 export function tasksSection(
   tasks: readonly AgentTask[],
   now: number,
-  onStop: (taskId: string) => Promise<void>,
+  {
+    conversation,
+    activities = {},
+    onStop,
+    onOpen,
+  }: {
+    conversation: Conversation;
+    /** Outils de chaque sous-agent (`ConversationRuntime.taskActivities`). */
+    activities?: Readonly<Record<string, TaskActivity[]>>;
+    onStop: (taskId: string) => Promise<void>;
+    /** Ouvre la conversation d’un délégué. */
+    onOpen: (conversationId: string) => void;
+  },
 ): DetailSection | undefined {
-  const { running, finished, failed } = shownTasks(tasks, now);
-  if (!running.length && !finished) return undefined;
+  const { running, finished } = shownTasks(tasks, now);
+  if (!running.length && !finished.length) return undefined;
   const stop = (task: AgentTask) => () =>
     onStop(task.taskId).catch((error: unknown) => {
       notify({
@@ -88,17 +120,41 @@ export function tasksSection(
         tone: "error",
       });
     });
+  const common = (task: AgentTask) => {
+    const delegate = delegateOf(task);
+    return {
+      id: task.taskId,
+      title: task.title,
+      kind: task.kind,
+      startedAt: task.startedAt,
+      detail: delegate ? (
+        <Link onPress={() => onOpen(delegate)}>Ouvrir la conversation</Link>
+      ) : (
+        <TaskDetail conversation={conversation} task={task} activities={activities[task.taskId]} />
+      ),
+    };
+  };
   const items: BackgroundTask[] = running.map((task) => ({
-    id: task.taskId,
-    title: task.title,
-    kind: task.kind,
-    startedAt: task.startedAt,
+    ...common(task),
+    step: taskStep(task, activities[task.taskId]),
     ...(task.stoppable ? { onStop: stop(task) } : {}),
+  }));
+  const history: FinishedBackgroundTask[] = finished.slice(0, SHOWN_FINISHED).map((task) => ({
+    ...common(task),
+    status: task.status === "failed" ? "error" : task.status === "stopped" ? "stopped" : "done",
+    endedAt: task.endedAt ?? task.startedAt,
   }));
   return {
     id: "conversation-tasks",
     title: "Tâches en arrière-plan",
     summary: running.length ? { label: `${running.length} en cours`, tone: "info" } : undefined,
-    content: <BackgroundTasks tasks={items} finished={finished} failed={failed} />,
+    content: (
+      <BackgroundTasks
+        tasks={items}
+        history={history}
+        finished={finished.length}
+        failed={finished.filter((task) => task.status === "failed").length}
+      />
+    ),
   };
 }

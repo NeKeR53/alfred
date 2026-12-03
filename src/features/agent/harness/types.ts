@@ -68,11 +68,20 @@ export type HarnessEvent =
   /** Plan de l’agent, en entier à chaque mise à jour (`TodoWrite`, `update_plan`, `todowrite`) : il remplace le précédent. */
   | { type: "plan"; steps: PlanStep[] }
   /** Tâche de l’agent qui dure (commande de fond, sous-agent, commande en cours) : son état entier à chaque changement. */
-  | ({ type: "task" } & AgentTask);
+  | ({ type: "task" } & AgentTask)
+  /** Outil appelé par un sous-agent : il se montre dans sa tâche, jamais dans le fil. */
+  | { type: "taskActivity"; taskId: string; activity: TaskActivity };
+
+/** Fin de la sortie d’une commande et taille lue, à redonner pour attendre la suite. */
+export type TaskOutput = { text: string; size: number };
+
+/** Outil d’un sous-agent, tel que le harnais l’annonce. */
+export type TaskActivity = Omit<Extract<HarnessEvent, { type: "activity" }>, "type">;
 
 /**
  * Tâche de l’agent, suivie par Rust : commande lancée en arrière-plan, sous-agent, ou commande qui bloque la réponse
- * (`background` faux). `stoppable` : Alfred sait l’arrêter seule (Claude Code, requête `stop_task`).
+ * (`background` faux). `stoppable` : Alfred sait l’arrêter seule (toute tâche de Claude Code, un sous-agent de Codex ou
+ * d’OpenCode).
  */
 export interface AgentTask {
   taskId: string;
@@ -84,6 +93,14 @@ export interface AgentTask {
   startedAt: number;
   endedAt?: number;
   stoppable: boolean;
+  /** Vrai si la sortie se lit pendant que la tâche tourne (`HarnessSession.taskOutput`). */
+  output?: boolean;
+  /** Mission donnée au sous-agent, ou commande lancée. */
+  detail?: string;
+  /** Compte rendu du sous-agent, ou fin de la sortie d’une commande finie. */
+  result?: string;
+  /** Activité du fil qui a lancé la tâche : elle porte la commande et sa sortie. */
+  itemId?: string;
 }
 
 /** Étape du plan de l’agent. */
@@ -117,6 +134,8 @@ export interface HarnessSession {
   answer(approvalId: string, optionId: string): Promise<void>;
   /** Arrête une seule tâche de l’agent (`AgentTask.stoppable`), quand le harnais le permet. */
   stopTask?(taskId: string): Promise<void>;
+  /** Fin de la sortie d’une commande de fond (`AgentTask.output`) ; avec `known`, dès que sa taille a changé. */
+  taskOutput?(taskId: string, known?: number): Promise<TaskOutput>;
   cancel(): Promise<void>;
   close(): Promise<void>;
 }

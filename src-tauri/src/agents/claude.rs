@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
-    now_ms, plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
+    plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Sink};
@@ -253,8 +253,49 @@ struct State {
     cli_error: Option<String>,
     /// Tâches de l’agent en cours (`task_started`), par identifiant de tâche du CLI.
     tasks: HashMap<String, AgentTask>,
+    /// Appel d’outil qui a lancé un sous-agent → tâche qui montre son déroulé (la sienne, ou celle du sous-agent qui
+    /// l’a lancé).
+    owners: HashMap<String, String>,
+    /// Outils en cours des sous-agents, avec leur tâche.
+    child_activities: HashMap<String, (String, Activity)>,
+    /// Fichiers de sortie des commandes de fond.
+    outputs: HashMap<String, std::path::PathBuf>,
     /// Requêtes de contrôle d’Alfred (`stop_task`) qui attendent leur réponse.
     controls: HashMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>,
+}
+
+impl State {
+    /// Retient quelle tâche montre le déroulé du sous-agent lancé par un appel d’outil (`task_started`).
+    fn own(&mut self, message: &Value) {
+        let (true, Some(id), Some(tool)) =
+            (message["subtype"] == "task_started", message["task_id"].as_str(), message["tool_use_id"].as_str())
+        else {
+            return;
+        };
+        if message["task_type"] != "local_agent" {
+            return;
+        }
+        // Lancé par un sous-agent : il se montre dans la tâche de celui-ci.
+        let through = self.child_activities.get(tool).map(|(task, _)| task.clone());
+        self.owners.insert(tool.to_owned(), through.unwrap_or_else(|| id.to_owned()));
+    }
+
+    /// Commande de fond lancée par l’outil `tool` : sa commande et son fichier de sortie, annoncé dans le résultat
+    /// (« Output is being written to: … »). Rend la tâche complétée.
+    fn background_output(&mut self, tool: &str, command: Option<&str>, result: &str) -> Option<AgentTask> {
+        let task = self
+            .tasks
+            .values_mut()
+            .find(|task| task.kind == TaskKind::Command && task.item_id.as_deref() == Some(tool))?;
+        let path = result.split_once("is being written to: ")?.1;
+        let path = &path[..path.find(".output")? + ".output".len()];
+        let file = super::task_output::output_file(&task.task_id, path)?;
+        task.output = true;
+        task.detail = task.detail.take().or_else(|| command.map(str::to_owned));
+        let task = task.clone();
+        self.outputs.insert(task.task_id.clone(), file);
+        Some(task)
+    }
 }
 
 /// État d’une tâche lu dans Claude Code : `completed`, `failed`, `stopped` (ou `killed` dans un `task_updated`).
@@ -280,17 +321,11 @@ pub(super) fn track_task(tasks: &mut HashMap<String, AgentTask>, message: &Value
                 return None;
             }
             let kind = if message["task_type"] == "local_agent" { TaskKind::Agent } else { TaskKind::Command };
-            let title = message["description"].as_str().map(str::trim).filter(|text| !text.is_empty()).unwrap_or("Tâche");
-            let task = AgentTask {
-                task_id: id.to_owned(),
-                kind,
-                title: title.to_owned(),
-                background: message["is_backgrounded"] == true,
-                status: TaskStatus::Running,
-                started_at: now_ms(),
-                ended_at: None,
-                stoppable: true,
-            };
+            let mut task = AgentTask::new(id, kind, message["description"].as_str().unwrap_or_default());
+            task.background = message["is_backgrounded"] == true;
+            task.stoppable = true;
+            task.detail = message["prompt"].as_str().map(str::to_owned);
+            task.item_id = message["tool_use_id"].as_str().map(str::to_owned);
             tasks.insert(id.to_owned(), task.clone());
             Some(task)
         }
@@ -302,21 +337,24 @@ pub(super) fn track_task(tasks: &mut HashMap<String, AgentTask>, message: &Value
                 task.background = background;
             }
             if let Some(status) = patch["status"].as_str().and_then(task_status).filter(|status| status.finished()) {
-                task.finish(status, patch["end_time"].as_u64());
+                if !task.status.finished() {
+                    task.finish(status, patch["end_time"].as_u64());
+                }
             }
-            let task = task.clone();
-            if task.status.finished() {
-                tasks.remove(id);
-            }
-            (task != before).then_some(task)
+            // Finie, elle attend encore son `task_notification`, qui porte le compte rendu.
+            (*task != before).then(|| task.clone())
         }
         "task_notification" => {
             let mut task = tasks.remove(id)?;
+            let before = task.clone();
             let status = message["status"].as_str().and_then(task_status).unwrap_or(TaskStatus::Completed);
             if !task.status.finished() {
                 task.finish(if status.finished() { status } else { TaskStatus::Completed }, None);
             }
-            Some(task)
+            if task.kind == TaskKind::Agent {
+                task.result = message["summary"].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+            }
+            (task != before).then_some(task)
         }
         _ => None,
     }
@@ -396,8 +434,21 @@ impl Inner {
         };
         match message["type"].as_str() {
             Some("system") if message["task_id"].is_string() => {
-                let task = self.state.lock().ok().and_then(|mut state| track_task(&mut state.tasks, &message));
-                if let Some(task) = task {
+                let (task, output) = match self.state.lock() {
+                    Ok(mut state) => {
+                        state.own(&message);
+                        let task = track_task(&mut state.tasks, &message);
+                        let ended = task.as_ref().filter(|task| task.status.finished());
+                        let output = ended.and_then(|task| state.outputs.get(&task.task_id).cloned());
+                        (task, output)
+                    }
+                    Err(_) => return,
+                };
+                if let Some(mut task) = task {
+                    // La sortie d’une commande finie reste lisible après la session. Lecture bornée, sur le fil du CLI.
+                    if let Some(path) = output {
+                        task.result = super::task_output::tail(&path).ok().filter(|text| !text.trim().is_empty());
+                    }
                     self.emit(HarnessEvent::Task(task));
                 }
             }
@@ -429,6 +480,10 @@ impl Inner {
                     }
                 }
             }
+            // Message d’un sous-agent : il va dans sa tâche, jamais dans le fil.
+            Some("stream_event" | "assistant" | "user") if message["parent_tool_use_id"].is_string() => {
+                self.handle_child(&message)
+            }
             Some("stream_event") => self.handle_stream(&message["event"]),
             Some("assistant") => self.handle_assistant(&message["message"], &message["error"]),
             // Écho d’un message de l’utilisateur (`--replay-user-messages`) : Claude Code l’a reçu.
@@ -443,6 +498,40 @@ impl Inner {
             }
             Some("result") => self.handle_result(&message),
             _ => {}
+        }
+    }
+
+    /// Outils d’un sous-agent, montrés dans sa tâche. Son texte et ses listes de tâches restent à lui ; son compte rendu
+    /// arrive avec la fin de la tâche (`task_notification`).
+    fn handle_child(&self, message: &Value) {
+        let mut out = Vec::new();
+        if let Ok(mut state) = self.state.lock() {
+            let owner = message["parent_tool_use_id"].as_str().and_then(|id| state.owners.get(id).cloned());
+            let Some(task_id) = owner else { return };
+            for block in message["message"]["content"].as_array().into_iter().flatten() {
+                match block["type"].as_str() {
+                    Some("tool_use") => {
+                        let Some(id) = block["id"].as_str() else { continue };
+                        let name = block["name"].as_str().unwrap_or("outil");
+                        if let ToolUse::Activity(activity) = tool_use(id, name, &block["input"]) {
+                            state.child_activities.insert(id.to_owned(), (task_id.clone(), activity.clone()));
+                            out.push(HarnessEvent::TaskActivity { task_id: task_id.clone(), activity });
+                        }
+                    }
+                    Some("tool_result") => {
+                        let Some(id) = block["tool_use_id"].as_str() else { continue };
+                        let Some((task_id, mut activity)) = state.child_activities.remove(id) else { continue };
+                        activity.content = result_text(&block["content"]).or(activity.content);
+                        activity.status =
+                            if block["is_error"] == true { ActivityStatus::Failed } else { ActivityStatus::Completed };
+                        out.push(HarnessEvent::TaskActivity { task_id, activity });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for event in out {
+            self.emit(event);
         }
     }
 
@@ -560,6 +649,9 @@ impl Inner {
                 }
                 let Some(mut activity) = state.activities.remove(id) else { continue };
                 if let Some(output) = result_text(&block["content"]) {
+                    if let Some(task) = state.background_output(id, activity.detail.as_deref(), &output) {
+                        out.push(HarnessEvent::Task(task));
+                    }
                     activity.content = Some(output);
                 }
                 activity.status =
@@ -663,7 +755,7 @@ impl Inner {
             state.closed = true;
             let mut out = Self::settle(&mut state);
             // Les tâches de fond meurent avec le CLI.
-            out.extend(state.tasks.drain().map(|(_, mut task)| {
+            out.extend(state.tasks.drain().filter(|(_, task)| !task.status.finished()).map(|(_, mut task)| {
                 task.finish(TaskStatus::Stopped, None);
                 HarnessEvent::Task(task)
             }));
@@ -846,7 +938,7 @@ impl Claude {
             if state.closed {
                 return Err(AppError::new("La conversation Claude Code est fermée."));
             }
-            if !state.tasks.contains_key(task_id) {
+            if state.tasks.get(task_id).is_none_or(|task| task.status.finished()) {
                 return Err(AppError::new("Cette tâche est déjà terminée."));
             }
             state.sequence += 1;
@@ -880,6 +972,11 @@ impl Claude {
                 Err(AppError::new("Claude Code n’a pas répondu à la demande d’arrêt."))
             }
         }
+    }
+
+    /// Fichier de sortie d’une commande de fond, dit par le CLI.
+    pub fn task_output(&self, task_id: &str) -> Option<std::path::PathBuf> {
+        self.inner.state.lock().ok()?.outputs.get(task_id).cloned()
     }
 
     pub fn close(&self) {

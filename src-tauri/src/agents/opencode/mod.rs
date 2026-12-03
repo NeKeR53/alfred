@@ -15,8 +15,9 @@
 mod generated;
 mod mapping;
 mod server;
+mod tasks;
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
@@ -131,7 +132,9 @@ struct State {
     last_seq: Option<i64>,
     /// Message de l’utilisateur de la demande en cours : point de départ d’un rattrapage.
     user_message_id: Option<String>,
-    permissions: HashSet<String>,
+    /// Demandes d’accord en attente, et la session qui les pose (la conversation ou un sous-agent).
+    permissions: HashMap<String, String>,
+    tasks: tasks::Tasks,
 }
 
 pub struct OpenCode {
@@ -217,7 +220,7 @@ impl OpenCode {
             self.on_permission(&event.data);
         } else if event.kind == "permission.replied" {
             if let (Ok(mut state), Some(id)) = (self.state.lock(), event.data["requestID"].as_str()) {
-                if state.permissions.remove(id) {
+                if state.permissions.remove(id).is_some() {
                     self.emit(HarnessEvent::ApprovalClosed { id: id.to_owned() });
                 }
             }
@@ -229,13 +232,55 @@ impl OpenCode {
         }
     }
 
+    /// Événement hors de la conversation : session d’un sous-agent, commande de fond.
+    fn handle_side_event(self: &Arc<Self>, event: &ServerEvent) {
+        let (events, child) = match self.state.lock() {
+            Ok(mut state) => {
+                let events = state.tasks.map(&self.id, event);
+                (events, event.session_id.as_deref().is_some_and(|session| state.tasks.owns(session)))
+            }
+            Err(_) => return,
+        };
+        for event in events {
+            self.emit(event);
+        }
+        // La demande d’accord d’un sous-agent attend une réponse comme celles de la conversation.
+        if child && event.kind == "permission.asked" {
+            self.on_permission(&event.data);
+        } else if child && event.kind == "permission.replied" {
+            if let (Ok(mut state), Some(id)) = (self.state.lock(), event.data["requestID"].as_str()) {
+                if state.permissions.remove(id).is_some() {
+                    self.emit(HarnessEvent::ApprovalClosed { id: id.to_owned() });
+                }
+            }
+        }
+    }
+
+    /// Interrompt un seul sous-agent : sa session. OpenCode n’arrête pas une commande de fond seule.
+    pub async fn stop_task(&self, task: &str) -> AppResult<()> {
+        if !self.state.lock().is_ok_and(|state| state.tasks.stoppable(task)) {
+            return Err(AppError::new("Cette tâche ne s’arrête pas seule, ou elle est déjà terminée."));
+        }
+        self.server.api.session_interrupt(&typed(task)?, None).await.map_err(api_error)?;
+        Ok(())
+    }
+
+    /// Fichier de sortie d’une commande de fond.
+    pub fn task_output(&self, task: &str) -> Option<std::path::PathBuf> {
+        self.state.lock().ok()?.tasks.output(task)
+    }
+
     /// Fin de l’exécution en cours : une seule fois, même si le direct et un rattrapage la voient.
     fn finish(&self, end: ExecutionEnd) {
         if !self.running.send_replace(false) {
             return;
         }
         let pending: Vec<String> =
-            self.state.lock().map(|mut state| state.permissions.drain().collect()).unwrap_or_default();
+            // Un sous-agent de fond survit au tour : ses demandes attendent encore.
+            self.state
+                .lock()
+                .map(|mut state| state.permissions.extract_if(|_, asker| *asker == self.id).map(|(id, _)| id).collect())
+                .unwrap_or_default();
         for id in pending {
             self.emit(HarnessEvent::ApprovalClosed { id });
         }
@@ -247,6 +292,7 @@ impl OpenCode {
 
     fn on_permission(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
+        let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
         let decision = match (self.one_shot, self.autonomy) {
             (true, _) | (_, Autonomy::Workspace) => Some("reject"),
             (_, Autonomy::Auto) => Some("once"),
@@ -256,11 +302,11 @@ impl OpenCode {
             Some(decision) => {
                 let session = self.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = session.reply(&request.id, decision).await;
+                    let _ = session.reply(&asker, &request.id, decision).await;
                 });
             }
             None => {
-                let fresh = self.state.lock().map(|mut state| state.permissions.insert(request.id.clone())).unwrap_or(false);
+                let fresh = self.state.lock().map(|mut state| state.permissions.insert(request.id.clone(), asker).is_none()).unwrap_or(false);
                 if fresh {
                     self.emit(HarnessEvent::Approval { request });
                 }
@@ -268,9 +314,9 @@ impl OpenCode {
         }
     }
 
-    async fn reply(&self, id: &str, decision: &str) -> AppResult<()> {
+    async fn reply(&self, session: &str, id: &str, decision: &str) -> AppResult<()> {
         let reply: types::SessionPermissionReplyBody = body(json!({ "decision": decision }))?;
-        self.server.api.session_permission_reply(&self.opencode_id()?, &typed(id)?, &reply).await.map_err(api_error)?;
+        self.server.api.session_permission_reply(&typed(session)?, &typed(id)?, &reply).await.map_err(api_error)?;
         if let Ok(mut state) = self.state.lock() {
             state.permissions.remove(id);
         }
@@ -354,11 +400,11 @@ impl OpenCode {
     }
 
     pub async fn answer(&self, approval: &str, option: &str) -> AppResult<()> {
-        let pending = self.state.lock().map(|state| state.permissions.contains(approval)).unwrap_or(false);
-        if !pending || !["once", "always", "reject"].contains(&option) {
-            return Err(AppError::new("Cette demande d’accord n’est plus en attente."));
-        }
-        self.reply(approval, option).await
+        let asker = self.state.lock().ok().and_then(|state| state.permissions.get(approval).cloned());
+        let asker = asker
+            .filter(|_| ["once", "always", "reject"].contains(&option))
+            .ok_or_else(|| AppError::new("Cette demande d’accord n’est plus en attente."))?;
+        self.reply(&asker, approval, option).await
     }
 
     pub async fn cancel(&self) -> AppResult<()> {
@@ -494,6 +540,8 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
                         if let Some(event) = ServerEvent::parse(&payload) {
                             if event.session_id.as_deref() == Some(live.id.as_str()) {
                                 live.handle_event(&event);
+                            } else {
+                                live.handle_side_event(&event);
                             }
                         }
                     }
@@ -507,6 +555,10 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
             if live.server.exited() {
                 live.stopped.store(true, Ordering::SeqCst);
                 live.running.send_replace(false);
+                let stopped = live.state.lock().map(|mut state| state.tasks.stop_all()).unwrap_or_default();
+                for event in stopped {
+                    live.emit(event);
+                }
                 live.emit(HarnessEvent::error("OpenCode s’est arrêté. Envoyer un message relance la conversation."));
                 live.emit(HarnessEvent::status(SessionStatus::Closed));
                 on_exit();

@@ -22,6 +22,8 @@ import {
   type HarnessSession,
   PROVIDER_LABEL,
   type Provider,
+  type TaskActivity,
+  type TaskOutput,
   usableProvider,
 } from "./harness";
 import { finishReading, readAlong } from "./liveReading";
@@ -73,6 +75,24 @@ function keepTasks(tasks: Record<string, AgentTask>): Record<string, AgentTask> 
   const finished = all.filter((task) => task.status !== "running").sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
   const kept = [...all.filter((task) => task.status === "running"), ...finished].slice(0, MAX_KEPT_TASKS);
   return Object.fromEntries(kept.map((task) => [task.taskId, task]));
+}
+
+/** Outils gardés par sous-agent : les plus récents. */
+export const MAX_TASK_ACTIVITIES = 100;
+
+/** Outil d’un sous-agent, ajouté ou mis à jour : le détail reçu au début reste si la suite ne le redonne pas. */
+function keepTaskActivity(known: readonly TaskActivity[], activity: TaskActivity): TaskActivity[] {
+  const previous = known.find((item) => item.itemId === activity.itemId);
+  const content = activity.content ?? previous?.content;
+  const next: TaskActivity = {
+    ...activity,
+    detail: activity.detail ?? previous?.detail,
+    actions: activity.actions ?? previous?.actions,
+    ...(content === undefined ? {} : { content: boundedActivityContent(content, activity.kind) }),
+  };
+  return previous
+    ? known.map((item) => (item === previous ? next : item))
+    : [...known, next].slice(-MAX_TASK_ACTIVITIES);
 }
 
 export interface NewConversation {
@@ -180,6 +200,8 @@ interface AgentState {
   cancel: (id: string) => Promise<void>;
   /** Arrête une seule tâche de l’agent (commande de fond, sous-agent) ; rejette si le harnais ne sait pas le faire. */
   stopTask: (id: string, taskId: string) => Promise<void>;
+  /** Fin de la sortie d’une commande de fond, tant que la session de la conversation est ouverte. */
+  taskOutput: (id: string, taskId: string, known?: number) => Promise<TaskOutput>;
   answerApproval: (id: string, approvalId: string, optionId: string) => Promise<void>;
   answerQuestion: (id: string, requestId: string, result: unknown, error?: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -894,7 +916,22 @@ export const useAgents = create<AgentState>((set, get) => {
         return;
       case "task": {
         const { type: _type, ...task } = event;
-        patchRuntime(id, (runtime) => ({ ...runtime, tasks: keepTasks({ ...runtime.tasks, [task.taskId]: task }) }));
+        patchRuntime(id, (runtime) => {
+          const tasks = keepTasks({ ...runtime.tasks, [task.taskId]: task });
+          const activities = Object.entries(runtime.taskActivities ?? {}).filter(([key]) => tasks[key]);
+          return { ...runtime, tasks, taskActivities: Object.fromEntries(activities) };
+        });
+        return;
+      }
+      case "taskActivity": {
+        const { taskId, activity } = event;
+        patchRuntime(id, (runtime) => ({
+          ...runtime,
+          taskActivities: {
+            ...runtime.taskActivities,
+            [taskId]: keepTaskActivity(runtime.taskActivities?.[taskId] ?? [], activity),
+          },
+        }));
         return;
       }
       case "approval": {
@@ -1674,6 +1711,12 @@ export const useAgents = create<AgentState>((set, get) => {
       const session = sessions.get(id)?.session;
       if (!session?.stopTask) throw new Error("Cet agent ne sait pas arrêter une tâche seule. Interrompez sa réponse.");
       await session.stopTask(taskId);
+    },
+
+    async taskOutput(id, taskId, known) {
+      const session = sessions.get(id)?.session;
+      if (!session?.taskOutput) throw new Error("La session de l’agent est fermée.");
+      return session.taskOutput(taskId, known);
     },
 
     async answerApproval(id, approvalId, optionId) {

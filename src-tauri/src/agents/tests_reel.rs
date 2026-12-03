@@ -240,6 +240,73 @@ async fn background_tasks(provider: &str) {
     run.close().await;
 }
 
+/// Déroulé des sous-agents : ses outils et son compte rendu arrivent dans sa tâche (`taskActivity`, `task`), jamais dans
+/// le fil ; sa fin ne termine pas le tour de la conversation. La commande de fond rend sa sortie (`agents.taskOutput`).
+async fn task_course(provider: &str, ask: &str, command: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "girafe-7391").unwrap();
+    let mut extra = model(provider);
+    if let Ok(chosen) = std::env::var("ALFRED_TEST_MODEL") {
+        extra["model"] = json!(chosen);
+    }
+    extra["autonomy"] = json!("auto");
+    let mut run = start(provider, dir.path().to_str().unwrap(), extra).await;
+    run.send(ask).await;
+    let of = |event: &Value, kind: &str| event["type"] == "task" && event["kind"] == kind;
+    let mut seen = run.until(|event| of(event, "agent") && event["status"] != "running" && event["result"].is_string()).await;
+    let agent = seen.last().unwrap().clone();
+    assert_eq!(agent["status"], "completed", "{provider} : {agent}");
+    assert!(agent["result"].as_str().unwrap().contains("girafe-7391"), "{provider} : {agent}");
+    let id = agent["taskId"].as_str().unwrap();
+    let tools: Vec<&Value> = seen.iter().filter(|event| event["type"] == "taskActivity" && event["taskId"] == id).collect();
+    assert!(tools.iter().any(|event| event["activity"]["status"] == "completed"), "{provider} : pas d’outil : {seen:?}");
+    let inner: Vec<String> = tools.iter().map(|event| event["activity"]["itemId"].to_string()).collect();
+    assert!(
+        !seen.iter().any(|event| event["type"] == "activity" && inner.contains(&event["itemId"].to_string())),
+        "{provider} : outil du sous-agent dans le fil"
+    );
+    if command {
+        if !seen.iter().any(|event| of(event, "command") && event["output"] == true) {
+            seen = run.until(|event| of(event, "command") && event["output"] == true).await;
+        }
+        let shell = seen.iter().rfind(|event| of(event, "command") && event["output"] == true).unwrap()["taskId"].clone();
+        let mut text = String::new();
+        for _ in 0..40 {
+            let read = session::handle(&run.state, "agents.taskOutput", &json!({ "handle": run.handle, "taskId": shell })).await.unwrap();
+            text = read.ok().and_then(|value| value["text"].as_str().map(str::to_owned)).unwrap_or_default();
+            if text.contains("ligne 1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert!(text.contains("ligne 1"), "{provider} : sortie {text:?}");
+    }
+    run.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code et son modèle"]
+async fn claude_deroule_des_taches() {
+    task_course("claude", "Lance un sous-agent en arrière-plan (outil Agent, run_in_background) qui exécute `sleep 4` puis lit \
+        a.txt et répond son contenu exact. Lance aussi avec Bash run_in_background : `for i in 1 2 3 4; do echo ligne $i; sleep 3; done`. \
+        Réponds ensuite « lancé ».", true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Codex et son modèle"]
+async fn codex_deroule_des_taches() {
+    task_course("codex", "Use spawn_agent to launch one sub-agent whose task is: run `sleep 4`, then `cat a.txt`, and reply with its \
+        exact content. Wait for it, then answer done.", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai OpenCode et son modèle"]
+async fn opencode_deroule_des_taches() {
+    task_course("opencode", "Launch one background subagent (subagent tool, background true) whose task is: run 'sleep 4' then 'cat a.txt' \
+        in shell and reply with the exact content. Also run with the shell tool, background true: \
+        for i in 1 2 3 4; do echo ligne $i; sleep 2; done. Then answer done.", true).await;
+}
+
 /// Une image jointe au message : l’agent la reçoit et répond, sans que la session tombe. `ALFRED_TEST_IMAGE` remplace
 /// le PNG rouge par un fichier ; `ALFRED_TEST_MODEL` choisit le modèle (celui de l’utilisateur, par exemple).
 async fn image(provider: &str) {

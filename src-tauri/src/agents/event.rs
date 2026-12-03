@@ -249,6 +249,17 @@ pub struct AgentTask {
     pub ended_at: Option<u64>,
     /// Vrai si Alfred sait arrêter cette tâche seule (`agents.stopTask`).
     pub stoppable: bool,
+    /// Vrai si la sortie se lit pendant que la tâche tourne (`agents.taskOutput`).
+    pub output: bool,
+    /// Mission donnée au sous-agent, ou commande lancée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Compte rendu du sous-agent, ou fin de la sortie d’une commande finie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    /// Activité du fil qui a lancé la tâche : elle porte la commande et sa sortie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
 }
 
 /// Heure courante en millisecondes depuis l’époque Unix.
@@ -257,6 +268,32 @@ pub fn now_ms() -> u64 {
 }
 
 impl AgentTask {
+    /// Tâche qui démarre maintenant, en avant-plan et sans arrêt ; l’appelant règle le reste.
+    pub fn new(task_id: &str, kind: TaskKind, title: &str) -> Self {
+        let title = title.trim();
+        let fallback = if kind == TaskKind::Agent { "Sous-agent" } else { "Tâche" };
+        Self {
+            task_id: task_id.to_owned(),
+            kind,
+            title: if title.is_empty() { fallback } else { title }.to_owned(),
+            background: false,
+            status: TaskStatus::Running,
+            started_at: now_ms(),
+            ended_at: None,
+            stoppable: false,
+            output: false,
+            detail: None,
+            result: None,
+            item_id: None,
+        }
+    }
+
+    /// Un sous-agent fini reçoit une suite : il tourne à nouveau.
+    pub fn restart(&mut self) {
+        self.status = TaskStatus::Running;
+        self.ended_at = None;
+    }
+
     /// Fin de la tâche, datée maintenant si le harnais ne dit pas quand.
     pub fn finish(&mut self, status: TaskStatus, ended_at: Option<u64>) {
         self.status = status;
@@ -324,6 +361,12 @@ pub enum HarnessEvent {
     /// Tâche lancée par l’agent hors de sa réponse (commande de fond, sous-agent) ou commande longue : son état entier
     /// à chaque changement.
     Task(AgentTask),
+    /// Outil appelé par un sous-agent : il se montre dans sa tâche, pas dans le fil.
+    TaskActivity {
+        #[serde(rename = "taskId")]
+        task_id: String,
+        activity: Activity,
+    },
     /// Résultat structuré d’un appel unique (réponse contrainte par un schéma).
     Structured {
         value: Value,

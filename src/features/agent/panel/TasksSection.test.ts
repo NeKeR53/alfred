@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
+import type { AgentTask, TaskActivity } from "../harness";
 import type { ConversationHeader } from "../model";
-import { delegateTasks, shownTasks } from "./TasksSection";
+import { delegateTasks, shownTasks, taskStep } from "./TasksSection";
 
 const header = (id: string, extra: Partial<ConversationHeader>) =>
   ({ id, title: `${id} · délégué`, createdAt: 1000, updatedAt: 5000, ...extra }) as ConversationHeader;
@@ -21,5 +22,21 @@ it("montre les délégués d’une coordinatrice comme tâches de fond de sa con
   expect(tasks[1]?.endedAt).toBe(5000);
   const shown = shownTasks(tasks, 6000);
   expect(shown.running.map((task) => task.title)).toEqual(["notes · délégué"]);
-  expect([shown.finished, shown.failed]).toEqual([1, 1]);
+  expect(shown.finished.map((task) => [task.title, task.status])).toEqual([["contacts · délégué", "failed"]]);
+});
+
+it("dit l’étape d’un sous-agent : son outil en cours, sinon le dernier ; rien une fois fini", () => {
+  const task = { taskId: "a1", kind: "agent", title: "Relire", status: "running" } as AgentTask;
+  const read = {
+    itemId: "t1",
+    kind: "command",
+    title: "Commande",
+    detail: "cat a.txt",
+    status: "running",
+  } as TaskActivity;
+  const done = { ...read, itemId: "t2", detail: "ls", status: "completed" } as TaskActivity;
+  expect(taskStep(task, [])).toBeUndefined();
+  expect(taskStep(task, [read, done])).toBe("Exécuté cat a.txt");
+  expect(taskStep(task, [{ ...read, status: "completed" }, done])).toBe("Exécuté ls");
+  expect(taskStep({ ...task, status: "completed" }, [done])).toBeUndefined();
 });

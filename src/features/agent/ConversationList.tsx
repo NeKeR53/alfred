@@ -364,16 +364,24 @@ export function ConversationList({
     },
   ];
   const plan = planSection(active?.plan);
-  const tasks = active ? tasksSection(activeTasks, taskClock, (taskId) => stopTask(active.id, taskId)) : undefined;
+  const tasks = active
+    ? tasksSection(activeTasks, taskClock, {
+        conversation: active,
+        activities: runtime[active.id]?.taskActivities,
+        onStop: (taskId) => stopTask(active.id, taskId),
+        onOpen: (id) => void (onOpen ?? open)(id),
+      })
+    : undefined;
   const detailSections: DetailSection[] = active
     ? [
         ...(plan ? [plan] : []),
-        ...(tasks ? [tasks] : []),
         {
           id: "conversation-changes",
           title: "Modifications",
           content: <ChangedFiles conversation={active} git={git} />,
         },
+        // Ce que l’agent a lancé en arrière-plan vient après ce qu’il prévoit et ce qu’il a changé.
+        ...(tasks ? [tasks] : []),
       ]
     : [];
   if (!withList) {

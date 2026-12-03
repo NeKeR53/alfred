@@ -986,6 +986,17 @@ describe("lot 3 · enregistrement et chargement", () => {
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
     // Une tâche de fond survit au tour ; elle n’est pas une ligne du relevé.
     expect(Object.keys(runtime(id)?.tasks ?? {})).toEqual(["b1", "a1"]);
+    // L’outil d’un sous-agent va dans sa tâche, mis à jour en place, et jamais dans le fil.
+    const tool = { itemId: "t1", kind: "command" as const, title: "Commande", detail: "cat a.txt" };
+    live.emit({ type: "taskActivity", taskId: "a1", activity: { ...tool, status: "running" } });
+    live.emit({
+      type: "taskActivity",
+      taskId: "a1",
+      activity: { ...tool, detail: undefined, content: "ok", status: "completed" },
+    });
+    expect(runtime(id)?.taskActivities?.a1).toEqual([
+      { ...tool, actions: undefined, content: "ok", status: "completed" },
+    ]);
     expect(lastTurn(id).items).toEqual([]);
     live.emit({
       type: "task",

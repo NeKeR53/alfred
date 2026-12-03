@@ -257,7 +257,7 @@ describe("page Agent", () => {
     const tasks = Object.fromEntries(
       [
         task("npm run dev", {}),
-        task("Relire le module", { kind: "agent", background: false, startedAt: now - 2_000 }),
+        task("Relire le module", { kind: "agent", background: false, startedAt: now - 2_000, detail: "Relis tout" }),
         // Une commande courte qui bloque la réponse n’est pas une tâche.
         task("ls", { background: false, startedAt: now - 1_000 }),
         task("cargo build", { background: false, startedAt: now - 40_000, status: "failed", endedAt: now - 1_000 }),
@@ -280,7 +280,22 @@ describe("page Agent", () => {
       useAgents.setState((state) => ({
         runtime: {
           ...state.runtime,
-          c1: { ...(state.runtime.c1 ?? { status: "idle", approvals: [], questions: [], queued: [] }), tasks },
+          c1: {
+            ...(state.runtime.c1 ?? { status: "idle", approvals: [], questions: [], queued: [] }),
+            tasks,
+            taskActivities: {
+              "Relire le module": [
+                {
+                  itemId: "t1",
+                  kind: "command",
+                  title: "Commande",
+                  detail: "cat a.txt",
+                  content: "girafe",
+                  status: "running",
+                },
+              ],
+            },
+          },
         },
       })),
     );
@@ -292,14 +307,28 @@ describe("page Agent", () => {
     expect(rows.map((row) => row.textContent?.replace(/\d+ s$/, ""))).toEqual([
       "npm run dev1 min ",
       "sleep 601 min ",
-      "Relire le module",
+      "Relire le moduleExécuté cat a.txt",
     ]);
+    // Dépliée, la ligne montre le déroulé du sous-agent, hors du fil.
+    fireEvent.click(within(section).getByRole("button", { name: "Relire le module, Exécuté cat a.txt" }));
+    const course = within(section).getByRole("group", { name: "Relire le module" });
+    expect(within(course).getByRole("button", { name: "Mission" })).toBeInTheDocument();
+    expect(course).toHaveTextContent("cat a.txt");
+    // Plan, modifications, puis ce qui tourne en arrière-plan.
+    const regions = within(screen.getByLabelText("Détail"))
+      .getAllByRole("region")
+      .map((node) => node.getAttribute("aria-label") ?? node.textContent);
+    expect(regions.findIndex((name) => name?.startsWith("Modifications"))).toBeLessThan(
+      regions.findIndex((name) => name?.startsWith("Tâches")),
+    );
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: "Arrêter npm run dev" }));
     expect(stopTask).toHaveBeenCalledWith("c1", "npm run dev");
     expect(section).toHaveTextContent("2 terminées");
     expect(within(section).getByText("1 en échec")).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("button", { name: /2 terminées/ }));
+    expect(within(section).getByText("cargo build")).toBeInTheDocument();
   });
 
   it("sans plan, le panneau de détail n’a pas de section Plan", async () => {

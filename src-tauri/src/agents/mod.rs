@@ -11,6 +11,7 @@ pub mod event;
 mod opencode;
 mod process;
 pub mod session;
+mod task_output;
 pub mod watches;
 pub mod window;
 #[cfg(test)]
