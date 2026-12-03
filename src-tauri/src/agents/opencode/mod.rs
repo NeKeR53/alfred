@@ -53,6 +53,25 @@ fn json_of(value: &impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+/// Réponse réussie, en JSON. Chaque version d’OpenCode ajoute des champs (`time.busy` en 2.4), que les types générés
+/// refusent : le corps reçu est alors lu tel quel, au lieu de passer pour un serveur muet. Un corps d’erreur en objet
+/// JSON est toujours lu comme une erreur : un objet refusé par les types vient donc d’une réponse réussie.
+fn tolerant<T: serde::Serialize, E>(
+    result: Result<progenitor_client::ResponseValue<T>, generated::Error<E>>,
+) -> Result<Value, generated::Error<E>> {
+    match result {
+        Ok(response) => Ok(json_of(&response.into_inner())),
+        Err(generated::Error::InvalidResponsePayload(bytes, error)) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(value) if value.is_object() => {
+                log::debug!("réponse OpenCode hors des types du protocole, lue telle quelle : {error}");
+                Ok(value)
+            }
+            _ => Err(generated::Error::InvalidResponsePayload(bytes, error)),
+        },
+        Err(error) => Err(error),
+    }
+}
+
 /// Erreur d’API rendue lisible sans transmettre le corps brut de la réponse.
 fn api_error<E>(error: generated::Error<E>) -> AppError {
     match error.status().map(|status| status.as_u16()) {
@@ -313,9 +332,8 @@ impl OpenCode {
         if started {
             self.emit(HarnessEvent::status(SessionStatus::Responding));
         }
-        match self.server.api.session_prompt(&self.opencode_id()?, &prompt).await {
-            Ok(response) => {
-                let message = json_of(&response.into_inner());
+        match tolerant(self.server.api.session_prompt(&self.opencode_id()?, &prompt).await) {
+            Ok(message) => {
                 if let (Ok(mut state), Some(id)) = (self.state.lock(), message["data"]["id"].as_str()) {
                     // Un message orienté ne remplace pas le point de départ d’un rattrapage : celui de l’exécution.
                     if !steer || state.user_message_id.is_none() {
@@ -422,8 +440,7 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
             let id: types::SessionId = typed(resumed)?;
-            let existing = api.session_get(&id).await.map_err(api_error)?;
-            let existing = json_of(&existing.into_inner());
+            let existing = tolerant(api.session_get(&id).await).map_err(api_error)?;
             api.session_update(&id, &body(json!({ "permissions": rules }))?).await.map_err(api_error)?;
             if let Some(model) = &model_ref {
                 if existing["data"]["model"] != *model {
@@ -440,8 +457,8 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             if let Some(title) = options.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
                 create["title"] = Value::from(title);
             }
-            let created = api.session_create(&body(create)?).await.map_err(api_error)?;
-            created.into_inner().data.id.to_string()
+            let created = tolerant(api.session_create(&body(create)?).await).map_err(api_error)?;
+            created["data"]["id"].as_str().ok_or_else(unavailable)?.to_owned()
         }
     };
     if let Some(instructions) = &options.instructions {
@@ -514,11 +531,8 @@ async fn resync(session: Arc<OpenCode>) {
     let Some(user_message) = session.state.lock().ok().and_then(|state| state.user_message_id.clone()) else { return };
     let Ok(id) = session.opencode_id() else { return };
     let api = &session.server.api;
-    let Ok(page) = api.session_message_list(&id, None, Some("50"), Some(types::SessionMessageListOrder::Desc), None).await
-    else {
-        return;
-    };
-    let page = json_of(&page.into_inner());
+    let page = api.session_message_list(&id, None, Some("50"), Some(types::SessionMessageListOrder::Desc), None).await;
+    let Ok(page) = tolerant(page) else { return };
     let mut messages: Vec<Value> = page["data"].as_array().cloned().unwrap_or_default();
     messages.reverse();
     let Some(start) = messages.iter().position(|message| message["id"] == user_message.as_str()) else { return };
@@ -542,8 +556,7 @@ async fn resync(session: Arc<OpenCode>) {
         session.finish(end);
         return;
     }
-    if let Ok(pending) = api.session_permission_list(&id).await {
-        let pending = json_of(&pending.into_inner());
+    if let Ok(pending) = tolerant(api.session_permission_list(&id).await) {
         for request in pending["data"].as_array().into_iter().flatten() {
             session.on_permission(request);
         }
@@ -632,6 +645,40 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.
+    async fn session_get(status: u16, payload: Value) -> AppResult<Value> {
+        let app = axum::Router::new().fallback(move || async move {
+            (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(payload))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let client = reqwest013::Client::builder().no_proxy().build().unwrap();
+        let id: types::SessionId = typed("ses_1").unwrap();
+        let result = generated::Client::new_with_client(&url, client).session_get(&id).await;
+        server.abort();
+        tolerant(result).map_err(api_error)
+    }
+
+    #[tokio::test]
+    async fn a_response_with_new_fields_is_read() {
+        let session = json!({ "data": {
+            "id": "ses_1", "projectID": "p", "cost": 0, "title": "essai",
+            "tokens": { "input": 1, "output": 1, "reasoning": 0, "cache": { "read": 0, "write": 0 } },
+            "model": { "id": "m", "providerID": "opencode", "variant": "high" },
+            "time": { "created": 1, "updated": 2, "busy": 1, "idle": 2 },
+            "location": { "directory": "/tmp" },
+        } });
+        let read = session_get(200, session).await.unwrap();
+        assert_eq!(read["data"]["model"], json!({ "id": "m", "providerID": "opencode", "variant": "high" }));
+        assert_eq!(read["data"]["time"]["busy"], 1);
+        // Une erreur reste une erreur.
+        let error = session_get(404, json!({ "_tag": "SessionNotFoundError" })).await.unwrap_err();
+        assert_eq!(error.message, "La session OpenCode est introuvable.");
+        assert!(session_get(404, json!(["introuvable"])).await.is_err());
+        assert!(session_get(500, json!({})).await.is_err());
+    }
 
     #[test]
     fn modes_become_session_rules() {

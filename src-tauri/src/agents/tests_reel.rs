@@ -98,6 +98,31 @@ async fn conversation(provider: &str) {
     run.close().await;
 }
 
+/// Une conversation fermée puis reprise dans un nouveau processus, avec ses consignes : l’agent se souvient.
+/// `ALFRED_TEST_MODEL` et `ALFRED_TEST_EFFORT` choisissent le modèle et l’effort.
+async fn resume(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut extra = model(provider);
+    extra["autonomy"] = json!("auto");
+    extra["instructions"] = json!("Réponds en français.");
+    for (key, name) in [("model", "ALFRED_TEST_MODEL"), ("effort", "ALFRED_TEST_EFFORT")] {
+        if let Ok(chosen) = std::env::var(name) {
+            extra[key] = json!(chosen);
+        }
+    }
+    let mut run = start(provider, dir.path().to_str().unwrap(), extra.clone()).await;
+    run.send("Retiens le mot « girafe » et réponds uniquement : noté").await;
+    let events = run.until(idle).await;
+    let id = events.iter().find(|event| event["type"] == "session").expect("identifiant de session")["sessionId"].clone();
+    run.close().await;
+    extra["resumeSessionId"] = id;
+    let mut run = start(provider, dir.path().to_str().unwrap(), extra).await;
+    run.send("Quel mot devais-tu retenir ? Réponds en un mot.").await;
+    let events = run.until(idle).await;
+    assert!(answer(&events).to_lowercase().contains("girafe"), "{provider} : {events:?}");
+    run.close().await;
+}
+
 /// Mode espace de travail : l’agent écrit dans son dossier sans demande, et rien hors de lui.
 async fn workspace(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
@@ -291,6 +316,8 @@ reel!(claude_plan, "claude", plan);
 reel!(claude_taches_de_fond, "claude", background_tasks);
 reel!(codex_conversation, "codex", conversation);
 reel!(opencode_conversation, "opencode", conversation);
+reel!(opencode_reprise, "opencode", resume);
+reel!(codex_reprise, "codex", resume);
 reel!(claude_espace_de_travail, "claude", workspace);
 reel!(codex_espace_de_travail, "codex", workspace);
 reel!(opencode_espace_de_travail, "opencode", workspace);
