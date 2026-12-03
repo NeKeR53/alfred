@@ -257,6 +257,75 @@ impl<Store: SecretStore> SecretStore for Shared<Store> {
     }
 }
 
+/// Entrée unique du trousseau de macOS. « # » n’est pas permis dans un identifiant : aucune collision possible.
+const BUNDLE: &str = "#coffre";
+
+/// macOS : tous les secrets dans une seule entrée du trousseau, donc une seule demande d’accès pour tout le coffre.
+///
+/// Une entrée séparée (Alfred d’avant) est recopiée à sa première lecture, puis gardée telle quelle : une copie ratée
+/// ou un retour à l’ancienne version ne perd rien. La valeur de l’entrée unique l’emporte. À placer sous `Shared`, qui
+/// ordonne les accès à un même secret ; un verrou à part ordonne les écritures de secrets différents. Une seule
+/// instance d’Alfred tourne à la fois : personne d’autre n’écrit cette entrée.
+struct Bundled<Store> {
+    bundle: Shared<Store>,
+    separate: Store,
+    writes: Mutex<()>,
+}
+
+impl<Store: SecretStore> Bundled<Store> {
+    fn new(bundle: Store, separate: Store) -> Self {
+        Self { bundle: Shared::new(bundle), separate, writes: Mutex::new(()) }
+    }
+
+    /// Une entrée illisible est une erreur : la prendre pour vide l’écraserait à la prochaine écriture.
+    fn read_all(&self) -> AppResult<Map<String, Value>> {
+        match self.bundle.get(BUNDLE)? {
+            None => Ok(Map::new()),
+            Some(text) => serde_json::from_str(&text)
+                .map_err(|_| AppError::new("Le coffre est illisible dans le trousseau du système.")),
+        }
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Map<String, Value>)) -> AppResult<()> {
+        let _guard = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = self.read_all()?;
+        let mut after = before.clone();
+        edit(&mut after);
+        if after == before {
+            return Ok(());
+        }
+        self.bundle.set(BUNDLE, &Value::Object(after).to_string())
+    }
+}
+
+impl<Store: SecretStore> SecretStore for Bundled<Store> {
+    fn get(&self, account: &str) -> AppResult<Option<String>> {
+        if let Some(value) = self.read_all()?.get(account).and_then(Value::as_str) {
+            return Ok(Some(value.to_string()));
+        }
+        let Some(value) = self.separate.get(account)? else { return Ok(None) };
+        // Copie ratée : la valeur lue reste bonne, et l’entrée séparée permet d’essayer au prochain lancement.
+        if let Err(error) = self.set(account, &value) {
+            eprintln!("Coffre : « {account} » n’a pas pu rejoindre l’entrée unique ({}).", error.message);
+        }
+        Ok(Some(value))
+    }
+
+    fn set(&self, account: &str, value: &str) -> AppResult<()> {
+        self.change(|entries| {
+            entries.insert(account.to_string(), Value::String(value.to_string()));
+        })
+    }
+
+    fn delete(&self, account: &str) -> AppResult<()> {
+        // L’entrée séparée d’abord : restée seule, elle ferait revenir le secret supprimé.
+        self.separate.delete(account)?;
+        self.change(|entries| {
+            entries.remove(account);
+        })
+    }
+}
+
 /// Coffre de développement : un fichier JSON lisible du seul utilisateur, dans le dossier de données d’Alfred.
 ///
 /// Sous macOS, le trousseau range chaque entrée dans une partition liée à l’équipe du certificat de signature. Un
@@ -341,6 +410,8 @@ fn store() -> &'static dyn SecretStore {
                 // Les tests ne touchent jamais le trousseau du poste ; ils gardent la limite de Windows pour
                 // exercer le découpage.
                 Box::new(Chunked { inner: MemoryStore::default(), limit: WINDOWS_LIMIT })
+            } else if cfg!(target_os = "macos") {
+                Box::new(Shared::new(Bundled::new(KeyringStore, KeyringStore)))
             } else {
                 let limit = if cfg!(windows) { WINDOWS_LIMIT } else { usize::MAX };
                 Box::new(Shared::new(Chunked { inner: KeyringStore, limit }))
@@ -768,6 +839,52 @@ mod tests {
         assert_eq!(store.get("a").unwrap().as_deref(), Some("deux"));
         store.delete("a").unwrap();
         assert_eq!(store.get("a").unwrap(), None);
+    }
+
+    #[test]
+    fn one_entry_holds_every_secret_and_takes_over_separate_entries() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let slow = |memory| SlowStore { memory, reads: 0.into(), refuse: false.into() };
+        let old = MemoryStore::default();
+        for account in ["a", "b", "c"] {
+            old.set(account, &format!("ancien {account}")).unwrap();
+        }
+        let store = Shared::new(Bundled::new(slow(MemoryStore::default()), slow(old)));
+
+        // Refus de l’entrée unique : une erreur, et rien n’est écrit ni lu à côté.
+        store.inner.bundle.inner.refuse.store(true, SeqCst);
+        assert!(store.get("a").is_err());
+        assert!(store.set("a", "x").is_err());
+        assert_eq!(store.inner.separate.reads.load(SeqCst), 0);
+        store.inner.bundle.inner.refuse.store(false, SeqCst);
+
+        // Lectures simultanées d’entrées différentes : chaque ancienne valeur est reprise, aucune n’en écrase une autre.
+        std::thread::scope(|scope| {
+            for account in ["a", "b", "c"] {
+                let store = &store;
+                scope.spawn(move || assert_eq!(store.get(account).unwrap(), Some(format!("ancien {account}"))));
+            }
+        });
+        store.set("b", "neuf").unwrap();
+        store.delete("c").unwrap();
+
+        // Nouveau lancement : une seule lecture pour tout le coffre, sans toucher aux entrées séparées.
+        let Bundled { bundle, separate, .. } = store.inner;
+        let store = Shared::new(Bundled::new(slow(bundle.inner.memory), slow(separate.memory)));
+        assert_eq!(store.get("a").unwrap().as_deref(), Some("ancien a"));
+        assert_eq!(store.get("b").unwrap().as_deref(), Some("neuf"));
+        assert_eq!(store.inner.bundle.inner.reads.load(SeqCst), 1);
+        assert_eq!(store.inner.separate.reads.load(SeqCst), 0);
+        assert_eq!(store.get("c").unwrap(), None);
+        // Les anciennes entrées non supprimées restent en secours.
+        assert_eq!(store.inner.separate.memory.get("a").unwrap().as_deref(), Some("ancien a"));
+
+        // Illisible : jamais écrasée.
+        let broken = MemoryStore::default();
+        broken.set(BUNDLE, "pas du json").unwrap();
+        let store = Bundled::new(broken, MemoryStore::default());
+        assert!(store.set("a", "x").is_err());
+        assert_eq!(store.bundle.inner.get(BUNDLE).unwrap().as_deref(), Some("pas du json"));
     }
 
     #[test]
