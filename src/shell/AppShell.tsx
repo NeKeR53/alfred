@@ -33,7 +33,7 @@ import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { inTauri, openPageWindow } from "../lib/native";
-import type { CreatedSection, ResolvedPage, ResolvedSection } from "../lib/types";
+import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from "../lib/types";
 import { accountName } from "./accountName";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
 import { EXAMPLE_HINT, setExampleMode, useExampleMode } from "./examples";
@@ -57,6 +57,7 @@ import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } 
 import { PageFrame } from "./PageFrame";
 import { openZoneEntry, runZoneAction } from "./PageZones";
 import { SettingsModal } from "./SettingsModal";
+import { sectionHues } from "./sectionHues";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
 import type {
@@ -436,6 +437,9 @@ const navId = {
   activity: "activity",
 };
 
+/** Teintes des entrées fixes du bas (D-466). */
+const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue" } as const;
+
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
 
 /** Une ligne de zone, en sous-page de la section : compteur, ou activité pour une entrée au travail. */
@@ -468,7 +472,14 @@ function sectionItem(
     counts,
     menu,
     rename,
-  }: { zones: Record<string, MenuZone>; counts: Record<string, number>; menu: ReactNode; rename: Rename },
+    hue,
+  }: {
+    hue: SectionColor;
+    zones: Record<string, MenuZone>;
+    counts: Record<string, number>;
+    menu: ReactNode;
+    rename: Rename;
+  },
 ) {
   const entries = section.pages
     .filter((page) => !page.hidden && zones[page.reference]?.entries.length)
@@ -489,6 +500,7 @@ function sectionItem(
       key={section.id}
       id={navId.section(section.id)}
       icon={<SectionIcon section={section} size={16} />}
+      hue={hue}
       label={section.label}
       count={count > 0 ? count : undefined}
       actions={[
@@ -601,6 +613,7 @@ export function AppShell({
   // Les éléments en échec, sur l’entrée Activité ; un échec de partage notifie même page fermée.
   const activityAttention = useActivityAttention();
 
+  const hueOf = useMemo(() => sectionHues(sections), [sections]);
   const current = view.kind === "section" ? sections.find((section) => section.id === view.id) : undefined;
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.
@@ -684,6 +697,7 @@ export function AppShell({
       <Sidebar.Item
         id={navId.agent}
         icon={<Bot size={16} aria-hidden="true" />}
+        hue={FIXED_HUES.agent}
         label="Agent"
         key={navId.agent}
         tabbar
@@ -697,6 +711,7 @@ export function AppShell({
       key={navId.modules}
       id={navId.modules}
       icon={<Boxes size={16} aria-hidden="true" />}
+      hue={FIXED_HUES.modules}
       label="Modules"
       tabbar
     />
@@ -707,6 +722,7 @@ export function AppShell({
       key={navId.activity}
       id={navId.activity}
       icon={<Activity size={16} aria-hidden="true" />}
+      hue={FIXED_HUES.activity}
       label="Activité"
       tabbar
       count={activityAttention > 0 ? activityAttention : undefined}
@@ -793,6 +809,7 @@ export function AppShell({
           counts: badgeCounts,
           menu: editor.sectionMenu(section.id),
           rename: editor.rename,
+          hue: hueOf(section),
         }),
       )}
       {(snapshot.createdSections ?? []).map((created) =>
@@ -847,10 +864,29 @@ export function AppShell({
   const onModules = effective.kind === "modules";
   const onActivity = effective.kind === "activity";
   const onSection = !onAgent && !onModules && !onActivity;
+  // L’icône et la teinte de l’entrée ouverte, reprises avant le nom de la page (D-466).
+  const pageIcon = onAgent ? (
+    <Bot size={16} aria-hidden="true" />
+  ) : onModules ? (
+    <Boxes size={16} aria-hidden="true" />
+  ) : onActivity ? (
+    <Activity size={16} aria-hidden="true" />
+  ) : shownSection ? (
+    <SectionIcon section={shownSection} size={16} />
+  ) : undefined;
+  const pageHue = onAgent
+    ? FIXED_HUES.agent
+    : onModules
+      ? FIXED_HUES.modules
+      : onActivity
+        ? FIXED_HUES.activity
+        : shownSection && hueOf(shownSection);
   return (
     <>
       <SocleShell
         sidebar={sidebar}
+        pageIcon={pageIcon}
+        pageHue={pageHue}
         pageTitle={onAgent ? "Agent" : onModules ? "Modules" : onActivity ? "Activité" : frame.pageTitle}
         views={onModules ? modulesFrame.views : onActivity ? ACTIVITY_VIEWS : onSection ? frame.views : undefined}
         activeView={

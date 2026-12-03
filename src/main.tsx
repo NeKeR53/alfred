@@ -18,6 +18,7 @@ function Root() {
   return (
     <SocleProvider
       accent={accent}
+      color="tinted"
       density="desktop"
       platform={soclePlatform()}
       isFullscreen={fullscreen}

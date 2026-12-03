@@ -174,6 +174,7 @@ function Frame({ children }: { children: ReactNode }) {
   }, []);
   return (
     <SocleProvider
+      color="tinted"
       density="desktop"
       platform={platform()}
       storageKey={`alfred:${moduleId}:${pageId}`}
