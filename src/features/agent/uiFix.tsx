@@ -19,7 +19,8 @@ import { Button, IconButton } from "socle-ui";
 import type { ResolvedPage } from "../../lib/types";
 import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appScreenshot";
 import { notify } from "../../shell/notifications";
-import { setComposerDraft } from "./drafts";
+import { isSecondaryWindow } from "../../shell/pageWindowMode";
+import { flushComposerDrafts, setComposerDraft, useComposerDrafts } from "./drafts";
 import { saveBlob } from "./files";
 import { pageBrief } from "./pageBrief";
 import { useAgents } from "./store";
@@ -138,6 +139,11 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
           },
         ],
       });
+      if (isSecondaryWindow()) {
+        // La conversation s’ouvre dans la fenêtre principale : le brouillon y est avant elle.
+        await useComposerDrafts.getState().load();
+        await flushComposerDrafts();
+      }
       // Page Agent, pas le panneau de droite de la page : la capture y est lisible en grand (demande d’Alexandre).
       await useAgents.getState().show(conversation.id);
     } catch (error) {

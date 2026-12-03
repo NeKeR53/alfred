@@ -116,6 +116,23 @@ const seeds = new Map<string, (current: ComposerDraft) => ComposerDraft>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writing: Promise<void> = Promise.resolve();
 let dirty = false;
+/** Brouillons changés depuis le dernier enregistrement transmis (fenêtre secondaire). */
+const changed = new Set<string>();
+
+interface RemoteDrafts {
+  save: (drafts: Record<string, ComposerDraft>) => Promise<void>;
+  discard: (id: string) => Promise<void>;
+}
+let remote: RemoteDrafts | undefined;
+
+/**
+ * Fenêtre secondaire : la fenêtre principale enregistre. Tous les brouillons sont sous une seule clé : deux fenêtres
+ * qui l’écrivent s’effaceraient leurs textes.
+ */
+export function forwardComposerDrafts(target: RemoteDrafts) {
+  remote = target;
+}
+
 let loading: Promise<void> | undefined;
 
 async function write(): Promise<void> {
@@ -124,15 +141,33 @@ async function write(): Promise<void> {
   if (!dirty) return writing;
   dirty = false;
   const { drafts } = useComposerDrafts.getState();
+  const forward = remote;
+  const ids = [...changed];
+  changed.clear();
   const value: Record<string, unknown> = { ...unreadableRaw };
   for (const [id, draft] of Object.entries(drafts)) if (hasDraft(draft)) value[id] = serializeDraft(draft);
-  const next = writing.catch(() => undefined).then(() => invoke<void>("settings.set", { key: DRAFTS_KEY, value }));
+  const next = writing
+    .catch(() => undefined)
+    .then(() =>
+      forward
+        ? forward.save(
+            // Sans les vignettes : la fenêtre principale refait les siennes.
+            Object.fromEntries(
+              ids.map((id) => {
+                const { version: _version, ...draft } = serializeDraft(drafts[id] ?? blankDraft);
+                return [id, draft];
+              }),
+            ),
+          )
+        : invoke<void>("settings.set", { key: DRAFTS_KEY, value }),
+    );
   writing = next;
   try {
     await next;
   } catch (error) {
     // Le prochain vidage réessaiera.
     dirty = true;
+    for (const id of ids) changed.add(id);
     reportSave(failureMessage(error, "Impossible d’enregistrer le brouillon."));
     throw error;
   }
@@ -217,6 +252,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
         const drafts = { ...loaded, ...get().drafts };
         for (const [id, seed] of seeds) if (!unreadable.includes(id)) drafts[id] = seed(drafts[id] ?? blankDraft);
         const seeded = seeds.size > 0;
+        for (const id of seeds.keys()) changed.add(id);
         seeds.clear();
         set({ drafts, unreadable, ready: true, loadError: false });
         if (seeded) schedule();
@@ -240,6 +276,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
     const { ready, unreadable } = get();
     if (!ready || unreadable.includes(id)) return;
     set((state) => ({ drafts: { ...state.drafts, [id]: change(state.drafts[id] ?? blankDraft) } }));
+    changed.add(id);
     schedule();
   },
 
@@ -256,6 +293,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
     const { [id]: _removed, ...rest } = unreadableRaw;
     unreadableRaw = rest;
     set((state) => ({ unreadable: state.unreadable.filter((item) => item !== id) }));
+    if (remote) return remote.discard(id);
     dirty = true;
     await write();
   },
@@ -270,6 +308,8 @@ export function resetComposerDrafts() {
   if (timer) clearTimeout(timer);
   timer = undefined;
   dirty = false;
+  changed.clear();
+  remote = undefined;
   unreadableRaw = {};
   seeds.clear();
   loading = undefined;

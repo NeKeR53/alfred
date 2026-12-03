@@ -231,8 +231,7 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
   const conversation = useAgents((state) => state.loaded[conversationId]);
   const runtime = useAgents((state) => state.runtime[conversationId]) ?? idle;
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
-  const open = useAgents((state) => state.open);
-  const setView = useShell((state) => state.setView);
+  const show = useAgents((state) => state.show);
 
   useEffect(() => {
     void ensureLoaded(conversationId);
@@ -251,10 +250,7 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
                   id: "open",
                   label: "Ouvrir dans la page Agent",
                   icon: <ExternalLink size={15} />,
-                  onPress: () => {
-                    void open(conversationId);
-                    setView({ kind: "agent" });
-                  },
+                  onPress: () => void show(conversationId),
                 },
                 { id: "close", label: "Fermer la conversation", icon: <X size={15} />, onPress: onClose },
               ],

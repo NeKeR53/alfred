@@ -17,11 +17,14 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+const native = vi.hoisted(() => ({ inTauri: false }));
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),
   frameBase: (base: string) => base,
-  inTauri: false,
+  get inTauri() {
+    return native.inTauri;
+  },
 }));
 
 function page(id: string, title: string): ResolvedPage {
@@ -120,16 +123,23 @@ function AgentHarness() {
   return <div>{frame.actions}</div>;
 }
 
-it("garde la cible et le « … » sur une page agent, avec les actions de sa conversation", async () => {
+it("garde la cible, la fenêtre et le « … » sur une page agent, avec les actions de sa conversation", async () => {
+  native.inTauri = true;
   const retire = setAgentPageBar(agent.reference, {
     title: "Ma question",
     actions: [{ id: "new", label: "Nouvelle conversation", icon: <span />, onPress: () => undefined }],
   });
   render(<AgentHarness />);
   const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
-  expect(names.slice(0, 3)).toEqual(["Nouvelle conversation", "Plus d'actions", "Corriger l’interface"]);
-  expect(names[3]).toMatch(/notification/i);
+  expect(names.slice(0, 4)).toEqual([
+    "Nouvelle conversation",
+    "Plus d'actions",
+    "Ouvrir dans une nouvelle fenêtre",
+    "Corriger l’interface",
+  ]);
+  expect(names[4]).toMatch(/notification/i);
   await userEvent.click(screen.getByRole("button", { name: "Plus d'actions" }));
   expect(await screen.findByRole("menuitem", { name: "Renommer l’onglet…" })).toBeTruthy();
   retire();
+  native.inTauri = false;
 });

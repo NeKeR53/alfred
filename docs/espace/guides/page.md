@@ -58,7 +58,7 @@ Règles :
 - `agents.create` fige l’agent. Le changer, c’est créer une autre conversation. L’utilisateur l’accorde à son premier message.
 - La page ne lit ni titre ni texte, n’écrit pas de message, ne change pas l’autonomie. `agents.list` rend l’identifiant, l’état et les dates.
 - La vue est posée au-dessus du cadre. Sous un menu ou une modale de la page, elle ne répond plus ; presque toute cachée par un défilement, non plus. Ne pose rien dessus.
-- Une conversation vit dans la fenêtre principale, pas dans une fenêtre à part.
+- Dans une fenêtre à part, la conversation s’affiche et se pilote ; la fenêtre principale la garde, l’enregistre et fait tourner l’agent.
 
 ### Page agent, sans TSX
 

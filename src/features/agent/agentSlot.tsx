@@ -6,7 +6,6 @@ import { AlfredError, invoke } from "../../lib/native";
 import type { AgentSlot } from "../../shell/agentSlots";
 import { declaredReference, type FrameIdentity } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
-import { pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
@@ -34,9 +33,6 @@ const subjectOf = (identity: FrameIdentity) => ({
 function requirePage(identity: FrameIdentity) {
   if (identity.kind === "function" || identity.capture)
     throw new AlfredError({ message: "Une conversation se place dans une page ou son panneau." });
-  // Une fenêtre à part a son propre magasin : deux fenêtres écriraient la même conversation.
-  if (pageWindowReference())
-    throw new AlfredError({ message: "Les conversations d’une page s’ouvrent dans la fenêtre principale." });
 }
 
 /** Conversations de la page, vérifiées par le cœur : celles qu’elle a créées, et leurs reprises. */
@@ -377,8 +373,6 @@ export function AgentSlotView({
   shown: boolean;
   onAction: (action: { open?: string; create?: true }) => void;
 }) {
-  if (pageWindowReference())
-    return <EmptyState size="compact" title="Conversation" description="Elle s’ouvre dans la fenêtre principale." />;
   return slot.kind === "list" ? (
     <SlotList identity={identity} slot={slot} onAction={onAction} />
   ) : (

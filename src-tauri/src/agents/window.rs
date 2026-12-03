@@ -50,6 +50,16 @@ pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Ramène la fenêtre principale au premier plan : une conversation y est ouverte depuis une fenêtre de page.
+#[tauri::command]
+pub async fn alfred_show_main_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

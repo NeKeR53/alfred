@@ -161,6 +161,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         alfred_agent_spawn,
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
+        agents::window::alfred_show_main_window,
         system_notifications::alfred_notify_system,
         app_update::alfred_restart,
         alfred_open_devtools
@@ -174,6 +175,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         alfred_agent_spawn,
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
+        agents::window::alfred_show_main_window,
         system_notifications::alfred_notify_system,
         app_update::alfred_restart,
         alfred_open_devtools,

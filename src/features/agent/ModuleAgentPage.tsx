@@ -177,10 +177,14 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
 
   // Le brouillon suit ce qui arrive en arrière-plan (choix gardé, harnais trouvés, dossier), tant que rien n’est parti.
   const draft = conversation && !conversation.started ? conversation : undefined;
+  const applied = useRef("");
   useEffect(() => {
     if (!draft?.origin) return;
-    if (!sameModel(draft, choice))
+    // Une fois par brouillon et par choix : deux fenêtres qui montrent la page ne se reprennent pas le modèle.
+    const wanted = JSON.stringify([draft.id, choice.provider, choice.model, choice.effort]);
+    if (applied.current !== wanted && !sameModel(draft, choice))
       update(draft.id, { provider: choice.provider, model: choice.model, effort: choice.effort });
+    applied.current = wanted;
     const planned = !draft.cwd || draft.cwd === draft.origin.cwd;
     if (prepared?.cwd && planned && draft.origin.cwd !== prepared.cwd)
       update(draft.id, { cwd: prepared.cwd, origin: { ...draft.origin, cwd: prepared.cwd } });

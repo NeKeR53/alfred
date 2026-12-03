@@ -102,15 +102,8 @@ function SpacePage({
   if (page.agent) {
     const [error] = page.errors;
     if (error) return <EmptyState title="Page à corriger" description={error.message} />;
-    // Une fenêtre à part a son propre magasin de conversations : deux fenêtres écriraient la même conversation.
-    if (!renderAgentPage || kind === "panel")
-      return (
-        <EmptyState
-          title="Page agent"
-          description="Cette page s’ouvre dans la fenêtre principale d’Alfred."
-          size={kind === "panel" ? "compact" : "default"}
-        />
-      );
+    // Jamais en panneau : `agent_pages.rs` refuse cette place.
+    if (!renderAgentPage || kind === "panel") return <EmptyState title="Page agent" size="compact" />;
     return (
       <SetupGate module={page.module} uses={page.uses}>
         {renderAgentPage.main(page, shown)}
@@ -375,7 +368,7 @@ export function useSectionFrame({
     actions: (
       <>
         {actions.length ? <ActionBar actions={actions} zone="topbar" subject={page?.title ?? title} /> : null}
-        {detachable && inTauri && live && page && !page.agent ? (
+        {detachable && inTauri && live && page ? (
           <IconButton
             icon={<AppWindow size={16} aria-hidden="true" />}
             label="Ouvrir dans une nouvelle fenêtre"

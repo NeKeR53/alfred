@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { PageWindow, pageWindowReference } from "./PageWindow";
 import { useShell } from "./store";
@@ -98,4 +99,21 @@ it("garde l’attente d’une section par instance, et dit quand la page a dispa
   unmount();
   render(<PageWindow reference="jira/tickets@autre" />);
   expect(screen.getAllByText("Page introuvable").length).toBeGreaterThan(0);
+});
+
+it("affiche la conversation d’une page agent", async () => {
+  // Un cœur qui ne répond jamais ne retient pas la page.
+  vi.mocked(invoke).mockReturnValue(new Promise(() => undefined));
+  const agent = page("mail/questions", "Questions", { missing: false, agent: { instruction: "", functions: [] } });
+  const space = snapshot();
+  space.sections[1].pages = [agent];
+  space.sections[1].waiting = undefined;
+  useShell.setState({ snapshot: space });
+  render(
+    <PageWindow
+      reference="mail/questions"
+      renderAgentPage={{ main: () => <p>Conversation de la page</p>, detail: () => null }}
+    />,
+  );
+  expect(await screen.findByText("Conversation de la page", {}, { timeout: 3_000 })).toBeInTheDocument();
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
-import { isAgentsWindow } from "./features/agent/agentsWindow";
+import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
@@ -15,6 +15,7 @@ import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
 import { NewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
+import { isSecondaryWindow } from "./shell/pageWindowMode";
 import { ShellServices } from "./shell/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
@@ -40,6 +41,9 @@ export function App() {
     // Les passages agentiques des automatisations partent des fenêtres qui font tourner les conversations : la
     // fenêtre principale et celle des agents (jamais une fenêtre de page).
     if (!pageWindowReference()) bindAutomationAgents();
+    // Les fenêtres secondaires affichent et pilotent les conversations de la fenêtre principale.
+    if (!isSecondaryWindow())
+      serveAgentsWindow().catch((error: unknown) => console.warn("Échange entre fenêtres :", error));
     void start();
     // Illisibles, les raccourcis par défaut servent ; en changer un relit d’abord les autres.
     useShortcuts
@@ -84,6 +88,7 @@ export function App() {
         <PageWindow
           reference={windowPage}
           renderAgentPanel={(conversation, close) => <AgentPanel conversationId={conversation} onClose={close} />}
+          renderAgentPage={agentPages}
           renderPageTools={(page, container) => <UiFixTool key={page.reference} page={page} container={container} />}
         />
         <ShellServices />

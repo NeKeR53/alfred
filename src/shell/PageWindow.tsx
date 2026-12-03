@@ -6,7 +6,7 @@ import { findPage } from "./navigationLayout";
 import { cleanView, openView } from "./openViews";
 import { pageWindowParams } from "./pageWindowMode";
 import { useShell } from "./store";
-import type { AgentPanelRenderer, PageToolsRenderer } from "./types";
+import type { AgentPageRenderer, AgentPanelRenderer, PageToolsRenderer } from "./types";
 
 export { pageWindowReference } from "./pageWindowMode";
 
@@ -17,10 +17,12 @@ export { pageWindowReference } from "./pageWindowMode";
 export function PageWindow({
   reference,
   renderAgentPanel,
+  renderAgentPage,
   renderPageTools,
 }: {
   reference: string;
   renderAgentPanel?: AgentPanelRenderer;
+  renderAgentPage?: AgentPageRenderer;
   renderPageTools?: PageToolsRenderer;
 }) {
   const snapshot = useShell((state) => state.snapshot);
@@ -52,6 +54,7 @@ export function PageWindow({
     waiting: found?.section?.waiting,
     detachable: false,
     renderAgentPanel,
+    renderAgentPage,
     renderPageTools,
   });
   const sidebar = (

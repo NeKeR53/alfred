@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
-import { pageWindowReference } from "../../shell/pageWindowMode";
+import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { useVoice } from "../voice/store";
@@ -1231,15 +1231,13 @@ export const useAgents = create<AgentState>((set, get) => {
     backgroundStarted = true;
     // Une conversation qui a fini depuis longtemps libère son CLI ; son prochain message rouvre une session.
     setInterval(() => void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined), 60_000);
-    // Seule la fenêtre principale relance les suivis, lance les délégués et sert la fenêtre Agent détachée : une
-    // fenêtre de page a son propre magasin, et deux fenêtres relanceraient deux fois.
-    if (!pageWindowReference()) {
+    // Seule la fenêtre principale relance les suivis et lance les délégués : deux fenêtres relanceraient deux fois. Une
+    // fenêtre secondaire est un miroir (`agentsWindow.ts`), et ne passe pas ici.
+    if (!isSecondaryWindow()) {
       // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive.
       void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
       void import("./delegation").then(({ bindDelegation }) => bindDelegation());
-      // Fenêtre Agent détachée : elle affiche et pilote les conversations de celle-ci.
-      void import("./agentsWindow").then(({ serveAgentsWindow }) => serveAgentsWindow()).catch(() => undefined);
     }
     watchConversationTitles(
       {
@@ -1835,8 +1833,16 @@ export function resetAgentEngine() {
   resuming.clear();
 }
 
+let remoteWait: ((id: string) => Promise<Turn>) | undefined;
+
+/** Fenêtre secondaire : le tour se termine dans la fenêtre principale, qui l’attend pour elle. */
+export function forwardTurnWaits(wait: (id: string) => Promise<Turn>) {
+  remoteWait = wait;
+}
+
 /** Résout quand le tour en cours de la conversation se termine. */
 export function waitForTurn(id: string): Promise<Turn> {
+  if (remoteWait) return remoteWait(id);
   return new Promise((resolve) => {
     turnWaiters.set(id, [...(turnWaiters.get(id) ?? []), resolve]);
   });
@@ -1846,7 +1852,8 @@ let questionsBound = false;
 
 /** Relie les questions posées par les outils d’Alfred (emplacement d’une page) à leur conversation. */
 export function bindAgentQuestions() {
-  if (questionsBound) return;
+  // Une fenêtre secondaire reçoit les questions de la fenêtre principale, seule à les poser et à prévenir.
+  if (questionsBound || isSecondaryWindow()) return;
   questionsBound = true;
   onNativeEvent("agent:question", (payload) => {
     const question = payload as {
