@@ -4,7 +4,8 @@
 //! l’interface ne reçoit que la présence d’un secret.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Instant;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -187,6 +188,75 @@ impl<Store: SecretStore> SecretStore for Chunked<Store> {
     }
 }
 
+/// Dernière lecture d’une entrée du trousseau, gardée en mémoire seulement.
+#[derive(Default)]
+struct Slot {
+    value: Option<String>,
+    /// Dernier refus et son heure : les lectures qui attendaient pendant la demande le partagent.
+    refused: Option<(Instant, String)>,
+}
+
+/// Une lecture du trousseau par entrée et par lancement. macOS peut demander l’accord de l’utilisateur à chaque
+/// lecture, et plusieurs écrans lisent la même entrée au démarrage : sans partage, une même entrée ouvre autant de
+/// demandes. Chaque entrée a son verrou : une demande ouverte ne retient pas les autres entrées. Une absence et un
+/// refus ne sont pas gardés : la lecture suivante interroge à nouveau le trousseau.
+struct Shared<Store> {
+    inner: Store,
+    slots: Mutex<HashMap<String, Arc<Mutex<Slot>>>>,
+}
+
+impl<Store: SecretStore> Shared<Store> {
+    fn new(inner: Store) -> Self {
+        Self { inner, slots: Mutex::default() }
+    }
+
+    fn slot(&self, account: &str) -> Arc<Mutex<Slot>> {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.entry(account.to_string()).or_default().clone()
+    }
+}
+
+impl<Store: SecretStore> SecretStore for Shared<Store> {
+    fn get(&self, account: &str) -> AppResult<Option<String>> {
+        let asked = Instant::now();
+        let slot = self.slot(account);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.value.is_some() {
+            return Ok(slot.value.clone());
+        }
+        if let Some((_, message)) = slot.refused.as_ref().filter(|(at, _)| asked <= *at) {
+            return Err(AppError::new(message.clone()));
+        }
+        match self.inner.get(account) {
+            Ok(value) => {
+                *slot = Slot { value: value.clone(), refused: None };
+                Ok(value)
+            }
+            Err(error) => {
+                slot.refused = Some((Instant::now(), error.message.clone()));
+                Err(error)
+            }
+        }
+    }
+
+    fn set(&self, account: &str, value: &str) -> AppResult<()> {
+        let slot = self.slot(account);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        // Oubliée d’abord : après une écriture ratée, la lecture suivante dit ce que le trousseau contient vraiment.
+        *slot = Slot::default();
+        self.inner.set(account, value)?;
+        slot.value = Some(value.to_string());
+        Ok(())
+    }
+
+    fn delete(&self, account: &str) -> AppResult<()> {
+        let slot = self.slot(account);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = Slot::default();
+        self.inner.delete(account)
+    }
+}
+
 /// Coffre de développement : un fichier JSON lisible du seul utilisateur, dans le dossier de données d’Alfred.
 ///
 /// Sous macOS, le trousseau range chaque entrée dans une partition liée à l’équipe du certificat de signature. Un
@@ -272,7 +342,8 @@ fn store() -> &'static dyn SecretStore {
                 // exercer le découpage.
                 Box::new(Chunked { inner: MemoryStore::default(), limit: WINDOWS_LIMIT })
             } else {
-                Box::new(Chunked { inner: KeyringStore, limit: if cfg!(windows) { WINDOWS_LIMIT } else { usize::MAX } })
+                let limit = if cfg!(windows) { WINDOWS_LIMIT } else { usize::MAX };
+                Box::new(Shared::new(Chunked { inner: KeyringStore, limit }))
             }
         })
         .as_ref()
@@ -634,6 +705,69 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    /// Trousseau qui compte ses lectures et répond lentement, comme une demande d’accord ouverte.
+    struct SlowStore {
+        memory: MemoryStore,
+        reads: std::sync::atomic::AtomicUsize,
+        refuse: std::sync::atomic::AtomicBool,
+    }
+
+    impl SecretStore for SlowStore {
+        fn get(&self, account: &str) -> AppResult<Option<String>> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(AppError::new("refusé"));
+            }
+            self.memory.get(account)
+        }
+        fn set(&self, account: &str, value: &str) -> AppResult<()> {
+            self.memory.set(account, value)
+        }
+        fn delete(&self, account: &str) -> AppResult<()> {
+            self.memory.delete(account)
+        }
+    }
+
+    #[test]
+    fn simultaneous_reads_ask_the_keychain_once() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let memory = MemoryStore::default();
+        memory.set("a", "un").unwrap();
+        let slow = SlowStore { memory, reads: 0.into(), refuse: true.into() };
+        let store = Shared::new(slow);
+        let read_all = || {
+            let barrier = std::sync::Barrier::new(20);
+            std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..20)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            barrier.wait();
+                            store.get("a")
+                        })
+                    })
+                    .collect();
+                threads.into_iter().map(|thread| thread.join().unwrap()).collect::<Vec<_>>()
+            })
+        };
+
+        // Refus : une seule demande pour les vingt lectures, et un refus reste une erreur.
+        assert!(read_all().iter().all(Result::is_err));
+        assert_eq!(store.inner.reads.load(SeqCst), 1);
+
+        // Le refus n’est pas gardé ; la valeur obtenue l’est.
+        store.inner.refuse.store(false, SeqCst);
+        assert!(read_all().into_iter().all(|read| read.unwrap().as_deref() == Some("un")));
+        assert_eq!(store.get("a").unwrap().as_deref(), Some("un"));
+        assert_eq!(store.inner.reads.load(SeqCst), 2);
+
+        // Écriture et suppression mettent la valeur gardée à jour.
+        store.set("a", "deux").unwrap();
+        assert_eq!(store.get("a").unwrap().as_deref(), Some("deux"));
+        store.delete("a").unwrap();
+        assert_eq!(store.get("a").unwrap(), None);
     }
 
     #[test]
