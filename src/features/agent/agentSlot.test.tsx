@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
+import { useAgentPageBars } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
 import type { FrameIdentity } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
@@ -224,6 +225,24 @@ describe("conversation placée dans une page", () => {
       useAgents.setState({ runtime: {} });
     }
     expect(cards[1]).toBe(cards[0]);
+  });
+
+  it("seule en pleine page : pas de bandeau à elle, son nom et ses actions vont dans la barre du haut", async () => {
+    const placed = render(view(slotOf("c1", { fill: true, topbar: true })));
+    await screen.findByText("Question c1");
+    expect(within(placed.container).queryByRole("toolbar", { name: "la conversation" })).toBeNull();
+    expect(within(placed.container).queryByRole("textbox", { name: "Nom de la conversation" })).toBeNull();
+    const bar = useAgentPageBars.getState().bars["docs/accueil"];
+    expect(bar?.title).toBe("Titre c1");
+    expect(bar?.actions.map((action) => action.id)).toEqual(["open", "archive", "rename"]);
+    placed.unmount();
+    expect(useAgentPageBars.getState().bars["docs/accueil"]).toBeUndefined();
+
+    // Sans la barre du haut (colonne, panneau, deux conversations), le bandeau reste dans la vue.
+    const column = render(view(slotOf("c1", { fill: true })));
+    await screen.findByText("Question c1");
+    expect(within(column.container).getByRole("toolbar", { name: "la conversation" })).toBeInTheDocument();
+    expect(useAgentPageBars.getState().bars["docs/accueil"]).toBeUndefined();
   });
 
   it("deux conversations en même temps, chacune avec sa saisie", async () => {

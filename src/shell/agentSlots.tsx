@@ -34,6 +34,11 @@ export interface AgentSlot {
   selected?: string;
   fill: boolean;
   canCreate: boolean;
+  /**
+   * Seule conversation de la page, en pleine page : son nom et ses actions vont dans la barre du haut, sans bandeau
+   * à elle. Posé par la coquille, jamais par la page.
+   */
+  topbar?: boolean;
 }
 
 /** Emplacements par cadre : au-delà, les suivants sont ignorés. */
@@ -215,13 +220,20 @@ export function AgentSlots({
     return () => observer.disconnect();
   }, [container]);
   if (!slots.size || !frameServices.renderAgentSlot) return null;
+  const conversations = [...slots.values()].filter(({ slot }) => slot.kind === "conversation");
+  const alone = conversations.length === 1 && conversations[0]?.slot.fill && identity.kind === "page";
   return (
     <>
-      {[...slots.values()].map(({ slot, geometry }) => (
-        <SlotBox key={slot.slot} slot={slot} geometry={geometry} container={container} active={shown}>
-          {frameServices.renderAgentSlot?.(identity, slot, shown, (action) => onAction(slot.slot, action))}
-        </SlotBox>
-      ))}
+      {[...slots.values()]
+        .map(({ slot: placed, geometry }) => ({
+          slot: alone && placed.kind === "conversation" ? { ...placed, topbar: true } : placed,
+          geometry,
+        }))
+        .map(({ slot, geometry }) => (
+          <SlotBox key={slot.slot} slot={slot} geometry={geometry} container={container} active={shown}>
+            {frameServices.renderAgentSlot?.(identity, slot, shown, (action) => onAction(slot.slot, action))}
+          </SlotBox>
+        ))}
     </>
   );
 }

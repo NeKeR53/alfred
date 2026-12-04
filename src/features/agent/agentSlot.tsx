@@ -1,11 +1,13 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
 import { Archive, Bot, ExternalLink, Pencil } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, TextInput } from "socle-ui";
 import { AlfredError, invoke } from "../../lib/native";
+import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
 import { declaredReference, type FrameIdentity } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
+import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
@@ -18,6 +20,7 @@ import { declaredModel, pageAgentModelOf } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { conversationState } from "./summary";
+import { useRenameConversation } from "./useRenameConversation";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -198,6 +201,30 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
     if (shown && unread) update(id, { unread: false });
   }, [shown, unread, id, update]);
 
+  // Seule conversation de la page, en pleine page : son nom et ses actions montent dans la barre du haut, comme ceux
+  // d’une page agent ; le nom se change dans un formulaire (F2).
+  const topbar = Boolean(slot.topbar) && identity.kind === "page";
+  const rename = useRenameConversation(conversation);
+  const latest = useRef(rename);
+  latest.current = rename;
+  const latestActions = useRef<Action[]>([]);
+  useShortcut("renameConversation", topbar && shown && conversation?.started ? () => void rename() : undefined);
+  const barTitle = conversation?.title;
+  const started = Boolean(conversation?.started);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: la barre ne change qu’avec ce qu’elle montre ; un clic exécute la version courante.
+  useLayoutEffect(() => {
+    if (!topbar || !shown || !owned.owned) return;
+    const current = () => latestActions.current;
+    const actions = current().map((action) => ({
+      ...action,
+      onPress: () =>
+        current()
+          .find((candidate) => candidate.id === action.id)
+          ?.onPress?.(),
+    }));
+    return setAgentPageBar(slotPage(identity), { title: barTitle, actions });
+  }, [topbar, shown, owned.owned, barTitle, started, id]);
+
   if (owned.error) return <EmptyState size="compact" title="Conversation non vérifiée" description={owned.error} />;
   if (owned.owned === false || (ready && owned.owned && !known))
     return (
@@ -222,13 +249,21 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
       isHidden: !conversation?.started,
       onPress: () => conversation && archive(id, conversation.title),
     },
-    { id: "rename", label: "Renommer", isHidden: !conversation?.started, onPress: () => setRenaming(true) },
+    {
+      id: "rename",
+      label: topbar ? "Renommer la conversation" : "Renommer",
+      ...(topbar ? { shortcut: "F2" } : {}),
+      isHidden: !conversation?.started,
+      onPress: () => (topbar ? void latest.current() : setRenaming(true)),
+    },
   ];
+  latestActions.current = actions;
   return (
     <AgentChat
       conversation={conversation}
       title="Conversation"
       actions={actions}
+      header={!topbar}
       git={git}
       loading={!ready || !conversation}
       loadError={Boolean(loadError)}

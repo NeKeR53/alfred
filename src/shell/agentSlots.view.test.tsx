@@ -63,3 +63,31 @@ it("un clic juste après un déplacement de l’emplacement n’accorde rien", (
   rerender(view(still, false));
   expect(document.querySelector("[data-agent-slot]")).toHaveAttribute("inert");
 });
+
+it("seule conversation en pleine page d’une page : la coquille lui donne la barre du haut", () => {
+  const seen: Record<string, boolean | undefined> = {};
+  frameServices.renderAgentSlot = (_identity, placed) => {
+    seen[placed.slot] = placed.topbar;
+    return null;
+  };
+  const geometry = { rect, visible: rect, covered: [] };
+  const view = (entries: AgentSlot[], who = identity) => (
+    <AgentSlots
+      identity={who}
+      slots={new Map(entries.map((entry) => [entry.slot, { slot: entry, geometry }]))}
+      shown
+      container={container()}
+      onAction={() => undefined}
+    />
+  );
+  const full = { ...slot, fill: true };
+  const list: AgentSlot = { ...slot, slot: "e2", kind: "list" };
+  const { rerender } = render(view([full, list]));
+  expect(seen).toEqual({ e1: true, e2: undefined });
+  rerender(view([full, { ...full, slot: "e3" }]));
+  expect(seen).toMatchObject({ e1: undefined, e3: undefined });
+  rerender(view([slot]));
+  expect(seen.e1).toBeUndefined();
+  rerender(view([full], { ...identity, kind: "panel", host: "docs/accueil" }));
+  expect(seen.e1).toBeUndefined();
+});

@@ -299,8 +299,9 @@ export function useSectionFrame({
   const panelHidden = useShell((state) => (page ? state.panelHidden[page.reference] : undefined));
   const setPanelVisible = useShell((state) => state.setPanelVisible);
   const described = useTopBarActionStore((state) => (page ? state.actions[page.reference] : undefined));
-  // Page agent de module : sa conversation donne le nom et les actions de la barre.
-  const agentBar = useAgentPageBars((state) => (page?.agent ? state.bars[page.reference] : undefined));
+  // Page agent de module, ou page dont une conversation prend toute la place : elle donne le nom et les actions de la
+  // barre, sans bandeau à elle sous la barre.
+  const agentBar = useAgentPageBars((state) => (page ? state.bars[page.reference] : undefined));
   const main = useRef<HTMLDivElement>(null);
   const live = Boolean(page && !builtInTab && !waiting);
   // Les pages visitées restent montées, masquées : y revenir les retrouve telles quelles (`keptPages.ts`).

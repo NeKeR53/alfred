@@ -48,7 +48,7 @@ export default function Questions() {
 ```
 
 Où la placer :
-- **Pleine page** : `<AgentConversation height="fill" />` seul, sans gabarit autour.
+- **Pleine page** : `<AgentConversation height="fill" />` seul, sans gabarit autour. Son nom et ses actions vont dans la barre du haut : elle n’a pas de bandeau à elle.
 - **À gauche ou à droite** : `PageGrid`, colonnes égales ; l’ordre décide du côté. Une colonne étroite est hors design.
 - **Panneau de droite** : une page `panel`, dans une section de `Drawer` ; elle montre les conversations de sa page. L’identifiant passe par `shell.publish`.
 - **Modale** : dans `Modal` (`size="xl"`).
