@@ -8,7 +8,7 @@ export default [
   { ignores: ["**/*", "!src/", "!src/**/*.ts", "!src/**/*.tsx", "!src/**/"] },
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/runtime/**", "src/kit/**", "src/sdk/**", "src/**/*.test.{ts,tsx}", "src/**/*.test-helper.{ts,tsx}"],
+    ignores: ["src/runtime/**", "src/kit/**", "src/sdk/**", "src/**/*.test.{ts,tsx}", "src/**/*.test-helper.{ts,tsx}", "src/**/settingsHarness.tsx"],
     languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } },
     plugins: { "react-compiler": reactCompiler },
     rules: { "react-compiler/react-compiler": "error" },

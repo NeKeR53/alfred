@@ -5,7 +5,18 @@
  * (sans casse ni accents), les flèches parcourent, Entrée lance, et les derniers choix reviennent en tête. Une fonction
  * qui exige une entrée ouvre son propre écran, une modale, après la palette.
  */
-import { Activity, Bot, MessageSquare, MessageSquarePlus, Moon, Play, ScrollText, Settings, Sun } from "lucide-react";
+import {
+  Activity,
+  Bot,
+  Gauge,
+  MessageSquare,
+  MessageSquarePlus,
+  Moon,
+  Play,
+  ScrollText,
+  Settings,
+  Sun,
+} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
   Button,
@@ -33,12 +44,17 @@ interface PaletteState {
   open: boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
+  /** Moniteur de performance ouvert (chargé à la demande, monté seulement ouvert). */
+  monitor: boolean;
+  setMonitor: (monitor: boolean) => void;
 }
 
 export const usePalette = create<PaletteState>((set) => ({
   open: false,
   setOpen: (open) => set({ open }),
   toggle: () => set((state) => ({ open: !state.open })),
+  monitor: false,
+  setMonitor: (monitor) => set({ monitor }),
 }));
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
@@ -275,6 +291,19 @@ export function CommandPalette() {
                 shell().setView({ kind: "agent" });
               },
             })),
+          ],
+        },
+        {
+          id: "diagnostic",
+          title: "Diagnostic",
+          items: [
+            {
+              id: "diagnostic:performance",
+              label: "Ouvrir le moniteur de performance",
+              description: "Mémoire, DOM, écouteurs, rendus par composant, temps de clic, carte graphique",
+              icon: icon16(Gauge),
+              onAction: () => usePalette.getState().setMonitor(true),
+            },
           ],
         },
         {

@@ -1,5 +1,6 @@
 import { Play, Trash2, X } from "lucide-react";
 import type { Action, SettingsSection } from "socle-ui";
+import { useStore } from "zustand";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { actOnJob, type JobAction, jobsStore } from "./store";
@@ -50,8 +51,8 @@ export function advancement(job: JobItem): string {
 export function useJobsSection(module: string | undefined): SettingsSection | null {
   const store = jobsStore(module ?? "");
   useRetain(module ? store : undefined);
-  const jobs = store.useStore((state) => state.data);
-  const error = store.useStore((state) => state.error);
+  const jobs = useStore(store.useStore, (state) => state.data);
+  const error = useStore(store.useStore, (state) => state.error);
 
   if (!module) return null;
   const act = async (job: JobItem, command: JobAction, failure: string) => {

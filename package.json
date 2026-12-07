@@ -12,8 +12,10 @@
     "dev": "vite",
     "build:runtime": "node scripts/gen-runtime-shims.mjs && vite build --config vite.runtime.config.ts",
     "build": "tsc -b && pnpm build:runtime && vite build",
+    "build:diagnostic": "tsc -b && pnpm build:runtime && vite build --mode diagnostic",
     "preview": "vite preview",
     "tauri": "tauri",
+    "tauri:diagnostic": "tauri build --config src-tauri/tauri.diagnostic.conf.json",
     "deploy:local": "sh scripts/deploy-local.sh",
     "socle:updated": "sh scripts/deploy-local.sh",
     "lint": "eslint src"

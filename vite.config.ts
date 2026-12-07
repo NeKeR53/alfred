@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { reactWithCompiler } from "./reactCompiler";
 
 export const alias = {
@@ -21,9 +21,62 @@ function socleSignature(): string {
   }
 }
 
+const socleNamesModule = "virtual:socle-component-names";
+
+/** Noms publics exportés par socle-ui : `export { Fs as Table, … }` en fin de module. */
+function socleExports(code: string) {
+  const exported = /export\s*\{([^}]*)\}\s*;?\s*$/.exec(code)?.[1] ?? "";
+  return exported
+    .split(",")
+    .map((part) => part.trim().split(/\s+as\s+/))
+    .map(([local, name = local]) => name)
+    .filter((name) => /^[A-Z][a-z]/.test(name));
+}
+
+/** Liste des composants de socle-ui, pour que le moniteur de performance sépare ceux du socle de ceux d’Alfred. */
+function socleComponentNamesPlugin(): Plugin {
+  return {
+    name: "alfred-socle-component-names",
+    resolveId: (id) => (id === socleNamesModule ? `\0${socleNamesModule}` : undefined),
+    async load(id) {
+      if (id !== `\0${socleNamesModule}`) return undefined;
+      const entry = (await this.resolve("socle-ui"))?.id;
+      const names = entry ? socleExports(readFileSync(entry.split("?")[0], "utf8")) : [];
+      return `export default ${JSON.stringify(names)};`;
+    },
+  };
+}
+
+/**
+ * Release : React de production, le plus rapide ; le moniteur y compte les rendus sans leur durée. Build de
+ * diagnostic (`vite build --mode diagnostic`, `pnpm tauri:diagnostic`) : React de profilage, qui chronomètre chaque
+ * composant. Dans les deux cas, les noms des fonctions restent à la minification (nom de chaque composant).
+ */
+function performanceBuildPlugin(): Plugin {
+  return {
+    name: "alfred-performance-build",
+    config(_config, { command, mode }) {
+      const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
+      const profiling = command === "build" && mode === "diagnostic";
+      return {
+        esbuild: command === "build" ? { keepNames: true } : undefined,
+        resolve: profiling
+          ? { alias: [{ find: /^react-dom\/client$/, replacement: "react-dom/profiling" }] }
+          : undefined,
+        define: {
+          "import.meta.env.VITE_ALFRED_VERSION": JSON.stringify(version),
+          ...(command === "build"
+            ? { "import.meta.env.VITE_REACT_PROFILING": JSON.stringify(profiling ? "1" : "0") }
+            : {}),
+        },
+      };
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir: `node_modules/.vite/socle-${socleSignature()}`,
-  plugins: [reactWithCompiler(), tailwindcss()],
+  plugins: [reactWithCompiler(), tailwindcss(), socleComponentNamesPlugin(), performanceBuildPlugin()],
   resolve: { alias },
   clearScreen: false,
   server: {

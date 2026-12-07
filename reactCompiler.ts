@@ -12,7 +12,7 @@ const root = new URL("./src/", import.meta.url).pathname;
 const pageRuntime = ["runtime/", "kit/", "sdk/"].map((folder) => `${root}${folder}`);
 
 export function compiledByReact(filename: string): boolean {
-  if (/\.test(-helper)?\.tsx?$/.test(filename)) return false;
+  if (/\.test(-helper)?\.tsx?$|settingsHarness\.tsx$/.test(filename)) return false;
   return filename.startsWith(root) && !pageRuntime.some((folder) => filename.startsWith(folder));
 }
 

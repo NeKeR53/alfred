@@ -1,3 +1,5 @@
+// En premier, avant react-dom : rendus par composant et relevés du moniteur de performance (Ctrl+K).
+import "./shell/performance/reactRenderTracker";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { SocleProvider } from "socle-ui";

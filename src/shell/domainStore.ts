@@ -40,7 +40,9 @@ export interface DomainState<T> {
 export interface DomainStore<T> {
   /**
    * Hook zustand : `store.useStore((state) => state.data)`. Son nom commence par `use` suivi d’une majuscule : React
-   * Compiler le reconnaît comme un hook et ne garde pas sa valeur d’un rendu à l’autre.
+   * Compiler le reconnaît comme un hook et ne garde pas sa valeur d’un rendu à l’autre. Un store choisi au rendu
+   * (`journalStore(filtre)`) se lit par `useStore(store.useStore, sélecteur)` de zustand : un hook fixe, store en
+   * argument.
    */
   useStore: UseBoundStore<StoreApi<DomainState<T>>>;
   /** S’abonne : lit si besoin, puis écoute les événements. Rend la fonction de désabonnement. */

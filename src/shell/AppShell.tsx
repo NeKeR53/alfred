@@ -80,6 +80,7 @@ export type {
   ConversationRow,
   PageToolsRenderer,
 } from "./types";
+import { useViewTiming } from "./performance/navigationTiming";
 
 /** Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher. */
 function SpacePage({
@@ -676,6 +677,7 @@ export function AppShell({
     pageActions: shownSection ? (reference) => editor.pageActions(reference, shownSection.id) : undefined,
   });
   const modulesFrame = useModulesFrame();
+  useViewTiming(effective.kind === "section" ? `section:${effective.id}` : effective.kind);
 
   if (!snapshot) return null;
 

@@ -28,6 +28,7 @@ import {
   Tag,
   TagGroup,
 } from "socle-ui";
+import { useStore } from "zustand";
 import { Row, Stack, Text } from "../../kit";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
@@ -455,9 +456,9 @@ function History() {
   const filter = view.history;
   const store = journalStore(filter);
   useRetain(store);
-  const entries = store.useStore((state) => state.data);
-  const error = store.useStore((state) => state.error);
-  const refreshing = store.useStore((state) => state.refreshing);
+  const entries = useStore(store.useStore, (state) => state.data);
+  const error = useStore(store.useStore, (state) => state.error);
+  const refreshing = useStore(store.useStore, (state) => state.refreshing);
   const { items } = useTracked();
   const modules = useShell((state) => state.snapshot?.modules);
 

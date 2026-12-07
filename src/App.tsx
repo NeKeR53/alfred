@@ -16,6 +16,7 @@ import { useAgentZone } from "./shell/agentZone";
 import { NewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
+import { PerformanceMonitorHost } from "./shell/performance/PerformanceMonitorHost";
 import { ShellServices } from "./shell/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
@@ -118,6 +119,7 @@ export function App() {
       />
       <ShellServices />
       <CommandPalette />
+      <PerformanceMonitorHost />
       <NewConversationShortcut onNew={agentAvailable ? agentZone.onNew : undefined} />
       <OnboardingHost />
     </>
