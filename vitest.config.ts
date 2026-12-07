@@ -8,7 +8,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["tests/**/*.test.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
-    setupFiles: ["./tests/setup.ts"],
+    // Le crochet des outils React avant `react-dom`, que `setup.ts` charge : budgets de rendu.
+    setupFiles: ["./tests/support/reactCommits.ts", "./tests/setup.ts"],
     restoreMocks: true,
     clearMocks: true,
     // jsdom fournit `localStorage` aux tests ; celui, expérimental, de Node ne sert pas et avertit à chaque worker.

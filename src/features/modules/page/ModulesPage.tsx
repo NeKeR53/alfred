@@ -3,12 +3,10 @@
  * haut (Installés, Catalogue, Comptes et clés), la liste de l’onglet dans le contenu, la fiche de l’élément choisi
  * dans le panneau de détail.
  */
-import type { ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
+import { create } from "zustand";
 import { openModulesHook, useModules } from "../store";
-import { useAccountsTab } from "./AccountsTab";
-import { useCatalogTab } from "./CatalogTab";
-import { useInstalledTab } from "./InstalledTab";
 import { type ModulesTab, openModules, useModulesPage } from "./open";
 
 // Une notification (partage en échec) ouvre la fiche du module.
@@ -16,22 +14,25 @@ openModulesHook.current = (module) => openModules({ module });
 
 const TABS: ModulesTab[] = ["installed", "catalog", "accounts"];
 
+/**
+ * Contenu de la page Modules : chargé à la première visite, monté seulement affiché, et seul l’onglet ouvert se
+ * calcule. Il publie sa fiche ici, pour le panneau de détail de la coquille.
+ */
+export const ModulesView = lazy(() => import("./ModulesView"));
+export const useModulesDetail = create<{ detail: ReactNode }>(() => ({ detail: null }));
+
 export interface ModulesFrame {
   views: TabItem[];
   activeView: string;
   onViewChange: (id: string) => void;
-  main: ReactNode;
   detail: ReactNode;
 }
 
-/** Les morceaux de la page Modules pour la coquille : onglets, contenu, panneau de détail. */
+/** Les morceaux de la page Modules pour la coquille : onglets et panneau de détail (le contenu est `ModulesView`). */
 export function useModulesFrame(): ModulesFrame {
   const tab = useModulesPage((state) => state.tab);
   const count = useModules((state) => state.overview?.length);
-  const installed = useInstalledTab();
-  const catalog = useCatalogTab();
-  const accounts = useAccountsTab();
-  const shown = tab === "catalog" ? catalog : tab === "accounts" ? accounts : installed;
+  const detail = useModulesDetail((state) => state.detail);
   return {
     views: [
       { id: "installed", label: count === undefined ? "Installés" : `Installés (${count})` },
@@ -42,7 +43,6 @@ export function useModulesFrame(): ModulesFrame {
     onViewChange: (id) => {
       if (TABS.includes(id as ModulesTab)) useModulesPage.setState({ tab: id as ModulesTab });
     },
-    main: shown.main,
-    detail: shown.detail,
+    detail,
   };
 }

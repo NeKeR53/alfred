@@ -42,15 +42,11 @@ import { ageOptions } from "../states/model";
 import { chooseMaxAge, statesStore } from "../states/store";
 import { errorMessage } from "../vault/api";
 import { trackActions } from "./actions";
-import { type ActivityTab, useActivityView } from "./open";
+import { useActivityView } from "./open";
 import { counts, filtered, formatMs, relativeTime, STATUS, type Tracked, type TrackFilter, whenLabel } from "./track";
 import { refreshAll, useTracked } from "./useTracked";
 
 /** Onglets fixes de la page, dans la barre du haut. */
-export const ACTIVITY_VIEWS: Array<{ id: ActivityTab; label: string; closable: false }> = [
-  { id: "track", label: "Suivi", closable: false },
-  { id: "history", label: "Historique", closable: false },
-];
 
 /** L’heure, rafraîchie régulièrement : « il y a 3 min » avance seul. */
 function useNow(every = 30_000) {

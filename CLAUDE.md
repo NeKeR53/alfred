@@ -1,5 +1,7 @@
 # Alfred
 
+Règles de performance (React Compiler, montage, build, WebView2, budgets) : @AGENTS.md
+
 ## Design system
 - Package : socle-ui 1.76.0 (installé avec yalc, en local ; version : voir package.json)
 - Guide pour l'IA, à la version installée : node_modules/socle-ui/ai/AI.md

@@ -1,0 +1,56 @@
+# Alfred : règles pour les agents
+
+Les règles du design system et de l'asynchrone sont dans CLAUDE.md. Ce fichier ajoute les règles de performance.
+Elles visent d'abord Windows (WebView2), où Alfred rame plus que sur un Mac.
+
+## Performance
+
+Mesurer avant et après chaque changement de performance, avec le processeur ralenti 4 fois (CDP
+`Emulation.setCPUThrottlingRate`). Le moniteur de performance s'ouvre par Ctrl+K, « Ouvrir le moniteur de
+performance ». Il exporte un rapport JSON.
+
+### React Compiler
+
+- React Compiler (babel-plugin-react-compiler 1.0.0) compile tout `src/`, sauf `src/runtime`, `src/kit`, `src/sdk` et
+  les fichiers de test (voir `reactCompiler.ts`). La règle ESLint `react-compiler/react-compiler` est en erreur dans
+  `pnpm check`.
+- Ne pas ajouter `useMemo`, `useCallback` ni `memo` à la main. Exception : une mesure montre un gain. Donner la mesure
+  dans le commit.
+- Pendant le rendu : ne pas lire `ref.current`, ne pas mesurer le DOM (`getBoundingClientRect`, `offsetWidth`...). Le
+  faire dans un effet ou un gestionnaire d'événement.
+- Ne jamais muter les props ni l'état. Créer une nouvelle valeur.
+- Un hook garde le même nom et la même fonction à chaque rendu. Un store zustand choisi pendant le rendu se lit par
+  `useStore(store.useStore, sélecteur)` de zustand.
+
+### Rendus
+
+- Passer aux composants socle-ui des props stables : pas d'objet, de tableau ni de fonction recréés à chaque rendu
+  quand le compilateur ne peut pas les garder (valeur construite hors d'un composant compilé).
+- Découper un contexte qui change souvent. Un composant ne lit que la partie dont il a besoin.
+- Grouper les réponses : un seul changement d'état par réponse, pas un par champ.
+- Les mises à jour non urgentes (filtre, tri, liste longue) passent par `startTransition` ou `useDeferredValue`.
+
+### Montage
+
+- Pages et gros composants en `lazy()`, avec `Suspense`. Le bundle principal ne grossit pas pour une page.
+- Ne jamais monter ce qui est caché : onglet inactif, modale, palette et menu fermés, panneau replié. Le monter à
+  l'ouverture.
+- Une longue liste est virtualisée (socle-ui le fait pour ses tables et listes).
+
+### Build et WebView2
+
+- La release charge le React de production. Jamais le React de profilage. Le profilage est seulement dans la build de
+  diagnostic : `pnpm tauri:diagnostic` (`src-tauri/tauri.diagnostic.conf.json`).
+- WebView2 dessine toujours par la carte graphique : `--enable-gpu-rasterization --ignore-gpu-blocklist` dans
+  `additionalBrowserArgs` de chaque fenêtre (`tauri.conf.json`, `tauri.windows.conf.json`). Les fenêtres de page et
+  d'agents reprennent ces arguments. Le test Rust `windows_webview_draws_with_the_gpu` les garde.
+
+### Budgets
+
+- Les budgets de performance (composants montés et rendus par page, cliquets de chargement) ne montent jamais. Un
+  changement qui les dépasse est corrigé, pas le budget. Une baseline ne se relève jamais à la main.
+
+### Pas de CSS maison
+
+- Aucune feuille, aucune classe ni aucun style en ligne d'Alfred. Tout besoin visuel passe par un composant, un
+  pattern ou un token de socle-ui. S'il manque : « Hors design », puis `/design propose`.

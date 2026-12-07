@@ -11,7 +11,7 @@
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
 import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   type Action,
   ActionBar,
@@ -26,10 +26,9 @@ import {
   Stack,
   type TabItem,
 } from "socle-ui";
-import { ACTIVITY_VIEWS, ActivityPage } from "../features/activity/ActivityPage";
-import { type ActivityTab, useActivityView } from "../features/activity/open";
+import { ACTIVITY_VIEWS, type ActivityTab, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
-import { useModulesFrame } from "../features/modules/page/ModulesPage";
+import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
@@ -58,7 +57,6 @@ import { notify } from "./notifications";
 import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "./openViews";
 import { PageFrame } from "./PageFrame";
 import { openZoneEntry, runZoneAction } from "./PageZones";
-import { SettingsModal } from "./SettingsModal";
 import { sectionHues } from "./sectionHues";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
@@ -83,6 +81,10 @@ export type {
 } from "./types";
 
 import { useViewTiming } from "./performance/navigationTiming";
+
+// Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
+const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 
 /** Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher. */
 function SpacePage({
@@ -980,19 +982,29 @@ export function AppShell({
         history={false}
       >
         {onAgent ? agentPage : null}
-        {onModules ? modulesFrame.main : null}
-        {onActivity ? <ActivityPage /> : null}
+        {onModules ? (
+          <Suspense fallback={null}>
+            <ModulesView />
+          </Suspense>
+        ) : null}
+        {onActivity ? (
+          <Suspense fallback={null}>
+            <ActivityPage />
+          </Suspense>
+        ) : null}
         {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
         <Stack hidden={!onSection || !shownSection} fill>
           {frame.main}
         </Stack>
       </SocleShell>
       {settingsOpen ? (
-        <SettingsModal
-          tabs={settingsTabs}
-          pages={snapshot.settingsPages}
-          onClose={() => useShell.getState().closeSettings()}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            tabs={settingsTabs}
+            pages={snapshot.settingsPages}
+            onClose={() => useShell.getState().closeSettings()}
+          />
+        </Suspense>
       ) : null}
       {editor.elements}
       {spaces.elements}

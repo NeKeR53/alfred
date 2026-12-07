@@ -10,6 +10,12 @@ import type { TrackFilter } from "./track";
 
 export type ActivityTab = "track" | "history";
 
+/** Les onglets de la page Activité, montrés dans la barre du haut avant que la page soit chargée. */
+export const ACTIVITY_VIEWS: Array<{ id: ActivityTab; label: string; closable: false }> = [
+  { id: "track", label: "Suivi", closable: false },
+  { id: "history", label: "Historique", closable: false },
+];
+
 interface ActivityView {
   tab: ActivityTab;
   filter: TrackFilter;

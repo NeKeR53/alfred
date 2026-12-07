@@ -47,6 +47,9 @@ interface PaletteState {
   /** Moniteur de performance ouvert (chargé à la demande, monté seulement ouvert). */
   monitor: boolean;
   setMonitor: (monitor: boolean) => void;
+  /** Fonction choisie dans la palette, dont la modale demande l’entrée. */
+  inputFor?: ResolvedFunction;
+  setInputFor: (fn: ResolvedFunction | undefined) => void;
 }
 
 export const usePalette = create<PaletteState>((set) => ({
@@ -55,6 +58,8 @@ export const usePalette = create<PaletteState>((set) => ({
   toggle: () => set((state) => ({ open: !state.open })),
   monitor: false,
   setMonitor: (monitor) => set({ monitor }),
+  inputFor: undefined,
+  setInputFor: (inputFor) => set({ inputFor }),
 }));
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
@@ -172,16 +177,55 @@ function FunctionInput({
   );
 }
 
+/**
+ * Le raccourci reste monté ; la palette et la modale d’entrée ne le sont qu’ouvertes. Fermée, la palette ne suit ni
+ * l’espace, ni le thème, ni les conversations : elle ne se rend pas à chacun de leurs changements.
+ */
 export function CommandPalette() {
   const open = usePalette((state) => state.open);
+  const inputFor = usePalette((state) => state.inputFor);
+  useShortcut("palette", () => usePalette.getState().toggle());
+  return (
+    <>
+      {open ? <OpenPalette /> : null}
+      {inputFor ? <FunctionInputModal fn={inputFor} /> : null}
+    </>
+  );
+}
+
+function FunctionInputModal({ fn }: { fn: ResolvedFunction }) {
+  const setInputFor = usePalette((state) => state.setInputFor);
   const setOpen = usePalette((state) => state.setOpen);
+  return (
+    <Modal
+      isOpen
+      onOpenChange={(next) => {
+        if (!next) setInputFor(undefined);
+      }}
+      title={`Lancer ${fn.reference}`}
+    >
+      <FunctionInput
+        fn={fn}
+        onBack={() => {
+          setInputFor(undefined);
+          setOpen(true);
+        }}
+        onRun={(input) => {
+          setInputFor(undefined);
+          void runFunction(fn, input);
+        }}
+      />
+    </Modal>
+  );
+}
+
+function OpenPalette() {
+  const setOpen = usePalette((state) => state.setOpen);
+  const setInputFor = usePalette((state) => state.setInputFor);
   const snapshot = useShell((state) => state.snapshot);
   const theme = useShell((state) => state.theme);
   const headers = useAgents((state) => state.headers);
   const socle = useSocle();
-  const [inputFor, setInputFor] = useState<ResolvedFunction>();
-
-  useShortcut("palette", () => usePalette.getState().toggle());
 
   const shell = useShell.getState;
   const sections = (snapshot?.sections ?? []).filter((section) => !section.hidden);
@@ -247,113 +291,88 @@ export function CommandPalette() {
       onAction: () => shell().openPage(page.reference),
     })),
   ];
-  const groups: CommandGroup[] = open
-    ? [
-        { id: "aller", title: "Aller à", items: goTo },
+  const groups: CommandGroup[] = [
+    { id: "aller", title: "Aller à", items: goTo },
+    {
+      id: "fonctions",
+      title: "Lancer une fonction",
+      items: functions.map((fn) => ({
+        id: `fonction:${fn.reference}`,
+        label: fn.reference,
+        ...(requiredInputs(fn.input).length > 0
+          ? { description: "Entrée requise" }
+          : fn.description
+            ? { description: fn.description }
+            : {}),
+        icon: icon16(Play),
+        onAction: () => call(fn),
+      })),
+    },
+    {
+      id: "agent",
+      title: "Agent",
+      items: [
         {
-          id: "fonctions",
-          title: "Lancer une fonction",
-          items: functions.map((fn) => ({
-            id: `fonction:${fn.reference}`,
-            label: fn.reference,
-            ...(requiredInputs(fn.input).length > 0
-              ? { description: "Entrée requise" }
-              : fn.description
-                ? { description: fn.description }
-                : {}),
-            icon: icon16(Play),
-            onAction: () => call(fn),
-          })),
+          id: "agent:nouvelle",
+          label: "Nouvelle conversation",
+          icon: icon16(MessageSquarePlus),
+          onAction: () => {
+            const agents = useAgents.getState();
+            const conversation = agents.create();
+            void agents.open(conversation.id);
+            shell().setView({ kind: "agent" });
+          },
         },
+        ...conversations.map((conversation) => ({
+          id: `agent:conversation:${conversation.id}`,
+          // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.
+          label: conversationLabel(conversation),
+          description: delegateRole(conversation, headers) ?? "Conversation",
+          icon: icon16(MessageSquare),
+          onAction: () => {
+            void useAgents.getState().open(conversation.id);
+            shell().setView({ kind: "agent" });
+          },
+        })),
+      ],
+    },
+    {
+      id: "diagnostic",
+      title: "Diagnostic",
+      items: [
         {
-          id: "agent",
-          title: "Agent",
-          items: [
-            {
-              id: "agent:nouvelle",
-              label: "Nouvelle conversation",
-              icon: icon16(MessageSquarePlus),
-              onAction: () => {
-                const agents = useAgents.getState();
-                const conversation = agents.create();
-                void agents.open(conversation.id);
-                shell().setView({ kind: "agent" });
-              },
-            },
-            ...conversations.map((conversation) => ({
-              id: `agent:conversation:${conversation.id}`,
-              // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.
-              label: conversationLabel(conversation),
-              description: delegateRole(conversation, headers) ?? "Conversation",
-              icon: icon16(MessageSquare),
-              onAction: () => {
-                void useAgents.getState().open(conversation.id);
-                shell().setView({ kind: "agent" });
-              },
-            })),
-          ],
+          id: "diagnostic:performance",
+          label: "Ouvrir le moniteur de performance",
+          description: "Mémoire, DOM, écouteurs, rendus par composant, temps de clic, carte graphique",
+          icon: icon16(Gauge),
+          onAction: () => usePalette.getState().setMonitor(true),
         },
+      ],
+    },
+    {
+      id: "apparence",
+      title: "Apparence",
+      items: [
         {
-          id: "diagnostic",
-          title: "Diagnostic",
-          items: [
-            {
-              id: "diagnostic:performance",
-              label: "Ouvrir le moniteur de performance",
-              description: "Mémoire, DOM, écouteurs, rendus par composant, temps de clic, carte graphique",
-              icon: icon16(Gauge),
-              onAction: () => usePalette.getState().setMonitor(true),
-            },
-          ],
+          id: "apparence:theme",
+          label: theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre",
+          icon: theme === "dark" ? icon16(Sun) : icon16(Moon),
+          onAction: () => {
+            shell().setTheme(nextTheme);
+            socle.setColorScheme(nextTheme);
+          },
         },
-        {
-          id: "apparence",
-          title: "Apparence",
-          items: [
-            {
-              id: "apparence:theme",
-              label: theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre",
-              icon: theme === "dark" ? icon16(Sun) : icon16(Moon),
-              onAction: () => {
-                shell().setTheme(nextTheme);
-                socle.setColorScheme(nextTheme);
-              },
-            },
-          ],
-        },
-      ]
-    : [];
+      ],
+    },
+  ];
 
   return (
-    <>
-      <SoclePalette
-        isOpen={open}
-        onOpenChange={setOpen}
-        groups={groups}
-        placeholder="Rechercher une page, une fonction ou une commande…"
-        historyKey="alfred"
-      />
-      <Modal
-        isOpen={inputFor !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setInputFor(undefined);
-        }}
-        title={inputFor ? `Lancer ${inputFor.reference}` : ""}
-      >
-        {inputFor ? (
-          <FunctionInput
-            fn={inputFor}
-            onBack={() => {
-              setInputFor(undefined);
-              setOpen(true);
-            }}
-            onRun={(input) => {
-              setInputFor(undefined);
-              void runFunction(inputFor, input);
-            }}
-          />
-        ) : null}
-      </Modal>
-    </>
+    <SoclePalette
+      isOpen
+      onOpenChange={setOpen}
+      groups={groups}
+      placeholder="Rechercher une page, une fonction ou une commande…"
+      historyKey="alfred"
+    />
   );
 }

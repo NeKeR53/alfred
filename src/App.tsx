@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
@@ -22,8 +22,11 @@ import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
 import type { AgentPageRenderer } from "./shell/types";
-import { Accueil, ShortWelcome } from "./shell/welcome/Accueil";
 import { useWelcome } from "./shell/welcome/store";
+
+// Accueil du premier lancement : chargé seulement quand il s’affiche.
+const Accueil = lazy(() => import("./shell/welcome/Accueil").then((m) => ({ default: m.Accueil })));
+const ShortWelcome = lazy(() => import("./shell/welcome/Accueil").then((m) => ({ default: m.ShortWelcome })));
 
 const agentPages: AgentPageRenderer = {
   main: (page, shown) => <ModuleAgentPage key={page.reference} page={page} shown={shown} />,
@@ -100,8 +103,18 @@ export function App() {
   // affiché après l’ouverture de l’espace, jusqu’à « Ouvrir Alfred ». Le dernier espace fermé : la version courte.
   const screen = startScreen({ started, welcoming, snapshotOpen: snapshot !== null, firstRun });
   if (screen === "loading") return null;
-  if (screen === "welcome") return <Accueil />;
-  if (screen === "short-welcome") return <ShortWelcome />;
+  if (screen === "welcome")
+    return (
+      <Suspense fallback={null}>
+        <Accueil />
+      </Suspense>
+    );
+  if (screen === "short-welcome")
+    return (
+      <Suspense fallback={null}>
+        <ShortWelcome />
+      </Suspense>
+    );
   return (
     <>
       <AppShell
