@@ -156,14 +156,14 @@ Une action est une **`Action`** (`id`, `label`, `icon`, `onPress`, `primary`, `d
 
 | L’action touche… | Elle va dans… | Zone (D-111) |
 |---|---|---|
-| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `topbar` : Alfred les monte dans la barre du haut ; la page n’a pas d’en-tête (socle-ui D-555) |
+| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `topbar` : Alfred les monte dans la barre du haut ; la page n’a pas d’en-tête (socle-ui D-561) |
 | Une ligne | `rowActions` de `ListPage` | `row` (une icône visible, le reste dans « … », D-114) |
 | Les lignes cochées | `selectionActions` de `ListPage` (`selectionMode="multiple"`) | `toolbar` |
 | L’élément ouvert dans un onglet | `actions` de `DetailPage` | `header` |
 | L’élément sélectionné, dans le panneau | `header.actions` du `Drawer` | `section` |
 | Une propriété de cet élément | `action` de sa ligne dans le `Drawer` | ligne (D-059) |
 | Un groupe de propriétés | `actions` de la section du `Drawer` | `section` |
-| Toute une `Page` composée | `actions` de `Page` | `topbar` : Alfred les monte dans la barre du haut ; pas de barre d’outils sans `toolbar` (socle-ui D-555) |
+| Toute une `Page` composée | `actions` de `Page` | `topbar` : Alfred les monte dans la barre du haut ; pas de barre d’outils sans `toolbar` (socle-ui D-561) |
 | Un bloc d’une `Page` | `actions` de `PageSection` | `section` |
 | Une zone vide | l’action `primary` de la `ListPage` revient seule ; `empty.action` d’une `PageSection` | `empty` |
 
