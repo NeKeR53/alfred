@@ -1,18 +1,13 @@
 import { memo, useCallback, useMemo } from "react";
 import { ImageThumbnail } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
+import { mermaidRenderer } from "socle-ui/mermaid";
 import { followLink } from "../files";
 import { fileFromLink, linkAgentFiles } from "../lib/agentFileLinks";
 import { chatImageUrl, isLocalImageReference } from "../lib/chatImages";
 import { markdownUrl } from "../lib/markdown";
 import { LoadedImage } from "./LoadedImage";
-import { MermaidDiagram } from "./MermaidDiagram";
 import { useConversationResources } from "./resources";
-
-function renderCode(language: string, text: string) {
-  // Un bloc ```mermaid est dessiné, comme dans OneApp.
-  return language === "mermaid" ? <MermaidDiagram source={text.trim()} /> : undefined;
-}
 
 /**
  * Texte d’un message de la conversation, repris de `MarkdownText` de OneApp : chemins de fichiers cliquables, schémas
@@ -40,7 +35,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
   );
   const linked = useMemo(() => linkAgentFiles(text), [text]);
   return (
-    <Markdown headingLevel={3} onLinkPress={onLinkPress} renderCode={renderCode} renderImage={renderImage}>
+    <Markdown headingLevel={3} onLinkPress={onLinkPress} renderCode={mermaidRenderer} renderImage={renderImage}>
       {linked}
     </Markdown>
   );

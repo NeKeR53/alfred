@@ -50,7 +50,6 @@ import { ConversationImages } from "./transcript/ConversationImages";
 import { conversationFileActions } from "./transcript/fileActions";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
-import "./transcript/transcript.css";
 
 /*
  * Relevé d’une conversation, repris de `ChatTranscript` de OneApp : le message de l’utilisateur en bulle à droite,
