@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.78.0
+### Catalogue de socle-ui 1.83.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -435,6 +435,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `ProgressIndicator` | Composant | Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps. | `docs/alfred/socle/specs/ProgressIndicator.md` |
 | `RadioButtonGroup` | Composant | Un seul choix parmi 2 à 5 options qu'on veut toutes voir, chacune avec une description courte si besoin. | `docs/alfred/socle/specs/RadioButtonGroup.md` |
 | `RegionPicker` | Composant | Désigner une zone d'une capture de la fenêtre : l'élément à corriger, à signaler, à décrire. | `docs/alfred/socle/specs/RegionPicker.md` |
+| `ScheduleGrid` | Composant | Frise de planning : une colonne de libellés, puis une colonne par jour. L'app pose ses en-têtes de période et de jours, ses lignes (libellé et piste), ses barres de travail, ses jalons et ses repères ; la grille les place et les dessine. | `docs/alfred/socle/specs/ScheduleGrid.md` |
 | `SearchInput` | Composant | Barre de recherche : elle recueille les critères de l'utilisateur (texte en cours, étiquettes) et les transmet à l'app (D-077). L'app s'en sert pour filtrer ou trier un tableau, une liste, souvent par une API. La barre n'affiche ni ne filtre de résultats. | `docs/alfred/socle/specs/SearchInput.md` |
 | `SegmentedControl` | Composant | `SegmentedControl` choisit une option parmi 2 à 4, et l'applique tout de suite : un mode d'affichage (liste, grille), une période (jour, semaine, mois). | `docs/alfred/socle/specs/SegmentedControl.md` |
 | `Select` | Composant | Choix d'une valeur dans une liste fermée et courte (2 à 15 options environ), sans saisie de texte. | `docs/alfred/socle/specs/Select.md` |
