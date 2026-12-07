@@ -35,7 +35,7 @@ describe("store d’un domaine", () => {
     const second = store.retain();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toBe(1);
-    expect(store.use.getState().data).toBe(1);
+    expect(store.useStore.getState().data).toBe(1);
 
     emit("a:changed");
     emit("b:changed");
@@ -79,16 +79,16 @@ describe("store d’un domaine", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     const rollback = store.patch((data) => [...data, "b"]);
-    expect(store.use.getState().data).toEqual(["a", "b"]);
+    expect(store.useStore.getState().data).toEqual(["a", "b"]);
     rollback();
-    expect(store.use.getState().data).toEqual(["a"]);
+    expect(store.useStore.getState().data).toEqual(["a"]);
 
     const late = store.patch((data) => [...data, "c"]);
     value = ["a", "c", "d"];
     emit("x");
     await vi.advanceTimersByTimeAsync(GROUP_DELAY);
     late();
-    expect(store.use.getState().data).toEqual(["a", "c", "d"]);
+    expect(store.useStore.getState().data).toEqual(["a", "c", "d"]);
     release();
   });
 
@@ -108,13 +108,13 @@ describe("store d’un domaine", () => {
     await vi.advanceTimersByTimeAsync(0);
     fail = true;
     await store.refresh();
-    expect(store.use.getState()).toMatchObject({ data: 1, error: "cœur indisponible", refreshing: false });
+    expect(store.useStore.getState()).toMatchObject({ data: 1, error: "cœur indisponible", refreshing: false });
 
     fail = false;
     openSpace("/autre");
-    expect(store.use.getState().data).toBeUndefined();
+    expect(store.useStore.getState().data).toBeUndefined();
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.use.getState()).toMatchObject({ data: 3, error: undefined });
+    expect(store.useStore.getState()).toMatchObject({ data: 3, error: undefined });
     release();
   });
 

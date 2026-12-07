@@ -122,7 +122,7 @@ it("store de domaine : lecture plus lente que la rafale, affichée quand même ;
     await flush(50);
   }
   // Trois secondes de rafale : la valeur a avancé, sans empiler une lecture par événement.
-  expect(store.use.getState().data).toBeGreaterThanOrEqual(2);
+  expect(store.useStore.getState().data).toBeGreaterThanOrEqual(2);
   expect(started).toBeLessThanOrEqual(5);
   await flush(5_000);
 
@@ -135,7 +135,7 @@ it("store de domaine : lecture plus lente que la rafale, affichée quand même ;
   await act(() => store.refresh());
   slow(1);
   await flush();
-  expect(store.use.getState().data).toBe(100);
+  expect(store.useStore.getState().data).toBe(100);
   release();
 });
 

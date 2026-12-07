@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DocumentViewer, EmptyState, Skeleton, SkeletonGroup } from "socle-ui";
 import { notify } from "../../../shell/notifications";
 
@@ -69,8 +69,10 @@ export function PdfPreview({
 
 /** Fonction stable qui appelle toujours la dernière version reçue. */
 function useLatest<T extends (...args: never[]) => unknown>(callback: T) {
-  const [holder] = useState(() => ({ current: callback }));
-  holder.current = callback;
-  const [stable] = useState(() => ((...args: Parameters<T>) => holder.current(...args)) as T);
+  const latest = useRef(callback);
+  useLayoutEffect(() => {
+    latest.current = callback;
+  });
+  const [stable] = useState(() => ((...args: Parameters<T>) => latest.current(...args)) as T);
   return stable;
 }

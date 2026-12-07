@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { reactWithCompiler } from "./reactCompiler";
 
 export const alias = {
   "@alfred/sdk": fileURLToPath(new URL("./src/sdk/index.ts", import.meta.url)),
@@ -23,7 +23,7 @@ function socleSignature(): string {
 
 export default defineConfig({
   cacheDir: `node_modules/.vite/socle-${socleSignature()}`,
-  plugins: [react(), tailwindcss()],
+  plugins: [reactWithCompiler(), tailwindcss()],
   resolve: { alias },
   clearScreen: false,
   server: {

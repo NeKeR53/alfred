@@ -40,7 +40,7 @@ export async function chooseMaxAge(state: string, seconds: number | null): Promi
   });
   try {
     const answer = await invoke<{ states: Freshness[] }>("states.setMaxAge", { name: state, seconds });
-    const current = statesStore.use.getState().data;
+    const current = statesStore.useStore.getState().data;
     if (current) statesStore.set({ ...current, freshness: answer.states });
   } catch (failure) {
     rollback();

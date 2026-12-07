@@ -50,8 +50,8 @@ export function advancement(job: JobItem): string {
 export function useJobsSection(module: string | undefined): SettingsSection | null {
   const store = jobsStore(module ?? "");
   useRetain(module ? store : undefined);
-  const jobs = store.use((state) => state.data);
-  const error = store.use((state) => state.error);
+  const jobs = store.useStore((state) => state.data);
+  const error = store.useStore((state) => state.error);
 
   if (!module) return null;
   const act = async (job: JobItem, command: JobAction, failure: string) => {

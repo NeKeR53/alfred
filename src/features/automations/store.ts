@@ -58,9 +58,9 @@ export function useAutomations(module?: string): {
   error: string | undefined;
 } {
   useRetain(automationsStore, runsStore);
-  const data = automationsStore.use((state) => state.data);
-  const error = automationsStore.use((state) => state.error);
-  const runs = runsStore.use((state) => state.data);
+  const data = automationsStore.useStore((state) => state.data);
+  const error = automationsStore.useStore((state) => state.error);
+  const runs = runsStore.useStore((state) => state.data);
   const automations = useMemo(() => {
     if (!data) return undefined;
     const all = unify(data, runs);

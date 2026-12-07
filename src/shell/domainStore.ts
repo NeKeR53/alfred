@@ -38,8 +38,11 @@ export interface DomainState<T> {
 }
 
 export interface DomainStore<T> {
-  /** Hook zustand : `store.use((state) => state.data)`. */
-  use: UseBoundStore<StoreApi<DomainState<T>>>;
+  /**
+   * Hook zustand : `store.useStore((state) => state.data)`. Son nom commence par `use` suivi d’une majuscule : React
+   * Compiler le reconnaît comme un hook et ne garde pas sa valeur d’un rendu à l’autre.
+   */
+  useStore: UseBoundStore<StoreApi<DomainState<T>>>;
   /** S’abonne : lit si besoin, puis écoute les événements. Rend la fonction de désabonnement. */
   retain: () => () => void;
   /** Relecture demandée (« Actualiser », « Réessayer ») : `refreshing` tant qu’elle dure. */
@@ -77,7 +80,7 @@ const errorText = (failure: unknown) => (failure instanceof Error ? failure.mess
 const currentSpace = () => useShell.getState().snapshot?.path ?? "";
 
 export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> {
-  const use = create<DomainState<T>>(() => ({
+  const useStore = create<DomainState<T>>(() => ({
     data: undefined,
     error: undefined,
     refreshing: false,
@@ -111,13 +114,13 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
       const next = await options.read();
       if (current <= applied) return;
       applied = current;
-      const previous = use.getState().data;
-      use.setState({ data: next, error: undefined, updatedAt: Date.now() });
+      const previous = useStore.getState().data;
+      useStore.setState({ data: next, error: undefined, updatedAt: Date.now() });
       options.onRead?.(next, previous);
     } catch (failure) {
       if (current <= applied) return;
       applied = current;
-      use.setState({ error: errorText(failure) });
+      useStore.setState({ error: errorText(failure) });
     } finally {
       if (reading?.id === current) {
         reading = undefined;
@@ -150,7 +153,7 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
     if (now === space) return false;
     space = now;
     invalidate();
-    use.setState({ data: undefined, error: undefined, updatedAt: undefined });
+    useStore.setState({ data: undefined, error: undefined, updatedAt: undefined });
     return true;
   };
 
@@ -181,11 +184,11 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
 
   registry.add(() => {
     invalidate();
-    use.setState({ data: undefined, error: undefined, refreshing: false, updatedAt: undefined });
+    useStore.setState({ data: undefined, error: undefined, refreshing: false, updatedAt: undefined });
   });
 
   return {
-    use,
+    useStore,
     retain() {
       holders += 1;
       if (holders === 1) start();
@@ -199,26 +202,26 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
     },
     async refresh() {
       clearTimeout(timer);
-      use.setState({ refreshing: true });
+      useStore.setState({ refreshing: true });
       try {
         await read();
       } finally {
-        use.setState({ refreshing: false });
+        useStore.setState({ refreshing: false });
       }
     },
     patch(update) {
-      const before = use.getState().data;
+      const before = useStore.getState().data;
       if (before === undefined) return () => undefined;
       const after = update(before);
-      use.setState({ data: after });
+      useStore.setState({ data: after });
       return () => {
-        if (use.getState().data === after) use.setState({ data: before });
+        if (useStore.getState().data === after) useStore.setState({ data: before });
       };
     },
     set(data) {
       // Une lecture partie avant ne remplace pas cette valeur ; un événement reçu pendant elle relira quand même.
       applied = ++request;
-      use.setState({ data, error: undefined, updatedAt: Date.now() });
+      useStore.setState({ data, error: undefined, updatedAt: Date.now() });
     },
   };
 }

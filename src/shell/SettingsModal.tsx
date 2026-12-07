@@ -28,10 +28,6 @@ const SPACE_PAGES = "pages";
 /** Une rubrique sans `useSections` : son rendu libre, en une seule section sans titre. */
 const fallbackSections = (id: string, content: ReactNode): SettingsSection[] => [{ id, content }];
 
-function useNoSections(): SettingsSection[] {
-  return [];
-}
-
 /** Premier ancêtre qui défile : la zone de contenu de `SettingsPage` (D-207). */
 function scrollParent(element: HTMLElement): HTMLElement | null {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
@@ -113,34 +109,61 @@ function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[]): SettingsGroup[]
   return groups;
 }
 
-/** Hôte de la rubrique ouverte : il appelle son crochet et dessine le gabarit avec ses sections. */
-function SettingsHost({
-  groups,
-  selectedId,
-  tab,
-  page,
-  onSelect,
-}: {
+type HostProps = {
   groups: SettingsGroup[];
   selectedId: string;
   tab: BuiltInTab | undefined;
   page: ResolvedPage | undefined;
   onSelect: (id: string) => void;
-}) {
-  const useTabSections = tab?.useSections ?? useNoSections;
-  const described = useTabSections();
-  const sections: SettingsSection[] = tab
-    ? tab.useSections
-      ? described
-      : fallbackSections(tab.id, tab.render?.())
-    : page
-      ? fallbackSections(page.reference, spacePageContent(page))
-      : [];
+};
+
+/** Gabarit des Réglages, avec les sections de la rubrique ouverte. */
+function SettingsSections({
+  groups,
+  selectedId,
+  sections,
+  onSelect,
+}: Omit<HostProps, "tab" | "page"> & { sections: SettingsSection[] }) {
   const filled = groups.map((group) => ({
     ...group,
     categories: group.categories.map((category) => (category.id === selectedId ? { ...category, sections } : category)),
   }));
   return <SettingsPage groups={filled} selectedId={selectedId} onSelectionChange={onSelect} />;
+}
+
+type DescribedProps = Omit<HostProps, "tab" | "page">;
+type UseSections = NonNullable<BuiltInTab["useSections"]>;
+
+/**
+ * Rubrique décrite par son crochet `useSections` : un composant par crochet, créé une fois et gardé, pour que le
+ * crochet appelé soit toujours le même (règle des hooks, React Compiler).
+ */
+const describedHosts = new WeakMap<UseSections, (props: DescribedProps) => ReactNode>();
+function describedHost(useSections: UseSections) {
+  let Host = describedHosts.get(useSections);
+  if (!Host) {
+    // biome-ignore lint/correctness/noComponentHookFactories: un composant par crochet de rubrique, créé une seule fois.
+    Host = function DescribedSettings(props: DescribedProps) {
+      const sections = useSections();
+      return <SettingsSections {...props} sections={sections} />;
+    };
+    describedHosts.set(useSections, Host);
+  }
+  return Host;
+}
+
+/** Hôte de la rubrique ouverte : une rubrique décrite appelle son crochet, les autres donnent leur rendu libre. */
+function SettingsHost({ tab, page, ...props }: HostProps) {
+  if (tab?.useSections) {
+    const Described = describedHost(tab.useSections);
+    return <Described {...props} />;
+  }
+  const sections: SettingsSection[] = tab
+    ? fallbackSections(tab.id, tab.render?.())
+    : page
+      ? fallbackSections(page.reference, spacePageContent(page))
+      : [];
+  return <SettingsSections {...props} sections={sections} />;
 }
 
 export function SettingsModal({

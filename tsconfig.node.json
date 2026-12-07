@@ -10,5 +10,5 @@
     "emitDeclarationOnly": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vite.runtime.config.ts", "vitest.config.ts"]
+  "include": ["reactCompiler.ts", "eslint.config.js", "vite.config.ts", "vite.runtime.config.ts", "vitest.config.ts"]
 }

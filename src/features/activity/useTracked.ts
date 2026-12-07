@@ -29,19 +29,19 @@ export function useTracked(): {
   updatedAt: number | undefined;
 } {
   useRetain(...TRACK_STORES);
-  const automations = automationsStore.use((state) => state.data);
-  const automationsError = automationsStore.use((state) => state.error);
-  const updatedAt = automationsStore.use((state) => state.updatedAt);
-  const runs = runsStore.use((state) => state.data);
-  const runsError = runsStore.use((state) => state.error);
-  const states = statesStore.use((state) => state.data);
-  const statesError = statesStore.use((state) => state.error);
-  const jobs = openJobs.use((state) => state.data);
-  const jobsError = openJobs.use((state) => state.error);
-  const kept = keptStore.use((state) => state.data);
-  const keptError = keptStore.use((state) => state.error);
-  const syncs = teamSyncStore.use((state) => state.data);
-  const syncError = teamSyncStore.use((state) => state.error);
+  const automations = automationsStore.useStore((state) => state.data);
+  const automationsError = automationsStore.useStore((state) => state.error);
+  const updatedAt = automationsStore.useStore((state) => state.updatedAt);
+  const runs = runsStore.useStore((state) => state.data);
+  const runsError = runsStore.useStore((state) => state.error);
+  const states = statesStore.useStore((state) => state.data);
+  const statesError = statesStore.useStore((state) => state.error);
+  const jobs = openJobs.useStore((state) => state.data);
+  const jobsError = openJobs.useStore((state) => state.error);
+  const kept = keptStore.useStore((state) => state.data);
+  const keptError = keptStore.useStore((state) => state.error);
+  const syncs = teamSyncStore.useStore((state) => state.data);
+  const syncError = teamSyncStore.useStore((state) => state.error);
   const modules = useShell((state) => state.snapshot?.modules);
 
   const items = useMemo(

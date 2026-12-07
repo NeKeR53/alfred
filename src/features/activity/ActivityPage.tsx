@@ -119,8 +119,8 @@ interface RunRow {
 function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () => void; now: number }) {
   // Les mêmes exécutions que les courbes, déjà lues : pas une relecture de 500 lignes du journal pour en montrer 8.
   useRetain(runsStore);
-  const runs = runsStore.use((state) => state.data);
-  const error = runsStore.use((state) => state.error);
+  const runs = runsStore.useStore((state) => state.data);
+  const error = runsStore.useStore((state) => state.error);
   const names = useMemo(
     () =>
       new Map(
@@ -240,7 +240,7 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
 
 /** Âge maximal d’un état rafraîchi : s’applique tout de suite. */
 function FreshnessChoice({ item, onClose }: { item: Tracked; onClose: () => void }) {
-  const freshness = statesStore.use((state) => state.data?.freshness);
+  const freshness = statesStore.useStore((state) => state.data?.freshness);
   const declared = freshness?.find((row) => row.state === item.refresher?.state);
   return (
     <Modal
@@ -274,8 +274,8 @@ function Track() {
   const { items, complete, errors, updatedAt } = useTracked();
   const view = useActivityView();
   const modules = useShell((state) => state.snapshot?.modules);
-  const automations = automationsStore.use((state) => state.data);
-  const refreshing = automationsStore.use((state) => state.refreshing);
+  const automations = automationsStore.useStore((state) => state.data);
+  const refreshing = automationsStore.useStore((state) => state.refreshing);
   const now = useNow();
   const [starting, setStarting] = useState<Set<string>>(new Set());
   const [reviewing, setReviewing] = useState<Tracked>();
@@ -455,9 +455,9 @@ function History() {
   const filter = view.history;
   const store = journalStore(filter);
   useRetain(store);
-  const entries = store.use((state) => state.data);
-  const error = store.use((state) => state.error);
-  const refreshing = store.use((state) => state.refreshing);
+  const entries = store.useStore((state) => state.data);
+  const error = store.useStore((state) => state.error);
+  const refreshing = store.useStore((state) => state.refreshing);
   const { items } = useTracked();
   const modules = useShell((state) => state.snapshot?.modules);
 

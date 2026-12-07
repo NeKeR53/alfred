@@ -61,7 +61,7 @@ const jobsStore = createDomainStore({
 
 function Screen() {
   useRetain(jobsStore);
-  const shown = jobsStore.use((state) => state.data);
+  const shown = jobsStore.useStore((state) => state.data);
   const name = useShell((state) => state.snapshot?.name);
   return (
     <>

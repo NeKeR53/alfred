@@ -6,8 +6,8 @@ import { render } from "@testing-library/react";
 import { Settings } from "lucide-react";
 import { SettingsPage, type SettingsSection, SocleProvider } from "socle-ui";
 
-function Category({ hook, label }: { hook: () => SettingsSection[]; label: string }) {
-  const sections = hook();
+function Category({ useSections, label }: { useSections: () => SettingsSection[]; label: string }) {
+  const sections = useSections();
   return (
     <SettingsPage
       groups={[{ id: "test", categories: [{ id: "test", label, icon: <Settings size={16} />, sections }] }]}
@@ -20,7 +20,7 @@ function Category({ hook, label }: { hook: () => SettingsSection[]; label: strin
 export function renderSections(hook: () => SettingsSection[], label = "Rubrique", extra?: React.ReactNode) {
   return render(
     <SocleProvider density="desktop">
-      <Category hook={hook} label={label} />
+      <Category useSections={hook} label={label} />
       {extra}
     </SocleProvider>,
   );
