@@ -97,6 +97,17 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // La page Modules, au pied de la barre latérale : trois onglets fixes, une liste, une fiche.
   await user.click(within(footer).getByRole("row", { name: "Modules" }));
   expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
+  // Rien de choisi : le panneau est fermé. Un clic sur un module ouvre sa fiche, sans autre geste ; fermé, le
+  // panneau se rouvre au module suivant.
+  expect(screen.getByRole("button", { name: /panneau de détail/i, pressed: false })).toBeVisible();
+  const installed = screen.getByRole("grid", { name: /Installés/ });
+  const [first, second] = within(installed).getAllByRole("row").slice(1);
+  await user.click(first);
+  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: true })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /panneau de détail/i, pressed: true }));
+  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: false })).toBeVisible();
+  await user.click(second);
+  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: true })).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Catalogue" }));
   expect(await screen.findByText("Aucun module dans le catalogue")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Comptes et clés" }));

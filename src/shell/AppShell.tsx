@@ -976,8 +976,10 @@ export function AppShell({
                 ? undefined
                 : frame.detail
         }
-        isDetailOpen={onSection ? frame.isDetailOpen : undefined}
-        onDetailOpenChange={onSection ? frame.onDetailOpenChange : undefined}
+        isDetailOpen={onSection ? frame.isDetailOpen : onModules ? modulesFrame.isDetailOpen : undefined}
+        onDetailOpenChange={
+          onSection ? frame.onDetailOpenChange : onModules ? modulesFrame.onDetailOpenChange : undefined
+        }
         detailExpandable
         history={false}
       >

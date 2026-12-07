@@ -19,13 +19,22 @@ const TABS: ModulesTab[] = ["installed", "catalog", "accounts"];
  * calcule. Il publie sa fiche ici, pour le panneau de détail de la coquille.
  */
 export const ModulesView = lazy(() => import("./ModulesView"));
-export const useModulesDetail = create<{ detail: ReactNode }>(() => ({ detail: null }));
+export const useModulesDetail = create<{ detail: ReactNode; open: boolean }>(() => ({ detail: null, open: false }));
+
+// Un élément choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
+useModulesPage.subscribe((state, previous) => {
+  const chosen = state[state.tab];
+  if (chosen && (chosen !== previous[previous.tab] || state.tab !== previous.tab))
+    useModulesDetail.setState({ open: true });
+});
 
 export interface ModulesFrame {
   views: TabItem[];
   activeView: string;
   onViewChange: (id: string) => void;
   detail: ReactNode;
+  isDetailOpen: boolean;
+  onDetailOpenChange: (open: boolean) => void;
 }
 
 /** Les morceaux de la page Modules pour la coquille : onglets et panneau de détail (le contenu est `ModulesView`). */
@@ -33,6 +42,7 @@ export function useModulesFrame(): ModulesFrame {
   const tab = useModulesPage((state) => state.tab);
   const count = useModules((state) => state.overview?.length);
   const detail = useModulesDetail((state) => state.detail);
+  const open = useModulesDetail((state) => state.open);
   return {
     views: [
       { id: "installed", label: count === undefined ? "Installés" : `Installés (${count})` },
@@ -44,5 +54,7 @@ export function useModulesFrame(): ModulesFrame {
       if (TABS.includes(id as ModulesTab)) useModulesPage.setState({ tab: id as ModulesTab });
     },
     detail,
+    isDetailOpen: open,
+    onDetailOpenChange: (next) => useModulesDetail.setState({ open: next }),
   };
 }
