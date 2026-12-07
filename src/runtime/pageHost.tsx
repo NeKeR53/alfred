@@ -168,8 +168,9 @@ function ConfirmBridge() {
 }
 
 /**
- * Les actions des gabarits de socle-ui (`Page`, `ListPage`) montent dans la barre du haut d’Alfred (D-561 de Socle),
- * par `useTopBarActions` : pas de second bandeau sous la barre. Une page seulement : un panneau garde ses actions, et
+ * Actualiser des gabarits de socle-ui (`Page`, `ListPage`) monte dans la barre du haut d’Alfred (D-561, D-562 de Socle),
+ * par `useTopBarActions` ; leurs filtres et leurs actions du contenu restent dans le bandeau gris du socle, dans la
+ * page. Une page seulement : un panneau garde ses actions, et
  * une capture de l’agent n’a pas la barre du haut sur son image.
  */
 const actionsInTopBar = params.get("kind") === "page" && params.get("capture") !== "1";
