@@ -1044,20 +1044,22 @@ Pour chercher dans toute une table (milliers de lignes, texte long), passer le t
 
 ### Actions de la barre du haut : `useTopBarActions`
 
-`useTopBarActions(actions)` place des `Action` de `socle-ui` (`{ id, label, icon: <Download size={16} />, onPress, primary, danger, confirm }`) dans la barre du haut d’Alfred. La coquille les dessine (icônes, « … », action principale) ; un clic revient à la page, qui confirme une action `danger` ou `confirm`, montre l’attente et notifie l’échec. Une seule série par page ; réservé à une page. **Les `actions` de `Page` et de `ListPage` y montent d’elles-mêmes** (socle-ui 1.43.0, D-474) : passe-les au gabarit, sans ce hook. `Page` n’a alors de barre d’outils que pour son `toolbar` (filtres, période), et `ListPage` n’a pas d’en-tête : son titre est celui de la barre du haut. Ne mélange pas le hook et des `actions` de gabarit dans une même page : la dernière série déclarée gagne. Le hook sert à une page sans ces gabarits. `DetailPage` garde ses actions dans son en-tête ; un panneau garde les siennes. Des vues ne sont pas des actions : ce sont des onglets fixes de la section (PLACEMENT.md, section 5).
+`useTopBarActions(actions)` place des `Action` de `socle-ui` (`{ id, label, icon: <Download size={16} />, onPress, primary, danger, confirm }`) dans la barre du haut d’Alfred. La coquille les dessine (icônes, « … », action principale) ; un clic revient à la page, qui confirme une action `danger` ou `confirm`, montre l’attente et notifie l’échec. Une seule série par page ; réservé à une page. **Les `actions` de `Page` et de `ListPage` y montent d’elles-mêmes** (socle-ui 1.61.0, D-555) : passe-les au gabarit, sans ce hook. `Page` n’a alors de barre d’outils que pour son `toolbar` (filtres, période), et `ListPage` n’a pas d’en-tête : son titre est celui de la barre du haut. Ne mélange pas le hook et des `actions` de gabarit dans une même page : la dernière série déclarée gagne. Le hook sert à une page sans ces gabarits. `DetailPage` garde ses actions dans son en-tête ; un panneau garde les siennes. Des vues ne sont pas des actions : ce sont des onglets fixes de la section (PLACEMENT.md, section 5).
+
+Actions normées de `socle-ui` (D-499) : `kind: "refresh"` (Actualiser), `"copy"` (Copier), `"openFolder"` (Ouvrir le dossier), `"openEditor"` (Ouvrir dans l’éditeur). L’icône et le raccourci viennent du socle ; ne les donne pas. `refresh` montre l’attente pendant `isRefreshing`. `copy` copie `copyValue` (texte, ou fonction qui le donne au clic), puis appelle `onPress` s’il est donné ; dans la barre du haut, la copie se fait dans le cadre et Alfred notifie « Copié » (ou `success`).
 
 ### F5 : actualiser la page
 
-F5 actualise la page affichée, où que soit le focus (coquille, page, panneau), sans recharger la fenêtre. La page n’a rien à écrire. Alfred lance, dans cet ordre :
+F5 actualise la page affichée, où que soit le focus (coquille, page, panneau), sans recharger la fenêtre. Mod+R (Cmd+R sur Mac, Ctrl+R ailleurs) fait de même, comme dans le socle. La page n’a rien à écrire. Alfred lance, dans cet ordre :
 
-1. son action « Actualiser » : celle qui porte `shortcut: "F5"` (affiché dans l’info-bulle), sinon celle dont le libellé est « Actualiser » ou finit par « (F5) ». Désactivée, ou sous une modale, elle ne part pas, et rien d’autre non plus ;
-2. l’action de même libellé placée par `useTopBarActions` ;
+1. son action « Actualiser » : celle de `kind: "refresh"` ou qui porte `shortcut: "F5"` (affiché dans l’info-bulle), sinon celle dont le libellé est « Actualiser » ou finit par « (F5) ». Désactivée, ou sous une modale, elle ne part pas, et rien d’autre non plus ;
+2. l’action de `kind: "refresh"` ou de même libellé placée par `useTopBarActions` ;
 3. sans cette action, une relecture des données que la page suit (`useAsync`, `useAlfredState`).
 
 Une page qui n’a rien de cela ne fait rien et garde son état. Une page qui traite F5 elle-même (`keydown` puis `preventDefault()`, un terminal) garde la main tant que le focus est dans son cadre.
 
 ```tsx
-{ id: "actualiser", label: "Actualiser", icon: <RefreshCw size={16} />, shortcut: "F5", onPress: tickets.refresh }
+{ id: "actualiser", label: "Actualiser", kind: "refresh", isRefreshing: tickets.loading, onPress: tickets.refresh }
 ```
 
 ### Résumé de la barre du haut : `useTopBarSummary` (retiré)

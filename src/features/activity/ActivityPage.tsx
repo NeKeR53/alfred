@@ -7,7 +7,7 @@
  * - Historique : le Journal en `LogViewer`, filtrable par source et par élément.
  * Les données viennent des stores de chaque domaine : la page n’appelle jamais `invoke` pour lire.
  */
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -418,8 +418,7 @@ function Track() {
         {
           id: "refresh",
           label: "Actualiser",
-          icon: <RefreshCw size={16} aria-hidden="true" />,
-          shortcut: "F5",
+          kind: "refresh",
           onPress: () => refreshAll(),
         },
       ]}
@@ -530,8 +529,8 @@ function History() {
           {
             id: "refresh",
             label: "Actualiser",
-            icon: <RefreshCw size={16} aria-hidden="true" />,
-            isDisabled: refreshing,
+            kind: "refresh",
+            isRefreshing: refreshing,
             onPress: () => store.refresh(),
           },
         ]}

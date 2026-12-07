@@ -6,7 +6,6 @@
 import {
   Boxes,
   Check,
-  Copy,
   KeyRound,
   MessageSquare,
   Pause,
@@ -51,13 +50,22 @@ async function attempt(work: () => Promise<unknown>, failed: string) {
   }
 }
 
-async function copy(text: string, done: string) {
+/**
+ * Texte d’une copie (`kind: "copy"`, D-499) : le socle copie et montre « Copié ». Une lecture qui échoue est signalée,
+ * puis relancée pour que rien ne soit copié : `PageSection` n’a pas d’`onActionError`.
+ */
+async function reported(read: () => Promise<string>, failed: string): Promise<string> {
   try {
-    await navigator.clipboard.writeText(text);
-    notify({ title: done, tone: "success" });
+    return await read();
   } catch (failure) {
-    notify({ title: "La copie a échoué", description: errorMessage(failure), tone: "error" });
+    notify({ title: failed, description: errorMessage(failure), tone: "error" });
+    throw failure;
   }
+}
+
+/** Appelée après la copie : dans le menu « … », qui se ferme, « Copié » ne se verrait pas. */
+function copied(title: string) {
+  notify({ title, tone: "success" });
 }
 
 /** Exécute une automatisation maintenant et dit le résultat. */
@@ -181,29 +189,32 @@ export function automationActions(automation: Automation, handlers: AutomationHa
     {
       id: "copy-url",
       label: "Copier l’adresse",
-      icon: icon(Copy),
+      kind: "copy",
       isHidden: !can.secret,
       disabledReason: automation.url ? undefined : "Le serveur local est arrêté.",
-      onPress: () => copy(automation.url ?? "", "Adresse copiée"),
+      copyValue: automation.url ?? "",
+      onPress: () => copied("Adresse copiée"),
     },
     {
       id: "copy-secret",
       label: "Copier le secret",
+      kind: "copy",
       icon: icon(KeyRound),
       isHidden: !can.secret,
-      onPress: () =>
-        attempt(async () => copy((await secretOf(automation)).secret, "Secret copié"), "Le secret n’a pas pu être lu"),
+      copyValue: () => reported(async () => (await secretOf(automation)).secret, "Le secret n’a pas pu être lu"),
+      onPress: () => copied("Secret copié"),
     },
     {
       id: "copy-curl",
       label: "Copier la commande curl",
-      icon: icon(Copy),
+      kind: "copy",
       isHidden: !can.secret,
-      onPress: () =>
-        attempt(async () => {
+      copyValue: () =>
+        reported(async () => {
           const { secret, url } = await secretOf(automation);
-          await copy(curlCommand(url ?? automation.url ?? "", secret), "Commande copiée");
+          return curlCommand(url ?? automation.url ?? "", secret);
         }, "Le secret n’a pas pu être lu"),
+      onPress: () => copied("Commande copiée"),
     },
     {
       id: "rotate",

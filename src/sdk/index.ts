@@ -1838,6 +1838,8 @@ export interface TopBarActionDescriptor {
   /** Bascule de vue : les actions d’un même groupe sont des boutons accolés ; `selected` marque la vue affichée. */
   group?: string;
   selected?: boolean;
+  /** Action normée du socle (D-499) que la coquille dessine : icône, F5 et Mod+R pour `refresh`. */
+  kind?: "refresh" | "openFolder" | "openEditor";
 }
 
 /**
@@ -1860,6 +1862,15 @@ export interface TopBarAction {
   confirm?: string | { title: string; message?: string; confirmLabel?: string };
   /** Notification après réussite : « Export terminé ». */
   success?: string;
+  /**
+   * Action normée de `socle-ui` (D-499) : la coquille fixe l’icône. `refresh` : F5 et Mod+R, attente pendant
+   * `isRefreshing`. `copy` : le cadre copie `copyValue`, puis appelle `onPress` s’il est donné.
+   */
+  kind?: "refresh" | "copy" | "openFolder" | "openEditor";
+  /** `kind: "copy"` : texte copié, ou fonction qui le donne au moment du clic. */
+  copyValue?: string | (() => string | Promise<string>);
+  /** `kind: "refresh"` : relecture en cours. */
+  isRefreshing?: boolean;
   onPress?: () => unknown;
   /** @deprecated Ancien nom de `onPress`. */
   onClick?: () => unknown;
@@ -1892,15 +1903,18 @@ export function describeTopBarActions(
     .filter((action) => !isHidden(action))
     .map((action, index) => {
       const id = `${index}:${action.label}`;
-      const icon = iconName(action.icon);
+      // Une copie se fait dans le cadre : la coquille n’en reçoit que l’icône.
+      const icon = iconName(action.icon) ?? (action.kind === "copy" ? "Copy" : undefined);
+      const kind = action.kind && action.kind !== "copy" ? action.kind : undefined;
       return {
         id,
         label: action.label,
         ...(icon ? { icon } : {}),
+        ...(kind ? { kind } : {}),
         ...(action.primary ? { primary: true } : {}),
         ...(action.danger ? { danger: true } : {}),
         ...(isDisabled(action) ? { disabled: true } : {}),
-        ...(running === id ? { running: true } : {}),
+        ...(running === id || (action.kind === "refresh" && action.isRefreshing) ? { running: true } : {}),
         ...(action.group ? { group: action.group, selected: action.selected === true } : {}),
       };
     });
@@ -1954,8 +1968,13 @@ export async function runTopBarAction(action: TopBarAction): Promise<void> {
     if (!ok) return;
   }
   try {
+    if (action.kind === "copy") {
+      const raw = action.copyValue;
+      await navigator.clipboard.writeText(typeof raw === "function" ? await raw() : (raw ?? ""));
+    }
     await (action.onPress ?? action.onClick)?.();
-    if (action.success) void shell.notify({ title: action.success, tone: "success" }).catch(() => undefined);
+    const success = action.success ?? (action.kind === "copy" ? "Copié" : undefined);
+    if (success) void shell.notify({ title: success, tone: "success" }).catch(() => undefined);
   } catch (error) {
     notifyActionError(action, error);
   }
@@ -2324,7 +2343,7 @@ function useReread(reread: () => unknown) {
  */
 export function refreshPage() {
   if (pressRefresh(document) !== "none") return;
-  const action = declaredTopBarActions.find((item) => isRefreshLabel(item.label));
+  const action = declaredTopBarActions.find((item) => item.kind === "refresh" || isRefreshLabel(item.label));
   if (action) {
     if (!action.disabled && !action.running) activateTopBarAction?.(action.id);
     return;

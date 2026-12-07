@@ -280,7 +280,8 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         {
           id: "copy",
           label: "Copier l’adresse du marketplace",
-          onPress: () => navigator.clipboard.writeText(entry.marketplace.url),
+          kind: "copy" as const,
+          copyValue: entry.marketplace.url,
         },
       ],
     };

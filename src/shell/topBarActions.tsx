@@ -17,7 +17,12 @@ export interface TopBarActionDescriptor {
   /** Bascule de vue : boutons accolés d’un même groupe, `selected` sur la vue affichée. */
   group?: string;
   selected?: boolean;
+  /** Action normée du socle (D-499) : icône, F5 et Mod+R pour `refresh`. */
+  kind?: (typeof KINDS)[number];
 }
+
+const KINDS = ["refresh", "openFolder", "openEditor"] as const;
+const isKind = (value: unknown): value is (typeof KINDS)[number] => KINDS.includes(value as (typeof KINDS)[number]);
 
 const MAX_ACTIONS = 12;
 
@@ -41,6 +46,7 @@ export function setTopBarActions(reference: string, value: unknown) {
         id,
         label,
         ...(icon && icon in icons ? { icon } : {}),
+        ...(isKind(raw.kind) ? { kind: raw.kind } : {}),
         ...(raw.primary === true ? { primary: true } : {}),
         ...(raw.danger === true ? { danger: true } : {}),
         ...(raw.disabled === true ? { disabled: true } : {}),

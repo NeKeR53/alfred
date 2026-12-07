@@ -5,9 +5,18 @@
 
 type Keys = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
-/** F5 seul : Ctrl+F5, Maj+F5 et les autres combinaisons restent au navigateur. */
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * F5 seul, ou Mod+R (Cmd+R sur Mac, Ctrl+R ailleurs), comme l’action normée `kind: "refresh"` du socle (D-499).
+ * Ctrl+F5, Maj+F5 et les autres combinaisons restent au navigateur. La coquille prend la touche avant le socle : seule
+ * la page affichée s’actualise, jamais une page gardée montée en arrière-plan.
+ */
 export function isRefreshKey(event: Keys): boolean {
-  return event.key === "F5" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+  if (event.altKey || event.shiftKey) return false;
+  if (event.key === "F5") return !event.metaKey && !event.ctrlKey;
+  const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return mod && event.key.toLowerCase() === "r";
 }
 
 /** Libellé d’une action « Actualiser » : seul, ou avec la touche dans le libellé (« Relire le journal (F5) »). */

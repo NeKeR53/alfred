@@ -77,12 +77,12 @@ describe("F5 dans la coquille", () => {
     expect(hidden.refresh).not.toHaveBeenCalled();
   });
 
-  it("ne touche ni à une page sous une modale, ni à Ctrl+F5, Ctrl+R et Cmd+R, ni à une touche déjà traitée", () => {
+  it("ne touche ni à une page sous une modale, ni à Ctrl+F5, Maj+Ctrl+R et Cmd+R hors Mac, ni à une touche déjà traitée", () => {
     stops.push(bindRefreshShortcut());
     const { element, refresh } = frame();
     expect(press({ ctrlKey: true }).defaultPrevented).toBe(false);
     expect(press({ key: "r", metaKey: true }).defaultPrevented).toBe(false);
-    expect(press({ key: "r", ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(press({ key: "R", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
     const take = (event: Event) => event.preventDefault();
     document.body.addEventListener("keydown", take);
     press();
@@ -90,6 +90,33 @@ describe("F5 dans la coquille", () => {
     element.setAttribute("aria-hidden", "true");
     press();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mod+R et actions normées du socle (kind refresh, D-499)", () => {
+  it("Ctrl+R hors Mac actualise comme F5, une seule fois", () => {
+    stops.push(bindRefreshShortcut());
+    const { refresh } = frame();
+    expect(press({ key: "r", ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("seule l’action de la page affichée part, pas celle d’une page gardée montée en arrière-plan", () => {
+    stops.push(bindRefreshShortcut());
+    const shown = vi.fn();
+    const hidden = vi.fn();
+    render(
+      <SocleProvider>
+        <div hidden>
+          <ActionBar zone="header" actions={[{ id: "r", label: "Actualiser", kind: "refresh", onPress: hidden }]} />
+        </div>
+        <ActionBar zone="header" actions={[{ id: "r", label: "Actualiser", kind: "refresh", onPress: shown }]} />
+      </SocleProvider>,
+    );
+    press();
+    press({ key: "r", ctrlKey: true });
+    expect(shown).toHaveBeenCalledTimes(2);
+    expect(hidden).not.toHaveBeenCalled();
   });
 });
 

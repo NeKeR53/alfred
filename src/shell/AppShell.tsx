@@ -167,8 +167,12 @@ export function frameActions(reference: string, list: readonly TopBarActionDescr
     label: action.group && action.selected ? `${action.label} (affichée)` : action.label,
     icon: action.icon ? <LucideIcon name={action.icon} /> : undefined,
     primary: action.primary,
+    ...(action.kind ? { kind: action.kind } : {}),
+    // Une actualisation en cours montre l’attente du socle ; les autres actions en cours sont inactives.
+    ...(action.kind === "refresh" && action.running ? { isRefreshing: true } : {}),
     // Le cadre confirme lui-même ses actions destructrices : Socle ne les confirme pas une deuxième fois.
-    isDisabled: action.disabled || action.running || (Boolean(action.group) && action.selected),
+    isDisabled:
+      action.disabled || (action.running && action.kind !== "refresh") || (Boolean(action.group) && action.selected),
     onPress: () => activateTopBarAction(reference, action.id),
   }));
 }

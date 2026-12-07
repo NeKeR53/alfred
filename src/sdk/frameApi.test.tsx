@@ -41,6 +41,29 @@ describe("actions de la barre du haut au format Socle", () => {
     ]);
   });
 
+  it("décrit les actions normées du socle : refresh passe son kind et son attente, copy ne passe que son icône", () => {
+    const actions: TopBarAction[] = [
+      { label: "Actualiser", kind: "refresh", isRefreshing: true, onPress: () => undefined },
+      { label: "Copier l’adresse", kind: "copy", copyValue: "https://exemple.fr" },
+    ];
+    expect(describeTopBarActions(actions)).toEqual([
+      { id: "0:Actualiser", label: "Actualiser", kind: "refresh", running: true },
+      { id: "1:Copier l’adresse", label: "Copier l’adresse", icon: "Copy" },
+    ]);
+  });
+
+  it("copie dans le cadre une action kind copy, puis notifie « Copié »", async () => {
+    spyPost();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const onPress = vi.fn();
+    await runTopBarAction({ label: "Copier", kind: "copy", copyValue: async () => "secret", onPress });
+    expect(writeText).toHaveBeenCalledWith("secret");
+    expect(onPress).toHaveBeenCalledOnce();
+    expect(sent.at(-1)).toMatchObject({ method: "shell.notify", params: { title: "Copié", tone: "success" } });
+    vi.unstubAllGlobals();
+  });
+
   it("confirme une action danger avant d’agir, et n’agit pas si l’utilisateur annule", async () => {
     spyPost();
     const onPress = vi.fn();

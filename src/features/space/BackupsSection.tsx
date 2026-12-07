@@ -1,4 +1,4 @@
-import { Download, FolderOpen, FolderX, MoreHorizontal, RefreshCw, Upload, type X } from "lucide-react";
+import { Download, FolderOpen, FolderX, MoreHorizontal, Upload, type X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
@@ -217,7 +217,7 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
       "Les données des modules (leurs tables et leurs fichiers) ne font pas partie de l’historique. Alfred les copie chaque jour et avant chaque changement de structure d’un module.",
     actions: [
       { id: "create", label: "Sauvegarder maintenant", primary: true, onPress: backupNow },
-      { id: "reload", label: "Actualiser les sauvegardes", icon: icon(RefreshCw), shortcut: "F5", onPress: load },
+      { id: "reload", label: "Actualiser les sauvegardes", kind: "refresh", onPress: load },
     ],
     settings: [
       {
