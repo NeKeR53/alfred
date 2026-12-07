@@ -8,7 +8,7 @@ import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
 import { useAgents } from "../agent/store";
 import { renderWithSocle as render } from "../space/sections.test-helper";
-import { CommandPalette, fold, usePalette } from "./CommandPalette";
+import { CommandPalette, usePalette } from "./CommandPalette";
 
 vi.mock("../../lib/native", () => ({
   invoke: vi.fn(),
@@ -76,7 +76,7 @@ function snapshot(): Snapshot {
 
 const mockedInvoke = vi.mocked(invoke);
 const open = () => fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-const search = () => screen.getByRole("combobox", { name: "Rechercher une page, une fonction ou une commande" });
+const search = () => screen.getByRole("searchbox", { name: "Palette de commandes" });
 
 beforeEach(() => {
   usePalette.setState({ open: false });
@@ -86,10 +86,6 @@ beforeEach(() => {
 });
 
 describe("palette de commandes", () => {
-  it("cherche sans tenir compte des accents", () => {
-    expect(fold("Échéances")).toBe("echeances");
-  });
-
   it("s’ouvre et se ferme au raccourci", async () => {
     render(<CommandPalette />);
     open();
@@ -99,7 +95,7 @@ describe("palette de commandes", () => {
     expect(usePalette.getState().open).toBe(false);
   });
 
-  it("trouve une page créée par l’agent et y mène", async () => {
+  it("trouve une page créée par l’agent, sans tenir compte des accents, et y mène", async () => {
     const user = userEvent.setup();
     render(<CommandPalette />);
     open();
@@ -119,7 +115,8 @@ describe("palette de commandes", () => {
     expect(await screen.findByRole("option", { name: /Jetons/ })).toBeInTheDocument();
     await user.clear(search());
     await user.type(search(), "brouillon");
-    expect(screen.queryByRole("option", { name: /brouillon/ })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Aucun résultat pour/)).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /suivi\/brouillon/ })).not.toBeInTheDocument();
   });
 
   it("lance directement une fonction sans entrée requise et notifie son résultat", async () => {

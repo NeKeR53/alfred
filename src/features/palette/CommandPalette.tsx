@@ -1,19 +1,28 @@
 /**
  * Palette de commandes : son raccourci (Cmd+K ou Ctrl+K par défaut) l’ouvre et la ferme. Elle mène à chaque page et onglet, lance les
  * fonctions de l’espace, ouvre les conversations avec l’agent et bascule le thème. La liste se recalcule à chaque
- * ouverture : une page créée par l’agent y apparaît d’elle-même. Faite d’un `Dialog` et d’un `ComboBox` de Socle :
- * on tape, les flèches parcourent les résultats, Entrée lance.
+ * ouverture : une page créée par l’agent y apparaît d’elle-même. C’est `CommandPalette` de socle-ui (D-522) : on tape
+ * (sans casse ni accents), les flèches parcourent, Entrée lance, et les derniers choix reviennent en tête. Une fonction
+ * qui exige une entrée ouvre son propre écran, une modale, après la palette.
  */
 import { Activity, Bot, MessageSquare, MessageSquarePlus, Moon, Play, ScrollText, Settings, Sun } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import { Button, ComboBox, type ComboBoxItem, formatShortcut, Modal, TextArea, useSocle } from "socle-ui";
+import {
+  Button,
+  type CommandGroup,
+  type CommandItem,
+  Modal,
+  CommandPalette as SoclePalette,
+  TextArea,
+  useSocle,
+} from "socle-ui";
 import { create } from "zustand";
-import { Row, Stack, Text } from "../../kit";
+import { Row, Stack } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ResolvedFunction } from "../../lib/types";
 import { NamedIcon, SectionIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
-import { isMac, useShortcut, useShortcutKeys } from "../../shell/shortcuts";
+import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
@@ -31,22 +40,6 @@ export const usePalette = create<PaletteState>((set) => ({
   setOpen: (open) => set({ open }),
   toggle: () => set((state) => ({ open: !state.open })),
 }));
-
-/** Minuscules sans accents : « Réglages » se trouve en tapant « regl ». */
-export const fold = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-
-/** Noms des touches hors macOS, dans la langue de l’interface. */
-const KEY_NAMES = {
-  keyShift: "Maj",
-  keyBackspace: "Retour arrière",
-  keyDelete: "Suppr",
-  keyEnter: "Entrée",
-  keyEscape: "Échap",
-};
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
 
@@ -104,11 +97,6 @@ async function runFunction(fn: ResolvedFunction, input: unknown) {
       source: "Palette de commandes",
     });
   }
-}
-
-/** Une entrée de la palette : son libellé, sa rubrique, et ce qu’elle fait. */
-interface Entry extends ComboBoxItem {
-  run: () => void;
 }
 
 /** Entrée JSON d’une fonction qui a des champs requis, puis « Lancer ». */
@@ -178,17 +166,6 @@ export function CommandPalette() {
   const [inputFor, setInputFor] = useState<ResolvedFunction>();
 
   useShortcut("palette", () => usePalette.getState().toggle());
-  const keys = useShortcutKeys("palette");
-
-  const close = () => {
-    setOpen(false);
-    setInputFor(undefined);
-  };
-  /** Ferme la palette puis lance l’action. */
-  const run = (action: () => void) => () => {
-    close();
-    action();
-  };
 
   const shell = useShell.getState;
   const sections = (snapshot?.sections ?? []).filter((section) => !section.hidden);
@@ -199,154 +176,155 @@ export function CommandPalette() {
     .sort((left, right) => right.updatedAt - left.updatedAt)
     .slice(0, 12);
 
+  // La palette se ferme d’elle-même après un choix ; une fonction à entrée ouvre ensuite sa modale.
   const call = (fn: ResolvedFunction) => {
-    if (requiredInputs(fn.input).length > 0) {
-      setInputFor(fn);
-      return;
-    }
-    run(() => void runFunction(fn, {}))();
+    if (requiredInputs(fn.input).length > 0) setInputFor(fn);
+    else void runFunction(fn, {});
   };
 
   const icon16 = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
   const nextTheme = theme === "dark" ? "light" : "dark";
-  const entries: Entry[] = open
-    ? [
-        {
-          id: "aller:agent",
-          label: "Agent",
-          section: "Aller à",
-          icon: icon16(Bot),
-          run: run(() => shell().setView({ kind: "agent" })),
-        },
-        {
-          id: "aller:activité",
-          label: "Activité",
-          description: "Automatisations, états, tâches de fond, partages",
-          section: "Aller à",
-          icon: icon16(Activity),
-          run: run(() => openActivity({ tab: "track" })),
-        },
-        {
-          id: "aller:historique",
-          label: "Activité › Historique",
-          description: "Journal d’exécution",
-          section: "Aller à",
-          icon: icon16(ScrollText),
-          run: run(() => openActivity({ tab: "history" })),
-        },
-        ...sections.map((section) => ({
-          id: `aller:section:${section.id}`,
-          label: section.label,
-          description: "Section",
-          section: "Aller à",
-          icon: <SectionIcon section={section} size={16} />,
-          run: run(() => shell().setView({ kind: "section", id: section.id })),
-        })),
-        ...sections.flatMap((section) =>
-          section.pages
-            .filter((page) => !page.hidden)
-            .map((page) => ({
-              id: `aller:page:${page.reference}`,
-              label: page.title,
-              description: section.label,
-              section: "Aller à",
-              icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <SectionIcon section={section} size={16} />,
-              run: run(() => shell().openPage(page.reference)),
-            })),
-        ),
-        ...settingsTabs.map((tab) => ({
-          id: `aller:réglages:${tab.id}`,
-          label: `Réglages › ${tab.label}`,
-          section: "Aller à",
-          icon: icon16(Settings),
-          run: run(() => openSettings(tab.id)),
-        })),
-        ...settingsPages.map((page) => ({
+  const goTo: CommandItem[] = [
+    { id: "aller:agent", label: "Agent", icon: icon16(Bot), onAction: () => shell().setView({ kind: "agent" }) },
+    {
+      id: "aller:activité",
+      label: "Activité",
+      description: "Automatisations, états, tâches de fond, partages",
+      icon: icon16(Activity),
+      onAction: () => openActivity({ tab: "track" }),
+    },
+    {
+      id: "aller:historique",
+      label: "Activité › Historique",
+      description: "Journal d’exécution",
+      icon: icon16(ScrollText),
+      onAction: () => openActivity({ tab: "history" }),
+    },
+    ...sections.map((section) => ({
+      id: `aller:section:${section.id}`,
+      label: section.label,
+      description: "Section",
+      icon: <SectionIcon section={section} size={16} />,
+      onAction: () => shell().setView({ kind: "section", id: section.id }),
+    })),
+    ...sections.flatMap((section) =>
+      section.pages
+        .filter((page) => !page.hidden)
+        .map((page) => ({
           id: `aller:page:${page.reference}`,
-          label: `Réglages › ${page.title}`,
-          section: "Aller à",
-          icon: <NamedIcon name={page.icon} size={16} />,
-          run: run(() => shell().openPage(page.reference)),
+          label: page.title,
+          description: section.label,
+          icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <SectionIcon section={section} size={16} />,
+          onAction: () => shell().openPage(page.reference),
         })),
-        ...functions.map((fn) => ({
-          id: `fonction:${fn.reference}`,
-          label: fn.reference,
-          description: requiredInputs(fn.input).length > 0 ? "Entrée requise" : fn.description || undefined,
-          section: "Lancer une fonction",
-          icon: icon16(Play),
-          run: () => call(fn),
-        })),
+    ),
+    ...settingsTabs.map((tab) => ({
+      id: `aller:réglages:${tab.id}`,
+      label: `Réglages › ${tab.label}`,
+      icon: icon16(Settings),
+      onAction: () => openSettings(tab.id),
+    })),
+    ...settingsPages.map((page) => ({
+      id: `aller:page:${page.reference}`,
+      label: `Réglages › ${page.title}`,
+      icon: <NamedIcon name={page.icon} size={16} />,
+      onAction: () => shell().openPage(page.reference),
+    })),
+  ];
+  const groups: CommandGroup[] = open
+    ? [
+        { id: "aller", title: "Aller à", items: goTo },
         {
-          id: "agent:nouvelle",
-          label: "Nouvelle conversation",
-          section: "Agent",
-          icon: icon16(MessageSquarePlus),
-          run: run(() => {
-            const agents = useAgents.getState();
-            const conversation = agents.create();
-            void agents.open(conversation.id);
-            shell().setView({ kind: "agent" });
-          }),
+          id: "fonctions",
+          title: "Lancer une fonction",
+          items: functions.map((fn) => ({
+            id: `fonction:${fn.reference}`,
+            label: fn.reference,
+            ...(requiredInputs(fn.input).length > 0
+              ? { description: "Entrée requise" }
+              : fn.description
+                ? { description: fn.description }
+                : {}),
+            icon: icon16(Play),
+            onAction: () => call(fn),
+          })),
         },
-        ...conversations.map((conversation) => ({
-          id: `agent:conversation:${conversation.id}`,
-          // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.
-          label: conversationLabel(conversation),
-          description: delegateRole(conversation, headers) ?? "Conversation",
-          section: "Agent",
-          icon: icon16(MessageSquare),
-          run: run(() => {
-            void useAgents.getState().open(conversation.id);
-            shell().setView({ kind: "agent" });
-          }),
-        })),
         {
-          id: "apparence:theme",
-          label: theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre",
-          section: "Apparence",
-          icon: theme === "dark" ? icon16(Sun) : icon16(Moon),
-          run: run(() => {
-            shell().setTheme(nextTheme);
-            socle.setColorScheme(nextTheme);
-          }),
+          id: "agent",
+          title: "Agent",
+          items: [
+            {
+              id: "agent:nouvelle",
+              label: "Nouvelle conversation",
+              icon: icon16(MessageSquarePlus),
+              onAction: () => {
+                const agents = useAgents.getState();
+                const conversation = agents.create();
+                void agents.open(conversation.id);
+                shell().setView({ kind: "agent" });
+              },
+            },
+            ...conversations.map((conversation) => ({
+              id: `agent:conversation:${conversation.id}`,
+              // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.
+              label: conversationLabel(conversation),
+              description: delegateRole(conversation, headers) ?? "Conversation",
+              icon: icon16(MessageSquare),
+              onAction: () => {
+                void useAgents.getState().open(conversation.id);
+                shell().setView({ kind: "agent" });
+              },
+            })),
+          ],
+        },
+        {
+          id: "apparence",
+          title: "Apparence",
+          items: [
+            {
+              id: "apparence:theme",
+              label: theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre",
+              icon: theme === "dark" ? icon16(Sun) : icon16(Moon),
+              onAction: () => {
+                shell().setTheme(nextTheme);
+                socle.setColorScheme(nextTheme);
+              },
+            },
+          ],
         },
       ]
     : [];
 
   return (
-    <Modal
-      isOpen={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-      title={inputFor ? `Lancer ${inputFor.reference}` : "Palette de commandes"}
-      description={
-        inputFor
-          ? undefined
-          : `Tapez pour chercher ; flèches pour choisir, Entrée pour lancer.${keys ? ` ${formatShortcut(keys, isMac(), KEY_NAMES)} ferme.` : ""}`
-      }
-    >
-      {inputFor ? (
-        <FunctionInput
-          fn={inputFor}
-          onBack={() => setInputFor(undefined)}
-          onRun={(input) => run(() => void runFunction(inputFor, input))()}
-        />
-      ) : (
-        <Stack gap="sm">
-          <ComboBox
-            label="Rechercher une page, une fonction ou une commande"
-            hideLabel
-            placeholder="Rechercher une page, une fonction ou une commande…"
-            items={entries.map(({ run: _run, ...item }) => item)}
-            value={null}
-            onChange={(id) => entries.find((entry) => entry.id === id)?.run()}
+    <>
+      <SoclePalette
+        isOpen={open}
+        onOpenChange={setOpen}
+        groups={groups}
+        placeholder="Rechercher une page, une fonction ou une commande…"
+        historyKey="alfred"
+      />
+      <Modal
+        isOpen={inputFor !== undefined}
+        onOpenChange={(next) => {
+          if (!next) setInputFor(undefined);
+        }}
+        title={inputFor ? `Lancer ${inputFor.reference}` : ""}
+      >
+        {inputFor ? (
+          <FunctionInput
+            fn={inputFor}
+            onBack={() => {
+              setInputFor(undefined);
+              setOpen(true);
+            }}
+            onRun={(input) => {
+              setInputFor(undefined);
+              void runFunction(inputFor, input);
+            }}
           />
-          <Text size="meta" tone="muted">
-            {`${entries.length} commandes : pages, Réglages, fonctions, conversations, thème.`}
-          </Text>
-        </Stack>
-      )}
-    </Modal>
+        ) : null}
+      </Modal>
+    </>
   );
 }
