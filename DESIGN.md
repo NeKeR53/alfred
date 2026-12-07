@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.67.0
+### Catalogue de socle-ui 1.76.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -407,12 +407,14 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `DropdownMenu` | Composant | Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ». Il s'ouvre aussi au clic droit sur une zone (menu contextuel), au point du clic (D-327). | `docs/alfred/socle/specs/DropdownMenu.md` |
 | `EmptyState` | Composant | Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément. | `docs/alfred/socle/specs/EmptyState.md` |
 | `ErrorBoundary` | Composant | Garder la page debout quand un de ses blocs plante au rendu : le bloc est remplacé par une alerte « Réessayer », le reste de la page continue. | `docs/alfred/socle/specs/ErrorBoundary.md` |
+| `EventTimeline` | Composant | `EventTimeline` montre ce qui s'est passé sur une période : une ligne par source (tickets, pipelines, demandes de fusion, déploiements), un point par événement, placé à sa date. On voit d'un coup d'œil quand les choses arrivent ensemble ; on choisit un point pour lire son détail. | `docs/alfred/socle/specs/EventTimeline.md` |
 | `Fieldset` | Composant | Regroupe des champs différents qui forment un tout, sous une légende : une adresse (rue, code postal, ville), une période (début, fin). | `docs/alfred/socle/specs/Fieldset.md` |
 | `FileUpload` | Composant | `FileUpload` ajoute des fichiers à un formulaire ou à un élément : par glisser-déposer ou par le bouton. Il vérifie le type et la taille avant de transmettre les fichiers à l'app. Il n'envoie rien : l'app envoie et rend l'état de chaque fichier (D-357). | `docs/alfred/socle/specs/FileUpload.md` |
 | `FormattedValue` | Composant | Afficher une valeur de donnée d'après son **type** : texte, nombre, montant, date, statut, lien… Le type fixe le format de la langue, l'alignement, la largeur de colonne et le tri. L'app ne formate rien elle-même : elle déclare le type. | `docs/alfred/socle/specs/FormattedValue.md` |
 | `Highlight` | Composant | Montrer les termes recherchés dans un texte libre (résultat de recherche, aperçu, nom dans une carte), avec le même rendu que les tableaux et les listes. | `docs/alfred/socle/specs/Highlight.md` |
 | `HtmlContent` | Composant | Afficher sans risque un HTML reçu de l'extérieur : corps d'un courriel, page enregistrée, description riche d'un service (D-317). | `docs/alfred/socle/specs/HtmlContent.md` |
 | `IconButton` | Composant | Bouton qui ne montre qu'une icône. Il sert aux actions fréquentes et connues : barre supérieure, actions d'une ligne, pied de sidebar, en-tête du panneau de détail. | `docs/alfred/socle/specs/IconButton.md` |
+| `IconPicker` | Composant | `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`). Ils servent à l'apparence d'un objet : l'icône et la couleur d'un produit, l'icône d'une commande ou d'un environnement. | `docs/alfred/socle/specs/IconPicker.md` |
 | `ImageThumbnail` | Composant | Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'agrandit (D-383). `ImageGallery` range plusieurs vignettes en groupes. | `docs/alfred/socle/specs/ImageThumbnail.md` |
 | `InlineEdit` | Composant | Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue. | `docs/alfred/socle/specs/InlineEdit.md` |
 | `Link` | Composant | Lien dans un texte, une cellule ou une ligne de détail : aller vers une page, un document, une adresse externe ; ou action secondaire dans une phrase (sans `href`). | `docs/alfred/socle/specs/Link.md` |
@@ -421,6 +423,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `MentionInput` | Composant | Champ de texte multiligne où l'on cite des ressources de l'app par un caractère : `@` pour un fichier, `/` pour une commande, `#` pour un ticket. Chaque ressource choisie devient une pastille non éditable, à sa place dans le texte. | `docs/alfred/socle/specs/MentionInput.md` |
 | `MessageQueue` | Composant | Messages écrits pendant une réponse de l'agent, qui partiront à la fin de l'étape en cours. On les réordonne, on les modifie, on les retire, ou on en envoie un tout de suite. | `docs/alfred/socle/specs/MessageQueue.md` |
 | `Modal` | Composant | `Modal` ouvre une fenêtre secondaire, bloquante, posée sur l'app : un formulaire court (créer, renommer), un aperçu à vérifier, un espace à part comme les Réglages (D-015). AppShell y renvoie pour toute fenêtre secondaire de dialogue ; une fenêtre détachée qui montre une page entière avec sa navigation prend AppShell (D-490). | `docs/alfred/socle/specs/Modal.md` |
+| `NodeDiagram` | Composant | `NodeDiagram` dessine un schéma de blocs reliés par des flèches : vue C4 (contexte, conteneurs, composants), flux entre systèmes, dépendances. L'app place les blocs et trace les flèches ; le composant les dessine, zoome, et rend les blocs et les flèches cliquables, déplaçables et reliables. | `docs/alfred/socle/specs/NodeDiagram.md` |
 | `NumberField` | Composant | Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures. | `docs/alfred/socle/specs/NumberField.md` |
 | `Pagination` | Composant | `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant. `ListPage` l'utilise en mode `pages` (D-175, D-359). | `docs/alfred/socle/specs/Pagination.md` |
 | `Popover` | Composant | Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page. Exemples : partager, filtrer, aperçu rapide, réglages rapides. | `docs/alfred/socle/specs/Popover.md` |

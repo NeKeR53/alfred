@@ -12,6 +12,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+import { hoverRow } from "../../../tests/support/rows";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
@@ -105,6 +106,7 @@ it("retire un accès accordé ; la liste se relit à l’événement du cœur, s
   expect(within(access).getByText(named)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Actualiser les accès" })).toBeNull();
   // L’action reprend l’accès entier : la page et le client.
+  hoverRow(within(access).getByText(named));
   await user.click(within(access).getByRole("button", { name: `Retirer l’accès ${named}` }));
   const dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: "Retirer" }));

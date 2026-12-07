@@ -12,6 +12,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+import { hoverRow } from "../../../tests/support/rows";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
@@ -81,7 +82,8 @@ it("liste les sauvegardes, en fait une et restaure un seul module après confirm
   await waitFor(() => expect(within(table).getByText("Manuelle")).toBeInTheDocument());
   expect(useNotifications.getState().items.map((item) => item.title)).toContain("Sauvegarde faite");
 
-  const [, older] = within(table).getAllByRole("button", { name: /Actions de la sauvegarde/ });
+  hoverRow(within(table).getByText("Quotidienne"));
+  const older = within(table).getByRole("button", { name: /Actions de la sauvegarde/ });
   await user.click(older);
   await user.click(screen.getByRole("menuitem", { name: "Seulement « Carnet »" }));
   const dialog = await screen.findByRole("alertdialog");

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../tests/support/rows";
 import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
 import { pressRowAction } from "../features/space/sections.test-helper";
@@ -147,6 +148,7 @@ const renderShell = (settings = false) =>
 
 /** Ouvre le menu « … » d’une section de la navigation. */
 async function openSectionMenu(user: ReturnType<typeof userEvent.setup>, label: string) {
+  hoverRow(screen.getByRole("row", { name: new RegExp(`^${label}`) }));
   await user.click(screen.getByRole("button", { name: `Actions de la section ${label}` }));
   return screen.findByRole("menu");
 }

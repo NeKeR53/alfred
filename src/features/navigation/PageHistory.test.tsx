@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../../tests/support/rows";
 import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
 import { AppShell } from "../../shell/AppShell";
@@ -106,7 +107,7 @@ beforeEach(() => {
 
 async function undoInDialog(dialog: HTMLElement, message: string) {
   const user = userEvent.setup();
-  await within(dialog).findByText(message);
+  hoverRow(await within(dialog).findByText(message));
   await user.click(within(dialog).getByRole("button", { name: `Revenir à la version d’avant ${message}` }));
   await user.click(await screen.findByRole("button", { name: "Revenir à cette version" }));
   await waitFor(() =>

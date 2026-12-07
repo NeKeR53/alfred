@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
 import { useAgentPageBars } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
@@ -332,7 +333,7 @@ describe("conversation placée dans une page", () => {
     await userEvent.click(screen.getByRole("button", { name: /Nouvelle conversation/ }));
     expect(actions).toEqual([{ open: "c1" }, { create: true }]);
     await userEvent.click(
-      within(await screen.findByRole("row", { name: /Titre c1/ })).getByRole("button", { name: "Renommer" }),
+      within(hoverRow(await screen.findByRole("row", { name: /Titre c1/ }))).getByRole("button", { name: "Renommer" }),
     );
     const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: /^Nom/ });
     await userEvent.clear(field);

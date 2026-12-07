@@ -17,6 +17,7 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   onNativeEvent: vi.fn(() => () => undefined),
 }));
 
+import { hoverRow } from "../../../tests/support/rows";
 import { useNotifications } from "../../shell/notifications";
 import { useComposerDrafts } from "../agent/drafts";
 import type { Conversation } from "../agent/model";
@@ -96,6 +97,7 @@ it("trie par date d’archivage et l’affiche, la date de mise à jour servant 
 it("restaure avec une notification, et supprime définitivement après confirmation", async () => {
   const clear = vi.spyOn(useComposerDrafts.getState(), "clear");
   render(<ArchivedConversations />);
+  hoverRow(await screen.findByText("Notes"));
   fireEvent.click(await screen.findByRole("button", { name: "Désarchiver Notes" }));
   await waitFor(() => expect(database.b.archived).toBe(false));
   expect(lastNotification()).toMatchObject({
@@ -103,6 +105,7 @@ it("restaure avec une notification, et supprime définitivement après confirmat
     description: "Notes est de nouveau dans la page Agent.",
   });
 
+  hoverRow(screen.getByText("Factures"));
   fireEvent.click(screen.getByRole("button", { name: "Supprimer définitivement Factures" }));
   const dialog = await screen.findByRole("alertdialog", { name: "Supprimer définitivement « Factures » ?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer définitivement" }));

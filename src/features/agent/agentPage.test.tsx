@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -494,8 +495,10 @@ describe("page Agent", () => {
     // Un autre jour : le jour et le mois.
     expect(within(tree).getByRole("row", { name: "Ancienne" })).toHaveTextContent("5 janv.");
     // Chaque conversation s’archive depuis sa ligne, pas seulement les terminées.
-    for (const title of ["Plus récente", "Récente", "Lue", "Ancienne"])
+    for (const title of ["Plus récente", "Récente", "Lue", "Ancienne"]) {
+      hoverRow(within(tree).getByRole("row", { name: title }));
       expect(within(tree).getByRole("button", { name: `Archiver ${title}`, hidden: true })).toBeInTheDocument();
+    }
   });
 
   it("le suivi range les délégués sous leur coordinatrice, dépliée tant que l’un d’eux travaille", async () => {

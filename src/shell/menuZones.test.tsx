@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../tests/support/rows";
 import type { ConversationHeader } from "../features/agent/model";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
@@ -324,7 +325,7 @@ describe("zone dans le menu de gauche", () => {
       />,
     );
     const header = await screen.findByRole("row", { name: /^Conversations/ });
-    await user.click(within(header).getByRole("button", { name: "Nouvelle conversation", hidden: true }));
+    await user.click(within(hoverRow(header)).getByRole("button", { name: "Nouvelle conversation", hidden: true }));
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
@@ -354,7 +355,7 @@ describe("zone dans le menu de gauche", () => {
       />,
     );
     const conversations = await screen.findByRole("row", { name: /^Factures/ });
-    const archive = within(conversations).getByRole("button", { name: "Archiver Factures", hidden: true });
+    const archive = within(hoverRow(conversations)).getByRole("button", { name: "Archiver Factures", hidden: true });
     await user.click(archive);
     expect(onAction).toHaveBeenCalledWith("c1", "archive");
     await user.click(within(conversations).getByRole("button", { name: /^Actions sur Factures/, hidden: true }));
@@ -388,7 +389,7 @@ describe("zone dans le menu de gauche", () => {
     const user = userEvent.setup();
     renderShell();
     await user.click(within(row("Catalogue")).getByRole("button", { name: /^Déplier/ }));
-    await user.click(within(row("Boréa")).getByRole("button", { name: "Renommer Boréa" }));
+    await user.click(within(hoverRow(row("Boréa"))).getByRole("button", { name: "Renommer Boréa" }));
     const input = await screen.findByRole("textbox", { name: /Nom/ });
     await user.clear(input);
     await user.type(input, "Boréa 2");

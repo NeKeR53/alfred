@@ -15,6 +15,7 @@ import { useShell } from "../src/shell/store";
 import { SUGGESTED_MARKETPLACE } from "../src/shell/welcome/ModulesStep";
 import { closeWelcome } from "../src/shell/welcome/store";
 import { FakeBackend } from "./support/fakeBackend";
+import { hoverRow } from "./support/rows";
 import { findNavigation } from "./support/shell";
 
 beforeEach(() => {
@@ -211,6 +212,7 @@ it("le dernier espace fermé : la version courte, créer ou ouvrir, avec les esp
   expect(within(recents).getByText("Maison")).toBeVisible();
   expect(screen.getByRole("radio", { name: /Créer un nouvel espace/ })).toBeVisible();
 
+  hoverRow(within(recents).getByText("Maison"));
   await user.click(within(recents).getByRole("button", { name: "Ouvrir l’espace Maison" }));
   expect(await findNavigation()).toBeInTheDocument();
   expect(backend.lastCall("space.open")).toEqual({ path: "/Users/lea/Maison", existing: true });

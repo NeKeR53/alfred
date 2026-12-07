@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -104,11 +105,13 @@ describe("conversations d’agent", () => {
 
     // Archiver depuis sa ligne de la liste, puis la retrouver dans les Réglages et la restaurer.
     const panel = await screen.findByLabelText("Suivi des conversations");
+    hoverRow(await within(panel).findByText("Notes"));
     fireEvent.click(await within(panel).findByRole("button", { name: "Archiver Notes" }));
     await waitFor(() => expect(database.c2.archived).toBe(true));
     const settings = renderWithSocle(<ArchivedConversations />);
     const list = await settings.findByRole("grid", { name: "Conversations archivées" });
     expect(within(list).getByText("Notes")).toBeTruthy();
+    hoverRow(within(list).getByText("Notes"));
     fireEvent.click(within(list).getByRole("button", { name: "Désarchiver Notes" }));
     await waitFor(() => expect(database.c2.archived).toBe(false));
     await settings.findByText(/^Aucune conversation archivée/);
