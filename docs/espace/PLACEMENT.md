@@ -156,14 +156,14 @@ Une action est une **`Action`** (`id`, `label`, `icon`, `onPress`, `primary`, `d
 
 | L’action touche… | Elle va dans… | Zone (D-111) |
 |---|---|---|
-| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `topbar` : Alfred les monte dans la barre du haut ; la page n’a pas d’en-tête (socle-ui D-474) |
+| Toute la collection : créer, importer, exporter, actualiser | `actions` de `ListPage` | `topbar` : Alfred les monte dans la barre du haut ; la page n’a pas d’en-tête (socle-ui D-555) |
 | Une ligne | `rowActions` de `ListPage` | `row` (une icône visible, le reste dans « … », D-114) |
 | Les lignes cochées | `selectionActions` de `ListPage` (`selectionMode="multiple"`) | `toolbar` |
 | L’élément ouvert dans un onglet | `actions` de `DetailPage` | `header` |
 | L’élément sélectionné, dans le panneau | `header.actions` du `Drawer` | `section` |
 | Une propriété de cet élément | `action` de sa ligne dans le `Drawer` | ligne (D-059) |
 | Un groupe de propriétés | `actions` de la section du `Drawer` | `section` |
-| Toute une `Page` composée | `actions` de `Page` | `topbar` : Alfred les monte dans la barre du haut ; pas de barre d’outils sans `toolbar` (socle-ui D-474) |
+| Toute une `Page` composée | `actions` de `Page` | `topbar` : Alfred les monte dans la barre du haut ; pas de barre d’outils sans `toolbar` (socle-ui D-555) |
 | Un bloc d’une `Page` | `actions` de `PageSection` | `section` |
 | Une zone vide | l’action `primary` de la `ListPage` revient seule ; `empty.action` d’une `PageSection` | `empty` |
 
@@ -326,15 +326,16 @@ Pourquoi une section et pas des sous-entrées : l’utilisateur crée et nomme c
 Demande : « Ajoute une synthèse de mes factures. »
 
 - **Onglet fixe** « Synthèse » de l’entrée Factures : une autre vue du même domaine. Pas une nouvelle entrée du menu.
-- **Gabarit** `Page` : aucun autre ne convient (D-217). Dans `toolbar`, un `SegmentedControl` de période (« Mois », « Trimestre », « Année »), qui s’applique tout de suite.
+- **Gabarit** `Page` : aucun autre ne convient (D-217). Dans `toolbar`, en bandeau (`toolbarAppearance="band"`, D-532), un `SegmentedControl` de période (« Mois », « Trimestre », « Année »), qui s’applique tout de suite.
 - **Chiffres clés** : une `Card` `variant="metric"` par chiffre qui mène quelque part (« À encaisser », « En retard », « Encaissé ce mois »), avec `onPress` qui ouvre la liste (`shell.navigate`), côte à côte dans une `PageGrid`. Pas de chiffre sans action, pas de mur de cartes.
 - **Blocs**, côte à côte dans une seconde `PageGrid` : `PageSection` « Factures en retard » avec une `Table` et son `empty` (« Aucune facture en retard ») ; `PageSection` « Encaissements » avec un graphique par une librairie npm, aux couleurs `--chart-1` à `--chart-8` (principes de Socle, D-338). Toute la synthèse tient sur un écran.
-- **Actions** : « Exporter » dans `actions` de `Page` (zone `toolbar`).
+- **Actions** : « Exporter » dans `actions` de `Page` ; Alfred le monte dans la barre du haut.
 
 ```tsx
 // L’interface d’abord : la page, ses chiffres et ses titres tout de suite ; chaque bloc montre sa propre attente.
 const bloc = factures.error && !factures.data ? "error" : factures.loading ? "loading" : "ready";
 <Page
+  toolbarAppearance="band"
   toolbar={<SegmentedControl label="Période" options={PERIODES} value={periode} onChange={setPeriode} />}
   actions={[{ id: "exporter", label: "Exporter en CSV", icon: <Download size={16} />, onPress: exporter }]}>
   <PageGrid columns={3}>

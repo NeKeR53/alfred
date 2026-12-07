@@ -393,6 +393,8 @@ function Track() {
 
   return (
     <Page
+      // Filtres de la vue dans le bandeau de la page (D-532, même aspect que le bandeau d’AppShell, D-533).
+      toolbarAppearance="band"
       toolbar={
         <Row gap="md">
           <SegmentedControl

@@ -1027,7 +1027,7 @@ Un lien vers le web s’ouvre par `shell.openExternal(url)` (une `Action`, ou un
 
 ### Recherche : celle de `ListPage`, ou `matchesSearch`
 
-La barre du haut n’a pas de recherche. Une collection cherche avec `search` de `ListPage` (sans casse ni accents, chaque mot exigé). Une `Page` composée qui filtre elle-même pose un `SearchInput` dans sa `toolbar` et filtre avec la même règle :
+La barre du haut n’a pas de recherche. Une collection cherche avec `search` de `ListPage` (sans casse ni accents, chaque mot exigé). Une `Page` composée qui filtre elle-même pose un `SearchInput` dans sa `toolbar`, en bandeau (`toolbarAppearance="band"`, socle-ui D-532 : le bandeau gris de la page, sous la barre du haut), et filtre avec la même règle :
 
 ```ts
 searchTerms(query: string): string[];
@@ -1037,7 +1037,7 @@ matchesSearch(search: string | string[], fields: unknown[]): boolean;
 ```tsx
 const [texte, setTexte] = useState("");
 const visibles = (tickets.data ?? []).filter((ticket) => matchesSearch(texte, [ticket.titre, ticket.client, ticket.numero]));
-<Page toolbar={<SearchInput label="les tickets" onChange={({ text }) => setTexte(text)} />}>…</Page>
+<Page toolbarAppearance="band" toolbar={<SearchInput label="les tickets" onChange={({ text }) => setTexte(text)} />}>…</Page>
 ```
 
 Pour chercher dans toute une table (milliers de lignes, texte long), passer le texte à `search.query` (section 12) dans un `useAsync`, ou `remote` de `ListPage`.
@@ -1499,7 +1499,7 @@ export default function Recherche() {
   const [texte, setTexte] = useState("");
   const trouves = useAsync(() => search.query<number>("notes", texte, { limit: 20 }), [texte]);
   return (
-    <Page toolbar={<SearchInput label="les notes" onChange={({ text }) => setTexte(text)} />}>
+    <Page toolbarAppearance="band" toolbar={<SearchInput label="les notes" onChange={({ text }) => setTexte(text)} />}>
       <List
         selectionMode="none"
         searchTerms={texte ? texte.split(/\s+/) : undefined}
@@ -1857,6 +1857,7 @@ export default function GraphePage() {
 
   return (
     <Page
+      toolbarAppearance="band"
       toolbar={<Select label="Poids minimal" options={SEUILS} value={String(seuil)} onChange={(id) => setSeuil(Number(id ?? 0))} />}
       actions={[{ id: "degres", label: "Calculer les degrés", onPress: calculerDegres }]}
     >
