@@ -194,6 +194,11 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
           },
         ]}
       >
+        {snapshot.failures.length ? (
+          <Alert tone="warning" title="Mesures en échec">
+            {[...new Set(snapshot.failures.map(({ where, message }) => `${where} : ${message}`))].slice(-5).join(" · ")}
+          </Alert>
+        ) : null}
         {tab === "direct" ? (
           <LiveView snapshot={snapshot} range={range} />
         ) : tab === "composants" ? (

@@ -141,7 +141,25 @@ function push<T>(list: T[], item: T, max = maxRecords) {
   if (list.length > max) list.splice(0, list.length - max);
 }
 
+let lastSample = 0;
+
+/**
+ * Une mesure a changé. Le relevé (mémoire, DOM, écouteurs, rendus de la seconde) suit l’activité, au plus une fois par
+ * seconde : rendus React, images longues, interactions. Fenêtre au repos, rien ne bouge, donc aucun relevé et aucune
+ * minuterie.
+ */
 function changed() {
+  state.dirty = true;
+  if (!started || document.hidden) return;
+  if (performance.now() - lastSample >= sampleIntervalMs) sample();
+}
+
+/** Mesures qui ont échoué : montrées par le moniteur et reprises dans le rapport, jamais tues. */
+const failures: Array<{ t: number; where: string; message: string }> = [];
+
+/** Inscrit un échec d’une mesure : elle manque au moniteur, qui le dit. Une mesure ne fait jamais tomber l’app. */
+export function recordMonitorFailure(where: string, cause: unknown) {
+  push(failures, { t: performance.now(), where, message: cause instanceof Error ? cause.message : String(cause) }, 50);
   state.dirty = true;
 }
 
@@ -274,8 +292,9 @@ function installListenerCounter() {
           if (registered.get(this)?.get(key)?.delete(listener)) countListener(type, -1);
         });
       }
-    } catch {
+    } catch (cause) {
       // Le compte ne doit jamais empêcher la pose d’un écouteur.
+      recordMonitorFailure("Compte des écouteurs", cause);
     }
   };
   proto.removeEventListener = function patchedRemove(this: EventTarget, type, listener, options) {
@@ -289,8 +308,8 @@ function installListenerCounter() {
           ?.delete(listener)
       )
         countListener(type, -1);
-    } catch {
-      // idem
+    } catch (cause) {
+      recordMonitorFailure("Compte des écouteurs", cause);
     }
   };
   state.capabilities.listeners = true;
@@ -421,6 +440,7 @@ function heapBytes() {
 }
 
 function sample() {
+  lastSample = performance.now();
   const heap = heapBytes();
   if (heap !== undefined) state.capabilities.memory = true;
   push(
@@ -446,7 +466,7 @@ function sample() {
 
 /**
  * Démarre le moniteur, une fois par fenêtre principale. Le compte des écouteurs se pose au plus tôt (`main.tsx`) pour
- * voir aussi ceux du démarrage ; un relevé par seconde, suspendu quand la fenêtre est masquée.
+ * voir aussi ceux du démarrage ; un relevé par seconde au plus, porté par l’activité, aucun quand la fenêtre est masquée.
  */
 export function startPerformanceMonitor() {
   if (started || typeof window === "undefined") return;
@@ -455,20 +475,12 @@ export function startPerformanceMonitor() {
   for (const install of [installListenerCounter, observeLongFrames, observeInteractions]) {
     try {
       install();
-    } catch {
+    } catch (cause) {
       // Un observateur indisponible laisse les autres mesures en place.
+      recordMonitorFailure(install.name, cause);
     }
   }
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const run = () => {
-    if (timer === undefined && !document.hidden) timer = setInterval(sample, sampleIntervalMs);
-  };
-  const stop = () => {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-  };
-  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : run()));
-  run();
+  sample();
 }
 
 /** Remet les compteurs à zéro, pour mesurer un parcours précis. Les écouteurs, eux, restent comptés : ils sont vivants. */
@@ -496,6 +508,7 @@ export type MonitorSnapshot = {
   listenerTypes: ReadonlyArray<{ type: string; count: number }>;
   listenerTotal: number;
   capabilities: MonitorCapabilities;
+  failures: ReadonlyArray<{ t: number; where: string; message: string }>;
 };
 
 /** Copie de l’état pour l’affichage et le rapport : la page ne lit jamais les tampons vivants. */
@@ -520,6 +533,7 @@ export function readMonitor(): MonitorSnapshot {
     listenerTypes: [...state.listenerTypes].map(([type, count]) => ({ type, count })),
     listenerTotal: state.listenerTotal,
     capabilities: { ...state.capabilities },
+    failures: [...failures],
   };
 }
 

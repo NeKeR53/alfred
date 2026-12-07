@@ -4,6 +4,8 @@
  * un Mac. Rien n’y est une donnée métier : des comptes, des noms de polices et des noms de balises ou de classes.
  */
 
+import { recordMonitorFailure } from "./performanceMonitor";
+
 /** Au-delà, l’analyse s’arrête : elle ne doit pas figer la fenêtre qu’elle mesure. */
 const maxScannedElements = 25_000;
 
@@ -243,7 +245,8 @@ export function graphicsRenderer() {
     const renderer = info && gl ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : undefined;
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     return renderer;
-  } catch {
+  } catch (cause) {
+    recordMonitorFailure("Carte graphique", cause);
     return undefined;
   }
 }

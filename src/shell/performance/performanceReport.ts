@@ -69,6 +69,7 @@ export function buildPerformanceReport(snapshot: MonitorSnapshot, version: strin
       .sort((a, b) => b.selfMs - a.selfMs || b.renders - a.renders)
       .map((stats) => ({ ...stats, selfMs: round(stats.selfMs), maxSelfMs: round(stats.maxSelfMs) })),
     listeners: { total: snapshot.listenerTotal, byType: snapshot.listenerTypes },
+    failures: snapshot.failures.map((failure) => ({ ...failure, t: at(failure.t) })),
     rendering: audit,
   };
 }
@@ -76,17 +77,14 @@ export function buildPerformanceReport(snapshot: MonitorSnapshot, version: strin
 /** Enregistre le rapport à l’emplacement choisi ; faux si l’enregistrement est annulé. */
 export async function savePerformanceReport(contents: string, filename: string): Promise<boolean> {
   if (!inTauri) {
-    const url = URL.createObjectURL(new Blob([contents], { type: "application/json;charset=utf-8" }));
+    // Navigateur de test : un lien de téléchargement en adresse data, sans objet à libérer ensuite.
     const link = document.createElement("a");
-    link.href = url;
+    link.href = `data:application/json;charset=utf-8,${encodeURIComponent(contents)}`;
     link.download = filename;
     link.hidden = true;
     document.body.append(link);
     link.click();
-    window.setTimeout(() => {
-      link.remove();
-      URL.revokeObjectURL(url);
-    }, 1_000);
+    link.remove();
     return true;
   }
   const path = await pickSaveFile("Exporter le rapport de performance", filename);
