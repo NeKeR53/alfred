@@ -306,16 +306,15 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "files.stat" => (|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
-            let path = resolve_path(&reference, base.as_deref());
-            let metadata = std::fs::metadata(&path).ok();
-            Ok(json!({
-                "path": path.to_string_lossy(),
-                "name": path.file_name().map(|name| name.to_string_lossy()),
-                "exists": metadata.is_some(),
-                "isDirectory": metadata.as_ref().is_some_and(|m| m.is_dir()),
-                "size": metadata.as_ref().map(|m| m.len()),
-                "mimeType": mime_of(&path),
-            }))
+            Ok(file_stat(&resolve_path(&reference, base.as_deref())))
+        })(),
+        // Fichiers déposés ensemble : un seul appel, dans l’ordre reçu.
+        "files.statMany" => (|| {
+            let references: Vec<String> = arg(args, "paths")?;
+            let base: Option<String> = opt_arg(args, "base")?;
+            Ok(Value::Array(
+                references.iter().map(|reference| file_stat(&resolve_path(reference, base.as_deref()))).collect(),
+            ))
         })(),
         "files.open" | "files.reveal" => (|| {
             let reference: String = arg(args, "path")?;
@@ -390,6 +389,19 @@ fn save_copy(destination: &Path, bytes: &[u8]) -> AppResult<()> {
     }
     std::fs::write(destination, bytes)?;
     Ok(())
+}
+
+/// Ce que l’interface sait d’un fichier avant de le joindre : existence, nature, taille, type.
+fn file_stat(path: &std::path::Path) -> Value {
+    let metadata = std::fs::metadata(path).ok();
+    json!({
+        "path": path.to_string_lossy(),
+        "name": path.file_name().map(|name| name.to_string_lossy()),
+        "exists": metadata.is_some(),
+        "isDirectory": metadata.as_ref().is_some_and(|m| m.is_dir()),
+        "size": metadata.as_ref().map(|m| m.len()),
+        "mimeType": mime_of(path),
+    })
 }
 
 #[cfg(test)]

@@ -193,6 +193,8 @@ export function resetCore() {
         return null;
       case "teamSync.status":
         return core.syncs.find((sync) => sync.module === args.module);
+      case "teamSync.statuses":
+        return (args.modules as string[]).flatMap((module) => core.syncs.filter((sync) => sync.module === module));
       case "teamSync.run":
         return core.syncs.find((sync) => sync.module === args.module);
       case "automations.validate":

@@ -30,6 +30,15 @@ performance ». Il exporte un rapport JSON.
 - Grouper les réponses : un seul changement d'état par réponse, pas un par champ.
 - Les mises à jour non urgentes (filtre, tri, liste longue) passent par `startTransition` ou `useDeferredValue`.
 
+### Données
+
+- Le démarrage s'affiche avec le dernier espace connu (`alfred.start`, `src/shell/store.ts`), puis la réponse du cœur
+  le remplace. Les commandes de l'espace attendent sa réouverture (`holdUntilSpaceReopened`, `src/lib/native.ts`).
+- Ce qu'un écran lit par élément (préférences, fichiers, modules) se lit en une commande groupée : `settings.getMany`,
+  `files.statMany`, `teamSync.statuses`. Jamais un appel par ligne si une commande groupée existe ; en créer une côté
+  Rust quand il en manque. Exception : une lecture qui peut rester sans réponse (partage réseau) reste isolée, pour
+  ne pas retenir les autres.
+
 ### Montage
 
 - Pages et gros composants en `lazy()`, avec `Suspense`. Le bundle principal ne grossit pas pour une page.

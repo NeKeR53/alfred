@@ -48,7 +48,32 @@ export function toError(error: unknown): AlfredError {
   return new AlfredError({ message: typeof error === "string" ? error : "Erreur inattendue." });
 }
 
+/**
+ * Au démarrage, la coquille affiche le dernier espace connu pendant que le cœur le rouvre (`space.restore`). Les
+ * commandes qui lisent l’espace attendent sa réouverture ; celles du démarrage lui-même passent.
+ */
+let spaceReopening: Promise<void> | undefined;
+const beforeSpace = new Set([
+  "app.info",
+  "space.restore",
+  "space.snapshot",
+  "settings.get",
+  "settings.getMany",
+  "settings.set",
+  "ui.waiting",
+]);
+
+/** Retient les commandes de l’espace jusqu’à la fin de `reopened`, réussie ou non. */
+export function holdUntilSpaceReopened(reopened: Promise<unknown>) {
+  const release = () => {
+    if (spaceReopening === gate) spaceReopening = undefined;
+  };
+  const gate = reopened.then(release, release);
+  spaceReopening = gate;
+}
+
 export async function invoke<Result = unknown>(command: string, args: Record<string, unknown> = {}): Promise<Result> {
+  if (spaceReopening && !beforeSpace.has(command)) await spaceReopening;
   if (inTauri) {
     const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
     try {

@@ -185,8 +185,10 @@ describe("appel unique · modèle des pages", () => {
 
   it("lit le réglage enregistré avant le premier appel", async () => {
     useAgentPreferences.setState({ status: "idle" });
-    native.invoke.mockImplementation(async (command: string, args: { key?: string }) =>
-      command === "settings.get" && args?.key === "agents.pageModel" ? { provider: "claude", model: "haiku" } : null,
+    native.invoke.mockImplementation(async (command: string, args: { key?: string; keys?: string[] }) =>
+      command === "settings.getMany" && args?.keys?.includes("agents.pageModel")
+        ? { "agents.pageModel": { provider: "claude", model: "haiku" } }
+        : null,
     );
     const spawned = fakeSpawn([answer]);
     await oneShot(request, "clients/demandes");

@@ -499,6 +499,8 @@ export class FakeBackend {
     "frame.channels.release": () => ({ closed: 0 }),
     "frame.python.release": () => ({ released: 0 }),
     "settings.get": (args) => this.settings.get(String(args.key)) ?? null,
+    "settings.getMany": (args) =>
+      Object.fromEntries((args.keys as string[]).map((key) => [key, this.settings.get(key) ?? null])),
     "settings.set": (args) => {
       this.settings.set(String(args.key), args.value);
       return null;

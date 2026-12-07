@@ -565,6 +565,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     let (state, command, args) = (state.clone(), command.to_string(), args.clone());
     let outcome = tokio::task::spawn_blocking(move || -> AppResult<Value> {
         let space = state.space()?;
+        // L’état de partage de plusieurs modules en un appel : celui de la page Activité, au lieu d’un par module.
+        if command == "teamSync.statuses" {
+            let modules: Vec<String> = arg(&args, "modules")?;
+            let statuses = modules
+                .iter()
+                .filter(|module| valid_id(module))
+                .map(|module| status(&state, &space, module))
+                .collect::<AppResult<Vec<_>>>()?;
+            return Ok(Value::Array(statuses));
+        }
         let module: String = arg(&args, "module")?;
         if !valid_id(&module) {
             return Err(AppError::new("Module inconnu."));

@@ -44,9 +44,11 @@ export const teamSyncStore = createDomainStore<SyncStatus[]>({
   name: "partage en équipe",
   read: async () => {
     const shared = sharedModules(useShell.getState().snapshot?.modules);
-    const statuses = await Promise.all(
-      shared.map((module) => invoke<SyncStatus | undefined>("teamSync.status", { module: module.id })),
-    );
+    if (!shared.length) return [];
+    // Tous les modules partagés en un appel, au lieu d’un par module.
+    const statuses = await invoke<Array<SyncStatus | undefined>>("teamSync.statuses", {
+      modules: shared.map((module) => module.id),
+    });
     return statuses.filter((status): status is SyncStatus => Boolean(status?.module));
   },
   events: ["teamSync:changed", "space:changed"],

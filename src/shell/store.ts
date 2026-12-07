@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { invoke, onNativeEvent } from "../lib/native";
+import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { onCoreCatchUp } from "./coreLag";
 import { notify } from "./notifications";
@@ -13,6 +13,46 @@ export interface RecentSpace {
 }
 
 const RECENT_KEY = "spaces.recent";
+
+/**
+ * Dernier espace affiché par la fenêtre principale, gardé dans la vue web : au lancement suivant, le menu et la
+ * coquille s’affichent tout de suite avec lui, pendant que le cœur rouvre l’espace ; sa réponse le remplace.
+ */
+export const START_CACHE_KEY = "alfred.start";
+type StartCache = { info: AppInfo; snapshot: Snapshot };
+
+function readStartCache(): StartCache | undefined {
+  if (isSecondaryWindow()) return undefined;
+  let text: string | null;
+  try {
+    text = localStorage.getItem(START_CACHE_KEY);
+  } catch (error) {
+    console.warn("Dernier espace connu illisible :", error);
+    return undefined;
+  }
+  if (!text) return undefined;
+  try {
+    const cached = JSON.parse(text) as Partial<StartCache>;
+    if (cached.info && cached.snapshot?.path) return cached as StartCache;
+  } catch (error) {
+    console.warn("Dernier espace connu illisible, ignoré :", error);
+  }
+  localStorage.removeItem(START_CACHE_KEY);
+  return undefined;
+}
+
+function keepStartCache(info: AppInfo | null, snapshot: Snapshot | null | undefined) {
+  try {
+    if (snapshot && info) localStorage.setItem(START_CACHE_KEY, JSON.stringify({ info, snapshot }));
+    else if (snapshot === null) localStorage.removeItem(START_CACHE_KEY);
+  } catch (error) {
+    // Vue web pleine ou fermée : le prochain lancement attendra le cœur, comme sans cache.
+    console.warn("Dernier espace connu non gardé :", error);
+  }
+}
+
+/** Vrai pendant `start()` : `space.restore` rend lui-même l’espace, les annonces du cœur ne le relisent pas. */
+let restoring = false;
 const RECENT_LIMIT = 10;
 
 /** Préférence secondaire : sa lecture en échec ne retient ni ne remplace l’affichage (`undefined` : pas lue). */
@@ -240,6 +280,14 @@ export const useShell = create<ShellState>((set, get) => ({
   themeFollowsSystem: true,
 
   async start() {
+    const cached = readStartCache();
+    let reopened = () => {};
+    if (cached) {
+      holdUntilSpaceReopened(new Promise<void>((resolve) => (reopened = resolve)));
+      applyTheme(get().theme, cached.snapshot.accent);
+      set({ info: cached.info, snapshot: cached.snapshot });
+    }
+    restoring = true;
     try {
       const info = await backendInfo();
       // Chaque préférence s’applique dès qu’elle arrive ; aucune ne retient l’espace, ni ne l’empêche de s’afficher.
@@ -270,7 +318,9 @@ export const useShell = create<ShellState>((set, get) => ({
       // Sans espace à rouvrir, l’accueil dépend des espaces récents (premier démarrage ou non) : il les attend.
       if (!snapshot) await recent;
       applyTheme(get().theme, snapshot?.accent);
-      if (snapshotArrives(request)) set({ info, snapshot, startupError: null });
+      // Le même espace que celui déjà affiché depuis le cache : rien ne se redessine.
+      const unchanged = cached && JSON.stringify(snapshot) === JSON.stringify(cached.snapshot);
+      if (snapshotArrives(request) && !unchanged) set({ info, snapshot, startupError: null });
       else set({ info, startupError: null });
       if (snapshot && !isSecondaryWindow()) rememberSpace(snapshot);
       window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -280,6 +330,9 @@ export const useShell = create<ShellState>((set, get) => ({
       });
     } catch (error) {
       set({ startupError: error instanceof Error ? error.message : String(error), snapshot: null });
+    } finally {
+      restoring = false;
+      reopened();
     }
   },
 
@@ -427,7 +480,7 @@ function listenToCore() {
   const switched = () => {
     if (pageWindowReference()) return;
     // Pendant le démarrage, `space.restore` rend lui-même l’espace ouvert.
-    if (get().snapshot === undefined) return;
+    if (get().snapshot === undefined || restoring) return;
     const request = snapshotRequest();
     void invoke<Snapshot>("space.snapshot").then(
       (snapshot) => {
@@ -451,7 +504,7 @@ function listenToCore() {
   // relecture complète (migrations, pages du module) ne part que si le code d’un module a changé.
   const caughtUp = async () => {
     const before = get().snapshot;
-    if (before === undefined) return;
+    if (before === undefined || restoring) return;
     const request = snapshotRequest();
     let snapshot: Snapshot;
     try {
@@ -508,3 +561,10 @@ function updateRecents(change: (spaces: RecentSpace[]) => RecentSpace[]) {
     await keepPreference(RECENT_KEY, recentSpaces, "Les espaces récents n’ont pas été enregistrés");
   });
 }
+
+// La fenêtre principale garde le dernier espace affiché pour son prochain lancement.
+if (typeof window !== "undefined" && !isSecondaryWindow())
+  useShell.subscribe((state, previous) => {
+    if (state.snapshot !== previous.snapshot || state.info !== previous.info)
+      keepStartCache(state.info, state.snapshot);
+  });

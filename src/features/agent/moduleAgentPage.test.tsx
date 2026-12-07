@@ -127,6 +127,13 @@ beforeEach(() => {
     "conversations.list": () => database.map(({ turns: _turns, ...header }) => header),
     "conversations.get": (args) => structuredClone(database.find((item) => item.id === args.id) ?? null),
     "settings.get": (args) => settings[args.key as string] ?? null,
+    // Lecture groupée : chaque clé passe par la réponse de `settings.get` du test (muette, en échec ou non).
+    "settings.getMany": async (args) =>
+      Object.fromEntries(
+        await Promise.all(
+          (args.keys as string[]).map(async (key) => [key, await answers["settings.get"]({ key })] as const),
+        ),
+      ),
     "settings.set": (args) => {
       settings[args.key as string] = args.value;
       return null;

@@ -52,11 +52,15 @@ export const useAgentPreferences = create<PreferencesState>((set, get) => ({
     set({ status: "loading", error: undefined });
     try {
       const keys = Object.keys(PREFERENCE_KEYS) as Array<keyof AgentPreferences>;
-      const read = await Promise.all(keys.map((key) => invoke<unknown>("settings.get", { key: PREFERENCE_KEYS[key] })));
-      const values = { ...EMPTY_PREFERENCES };
-      keys.forEach((key, index) => {
-        if (read[index] !== null && read[index] !== undefined) Object.assign(values, { [key]: read[index] });
+      // Toutes les préférences du panneau en un appel.
+      const read = await invoke<Record<string, unknown>>("settings.getMany", {
+        keys: keys.map((key) => PREFERENCE_KEYS[key]),
       });
+      const values = { ...EMPTY_PREFERENCES };
+      for (const key of keys) {
+        const value = read[PREFERENCE_KEYS[key]];
+        if (value !== null && value !== undefined) Object.assign(values, { [key]: value });
+      }
       set({ values, status: "ready" });
     } catch (error) {
       set({ status: "error", error: error instanceof Error ? error.message : String(error) });

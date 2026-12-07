@@ -101,7 +101,8 @@ export async function attachmentFromPath(path: string): Promise<Attachment | und
 /** Fichiers déposés depuis le système : 16 au plus, 20 Mo chacun, vignettes comprises. */
 export async function attachmentsFromPaths(paths: readonly string[]): Promise<PreparedAttachment[]> {
   if (paths.length > MAX_ATTACHMENTS) throw new Error(ATTACHMENT_LIMIT_MESSAGE);
-  const stats = await Promise.all(paths.map((path) => invoke<FileStat>("files.stat", { path })));
+  // Les fichiers déposés ensemble se lisent en un appel.
+  const stats = await invoke<FileStat[]>("files.statMany", { paths });
   const files = stats.filter((stat) => stat.exists && !stat.isDirectory);
   checkAttachmentLimits(files);
   return prepareAttachments(

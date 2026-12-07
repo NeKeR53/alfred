@@ -82,6 +82,17 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let db = lock_db(&state)?;
             Ok(app_db::get_setting(&db, &key)?.unwrap_or(Value::Null))
         }
+        // Préférences lues ensemble (une page, un panneau) : un seul appel et un seul verrou de la base.
+        "settings.getMany" => {
+            let keys: Vec<String> = arg(&args, "keys")?;
+            let db = lock_db(&state)?;
+            let mut values = serde_json::Map::new();
+            for key in keys {
+                let value = app_db::get_setting(&db, &key)?.unwrap_or(Value::Null);
+                values.insert(key, value);
+            }
+            Ok(Value::Object(values))
+        }
         "settings.set" => {
             let key: String = arg(&args, "key")?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);

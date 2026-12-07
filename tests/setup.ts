@@ -2,6 +2,11 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
+// Le dernier espace connu (src/shell/store.ts) ne passe pas d’un test à l’autre.
+afterEach(() => {
+  if (typeof localStorage !== "undefined") localStorage.removeItem("alfred.start");
+});
+
 // jsdom n’a ni `ResizeObserver` ni `matchMedia` : les composants de socle-ui (AppShell, Table, SettingsPage…) les
 // lisent pour leur mise en page. Ces versions vides suffisent aux tests, qui ne mesurent rien.
 class EmptyResizeObserver {
