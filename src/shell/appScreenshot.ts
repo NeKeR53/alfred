@@ -39,7 +39,7 @@ function loadImage(source: string): Promise<HTMLImageElement> {
 
 /** Cadres de page visibles dans la fenêtre, avec leur place. */
 function visibleFrames(): { frame: HTMLIFrameElement; box: DOMRect }[] {
-  return [...document.querySelectorAll<HTMLIFrameElement>("iframe.page-frame")]
+  return [...document.querySelectorAll<HTMLIFrameElement>('iframe[sandbox="allow-scripts allow-forms"]')]
     .map((frame) => ({ frame, box: frame.getBoundingClientRect() }))
     .filter(({ box }) => box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth)
     .filter(({ box }) => box.top < innerHeight);

@@ -21,7 +21,6 @@ import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
 import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
-import "./agent.css";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 

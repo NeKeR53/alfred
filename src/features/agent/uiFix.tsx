@@ -6,16 +6,8 @@
  */
 
 import { Crosshair } from "lucide-react";
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
-import { Button, IconButton } from "socle-ui";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { IconButton, RegionPicker } from "socle-ui";
 import type { ResolvedPage } from "../../lib/types";
 import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appScreenshot";
 import { notify } from "../../shell/notifications";
@@ -24,11 +16,7 @@ import { flushComposerDrafts, setComposerDraft, useComposerDrafts } from "./draf
 import { saveBlob } from "./files";
 import { pageBrief } from "./pageBrief";
 import { useAgents } from "./store";
-import { fixContext, type Rect, rectBetween } from "./uiFixModel";
-import "./ui-fix.css";
-
-/** En deçà, le geste est un clic : il ne désigne pas de zone. */
-const MIN_SIZE = 6;
+import { fixContext, type Rect } from "./uiFixModel";
 
 type Phase =
   | { kind: "idle" }
@@ -80,6 +68,8 @@ function failure(title: string, error: unknown) {
 /** Bouton de la barre du haut et calque de sélection posé sur la page. */
 export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<HTMLElement | null> }) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  // Le calque de sélection : il est exclu de la description de l’élément.
+  const pickerLayer = useRef<HTMLDivElement | null>(null);
 
   // L’image vit jusqu’à la fin de l’annotation (confirm) ou l’annulation ; une fermeture de la page la libère aussi.
   const imageUrl = useRef<string | null>(null);
@@ -114,7 +104,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
     const { shot, url: keep } = phase;
     setPhase({ kind: "preparing" });
     try {
-      const region = rect ? await inspectApp(rect, document.querySelector(".ui-fix")).catch(() => null) : null;
+      const region = rect ? await inspectApp(rect, pickerLayer.current).catch(() => null) : null;
       const blob = await annotate(keep, rect, shot.scale);
       const agents = useAgents.getState();
       if (!agents.ready) await agents.load();
@@ -164,125 +154,25 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
         isDisabled={page.missing}
         onPress={() => void start()}
       />
-      {phase.kind === "selecting"
-        ? createPortal(
-            <RegionPicker
-              url={phase.url}
-              width={phase.shot.width}
-              height={phase.shot.height}
-              onConfirm={(rect) => void confirm(rect)}
-              onCancel={() => {
-                release();
-                setPhase({ kind: "idle" });
-              }}
-            />,
-            // Le calque couvre toute la fenêtre : la barre de gauche et le panneau de droite se corrigent aussi.
-            document.body,
-          )
-        : null}
+      {phase.kind === "selecting" ? (
+        // Le calque du socle couvre toute la fenêtre : la barre de gauche et le panneau de droite se corrigent aussi.
+        <RegionPicker
+          src={phase.url}
+          width={phase.shot.width}
+          height={phase.shot.height}
+          label="Encadrer l’élément à corriger"
+          hint="Encadrez l’élément à corriger"
+          wholeLabel="Toute la fenêtre"
+          onLayer={(element) => {
+            pickerLayer.current = element;
+          }}
+          onConfirm={(rect) => void confirm(rect)}
+          onCancel={() => {
+            release();
+            setPhase({ kind: "idle" });
+          }}
+        />
+      ) : null}
     </>
-  );
-}
-
-/** Calque posé sur la page : la capture figée, sur laquelle l’utilisateur trace un cadre. */
-function RegionPicker({
-  url,
-  width,
-  height,
-  onConfirm,
-  onCancel,
-}: {
-  url: string;
-  width: number;
-  height: number;
-  onConfirm: (rect: Rect | null) => void;
-  onCancel: () => void;
-}) {
-  const layer = useRef<HTMLDivElement>(null);
-  const image = useRef<HTMLImageElement>(null);
-  const origin = useRef<{ x: number; y: number } | null>(null);
-  const [rect, setRect] = useState<Rect | null>(null);
-
-  useEffect(() => {
-    layer.current?.focus();
-  }, []);
-
-  /** Point du pointeur en pixels de la capture, quelle que soit la taille affichée de l’image. */
-  const toImage = (event: ReactPointerEvent) => {
-    const box = image.current?.getBoundingClientRect();
-    if (!box || box.width === 0 || box.height === 0) return { x: 0, y: 0 };
-    return {
-      x: ((event.clientX - box.left) / box.width) * width,
-      y: ((event.clientY - box.top) / box.height) * height,
-    };
-  };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target as Element).closest(".ui-fix__bar")) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    origin.current = toImage(event);
-    setRect(null);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!origin.current) return;
-    setRect(rectBetween(origin.current, toImage(event), { width, height }));
-  };
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!origin.current) return;
-    const final = rectBetween(origin.current, toImage(event), { width, height });
-    origin.current = null;
-    if (final.width < MIN_SIZE || final.height < MIN_SIZE) {
-      setRect(null);
-      return;
-    }
-    onConfirm(final);
-  };
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      onConfirm(null);
-    }
-  };
-
-  const percent = (value: number, total: number) => `${(value / total) * 100}%`;
-  return (
-    <div
-      ref={layer}
-      className="ui-fix"
-      role="application"
-      aria-label="Encadrer l’élément à corriger"
-      tabIndex={-1}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onKeyDown={onKeyDown}
-    >
-      <div className="ui-fix__canvas">
-        <img ref={image} className="ui-fix__shot" src={url} alt="" draggable={false} />
-        {rect ? (
-          <div
-            className="ui-fix__rect"
-            style={{
-              left: percent(rect.x, width),
-              top: percent(rect.y, height),
-              width: percent(rect.width, width),
-              height: percent(rect.height, height),
-            }}
-          />
-        ) : null}
-      </div>
-      <div className="ui-fix__bar" role="toolbar" aria-label="Correction d’un élément">
-        <span className="ui-fix__hint">Encadrez l’élément à corriger</span>
-        <Button onPress={onCancel}>Annuler</Button>
-        <Button variant="primary" onPress={() => onConfirm(null)}>
-          Toute la fenêtre
-        </Button>
-      </div>
-    </div>
   );
 }

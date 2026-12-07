@@ -526,7 +526,7 @@ describe("logo d’un service comme icône d’une entrée du menu", () => {
   const entryIcon = (label: string) => {
     const entry = sidebarRow(label);
     return {
-      image: entry.querySelector("img.section-icon-image"),
+      image: entry.querySelector("img[data-icon-image]"),
       lucide: entry.querySelector("svg.lucide:not(.lucide-ellipsis)"),
     };
   };
@@ -545,7 +545,7 @@ describe("logo d’un service comme icône d’une entrée du menu", () => {
     // « Par défaut », choisi d’office, montre le logo et le garde : rien n’est enregistré.
     const byDefault = screen.getByRole("radio", { name: "Par défaut" });
     expect(byDefault).toBeChecked();
-    expect(byDefault.closest("label")?.querySelector("img.section-icon-image")).not.toBeNull();
+    expect(byDefault.closest("label")?.querySelector("img[data-icon-image]")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     expect(lastLayoutCall()).toBeUndefined();
 

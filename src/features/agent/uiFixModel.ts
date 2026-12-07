@@ -12,20 +12,6 @@ export interface Rect {
   height: number;
 }
 
-/** Rectangle normalisé entre deux points, borné à l’image. */
-export function rectBetween(
-  start: { x: number; y: number },
-  end: { x: number; y: number },
-  bounds: { width: number; height: number },
-): Rect {
-  const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
-  const x1 = clamp(Math.min(start.x, end.x), bounds.width);
-  const y1 = clamp(Math.min(start.y, end.y), bounds.height);
-  const x2 = clamp(Math.max(start.x, end.x), bounds.width);
-  const y2 = clamp(Math.max(start.y, end.y), bounds.height);
-  return { x: Math.round(x1), y: Math.round(y1), width: Math.round(x2 - x1), height: Math.round(y2 - y1) };
-}
-
 /** Bloc de contexte joint au message : où est l’élément, dans quel fichier, et ce qu’il contient. */
 export function fixContext(
   page: Pick<ResolvedPage, "reference" | "module" | "id" | "title" | "agent">,

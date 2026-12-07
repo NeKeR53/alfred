@@ -14,6 +14,7 @@ import {
   Link,
   MentionText,
   MessageActions,
+  Stack,
   useConfirm,
   WorkStatus,
   WorkSummary,
@@ -398,19 +399,19 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
         {blocked}
         {complete ? <DiffStat added={added} removed={removed} /> : null}
         {files.length ? (
-          // Hors design : liste de fichiers avec leurs compteurs (voir docs/socle-propositions.md, « Manques vus en 1.4 »).
-          <ul className="agent-chat__change-files">
+          // Un fichier par ligne, avec ses compteurs.
+          <Stack as="ul" aria-label="Fichiers modifiés">
             {visible.map(({ path, added: fileAdded, removed: fileRemoved }) => (
-              <li key={path} className="agent-chat__change-row">
+              <Stack as="li" key={path} direction="row" align="baseline" justify="between" gap={12} padding={{ y: 4 }}>
                 <Link onPress={() => openFile(path)}>{path}</Link>
                 {fileAdded === null || fileRemoved === null ? (
                   "—"
                 ) : (
                   <DiffStat added={fileAdded} removed={fileRemoved} />
                 )}
-              </li>
+              </Stack>
             ))}
-          </ul>
+          </Stack>
         ) : null}
         {files.length > 3 ? (
           <Button

@@ -23,6 +23,7 @@ import {
   NotificationCenter,
   Sidebar,
   AppShell as SocleShell,
+  Stack,
   type TabItem,
 } from "socle-ui";
 import { ACTIVITY_VIEWS, ActivityPage } from "../features/activity/ActivityPage";
@@ -80,6 +81,7 @@ export type {
   ConversationRow,
   PageToolsRenderer,
 } from "./types";
+
 import { useViewTiming } from "./performance/navigationTiming";
 
 /** Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher. */
@@ -404,19 +406,15 @@ export function useSectionFrame({
     isDetailOpen: page && panelHidden !== undefined ? !panelHidden : undefined,
     onDetailOpenChange: page ? (isOpen: boolean) => setPanelVisible(page.reference, isOpen) : undefined,
     main: (
-      <div ref={main} className="flex h-full min-h-0 min-w-0 flex-col">
+      <Stack rootRef={main} fill>
         {live && page ? (
-          <div className="shrink-0 px-4 pt-3 empty:hidden">
+          <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
             <ExampleNotice module={page.module} />
-          </div>
+          </Stack>
         ) : null}
         {kept.pages.map((entry) => (
           // L’espace dans la clé : une page de même nom dans un autre espace est un autre cadre.
-          <div
-            key={`${kept.space}\u0000${entry.key}`}
-            hidden={entry.key !== shownKey}
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
-          >
+          <Stack key={`${kept.space}\u0000${entry.key}`} hidden={entry.key !== shownKey} fill>
             <SpacePage
               page={entry.page}
               kind="page"
@@ -424,10 +422,10 @@ export function useSectionFrame({
               shown={entry.key === shownKey}
               renderAgentPage={renderAgentPage}
             />
-          </div>
+          </Stack>
         ))}
-        {body ? <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div> : null}
-      </div>
+        {body ? <Stack fill>{body}</Stack> : null}
+      </Stack>
     ),
   };
 }
@@ -985,9 +983,9 @@ export function AppShell({
         {onModules ? modulesFrame.main : null}
         {onActivity ? <ActivityPage /> : null}
         {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-        <div hidden={!onSection || !shownSection} className="contents">
+        <Stack hidden={!onSection || !shownSection} fill>
           {frame.main}
-        </div>
+        </Stack>
       </SocleShell>
       {settingsOpen ? (
         <SettingsModal

@@ -1,16 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixContext, rectBetween } from "./uiFixModel";
-
-describe("rectBetween", () => {
-  it("normalise un tracé fait de bas en haut et le borne à l’image", () => {
-    expect(rectBetween({ x: 120, y: 90 }, { x: -10, y: 30 }, { width: 100, height: 200 })).toEqual({
-      x: 0,
-      y: 30,
-      width: 100,
-      height: 60,
-    });
-  });
-});
+import { fixContext } from "./uiFixModel";
 
 describe("fixContext", () => {
   const page = { reference: "taches/liste", module: "taches", id: "liste", title: "Tâches" };

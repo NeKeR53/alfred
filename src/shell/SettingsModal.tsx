@@ -16,6 +16,7 @@ import {
   type SettingsGroup,
   SettingsPage,
   type SettingsSection,
+  Stack,
 } from "socle-ui";
 import type { ResolvedPage } from "../lib/types";
 import { SETTINGS_SECTION } from "./navigationLayout";
@@ -43,7 +44,7 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
  * le titre de la rubrique ; la page y défile seule, comme dans la zone principale.
  */
 function FillRemaining({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   const [height, setHeight] = useState<number>();
   useLayoutEffect(() => {
     const element = box.current;
@@ -60,9 +61,9 @@ function FillRemaining({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={box} className="flex min-h-0 flex-col" style={height === undefined ? undefined : { height }}>
+    <Stack rootRef={box} {...(height === undefined ? {} : { height })}>
       {children}
-    </div>
+    </Stack>
   );
 }
 

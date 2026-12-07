@@ -3,8 +3,8 @@
  * les réordonner. Décrit par données pour `SettingsPage` de Socle : une ligne par section, puis les onglets de chaque
  * section qui en a plusieurs, puis les pages placées dans les Réglages.
  */
-import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, History, Pencil, SquareArrowOutUpRight } from "lucide-react";
-import { type PointerEvent, useState } from "react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, History, Pencil, SquareArrowOutUpRight } from "lucide-react";
+import { useState } from "react";
 import { type Action, type ItemSetting, type SettingsSection, type SettingTag, useOpenForm } from "socle-ui";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { applyLayoutChange } from "../../shell/navigationEditing";
@@ -23,29 +23,6 @@ import {
 import { useShell } from "../../shell/store";
 import { openModules } from "../modules/page/open";
 import { PageHistoryDialog } from "./PageHistory";
-
-/**
- * Poignée de glissement d’une ligne (fiche d’un module, « Pages ») : un appui la fait glisser ; Alt+Flèche ou les
- * flèches font de même au clavier.
- */
-export function DragHandle({
-  subject,
-  onPointerDown,
-}: {
-  subject: string;
-  onPointerDown: (event: PointerEvent<HTMLElement>) => void;
-}) {
-  return (
-    <span
-      className="inline-flex cursor-grab touch-none text-fg-3"
-      title={`Glisser pour déplacer ${subject}`}
-      onPointerDown={onPointerDown}
-      aria-hidden="true"
-    >
-      <GripVertical size={14} />
-    </span>
-  );
-}
 
 const icon = (Icon: typeof Eye) => <Icon size={16} aria-hidden="true" />;
 

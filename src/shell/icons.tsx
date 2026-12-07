@@ -37,7 +37,7 @@ export function SectionIcon({
   if (iconUrl && broken !== iconUrl) {
     return (
       <img
-        className="section-icon-image"
+        data-icon-image=""
         src={iconUrl}
         width={size}
         height={size}

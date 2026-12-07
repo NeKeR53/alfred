@@ -1,22 +1,13 @@
 /**
- * Listes simples des modales et des fiches de modules : une puce par élément. HTML d’app, avec les tokens Socle
- * seulement : Socle n’a pas de liste à puces en texte courant (voir les manques de la migration).
+ * Listes simples des modales et des fiches de modules : `BulletList` et `DescriptionList` de socle-ui (D-577).
  */
 import type { ReactNode } from "react";
-import { Accordion } from "socle-ui";
+import { Accordion, BulletList, DescriptionList } from "socle-ui";
 import { Stack, Text } from "../../kit";
 
 /** Liste à puces, un élément par ligne. */
 export function Bullets({ items, label }: { items: Array<{ key: string; content: ReactNode }>; label?: string }) {
-  return (
-    <ul aria-label={label} className="m-0 flex min-w-0 list-disc flex-col gap-1 pl-5 text-md text-fg">
-      {items.map((item) => (
-        <li key={item.key} className="min-w-0 [overflow-wrap:anywhere]">
-          {item.content}
-        </li>
-      ))}
-    </ul>
-  );
+  return <BulletList items={items} {...(label ? { label } : {})} />;
 }
 
 /** Éléments montrés d’emblée dans une liste de la fiche ; les suivants se déplient. */
@@ -42,19 +33,7 @@ export function Facts({ title, items, count = false }: { title: string; items: s
   );
 }
 
-/**
- * Paires libellé et valeur dans une modale (détail d’une automatisation, d’une entrée du journal). `PropertyRow` de
- * Socle appartient au panneau de détail : hors de lui, ce composant local en reprend la lecture.
- */
+/** Paires libellé et valeur dans une modale (détail d’une automatisation, d’une entrée du journal). */
 export function KeyValues({ items, label }: { items: Array<{ label: string; value: ReactNode }>; label?: string }) {
-  return (
-    <dl aria-label={label} className="m-0 grid min-w-0 grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-2">
-      {items.map((item) => (
-        <div key={item.label} className="contents">
-          <dt className="text-md text-fg-2">{item.label}</dt>
-          <dd className="m-0 min-w-0 text-md text-fg [overflow-wrap:anywhere]">{item.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <DescriptionList items={items} {...(label ? { label } : {})} />;
 }

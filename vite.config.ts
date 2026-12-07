@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
-import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import { reactWithCompiler } from "./reactCompiler";
 
@@ -76,7 +75,7 @@ function performanceBuildPlugin(): Plugin {
 
 export default defineConfig({
   cacheDir: `node_modules/.vite/socle-${socleSignature()}`,
-  plugins: [reactWithCompiler(), tailwindcss(), socleComponentNamesPlugin(), performanceBuildPlugin()],
+  plugins: [reactWithCompiler(), socleComponentNamesPlugin(), performanceBuildPlugin()],
   resolve: { alias },
   clearScreen: false,
   server: {

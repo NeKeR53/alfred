@@ -59,9 +59,9 @@ it("un clic juste après un déplacement de l’emplacement n’accorde rien", (
   expect(clicked).toHaveBeenCalledTimes(1);
   // Recouverte ou masquée, la vue est inerte.
   rerender(view({ ...still, covered: [{ x: 10, y: 10, width: 30, height: 30 }] }));
-  expect(document.querySelector("[data-agent-slot]")).toHaveAttribute("inert");
+  expect(document.querySelector("[data-layer]")).toHaveAttribute("inert");
   rerender(view(still, false));
-  expect(document.querySelector("[data-agent-slot]")).toHaveAttribute("inert");
+  expect(document.querySelector("[data-layer]")).toHaveAttribute("inert");
 });
 
 it("seule conversation en pleine page d’une page : la coquille lui donne la barre du haut", () => {

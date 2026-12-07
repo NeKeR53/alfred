@@ -4,7 +4,9 @@
  * d’exécution). Les notifications de la page partent à la coquille ; une confirmation reste dans le cadre.
  */
 
-import "./frame.css";
+// Feuille du cadre : celle du socle, qui donne au document `<html data-socle-frame>` toute la hauteur (D-580).
+import "socle-ui/base.css";
+import "socle-ui/styles.css";
 import {
   emitToShell,
   initPageState,
@@ -27,6 +29,7 @@ import {
   type NotifyOptions,
   type Platform,
   SocleProvider,
+  Stack,
   TopBarActionsProvider,
   useConfirm,
 } from "socle-ui";
@@ -95,14 +98,16 @@ function Failure({ title, error }: { title: string; error: unknown }) {
     ? details.diagnostics.map((item) => `${item.line ? `ligne ${item.line} : ` : ""}${item.message}`).join("\n")
     : details.message;
   return (
-    <div className="alfred-frame__failure flex min-h-full flex-col justify-center gap-3 p-6">
+    <Stack fill justify="center" gap={12} padding={24}>
       <EmptyState title={title} description="Je peux corriger cette page : l’erreur m’a été transmise." />
-      <div data-alfred-withheld="true" className="mx-auto w-full max-w-[760px] min-w-0">
-        <Code block label="Erreur de la page">
-          {text}
-        </Code>
-      </div>
-    </div>
+      <Stack width="reading">
+        <div data-alfred-withheld="true">
+          <Code block label="Erreur de la page">
+            {text}
+          </Code>
+        </div>
+      </Stack>
+    </Stack>
   );
 }
 

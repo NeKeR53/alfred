@@ -56,14 +56,14 @@ fn content_type(path: &str) -> &'static str {
 fn host_document(entry: &str, prefix: &str, origin: &str) -> PageResponse {
     let html = format!(
         r#"<!doctype html>
-<html lang="fr">
+<html lang="fr" data-socle-frame>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <link rel="stylesheet" href="{prefix}/runtime/alfred.css">
 <script type="importmap">{{"imports":{{"react":"{prefix}/runtime/react.js","react-dom":"{prefix}/runtime/react-dom.js","react-dom/client":"{prefix}/runtime/react-dom-client.js","react/jsx-runtime":"{prefix}/runtime/jsx-runtime.js","lucide-react":"{prefix}/runtime/lucide.js","socle-ui":"{prefix}/runtime/socle.js","socle-ui/markdown":"{prefix}/runtime/socle-markdown.js","socle-ui/markdown-editor":"{prefix}/runtime/socle-markdown-editor.js","@alfred/sdk":"{prefix}/runtime/sdk.js","@alfred/kit":"{prefix}/runtime/kit.js"}}}}</script>
 </head>
-<body class="alfred-frame">
+<body>
 <div id="root"></div>
 <script type="module" src="{prefix}/runtime/{entry}.js"></script>
 </body>

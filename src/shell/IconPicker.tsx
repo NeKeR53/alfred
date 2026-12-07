@@ -5,11 +5,9 @@
  * « Ajouter une page ».
  */
 import { icons } from "lucide-react";
-import { useId, useMemo, useState } from "react";
-import { SearchInput } from "socle-ui";
-import { Text } from "../kit";
+import { useMemo, useState } from "react";
+import { SearchInput, IconPicker as SocleIconPicker, Stack, Text } from "socle-ui";
 import { NamedIcon, SectionIcon } from "./icons";
-import "./iconPicker.css";
 
 /** Icônes proposées d’office : celles qui disent le sujet d’une page de travail. */
 const COMMON = [
@@ -108,7 +106,6 @@ export function IconPicker({
   label?: string;
 }) {
   const [query, setQuery] = useState("");
-  const group = useId();
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().replace(/\s+/g, "-");
     const known = new Set(everyIcon());
@@ -118,39 +115,29 @@ export function IconPicker({
   }, [query]);
   const more =
     query.trim() !== "" && everyIcon().filter((name) => name.includes(query.trim().toLowerCase())).length > LIMIT;
+  // « Par défaut » en tête : l’icône du modèle ou le logo du service (valeur vide).
+  const options = useMemo(
+    () => [
+      {
+        value: "",
+        label: "Par défaut",
+        icon: fallback?.iconUrl ? (
+          <SectionIcon section={fallback} size={18} />
+        ) : (
+          <NamedIcon name={fallback?.icon ?? "square"} size={18} />
+        ),
+      },
+      ...shown.map((name) => ({ value: name, label: name, icon: <NamedIcon name={name} size={18} /> })),
+    ],
+    [shown, fallback],
+  );
   return (
-    <div className="icon-picker">
+    <Stack gap={8}>
       <SearchInput
         label={`les icônes (en anglais : chart, mail, rocket…)`}
         onChange={(criteria) => setQuery(criteria.text)}
       />
-      <fieldset className="icon-picker__grid">
-        <legend className="sr-only">{label}</legend>
-        <label className="icon-picker__tile icon-picker__tile--default" title="Par défaut">
-          <input type="radio" className="sr-only" name={group} checked={value === ""} onChange={() => onChange("")} />
-          <span className="icon-picker__glyph" aria-hidden="true">
-            {fallback?.iconUrl ? (
-              <SectionIcon section={fallback} size={18} />
-            ) : (
-              <NamedIcon name={fallback?.icon ?? "square"} size={18} />
-            )}
-          </span>
-          <span className="icon-picker__name">Par défaut</span>
-        </label>
-        {shown.map((name) => (
-          <label key={name} className="icon-picker__tile" title={name}>
-            <input
-              type="radio"
-              className="sr-only"
-              name={group}
-              aria-label={name}
-              checked={value === name}
-              onChange={() => onChange(name)}
-            />
-            <NamedIcon name={name} size={18} />
-          </label>
-        ))}
-      </fieldset>
+      <SocleIconPicker label={label} hideLabel options={options} value={value} onChange={onChange} />
       {shown.length === 0 ? (
         <Text size="meta" tone="muted">
           Aucune icône ne correspond. Essayez un mot anglais : chart, mail, user, file…
@@ -160,6 +147,6 @@ export function IconPicker({
           {`Les ${LIMIT} premières : précisez la recherche pour en voir d’autres.`}
         </Text>
       ) : null}
-    </div>
+    </Stack>
   );
 }

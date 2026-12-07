@@ -1,9 +1,8 @@
 import { Mic, Square, Volume2, VolumeX } from "lucide-react";
-import { type CSSProperties, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { IconButton } from "socle-ui";
 import { useShortcut, useShortcutKeys } from "../../shell/shortcuts";
 import { useVoice } from "./store";
-import "./voice.css";
 
 /**
  * Voix dans le composer de l’agent : un interrupteur qui active ou coupe la voix (et arrête la lecture en cours),
@@ -66,8 +65,9 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   // Pendant une lecture, l’interrupteur l’arrête ; sinon il active ou coupe la voix.
   const toggle = speaking ? (
     <IconButton
-      icon={<Volume2 size={14} className="voice-toggle--speaking" aria-hidden="true" />}
+      icon={<Volume2 size={14} aria-hidden="true" />}
       label="Arrêter la lecture"
+      activity="playing"
       onPress={() => void stopReading()}
     />
   ) : (
@@ -93,18 +93,18 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
 
   if (dictation === "listening")
     return (
-      // L’anneau autour du bouton suit le niveau du micro : il est porté par l’enveloppe, pas par le bouton.
-      <span className="voice-dictation--listening" style={{ "--voice-level": level.toFixed(2) } as CSSProperties}>
-        <IconButton
-          icon={<Square size={11} aria-hidden="true" />}
-          label="Terminer la dictée et envoyer"
-          {...shortcut}
-          onPress={async () => {
-            const text = await finish();
-            if (text) onTranscript(text);
-          }}
-        />
-      </span>
+      // L’anneau autour du bouton suit le niveau du micro (IconButton du socle, D-578).
+      <IconButton
+        icon={<Square size={11} aria-hidden="true" />}
+        label="Terminer la dictée et envoyer"
+        activity="recording"
+        level={level}
+        {...shortcut}
+        onPress={async () => {
+          const text = await finish();
+          if (text) onTranscript(text);
+        }}
+      />
     );
 
   return (

@@ -8,7 +8,7 @@
  */
 import { Archive, Bot, ExternalLink } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type Action, Alert, EmptyState } from "socle-ui";
+import { type Action, Alert, EmptyState, Stack } from "socle-ui";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import type { AgentPageDecl, ResolvedPage } from "../../lib/types";
 import { setAgentPageBar } from "../../shell/agentPageBar";
@@ -249,50 +249,48 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   };
 
   return (
-    <section className="agents-page" aria-label={title}>
-      <div className="agents-page__lead">
-        <AgentChat
-          conversation={conversation}
-          title={title}
-          header={false}
-          git={git}
-          loading={!ready || (Boolean(id) && !conversation)}
-          loadError={Boolean(loadError)}
-          onRetryLoad={() => void load().catch(reportLoad)}
-          shown={shown}
-          placeholder="Posez votre question…"
-          alerts={
-            problem ? (
-              <Alert
-                tone="warning"
-                action={
-                  inTauri && prepared?.problem && decl.folder
-                    ? { label: "Choisir le dossier", onPress: () => void grantFolder() }
-                    : { label: "Vérifier à nouveau", onPress: () => setAttempt((count) => count + 1) }
-                }
-              >
-                {problem}
-              </Alert>
-            ) : harnessAlert ? (
-              harnessAlert
-            ) : draft && choice.fallback && preferences !== "loading" ? (
-              <Alert>{`${choice.fallback}. Vous pouvez choisir un autre modèle sous la saisie.`}</Alert>
-            ) : undefined
-          }
-          empty={
-            <EmptyState
-              title={title}
-              description={page.description || "Posez votre question."}
-              suggestions={decl.suggestions?.map((text, index) => ({
-                id: String(index),
-                label: text,
-                onPress: () => ask(text),
-              }))}
-            />
-          }
-        />
-      </div>
-    </section>
+    <Stack as="section" aria-label={title} direction="row" align="stretch" fill>
+      <AgentChat
+        conversation={conversation}
+        title={title}
+        header={false}
+        git={git}
+        loading={!ready || (Boolean(id) && !conversation)}
+        loadError={Boolean(loadError)}
+        onRetryLoad={() => void load().catch(reportLoad)}
+        shown={shown}
+        placeholder="Posez votre question…"
+        alerts={
+          problem ? (
+            <Alert
+              tone="warning"
+              action={
+                inTauri && prepared?.problem && decl.folder
+                  ? { label: "Choisir le dossier", onPress: () => void grantFolder() }
+                  : { label: "Vérifier à nouveau", onPress: () => setAttempt((count) => count + 1) }
+              }
+            >
+              {problem}
+            </Alert>
+          ) : harnessAlert ? (
+            harnessAlert
+          ) : draft && choice.fallback && preferences !== "loading" ? (
+            <Alert>{`${choice.fallback}. Vous pouvez choisir un autre modèle sous la saisie.`}</Alert>
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            title={title}
+            description={page.description || "Posez votre question."}
+            suggestions={decl.suggestions?.map((text, index) => ({
+              id: String(index),
+              label: text,
+              onPress: () => ask(text),
+            }))}
+          />
+        }
+      />
+    </Stack>
   );
 }
 

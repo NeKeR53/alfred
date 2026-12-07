@@ -11,7 +11,7 @@
  * montrée presque entière, assez grande, sans recouvrement, et immobile depuis un instant.
  */
 import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { EmptyState } from "socle-ui";
+import { EmptyState, FrameView } from "socle-ui";
 import { type FrameIdentity, frameServices } from "./frameBridge";
 
 export interface SlotRect {
@@ -172,29 +172,23 @@ function SlotBox({
     if (current instanceof HTMLElement && box.current?.contains(current)) focused.current = current;
   }, [ready]);
   return (
-    <div
-      ref={box}
-      data-agent-slot={slot.kind}
-      inert={!ready}
+    <FrameView.Layer
+      layerRef={box}
+      name={slot.kind}
+      isInert={!ready}
       onPointerDownCapture={guard}
       onMouseDownCapture={guard}
       onClickCapture={guard}
-      className="agent-slot absolute overflow-hidden bg-surface"
-      style={{
-        left: rect.x,
-        top: rect.y,
-        width: rect.width,
-        height: rect.height,
-        visibility: state.hidden || !active ? "hidden" : "visible",
-        clipPath: clipPath(rect, state.shown, state.holes),
-      }}
+      rect={rect}
+      isHidden={state.hidden || !active}
+      clip={clipPath(rect, state.shown, state.holes)}
     >
       {state.large ? (
         children
       ) : (
         <EmptyState size="compact" title="Conversation" description="Agrandissez cette zone pour l’afficher." />
       )}
-    </div>
+    </FrameView.Layer>
   );
 }
 

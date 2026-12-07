@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FrameView } from "socle-ui";
 import { useReadyServicesReload } from "../features/setup/useModuleSetup";
 import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
@@ -41,6 +42,9 @@ const PRESENTED: Record<string, string> = {
   "shell.publish": "selection",
 };
 /** Gestes d’une page qui n’ont de sens qu’affichée : un cadre masqué les fait sans effet. */
+/** Permissions de l’iframe d’une page : scripts et formulaires, rien d’autre. */
+const PAGE_SANDBOX = "allow-scripts allow-forms";
+
 const SHOWN_ONLY = new Set(["shell.search.set", "shell.setPanelVisible", "menu.takeActions"]);
 
 const isChangeMessage = (message: unknown) =>
@@ -439,15 +443,14 @@ export function PageFrame({
 
   if (!source) return null;
   return (
-    <div ref={setBox} className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
-      <iframe
-        ref={frame}
-        className="page-frame block h-full min-h-0 w-full flex-1 border-0 bg-surface"
-        title={page.title}
-        src={source}
-        sandbox="allow-scripts allow-forms"
-        referrerPolicy="no-referrer"
-      />
+    <FrameView
+      rootRef={setBox}
+      frameRef={frame}
+      title={page.title}
+      src={source}
+      sandbox={PAGE_SANDBOX}
+      referrerPolicy="no-referrer"
+    >
       {capture ? null : (
         <AgentSlots
           identity={identity}
@@ -459,7 +462,7 @@ export function PageFrame({
           }
         />
       )}
-    </div>
+    </FrameView>
   );
 }
 

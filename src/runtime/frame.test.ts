@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /*
  * Lit la feuille construite servie aux cadres (`pnpm build:runtime` → src-tauri/runtime/alfred.css), l’applique au
- * squelette du document hôte (src-tauri/src/pages.rs, `host_document`) et vérifie la cascade. jsdom ne calcule pas
+ * squelette du document hôte (src-tauri/src/pages.rs, `host_document`, `<html data-socle-frame>`) et vérifie la cascade. jsdom ne calcule pas
  * la mise en page : on contrôle les valeurs déclarées qui la produisent.
  */
 const built = resolve(process.cwd(), "src-tauri/runtime/alfred.css");
@@ -17,15 +17,27 @@ beforeAll(() => {
   style = document.createElement("style");
   style.textContent = sheet;
   document.head.append(style);
-  document.body.className = "alfred-frame";
+  // jsdom n’applique pas les règles rangées dans un `@layer` (socle-ui pose celles du cadre dans `@layer base`) :
+  // on les sort de leur couche, dans le même ordre, pour que la cascade calculée les voie.
+  style.textContent = flatten([...(style.sheet as CSSStyleSheet).cssRules]);
+  document.documentElement.setAttribute("data-socle-frame", "");
   document.body.innerHTML = '<div id="root"><div class="page"></div></div>';
 });
 
 afterAll(() => {
   style.remove();
-  document.body.className = "";
+  document.documentElement.removeAttribute("data-socle-frame");
   delete document.documentElement.dataset.theme;
 });
+
+/** Le texte des règles, sans les blocs `@layer` qui les rangent. */
+function flatten(rules: CSSRule[]): string {
+  return rules
+    .map((rule) =>
+      rule.constructor.name === "CSSLayerBlockRule" ? flatten([...(rule as CSSGroupingRule).cssRules]) : rule.cssText,
+    )
+    .join("\n");
+}
 
 const computed = (selector: string) => {
   const element = document.querySelector(selector);
@@ -49,8 +61,8 @@ describe("feuille du cadre de page", () => {
   });
 
   it("pose le fond et le texte de socle-ui, qui suivent le thème clair ou sombre", () => {
-    expect(sheet).toMatch(/body\.alfred-frame\{[^}]*background:var\(--surface\)/);
-    expect(sheet).toMatch(/body\.alfred-frame\{[^}]*color:var\(--fg\)/);
+    expect(sheet).toMatch(/html\[data-socle-frame\]>body\{[^}]*background:var\(--surface\)/);
+    expect(sheet).toMatch(/html\[data-socle-frame\]>body\{[^}]*color:var\(--fg\)/);
     expect(sheet).toContain("--surface:");
     expect(sheet).toMatch(/\[data-theme=("|)dark\1\]/);
   });
@@ -62,8 +74,8 @@ describe("feuille du cadre de page", () => {
   });
 
   it("n’impose pas la hauteur du cadre à la coquille", () => {
-    document.body.className = "";
+    document.documentElement.removeAttribute("data-socle-frame");
     expect(computed("html").height).not.toBe("100%");
-    document.body.className = "alfred-frame";
+    document.documentElement.setAttribute("data-socle-frame", "");
   });
 });

@@ -5,7 +5,18 @@
  */
 import { ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Accordion, Alert, Badge, Button, Code, Modal, type SettingsSection, TextInput, useConfirm } from "socle-ui";
+import {
+  Accordion,
+  Alert,
+  Badge,
+  Button,
+  Code,
+  Modal,
+  type SettingsSection,
+  Stack as SocleStack,
+  TextInput,
+  useConfirm,
+} from "socle-ui";
 import { Row, Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
@@ -72,7 +83,7 @@ function ResultLine({ item, live, children }: { item: Case; live: Live | undefin
     );
   const note = item.blocked ?? (live && live.status !== "running" && live.status !== "passed" ? live.message : "");
   return (
-    <li data-test={item.key} className="flex min-w-0 flex-col gap-1 border-line border-b py-2 last:border-b-0">
+    <SocleStack as="li" gap={4} data-test={item.key}>
       <Row gap="sm" wrap>
         <Text as="span" weight="medium">
           {item.fn.id}
@@ -95,7 +106,7 @@ function ResultLine({ item, live, children }: { item: Case; live: Live | undefin
         </Accordion>
       ) : null}
       {children}
-    </li>
+    </SocleStack>
   );
 }
 
@@ -174,7 +185,6 @@ function VerifyDialog({
     cancelled.current = true;
     onClose();
   };
-  const list = "m-0 flex list-none flex-col p-0";
 
   return (
     <Modal
@@ -211,11 +221,11 @@ function VerifyDialog({
         {reads.length > 0 ? (
           <section aria-label="Tests de lecture">
             <Text weight="medium">Lectures</Text>
-            <ul className={list}>
+            <SocleStack as="ul" divided>
               {reads.map((item) => (
                 <ResultLine key={item.key} item={item} live={live[item.key]} />
               ))}
-            </ul>
+            </SocleStack>
           </section>
         ) : null}
         {writes.length > 0 ? (
@@ -228,7 +238,7 @@ function VerifyDialog({
                   cible de test (un ticket ou un message jetable).
                 </Alert>
               )}
-              <ul className={list}>
+              <SocleStack as="ul" divided>
                 {writes.map((item) => (
                   <ResultLine key={item.key} item={item} live={live[item.key]}>
                     {item.target && !writesStarted && !item.blocked ? (
@@ -243,7 +253,7 @@ function VerifyDialog({
                     ) : null}
                   </ResultLine>
                 ))}
-              </ul>
+              </SocleStack>
             </Stack>
           </section>
         ) : null}

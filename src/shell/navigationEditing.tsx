@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
-import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpenForm } from "socle-ui";
+import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
 import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
 import { openModuleSettings } from "../features/settings/open";
@@ -47,9 +47,9 @@ export function announce(text: string) {
 export function NavigationAnnouncer() {
   const { text, key } = useAnnouncements();
   return (
-    <div className="sr-only" role="status" aria-live="polite">
+    <VisuallyHidden as="div" live>
       <span key={key}>{text}</span>
-    </div>
+    </VisuallyHidden>
   );
 }
 

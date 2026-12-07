@@ -37,7 +37,7 @@ export function AgentPageWithTracking() {
 /** Attend que le nom de la conversation ouverte (barre du haut, ou en-tête de la fenêtre détachée) soit `name`. */
 export async function findConversationTitle(name: string) {
   await waitFor(() => {
-    const title = document.querySelector("[data-testid='agent-title'], .agents-page__title");
+    const title = document.querySelector("[data-testid='agent-title'], [data-agent-title]");
     expect(title?.textContent?.replace("Modifier « Nom de la conversation »", "").trim()).toBe(name);
   });
 }

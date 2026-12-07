@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { OffscreenStage } from "socle-ui";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage } from "../sdk/protocol";
 import { frameErrors } from "./frameErrors";
@@ -59,10 +60,10 @@ const QUIET_MAX_MS = 6_000;
  * 240 px ; panneau de 272 px ouvert si la page en a un) et dans une fenêtre de 1024 de large.
  */
 export const VIEWPORTS = {
-  capture: { width: 1280, height: 800, window: "", className: "h-[800px] w-[1280px]" },
-  wide: { width: 1200, height: 862, window: "1440 × 900", className: "h-[862px] w-[1200px]" },
-  widePanel: { width: 928, height: 862, window: "1440 × 900, panneau ouvert", className: "h-[862px] w-[928px]" },
-  narrow: { width: 784, height: 862, window: "1024 × 900", className: "h-[862px] w-[784px]" },
+  capture: { width: 1280, height: 800, window: "" },
+  wide: { width: 1200, height: 862, window: "1440 × 900" },
+  widePanel: { width: 928, height: 862, window: "1440 × 900, panneau ouvert" },
+  narrow: { width: 784, height: 862, window: "1024 × 900" },
 } as const;
 export type Viewport = keyof typeof VIEWPORTS;
 
@@ -560,9 +561,13 @@ export function SnapshotFrames() {
   }, []);
   if (pages.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed top-0 left-[-20000px] opacity-0" aria-hidden="true" inert>
+    <OffscreenStage>
       {pages.map((item) => (
-        <div key={item.token} className={`flex ${VIEWPORTS[item.viewport ?? "capture"].className}`}>
+        <OffscreenStage.Viewport
+          key={item.token}
+          width={VIEWPORTS[item.viewport ?? "capture"].width}
+          height={VIEWPORTS[item.viewport ?? "capture"].height}
+        >
           <PageFrame
             page={item.page}
             kind={item.kind}
@@ -572,8 +577,8 @@ export function SnapshotFrames() {
             examples={item.examples === true}
             selection={item.selection}
           />
-        </div>
+        </OffscreenStage.Viewport>
       ))}
-    </div>
+    </OffscreenStage>
   );
 }

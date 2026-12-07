@@ -3,7 +3,7 @@
  * Partagée par la page Agent et par les pages agent des modules.
  */
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import { type Action, ActionBar, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
+import { type Action, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
 import { Composer } from "./Composer";
@@ -13,7 +13,6 @@ import { type Conversation, type ConversationRuntime, MAX_TITLE_LENGTH } from ".
 import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
-import "./agent.css";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
@@ -35,6 +34,8 @@ export function AgentChat({
   shown = true,
   embedded = "page",
   quiet = false,
+  aside,
+  asideLabel,
 }: {
   conversation?: Conversation;
   /** Titre affiché sans conversation. */
@@ -64,6 +65,9 @@ export function AgentChat({
   embedded?: "page" | "container";
   /** Placée par une page : la saisie reste discrète, même en pleine page. */
   quiet?: boolean;
+  /** Colonne à droite de la conversation (suivi des conversations, fenêtre détachée). */
+  aside?: ReactNode;
+  asideLabel?: string;
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const withinSurface = useCallback(() => surface.current, []);
@@ -74,23 +78,26 @@ export function AgentChat({
   const retrySave = useAgents((state) => state.retrySave);
   const [dragging, setDragging] = useState(false);
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
+  // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
+  const titleEdit = (
+    <span data-agent-title="">
+      <InlineEdit
+        key={conversation?.id}
+        label="Nom de la conversation"
+        value={conversation?.title ?? title}
+        isDisabled={!conversation?.started}
+        isEditing={renaming}
+        onEditingChange={onRenamingChange}
+        maxLength={MAX_TITLE_LENGTH}
+        // Vide, l’ancien nom est gardé.
+        onSave={(next) => {
+          if (conversation && next.trim() && next.trim() !== conversation.title) void rename(conversation.id, next);
+        }}
+      />
+    </span>
+  );
   const toolbar = (
     <Row gap="sm">
-      <div className="agents-page__title">
-        <InlineEdit
-          key={conversation?.id}
-          label="Nom de la conversation"
-          value={conversation?.title ?? title}
-          isDisabled={!conversation?.started}
-          isEditing={renaming}
-          onEditingChange={onRenamingChange}
-          maxLength={MAX_TITLE_LENGTH}
-          // Vide, l’ancien nom est gardé.
-          onSave={(next) => {
-            if (conversation && next.trim() && next.trim() !== conversation.title) void rename(conversation.id, next);
-          }}
-        />
-      </div>
       {/* Comme la portée de l’agent dans OneApp : le harnais en contexte du titre ; l’origine va au-dessus du relevé. */}
       {conversation ? (
         <Text as="span" tone="muted" size="meta">
@@ -167,36 +174,26 @@ export function AgentChat({
     ) : (
       <ChatTranscript label={conversation ? `Conversation de ${conversation.title}` : undefined} empty={empty} />
     );
-  if (embedded === "container")
-    return (
-      <div ref={surface} className="agent-embed">
-        <div className="agent-embed__bar">
-          {toolbar}
-          <ActionBar zone="toolbar" subject="la conversation" actions={actions} />
-        </div>
-        <div className="agent-embed__transcript">{transcript}</div>
-        <div className="agent-embed__foot">
-          {notices}
-          {question}
-          {composer}
-        </div>
-      </div>
-    );
+  const container = embedded === "container";
   return (
-    <div ref={surface} className="agent-embed">
-      <ChatPage
-        actionsLabel="la conversation"
-        actions={header ? actions : undefined}
-        toolbar={header ? toolbar : undefined}
-        // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
-        isDraggingFiles={dragging}
-        alerts={notices}
-        // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
-        question={question}
-        composer={composer}
-      >
-        {transcript}
-      </ChatPage>
-    </div>
+    <ChatPage
+      rootRef={surface}
+      layout={container ? "container" : "page"}
+      actionsLabel="la conversation"
+      // Fenêtre principale : le nom et les actions sont dans la barre du haut ; dans un cadre, la barre est toujours là.
+      actions={header || container ? actions : undefined}
+      title={header || container ? titleEdit : undefined}
+      toolbar={header || container ? toolbar : undefined}
+      // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
+      isDraggingFiles={dragging}
+      alerts={notices}
+      // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
+      question={question}
+      composer={composer}
+      {...(aside ? { aside } : {})}
+      {...(asideLabel ? { asideLabel } : {})}
+    >
+      {transcript}
+    </ChatPage>
   );
 }

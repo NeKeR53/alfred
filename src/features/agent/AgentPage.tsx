@@ -1,6 +1,6 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { type Action, ActionBar, EmptyState, NotificationCenter } from "socle-ui";
+import { type Action, ActionBar, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
@@ -13,7 +13,6 @@ import type { ConversationHeader } from "./model";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
-import "./agent.css";
 
 /** Nom affiché tant qu’aucune conversation n’est ouverte (chargement, échec de lecture). */
 const NO_CONVERSATION = "Conversations";
@@ -226,37 +225,30 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   }, [ready, activeId, visible, open, create]);
 
   return (
-    <section className="agents-page" aria-label="Agent">
+    <Stack as="section" aria-label="Agent" direction="row" align="stretch" fill>
       {/* Colonne de la conversation ; dans la fenêtre détachée, son titre et ses actions au-dessus, et le suivi des
-        conversations à côté. */}
-      <div className="agents-page__lead">
-        <AgentChat
-          conversation={conversation}
-          title={NO_CONVERSATION}
-          actions={actions}
-          // Fenêtre principale : le nom et les actions sont dans la barre du haut (AppShell), sans second en-tête.
-          header={detached}
-          git={git}
-          loading={!ready}
-          loadError={Boolean(loadError)}
-          onRetryLoad={() => void load().catch(reportLoad)}
-          renaming={renaming}
-          onRenamingChange={setRenaming}
-          toolbarEnd={<NotificationCenter />}
-          empty={
-            <EmptyState
-              title="Que puis-je faire pour vous ?"
-              description="Dites-moi ce dont vous avez besoin : je le mets en place et je vous dis où le trouver."
-            />
-          }
-        />
-      </div>
-      {detached ? (
-        // Fenêtre Agent détachée : pas d’AppShell, le suivi reste à côté de la conversation.
-        <aside className="agents-page__side" aria-label="Suivi des conversations">
-          <ConversationTracking />
-        </aside>
-      ) : null}
-    </section>
+        conversations à côté (fenêtre Agent détachée : pas d’AppShell). */}
+      <AgentChat
+        conversation={conversation}
+        title={NO_CONVERSATION}
+        actions={actions}
+        // Fenêtre principale : le nom et les actions sont dans la barre du haut (AppShell), sans second en-tête.
+        header={detached}
+        git={git}
+        loading={!ready}
+        loadError={Boolean(loadError)}
+        onRetryLoad={() => void load().catch(reportLoad)}
+        renaming={renaming}
+        onRenamingChange={setRenaming}
+        toolbarEnd={<NotificationCenter />}
+        {...(detached ? { aside: <ConversationTracking />, asideLabel: "Suivi des conversations" } : {})}
+        empty={
+          <EmptyState
+            title="Que puis-je faire pour vous ?"
+            description="Dites-moi ce dont vous avez besoin : je le mets en place et je vous dis où le trouver."
+          />
+        }
+      />
+    </Stack>
   );
 }

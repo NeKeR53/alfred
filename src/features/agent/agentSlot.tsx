@@ -1,7 +1,7 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
 import { Archive, Bot, ExternalLink, Pencil } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type Action, ActionBar, Button, EmptyState, Modal, TextInput } from "socle-ui";
+import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { AlfredError, invoke } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
@@ -365,7 +365,7 @@ function SlotList({
   );
   if (error && !own) return <EmptyState size="compact" title="Conversations non lues" description={error} />;
   return (
-    <div className="agent-slot__list">
+    <Stack fill scroll>
       {slot.canCreate ? (
         <ActionBar
           zone="section"
@@ -393,7 +393,7 @@ function SlotList({
         ]}
       />
       {renaming ? <RenameModal header={renaming} onClose={() => setRenaming(undefined)} /> : null}
-    </div>
+    </Stack>
   );
 }
 

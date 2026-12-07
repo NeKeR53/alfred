@@ -3,9 +3,18 @@
  * marketplace, quelques réglages, puis le résumé. Il se relance depuis Réglages › Général (« Revoir l’accueil »).
  * Quand le dernier espace est fermé, `ShortWelcome` n’en garde que le choix de l’espace.
  */
-import { FolderOpen, X } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Alert, Button, Code, IconButton, List, ProgressIndicator, PropertyRow } from "socle-ui";
+import {
+  Alert,
+  Button,
+  Code,
+  List,
+  OnboardingPage,
+  ProgressIndicator,
+  PropertyRow,
+  Stack as SocleStack,
+} from "socle-ui";
 import { useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL } from "../../features/agent/harness/types";
 import { openOnboarding } from "../../features/setup/Onboarding";
@@ -25,10 +34,7 @@ const NUMBERED_STEPS = [
   { id: "basics", title: "Réglages" },
 ] as const;
 
-/**
- * Écran centré, hors AppShell : Socle n’a pas de gabarit pour lui (LoginPage ne sert qu’à la connexion). Seuls le
- * fond, le panneau et le titre restent locaux ; le contenu est fait de composants Socle.
- */
+/** Écran centré, hors AppShell : le gabarit `OnboardingPage` de Socle (D-581). */
 function Frame({
   title,
   intro,
@@ -44,38 +50,34 @@ function Frame({
 }) {
   const numbered = NUMBERED_STEPS.some((item) => item.id === step);
   return (
-    <main className="grid min-h-screen place-items-center overflow-y-auto bg-surface-side px-4 py-8 text-fg">
-      <section
-        className="flex w-full max-w-[600px] flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-md"
-        aria-labelledby="welcome-title"
-      >
-        {onClose ? (
-          <Row justify="end">
-            <IconButton icon={<X size={16} aria-hidden="true" />} label="Fermer l’accueil" onPress={onClose} />
-          </Row>
-        ) : null}
-        {numbered && step ? (
+    <OnboardingPage
+      title={title}
+      intro={intro}
+      progress={
+        numbered && step ? (
           <ProgressIndicator label="Étapes de l’accueil" steps={NUMBERED_STEPS} current={step} />
-        ) : null}
-        <h1 id="welcome-title" className="m-0 font-semibold text-2xl">
-          {title}
-        </h1>
-        {intro ? <Text tone="muted">{intro}</Text> : null}
-        {children}
-      </section>
-    </main>
+        ) : undefined
+      }
+      onClose={onClose}
+      closeLabel="Fermer l’accueil"
+    >
+      {children}
+    </OnboardingPage>
   );
 }
 
-/** Pied d’un écran : les boutons secondaires à gauche, le seul bouton principal à droite. */
+/**
+ * Pied d’un écran : les boutons secondaires à gauche, le seul bouton principal à droite. Posé dans le contenu, car
+ * les étapes le construisent autour de leur propre bouton principal.
+ */
 function Footer({ secondary, primary }: { secondary?: ReactNode; primary: ReactNode }) {
   return (
-    <div className="pt-2">
+    <SocleStack padding={{ top: 8 }}>
       <Row justify="between">
         <Row gap="xs">{secondary}</Row>
         {primary}
       </Row>
-    </div>
+    </SocleStack>
   );
 }
 

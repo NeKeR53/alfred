@@ -8,7 +8,18 @@
  */
 import { Boxes, MoreHorizontal } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { Button, DropdownMenu, IconButton, Modal, RadioButtonGroup, Select, TextInput } from "socle-ui";
+import {
+  Button,
+  DropdownMenu,
+  IconButton,
+  Modal,
+  RadioButtonGroup,
+  Select,
+  Stack as SocleStack,
+  Text as SocleText,
+  SortableList,
+  TextInput,
+} from "socle-ui";
 import { Stack, Text } from "../../kit";
 import type {
   ModuleSummary,
@@ -25,12 +36,9 @@ import { applyLayoutChange, IconDialog, RenameDialog } from "../../shell/navigat
 import { reorderSections, reorderTabs, setPageHidden, setSectionHidden } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useDragReorder } from "../../shell/useDragReorder";
 import type { ClientInstanceItem, ClientItem, ClientNeedItem } from "../clients/api";
 import type { ServiceEditing } from "../clients/ServiceEditor";
 import { type ClientsController, STATUS } from "../clients/useClients";
-import { DragHandle } from "../navigation/NavigationSettings";
-import "./modules.css";
 import { errorMessage } from "../vault/api";
 import { templateOfPage, userPages } from "./menuApi";
 
@@ -106,29 +114,42 @@ function optionLabel({ client, instance }: AccountOption): string {
 /** Titre d’une page de l’utilisateur : son icône, et son nom. */
 function EntryTitle({ section }: { section: ResolvedSection }) {
   return (
-    <span className="flex min-w-0 items-center gap-2 font-medium text-fg">
-      <span aria-hidden="true" className="flex shrink-0 text-fg-2">
-        {section.icon || section.iconUrl ? <SectionIcon section={section} size={16} /> : <Boxes size={16} />}
-      </span>
-      <span className="truncate">{section.label}</span>
-    </span>
+    <SocleStack as="span" direction="row" gap={8}>
+      <SocleText as="span" tone="muted">
+        {section.icon || section.iconUrl ? (
+          <SectionIcon section={section} size={16} />
+        ) : (
+          <Boxes size={16} aria-hidden="true" />
+        )}
+      </SocleText>
+      <SocleText as="span" weight="medium" truncate>
+        {section.label}
+      </SocleText>
+    </SocleStack>
   );
 }
 
 function TabTitle({ page }: { page: ResolvedPage }) {
   return (
-    <span className="flex min-w-0 items-center gap-2 text-fg">
+    <SocleStack as="span" direction="row" gap={8}>
       {page.icon ? (
-        <span aria-hidden="true" className="flex shrink-0 text-fg-3">
+        <SocleText as="span" tone="subtle">
           <NamedIcon name={page.icon} size={14} />
-        </span>
+        </SocleText>
       ) : null}
-      <span className="truncate">{page.title}</span>
-    </span>
+      <SocleText as="span" truncate>
+        {page.title}
+      </SocleText>
+    </SocleStack>
   );
 }
 
 const DEFAULT_ACCOUNT = "__defaut__";
+
+/** Un rangement refusé (la coquille a déjà remis la navigation et prévenu) remet aussi l’ordre de la liste. */
+async function applied(change: Promise<boolean>): Promise<void> {
+  if (!(await change)) throw new Error("Rangement refusé");
+}
 
 /**
  * Choix d’un compte pour un besoin, parmi tous ceux de l’espace qui sont du bon type. Sans choix : « Choisir un
@@ -385,11 +406,6 @@ type Opened =
   | { kind: "rename"; target: string; initial: string; what: string }
   | { kind: "icon"; section: ResolvedSection };
 
-/** Classes d’une ligne qu’on glisse : celle qu’on déplace, et l’endroit où elle tombera (voir `modules.css`). */
-function dragClasses(drag: { draggedId?: string; dropTarget?: { id: string; placement: string } }, id: string) {
-  return `module-sortable${drag.draggedId === id ? " is-dragging" : ""}${drag.dropTarget?.id === id ? ` is-drop-${drag.dropTarget.placement}` : ""}`;
-}
-
 interface RowItem {
   label: string;
   run: () => void;
@@ -411,25 +427,21 @@ function RowMenu({ label, items }: { label: string; items: RowItem[] }) {
 }
 
 /** Une ligne de la liste des pages : titre et description à gauche, contrôles à droite. */
-function PageLine({
-  title,
-  description,
-  nested = false,
-  children,
-}: {
-  title: ReactNode;
-  description?: string;
-  nested?: boolean;
-  children: ReactNode;
-}) {
+function PageLine({ title, description, children }: { title: ReactNode; description?: string; children: ReactNode }) {
   return (
-    <div className={`flex min-w-0 items-center gap-3 py-2 ${nested ? "pl-6" : ""}`}>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <SocleStack direction="row" gap={12} padding={{ y: 8 }}>
+      <SocleStack fill gap={4}>
         {title}
-        {description ? <span className="text-fg-2 text-sm">{description}</span> : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
-    </div>
+        {description ? (
+          <SocleText size="meta" tone="muted">
+            {description}
+          </SocleText>
+        ) : null}
+      </SocleStack>
+      <SocleStack direction="row" gap={8}>
+        {children}
+      </SocleStack>
+    </SocleStack>
   );
 }
 
@@ -517,62 +529,51 @@ export function ModuleUserPages({
 
   // Ranger les pages au glisser : elles prennent, dans l’ordre du menu, les places qu’occupaient celles du module.
   const items = useMemo(() => entries.map((section) => ({ id: section.id, section })), [entries]);
-  const drag = useDragReorder(items, (order, moved) =>
-    applyLayoutChange((current) => {
-      const mine = new Set(order);
-      const queue = [...order];
-      const full = current.sections.map((section) =>
-        mine.has(section.id) ? (queue.shift() ?? section.id) : section.id,
-      );
-      return reorderSections(current, full, moved);
-    }),
-  );
+  const reorder = (order: string[], moved: string) =>
+    applied(
+      applyLayoutChange((current) => {
+        const mine = new Set(order);
+        const queue = [...order];
+        const full = current.sections.map((section) =>
+          mine.has(section.id) ? (queue.shift() ?? section.id) : section.id,
+        );
+        return reorderSections(current, full, moved);
+      }),
+    );
 
   return (
     <Stack gap="sm">
-      <ul aria-label={`Pages ${module.name}`} className="m-0 flex list-none flex-col p-0">
-        {entries.length === 0 ? (
-          <li>
-            <Text size="meta" tone="muted">
-              Aucune page de ce module dans le menu.
-            </Text>
-          </li>
-        ) : null}
-        {drag.orderedItems.map(({ section }, index) => (
-          <li
-            key={section.id}
-            className={`${dragClasses(drag, section.id)} border-line border-b last:border-b-0`}
-            data-sortable-scope={drag.scopeId}
-            data-sortable-id={section.id}
-          >
+      {entries.length === 0 ? (
+        <Text size="meta" tone="muted">
+          Aucune page de ce module dans le menu.
+        </Text>
+      ) : (
+        <SortableList
+          label={`Pages ${module.name}`}
+          items={items}
+          itemLabel={({ section }) => `la page ${section.label}`}
+          onReorder={reorder}
+          renderItem={({ section }, { handle, index }) => (
             <EntryRows
               section={section}
               module={module}
               first={index === 0}
-              last={index === drag.orderedItems.length - 1}
+              last={index === items.length - 1}
               offered={offered}
               accountsOf={accountsOf}
               onDialog={setDialog}
               act={act}
-              handle={
-                <DragHandle
-                  subject={`la page ${section.label}`}
-                  onPointerDown={(event) => {
-                    const row = event.currentTarget.closest<HTMLElement>("li");
-                    if (row) drag.startDrag(event, section.id, row);
-                  }}
-                />
-              }
+              handle={handle}
             />
-          </li>
-        ))}
-      </ul>
+          )}
+        />
+      )}
       {offered ? (
-        <div>
+        <SocleStack align="start">
           <Button size="sm" onPress={() => setDialog({ kind: "add-page" })}>
             Ajouter une page
           </Button>
-        </div>
+        </SocleStack>
       ) : null}
       {dialog?.kind === "add-page" || dialog?.kind === "add-tab" ? (
         <AddDialog
@@ -640,9 +641,6 @@ function EntryRows({
   handle: ReactNode;
 }) {
   const items = useMemo(() => section.pages.map((page) => ({ id: page.reference, page })), [section.pages]);
-  const drag = useDragReorder(items, (order, moved) =>
-    applyLayoutChange((current) => reorderTabs(current, section.id, order, moved)),
-  );
   const removable = !section.pages.some((page) => page.module !== module.id);
   const facts = [
     section.hidden ? "Masquée du menu." : null,
@@ -654,10 +652,10 @@ function EntryRows({
     <section aria-label={`Page ${section.label}`}>
       <PageLine
         title={
-          <span className="flex min-w-0 items-center gap-1">
+          <SocleStack as="span" direction="row" gap={4}>
             {handle}
             <EntryTitle section={section} />
-          </span>
+          </SocleStack>
         }
         description={facts || undefined}
       >
@@ -699,28 +697,22 @@ function EntryRows({
           ]}
         />
       </PageLine>
-      {drag.orderedItems.map(({ page }, position) => (
-        <div
-          key={page.reference}
-          className={`module-tab ${dragClasses(drag, page.reference)}`}
-          data-sortable-scope={drag.scopeId}
-          data-sortable-id={page.reference}
-        >
+      <SortableList
+        nested
+        divided={false}
+        label={`Onglets ${section.label}`}
+        items={items}
+        itemLabel={({ page }) => `l’onglet ${page.title}`}
+        onReorder={(order, moved) =>
+          applied(applyLayoutChange((current) => reorderTabs(current, section.id, order, moved)))
+        }
+        renderItem={({ page }, { handle, index: position }) => (
           <PageLine
-            nested
             title={
-              <span className="flex min-w-0 items-center gap-1">
-                {section.pages.length > 1 ? (
-                  <DragHandle
-                    subject={`l’onglet ${page.title}`}
-                    onPointerDown={(event) => {
-                      const row = event.currentTarget.closest<HTMLElement>(".module-tab");
-                      if (row) drag.startDrag(event, page.reference, row);
-                    }}
-                  />
-                ) : null}
+              <SocleStack as="span" direction="row" gap={4}>
+                {handle}
                 <TabTitle page={page} />
-              </span>
+              </SocleStack>
             }
             description={
               [
@@ -770,8 +762,8 @@ function EntryRows({
               ]}
             />
           </PageLine>
-        </div>
-      ))}
+        )}
+      />
     </section>
   );
 }
