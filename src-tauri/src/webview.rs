@@ -66,6 +66,25 @@ mod tests {
         assert!(args.contains("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"), "{args}");
     }
 
+    /// WebView2 dessine par la carte graphique, même quand sa liste noire de pilotes l’écarte : sans ces arguments,
+    /// un poste Windows peut tout rastériser par le processeur et ramer. Les fenêtres de page et d’agents reprennent
+    /// les arguments de la fenêtre principale ; les deux configurations (générale et Windows) les portent.
+    #[test]
+    fn windows_webview_draws_with_the_gpu() {
+        for (name, source) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+            ("tauri.windows.conf.json", include_str!("../tauri.windows.conf.json")),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(source).expect("configuration lisible");
+            for window in config["app"]["windows"].as_array().expect("fenêtres") {
+                let args = window["additionalBrowserArgs"].as_str().unwrap_or_default();
+                assert!(args.contains("--enable-gpu-rasterization"), "{name} : {args}");
+                assert!(args.contains("--ignore-gpu-blocklist"), "{name} : {args}");
+                assert!(args.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"), "{name} : {args}");
+            }
+        }
+    }
+
     /// Sur macOS, la préférence native existe dans le WebKit du système (créer une vraie WKWebView demande une
     /// application ; on vérifie la méthode sur la classe), et la fonction appelée au démarrage la coupe.
     #[cfg(target_os = "macos")]
