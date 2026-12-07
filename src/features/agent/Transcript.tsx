@@ -9,6 +9,7 @@ import {
   ChatMessage,
   ChatTranscript,
   DiffStat,
+  ErrorBoundary,
   isLongPaste,
   Link,
   MentionText,
@@ -46,7 +47,6 @@ import { agentQuestion, withoutAgentQuestion } from "./transcript/agentQuestions
 import { ChatAttachments } from "./transcript/ChatAttachments";
 import { ConversationFiles } from "./transcript/ConversationFiles";
 import { ConversationImages } from "./transcript/ConversationImages";
-import { ErrorBoundary } from "./transcript/ErrorBoundary";
 import { conversationFileActions } from "./transcript/fileActions";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";

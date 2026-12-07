@@ -17,7 +17,7 @@ vi.mock("../../../lib/native", async (importOriginal) => ({
   onNativeEvent: vi.fn(() => () => undefined),
 }));
 
-import { MentionText } from "socle-ui";
+import { ErrorBoundary, MentionText } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { Activities } from "../Activities";
 import { referencedLocalImages } from "../lib/chatImages";
@@ -40,7 +40,6 @@ import {
 } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
-import { ErrorBoundary } from "./ErrorBoundary";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
