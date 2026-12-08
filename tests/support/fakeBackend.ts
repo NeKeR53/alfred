@@ -629,6 +629,26 @@ export class FakeBackend {
     "folders.listAll": () => [],
     "backups.list": () => [],
     "jobs.list": () => [],
+    // Aucun service IA fourni : chaque capacité tourne sur cet ordinateur.
+    "ai.providers": () => ({
+      service: null,
+      providers: [
+        ["embeddings", "Recherche par le sens", true],
+        ["ocr", "Lecture des images (OCR)", true],
+        ["vision", "Compréhension des images", false],
+      ].map(([capability, label, available]) => ({
+        capability,
+        label,
+        mode: "auto",
+        baseUrl: "",
+        model: "",
+        voice: "",
+        hasKey: false,
+        effective: "local",
+        service: null,
+        local: { available, ready: false, status: available ? "missing" : null, sizeMb: null, model: null },
+      })),
+    }),
     "semantic.model": () => ({ model: "e5", sizeMb: 470, status: "missing", received: null, total: null, error: null }),
     "decisions.model": () => ({
       model: "laya",

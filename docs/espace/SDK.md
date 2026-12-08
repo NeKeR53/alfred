@@ -765,7 +765,7 @@ return (
 
 ## 7. IA
 
-`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide` n’est pas concerné : il tourne toujours sur l’ordinateur.
+`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide`, la recherche par le sens, l’OCR et la voix suivent eux le réglage « Modèles d’IA » des Réglages : sur l’ordinateur, sur le service IA fourni avec Alfred, ou sur le service de l’utilisateur (voir `docs/capacites-ia.md`).
 
 ### `ai.oneShot` : une réponse structurée
 
@@ -797,6 +797,14 @@ export function analyser(ticket: { titre: string; description: string }) {
   });
 }
 ```
+
+### `ai` de `module.json` : les modèles d’IA dont le module a besoin
+
+```json
+"ai": [{ "capability": "ocr", "required": true, "help": "Pour lire les factures scannées." }]
+```
+
+`capability` : `embeddings`, `transcription`, `speech`, `diarization`, `ocr`, `vision`, `llm` ou `decisions`. La configuration du module montre une étape par capacité qui ne tourne pas encore : télécharger le modèle local, ou choisir un service. Quand le service IA d’Alfred la couvre, l’étape n’apparaît pas. Tant qu’une capacité requise manque, `documents.ocr` ou `ai.decide` rejettent avec `detail.code = "ai-setup"` : propose alors à l’utilisateur d’ouvrir la configuration du module. `default: { baseUrl, model, auth: "none" }` propose le service de l’éditeur (un proxy sans clé), utilisé en dernier recours ; une clé dans `module.json` (`auth: "publisher-key"`) se lit par toute personne qui installe le module.
 
 ### `ai.watch` : relancer un agent sur un événement
 

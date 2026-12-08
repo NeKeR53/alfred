@@ -31,6 +31,35 @@ export interface SetupStep {
   state: SetupStepState;
 }
 
+/** Une capacité d’IA que le module déclare (`ai` de son `module.json`), et ce qui la fait tourner. */
+export interface AiSetupStep {
+  /** `module/ai:capacité`. */
+  key: string;
+  module: string;
+  capability: string;
+  label: string;
+  help: string;
+  optional: boolean;
+  state: "ready" | "missing";
+  /**
+   * Ce qui l’a décidé : `module` (le choix fait pour ce module), `global` (Réglages), `service` (le service IA
+   * d’Alfred), `local` (le modèle installé), `publisher` (le service de l’éditeur), `none`.
+   */
+  via: "module" | "global" | "service" | "local" | "publisher" | "none";
+  provider: "local" | "remote" | "managed" | null;
+  model: string | null;
+  host: string | null;
+  /** Nom du service IA d’Alfred, s’il propose la capacité. */
+  service: string | null;
+  localReady: boolean;
+  /** Alfred sait télécharger son modèle local. */
+  localInstallable: boolean;
+  /** Service proposé par l’éditeur du module. */
+  publisher: { host: string; model: string } | null;
+  /** Choix rangé pour ce module ; la clé n’est jamais renvoyée. */
+  choice: { mode: string; baseUrl: string; model: string; hasKey: boolean };
+}
+
 export interface ModuleSetup {
   module: string;
   name: string;
@@ -42,6 +71,10 @@ export interface ModuleSetup {
   /** Tout l’essentiel est renseigné et testé : les services non facultatifs sont prêts. */
   ready: boolean;
   steps: SetupStep[];
+  /** Modèles d’IA dont le module a besoin. */
+  aiSteps?: AiSetupStep[];
+  /** Avertissements pour l’éditeur du module (une clé lisible dans `module.json`). */
+  warnings?: string[];
 }
 
 export const getSetup = (module?: string) =>
@@ -65,9 +98,11 @@ const joined = (items: string[]) =>
  */
 export function remainingSummary(setup: ModuleSetup, accountsOf?: (step: SetupStep) => SetupAccount[]): string {
   const left = setup.steps.filter((step) => !step.optional && step.state !== "ready");
-  if (left.length === 0) return "Tout est prêt.";
-  return left
-    .map((step) => {
+  const models = (setup.aiSteps ?? []).filter((step) => !step.optional && step.state !== "ready");
+  if (left.length === 0 && models.length === 0) return "Tout est prêt.";
+  const modelText = models.map((step) => `Modèle d’IA à choisir : ${step.label}.`);
+  return [
+    ...left.map((step) => {
       const accounts = accountsOf?.(step) ?? [];
       const ready = accounts.filter((account) => account.status === "ready");
       if (step.state === "untested") {
@@ -84,6 +119,7 @@ export function remainingSummary(setup: ModuleSetup, accountsOf?: (step: SetupSt
       }
       if (step.state === "incomplete") return `Compte ${step.label} à terminer (clé, approbation ou connexion).`;
       return `Compte ${step.label} à ajouter.`;
-    })
-    .join(" ");
+    }),
+    ...modelText,
+  ].join(" ");
 }

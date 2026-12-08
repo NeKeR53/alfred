@@ -73,6 +73,7 @@ function OnboardingPanel({ module, start, step }: { module: string; start: "intr
       start={start}
       step={step}
       onClose={closeOnboarding}
+      onSetupChanged={() => void reload()}
       onOpenSection={(id) => {
         closeOnboarding();
         useShell.getState().setView({ kind: "section", id });
