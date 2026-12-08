@@ -10,9 +10,8 @@ export function useDecisionsSection(): SettingsSection {
     command: "decisions",
     event: "decisions:changed",
     title: "Décisions locales",
-    description:
-      "Les pages et les fonctions qui le prévoient classent un message, trient une demande ou répondent par oui ou non, avec leur degré de certitude. Le calcul se fait sur cet ordinateur : rien n’est envoyé à un service.",
-    rowLabel: "Modèle de décision local",
+    purpose:
+      "Classe un message, trie une demande ou répond par oui ou non, avec son degré de certitude, pour les pages et les fonctions qui le prévoient.",
     describe: (model) => {
       const progress = downloadProgress(model);
       const size = `${model?.sizeMb ?? 647} Mo`;

@@ -1,5 +1,7 @@
-//! Documents des modules : produire un PDF, un CSV ou un classeur Excel à partir de données, et lire le texte d’un
-//! PDF ou d’un document Word reçu. Les documents produits deviennent des fichiers du module (`module_files.rs`).
+//! Documents des modules : produire un PDF, un CSV, un classeur Excel, un document Word ou une présentation
+//! PowerPoint à partir de données, et lire le texte d’un document reçu (PDF, Word, PowerPoint, classeur, image). Les
+//! documents produits deviennent des fichiers du module (`module_files.rs`). Word, PowerPoint et la lecture des
+//! classeurs sont dans `office.rs` ; la lecture des images et des PDF scannés (OCR), dans `ocr.rs`.
 //!
 //! Le PDF est écrit ici, sans dépendance : police Helvetica du lecteur (aucune police à embarquer), encodage
 //! WinAnsi (français compris), mise en page en blocs (titres, paragraphes, listes, tableaux) sur des pages A4.
@@ -12,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::module_files::{self, FileInfo};
+use crate::ocr::Ocr;
 use crate::permissions::Subject;
 use crate::space::Space;
 use crate::state::AppState;
@@ -719,19 +722,99 @@ pub fn pdf_pages(bytes: &[u8]) -> AppResult<Vec<String>> {
     pdf_pages_in_process(bytes)
 }
 
-pub fn extract_text(info: &FileInfo, bytes: &[u8]) -> AppResult<Value> {
+/// Une page de PDF sans texte, ou presque (un numéro de page, un en-tête) : une page scannée, à lire par l’OCR.
+const SCANNED_PAGE_CHARS: usize = 20;
+
+fn is_image(info: &FileInfo, lower: &str) -> bool {
+    (info.mime.starts_with("image/") && info.mime != "image/svg+xml")
+        || [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"].iter().any(|ext| lower.ends_with(ext))
+}
+
+fn is_spreadsheet(info: &FileInfo, lower: &str) -> bool {
+    [".xlsx", ".xlsm", ".xls", ".xlsb", ".ods"].iter().any(|ext| lower.ends_with(ext))
+        || info.mime.contains("spreadsheetml")
+        || info.mime == "application/vnd.ms-excel"
+        || info.mime == "application/vnd.oasis.opendocument.spreadsheet"
+}
+
+fn is_presentation(info: &FileInfo, lower: &str) -> bool {
+    lower.ends_with(".pptx") || info.mime.contains("presentationml")
+}
+
+/// Texte d’un PDF : celui des pages, et l’OCR pour les pages scannées si le modèle est installé. Rend le texte des
+/// pages, celles lues par l’OCR et celles qui l’auraient demandé sans modèle.
+fn pdf_text(bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<(Vec<String>, Vec<usize>, Vec<usize>)> {
+    let mut pages = match (pdf_pages(bytes), ocr) {
+        (Ok(pages), _) => pages,
+        // Un PDF que l’extraction ne sait pas lire est rendu en images et lu en entier.
+        (Err(_), Some(ocr)) => {
+            let read = ocr.pdf(bytes, None)?;
+            let ocr_pages = read.iter().map(|(page, _)| *page).collect();
+            return Ok((read.into_iter().map(|(_, text)| text).collect(), ocr_pages, Vec::new()));
+        }
+        (Err(error), None) => return Err(error),
+    };
+    let scanned: Vec<usize> = pages
+        .iter()
+        .enumerate()
+        .filter(|(_, text)| text.chars().filter(|c| !c.is_whitespace()).count() < SCANNED_PAGE_CHARS)
+        .map(|(page, _)| page)
+        .collect();
+    if scanned.is_empty() {
+        return Ok((pages, Vec::new(), Vec::new()));
+    }
+    let Some(ocr) = ocr else { return Ok((pages, Vec::new(), scanned)) };
+    let mut read_pages = Vec::new();
+    for (page, text) in ocr.pdf(bytes, Some(&scanned))? {
+        // L’OCR ne remplace la page que s’il y trouve plus de texte.
+        if let Some(current) = pages.get_mut(page) {
+            if text.trim().len() > current.trim().len() {
+                *current = text;
+                read_pages.push(page);
+            }
+        }
+    }
+    Ok((pages, read_pages, Vec::new()))
+}
+
+/// Texte d’un fichier du module : PDF (pages scannées lues par l’OCR), Word, PowerPoint, classeur, image (OCR) ou
+/// texte. `ocr` : la lecture des images, `None` si son modèle n’est pas installé.
+pub fn extract_text(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<Value> {
     let lower = info.name.to_ascii_lowercase();
+    let mut extra = serde_json::Map::new();
     let (text, pages) = if info.mime == "application/pdf" || lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
-        let pages = pdf_pages(bytes)?;
+        let (pages, read, missing) = pdf_text(bytes, ocr)?;
         let count = pages.len();
+        extra.insert("ocrPages".into(), json!(read.iter().map(|page| page + 1).collect::<Vec<_>>()));
+        if !missing.is_empty() {
+            // Des pages scannées restent sans texte : le module peut le dire et proposer d’installer l’OCR.
+            extra.insert("unreadPages".into(), json!(missing.iter().map(|page| page + 1).collect::<Vec<_>>()));
+        }
         (pages.join("\n\u{c}").trim().to_string(), Some(count))
     } else if lower.ends_with(".docx") || info.mime.contains("wordprocessingml") {
         (docx_text(bytes)?, None)
+    } else if is_presentation(info, &lower) {
+        let slides = crate::office::pptx_slides(bytes)?;
+        let count = slides.len();
+        (slides.join("\n\u{c}").trim().to_string(), Some(count))
+    } else if is_spreadsheet(info, &lower) {
+        let sheets = crate::office::spreadsheet_sheets(bytes)?;
+        extra.insert("sheets".into(), json!(sheets.iter().map(|sheet| sheet.name.clone()).collect::<Vec<_>>()));
+        let text = sheets
+            .iter()
+            .map(|sheet| format!("# {}\n{}", sheet.name, sheet.text))
+            .collect::<Vec<_>>()
+            .join("\n\u{c}");
+        (text.trim().to_string(), None)
+    } else if is_image(info, &lower) {
+        let ocr = ocr.ok_or_else(crate::ocr::missing_model)?;
+        extra.insert("ocrPages".into(), json!([1]));
+        (ocr.image(bytes)?["text"].as_str().unwrap_or_default().to_string(), None)
     } else if info.mime.starts_with("text/") || matches!(info.mime.as_str(), "application/json" | "application/xml") {
         (String::from_utf8_lossy(bytes).to_string(), None)
     } else {
         return Err(AppError::new(format!(
-            "Le texte d’un fichier « {} » ne se lit pas : PDF, Word (.docx) ou texte attendu.",
+            "Le texte d’un fichier « {} » ne se lit pas : PDF, Word (.docx), PowerPoint (.pptx), classeur (xlsx, xls, ods), image ou texte attendu.",
             info.mime
         )));
     };
@@ -745,7 +828,28 @@ pub fn extract_text(info: &FileInfo, bytes: &[u8]) -> AppResult<Value> {
     } else {
         text
     };
-    Ok(json!({ "text": text, "pages": pages, "truncated": truncated }))
+    let mut result = json!({ "text": text, "pages": pages, "truncated": truncated });
+    if let Some(object) = result.as_object_mut() {
+        object.extend(extra);
+    }
+    Ok(result)
+}
+
+/// Lecture par l’OCR d’une image, ou de toutes les pages d’un PDF (même celles qui ont du texte).
+pub fn ocr_file(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<Value> {
+    let lower = info.name.to_ascii_lowercase();
+    let ocr = ocr.ok_or_else(crate::ocr::missing_model)?;
+    if info.mime == "application/pdf" || lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
+        let pages = ocr.pdf(bytes, None)?;
+        let count = pages.len();
+        let text = pages.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n\u{c}");
+        return Ok(json!({ "text": text.trim(), "pages": count, "lines": null }));
+    }
+    if !is_image(info, &lower) {
+        return Err(AppError::new(format!("L’OCR lit une image ou un PDF, pas un fichier « {} ».", info.mime)));
+    }
+    let read = ocr.image(bytes)?;
+    Ok(json!({ "text": read["text"], "pages": null, "lines": read["lines"] }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -782,6 +886,28 @@ fn produce(space: &Space, module: &str, command: &str, args: &Value) -> AppResul
             };
             (with_extension(&name, "csv"), "text/csv", render_csv(&columns, &rows, separator))
         }
+        "frame.documents.docx" => {
+            let title: Option<String> = opt_arg(args, "title")?;
+            let blocks: Vec<Block> = opt_arg(args, "blocks")
+                .map_err(|error| AppError::new(format!("Blocs invalides : {}", error.message)))?
+                .unwrap_or_default();
+            (
+                with_extension(&name, "docx"),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                crate::office::render_docx(title.as_deref(), &blocks)?,
+            )
+        }
+        "frame.documents.pptx" => {
+            let title: Option<String> = opt_arg(args, "title")?;
+            let slides: Vec<crate::office::Slide> = opt_arg(args, "slides")
+                .map_err(|error| AppError::new(format!("Diapositives invalides : {}", error.message)))?
+                .unwrap_or_default();
+            (
+                with_extension(&name, "pptx"),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                crate::office::render_pptx(title.as_deref(), &slides)?,
+            )
+        }
         _ => {
             let sheets: Vec<Sheet> = arg(args, "sheets")?;
             (
@@ -806,12 +932,20 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let subject: Subject = arg(&args, "subject")?;
         let space = state.space()?;
         match command.as_str() {
-            "frame.documents.pdf" | "frame.documents.csv" | "frame.documents.xlsx" => {
-                produce(&space, &subject.module, &command, &args)
-            }
+            "frame.documents.pdf"
+            | "frame.documents.csv"
+            | "frame.documents.xlsx"
+            | "frame.documents.docx"
+            | "frame.documents.pptx" => produce(&space, &subject.module, &command, &args),
             "frame.documents.extractText" => {
                 let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
-                extract_text(&info, &bytes)
+                let ocr = crate::ocr::reader(&state);
+                extract_text(&info, &bytes, ocr.as_ref().map(|ocr| ocr as &dyn Ocr))
+            }
+            "frame.documents.ocr" => {
+                let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
+                let ocr = crate::ocr::reader(&state);
+                ocr_file(&info, &bytes, ocr.as_ref().map(|ocr| ocr as &dyn Ocr))
             }
             _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
         }
@@ -920,8 +1054,69 @@ mod tests {
         let pdf = produce(&space, "notes", "frame.documents.pdf", &json!({ "name": "r.pdf", "blocks": [{ "type": "paragraph", "text": "Bonjour" }] })).unwrap();
         let (info, bytes) = module_files::read(&space, "notes", pdf["id"].as_str().unwrap()).unwrap();
         assert_eq!(info.name, "r.pdf");
-        assert!(extract_text(&info, &bytes).unwrap()["text"].as_str().unwrap().contains("Bonjour"));
+        assert!(extract_text(&info, &bytes, None).unwrap()["text"].as_str().unwrap().contains("Bonjour"));
+        // Sans modèle d’OCR, une image ne se lit pas, et l’erreur dit où l’installer.
         let image = module_files::save(&space, "notes", "x.png", None, b"png").unwrap();
-        assert!(extract_text(&image, b"png").is_err());
+        assert!(extract_text(&image, b"png", None).unwrap_err().message.contains("Réglages"));
+        let word = produce(&space, "notes", "frame.documents.docx", &json!({ "name": "Note", "blocks": [{ "type": "paragraph", "text": "Été" }] })).unwrap();
+        let (info, bytes) = module_files::read(&space, "notes", word["id"].as_str().unwrap()).unwrap();
+        assert_eq!(info.name, "Note.docx");
+        assert_eq!(extract_text(&info, &bytes, None).unwrap()["text"], "Été");
+        let slides = produce(&space, "notes", "frame.documents.pptx", &json!({ "name": "Revue", "slides": [{ "title": "Un" }, { "title": "Deux" }] })).unwrap();
+        let (info, bytes) = module_files::read(&space, "notes", slides["id"].as_str().unwrap()).unwrap();
+        assert_eq!(info.name, "Revue.pptx");
+        let read = extract_text(&info, &bytes, None).unwrap();
+        assert_eq!((read["text"].as_str().unwrap(), read["pages"].as_u64()), ("Un\n\u{c}Deux", Some(2)));
+        let book = produce(&space, "notes", "frame.documents.xlsx", &json!({ "name": "Comptes", "sheets": [{ "name": "Mars", "columns": ["Poste", "Montant"], "rows": [["Loyer", 900]] }] })).unwrap();
+        let (info, bytes) = module_files::read(&space, "notes", book["id"].as_str().unwrap()).unwrap();
+        let read = extract_text(&info, &bytes, None).unwrap();
+        assert_eq!((read["text"].as_str().unwrap(), &read["sheets"]), ("# Mars\nPoste\tMontant\nLoyer\t900", &json!(["Mars"])));
+    }
+
+    /// Une lecture d’images factice : elle note ce qu’on lui demande.
+    struct FakeOcr(std::cell::RefCell<Vec<String>>);
+
+    impl Ocr for FakeOcr {
+        fn image(&self, bytes: &[u8]) -> AppResult<Value> {
+            self.0.borrow_mut().push(format!("image {}", bytes.len()));
+            Ok(json!({ "text": "Facture n° 12", "lines": [{ "text": "Facture n° 12", "confidence": 0.99, "box": [1, 2, 3, 4] }] }))
+        }
+
+        fn pdf(&self, _bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
+            self.0.borrow_mut().push(format!("pdf {pages:?}"));
+            let pages = pages.map_or_else(|| vec![0, 1], <[usize]>::to_vec);
+            Ok(pages.into_iter().map(|page| (page, format!("Page scannée {}", page + 1))).collect())
+        }
+    }
+
+    fn file(name: &str, mime: &str) -> FileInfo {
+        FileInfo { id: "f".into(), name: name.into(), mime: mime.into(), size: 0, sha256: String::new(), created_at: String::new() }
+    }
+
+    #[test]
+    fn images_and_scanned_pages_are_read_by_the_ocr() {
+        let ocr = FakeOcr(Default::default());
+        let read = extract_text(&file("photo.JPG", "image/jpeg"), b"jpeg", Some(&ocr)).unwrap();
+        assert_eq!((read["text"].as_str().unwrap(), &read["ocrPages"]), ("Facture n° 12", &json!([1])));
+        // Un PDF : la page presque sans texte (« 12 » et le pied de page) passe par l’OCR, l’autre garde son texte.
+        let pdf = render_pdf(None, &blocks(json!([
+            { "type": "paragraph", "text": "Une vraie page de texte, assez longue pour compter." },
+            { "type": "pageBreak" },
+            { "type": "paragraph", "text": "12" }
+        ])));
+        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr)).unwrap();
+        let text = read["text"].as_str().unwrap();
+        assert!(text.starts_with("Une vraie page") && text.ends_with("Page scannée 2"), "{text}");
+        assert_eq!((read["pages"].as_u64(), &read["ocrPages"]), (Some(2), &json!([2])));
+        assert_eq!(*ocr.0.borrow(), vec!["image 4".to_string(), "pdf Some([1])".to_string()]);
+        // Sans modèle, la page scannée est signalée au lieu de passer pour vide.
+        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, None).unwrap();
+        assert_eq!(read["unreadPages"], json!([2]));
+        // L’OCR d’un PDF lit toutes ses pages ; celui d’une image rend aussi ses lignes.
+        let read = ocr_file(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr)).unwrap();
+        assert_eq!((read["text"].as_str().unwrap(), read["pages"].as_u64()), ("Page scannée 1\n\u{c}Page scannée 2", Some(2)));
+        assert_eq!(ocr_file(&file("a.png", "image/png"), b"png", Some(&ocr)).unwrap()["lines"][0]["box"], json!([1, 2, 3, 4]));
+        assert!(ocr_file(&file("a.txt", "text/plain"), b"x", Some(&ocr)).is_err());
+        assert!(ocr_file(&file("a.png", "image/png"), b"png", None).is_err());
     }
 }

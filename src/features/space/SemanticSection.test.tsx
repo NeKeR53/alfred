@@ -16,6 +16,9 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { type SemanticModel, useSemanticSection } from "./SemanticSection";
 import { renderSections } from "./sections.test-helper";
 
+/** La ligne dit à quoi sert le modèle, puis son état. */
+const PURPOSE = "Retrouve les données des modules par leur sens, même sans les mots exacts.";
+
 let model: SemanticModel;
 
 beforeEach(() => {
@@ -43,7 +46,9 @@ it("annonce la taille, puis télécharge le modèle à la demande", async () => 
   renderSections(() => [useSemanticSection()]);
   expect(await screen.findByText(/Environ 470 Mo à télécharger une seule fois/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Télécharger" }));
-  await waitFor(() => expect(screen.getByText("Téléchargement en cours : 10 Mo sur 470 Mo")).toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByText(`${PURPOSE} Téléchargement en cours : 10 Mo sur 470 Mo`)).toBeInTheDocument(),
+  );
 });
 
 it("dit que la recherche marche déjà avec l’ancien modèle, et propose le nouveau", async () => {
@@ -69,6 +74,6 @@ it("dit qu’une version du modèle n’est pas prise en charge, et propose de l
     "Modèle de recherche sémantique : la version 9da7038 du modèle intfloat/multilingual-e5-small n’est pas prise en charge par cette version d’Alfred (missing field `hidden_size`). Une mise à jour d’Alfred est nécessaire.";
   model = { ...model, status: "damaged", damaged: unsupported };
   renderSections(() => [useSemanticSection()]);
-  expect(await screen.findByText(unsupported)).toBeInTheDocument();
+  expect(await screen.findByText(`${PURPOSE} ${unsupported}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Télécharger à nouveau" })).toBeInTheDocument();
 });

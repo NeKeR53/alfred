@@ -155,6 +155,16 @@ beforeEach(() => {
           error: null,
           damaged: null,
         };
+      case "ocr.model":
+        return {
+          model: "PaddlePaddle PP-OCRv6 small",
+          sizeMb: 30,
+          status: "missing",
+          received: null,
+          total: null,
+          error: null,
+          damaged: null,
+        };
       case "semantic.model":
         return {
           model: "intfloat/multilingual-e5-small",
@@ -163,6 +173,18 @@ beforeEach(() => {
           received: null,
           total: null,
           error: null,
+        };
+      case "models.source":
+        return {
+          endpoint: "https://huggingface.co",
+          host: "huggingface.co",
+          origin: "default",
+          custom: null,
+          hasToken: false,
+          envEndpoint: false,
+          envToken: false,
+          loginToken: false,
+          cacheDir: "/Users/test/.cache/huggingface/hub",
         };
       case "files.reveal":
       case "settings.set":
@@ -245,6 +267,20 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   await user.click(within(dialog).getByRole("button", { name: "Fermer l’espace de travail" }));
   await waitFor(() => expect(useShell.getState().snapshot).toBeNull());
   expect(lastCall("space.close")).toEqual({});
+});
+
+it("réunit les modèles locaux dans une section : une ligne par modèle, la source dans la description", async () => {
+  renderGeneral();
+  const section = await screen.findByRole("heading", { name: "Modèles locaux" });
+  expect(section).toBeInTheDocument();
+  for (const label of ["Recherche par le sens", "Décisions locales", "Lecture des images"])
+    expect(screen.getByText(label)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Environ 30 Mo à télécharger une seule fois \(PaddlePaddle PP-OCRv6 small/),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Télécharger" })).toHaveLength(3);
+  expect(await screen.findByText(/Source : Hugging Face \(huggingface\.co\)\./)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Changer la source des modèles…" })).toBeEnabled();
 });
 
 it("remet les réglages d’avant un commit de l’utilisateur, sans commit", async () => {

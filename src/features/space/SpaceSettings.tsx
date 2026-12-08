@@ -26,9 +26,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { startWelcome } from "../../shell/welcome/store";
 import { useBackupsSection } from "./BackupsSection";
-import { useDecisionsSection } from "./DecisionsSection";
-import { useModelSourceSection } from "./ModelSourceSection";
-import { useSemanticSection } from "./SemanticSection";
+import { useLocalModelsSection } from "./LocalModelsSection";
 import { spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {
@@ -471,15 +469,18 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
     id: "history",
     title: "Historique des réglages",
     description: `Les commits de votre dépôt git qui ont modifié ${SETTINGS_FILE}. Alfred n’en crée pas : il lit seulement cet historique.`,
-    actions: [
-      {
-        id: "all",
-        label: `Tout voir (${count(items.length)})`,
-        icon: icon(History),
-        isHidden: items.length <= RECENT,
-        onPress: () => setAll(true),
-      },
-    ],
+    // « Tout voir » n’existe qu’au-delà des derniers commits : sans action, la barre d’actions n’est pas montée.
+    actions:
+      items.length > RECENT
+        ? [
+            {
+              id: "all",
+              label: `Tout voir (${count(items.length)})`,
+              icon: icon(History),
+              onPress: () => setAll(true),
+            },
+          ]
+        : undefined,
     emptyMessage: history.items && !history.error ? `Aucun commit ne touche encore ${SETTINGS_FILE}.` : undefined,
     settings: items.slice(0, RECENT).map((commit) => ({
       id: commit.id,
@@ -505,28 +506,31 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
         ) : history.items === undefined ? (
           <LoadingRows label="Chargement de l’historique…" rows={3} />
         ) : null}
-        <Modal
-          isOpen={all}
-          onOpenChange={setAll}
-          size="lg"
-          title="Historique des réglages"
-          description={`Les commits qui ont modifié ${SETTINGS_FILE}, le plus récent d’abord. Revenir à une version d’avant ne crée pas de commit.`}
-        >
-          <Table
-            label="Historique des réglages"
-            columns={HISTORY_COLUMNS}
-            rows={rows}
-            density="compact"
-            rowActions={(commit) => [
-              {
-                icon: icon(Undo2),
-                label: `Revenir à la version d’avant « ${commit.message} »`,
-                onPress: () =>
-                  void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
-              },
-            ]}
-          />
-        </Modal>
+        {/* Fermée, la modale n’est pas montée (AGENTS.md, « Montage »). */}
+        {all ? (
+          <Modal
+            isOpen
+            onOpenChange={setAll}
+            size="lg"
+            title="Historique des réglages"
+            description={`Les commits qui ont modifié ${SETTINGS_FILE}, le plus récent d’abord. Revenir à une version d’avant ne crée pas de commit.`}
+          >
+            <Table
+              label="Historique des réglages"
+              columns={HISTORY_COLUMNS}
+              rows={rows}
+              density="compact"
+              rowActions={(commit) => [
+                {
+                  icon: icon(Undo2),
+                  label: `Revenir à la version d’avant « ${commit.message} »`,
+                  onPress: () =>
+                    void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
+                },
+              ]}
+            />
+          </Modal>
+        ) : null}
       </>
     ),
   };
@@ -542,9 +546,7 @@ export function useSpaceSections(): SettingsSection[] {
   const sections = [
     useSpacesSection(snapshot ?? null),
     useBackupsSection(snapshot ?? null),
-    useSemanticSection(),
-    useDecisionsSection(),
-    useModelSourceSection(),
+    useLocalModelsSection(),
     useHistorySection(snapshot ?? null),
   ];
   // L’interface d’abord : les titres des sections tout de suite, chacune attend l’espace de travail.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, type SettingsSection, useOpenForm } from "socle-ui";
+import { useOpenForm } from "socle-ui";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
@@ -121,29 +121,4 @@ export function useModelSource() {
   };
 
   return { source, error, reload: load, edit };
-}
-
-export function useModelSourceSection(description?: string): SettingsSection {
-  const { source, error, edit } = useModelSource();
-  return {
-    id: "model-source",
-    title: "Source des modèles",
-    description:
-      description ??
-      "D’où Alfred télécharge les modèles ci-dessus. Une entreprise qui ne laisse pas joindre Hugging Face y met l’adresse de son miroir.",
-    settings: [
-      {
-        id: "source",
-        type: "action",
-        label: "Source utilisée",
-        description: source ? describeSource(source) : "…",
-        action: { id: "edit", label: "Modifier…", isDisabled: !source, onPress: edit },
-      },
-    ],
-    content: error ? (
-      <Alert announce tone="danger" title="La source des modèles n’a pas pu être lue">
-        {error}
-      </Alert>
-    ) : undefined,
-  };
 }

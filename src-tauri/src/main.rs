@@ -25,5 +25,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::EMBED_WORKER_FLAG) {
         std::process::exit(alfred_lib::embed_worker_main(std::env::args_os().skip(2).collect()));
     }
+    // Lecture des images (OCR), isolée de même : une image piégée ne ferme pas Alfred.
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::OCR_WORKER_FLAG) {
+        std::process::exit(alfred_lib::ocr_worker_main(std::env::args_os().skip(2).collect()));
+    }
     alfred_lib::run();
 }

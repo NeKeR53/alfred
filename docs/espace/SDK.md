@@ -44,7 +44,7 @@ Déclarée avec `runtime` (`bash`, `pwsh` ou `python`), la fonction est un fichi
 - **Sortie** : stdout. S’il contient du JSON, c’est la valeur rendue ; sinon, le texte sans ses blancs finaux ; vide, `null`. Au plus 1 Mo.
 - **Erreur** : un code de sortie non nul. Le message est la fin de stderr (ou le code de sortie) ; stderr entier va au journal.
 - **Cadre** : dossier courant = dossier du module ; environnement réduit (PATH, dossier de l’utilisateur, langue) plus `ALFRED_MODULE`, `ALFRED_FUNCTION`, `ALFRED_CALLER`, `ALFRED_SPACE`, et le pont du SDK (`ALFRED_SDK_URL`, `ALFRED_SDK_TOKEN`, ci-dessous). Jamais de secret : un service passe par `clients.request`. 120 secondes au plus, après quoi le script et tout ce qu’il a lancé sont arrêtés ; 40 appels simultanés au plus.
-- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.extractText`, `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
+- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
 - **Interpréteur** : pour `python`, celui de l’environnement du module s’il déclare des paquets (ci-dessous) ; sinon, cherché dans le PATH du shell de connexion. `bash` (sous Windows, Git Bash, jamais le bash de WSL) ; `pwsh` (sous Windows, à défaut `powershell.exe`, lancé avec `-NoProfile -ExecutionPolicy Bypass`) ; `python3`, puis `python` (sous Windows, à défaut `py -3`). Absent, l’appel échoue et `check` le signale.
 
 ```bash
@@ -826,7 +826,7 @@ Un modèle de décision (Laya multilingue) lit `text` et répond à une question
 - **Présets.** `preset` pose un jeu de questions tout prêt, en anglais (le texte peut être en français) : `triage` (ticket de support : `intent`, `is_urgent`, `frustration`, `refund_requested`, `churn_risk`), `email` (courriel entrant : `category`, `is_spam`, `is_phishing`, `urgency`, `needs_reply`), `guard` (consigne envoyée à une IA : `jailbreak`, `prompt_injection`, `sensitive_data`, `harm_severity`, `topic`), `moderation` (message publié : `toxic`, `harassment`, `threat`, `spam`, `severity`), `router` (demande à confier à un modèle : `difficulty`, `domain`, `needs_tools`, `is_sensitive`).
 - **Bien poser la question.** Une question courte et fermée, des choix qui s’excluent, chacun avec une description quand le libellé seul est ambigu (« facturation : factures, paiements, remboursements »). Moins de 20 choix ; prévoir un choix « autre ». Un objet en `text` est lu champ par champ (`{ objet, corps }`) ; une liste est lue comme une conversation.
 - **Limites.** Le modèle lit environ 1 000 jetons (à peu près 4 000 caractères), question et choix compris : au-delà, le texte est coupé (la fin, ou le début d’une conversation) et `truncated` vaut `true` ; pour un long document, passe-lui l’extrait utile. Plus de 100 langues, le français et l’anglais en tête ; il est plus faible sur les langues rares et sur les échelles (`score`). Ses probabilités ne sont pas calibrées : il est souvent trop sûr de lui. `confidence` sert à ordonner et à écarter les cas douteux (par exemple, sous 0,8, demander à l’utilisateur), pas à prouver qu’une réponse est juste.
-- **Modèle à installer.** Tant que l’utilisateur n’a pas téléchargé le modèle (Réglages → Général, rubrique « Décisions locales », 647 Mo une seule fois, depuis Hugging Face ou le miroir de l’entreprise réglé dans « Source des modèles »), la promesse est rejetée (« Les décisions locales ne sont pas encore installées… ») : attrape ce rejet et dis-lui où l’installer, au lieu d’afficher l’erreur brute. Une fonction en script l’appelle par le pont (`ai.decide`, mêmes champs).
+- **Modèle à installer.** Tant que l’utilisateur n’a pas téléchargé le modèle (Réglages → Général, section « Modèles locaux », ligne « Décisions locales », 647 Mo une seule fois, depuis Hugging Face ou le miroir de l’entreprise réglé par « Changer la source des modèles… »), la promesse est rejetée (« Les décisions locales ne sont pas encore installées… ») : attrape ce rejet et dis-lui où l’installer, au lieu d’afficher l’erreur brute. Une fonction en script l’appelle par le pont (`ai.decide`, mêmes champs).
 
 ```tsx
 import { ai } from "@alfred/sdk";
@@ -1379,14 +1379,39 @@ type DocumentBlock =
 documents.pdf(options: { name: string; title?: string; blocks: DocumentBlock[] }): Promise<FileInfo>;
 documents.csv(options: { name: string; columns?: string[]; rows: CellValue[][]; separator?: string }): Promise<FileInfo>;
 documents.xlsx(options: { name: string; sheets: { name?: string; columns?: string[]; rows: CellValue[][] }[] }): Promise<FileInfo>;
-documents.extractText(id: string): Promise<{ text: string; pages: number | null; truncated: boolean }>;
+documents.docx(options: { name: string; title?: string; blocks: DocumentBlock[] }): Promise<FileInfo>;
+type DocumentSlide = {
+  title?: string;
+  text?: string;          // texte sans puce sous le titre ; "\n" sépare les paragraphes
+  bullets?: string[];
+  table?: { columns?: string[]; rows: CellValue[][] };
+  notes?: string;         // notes de l’orateur
+};
+documents.pptx(options: { name: string; title?: string; slides: DocumentSlide[] }): Promise<FileInfo>;
+documents.extractText(id: string): Promise<{
+  text: string;
+  pages: number | null;   // pages d’un PDF, diapositives d’une présentation
+  truncated: boolean;
+  ocrPages?: number[];    // pages (dès 1) lues par l’OCR
+  unreadPages?: number[]; // pages scannées restées sans texte : modèle d’OCR pas installé
+  sheets?: string[];      // feuilles d’un classeur
+}>;
+documents.ocr(id: string): Promise<{
+  text: string;
+  pages: number | null;
+  lines: { text: string; confidence: number; box: [number, number, number, number] }[] | null; // image seulement
+}>;
 ```
 
 - Chaque document produit devient un fichier du module (section 9) : propose ensuite `files.open(id)` ou `files.export(id)` à l’utilisateur. L’extension est ajoutée au nom si elle manque.
 - PDF : A4, police Helvetica, pages numérotées dès la deuxième, en-tête d’un tableau répété sur chaque page. Pas d’image ni de couleur. Les caractères hors de l’alphabet latin (emoji, idéogrammes) deviennent « ? ». Formate toi-même les nombres et les dates (`toLocaleString("fr-FR")`) : une cellule s’imprime telle qu’elle est donnée.
 - CSV : UTF-8 avec BOM, `;` par défaut (Excel en français) ; `separator: ","` pour un autre outil.
 - Excel : un nombre ou un booléen reste une valeur de cellule, le reste est du texte ; en-têtes en gras et figés, colonnes ajustées.
-- `extractText` lit un PDF (pages séparées par `\f`, `pages` leur nombre ; un PDF scanné, fait d’images, rend un texte vide), un Word `.docx` (pas l’ancien `.doc`) ou un fichier texte. Au-delà de 2 millions de caractères, le texte est coupé (`truncated`). Pour un résumé ou une extraction de champs, passe ce texte à `ai.oneShot`.
+- Word : A4, mêmes blocs que le PDF, avec les styles de Word (Titre, Titre 1 à 3, listes, tableau à en-tête répété) : l’utilisateur peut le retoucher dans Word. Police Calibri, tous les caractères passent.
+- PowerPoint : 16:9, thème sobre. `title` ajoute une diapositive de titre en tête (et `text` sert alors de sous-titre). Une diapositive porte un titre, un texte, des puces et un tableau, chacun facultatif ; avec un tableau, garde peu de puces. Pas d’image.
+- `extractText` lit un PDF (pages séparées par `\f`, `pages` leur nombre), un Word `.docx` (pas l’ancien `.doc`), une présentation `.pptx` (diapositives séparées par `\f`, avec leurs notes après « Notes : » ; pas l’ancien `.ppt`), un classeur `.xlsx`, `.xls`, `.xlsb` ou `.ods` (feuilles séparées par `\f`, chacune `# Nom` puis une ligne par rangée, cellules séparées par une tabulation, dates en jour/mois/année), une image ou un fichier texte. Au-delà de 2 millions de caractères, le texte est coupé (`truncated`). Pour un résumé ou une extraction de champs, passe ce texte à `ai.oneShot`.
+- OCR : une image, et toute page de PDF presque sans texte (un PDF scanné), sont lues par l’OCR local d’Alfred (PP-OCRv6 de PaddleOCR, 50 langues dont le français, sur l’ordinateur, rien n’est envoyé). Son modèle (30 Mo) se télécharge une fois, avec l’accord de l’utilisateur, dans Réglages → Général. Sans lui, `extractText` refuse une image (le message dit où l’installer) et liste dans `unreadPages` les pages scannées restées vides : dis-le à l’utilisateur au lieu de traiter le document comme vide. Compte environ 0,3 s par image ou par page scannée : un gros PDF scanné se lit dans une tâche de fond (section 11), pas dans une fonction de 120 secondes.
+- `documents.ocr` force l’OCR : sur une image, il rend aussi chaque ligne avec sa certitude et son cadre en pixels ; sur un PDF, il lit toutes les pages en images, même celles qui ont du texte.
 
 ```ts
 import { db, documents, files } from "@alfred/sdk";

@@ -639,6 +639,15 @@ export class FakeBackend {
       error: null,
       damaged: null,
     }),
+    "ocr.model": () => ({
+      model: "PaddlePaddle PP-OCRv6 small",
+      sizeMb: 30,
+      status: "missing",
+      received: null,
+      total: null,
+      error: null,
+      damaged: null,
+    }),
     "models.source": () => ({
       endpoint: "https://huggingface.co",
       host: "huggingface.co",

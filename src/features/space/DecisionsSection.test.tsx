@@ -16,6 +16,10 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { type DecisionsModel, useDecisionsSection } from "./DecisionsSection";
 import { renderSections } from "./sections.test-helper";
 
+/** La ligne dit à quoi sert le modèle, puis son état. */
+const PURPOSE =
+  "Classe un message, trie une demande ou répond par oui ou non, avec son degré de certitude, pour les pages et les fonctions qui le prévoient.";
+
 let model: DecisionsModel;
 
 beforeEach(() => {
@@ -44,7 +48,9 @@ it("annonce la taille, puis télécharge le modèle à la demande", async () => 
   renderSections(() => [useDecisionsSection()]);
   expect(await screen.findByText(/Environ 647 Mo à télécharger une seule fois/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Télécharger" }));
-  await waitFor(() => expect(screen.getByText("Téléchargement en cours : 10 Mo sur 647 Mo")).toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByText(`${PURPOSE} Téléchargement en cours : 10 Mo sur 647 Mo`)).toBeInTheDocument(),
+  );
 });
 
 it("dit le modèle prêt, avec sa version, sans bouton", async () => {
@@ -59,6 +65,6 @@ it("dit pourquoi le modèle installé ne se charge pas, et propose de le retél�
     "Modèle de décision : la version 2fa0c06 du modèle convaiinnovations/laya-multilingual n’est pas prise en charge par cette version d’Alfred (poids type_emb.weight absent). Une mise à jour d’Alfred est nécessaire.";
   model = { ...model, status: "damaged", damaged: unsupported };
   renderSections(() => [useDecisionsSection()]);
-  expect(await screen.findByText(unsupported)).toBeInTheDocument();
+  expect(await screen.findByText(`${PURPOSE} ${unsupported}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Télécharger à nouveau" })).toBeInTheDocument();
 });

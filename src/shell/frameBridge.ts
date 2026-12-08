@@ -903,8 +903,14 @@ export async function handleFrameRequest(
       return invoke("frame.documents.csv", { ...pick(params, ["name", "columns", "rows", "separator"]), subject });
     case "documents.xlsx":
       return invoke("frame.documents.xlsx", { ...pick(params, ["name", "sheets"]), subject });
+    case "documents.docx":
+      return invoke("frame.documents.docx", { ...pick(params, ["name", "title", "blocks"]), subject });
+    case "documents.pptx":
+      return invoke("frame.documents.pptx", { ...pick(params, ["name", "title", "slides"]), subject });
     case "documents.extractText":
       return invoke("frame.documents.extractText", { ...pick(params, ["id"]), subject });
+    case "documents.ocr":
+      return invoke("frame.documents.ocr", { ...pick(params, ["id"]), subject });
     // Fichiers déposés depuis le système sur la page (`useFileDrop`) : la page dit les types qu’elle accepte ; la
     // coquille lui signale le survol, copie les fichiers déposés dans ceux du module et les lui remet (`fileDrop.ts`).
     // Les chemins viennent du geste de l’utilisateur, jamais du cadre.

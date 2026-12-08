@@ -37,24 +37,25 @@ export function downloadProgress(model: LocalModel | undefined): string | undefi
 
 /**
  * Lit l’état d’un modèle local, le relit à chaque événement et chaque seconde pendant un téléchargement, et le
- * décrit en une ligne de réglage : la description dit son état, l’action le télécharge.
+ * décrit en une ligne de réglage : la description dit à quoi il sert puis son état, l’action le télécharge. La
+ * section n’a que cette ligne ; les Réglages réunissent les lignes des modèles dans « Modèles locaux ».
  */
 export function useLocalModelSection({
   id,
   command,
   event,
   title,
-  description,
-  rowLabel,
+  purpose,
   describe,
 }: {
   id: string;
   /** Préfixe des commandes : `semantic` donne `semantic.model` et `semantic.download`. */
   command: string;
   event: string;
+  /** Ce que le modèle permet : titre de la ligne. */
   title: string;
-  description: string;
-  rowLabel: string;
+  /** À quoi il sert, en une phrase, avant son état. */
+  purpose: string;
   describe: (model: LocalModel | undefined) => string;
 }): SettingsSection {
   const [model, setModel] = useLastKnown<LocalModel | undefined>(`modele/${command}`, undefined);
@@ -92,20 +93,21 @@ export function useLocalModelSection({
     }
   };
 
+  const description = `${purpose} ${describe(model)}`;
   const row: Setting =
     model?.status === "ready"
       ? {
-          id: "model",
+          id,
           type: "item",
-          label: rowLabel,
-          description: describe(model),
+          label: title,
+          description,
           tags: [{ label: "Installé", tone: "success" }],
         }
       : {
-          id: "model",
+          id,
           type: "action",
-          label: rowLabel,
-          description: describe(model),
+          label: title,
+          description,
           action: {
             id: "download",
             label: model?.status === "damaged" ? "Télécharger à nouveau" : "Télécharger",
@@ -117,7 +119,6 @@ export function useLocalModelSection({
   return {
     id,
     title,
-    description,
     settings: [row],
     content:
       error || model?.error ? (
@@ -138,9 +139,7 @@ export function useSemanticSection(): SettingsSection {
     command: "semantic",
     event: "semantic:changed",
     title: "Recherche par le sens",
-    description:
-      "Les modules qui le prévoient retrouvent vos données par leur sens, même sans les mots exacts. Le calcul se fait sur cet ordinateur : rien n’est envoyé à un service.",
-    rowLabel: "Modèle de langue local",
+    purpose: "Retrouve les données des modules par leur sens, même sans les mots exacts.",
     describe: (model) => {
       const progress = downloadProgress(model);
       if (model?.status === "ready")

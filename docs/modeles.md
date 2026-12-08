@@ -8,6 +8,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 | Décisions locales, `ai.decide` (Réglages → Général) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
+| Lecture des images, OCR (Réglages → Général) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
 
 Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, ou le miroir de l’entreprise.
 
@@ -71,7 +72,7 @@ donc accepté. Le proxy du système est suivi, ainsi que `HTTPS_PROXY`.
 
 Dans l’ordre :
 
-1. **Réglages → Général → Source des modèles**, « Miroir de l’entreprise » : l’adresse saisie ;
+1. **Réglages → Général → Modèles locaux → Changer la source des modèles…**, « Miroir de l’entreprise » : l’adresse saisie ;
 2. la variable **`HF_ENDPOINT`** ;
 3. `https://huggingface.co`.
 
@@ -115,7 +116,7 @@ https://<serveur>/artifactory/api/huggingfaceml/<clé du dépôt>
 où `<clé du dépôt>` est le nom affiché dans « Set Up A Hugging Face Client » (champ Repository), par exemple
 `https://jfrog.exemple.fr/artifactory/api/huggingfaceml/huggingface`.
 
-- **Avec le réglage** (conseillé sur Mac) : Réglages → Général → Source des modèles → Modifier…, « Miroir de
+- **Avec le réglage** (conseillé sur Mac) : Réglages → Général → Modèles locaux → Changer la source des modèles…, « Miroir de
   l’entreprise », l’adresse ci-dessus, et le jeton d’identité Artifactory si le dépôt en demande un.
 - **Avec les variables** : `HF_ENDPOINT` (et `HF_TOKEN`), comme pour Python. Sur Mac, une application ouverte depuis le
   Dock ou le Finder ne voit pas les variables du terminal (`~/.zshrc`) : elles ne s’appliquent que si Alfred est
@@ -190,6 +191,31 @@ seul ; chaque phrase y est dite une fois calculée en entier. Ailleurs (Linux, W
 les symboles `qt_*` sortent). Sous Windows, la voix est dans `qwen/qwen-vulkan.dll` et `qwen/qwen-cpu.dll`, chargées à
 l’exécution : sans Vulkan, la seconde sert.
 
+## Lecture des images (OCR)
+
+`documents.extractText` et `documents.ocr` lisent le texte des images et des pages de PDF scannés avec **PP-OCRv6
+small** de PaddleOCR (Apache 2.0) : un modèle détecte les lignes, un second les lit (50 langues, français compris). Ce
+sont les fichiers ONNX officiels de PaddlePaddle sur Hugging Face (`inference.onnx`, et `inference.yml` qui porte le
+dictionnaire des caractères), téléchargés par le même code que les autres modèles (source, jeton, cache, empreinte).
+
+Alfred les exécute avec ONNX Runtime (crate `ort`, lié dans l’exécutable) par la crate `oar-ocr`, dans un processus à
+part (`--ocr-worker`, `ocr.rs`) qui garde le modèle chargé et qu’Alfred relance une fois s’il tombe. Les pages d’un PDF
+y sont rendues en images à 200 ppp par hayro (Rust pur).
+
+**Choix mesurés** sur M5 Pro, une facture A4 à 200 ppp :
+
+| Modèle | Taille | Processeur | CoreML |
+| --- | --- | --- | --- |
+| PP-OCRv6 small (retenu) | 30 Mo | 0,24 s | 0,30 à 0,64 s |
+| PP-OCRv6 medium | 133 Mo | 1,1 s | 2,3 à 3,8 s |
+
+Small lit ce document aussi bien que medium. Le calcul se fait sur le **processeur**, sur Mac comme sous Windows : les
+tailles d’image variables de ces modèles empêchent CoreML de compiler une fois pour toutes, et il est plus lent.
+DirectML n’a pas été mesuré ; il n’est pas activé.
+
+**Compiler** : `ort` télécharge au build la bibliothèque statique d’ONNX Runtime (cdn.pyke.io) ; il faut le réseau à la
+première compilation.
+
 ## Erreurs
 
 | Message | Cause |
@@ -203,4 +229,5 @@ l’exécution : sans Vulkan, la seconde sert.
 | « le fichier … est incomplet (… octets sur …) : fichier écarté » | téléchargement tronqué : réessayer |
 | « la version … du modèle … n’est pas prise en charge par cette version d’Alfred » | la dernière révision a changé de format : mettre à jour Alfred |
 | « le modèle … n’est pas téléchargé » | niveau choisi absent du cache : Réglages → Voix, Télécharger |
+| « La lecture du texte des images (OCR) n’est pas encore installée » | modèle de l’OCR absent : Réglages → Général, Télécharger |
 | « le moteur de dictée s’est arrêté (…) » | il est retombé sur le processeur après relance : niveau plus léger, ou modèle à télécharger à nouveau |

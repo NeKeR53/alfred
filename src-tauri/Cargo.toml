@@ -66,6 +66,13 @@ regress = "0.10"
 cpal = "0.18"
 rust_xlsxwriter = { version = "0.93", default-features = false }
 pdf-extract = "0.12.1"
+# Lecture des classeurs (xlsx, xls, xlsb, ods), dates comprises.
+calamine = { version = "0.40", default-features = false, features = ["dates"] }
+# Lecture des images (OCR) : PP-OCRv6 de PaddleOCR sur ONNX Runtime (`ocr.rs`). ONNX Runtime est lié dans
+# l’exécutable (bibliothèque statique téléchargée au build par la crate `ort`). Version exacte : l’API bouge vite.
+oar-ocr = { version = "=0.11.2", default-features = false, features = ["download-binaries", "simd"] }
+# Pages des PDF scannés rendues en images pour l’OCR : moteur PDF en Rust pur, sans pdfium à embarquer.
+hayro = "0.10"
 zip = { version = "7", default-features = false, features = ["deflate"] }
 candle-core = { version = "0.11", default-features = false }
 candle-nn = { version = "0.11", default-features = false }

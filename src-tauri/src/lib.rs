@@ -54,6 +54,8 @@ mod menu;
 mod menu_sections;
 mod menu_zones;
 mod oauth;
+mod ocr;
+mod office;
 mod page_recipes;
 mod page_brief;
 mod page_review;
@@ -202,6 +204,14 @@ pub const EMBED_WORKER_FLAG: &str = module_semantic::WORKER_FLAG;
 /// Processus de la recherche par le sens : rend le code de sortie.
 pub fn embed_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     module_semantic::worker_main(args)
+}
+
+/// Argument qui fait de l’exécutable le processus de lecture des images (`ocr.rs`).
+pub const OCR_WORKER_FLAG: &str = ocr::WORKER_FLAG;
+
+/// Processus de lecture des images : rend le code de sortie.
+pub fn ocr_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    ocr::worker_main(args)
 }
 
 /// Argument qui fait de l’exécutable le processus des décisions (`decisions.rs`).

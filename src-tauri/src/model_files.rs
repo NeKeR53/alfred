@@ -14,9 +14,9 @@
 //! demande Artifactory : la liste des fichiers, puis chaque fichier par un simple GET. Les fichiers vont dans le cache
 //! Hugging Face standard, au format de Python et partagé avec lui (`HF_HUB_CACHE`, `HF_HOME`…).
 //!
-//! **Source** : le réglage d’Alfred (Réglages → Général, « Source des modèles »), sinon la variable `HF_ENDPOINT`,
-//! sinon huggingface.co. Une entreprise y met l’adresse de son miroir, par exemple un dépôt distant Hugging Face
-//! d’Artifactory (`https://…/artifactory/api/huggingfaceml/<dépôt>`).
+//! **Source** : le réglage d’Alfred (Réglages → Général, « Modèles locaux », « Changer la source des modèles… »),
+//! sinon la variable `HF_ENDPOINT`, sinon huggingface.co. Une entreprise y met l’adresse de son miroir, par exemple
+//! un dépôt distant Hugging Face d’Artifactory (`https://…/artifactory/api/huggingfaceml/<dépôt>`).
 //!
 //! **Jeton** : celui du réglage d’Alfred (dans le trousseau, et seulement avec l’adresse de ce réglage), sinon
 //! `HF_TOKEN`, sinon le fichier de `huggingface-cli login` (`$HF_HOME/token`). Il ne part qu’à l’hôte de la
@@ -399,7 +399,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// Un refus du serveur, en français.
 fn status_failure(status: reqwest::StatusCode, what: &str, host: &str) -> String {
     match status.as_u16() {
-        401 | 403 => format!("{host} refuse l’accès ({status}) : jeton manquant ou refusé. Renseignez le jeton dans Réglages → Général, Source des modèles."),
+        401 | 403 => format!("{host} refuse l’accès ({status}) : jeton manquant ou refusé. Renseignez le jeton dans Réglages → Général, Modèles locaux, « Changer la source des modèles… »."),
         404 => format!("{what} est absent de {host} (404). Vérifiez l’adresse de la source et que le miroir donne accès à ce modèle."),
         _ => format!("{host} a répondu {status} pour {what}."),
     }

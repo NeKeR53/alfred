@@ -229,6 +229,9 @@ describe("documents", () => {
   it("transmet les seuls champs de chaque document, pour le module du cadre", async () => {
     await handleFrameRequest(page, "documents.pdf", { subject: forged, name: "r", title: "T", blocks: [], path: "/x" });
     await handleFrameRequest(page, "documents.extractText", { id: "abc", module: "banque" });
+    await handleFrameRequest(page, "documents.docx", { name: "n", blocks: [], path: "/x" });
+    await handleFrameRequest(page, "documents.pptx", { name: "p", title: "T", slides: [], blocks: [] });
+    await handleFrameRequest(page, "documents.ocr", { id: "img", module: "banque" });
     await handleFrameRequest(page, "search.query", { index: "notes", text: "été", limit: 5, sql: "DROP" });
     await handleFrameRequest(page, "events.publish", {
       subject: forged,
@@ -245,6 +248,9 @@ describe("documents", () => {
     expect(native.invoke.mock.calls).toEqual([
       ["frame.documents.pdf", { subject: own, name: "r", title: "T", blocks: [] }],
       ["frame.documents.extractText", { subject: own, id: "abc" }],
+      ["frame.documents.docx", { subject: own, name: "n", blocks: [] }],
+      ["frame.documents.pptx", { subject: own, name: "p", title: "T", slides: [] }],
+      ["frame.documents.ocr", { subject: own, id: "img" }],
       ["frame.search.query", { subject: own, index: "notes", text: "été", limit: 5 }],
       ["frame.events.publish", { subject: own, event: "note-creee", payload: { id: 1 } }],
       // `cwd` passe (un dossier accordé, vérifié par Alfred) ; `env` non.

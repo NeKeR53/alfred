@@ -706,7 +706,7 @@ export const automations = {
 
 type CellValue = string | number | boolean | null;
 
-/** Bloc d’un PDF produit par `documents.pdf`. */
+/** Bloc d’un PDF ou d’un document Word produit par `documents.pdf` ou `documents.docx`. */
 export type DocumentBlock =
   | { type: "heading"; text: string; level?: 1 | 2 | 3 }
   | { type: "paragraph"; text: string }
@@ -714,7 +714,10 @@ export type DocumentBlock =
   | { type: "table"; columns: string[]; rows: CellValue[][]; widths?: number[] }
   | { type: "pageBreak" };
 
-/** Produit des documents (rangés comme fichiers du module) et lit le texte de ceux qu’on reçoit. */
+/**
+ * Produit des documents (PDF, CSV, Excel, Word, PowerPoint, rangés comme fichiers du module) et lit le texte de ceux
+ * qu’on reçoit.
+ */
 export const documents = {
   /** PDF A4 : titre facultatif, puis les blocs dans l’ordre ; pages numérotées. */
   pdf(options: { name: string; title?: string; blocks: DocumentBlock[] }): Promise<FileInfo> {
@@ -731,11 +734,67 @@ export const documents = {
   }): Promise<FileInfo> {
     return request("documents.xlsx", options);
   },
-  /** Texte d’un fichier du module : PDF (pages séparées par un saut de page `\f`), Word (.docx) ou texte. */
-  extractText(id: string): Promise<{ text: string; pages: number | null; truncated: boolean }> {
+  /** Document Word (.docx) A4 : titre facultatif, puis les mêmes blocs que `documents.pdf`. */
+  docx(options: { name: string; title?: string; blocks: DocumentBlock[] }): Promise<FileInfo> {
+    return request("documents.docx", options);
+  },
+  /**
+   * Présentation PowerPoint (.pptx) 16:9. `title` ajoute une diapositive de titre en tête ; chaque diapositive a un
+   * titre, un texte, des puces, un tableau et des notes, chacun facultatif.
+   */
+  pptx(options: { name: string; title?: string; slides: DocumentSlide[] }): Promise<FileInfo> {
+    return request("documents.pptx", options);
+  },
+  /**
+   * Texte d’un fichier du module. PDF, PowerPoint (.pptx) : pages ou diapositives séparées par un saut de page `\f`.
+   * Classeur (xlsx, xls, xlsb, ods) : une feuille après l’autre (`# Nom` puis une ligne par rangée, cellules séparées
+   * par une tabulation). Word (.docx), texte. Image, et page de PDF scannée : lue par l’OCR local, si l’utilisateur a
+   * installé son modèle (sinon une image est refusée, et `unreadPages` liste les pages scannées restées sans texte).
+   */
+  extractText(id: string): Promise<ExtractedText> {
     return request("documents.extractText", { id });
   },
+  /**
+   * Lit le texte d’une image (png, jpeg, webp…) ou de toutes les pages d’un PDF avec l’OCR local (PP-OCRv6, français
+   * compris). Pour une image, `lines` donne chaque ligne avec sa certitude (0 à 1) et son cadre en pixels
+   * `[x0, y0, x1, y1]`. Erreur si le modèle n’est pas installé (Réglages → Général).
+   */
+  ocr(id: string): Promise<{ text: string; pages: number | null; lines: OcrLine[] | null }> {
+    return request("documents.ocr", { id });
+  },
 };
+
+/** Diapositive d’une présentation produite par `documents.pptx`. */
+export interface DocumentSlide {
+  title?: string;
+  /** Texte libre sous le titre, sans puce (une ligne par paragraphe). */
+  text?: string;
+  bullets?: string[];
+  table?: { columns?: string[]; rows: CellValue[][] };
+  /** Notes de l’orateur. */
+  notes?: string;
+}
+
+/** Texte lu par `documents.extractText`. */
+export interface ExtractedText {
+  text: string;
+  /** Pages d’un PDF ou diapositives d’une présentation ; `null` pour les autres fichiers. */
+  pages: number | null;
+  truncated: boolean;
+  /** Pages (à partir de 1) lues par l’OCR : pages scannées d’un PDF, ou `[1]` pour une image. */
+  ocrPages?: number[];
+  /** Pages scannées d’un PDF restées sans texte, faute de modèle d’OCR installé. */
+  unreadPages?: number[];
+  /** Noms des feuilles d’un classeur, dans l’ordre du texte. */
+  sheets?: string[];
+}
+
+/** Ligne lue par `documents.ocr` dans une image. */
+export interface OcrLine {
+  text: string;
+  confidence: number;
+  box: [number, number, number, number];
+}
 
 // --- Clients déclarés ------------------------------------------------------------------------------------------
 
