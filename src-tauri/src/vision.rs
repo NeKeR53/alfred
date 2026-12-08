@@ -187,15 +187,7 @@ fn local_backend(state: &AppState) -> Option<VisionBackend> {
 /// d’un fil asynchrone : la clé est lue au trousseau.
 pub fn backend_blocking(state: &AppState, module: Option<&str>) -> AppResult<Option<VisionBackend>> {
     let provider = match module {
-        Some(module) => match ai_providers::resolve_for_module_blocking(state, module, Capability::Vision) {
-            Ok(provider) => Some(provider),
-            // Les capacités d’IA ne connaissent pas encore le modèle local de la vision : il sert s’il est installé.
-            Err(error) if is_setup_needed(&error) => match local_backend(state) {
-                Some(local) => return Ok(Some(local)),
-                None => return Err(error),
-            },
-            Err(error) => return Err(error),
-        },
+        Some(module) => Some(ai_providers::resolve_for_module_blocking(state, module, Capability::Vision)?),
         None => Some(ai_providers::resolve_blocking(state, Capability::Vision)?),
     };
     if let Some(remote) = provider.as_ref().and_then(Provider::remote) {
