@@ -883,4 +883,32 @@ mod tests {
         assert!(local.starts_with(data.path().join("cache/vision")));
         assert!(cache_file(data.path(), "../../etc", &VisionBackend::Local("qwen3-vl-4b")).is_none());
     }
+
+    /// Essai à la main contre un vrai service compatible OpenAI :
+    /// `VISION_REMOTE_URL=http://127.0.0.1:18080 VISION_REMOTE_MODEL=qwen VISION_IMAGE=photo.jpg cargo test -- --ignored vision_par_un_vrai_service`.
+    #[test]
+    #[ignore]
+    fn vision_par_un_vrai_service() {
+        let base = std::env::var("VISION_REMOTE_URL").unwrap();
+        let remote = RemoteProvider {
+            base_url: ai_providers::normalize_base_url(&base).unwrap(),
+            model: std::env::var("VISION_REMOTE_MODEL").unwrap_or_else(|_| "qwen".into()),
+            api_key: std::env::var("VISION_REMOTE_KEY").ok(),
+            voice: String::new(),
+        };
+        let image = std::fs::read(std::env::var("VISION_IMAGE").unwrap()).unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let state = AppState::new(data.path()).unwrap();
+        let backend = VisionBackend::Remote(remote);
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let _guard = runtime.enter();
+        let (reply, cached) = describe_with(&state, &backend, &image, None).unwrap();
+        println!("{:.2} s, {} : {}", reply.seconds, reply.model, reply.text);
+        assert!(!cached && reply.text.len() > 40);
+        // La même image, le même modèle : la description gardée revient tout de suite.
+        let (again, cached) = describe_with(&state, &backend, &image, None).unwrap();
+        assert!(cached && again.text == reply.text);
+        let answer = ask_with(&state, &backend, &image, SYSTEM, "Quelle est la date du journal ?").unwrap();
+        println!("{:.2} s : {}", answer.seconds, answer.text);
+    }
 }
