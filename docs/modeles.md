@@ -9,6 +9,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
 | Lecture des images, OCR (Réglages → Général) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
+| Compréhension des images (Réglages → Général) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` (conseillé), `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF`, `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` : modèle Q4_K_M et projecteur d’images f16 | 3,1 à 5,6 Go | Alfred |
 
 Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, ou le miroir de l’entreprise.
 
@@ -216,6 +217,45 @@ DirectML n’a pas été mesuré ; il n’est pas activé.
 **Compiler** : `ort` télécharge au build la bibliothèque statique d’ONNX Runtime (cdn.pyke.io) ; il faut le réseau à la
 première compilation.
 
+## Compréhension des images
+
+`vision.describe` et `vision.ask` décrivent une image ou répondent à une question dessus (photo, schéma, graphique,
+capture d’écran). `documents.extractText` s’en sert pour une image presque sans texte : sa description entre dans le
+texte, et l’image se retrouve par la recherche.
+
+| Modèle | Dépôt | Taille | Licence |
+| --- | --- | --- | --- |
+| Qwen3-VL 4B (conseillé) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` | 3,1 Go | Apache 2.0 |
+| Qwen2.5-VL 7B | `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF` | 5,6 Go | Apache 2.0 |
+| Qwen2.5-VL 3B | `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` | 3,1 Go | Qwen Research, **usage non commercial** |
+
+Chaque modèle a deux fichiers : le modèle de langue en Q4_K_M et son projecteur d’images (`mmproj`) en f16.
+Changer le modèle conseillé : `DEFAULT_LEVEL` et l’ordre de `LEVELS` dans `vision.rs`.
+
+**Moteur** : llama.cpp v1.1.1 et libmtmd (MIT), dont les sources sont dans `src-tauri/crates/llamavl-sys`, appelés
+par une petite API C (`vl_*`). Le calcul se fait dans un processus à part (`--vision-worker`), lancé à la première
+image et arrêté après 5 minutes sans usage : il rend sa mémoire. Carte graphique : Metal sur Mac Apple Silicon,
+Vulkan sous Windows x64 ; s’il tombe, il est relancé sur le processeur seul. Ailleurs (Linux, Windows ARM), seul un
+service distant fait ce travail.
+
+**Mesures** (M5 Pro, 24 Go, Metal ; une page de journal scannée) :
+
+| Modèle | Chargement | Description | Mémoire (empreinte) |
+| --- | --- | --- | --- |
+| Qwen3-VL 4B | 0,9 s (6,7 s au premier chargement à froid) | 4,9 s (300 jetons d’image, 400 de réponse) | 1,8 Go |
+| Qwen2.5-VL 3B | 6,7 s à froid | 3,5 s (391 jetons d’image, 178 de réponse) | 1,8 Go |
+
+**Service distant** : la capacité « Compréhension des images » des capacités d’IA (`ai_providers.rs`) : le service de
+l’utilisateur, celui d’un module ou le service IA d’Alfred, au format OpenAI (`POST …/chat/completions`, image en
+data URI). Le service choisi passe avant le modèle local.
+
+**Cache** : chaque description est gardée dans `<données d’Alfred>/cache/vision`, par empreinte de l’image et par
+modèle. Une image déjà décrite ne l’est pas deux fois.
+
+**Deux ggml de plus** : sur Mac, les bibliothèques sont fondues en un objet qui n’exporte que `vl_*` (`ld -r`), et la
+classe Objective-C de Metal est renommée. Sous Windows, `vl/vl-vulkan.dll`, sinon `vl/vl-cpu.dll`, chargées à
+l’exécution.
+
 ## Erreurs
 
 | Message | Cause |
@@ -230,4 +270,5 @@ première compilation.
 | « la version … du modèle … n’est pas prise en charge par cette version d’Alfred » | la dernière révision a changé de format : mettre à jour Alfred |
 | « le modèle … n’est pas téléchargé » | niveau choisi absent du cache : Réglages → Voix, Télécharger |
 | « La lecture du texte des images (OCR) n’est pas encore installée » | modèle de l’OCR absent : Réglages → Général, Télécharger |
+| « La compréhension des images n’est pas installée » | ni modèle local ni service : Réglages → Général |
 | « le moteur de dictée s’est arrêté (…) » | il est retombé sur le processeur après relance : niveau plus léger, ou modèle à télécharger à nouveau |
