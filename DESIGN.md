@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.84.0
+### Catalogue de socle-ui 1.85.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -380,6 +380,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `WorkStatus` | Composant | Ligne d'état pendant que l'agent travaille : l'étape en cours et le temps écoulé (D-376). | `docs/alfred/socle/specs/WorkStatus.md` |
 | `WorkSummary` | Composant | Résumé du travail d'un tour terminé : « A travaillé pendant 42 s · 4 outils appelés », replié ; il s'ouvre sur les outils. La réponse de l'agent reste visible, hors du résumé (D-376). | `docs/alfred/socle/specs/WorkSummary.md` |
 | `Alert` | Composant | `Alert` est un encart de message dans le contenu, au-dessus de ce qu'il concerne : un stock bas sur une fiche, une synchronisation impossible au-dessus d'une liste, une adresse vérifiée sous un formulaire. Il dit aussi un état durable de la page ou de l'app (lecture seule, hors ligne, données d'exemple), en tête du contenu : la barre du haut n'en affiche plus (D-253). | `docs/alfred/socle/specs/Alert.md` |
+| `ArtifactPreview` | Composant | Afficher un document HTML **produit par l'app** (une présentation générée par un agent, un rapport, une page à publier) : isolé dans une iframe, page par page quand il est découpé en slides, avec la navigation, le plein écran et les actions de l'app (Publier, Exporter) dans sa barre. | `docs/alfred/socle/specs/ArtifactPreview.md` |
 | `AttachmentChip` | Composant | Pièce jointe d'un message, avant l'envoi : une image, un fichier, ou un long texte collé. On la voit, on l'ouvre (texte), on la retire. | `docs/alfred/socle/specs/AttachmentChip.md` |
 | `Avatar` | Composant | Représenter une personne (ou un compte) par son image ou ses initiales, à côté de son nom. | `docs/alfred/socle/specs/Avatar.md` |
 | `BackgroundTasks` | Composant | Tâches qui durent, lancées par un agent ou par l'app : une commande en arrière-plan (un serveur), un sous-agent, un script long. On voit ce qui tourne, depuis quand, et on l'arrête ; puis combien de tâches sont finies, et combien ont échoué (D-401). | `docs/alfred/socle/specs/BackgroundTasks.md` |
