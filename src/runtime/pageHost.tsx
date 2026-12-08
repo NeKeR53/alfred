@@ -37,6 +37,7 @@ import { frameShortcut, isShellShortcut } from "../sdk/protocol";
 import { isRefreshKey } from "../sdk/refreshKey";
 import { accentColor } from "./accent";
 import { describePage, describeRegion } from "./describePage";
+import { pressPrimary } from "./pressPrimary";
 import { reviewPage } from "./reviewPage";
 import { screenshotPage } from "./screenshotPage";
 import { sealNetwork } from "./sealNetwork";
@@ -330,6 +331,17 @@ onShellEvent("review", (payload) => {
     (error: unknown) =>
       emitToShell("description", { id, error: error instanceof Error ? error.message : String(error) }),
   );
+});
+
+// Essai de l’action principale pour l’agent (outil `verify`), dans un cadre d’essai sec : écritures notées, pas faites.
+onShellEvent("press", (payload) => {
+  const id = (payload as { id?: unknown } | null)?.id;
+  if (typeof id !== "string") return;
+  try {
+    emitToShell("description", { id, press: pressPrimary() });
+  } catch (error) {
+    emitToShell("description", { id, error: error instanceof Error ? error.message : String(error) });
+  }
 });
 
 // Capture en image pour l’agent (outil `page_screenshot`) : le cadre se dessine lui-même.

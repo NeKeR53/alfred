@@ -2351,6 +2351,17 @@ export function refreshPage() {
   for (const reread of [...rereads]) void reread();
 }
 
+/**
+ * Réservé à l’hôte du cadre (`alfred verify`) : appuie l’action principale déclarée dans la barre du haut. Rend son
+ * libellé, ou `null` sans action principale active.
+ */
+export function pressTopBarPrimary(): string | null {
+  const action = declaredTopBarActions.find((item) => item.primary && !item.disabled && !item.running);
+  if (!action || !activateTopBarAction) return null;
+  activateTopBarAction(action.id);
+  return action.label;
+}
+
 /** Mêmes dépendances, une à une (`Object.is`, comme `useEffect`). */
 function sameDeps(a: ReadonlyArray<unknown> | null, b: ReadonlyArray<unknown>): boolean {
   return a !== null && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));

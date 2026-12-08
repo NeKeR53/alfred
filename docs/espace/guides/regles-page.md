@@ -2,6 +2,17 @@
 
 Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une page courante (liste, tableau de bord, Réglages). Les étapes et les commandes sont dans la marche à suivre (`alfred guide page`, `alfred guide reglages`) ; ces règles disent comment écrire la page. Pour un cas qu’elles ne couvrent pas, l’index d’AGENTS.md (section 2) dit quel fichier lire.
 
+## Composer une page
+
+Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires, recette, composants).
+
+- Objet principal (ce que l'utilisateur regarde 80 % du temps) → zone dominante : toute la page ou la colonne principale.
+- Assistant ou outils qui servent l'objet → colonne latérale (`<Page fill>`, `PageGrid columns="main-side"`) ou panneau de droite.
+- Actions sur l'objet → barre du haut (`actions`), une seule `primary`.
+- Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `Dashboard` ; suivi → `TrackingBoard` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
+- Un objet et son assistant = un seul usage, une seule page.
+- Composant absent (`missing`) : une phrase à l'utilisateur, puis le plus proche (`closest`).
+
 ## Où va la page
 
 - « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
@@ -75,7 +86,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 - Le contenu prend toute la largeur. Les informations clés tiennent sur un écran (1440 × 900, panneau ouvert).
 - Blocs courts de même rang côte à côte dans une `PageGrid` (deux ou trois par rangée).
 - Pas de pile de `PageSection`, sauf dans une page des Réglages.
-- Pas de colonne étroite, sauf pour lire un texte (`width="text"`) ou converser.
+- Pas de colonne étroite, sauf pour lire un texte (`width="text"`), ou pour l'assistant en colonne latérale à côté de l'objet principal (`columns="main-side"`).
 - Un usage par onglet. Pas de bloc qui ne porte qu'une action. Les exemples vont dans l'état vide (`suggestions`).
 
 ## Ce que check refuse le plus souvent
@@ -95,4 +106,6 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 
 ## Fin
 
-- `alfred verify <module/page>` quand tous les fichiers sont écrits : il lance `check`, prend la capture et lit la console. Corrige ce qu’il signale (`designWarnings`, `review`, `selfReview` compris), puis relance-le. Le compte rendu cite sa phrase `report`.
+- `alfred verify <module/page>` quand tous les fichiers sont écrits : il lance `check`, prend la capture, essaie l'action principale et lit la console. Il rend « Contrôlé ». Corrige ce qu’il signale (`designWarnings`, `review`, `selfReview` compris), puis relance-le.
+- Ouvre la capture et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Tout à oui : `alfred verify <module/page> --review '{…}'`. « Vérifié » seulement alors.
+- Le compte rendu cite la phrase `report` telle quelle : « Contrôlé » n'est jamais « vérifié ».

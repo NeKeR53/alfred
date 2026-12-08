@@ -14,7 +14,14 @@ import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
 import { callFunction, cancelAgentCode, receiveStatesChanged, rereadStates, runAgentCode } from "./functionHost";
 import type { MockupRequest } from "./mockups";
 import { notify } from "./notifications";
-import { capturePage, reviewPages, SnapshotFrames, screenshotMockup, screenshotPage } from "./pageSnapshot";
+import {
+  capturePage,
+  pressPrimaryAction,
+  reviewPages,
+  SnapshotFrames,
+  screenshotMockup,
+  screenshotPage,
+} from "./pageSnapshot";
 import { pageWindowReference } from "./pageWindowMode";
 import { useShell } from "./store";
 
@@ -149,6 +156,15 @@ function bind() {
       selection: chosen(request),
     }).then(
       (image) => resolve(request.requestId, image),
+      (error) => reject(request.requestId, error),
+    );
+  });
+  // Essai de l’action principale pour `verify` : la page, dans un cadre d’essai invisible, appuie son bouton plein.
+  onNativeEvent("agent:pagePress", async (payload) => {
+    const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
+    if (!(await claimCapture(request.requestId))) return;
+    pressPrimaryAction(request.page, { examples: request.examples === true, selection: chosen(request) }).then(
+      (result) => resolve(request.requestId, result),
       (error) => reject(request.requestId, error),
     );
   });

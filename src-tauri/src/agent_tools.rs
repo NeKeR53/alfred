@@ -305,6 +305,19 @@ fn compact_check(report: &mut Value) {
     object.retain(|key, value| matches!(key.as_str(), "ok" | "next") || !empty(value));
 }
 
+/// Plan de mise en page déclaré avant `place_page` dans chaque conversation : la page placée ensuite le reprend.
+fn pending_layouts() -> &'static std::sync::Mutex<std::collections::HashMap<String, crate::page_recipes::LayoutPlan>> {
+    static LAYOUTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, crate::page_recipes::LayoutPlan>>> =
+        std::sync::OnceLock::new();
+    LAYOUTS.get_or_init(Default::default)
+}
+
+/// Empreinte du code du module à la dernière capture de `verify`, par page : `--review` juge cette capture-là.
+fn verified_captures() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static CAPTURES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+    CAPTURES.get_or_init(Default::default)
+}
+
 /// Dernier plan posé par `plan` dans chaque conversation : `--current` et `--done` le reprennent sans tout redonner.
 fn last_plans() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
     static PLANS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>> = std::sync::OnceLock::new();
@@ -512,6 +525,18 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "selection": { "description": "Pour un panneau : l’élément choisi qu’il montre." },
             }),
             &["title"],
+        ),
+        tool(
+            "layout_plan",
+            "Plan de mise en page, AVANT d’écrire une page (après `place_page`, ou avant une maquette). Déclare l’objet principal (ce que l’utilisateur regarde 80 % du temps : il prend la zone dominante), les éléments secondaires et leur place, la recette et les composants. Alfred vérifie la recette et chaque composant dans le catalogue installé : `missing` liste ceux qui n’existent pas, avec le plus proche. Un manque se dit à l’utilisateur en une phrase et reste noté au Journal (type `design`). `check` signale une page placée sans plan ; `verify` juge la capture contre `main`. Guide : `docs/alfred/guides/page.md`, « Composer une page ».",
+            json!({
+                "page": { "type": "string", "description": "« module/page » rendu par `place_page`. Omis avant `place_page` : la page placée ensuite dans cette conversation reprend le plan." },
+                "main": { "type": "string", "description": "L’objet principal et son composant : « la présentation, en ArtifactPreview », « la liste des factures, en ListPage »." },
+                "secondary": { "type": "array", "items": { "type": "string" }, "description": "Les éléments secondaires et leur place : « l’assistant, AgentConversation en colonne latérale », « Publier, barre du haut », « sujets d’exemple, état vide »." },
+                "recipe": { "type": "string", "description": "Recette de départ (`Atelier`, `Dashboard`…) ou `aucune (raison)`." },
+                "components": { "type": "array", "items": { "type": "string" }, "description": "Noms des composants que la page va importer (`Page`, `PageGrid`, `ArtifactPreview`, `AgentConversation`…)." },
+            }),
+            &["main", "recipe", "components"],
         ),
         tool(
             "delete_page",
@@ -899,12 +924,13 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "verify",
-            "Vérification avant de dire « c’est fait », en une commande : `check` du module de la page (compilation, erreurs d’exécution avec la console, design, tests de lecture), capture de la page entière avec son auto-revue (`selfReview`), et ses dernières erreurs et alertes de console. Rend `verified` (vrai seulement si tout est propre et la capture prise), `capture` (le fichier PNG, à ouvrir), `captureError` si la capture est impossible, et `report` : la phrase à reprendre dans ton compte rendu. À lancer une fois quand tout est écrit, puis une fois après tes corrections.",
+            "Vérification avant de dire « c’est fait », en deux temps. 1. Sans `review` : `check` du module de la page (compilation, erreurs d’exécution avec la console, design, tests de lecture), capture de la page entière avec son auto-revue (`selfReview`), essai de l’action principale (son bouton plein est appuyé dans un cadre d’essai : lectures permises, écritures retenues) et ses erreurs et alertes de console. Rend au mieux `controlled` et un `report` « Contrôlé : … » : contrôlé n’est pas vérifié. 2. Ouvre la capture (`capture`), juge chaque critère de `selfReview.answer`, puis relance avec `review` : `verified` et « Vérifié : … » seulement si tout est propre et tous tes critères à oui. `captureError` si la capture est impossible.",
             json!({
                 "page": { "type": "string", "description": "« module/page » (onglet, panneau ou page des Réglages) ; son titre est aussi compris." },
                 "module": { "type": "string", "description": "Module de la page, si `page` ne donne que son identifiant." },
                 "examples": { "type": "boolean", "description": "Capturer la page avec les données d’exemple de ses fonctions (aucun compte relié)." },
                 "selection": { "description": "Pour un panneau de droite : l’élément choisi qu’il montre pendant la capture." },
+                "review": { "type": "object", "description": "Tes réponses à l’auto-revue de la dernière capture : `{ \"recette\": { \"ok\": true, \"pourquoi\": \"…\" }, … }`, un objet par critère de `selfReview.answer`, `objet-principal` compris. `pourquoi` dit ce que tu vois sur la capture." },
             }),
             &["page"],
         ),
@@ -1443,6 +1469,19 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 }));
             }
             state.emit("space:changed", Value::Null);
+            // Plan de mise en page : celui que la conversation a déclaré avant, sinon une page « sans plan », que
+            // `check` signale tant que `layout_plan` n’est pas appelé (page.md, « Composer une page »).
+            let pending_key = format!("{}::{conversation}", space.root.to_string_lossy());
+            let pending = pending_layouts().lock().ok().and_then(|mut plans| plans.remove(&pending_key));
+            let planned = pending.is_some();
+            if !matches!(target, PlaceTarget::Settings) {
+                crate::page_recipes::mark_placed(&space, &placed.reference, pending);
+            }
+            let plan_step = if planned {
+                String::new()
+            } else {
+                format!("0. Avant d’écrire, `alfred layout_plan --page {} --main \"<objet principal, composant>\" --recipe <recette> --components '[…]'` (guides/page.md, « Composer une page »). ", placed.reference)
+            };
             let next = if matches!(target, PlaceTarget::Settings) {
                 // Une page des Réglages n’a pas de recette : Codex en lisait une, puis les pages voisines.
                 let module = placed.reference.split('/').next().unwrap_or_default();
@@ -1454,7 +1493,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             } else {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
-                    "1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, console ; ajoute `--examples true` sans données) : corrige ce qu’il signale, les « non » de `selfReview` compris. 4. Après tes corrections, relance `alfred verify {page}` ; ton compte rendu cite sa phrase `report`.",
+                    "{plan_step}1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, essai de l’action principale, console ; ajoute `--examples true` sans données) : il rend « Contrôlé ». Ouvre la capture, corrige, puis relance `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
                     prefix = module.replace('-', "_"),
                     page = placed.reference,
                 )
@@ -1535,6 +1574,76 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 details["capture"] = Value::String(path.to_string_lossy().into_owned());
             }
             Ok(json!({ IMAGE_KEY: { "data": data, "mimeType": "image/png" }, "details": details }))
+        }
+        "layout_plan" => {
+            let main: String = arg(args, "main")?;
+            let recipe: String = arg(args, "recipe")?;
+            let components: Vec<String> = opt_arg(args, "components")?.unwrap_or_default();
+            let secondary: Vec<String> = opt_arg(args, "secondary")?.unwrap_or_default();
+            let plan = crate::page_recipes::LayoutPlan::check(main, secondary, recipe, components).map_err(AppError::new)?;
+            let page = match opt_arg::<String>(args, "page")? {
+                Some(_) => {
+                    let snapshot = space.snapshot()?;
+                    let reference = page_reference(&snapshot, args)?;
+                    find_page(&snapshot, &reference).ok_or_else(|| unknown_page(&snapshot, &reference))?;
+                    crate::page_recipes::save_plan(&space, &reference, &plan).map_err(AppError::new)?;
+                    Some(reference)
+                }
+                None => {
+                    if let Ok(mut plans) = pending_layouts().lock() {
+                        plans.insert(format!("{}::{conversation}", space.root.to_string_lossy()), plan.clone());
+                    }
+                    None
+                }
+            };
+            // Un composant qui manque reste noté au Journal d’Alfred (type `design`) : le développeur de socle-ui le
+            // relève là. L’espace de l’utilisateur n’écrit pas dans socle-ui.
+            if !plan.missing.is_empty() {
+                let summary = format!(
+                    "Hors design : {} demandé(s) pour {} ; le plus proche : {}.",
+                    plan.missing.iter().map(|missing| format!("`{}`", missing.name)).collect::<Vec<_>>().join(", "),
+                    page.as_deref().unwrap_or("une page à placer"),
+                    plan.missing.iter().map(|missing| missing.closest.as_deref().map_or("aucun".to_string(), |name| format!("`{name}`"))).collect::<Vec<_>>().join(", "),
+                );
+                let detail = json!({ "plan": plan });
+                crate::blocking::run(|| {
+                    if let Ok(db) = state.app_db.lock() {
+                        let _ = crate::app_db::record_journal(
+                            &db,
+                            &crate::app_db::JournalEntry {
+                                space: &space.root.to_string_lossy(),
+                                kind: "design",
+                                subject: page.as_deref().unwrap_or("layout_plan"),
+                                status: "ok",
+                                duration_ms: None,
+                                summary: &summary,
+                                detail: Some(&detail),
+                            },
+                        );
+                    }
+                });
+            }
+            let side = plan.secondary.iter().any(|item| {
+                let item = item.to_lowercase();
+                ["assistant", "conversation", "chat", "agent"].iter().any(|word| item.contains(word))
+            });
+            let mut composition = vec![format!("Zone dominante : {}. Elle prend la plus grande place : toute la page, ou la colonne principale.", plan.main)];
+            if side {
+                composition.push("L’assistant est secondaire : `<Page fill>` puis `<PageGrid columns=\"main-side\">`, l’objet d’abord, `AgentConversation` ensuite (colonne latérale de 360 à 420 px). Un objet et son assistant : un seul usage, une seule page (recette `Atelier`).".to_string());
+            }
+            composition.push("Actions sur l’objet (Publier, Exporter, Nouveau) : `actions` du gabarit, qui montent en haut ; une seule `primary`. Jamais un bouton dans le contenu.".to_string());
+            let next = if plan.missing.is_empty() {
+                "Écris la page selon ce plan, puis `alfred verify` : l’auto-revue te demandera si la zone dominante montre bien l’objet principal.".to_string()
+            } else {
+                "Dis à l’utilisateur en une phrase quel composant manque à socle-ui et ce que tu prends à la place (`closest`) ; c’est noté au Journal (type `design`). Construis avec le plus proche, sans l’imiter en HTML ni en CSS ; ne mets pas le manque dans la page.".to_string()
+            };
+            Ok(json!({
+                "page": page,
+                "plan": plan,
+                "missing": plan.missing,
+                "composition": composition,
+                "next": next,
+            }))
         }
         "delete_page" => {
             let reference: String = arg(args, "page")?;
@@ -1817,6 +1926,12 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                              le nom en clair (`useAlfredState(\"jira/tickets\")`, ou `cond ? \"a\" : null`)."
                         ) }));
                     }
+                    // Page placée sans plan de mise en page (`layout_plan`) : l’objet principal n’a pas été choisi.
+                    if placement == crate::design_lint::Placement::Page
+                        && matches!(crate::page_recipes::plan_of(&space, &page.reference), Some(None))
+                    {
+                        warnings.push(json!({ "message": crate::page_recipes::missing_plan_warning(&page.reference) }));
+                    }
                     if !warnings.is_empty() {
                         design_warnings.push(json!({ "page": page.reference, "warnings": warnings }));
                     }
@@ -2038,12 +2153,51 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 };
                 return Ok(json!({ "page": reference, "verified": clean, "check": report, "report": summary, "next": if clean { "Essaie chaque fonction offerte avec `alfred run`, puis cite `report` dans ton compte rendu." } else { "Corrige `agent` dans module.json, puis relance `alfred verify`." } }));
             }
+            // `--review` juge la dernière capture : le code du module ne doit pas avoir changé depuis.
+            let review = args.get("review").filter(|review| !review.is_null());
+            let fingerprint = crate::space::code_fingerprint(&space.module_dir(&module));
+            let review_key = format!("{}::{reference}", space.root.to_string_lossy());
+            let review_no = match review {
+                None => None,
+                Some(review) => {
+                    let captured_code = verified_captures().lock().ok().and_then(|captures| captures.get(&review_key).cloned());
+                    if captured_code.as_deref() != Some(fingerprint.as_str()) {
+                        return Ok(json!({
+                            "page": reference,
+                            "verified": false,
+                            "report": "Non vérifié : l’auto-revue porte sur une capture plus ancienne que le code de la page.",
+                            "next": format!("Relance `alfred verify {reference}` sans `review` : ouvre la nouvelle capture, puis réponds à son `selfReview.answer`."),
+                        }));
+                    }
+                    match crate::page_recipes::read_review(review) {
+                        Ok(no) => Some(no),
+                        Err(problem) => {
+                            return Ok(json!({
+                                "page": reference,
+                                "verified": false,
+                                "report": "Non vérifié : auto-revue incomplète.",
+                                "problem": problem,
+                                "answer": crate::page_recipes::answer_template(),
+                                "next": format!("Relance `alfred verify {reference} --review '{{…}}'` avec une réponse à chaque critère de `answer`."),
+                            }));
+                        }
+                    }
+                }
+            };
             let mut shot_args = json!({ "page": reference, "fullPage": true, "examples": opt_arg::<bool>(args, "examples")?.unwrap_or(false) });
             if let Some(selection) = args.get("selection") {
                 shot_args["selection"] = selection.clone();
             }
             let shot = Box::pin(call_tool(state, conversation, "page_screenshot", &shot_args)).await;
-            // Après la capture, la page a tourné : ses erreurs et alertes de console sont fraîches.
+            // Scénario minimal : l’action principale (le bouton plein) est appuyée dans un cadre d’essai caché. Les
+            // lectures passent, les écritures et les gestes sont retenus : rien ne change chez l’utilisateur. Une
+            // notification d’erreur ou une exception est un échec ; la console se lit juste après.
+            let mut press_args = json!({ "page": reference, "examples": shot_args["examples"] });
+            if let Some(selection) = args.get("selection") {
+                press_args["selection"] = selection.clone();
+            }
+            let press = state.ask_ui("agent:pagePress", press_args, Duration::from_secs(20)).await;
+            // Après la capture et l’essai, la page a tourné : ses erreurs et alertes de console sont fraîches.
             let logs = state
                 .ask_ui("agent:pageLogs", json!({ "page": reference, "levels": ["error", "warn"], "limit": 20 }), Duration::from_secs(5))
                 .await
@@ -2068,24 +2222,76 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 Err(error) => (None, json!({}), Some(error.message)),
             };
             let captured = image.is_some();
-            let verified = clean && captured && !has_logs;
+            let (press_line, press_failed, press_detail) = match &press {
+                Ok(answer) => {
+                    let errors: Vec<String> = answer["errors"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|error| error.as_str().map(str::to_string).unwrap_or_else(|| error.to_string()))
+                        .chain(answer["runtimeError"].as_str().map(str::to_string))
+                        .collect();
+                    let line = match (answer["pressed"].as_str(), errors.is_empty()) {
+                        (Some(label), true) => format!("action principale « {label} » essayée sans erreur"),
+                        (Some(label), false) => format!("action principale « {label} » essayée : erreur ({})", errors.join(" ; ")),
+                        (None, true) => "pas d’action principale à essayer".to_string(),
+                        (None, false) => format!("la page a une erreur ({})", errors.join(" ; ")),
+                    };
+                    (line, !errors.is_empty(), answer.clone())
+                }
+                Err(error) => (format!("action principale non essayée ({})", error.message), false, Value::Null),
+            };
+            let controlled = clean && captured && !has_logs && !press_failed;
+            let review_ok = review_no.as_ref().is_some_and(Vec::is_empty);
+            let verified = controlled && review_ok;
             let check_line = match (clean, elsewhere.is_empty()) {
                 (true, true) => "`check` sans erreur".to_string(),
                 (true, false) => format!("`check` sans erreur pour cette page (à part, hors de la page : {})", elsewhere.join(", ")),
                 (false, _) => "`check` signale des erreurs dans cette page".to_string(),
             };
-            let summary = match (&capture_error, has_logs) {
+            let mut summary = match (&capture_error, has_logs) {
                 (Some(reason), _) => format!("{check_line} ; capture impossible ({reason}) : la page n’est pas vérifiée à l’écran"),
                 (None, true) => format!("{check_line} ; capture prise, mais la console a des erreurs ou des alertes"),
                 (None, false) => format!("{check_line} ; capture prise, console sans erreur"),
             };
+            summary.push_str(&format!(" ; {press_line}"));
+            match &review_no {
+                Some(no) if no.is_empty() => summary.push_str(&format!(" ; auto-revue : {} critères à oui", crate::page_recipes::CRITERION_IDS.len() + 1)),
+                Some(no) => summary.push_str(&format!(" ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))),
+                None => {}
+            }
+            let prefix = if verified {
+                "Vérifié : "
+            } else if controlled {
+                "Contrôlé : "
+            } else {
+                "Non vérifié : "
+            };
             let next = if verified {
-                format!("Ouvre la capture (`capture`) et réponds à `selfReview`. Si tout est « oui », c’est vérifié : cite dans ton compte rendu « Vérifié : {summary}. » Si un « non » se corrige, corrige tout d’un coup puis relance `alfred verify {reference}` une fois.")
+                format!("C’est vérifié : cite dans ton compte rendu « Vérifié : {summary}. »")
+            } else if controlled && review_no.is_none() {
+                format!("Contrôlé n’est pas vérifié. Ouvre la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Corrige tous les « non » d’un coup puis relance `alfred verify {reference}`. Quand tu les crois tous à oui, relance `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
+            } else if controlled {
+                format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, ouvre la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
             } else if capture_error.is_some() && clean {
                 format!("Ne dis pas que la page est vérifiée à l’écran. Dis-le dans ton compte rendu : « {summary}. » Ne relance pas la capture.")
             } else {
-                format!("Corrige d’un coup ce que signalent `check` et `logs` dans les fichiers de ta tâche, puis relance `alfred verify {reference}` une fois. Si ça reste en échec, dis-le dans ton compte rendu : « Non vérifié : {summary}. »")
+                format!("Corrige d’un coup ce que signalent `check`, `press` et `logs` dans les fichiers de ta tâche, puis relance `alfred verify {reference}` une fois. Si ça reste en échec, dis-le dans ton compte rendu : « Non vérifié : {summary}. »")
             };
+            if captured && review_no.is_none() {
+                if let Ok(mut captures) = verified_captures().lock() {
+                    captures.insert(review_key, fingerprint);
+                }
+            }
+            if let Some(review) = details.get_mut("selfReview").and_then(Value::as_object_mut) {
+                let plan = crate::page_recipes::plan_of(&space, &reference).flatten();
+                review.insert("mainObject".to_string(), json!(crate::page_recipes::main_object_criterion(plan.as_ref())));
+                review.insert("answer".to_string(), crate::page_recipes::answer_template());
+                review.insert(
+                    "next".to_string(),
+                    json!("Ouvre la capture (et `compareWith`). Pour chaque critère de `answer` (dans l’ordre de `criteria`, puis `objet-principal` = `mainObject`), réponds `ok` et un `pourquoi` qui dit ce que tu vois. Corrige les « non » d’un coup ; quand tout est à oui, renvoie tes réponses par `verify --review`."),
+                );
+            }
             if let Some(object) = details.as_object_mut() {
                 object.remove("note");
                 object.remove("page");
@@ -2093,9 +2299,11 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let mut result = json!({
                 "page": reference,
                 "verified": verified,
+                "controlled": controlled,
                 "check": report,
                 "screenshot": details,
-                "report": format!("{}{summary}.", if verified { "Vérifié : " } else { "Non vérifié : " }),
+                "press": press_detail,
+                "report": format!("{prefix}{summary}."),
                 "next": next,
             });
             if has_logs {
@@ -2774,6 +2982,14 @@ mod tests {
         .unwrap();
         let module = placed["page"].as_str().unwrap().split_once('/').unwrap().0.to_string();
         assert_eq!(module, "ventes");
+        // L’agent déclare le plan de mise en page avant d’écrire (`check` signale sinon une page sans plan).
+        call(
+            &state,
+            "layout_plan",
+            json!({ "page": placed["page"], "main": "les encaissements du mois, en PageSection", "recipe": "Dashboard", "components": ["Page", "PageSection"] }),
+        )
+        .await
+        .unwrap();
         std::fs::write(placed["file"].as_str().unwrap(), "export default function Page() {\n  return null;\n}\n")
             .unwrap();
         let function = call(
@@ -3323,13 +3539,14 @@ mod tests {
     /// préférences de design de l’espace accompagnent `check` et `place_page`.
     #[tokio::test(flavor = "multi_thread")]
     async fn verify_verifie_en_un_appel_et_dit_quoi_ecrire() {
-        // Les agents disaient « c’est livré » sans rien vérifier. `verify` enchaîne check, capture et console, et rend
-        // la phrase du compte rendu ; sans capture, il le dit au lieu de prétendre avoir vérifié.
+        // Les agents disaient « c’est livré » sans rien vérifier. `verify` enchaîne check, capture, essai de l’action
+        // principale et console, et rend « Contrôlé » ; « Vérifié » seulement avec l’auto-revue de l’agent toute à oui.
+        // Sans capture, il le dit au lieu de prétendre avoir vérifié.
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
-        // 0 : tout va bien ; 1 : la console a une erreur ; 2 : la capture est impossible.
+        // 0 : tout va bien ; 1 : la console a une erreur ; 2 : la capture est impossible ; 3 : l’action principale échoue.
         let mode = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         {
             let mut events = state.events.subscribe();
@@ -3345,6 +3562,12 @@ mod tests {
                             Ok(json!([{ "level": "error", "text": "ReferenceError: supprimerRapportLus is not defined" }]))
                         }
                         "agent:pageLogs" => Ok(json!([])),
+                        "agent:pagePress" if mode == 3 => Ok(json!({
+                            "page": event.payload["page"], "pressed": "Publier", "intercepted": [], "errors": ["Publication refusée"], "runtimeError": null,
+                        })),
+                        "agent:pagePress" => Ok(json!({
+                            "page": event.payload["page"], "pressed": "Publier", "intercepted": [{ "method": "net.fetch" }], "errors": [], "runtimeError": null,
+                        })),
                         "agent:pageScreenshot" if mode == 2 => Err("fenêtre d’Alfred masquée".to_string()),
                         "agent:pageScreenshot" => Ok(json!({
                             "page": event.payload["page"], "data": "iVBORw0KGgo=", "mimeType": "image/png", "width": 1280, "height": 800,
@@ -3360,12 +3583,58 @@ mod tests {
         std::fs::write(placed["file"].as_str().unwrap(), page).unwrap();
         let reference = placed["page"].as_str().unwrap().to_string();
 
-        let verified = call(&state, "verify", json!({ "page": reference })).await.unwrap();
+        // Placée sans plan : `check` le signale.
+        let checked = call(&state, "check", json!({ "module": reference.split('/').next().unwrap() })).await.unwrap();
+        assert!(checked.to_string().contains("sans plan de mise en page"), "{checked:#}");
+
+        // Sans auto-revue : contrôlé, pas vérifié.
+        let controlled = call(&state, "verify", json!({ "page": reference })).await.unwrap();
+        let details = &controlled["details"];
+        assert!(controlled.get(IMAGE_KEY).is_some(), "la CLI écrit la capture : {controlled}");
+        assert_eq!(details["verified"], json!(false), "{details:#}");
+        assert_eq!(details["controlled"], json!(true), "{details:#}");
+        let report = details["report"].as_str().unwrap();
+        assert!(report.starts_with("Contrôlé : `check` sans erreur ; capture prise"), "{details:#}");
+        assert!(report.contains("action principale « Publier » essayée sans erreur"), "{details:#}");
+        assert!(details["next"].as_str().unwrap().contains("--review"), "{details:#}");
+        assert!(details["screenshot"]["selfReview"]["answer"]["objet-principal"].is_object(), "{details:#}");
+
+        // Auto-revue incomplète : refusée, avec le gabarit.
+        let partial = call(&state, "verify", json!({ "page": reference, "review": { "recette": { "ok": true, "pourquoi": "aucune recette, page simple" } } })).await.unwrap();
+        assert_eq!(partial["verified"], json!(false));
+        assert!(partial["problem"].as_str().unwrap().contains("objet-principal"), "{partial:#}");
+
+        // Auto-revue avec un « non » : toujours contrôlé.
+        let mut answers = serde_json::Map::new();
+        for id in crate::page_recipes::CRITERION_IDS.iter().copied().chain([crate::page_recipes::MAIN_OBJECT_ID]) {
+            answers.insert(id.to_string(), json!({ "ok": true, "pourquoi": "vu sur la capture, conforme" }));
+        }
+        let mut with_no = answers.clone();
+        with_no.insert("hierarchie".to_string(), json!({ "ok": false, "pourquoi": "deux titres de même taille" }));
+        let refused = call(&state, "verify", json!({ "page": reference, "review": with_no })).await.unwrap();
+        let details = &refused["details"];
+        assert_eq!(details["verified"], json!(false), "{details:#}");
+        assert!(details["report"].as_str().unwrap().contains("1 critère(s) à non (hierarchie"), "{details:#}");
+
+        // Tout à oui : vérifié.
+        let verified = call(&state, "verify", json!({ "page": reference, "review": answers })).await.unwrap();
         let details = &verified["details"];
-        assert!(verified.get(IMAGE_KEY).is_some(), "la CLI écrit la capture : {verified}");
         assert_eq!(details["verified"], json!(true), "{details:#}");
         assert!(details["report"].as_str().unwrap().starts_with("Vérifié : `check` sans erreur ; capture prise"), "{details:#}");
-        assert!(details["next"].as_str().unwrap().contains("selfReview"), "{details:#}");
+        assert!(details["report"].as_str().unwrap().contains("auto-revue : 9 critères à oui"), "{details:#}");
+
+        // Le code change : l’auto-revue d’avant ne vaut plus.
+        std::fs::write(placed["file"].as_str().unwrap(), format!("{page}// changé\n")).unwrap();
+        let stale = call(&state, "verify", json!({ "page": reference, "review": answers })).await.unwrap();
+        assert_eq!(stale["verified"], json!(false));
+        assert!(stale["report"].as_str().unwrap().contains("capture plus ancienne"), "{stale:#}");
+
+        // L’action principale échoue : pas même contrôlé.
+        mode.store(3, std::sync::atomic::Ordering::SeqCst);
+        let failed = call(&state, "verify", json!({ "page": reference })).await.unwrap();
+        let details = &failed["details"];
+        assert_eq!(details["controlled"], json!(false), "{details:#}");
+        assert!(details["report"].as_str().unwrap().contains("Publication refusée"), "{details:#}");
 
         mode.store(1, std::sync::atomic::Ordering::SeqCst);
         let logged = call(&state, "verify", json!({ "page": reference })).await.unwrap();
@@ -3381,6 +3650,45 @@ mod tests {
         assert!(hidden["captureError"].as_str().unwrap().contains("masquée"), "{hidden:#}");
         assert!(hidden["report"].as_str().unwrap().contains("la page n’est pas vérifiée à l’écran"), "{hidden:#}");
         assert!(hidden["next"].as_str().unwrap().starts_with("Ne dis pas que la page est vérifiée"), "{hidden:#}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn layout_plan_verifie_les_composants_et_suit_la_page_placee() {
+        // Un modèle faible posait chat et slides à 50/50 et taisait un composant absent. Le plan choisit l’objet
+        // principal avant le code, et un composant qui manque est rendu avec le plus proche et noté au Journal.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        state.set_space(Some(space.clone()));
+        let plan = call(
+            &state,
+            "layout_plan",
+            json!({
+                "main": "la présentation, en ArtifactPreview",
+                "secondary": ["l’assistant, AgentConversation en colonne latérale", "Publier, barre du haut"],
+                "recipe": "Atelier",
+                "components": ["Page", "PageGrid", "ArtifactPreview", "AgentConversation", "SlideDeck"],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(plan["missing"].as_array().map(Vec::len), Some(1), "{plan:#}");
+        assert_eq!(plan["missing"][0]["name"], json!("SlideDeck"), "{plan:#}");
+        assert_eq!(plan["missing"][0]["closest"], json!("ArtifactPreview"), "{plan:#}");
+        assert!(plan["next"].as_str().unwrap().contains("une phrase"), "{plan:#}");
+        assert!(plan["composition"].to_string().contains("main-side"), "{plan:#}");
+        let journal = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space.root.to_string_lossy(), Some("design"), 10).unwrap();
+        assert!(journal.iter().any(|entry| entry.to_string().contains("SlideDeck")), "{journal:#?}");
+
+        // Une recette inconnue est refusée.
+        assert!(call(&state, "layout_plan", json!({ "main": "x", "recipe": "Inconnue", "components": ["Page"] })).await.is_err());
+
+        // La page placée ensuite reprend le plan : `check` ne la signale pas.
+        let placed = call(&state, "place_page", json!({ "title": "Présentations" })).await.unwrap();
+        let reference = placed["page"].as_str().unwrap().to_string();
+        assert!(!placed["next"].as_str().unwrap().contains("layout_plan"), "{placed:#}");
+        let stored = crate::page_recipes::plan_of(&space, &reference).flatten().expect("plan gardé");
+        assert!(stored.main.contains("ArtifactPreview"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

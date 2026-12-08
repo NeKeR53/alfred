@@ -156,9 +156,277 @@ pub fn self_review(source: &str, examples: bool) -> Value {
     })
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Plan de mise en page (`alfred layout_plan`), avant d’écrire une page
+// ---------------------------------------------------------------------------------------------------------------
+//
+// Pourquoi : un modèle faible en design posait ses composants sans décider ce que l’utilisateur regarde le plus. Une
+// page « chat + slides + publier » sortait en 50/50, et un composant qui manquait au catalogue n’était jamais dit.
+// Le plan force ce choix avant le code : l’objet principal (la zone dominante), le reste, la recette, et les
+// composants, vérifiés contre le catalogue installé. `verify` relit l’objet principal pour l’auto-revue.
+
+/// Composants des entrées de `@alfred/sdk` et `@alfred/kit` (lus dans leur source au build).
+fn alfred_components() -> Vec<&'static str> {
+    const SOURCES: [&str; 2] = [include_str!("../../src/sdk/agentSlots.ts"), include_str!("../../src/kit/index.tsx")];
+    let mut names = Vec::new();
+    for source in SOURCES {
+        for line in source.lines() {
+            let rest = line.trim_start();
+            let Some(rest) = rest.strip_prefix("export function ").or_else(|| rest.strip_prefix("export const ")) else { continue };
+            let name: &str = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+            if name.chars().next().is_some_and(char::is_uppercase) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// Les composants qu’une page peut importer : socle-ui (toutes ses entrées), puis `@alfred/sdk` et `@alfred/kit`.
+pub fn components() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = ["socle-ui", "socle-ui/markdown", "socle-ui/markdown-editor"]
+        .iter()
+        .flat_map(|entry| crate::socle_ui::exports(entry).iter().copied())
+        .filter(|name| name.chars().next().is_some_and(char::is_uppercase))
+        .filter(|name| !name.chars().all(|c| c.is_uppercase() || c == '_' || c.is_ascii_digit()))
+        .collect();
+    names.extend(alfred_components());
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Distance d’édition, sans casse.
+fn distance(left: &str, right: &str) -> usize {
+    let left: Vec<char> = left.to_lowercase().chars().collect();
+    let right: Vec<char> = right.to_lowercase().chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, a) in left.iter().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, b) in right.iter().enumerate() {
+            let current = row[j + 1];
+            row[j + 1] = if a == b { previous } else { 1 + previous.min(row[j]).min(row[j + 1]) };
+            previous = current;
+        }
+    }
+    row[right.len()]
+}
+
+/// Composants que l’on prend pour un besoin courant, quand le nom demandé n’existe pas (le plus proche par le sens).
+const BY_MEANING: [(&str, &str); 12] = [
+    ("slide", "ArtifactPreview"),
+    ("present", "ArtifactPreview"),
+    ("powerpoint", "ArtifactPreview"),
+    ("html", "ArtifactPreview"),
+    ("chat", "AgentConversation"),
+    ("conversation", "AgentConversation"),
+    ("assistant", "AgentConversation"),
+    ("pdf", "DocumentViewer"),
+    ("kanban", "ListPage"),
+    ("grid", "PageGrid"),
+    ("timeline", "EventTimeline"),
+    ("editor", "MarkdownEditor"),
+];
+
+/// Le composant existant le plus proche d’un nom qui n’existe pas : par le sens d’abord, puis par l’écriture.
+pub fn closest(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    let known = components();
+    if let Some((_, by_meaning)) = BY_MEANING.iter().find(|(word, _)| lower.contains(word)) {
+        if let Some(found) = known.iter().find(|candidate| *candidate == by_meaning) {
+            return Some(found);
+        }
+    }
+    known
+        .into_iter()
+        .map(|candidate| {
+            let contained = candidate.to_lowercase().contains(&lower) || lower.contains(&candidate.to_lowercase());
+            (if contained { 0 } else { distance(name, candidate) }, candidate)
+        })
+        .filter(|(score, candidate)| *score <= (candidate.len().max(name.len()) / 2).max(2))
+        .min_by_key(|(score, _)| *score)
+        .map(|(_, candidate)| candidate)
+}
+
+/// Le plan de mise en page d’une page, tel que l’agent l’a déclaré.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutPlan {
+    /// L’objet principal : ce que l’utilisateur regarde 80 % du temps, et le composant qui le montre.
+    pub main: String,
+    /// Les éléments secondaires et leur place (colonne latérale, panneau, barre du haut, état vide).
+    #[serde(default)]
+    pub secondary: Vec<String>,
+    /// La recette de départ, ou `aucune (raison)`.
+    pub recipe: String,
+    /// Les composants que la page va utiliser.
+    #[serde(default)]
+    pub components: Vec<String>,
+    /// Composants demandés qui n’existent pas, avec le plus proche.
+    #[serde(default)]
+    pub missing: Vec<MissingComponent>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MissingComponent {
+    pub name: String,
+    pub closest: Option<String>,
+}
+
+impl LayoutPlan {
+    /// Vérifie la recette et chaque composant contre le catalogue installé.
+    pub fn check(main: String, secondary: Vec<String>, recipe: String, components: Vec<String>) -> Result<LayoutPlan, String> {
+        if main.trim().is_empty() {
+            return Err("`main` est vide : dis l’objet principal, ce que l’utilisateur regarde 80 % du temps (« la présentation, en ArtifactPreview »).".into());
+        }
+        if let Some(Declared::Unknown(name)) = declared(&format!("// Recette : {recipe}")) {
+            return Err(format!("Recette inconnue « {name} ». Recettes de socle-ui : {}. Ou `aucune (raison)`.", names()));
+        }
+        let known = crate::page_recipes::components();
+        let missing = components
+            .iter()
+            .map(|name| name.trim().trim_start_matches('<').trim_end_matches(['>', '/']).trim().to_string())
+            .filter(|name| !name.is_empty() && !known.iter().any(|candidate| candidate == name))
+            .map(|name| MissingComponent { closest: closest(&name).map(str::to_string), name })
+            .collect();
+        Ok(LayoutPlan { main: main.trim().to_string(), secondary, recipe: recipe.trim().to_string(), components, missing })
+    }
+}
+
+/// Fichier du plan d’une page : dans les données locales de l’espace, jamais versionnées (`.alfred/plans/`).
+fn plan_file(space: &crate::space::Space, reference: &str) -> std::path::PathBuf {
+    let (module, page) = reference.split_once('/').unwrap_or(("", reference));
+    space.local_dir().join("plans").join(module).join(format!("{page}.json"))
+}
+
+/// Ce que garde le fichier : le plan, ou rien encore (page placée sans plan).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct StoredPlan {
+    plan: Option<LayoutPlan>,
+}
+
+/// Note qu’une page vient d’être placée : sans plan, `check` le signale.
+pub fn mark_placed(space: &crate::space::Space, reference: &str, plan: Option<LayoutPlan>) {
+    let file = plan_file(space, reference);
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&StoredPlan { plan }) {
+        let _ = std::fs::write(file, text);
+    }
+}
+
+/// Garde le plan d’une page.
+pub fn save_plan(space: &crate::space::Space, reference: &str, plan: &LayoutPlan) -> Result<(), String> {
+    let file = plan_file(space, reference);
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(&StoredPlan { plan: Some(plan.clone()) }).map_err(|error| error.to_string())?;
+    std::fs::write(file, text).map_err(|error| error.to_string())
+}
+
+/// Le plan d’une page : `None` si la page n’a jamais été suivie (placée avant les plans), `Some(None)` si elle a été
+/// placée sans plan.
+pub fn plan_of(space: &crate::space::Space, reference: &str) -> Option<Option<LayoutPlan>> {
+    let text = std::fs::read_to_string(plan_file(space, reference)).ok()?;
+    Some(serde_json::from_str::<StoredPlan>(&text).ok()?.plan)
+}
+
+/// Avertissement de `check` pour une page placée sans plan de mise en page.
+pub fn missing_plan_warning(reference: &str) -> String {
+    format!(
+        "Avertissement : page placée sans plan de mise en page. Avant d’écrire la page, déclare son objet principal, le reste, la recette et les composants : `alfred layout_plan --page {reference} --main \"…\" --recipe … --components '[…]'` (guides/page.md, « Composer une page »). `verify` juge ensuite la zone principale contre ce plan."
+    )
+}
+
+/// Identifiants des critères de l’auto-revue, dans l’ordre de `CRITERIA`, puis le critère du plan.
+pub const CRITERION_IDS: [&str; 8] = ["recette", "coup-d-oeil", "ecran-rempli", "donnees", "hierarchie", "ui-d-abord", "etats", "themes"];
+/// Critère du plan : la zone principale montre l’objet principal.
+pub const MAIN_OBJECT_ID: &str = "objet-principal";
+
+/// Le critère du plan, en clair, avec l’objet principal déclaré.
+pub fn main_object_criterion(plan: Option<&LayoutPlan>) -> String {
+    match plan {
+        Some(plan) => format!(
+            "Objet principal : la zone dominante (la plus grande, en haut ou à gauche) montre bien l’objet principal du plan, « {} » ; le reste est secondaire (colonne latérale, panneau, barre du haut).",
+            plan.main
+        ),
+        None => "Objet principal : la zone dominante montre ce que l’utilisateur regarde 80 % du temps ; le reste est secondaire (colonne latérale, panneau, barre du haut).".to_string(),
+    }
+}
+
+/// Les réponses de l’agent à l’auto-revue (`verify --review`) : `{ critère: { ok, pourquoi } }`. Rend les critères à
+/// « non », ou l’erreur qui dit ce qui manque.
+pub fn read_review(review: &Value) -> Result<Vec<String>, String> {
+    let Some(answers) = review.as_object() else {
+        return Err("`review` doit être un objet `{ \"critère\": { \"ok\": true, \"pourquoi\": \"…\" } }`.".into());
+    };
+    let expected: Vec<&str> = CRITERION_IDS.iter().copied().chain([MAIN_OBJECT_ID]).collect();
+    let mut missing = Vec::new();
+    let mut no = Vec::new();
+    for id in &expected {
+        let answer = answers.get(*id);
+        let ok = answer.and_then(|answer| answer.get("ok")).and_then(Value::as_bool);
+        let why = answer.and_then(|answer| answer.get("pourquoi")).and_then(Value::as_str).map(str::trim).unwrap_or("");
+        match ok {
+            Some(_) if why.chars().count() < 8 => missing.push(format!("{id} (sans `pourquoi`)")),
+            Some(true) => {}
+            Some(false) => no.push(format!("{id} : {why}")),
+            None => missing.push((*id).to_string()),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "Réponses incomplètes : {}. Réponds à chaque critère de `selfReview.answer`, avec `ok` et un `pourquoi` qui dit ce que tu vois sur la capture.",
+            missing.join(", ")
+        ));
+    }
+    Ok(no)
+}
+
+/// Le gabarit de réponse rendu avec la capture : chaque critère, à remplir.
+pub fn answer_template() -> Value {
+    let mut template = serde_json::Map::new();
+    for id in CRITERION_IDS.iter().copied().chain([MAIN_OBJECT_ID]) {
+        template.insert(id.to_string(), json!({ "ok": "oui ou non (true / false)", "pourquoi": "ce que tu vois sur la capture" }));
+    }
+    Value::Object(template)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_plan_trouve_le_composant_le_plus_proche() {
+        assert!(components().contains(&"ArtifactPreview"), "socle-ui 1.85 : ArtifactPreview au catalogue");
+        assert!(components().contains(&"AgentConversation"), "composant d’Alfred lu dans le kit");
+        assert_eq!(closest("SlideDeck"), Some("ArtifactPreview"));
+        assert_eq!(closest("ChatPanel"), Some("AgentConversation"));
+        assert_eq!(closest("Buton"), Some("Button"), "faute de frappe");
+        let plan = LayoutPlan::check("x".into(), vec![], "Atelier".into(), vec!["<Page>".into(), "PdfViewer".into()]).unwrap();
+        assert_eq!(plan.missing, vec![MissingComponent { name: "PdfViewer".into(), closest: Some("DocumentViewer".into()) }]);
+        assert!(LayoutPlan::check(" ".into(), vec![], "Atelier".into(), vec![]).is_err(), "objet principal vide");
+    }
+
+    #[test]
+    fn l_auto_revue_veut_chaque_critere_avec_sa_raison() {
+        let mut answers = serde_json::Map::new();
+        for id in CRITERION_IDS.iter().copied().chain([MAIN_OBJECT_ID]) {
+            answers.insert(id.into(), json!({ "ok": true, "pourquoi": "vu sur la capture" }));
+        }
+        assert_eq!(read_review(&Value::Object(answers.clone())), Ok(vec![]));
+        answers.insert(MAIN_OBJECT_ID.into(), json!({ "ok": false, "pourquoi": "le chat prend la moitié" }));
+        assert_eq!(read_review(&Value::Object(answers.clone())).unwrap().len(), 1);
+        answers.insert("etats".into(), json!({ "ok": true, "pourquoi": "oui" }));
+        assert!(read_review(&Value::Object(answers.clone())).unwrap_err().contains("etats (sans `pourquoi`)"));
+        answers.remove("themes");
+        assert!(read_review(&Value::Object(answers)).unwrap_err().contains("themes"));
+        assert!(read_review(&json!("oui")).is_err());
+    }
 
     #[test]
     fn lit_les_recettes_de_la_version_installee() {

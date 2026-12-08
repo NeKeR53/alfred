@@ -52,6 +52,11 @@ export interface FrameIdentity {
   /** Cadre invisible chargé pour une capture de l’agent : il lit la recherche de la page sans prendre la barre. */
   capture?: boolean;
   /**
+   * Cadre d’essai de l’agent (`alfred verify` appuie l’action principale) : ses lectures passent, ses écritures et ses
+   * gestes ne partent pas ; ils sont notés (`takeDryRunRecord`). La coquille le fixe, jamais le cadre.
+   */
+  dryRun?: boolean;
+  /**
    * Panneau capturé par l’agent avec un élément choisi (`selection` de `page_screenshot`) : il le reçoit à la place
    * de la sélection publiée par la page affichée.
    */
@@ -434,6 +439,86 @@ function pageTitle(identity: FrameIdentity): string {
   return `La page « ${title ?? reference} »`;
 }
 
+/** Demandes sans effet, permises telles quelles à un cadre d’essai (`dryRun`). */
+const DRY_RUN_READS = new Set([
+  "shell.context",
+  "shell.state.get",
+  "shell.search.declare",
+  "shell.search.set",
+  "shell.search.remove",
+  "shell.summary.set",
+  "shell.actions.set",
+  "menu.sections",
+  "menu.takeActions",
+  "states.watch",
+  "states.unwatch",
+  "states.get",
+  "states.subscribe",
+  "states.unsubscribe",
+  "db.query",
+  "agents.list",
+  "files.list",
+  "files.get",
+  "files.read",
+  "files.readText",
+  "files.dataUrl",
+  "folders.list",
+  "folders.get",
+  "folders.entries",
+  "folders.stat",
+  "folders.readText",
+  "folders.readFile",
+  "git.repositories",
+  "git.status",
+  "git.branches",
+  "git.tags",
+  "git.log",
+  "git.compare",
+  "git.diff",
+  "git.show",
+  "history.list",
+  "jobs.list",
+  "jobs.get",
+  "search.query",
+  "semantic.search",
+  "semantic.status",
+  "clients.instances",
+  "clients.params",
+]);
+
+/** Ce qu’un cadre d’essai a demandé sans que rien ne parte : écritures et gestes, puis notifications d’erreur. */
+export interface DryRunRecord {
+  intercepted: string[];
+  errors: string[];
+}
+
+const dryRuns = new Map<string, DryRunRecord>();
+
+function dryRunOf(reference: string): DryRunRecord {
+  let record = dryRuns.get(reference);
+  if (!record) {
+    record = { intercepted: [], errors: [] };
+    dryRuns.set(reference, record);
+  }
+  return record;
+}
+
+/** Rend et oublie ce qu’a demandé le cadre d’essai de la page `reference`. */
+export function takeDryRunRecord(reference: string): DryRunRecord {
+  const record = dryRuns.get(reference) ?? { intercepted: [], errors: [] };
+  dryRuns.delete(reference);
+  return record;
+}
+
+/** Une lecture de fonction (`effect: "read"`) passe ; une écriture, ou une fonction sans effet déclaré, non. */
+function readsOnly(identity: FrameIdentity, params: Params): boolean {
+  const name = String(params.function ?? "");
+  const reference = name.includes("/") ? name : `${identity.module}/${name}`;
+  return (
+    useShell.getState().snapshot?.functions.find((declared) => declared.reference === reference)?.effect === "read"
+  );
+}
+
 export async function handleFrameRequest(
   identity: FrameIdentity,
   method: string,
@@ -442,6 +527,16 @@ export async function handleFrameRequest(
   push?: FramePush,
 ): Promise<unknown> {
   if (identity.module === MOCKUP_MODULE) return answerMockup(method, () => frameContext(identity));
+  // Cadre d’essai : rien ne change chez l’utilisateur. Une notification d’erreur est l’échec de l’action essayée.
+  if (identity.dryRun && !DRY_RUN_READS.has(method) && !(method === "functions.call" && readsOnly(identity, params))) {
+    const record = dryRunOf(identity.reference);
+    if (method === "shell.notify" && params.tone === "error") {
+      record.errors.push([params.title, params.description].filter(Boolean).map(String).join(" : ").slice(0, 300));
+    } else if (record.intercepted.length < 20) {
+      record.intercepted.push(method);
+    }
+    return null;
+  }
   // Le backend reçoit la page déclarée (les accords valent pour toutes ses instances) et, à part, son instance.
   const subject = {
     kind: identity.kind,

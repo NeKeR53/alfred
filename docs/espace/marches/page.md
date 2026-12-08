@@ -12,9 +12,9 @@ Ce qu’il te faut pour écrire la page : les règles, `docs/alfred/guides/regle
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.
    La sortie donne `page` (« module/page »), `file` (le fichier à écrire) et `recipes`.
-3. Lis `docs/alfred/guides/regles-page.md` et la recette la plus proche (`recipes`), puis écris la migration `modules/<module>/migrations/0001_<nom>.sql` si la page garde des données, et le fichier `file`. Tables préfixées par le module (`memo_`).
-4. `alfred verify <module/page>` (ajoute `--examples true` si la page n’a pas de données) : `check`, capture, console. Ouvre la capture, réponds à `selfReview`, corrige ce qu’il signale.
-5. Après tes corrections, relance `alfred verify <module/page>`.
+3. Lis `docs/alfred/guides/regles-page.md` (d'abord « Composer une page ») et la recette la plus proche (`recipes`). Déclare le plan : `alfred layout_plan --page <module/page> --main "<objet principal, composant>" --recipe <recette> --components '[…]'`. Un composant manque (`missing`) : dis-le en une phrase, prends `closest`. Puis écris la migration `modules/<module>/migrations/0001_<nom>.sql` si la page garde des données, et le fichier `file`. Tables préfixées par le module (`memo_`).
+4. `alfred verify <module/page>` (ajoute `--examples true` si la page n’a pas de données) : `check`, capture, essai de l'action principale, console. Il rend au mieux « Contrôlé ». Ouvre la capture, juge chaque critère de `selfReview.answer`, corrige les « non » et ce qu’il signale.
+5. Après tes corrections, relance `alfred verify <module/page>`. Quand tout est à oui : `alfred verify <module/page> --review '{"recette":{"ok":true,"pourquoi":"…"},…}'`. Il rend « Vérifié » seulement si tes réponses sont toutes à oui.
 6. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où le trouver (« Menu → Mémo »), la phrase `report` de `verify` telle quelle, ce qui reste.
 
 ## Exemple complet
@@ -89,7 +89,7 @@ export default function Memo() {
 }
 ```
 
-Puis `alfred verify memo/memo --examples true` → `verified: true` ; le compte rendu cite « Vérifié : `check` sans erreur ; capture prise, console sans erreur. »
+Puis `alfred verify memo/memo --examples true` → `controlled: true`, « Contrôlé : … ». La capture ouverte, chaque critère jugé : `alfred verify memo/memo --examples true --review '{…}'` → `verified: true` ; le compte rendu cite « Vérifié : `check` sans erreur ; capture prise, console sans erreur ; action principale « Nouvelle note » essayée sans erreur ; auto-revue : 9 critères à oui. »
 
 ## Pour aller plus loin
 

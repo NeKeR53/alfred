@@ -64,6 +64,7 @@ export function PageFrame({
   view = null,
   shown = true,
   selection,
+  dryRun = false,
 }: {
   page: ResolvedPage;
   kind: "page" | "panel";
@@ -80,6 +81,8 @@ export function PageFrame({
   shown?: boolean;
   /** Panneau capturé par l’agent : l’élément choisi qu’il montre (à la place de la sélection de la page). */
   selection?: { value: unknown };
+  /** Cadre d’essai de l’agent (`alfred verify`) : ses écritures ne partent pas (`FrameIdentity.dryRun`). */
+  dryRun?: boolean;
 }) {
   const info = useShell((state) => state.info);
   // Le code du module a changé (l’agent l’a réécrit) : ses pages se rechargent, et seulement elles. Le menu réordonné,
@@ -114,6 +117,7 @@ export function PageFrame({
     capture,
     viewJson,
     selectionJson,
+    dryRun,
   ]);
   const identityRef = useRef<FrameIdentity | null>(null);
   const next: FrameIdentity = {
@@ -126,6 +130,7 @@ export function PageFrame({
     ...(accountsKey !== "{}" ? { accounts: JSON.parse(accountsKey) as Record<string, string> } : {}),
     ...(examples ? { examples: true } : {}),
     ...(capture ? { capture: true } : {}),
+    ...(capture && dryRun ? { dryRun: true } : {}),
     ...(viewJson ? { view: JSON.parse(viewJson) as FrameIdentity["view"] } : {}),
     ...(selectionJson ? { selection: JSON.parse(selectionJson) as FrameIdentity["selection"] } : {}),
   };

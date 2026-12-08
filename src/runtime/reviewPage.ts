@@ -261,7 +261,7 @@ function pageBackground(doc: Document): Rgba {
 }
 
 /** Couleur d’un bouton plein : `--primary`, lu sur une sonde. */
-function primaryColor(doc: Document): string | null {
+export function primaryColor(doc: Document): string | null {
   const view = doc.defaultView;
   if (!view || !doc.body) return null;
   const probe = doc.createElement("div");

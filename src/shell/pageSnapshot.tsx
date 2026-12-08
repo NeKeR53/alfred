@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { OffscreenStage } from "socle-ui";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage } from "../sdk/protocol";
+import { takeDryRunRecord } from "./frameBridge";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogEntry, frameLogs, readFrameLogs } from "./frameLogs";
 import { type MockupRequest, mockupPage, mockupReference } from "./mockups";
@@ -135,6 +136,8 @@ interface HiddenPage {
   viewport?: Viewport;
   /** Panneau : l’élément choisi qu’il montre pendant la capture. */
   selection?: { value: unknown };
+  /** Cadre d’essai : ses écritures ne partent pas (`alfred verify` appuie l’action principale). */
+  dryRun?: boolean;
 }
 
 function setHidden(next: HiddenPage[]) {
@@ -197,7 +200,7 @@ function waitTarget(reference: string, timeout: number, examples: boolean, token
 
 let sequence = 0;
 
-type FrameRequest = "describe" | "screenshot" | "inspect" | "review";
+type FrameRequest = "describe" | "screenshot" | "inspect" | "review" | "press";
 
 /** Attend que la page n’ait plus de requête en cours depuis `QUIET_MS`, au plus `QUIET_MAX_MS`. */
 async function waitQuiet(target: Target) {
@@ -248,7 +251,15 @@ async function askFrame(
   extra: Record<string, unknown>,
   timeout: number,
   examples = false,
-  options: { viewport?: Viewport; quiet?: boolean; selection?: { value: unknown }; mockup?: MockupRequest } = {},
+  options: {
+    viewport?: Viewport;
+    quiet?: boolean;
+    selection?: { value: unknown };
+    mockup?: MockupRequest;
+    dryRun?: boolean;
+    /** Après la réponse, attendre que la page n’ait plus de requête en cours (suite d’un appui). */
+    quietAfter?: boolean;
+  } = {},
 ): Promise<{ located: NonNullable<ReturnType<typeof findPage>>; displayed: boolean; answer: Record<string, unknown> }> {
   const located: ReturnType<typeof findPage> = options.mockup
     ? { page: mockupPage(options.mockup), kind: options.mockup.panel ? "panel" : "page" }
@@ -258,7 +269,7 @@ async function askFrame(
   // Un élément choisi pour un panneau se montre toujours dans un cadre invisible : l’écran de l’utilisateur ne bouge pas.
   const selection = located.kind === "panel" ? options.selection : undefined;
   const visible =
-    options.viewport || selection
+    options.viewport || selection || options.dryRun
       ? undefined
       : [...targets].find(
           (target) =>
@@ -278,11 +289,13 @@ async function askFrame(
           ...(examples ? { examples: true } : {}),
           ...(options.viewport ? { viewport: options.viewport } : {}),
           ...(selection ? { selection } : {}),
+          ...(options.dryRun ? { dryRun: true } : {}),
         },
       ]);
       target = await waitTarget(reference, timeout, examples, token);
     }
     const payload = await request(target, name, extra, timeout, options.quiet === true);
+    if (options.quietAfter) await waitQuiet(target);
     return { located, displayed: visible !== undefined, answer: (payload ?? {}) as Record<string, unknown> };
   } finally {
     if (token) setHidden(hiddenPages.filter((item) => item.token !== token));
@@ -387,6 +400,46 @@ export async function screenshotPage(
     width: image.width,
     height: image.height,
     clipped: image.clipped,
+    runtimeError: frameErrors.get(reference) ?? null,
+  };
+}
+
+/** Ce que rend l’essai de l’action principale (`alfred verify`). */
+export interface PagePressResult {
+  page: string;
+  /** Libellé du bouton appuyé ; `null` : la page n’a pas d’action principale visible. */
+  pressed: string | null;
+  /** Écritures et gestes demandés par l’action, qui ne sont pas partis (cadre d’essai). */
+  intercepted: string[];
+  /** Notifications d’erreur de la page pendant l’essai (`notifyActionError`). */
+  errors: string[];
+  runtimeError: unknown;
+}
+
+/**
+ * Appuie l’action principale de la page dans un cadre d’essai invisible : ses lectures passent, ses écritures ne
+ * partent pas. Les erreurs de console de l’essai vont au journal de la page, comme pour une capture.
+ */
+export async function pressPrimaryAction(
+  reference: string,
+  options: { examples?: boolean; selection?: { value: unknown } } = {},
+  timeout = 15_000,
+): Promise<PagePressResult> {
+  takeDryRunRecord(reference);
+  const { answer } = await askFrame(reference, "press", {}, timeout, options.examples === true, {
+    selection: options.selection,
+    quiet: true,
+    dryRun: true,
+    quietAfter: true,
+  });
+  if (typeof answer.error === "string") throw new Error(`Essai impossible : ${bounded(answer.error, 500)}`);
+  const press = (answer.press ?? {}) as Record<string, unknown>;
+  const record = takeDryRunRecord(reference);
+  return {
+    page: reference,
+    pressed: typeof press.pressed === "string" ? bounded(press.pressed, 120) : null,
+    intercepted: record.intercepted,
+    errors: record.errors,
     runtimeError: frameErrors.get(reference) ?? null,
   };
 }
@@ -576,6 +629,7 @@ export function SnapshotFrames() {
             token={item.token}
             examples={item.examples === true}
             selection={item.selection}
+            dryRun={item.dryRun === true}
           />
         </OffscreenStage.Viewport>
       ))}
