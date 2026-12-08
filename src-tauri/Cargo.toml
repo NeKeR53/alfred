@@ -82,6 +82,8 @@ tokenizers = { version = "0.22", default-features = false, features = ["fancy-re
 trash = "5"
 # Voix d'Alfred : Qwen3-TTS en C++ (crates/qwentts-sys), et lecture de l'enregistrement à cloner.
 qwentts-sys = { path = "crates/qwentts-sys" }
+# Compréhension des images : Qwen-VL par llama.cpp et libmtmd (crates/llamavl-sys).
+llamavl-sys = { path = "crates/llamavl-sys" }
 hound = "3.5"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico"] }
 quick-xml = "0.42"

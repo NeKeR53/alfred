@@ -803,6 +803,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &[],
         ),
+        tool(
+            "look_at_image",
+            "Regarde une image de l’ordinateur (photo, schéma, graphique, capture d’écran, maquette) avec la compréhension des images d’Alfred : sans `question`, une description en français ; avec, la réponse (« que montre ce graphique ? », « quel message d’erreur sur cette capture ? »). Calcul local (Qwen-VL) ou par le service d’IA choisi par l’utilisateur ; quelques secondes. Pour lire un texte exact, l’OCR (`documents.extractText` dans une fonction) est plus sûr.",
+            json!({
+                "path": { "type": "string", "description": "Chemin absolu de l’image (PNG, JPEG, WebP, GIF)." },
+                "question": { "type": "string", "description": "Question sur l’image ; omise, l’image est décrite." },
+            }),
+            &["path"],
+        ),
         tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `toValidate`, `invalid`) et leur dernier passage.", json!({}), &[]),
         tool(
             "remove_automation",
@@ -1712,6 +1721,10 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
         "create_automation" => crate::automations::agent_save(state, args),
         "list_automations" => crate::automations::agent_list(state),
+        "look_at_image" => {
+            let command = if args.get("question").and_then(Value::as_str).is_some_and(|question| !question.trim().is_empty()) { "vision.ask" } else { "vision.describe" };
+            delegated(crate::vision::handle(state, command, args).await)
+        }
         "remove_automation" => crate::automations::agent_remove(state, args),
         "grant_access" => crate::agent_setup::grant_access(state, args),
         "connect_client" => crate::agent_setup::connect_client(state, args).await,

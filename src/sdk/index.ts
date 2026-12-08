@@ -773,6 +773,38 @@ export const documents = {
   },
 };
 
+/**
+ * Compréhension des images : décrire une photo, un schéma, un graphique ou une capture d’écran, ou répondre à une
+ * question dessus. Calculée sur l’ordinateur (modèle Qwen-VL, à télécharger dans Réglages → Général) ou par le
+ * service d’IA choisi par l’utilisateur. Compter quelques secondes par image sur la carte graphique, bien plus sur le
+ * processeur : une série d’images se traite dans une tâche de fond (`jobs`).
+ */
+export const vision = {
+  /**
+   * Description en français d’une image du module (fichier par son `id`), terminée par une ligne « Mots-clés : ».
+   * Gardée par empreinte de l’image : la même image n’est pas décrite deux fois (`cached`).
+   */
+  describe(id: string): Promise<VisionReply & { cached: boolean }> {
+    return request("vision.describe", { id });
+  },
+  /** Réponse à une question sur une image du module (« Combien de pièces sur ce plan ? »). */
+  ask(id: string, question: string): Promise<VisionReply> {
+    return request("vision.ask", { id, question });
+  },
+  /** Un moteur est-il prêt pour ce module ? `where` : `local` ou `remote`. */
+  status(): Promise<{ ready: boolean; where: "local" | "remote" | null; model: string | null }> {
+    return request("vision.status", {});
+  },
+};
+
+/** Réponse de `vision.describe` et `vision.ask`. */
+export interface VisionReply {
+  text: string;
+  /** Le modèle qui a répondu (« Qwen3-VL 4B », ou « modèle (hôte) » pour un service). */
+  model: string;
+  seconds: number;
+}
+
 /** Diapositive d’une présentation produite par `documents.pptx`. */
 export interface DocumentSlide {
   title?: string;
@@ -796,6 +828,13 @@ export interface ExtractedText {
   unreadPages?: number[];
   /** Noms des feuilles d’un classeur, dans l’ordre du texte. */
   sheets?: string[];
+  /**
+   * Image presque sans texte (photo, schéma) : sa description, si la compréhension des images est réglée. Elle est
+   * aussi ajoutée à `text` (« Description de l’image : … »), pour que l’image se retrouve par la recherche.
+   */
+  description?: string;
+  /** La description a échoué (service injoignable, réglage illisible) : `text` n’a que l’OCR. */
+  descriptionError?: string;
 }
 
 /** Ligne lue par `documents.ocr` dans une image. */

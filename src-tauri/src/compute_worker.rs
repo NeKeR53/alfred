@@ -76,11 +76,16 @@ impl Worker {
     }
 
     pub fn call(&self, args: &Value) -> Result<Value, Failure> {
+        self.call_for(args, WORKER_REPLY)
+    }
+
+    /// Comme [`Worker::call`], avec un délai de réponse à soi (un calcul long sur le processeur, une image).
+    pub fn call_for(&self, args: &Value, timeout: std::time::Duration) -> Result<Value, Failure> {
         use std::io::Write;
         let crashed = || Failure::Crashed("le processus de calcul s’est arrêté".into());
         let mut pipes = self.pipes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         writeln!(pipes.input, "{args}").and_then(|()| pipes.input.flush()).map_err(|_| crashed())?;
-        let reply = pipes.replies.recv_timeout(WORKER_REPLY).map_err(|_| crashed())?;
+        let reply = pipes.replies.recv_timeout(timeout).map_err(|_| crashed())?;
         let mut reply: Value = serde_json::from_str(&reply).map_err(|_| crashed())?;
         match reply.get_mut("result") {
             Some(result) => Ok(result.take()),
