@@ -18,6 +18,8 @@ export interface LocalModel {
   damaged?: string | null;
   /** Révision installée, en court (`614241f`). */
   revision?: string | null;
+  /** Modèle plus ancien qui sert en attendant le téléchargement de `model` (recherche par le sens). */
+  current?: string | null;
 }
 
 export type SemanticModel = LocalModel;
@@ -145,7 +147,10 @@ export function useSemanticSection(): SettingsSection {
         return `Installé. Les données des modules s’indexent en arrière-plan.${model.revision ? ` Version ${model.revision}.` : ""}`;
       if (model?.status === "downloading") return `Téléchargement en cours${progress ? ` : ${progress}` : "…"}`;
       if (model?.status === "damaged" && model.damaged) return model.damaged;
-      return `Environ ${model?.sizeMb ?? 470} Mo à télécharger une seule fois (${model?.model ?? "multilingual-e5-small"}, français compris).`;
+      const size = `Environ ${model?.sizeMb ?? 2270} Mo à télécharger une seule fois (${model?.model ?? "BAAI/bge-m3"}, français compris).`;
+      if (model?.current)
+        return `La recherche utilise ${model.current}. Un modèle plus précis est disponible : ${size} Les données se réindexent ensuite en arrière-plan.`;
+      return size;
     },
   });
 }

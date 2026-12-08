@@ -4,7 +4,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 
 | Rubrique | Modèle | Taille | Téléchargé par |
 | --- | --- | --- | --- |
-| Recherche par le sens (Réglages → Général) | `intfloat/multilingual-e5-small` | 470 Mo | Alfred |
+| Recherche par le sens (Réglages → Général) | `BAAI/bge-m3` (avant : `intfloat/multilingual-e5-small`, 470 Mo, qui sert tant que bge-m3 n’est pas téléchargé) | 2,3 Go | Alfred |
 | Décisions locales, `ai.decide` (Réglages → Général) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |

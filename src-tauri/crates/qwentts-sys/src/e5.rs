@@ -12,6 +12,14 @@ pub struct E5Shape {
     pub layers: usize,
     pub positions: usize,
     pub eps: f32,
+    /// Types de segment (2 pour BERT, 1 pour XLM-RoBERTa).
+    pub token_types: usize,
+    /// Position du premier jeton : 0 pour BERT, `pad_token_id + 1` pour XLM-RoBERTa.
+    pub position_offset: usize,
+    /// Vecteur du premier jeton (bge-m3) ; sinon moyenne des jetons (e5).
+    pub cls: bool,
+    /// Matrices en demi-précision sur la carte.
+    pub half: bool,
 }
 
 #[repr(C)]
@@ -22,9 +30,13 @@ pub(crate) struct E5Config {
     layers: i32,
     positions: i32,
     eps: f32,
+    token_types: i32,
+    position_offset: i32,
+    cls: i32,
+    half: i32,
 }
 
-/// Le modèle de la recherche par le sens chargé : les jetons et leurs plongements restent à l'appelant.
+/// L'encodeur de la recherche par le sens chargé : les jetons et leurs plongements restent à l'appelant.
 pub struct E5 {
     api: Api,
     context: *mut c_void,
@@ -45,6 +57,10 @@ impl E5 {
             layers: shape.layers as i32,
             positions: shape.positions as i32,
             eps: shape.eps,
+            token_types: shape.token_types as i32,
+            position_offset: shape.position_offset as i32,
+            cls: i32::from(shape.cls),
+            half: i32::from(shape.half),
         };
         let mut weight: &mut dyn FnMut(&str) -> Option<Vec<f32>> = &mut weight;
         // SAFETY : la configuration et la fermeture vivent pendant l'appel.
@@ -61,16 +77,22 @@ impl E5 {
         unsafe { CStr::from_ptr((self.api.e5_device)(self.context)) }.to_string_lossy().into_owned()
     }
 
-    /// Le vecteur normalisé d'un texte, d'après les plongements de ses jetons (longueur × largeur).
-    pub fn embed(&self, embeddings: &[f32]) -> Result<Vec<f32>, String> {
-        let length = embeddings.len() / self.shape.width;
-        if length == 0 || length > self.shape.positions || embeddings.len() != length * self.shape.width {
+    /// Les vecteurs normalisés d'un lot de textes, d'après les plongements de leurs jetons, bout à bout
+    /// (somme des `lengths` × largeur). Un vecteur par texte.
+    pub fn embed(&self, embeddings: &[f32], lengths: &[usize]) -> Result<Vec<Vec<f32>>, String> {
+        let width = self.shape.width;
+        let total: usize = lengths.iter().sum();
+        let fits = |length: &usize| *length > 0 && length + self.shape.position_offset <= self.shape.positions;
+        if lengths.is_empty() || !lengths.iter().all(fits) || embeddings.len() != total * width {
             return Err("texte invalide".into());
         }
-        let mut out = vec![0.0; self.shape.width];
+        let sizes: Vec<i32> = lengths.iter().map(|length| *length as i32).collect();
+        let mut out = vec![0.0; lengths.len() * width];
         // SAFETY : tailles vérifiées ci-dessus.
-        let done = unsafe { (self.api.e5_run)(self.context, embeddings.as_ptr(), length as c_int, out.as_mut_ptr()) };
-        if done { Ok(out) } else { Err(api_error(self.api.e5_last_error)) }
+        let done = unsafe {
+            (self.api.e5_run)(self.context, embeddings.as_ptr(), sizes.as_ptr(), sizes.len() as c_int, out.as_mut_ptr())
+        };
+        if done { Ok(out.chunks(width).map(<[f32]>::to_vec).collect()) } else { Err(api_error(self.api.e5_last_error)) }
     }
 }
 

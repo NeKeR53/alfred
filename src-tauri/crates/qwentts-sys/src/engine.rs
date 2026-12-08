@@ -121,7 +121,7 @@ api! {
     laya_free: fn(*mut c_void);
     laya_last_error: fn() -> *const c_char;
     e5_init: fn(*const E5Config, bool, c_int, WeightCb, *mut c_void) -> *mut c_void;
-    e5_run: fn(*mut c_void, *const f32, c_int, *mut f32) -> bool;
+    e5_run: fn(*mut c_void, *const f32, *const i32, c_int, *mut f32) -> bool;
     e5_device: fn(*const c_void) -> *const c_char;
     e5_free: fn(*mut c_void);
     e5_last_error: fn() -> *const c_char;

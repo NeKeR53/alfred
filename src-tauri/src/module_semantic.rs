@@ -1,10 +1,12 @@
 //! Recherche sémantique : retrouver des lignes par le sens (« facture d’électricité » trouve « note EDF de mars »),
 //! sans que les données quittent l’ordinateur. Le module déclare ses index dans `semantic` de `module.json` ;
-//! Alfred calcule pour chaque ligne un vecteur avec un modèle local (multilingual-e5-small, français compris, lancé
-//! en Rust par candle), le range dans la base de l’espace, et compare la question à toutes les lignes.
+//! Alfred calcule pour chaque ligne un vecteur avec un modèle local (bge-m3, français compris ; calculé par ggml sur la
+//! carte graphique, par paquets), le range dans la base de l’espace, et compare la question à toutes les lignes.
 //!
-//! Le modèle (environ 470 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général. Des
-//! déclencheurs d’Alfred mettent chaque ligne écrite en file ; une boucle de fond calcule les vecteurs en attente.
+//! Le modèle (environ 2,3 Go) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général ; tant
+//! qu’il manque, multilingual-e5-small sert s’il est installé. Des déclencheurs d’Alfred mettent chaque ligne écrite
+//! en file ; une boucle de fond calcule les vecteurs en attente. L’index note son modèle : un autre modèle le fait
+//! recalculer en entier.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,20 +22,66 @@ use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
 use crate::compute_worker::{Failure, Worker};
 use crate::state::AppState;
 
-const MODEL: &str = "intfloat/multilingual-e5-small";
-const MODEL_DIR: &str = "multilingual-e5-small";
-/// Le modèle, à la dernière révision annoncée par la source (voir `model_files`).
-const SPEC: crate::model_files::ModelSpec = crate::model_files::ModelSpec {
-    repo: MODEL,
-    legacy_dir: MODEL_DIR,
-    // Révision que figeaient les versions précédentes d’Alfred.
-    legacy_revision: "614241f622f53c4eeff9890bdc4f31cfecc418b3",
-    files: &["config.json", "tokenizer.json", "model.safetensors"],
-};
-/// Taille annoncée à l’utilisateur avant le téléchargement.
-pub const MODEL_SIZE_MB: u64 = 470;
-const BATCH: usize = 16;
+/// Les modèles connus, du préféré au plus ancien. Le premier installé sert ; « Télécharger » prend le premier.
+///
+/// bge-m3 (XLM-RoBERTa, 1024 dimensions) : sur un banc de 36 questions sur des documents réels en français, le bon
+/// fichier vient en tête 72 % des fois, contre 61 % avec multilingual-e5-small, et figure dans les trois premiers
+/// 86 % des fois, contre 72 %. Il pèse 2,3 Go au lieu de 470 Mo.
+const MODELS: [Model; 2] = [
+    Model {
+        spec: crate::model_files::ModelSpec {
+            repo: "BAAI/bge-m3",
+            legacy_dir: "bge-m3",
+            legacy_revision: "5617a9f61b028005a4858fdac845db406aefb181",
+            files: &["config.json", "tokenizer.json", "pytorch_model.bin"],
+        },
+        size_mb: 2_270,
+        prefixes: None,
+        cls: true,
+    },
+    Model {
+        spec: crate::model_files::ModelSpec {
+            repo: "intfloat/multilingual-e5-small",
+            legacy_dir: "multilingual-e5-small",
+            // Révision que figeaient les versions précédentes d’Alfred.
+            legacy_revision: "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+            files: &["config.json", "tokenizer.json", "model.safetensors"],
+        },
+        size_mb: 470,
+        prefixes: Some(("query: ", "passage: ")),
+        cls: false,
+    },
+];
+/// Modèle des vecteurs calculés avant qu’Alfred ne note le modèle de l’index.
+const FIRST_MODEL: &str = "intfloat/multilingual-e5-small";
+
+/// Un modèle de la recherche par le sens.
+pub struct Model {
+    spec: crate::model_files::ModelSpec,
+    /// Taille annoncée à l’utilisateur avant le téléchargement.
+    size_mb: u64,
+    /// Préfixes de la question et du passage (e5) ; aucun pour bge-m3.
+    prefixes: Option<(&'static str, &'static str)>,
+    /// Vecteur du premier jeton (bge-m3) ; sinon moyenne des jetons (e5).
+    cls: bool,
+}
+
+impl Model {
+    fn prefix(&self, query: bool) -> &'static str {
+        self.prefixes.map_or("", |(question, passage)| if query { question } else { passage })
+    }
+
+    fn of(repo: &str) -> Option<&'static Model> {
+        MODELS.iter().find(|model| model.spec.repo == repo)
+    }
+}
+
+const BATCH: usize = 32;
 const MAX_TOKENS: usize = 512;
+/// Jetons d’un passage de calcul sur la carte : les textes courts y sont mis bout à bout. Au-delà, le masque
+/// (longueur²) coûte plus que le lot ne fait gagner : mesuré sur bge-m3, 2 048 jetons donnent 20 passages/s contre
+/// 33 un par un.
+const PACK_TOKENS: usize = 512;
 const MAX_RESULTS: usize = 100;
 
 fn quoted(name: &str) -> String {
@@ -48,40 +96,112 @@ fn literal(text: &str) -> String {
 // Modèle
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Calcule des vecteurs normalisés. `query` : une question (préfixe « query: ») ; sinon un passage indexé.
+/// Calcule des vecteurs normalisés. `query` : une question ; sinon un passage indexé.
 pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
-}
-
-struct E5 {
-    model: candle_transformers::models::bert::BertModel,
-    tokenizer: tokenizers::Tokenizer,
+    /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
+    fn model(&self) -> &str;
 }
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Modèle de recherche sémantique : {error}"))
 }
 
-impl E5 {
-    fn load(dir: &Path) -> AppResult<Self> {
-        use candle_core::{DType, Device};
-        let config: candle_transformers::models::bert::Config =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("config.json"))?).map_err(model_error)?;
-        let tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).map_err(model_error)?;
-        let weights = std::fs::read(dir.join("model.safetensors"))?;
-        let vb = candle_nn::VarBuilder::from_buffered_safetensors(weights, DType::F32, &Device::Cpu).map_err(model_error)?;
-        let model = candle_transformers::models::bert::BertModel::load(vb, &config).map_err(model_error)?;
-        Ok(E5 { model, tokenizer })
+/// Ce que la configuration du modèle dit de son architecture.
+#[derive(serde::Deserialize)]
+struct Config {
+    hidden_size: usize,
+    num_attention_heads: usize,
+    intermediate_size: usize,
+    num_hidden_layers: usize,
+    max_position_embeddings: usize,
+    layer_norm_eps: f64,
+    hidden_act: String,
+    #[serde(default)]
+    model_type: String,
+    #[serde(default = "two")]
+    type_vocab_size: usize,
+    #[serde(default)]
+    pad_token_id: u32,
+}
+
+fn two() -> usize {
+    2
+}
+
+impl Config {
+    fn read(dir: &Path) -> AppResult<(Self, String)> {
+        let text = std::fs::read_to_string(dir.join("config.json"))?;
+        Ok((serde_json::from_str(&text).map_err(model_error)?, text))
+    }
+
+    fn roberta(&self) -> bool {
+        self.model_type == "xlm-roberta"
+    }
+
+    /// Position du premier jeton : XLM-RoBERTa numérote après le jeton de remplissage.
+    fn position_offset(&self) -> usize {
+        if self.roberta() { self.pad_token_id as usize + 1 } else { 0 }
     }
 }
 
-impl Embedder for E5 {
+/// Le découpeur en jetons du modèle. Un long texte est coupé à `MAX_TOKENS` jetons, marques de début et de fin
+/// comprises, comme le fait sentence-transformers : le vecteur est celui de la référence.
+fn tokenizer(dir: &Path) -> AppResult<tokenizers::Tokenizer> {
+    let mut tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).map_err(model_error)?;
+    tokenizer
+        .with_truncation(Some(tokenizers::TruncationParams { max_length: MAX_TOKENS, ..Default::default() }))
+        .map_err(model_error)?;
+    tokenizer.with_padding(None);
+    Ok(tokenizer)
+}
+
+/// Les poids du modèle, en safetensors ou au format de PyTorch (`pytorch_model.bin`, lu sans Python).
+fn weights(dir: &Path) -> AppResult<std::collections::HashMap<String, candle_core::Tensor>> {
+    let safetensors = dir.join("model.safetensors");
+    if safetensors.is_file() {
+        return candle_core::safetensors::load(safetensors, &candle_core::Device::Cpu).map_err(model_error);
+    }
+    Ok(candle_core::pickle::read_all(dir.join("pytorch_model.bin")).map_err(model_error)?.into_iter().collect())
+}
+
+/// Calcul dans Alfred avec candle, en dernier recours.
+struct Candle {
+    model: CandleModel,
+    tokenizer: tokenizers::Tokenizer,
+    info: &'static Model,
+    pad: u32,
+}
+
+enum CandleModel {
+    Bert(candle_transformers::models::bert::BertModel),
+    Roberta(candle_transformers::models::xlm_roberta::XLMRobertaModel),
+}
+
+impl Candle {
+    fn load(dir: &Path, info: &'static Model) -> AppResult<Self> {
+        use candle_core::{DType, Device};
+        let (config, text) = Config::read(dir)?;
+        let tokenizer = tokenizer(dir)?;
+        let vb = candle_nn::VarBuilder::from_tensors(weights(dir)?, DType::F32, &Device::Cpu);
+        let model = if config.roberta() {
+            let config = serde_json::from_str(&text).map_err(model_error)?;
+            CandleModel::Roberta(candle_transformers::models::xlm_roberta::XLMRobertaModel::new(&config, vb).map_err(model_error)?)
+        } else {
+            let config = serde_json::from_str(&text).map_err(model_error)?;
+            CandleModel::Bert(candle_transformers::models::bert::BertModel::load(vb, &config).map_err(model_error)?)
+        };
+        Ok(Candle { model, tokenizer, info, pad: config.pad_token_id })
+    }
+}
+
+impl Embedder for Candle {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
         use candle_core::{Device, Tensor};
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let prefix = if query { "query: " } else { "passage: " };
+        let prefix = self.info.prefix(query);
         let inputs: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
         let encodings = self.tokenizer.encode_batch(inputs, true).map_err(model_error)?;
         let length = encodings.iter().map(|encoding| encoding.get_ids().len().min(MAX_TOKENS)).max().unwrap_or(1).max(1);
@@ -90,7 +210,7 @@ impl Embedder for E5 {
         for encoding in &encodings {
             let tokens = &encoding.get_ids()[..encoding.get_ids().len().min(MAX_TOKENS)];
             for index in 0..length {
-                ids.push(tokens.get(index).copied().unwrap_or(1));
+                ids.push(tokens.get(index).copied().unwrap_or(self.pad));
                 mask.push(u32::from(index < tokens.len()));
             }
         }
@@ -98,55 +218,58 @@ impl Embedder for E5 {
         let ids = Tensor::from_vec(ids, shape, &Device::Cpu).map_err(model_error)?;
         let mask = Tensor::from_vec(mask, shape, &Device::Cpu).map_err(model_error)?;
         let types = ids.zeros_like().map_err(model_error)?;
-        let output = self.model.forward(&ids, &types, Some(&mask)).map_err(model_error)?;
-        // Moyenne des jetons réels, puis norme 1 : le produit scalaire devient la similarité cosinus.
-        let mask = mask.to_dtype(candle_core::DType::F32).map_err(model_error)?.unsqueeze(2).map_err(model_error)?;
-        let summed = output.broadcast_mul(&mask).and_then(|masked| masked.sum(1)).map_err(model_error)?;
-        let counts = mask.sum(1).map_err(model_error)?;
-        let mean = summed.broadcast_div(&counts).map_err(model_error)?;
-        let norm = mean.sqr().and_then(|squared| squared.sum_keepdim(1)).and_then(|sum| sum.sqrt()).map_err(model_error)?;
-        let normalized = mean.broadcast_div(&norm).map_err(model_error)?;
-        normalized.to_vec2::<f32>().map_err(model_error)
+        let output = match &self.model {
+            CandleModel::Bert(model) => model.forward(&ids, &types, Some(&mask)),
+            CandleModel::Roberta(model) => model.forward(&ids, &mask, &types, None, None, None),
+        }
+        .map_err(model_error)?;
+        let pooled = if self.info.cls {
+            output.narrow(1, 0, 1).and_then(|first| first.squeeze(1)).map_err(model_error)?
+        } else {
+            // Moyenne des jetons réels.
+            let mask = mask.to_dtype(candle_core::DType::F32).map_err(model_error)?.unsqueeze(2).map_err(model_error)?;
+            let summed = output.broadcast_mul(&mask).and_then(|masked| masked.sum(1)).map_err(model_error)?;
+            let counts = mask.sum(1).map_err(model_error)?;
+            summed.broadcast_div(&counts).map_err(model_error)?
+        };
+        // Norme 1 : le produit scalaire devient la similarité cosinus.
+        let norm = pooled.sqr().and_then(|squared| squared.sum_keepdim(1)).and_then(|sum| sum.sqrt()).map_err(model_error)?;
+        pooled.broadcast_div(&norm).and_then(|normalized| normalized.to_vec2::<f32>()).map_err(model_error)
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
     }
 }
 
-/// Premier argument qui fait de l’exécutable le processus de la recherche par le sens ; suivent `gpu` ou `cpu` et le
-/// dossier du modèle.
+/// Premier argument qui fait de l’exécutable le processus de la recherche par le sens ; suivent `gpu` ou `cpu`, le
+/// dépôt du modèle (`BAAI/bge-m3` ; absent : multilingual-e5-small) et son dossier.
 pub const WORKER_FLAG: &str = "--embed-worker";
 
-/// e5 calculé par ggml (`qwentts-sys`) : la carte graphique (Metal, Vulkan), ou le processeur seul.
+/// Encodeur calculé par ggml (`qwentts-sys`) : la carte graphique (Metal, Vulkan), ou le processeur seul.
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
-struct GgmlE5 {
+struct Ggml {
     network: Mutex<qwentts_sys::E5>,
     tokenizer: tokenizers::Tokenizer,
-    /// Plongements des jetons, sur le processeur.
+    info: &'static Model,
+    /// Plongements des jetons, sur le processeur, en demi-précision (500 Mo pour bge-m3 au lieu de 1 Go).
     words: candle_core::Tensor,
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
-impl GgmlE5 {
-    fn load(dir: &Path, cpu_only: bool) -> AppResult<Self> {
-        use candle_core::{DType, Device};
-        #[derive(serde::Deserialize)]
-        struct Config {
-            hidden_size: usize,
-            num_attention_heads: usize,
-            intermediate_size: usize,
-            num_hidden_layers: usize,
-            max_position_embeddings: usize,
-            layer_norm_eps: f64,
-            hidden_act: String,
-        }
-        let config: Config = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json"))?).map_err(model_error)?;
+impl Ggml {
+    fn load(dir: &Path, info: &'static Model, cpu_only: bool) -> AppResult<Self> {
+        use candle_core::DType;
+        let (config, _) = Config::read(dir)?;
         if config.hidden_act != "gelu" {
             return Err(model_error(format!("activation {} non prise en charge", config.hidden_act)));
         }
-        let tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).map_err(model_error)?;
-        let mut weights = candle_core::safetensors::load(dir.join("model.safetensors"), &Device::Cpu).map_err(model_error)?;
+        let tokenizer = tokenizer(dir)?;
+        let mut weights = weights(dir)?;
         let words = weights
             .remove("embeddings.word_embeddings.weight")
             .ok_or_else(|| model_error("poids des jetons absents"))?
-            .to_dtype(DType::F32)
+            .to_dtype(DType::F16)
             .map_err(model_error)?;
         let shape = qwentts_sys::E5Shape {
             width: config.hidden_size,
@@ -155,12 +278,18 @@ impl GgmlE5 {
             layers: config.num_hidden_layers,
             positions: config.max_position_embeddings,
             eps: config.layer_norm_eps as f32,
+            token_types: config.type_vocab_size,
+            position_offset: config.position_offset(),
+            cls: info.cls,
+            // Sur la carte, les matrices en demi-précision : même classement, moitié de la mémoire. Le processeur
+            // garde la pleine précision.
+            half: !cpu_only,
         };
         let network = qwentts_sys::E5::load(shape, cpu_only, crate::compute_worker::threads(), |name| {
-            weights.get(name)?.to_dtype(DType::F32).ok()?.flatten_all().ok()?.to_vec1::<f32>().ok()
+            weights.remove(name)?.to_dtype(DType::F32).ok()?.flatten_all().ok()?.to_vec1::<f32>().ok()
         })
         .map_err(model_error)?;
-        Ok(Self { network: Mutex::new(network), tokenizer, words })
+        Ok(Self { network: Mutex::new(network), tokenizer, info, words })
     }
 
     fn device(&self) -> String {
@@ -169,35 +298,60 @@ impl GgmlE5 {
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
-impl Embedder for GgmlE5 {
-    /// Un texte à la fois : sans remplissage, le vecteur est celui du lot masqué de candle.
+impl Embedder for Ggml {
+    /// Les textes vont à la carte par paquets d’au plus `PACK_TOKENS` jetons, bout à bout : sans remplissage, chaque
+    /// vecteur est celui du texte calculé seul.
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
-        use candle_core::{Device, Tensor};
-        let prefix = if query { "query: " } else { "passage: " };
+        use candle_core::{DType, Device, Tensor};
+        let prefix = self.info.prefix(query);
         let network = self.network.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        texts
-            .iter()
-            .map(|text| {
-                let encoding = self.tokenizer.encode(format!("{prefix}{text}"), true).map_err(model_error)?;
-                let ids = &encoding.get_ids()[..encoding.get_ids().len().min(MAX_TOKENS)];
-                let words = Tensor::new(ids, &Device::Cpu)
-                    .and_then(|ids| self.words.index_select(&ids, 0))
-                    .and_then(|words| words.flatten_all())
-                    .and_then(|words| words.to_vec1::<f32>())
-                    .map_err(model_error)?;
-                network.embed(&words).map_err(model_error)
-            })
-            .collect()
+        let mut tokens: Vec<Vec<u32>> = Vec::with_capacity(texts.len());
+        for text in texts {
+            let encoding = self.tokenizer.encode(format!("{prefix}{text}"), true).map_err(model_error)?;
+            tokens.push(encoding.get_ids()[..encoding.get_ids().len().min(MAX_TOKENS)].to_vec());
+        }
+        let mut vectors = Vec::with_capacity(texts.len());
+        let mut start = 0;
+        while start < tokens.len() {
+            let mut end = start + 1;
+            let mut total = tokens[start].len();
+            while end < tokens.len() && total + tokens[end].len() <= PACK_TOKENS {
+                total += tokens[end].len();
+                end += 1;
+            }
+            let ids: Vec<u32> = tokens[start..end].concat();
+            let words = Tensor::new(ids.as_slice(), &Device::Cpu)
+                .and_then(|ids| self.words.index_select(&ids, 0))
+                .and_then(|words| words.to_dtype(DType::F32))
+                .and_then(|words| words.flatten_all())
+                .and_then(|words| words.to_vec1::<f32>())
+                .map_err(model_error)?;
+            let lengths: Vec<usize> = tokens[start..end].iter().map(Vec::len).collect();
+            vectors.extend(network.embed(&words, &lengths).map_err(model_error)?);
+            start = end;
+        }
+        Ok(vectors)
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
     }
 }
 
 /// Le processus de la recherche par le sens, jusqu’à la fin de son entrée.
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [mode, dir] = &args[..] else { return 2 };
+    let (mode, dir, info) = match &args[..] {
+        [mode, dir] => (mode, dir, &MODELS[1]),
+        [mode, repo, dir] => match Model::of(&repo.to_string_lossy()) {
+            Some(info) => (mode, dir, info),
+            None => return 2,
+        },
+        _ => return 2,
+    };
     crate::compute_worker::serve(
         || {
-            let model = GgmlE5::load(Path::new(dir), mode == "cpu")?;
+            let model = Ggml::load(Path::new(dir), info, mode == "cpu")?;
             // À blanc : la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
             model.embed(&["Bonjour".to_string()], true)?;
             let device = model.device();
@@ -225,40 +379,44 @@ fn fall_back(reason: &str) {
     log::warn!("Recherche par le sens : {reason} ; calcul {}", if level == 0 { "sur le processeur" } else { "dans Alfred" });
 }
 
-/// e5 dans son processus ; un lot qui échoue est refait au cran suivant.
-struct RemoteE5 {
+/// L’encodeur dans son processus ; un lot qui échoue est refait au cran suivant.
+struct Remote {
     dir: PathBuf,
+    info: &'static Model,
     engine: Mutex<RemoteEngine>,
 }
 
 enum RemoteEngine {
     Worker(Worker),
-    Local(Box<E5>),
+    Local(Box<Candle>),
 }
 
-impl RemoteE5 {
-    fn load(dir: &Path) -> AppResult<Self> {
-        Ok(Self { dir: dir.into(), engine: Mutex::new(Self::start(dir)?) })
+impl Remote {
+    fn load(dir: &Path, info: &'static Model) -> AppResult<Self> {
+        Ok(Self { dir: dir.into(), info, engine: Mutex::new(Self::start(dir, info)?) })
     }
 
-    fn start(dir: &Path) -> AppResult<RemoteEngine> {
+    fn start(dir: &Path, info: &'static Model) -> AppResult<RemoteEngine> {
         while cfg!(any(target_os = "macos", all(windows, target_arch = "x86_64"))) {
             let mode = match FALLBACK.load(std::sync::atomic::Ordering::SeqCst) {
                 0 => "gpu",
                 1 => "cpu",
                 _ => break,
             };
-            let launch = std::env::current_exe().map_err(|error| Failure::Crashed(error.to_string())).and_then(|exe| Worker::start(&exe, &[WORKER_FLAG, mode], dir));
+            // Le dossier vient en dernier : `Worker::start` l’ajoute.
+            let launch = std::env::current_exe()
+                .map_err(|error| Failure::Crashed(error.to_string()))
+                .and_then(|exe| Worker::start(&exe, &[WORKER_FLAG, mode, info.spec.repo], dir));
             match launch {
                 Ok(worker) => return Ok(RemoteEngine::Worker(worker)),
                 Err(failure) => fall_back(&failure.into_error().message),
             }
         }
-        Ok(RemoteEngine::Local(Box::new(E5::load(dir)?)))
+        Ok(RemoteEngine::Local(Box::new(Candle::load(dir, info)?)))
     }
 }
 
-impl Embedder for RemoteE5 {
+impl Embedder for Remote {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
         if texts.is_empty() {
             return Ok(Vec::new());
@@ -276,8 +434,12 @@ impl Embedder for RemoteE5 {
                 },
             };
             fall_back(&reason);
-            *engine = Self::start(&self.dir)?;
+            *engine = Self::start(&self.dir, self.info)?;
         }
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
     }
 }
 
@@ -295,8 +457,9 @@ fn model_state() -> &'static Mutex<ModelState> {
     STATE.get_or_init(|| Mutex::new(ModelState::default()))
 }
 
-fn installed(state: &AppState) -> Option<crate::model_files::Installed> {
-    SPEC.installed(&state.data_dir)
+/// Le modèle à charger : le premier installé de `MODELS`.
+fn installed(state: &AppState) -> Option<(&'static Model, crate::model_files::Installed)> {
+    MODELS.iter().find_map(|model| Some((model, model.spec.installed(&state.data_dir)?)))
 }
 
 /// Remplace le modèle (tests).
@@ -317,14 +480,14 @@ fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
             return Err(AppError::new(damaged));
         }
     }
-    let Some(installed) = installed(state) else {
+    let Some((info, installed)) = installed(state) else {
         return Ok(None);
     };
-    let loaded: Arc<dyn Embedder> = match RemoteE5::load(&installed.dir) {
+    let loaded: Arc<dyn Embedder> = match Remote::load(&installed.dir, info) {
         Ok(model) => Arc::new(model),
         Err(error) => {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
-            let error = model_error(crate::model_files::unsupported(&SPEC, &installed, &detail));
+            let error = model_error(crate::model_files::unsupported(&info.spec, &installed, &detail));
             model_state().lock().map_err(|_| model_error("indisponible"))?.damaged = Some(error.message.clone());
             state.emit("semantic:changed", Value::Null);
             return Err(error);
@@ -334,45 +497,46 @@ fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     Ok(Some(loaded))
 }
 
+/// État du modèle préféré (`MODELS[0]`). `current` : le modèle qui sert en attendant, s’il est plus ancien.
 pub fn model_status(state: &AppState) -> Value {
+    let preferred = &MODELS[0];
     let current = model_state().lock().ok();
     let downloading = current.as_ref().and_then(|current| current.downloading);
     let error = current.as_ref().and_then(|current| current.error.clone());
     let damaged = current.as_ref().and_then(|current| current.damaged.clone());
-    let loaded = current.as_ref().is_some_and(|current| current.loaded.is_some());
     let installed = installed(state);
+    let ready = installed.as_ref().is_some_and(|(model, _)| std::ptr::eq(*model, preferred));
     let status = if downloading.is_some() {
         "downloading"
-    } else if loaded {
-        "ready"
     } else if damaged.is_some() {
         "damaged"
-    } else if installed.is_some() {
+    } else if ready {
         "ready"
     } else {
         "missing"
     };
     json!({
-        "model": MODEL,
-        "sizeMb": MODEL_SIZE_MB,
+        "model": preferred.spec.repo,
+        "sizeMb": preferred.size_mb,
         "status": status,
         "received": downloading.map(|(received, _)| received),
         "total": downloading.map(|(_, total)| total),
         "error": error,
         "damaged": damaged,
-        "revision": installed.map(|installed| crate::model_files::short_revision(&installed.revision)),
+        "revision": installed.as_ref().filter(|_| ready).map(|(_, installed)| crate::model_files::short_revision(&installed.revision)),
+        "current": installed.as_ref().filter(|_| !ready).map(|(model, _)| model.spec.repo),
     })
 }
 
-/// Télécharge la dernière révision du modèle depuis la source des modèles (Hugging Face ou un miroir), fichier par
-/// fichier, en vérifiant chacun avec l’empreinte ou la taille que la source annonce.
+/// Télécharge la dernière révision du modèle préféré depuis la source des modèles (Hugging Face ou un miroir),
+/// fichier par fichier, en vérifiant chacun avec l’empreinte ou la taille que la source annonce.
 pub fn download(state: Arc<AppState>) -> AppResult<()> {
     {
         let mut current = model_state().lock().map_err(|_| model_error("indisponible"))?;
         if current.downloading.is_some() {
             return Ok(());
         }
-        current.downloading = Some((0, MODEL_SIZE_MB * 1024 * 1024));
+        current.downloading = Some((0, MODELS[0].size_mb * 1024 * 1024));
         current.error = None;
     }
     crate::blocking::spawn(async move {
@@ -381,7 +545,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
             current.downloading = None;
             current.error = result.as_ref().err().map(|error| error.message.clone());
             if result.is_ok() {
-                // La révision téléchargée sera chargée au prochain passage.
+                // La révision téléchargée sera chargée au prochain passage ; l’index se recalcule si le modèle change.
                 current.damaged = None;
                 current.loaded = None;
             }
@@ -397,7 +561,8 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
 async fn fetch_all(state: &Arc<AppState>) -> AppResult<String> {
     let notified = std::sync::atomic::AtomicU64::new(0);
     let notifier = state.clone();
-    crate::model_files::fetch(&SPEC, state, MODEL_SIZE_MB * 1024 * 1024, model_error, move |received, total| {
+    let preferred = &MODELS[0];
+    crate::model_files::fetch(&preferred.spec, state, preferred.size_mb * 1024 * 1024, model_error, move |received, total| {
         if let Ok(mut current) = model_state().lock() {
             current.downloading = Some((received, total));
         }
@@ -421,8 +586,52 @@ fn ensure_tables(db: &Connection) -> AppResult<()> {
            module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, vector BLOB NOT NULL,
            PRIMARY KEY (module, idx, row_id));
          CREATE TABLE IF NOT EXISTS _alfred_vector_queue (
-           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));",
+           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));
+         CREATE TABLE IF NOT EXISTS _alfred_vector_model (id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL);",
     )?;
+    Ok(())
+}
+
+/// Les vecteurs de l’espace sont-ils ceux de `model` ? Sinon, ils ne se comparent pas à ses questions : tout est
+/// effacé et remis en file, et la boucle de fond recalcule l’index avec le nouveau modèle. Les vecteurs d’avant
+/// cette note sont ceux de multilingual-e5-small.
+fn match_model(db: &Connection, model: &str) -> AppResult<()> {
+    let noted: Option<String> = db.query_row("SELECT model FROM _alfred_vector_model WHERE id = 1", [], |row| row.get(0)).ok();
+    let noted = match noted {
+        Some(noted) if noted == model => return Ok(()),
+        Some(noted) => noted,
+        None => {
+            let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM _alfred_vectors)", [], |row| row.get(0))?;
+            if any { FIRST_MODEL.to_string() } else { model.to_string() }
+        }
+    };
+    db.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> AppResult<()> {
+        if noted != model {
+            db.execute("DELETE FROM _alfred_vectors", [])?;
+            let mut statement = db.prepare("SELECT module, id, definition FROM _alfred_semantic")?;
+            let indexes: Vec<(String, String, String)> =
+                statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.filter_map(Result::ok).collect();
+            drop(statement);
+            for (module, id, definition) in indexes {
+                let Ok(index) = serde_json::from_str::<IndexDecl>(&definition) else { continue };
+                // Une table disparue (module en cours de migration) se remettra en file à la prochaine synchronisation.
+                let _ = db.execute(
+                    &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)),
+                    params![module, id],
+                );
+            }
+        }
+        db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [model])?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => db.execute_batch("COMMIT;")?,
+        Err(error) => {
+            let _ = db.execute_batch("ROLLBACK;");
+            return Err(error);
+        }
+    }
     Ok(())
 }
 
@@ -571,6 +780,7 @@ fn from_blob(bytes: &[u8]) -> Vec<f32> {
 pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppResult<usize> {
     let db = crate::space_db::open(space)?;
     ensure_tables(&db)?;
+    match_model(&db, model.model())?;
     let mut done = 0;
     while done < limit {
         let batch: Vec<(String, String, i64)> = {
@@ -649,6 +859,7 @@ pub fn status(space: &Space, module: &str, index: &str) -> AppResult<Value> {
 pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value> {
     let declaration = declared(space, module, index)?;
     let db = crate::space_db::open(space)?;
+    match_model(&db, model.model())?;
     let (_, pending) = counts(&db, module, index)?;
     if text.trim().is_empty() {
         return Ok(json!({ "pending": pending, "results": [] }));
@@ -767,6 +978,10 @@ mod tests {
     struct Words;
 
     impl Embedder for Words {
+        fn model(&self) -> &str {
+            "mots"
+        }
+
         fn embed(&self, texts: &[String], _query: bool) -> AppResult<Vec<Vec<f32>>> {
             Ok(texts
                 .iter()
@@ -818,12 +1033,52 @@ mod tests {
         assert!(run(&space, "notes", "SELECT * FROM _alfred_vectors", &[], false).is_err());
     }
 
-    /// Le vrai modèle, s’il est déjà téléchargé dans `ALFRED_E5_DIR` : le sens l’emporte sur les mots.
+    /// Un autre modèle : les mêmes mots, sous un autre nom.
+    struct OtherWords;
+
+    impl Embedder for OtherWords {
+        fn model(&self) -> &str {
+            "autres-mots"
+        }
+
+        fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+            Words.embed(texts, query)
+        }
+    }
+
+    #[test]
+    fn a_new_model_recomputes_the_whole_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
+        let manifest = ModuleManifest {
+            id: "notes".into(),
+            name: "Notes".into(),
+            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["corps".into()] }],
+            ..Default::default()
+        };
+        space.write_module(&manifest).unwrap();
+        let migrations = space.module_dir("notes").join("migrations");
+        std::fs::create_dir_all(&migrations).unwrap();
+        std::fs::write(migrations.join("0001.sql"), "CREATE TABLE notes_n (uid TEXT PRIMARY KEY, corps TEXT);").unwrap();
+        assert!(apply_migrations(&space).unwrap().is_empty());
+        run(&space, "notes", "INSERT INTO notes_n VALUES ('a', 'Facture électricité'), ('b', 'Réserver hôtel montagne')", &[], true).unwrap();
+        assert_eq!(index_pending(&space, &Words, 100).unwrap(), 2);
+        // Les vecteurs d’un autre modèle ne servent pas : tout repart en file, la recherche attend le recalcul.
+        let found = search(&space, "notes", "sens", "hôtel", 5, &OtherWords).unwrap();
+        assert_eq!(found, json!({ "pending": 2, "results": [] }));
+        assert_eq!(index_pending(&space, &OtherWords, 100).unwrap(), 2);
+        assert_eq!(search(&space, "notes", "sens", "réserver hôtel", 5, &OtherWords).unwrap()["results"][0]["key"], "b");
+        // Le même modèle ne recalcule rien.
+        assert_eq!(index_pending(&space, &OtherWords, 100).unwrap(), 0);
+    }
+
+    /// Le modèle installé dans `ALFRED_E5_DIR` (dépôt dans `ALFRED_EMBED_MODEL`, bge-m3 par défaut) : le sens
+    /// l’emporte sur les mots.
     #[test]
     #[ignore]
     fn the_local_model_ranks_by_meaning() {
         let Ok(dir) = std::env::var("ALFRED_E5_DIR") else { return };
-        let model = E5::load(Path::new(&dir)).unwrap();
+        let model = Candle::load(Path::new(&dir), tested_model()).unwrap();
         let texts = vec!["Facture EDF du mois de mars".to_string(), "Recette de la tarte aux pommes".to_string()];
         let passages = model.embed(&texts, false).unwrap();
         let query = &model.embed(&["dépenses d’énergie".to_string()], true).unwrap()[0];
@@ -832,7 +1087,12 @@ mod tests {
         use_embedder(Arc::new(model));
     }
 
-    /// ggml rend les vecteurs de candle, donc un index déjà calculé reste valable (`ALFRED_E5_DIR` ; ignoré par défaut).
+    fn tested_model() -> &'static Model {
+        Model::of(&std::env::var("ALFRED_EMBED_MODEL").unwrap_or_else(|_| MODELS[0].spec.repo.into())).unwrap()
+    }
+
+    /// ggml rend les vecteurs de candle, seul ou par paquets, sur la carte en demi-précision comme sur le processeur
+    /// (`ALFRED_E5_DIR` ; ignoré par défaut).
     #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
     #[test]
     #[ignore]
@@ -850,17 +1110,19 @@ mod tests {
                 eprintln!("{name} : {count} textes × {words} : {:?}", started.elapsed());
             }
         };
-        let reference = E5::load(dir).unwrap();
+        let reference = Candle::load(dir, tested_model()).unwrap();
         timed("candle", &reference);
         // Un par un et en lot : le remplissage de candle ne change rien.
         let expected = reference.embed(&texts, false).unwrap();
         for cpu_only in [false, true] {
-            let model = GgmlE5::load(dir, cpu_only).unwrap();
+            let model = Ggml::load(dir, tested_model(), cpu_only).unwrap();
             timed(&model.device(), &model);
-            let got = model.embed(&texts, false).unwrap();
-            let worst = expected.iter().zip(&got).map(|(a, b)| 1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>()).fold(0.0, f32::max);
-            eprintln!("{} : plus grand écart (1 − cosinus) {worst}", model.device());
-            assert!(worst < 1e-3, "{worst}");
+            let alone: Vec<Vec<f32>> = texts.iter().flat_map(|text| model.embed(std::slice::from_ref(text), false).unwrap()).collect();
+            for got in [model.embed(&texts, false).unwrap(), alone] {
+                let worst = expected.iter().zip(&got).map(|(a, b)| 1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>()).fold(0.0, f32::max);
+                eprintln!("{} : plus grand écart (1 − cosinus) {worst}", model.device());
+                assert!(worst < 1e-3, "{worst}");
+            }
         }
     }
 }

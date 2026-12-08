@@ -46,6 +46,17 @@ it("annonce la taille, puis télécharge le modèle à la demande", async () => 
   await waitFor(() => expect(screen.getByText("Téléchargement en cours : 10 Mo sur 470 Mo")).toBeInTheDocument());
 });
 
+it("dit que la recherche marche déjà avec l’ancien modèle, et propose le nouveau", async () => {
+  model = { ...model, model: "BAAI/bge-m3", sizeMb: 2270, current: "intfloat/multilingual-e5-small" };
+  renderSections(() => [useSemanticSection()]);
+  expect(
+    await screen.findByText(
+      /La recherche utilise intfloat\/multilingual-e5-small\. Un modèle plus précis est disponible : Environ 2270 Mo/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Télécharger" })).toBeInTheDocument();
+});
+
 it("ne propose plus rien quand le modèle est installé, et en donne la version", async () => {
   model = { ...model, status: "ready", revision: "614241f" };
   renderSections(() => [useSemanticSection()]);
