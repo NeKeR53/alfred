@@ -122,6 +122,18 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     Ok(config)
 }
 
+/// La dictée locale est-elle prête (modèle choisi et présent) ? Sans écrire sur le disque.
+pub fn dictation_ready(state: &AppState) -> bool {
+    let Ok(mut config) = load_config(state) else { return false };
+    if let Some(level) = config.whisper_level.clone() {
+        match dictation_models::find(&level).and_then(dictation_models::Level::path) {
+            Some(path) => config.whisper_model = path,
+            None => return false,
+        }
+    }
+    config.check().is_ok()
+}
+
 pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
     let stored = app_db::get_setting(&*lock_db(state)?, SETTING)?;
     Ok(stored
@@ -225,6 +237,13 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
         set_owner(None);
     }
     status(state)
+}
+
+/// Un fournisseur de la dictée ou de la voix a changé (`ai_providers`) : le moteur se refait au prochain usage, et
+/// se recharge en arrière-plan si la voix est active.
+pub async fn reload(state: &Arc<AppState>) {
+    reset().await;
+    preload(state.clone());
 }
 
 /// Arrête le moteur (micro, lecture, processus de dictée) ; le prochain usage le refait avec les réglages du moment.

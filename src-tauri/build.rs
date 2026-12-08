@@ -37,6 +37,10 @@ fn stage_transcribe_libs() {
 }
 
 fn main() {
+    // Service IA d’Alfred fourni au build (voir `ai_providers.rs`, docs/capacites-ia.md) : jamais dans le dépôt.
+    for name in ["URL", "KEY", "MODELS", "NAME", "AUTH", "VOICE"] {
+        println!("cargo:rerun-if-env-changed=ALFRED_AI_SERVICE_{name}");
+    }
     stage_transcribe_libs();
     socle_ui::generate();
     let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")

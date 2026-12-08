@@ -39,7 +39,16 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
     let items: Vec<Value> = modules
         .iter()
         .filter(|module| only.is_none_or(|only| only == module.id))
-        .map(|module| module_status(&modules, module, &overview))
+        .map(|module| {
+            let mut item = module_status(&modules, module, &overview);
+            let ai = crate::ai_providers::module_steps(state, module);
+            if ai.iter().any(|step| step["optional"] != json!(true) && step["state"] != json!("ready")) {
+                item["ready"] = json!(false);
+            }
+            item["aiSteps"] = json!(ai);
+            item["warnings"] = json!(crate::ai_providers::module_warnings(module));
+            item
+        })
         .collect();
     Ok(json!({ "modules": items }))
 }

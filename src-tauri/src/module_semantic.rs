@@ -904,6 +904,11 @@ pub fn kick() {
     wake().notify_one();
 }
 
+/// Le fournisseur des vecteurs a changé (`ai_providers`) : l’index se recalcule si le modèle n’est plus le même.
+pub fn provider_changed() {
+    kick();
+}
+
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
