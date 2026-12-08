@@ -3,7 +3,7 @@
 Règles de performance (React Compiler, montage, build, WebView2, budgets) : @AGENTS.md
 
 ## Design system
-- Package : socle-ui 1.83.0 (installé avec yalc, en local ; version : voir package.json)
+- Package : socle-ui 1.84.0 (installé avec yalc, en local ; version : voir package.json)
 - Guide pour l'IA, à la version installée : node_modules/socle-ui/ai/AI.md
   (specs dans node_modules/socle-ui/ai/specs/, règles dans node_modules/socle-ui/ai/docs/,
   recettes de pages dans node_modules/socle-ui/ai/recipes/)
