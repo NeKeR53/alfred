@@ -80,6 +80,7 @@ export type View =
   | { kind: "agent" }
   | { kind: "modules" }
   | { kind: "activity" }
+  | { kind: "meetings" }
   | { kind: "section"; id: string }
   | { kind: "settings" };
 export type Theme = "light" | "dark";

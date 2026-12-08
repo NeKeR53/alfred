@@ -10,7 +10,7 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
+import { Activity, AppWindow, AudioLines, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   type Action,
@@ -28,6 +28,7 @@ import {
 } from "socle-ui";
 import { ACTIVITY_VIEWS, type ActivityTab, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
+import { useMeetingsDetail, useMeetingsPage } from "../features/meetings/store";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -83,6 +84,7 @@ export type {
 import { useViewTiming } from "./performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
+const MeetingsView = lazy(() => import("../features/meetings/MeetingsView"));
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 
@@ -473,7 +475,7 @@ const navId = {
 };
 
 /** Teintes des entrées fixes du bas (D-466). */
-const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue" } as const;
+const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue", meetings: "teal" } as const;
 
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
 
@@ -653,6 +655,8 @@ export function AppShell({
   useEffect(() => startOpenViews(), []);
   const sections = useMemo(() => (snapshot?.sections ?? []).filter((section) => !section.hidden), [snapshot]);
   const activityTab = useActivityView((state) => state.tab);
+  const meetingsDetail = useMeetingsDetail((state) => state.detail);
+  const meetingsDetailOpen = useMeetingsPage((state) => state.open);
   // Les éléments en échec, sur l’entrée Activité ; un échec de partage notifie même page fermée.
   const activityAttention = useActivityAttention();
 
@@ -908,7 +912,8 @@ export function AppShell({
   const onAgent = effective.kind === "agent";
   const onModules = effective.kind === "modules";
   const onActivity = effective.kind === "activity";
-  const onSection = !onAgent && !onModules && !onActivity;
+  const onMeetings = effective.kind === "meetings";
+  const onSection = !onAgent && !onModules && !onActivity && !onMeetings;
   // L’icône et la teinte de l’entrée ouverte, reprises avant le nom de la page (D-466).
   const pageIcon = onAgent ? (
     <Bot size={16} aria-hidden="true" />
@@ -916,6 +921,8 @@ export function AppShell({
     <Boxes size={16} aria-hidden="true" />
   ) : onActivity ? (
     <Activity size={16} aria-hidden="true" />
+  ) : onMeetings ? (
+    <AudioLines size={16} aria-hidden="true" />
   ) : shownSection ? (
     <SectionIcon section={shownSection} size={16} />
   ) : undefined;
@@ -925,7 +932,9 @@ export function AppShell({
       ? FIXED_HUES.modules
       : onActivity
         ? FIXED_HUES.activity
-        : shownSection && hueOf(shownSection);
+        : onMeetings
+          ? FIXED_HUES.meetings
+          : shownSection && hueOf(shownSection);
   return (
     <>
       <SocleShell
@@ -939,7 +948,9 @@ export function AppShell({
               ? "Modules"
               : onActivity
                 ? "Activité"
-                : frame.pageTitle
+                : onMeetings
+                  ? "Réunions"
+                  : frame.pageTitle
         }
         views={onModules ? modulesFrame.views : onActivity ? ACTIVITY_VIEWS : onSection ? frame.views : undefined}
         activeView={
@@ -974,11 +985,27 @@ export function AppShell({
               ? modulesFrame.detail
               : onActivity
                 ? undefined
-                : frame.detail
+                : onMeetings
+                  ? meetingsDetail
+                  : frame.detail
         }
-        isDetailOpen={onSection ? frame.isDetailOpen : onModules ? modulesFrame.isDetailOpen : undefined}
+        isDetailOpen={
+          onSection
+            ? frame.isDetailOpen
+            : onModules
+              ? modulesFrame.isDetailOpen
+              : onMeetings
+                ? meetingsDetailOpen
+                : undefined
+        }
         onDetailOpenChange={
-          onSection ? frame.onDetailOpenChange : onModules ? modulesFrame.onDetailOpenChange : undefined
+          onSection
+            ? frame.onDetailOpenChange
+            : onModules
+              ? modulesFrame.onDetailOpenChange
+              : onMeetings
+                ? (open: boolean) => useMeetingsPage.setState({ open })
+                : undefined
         }
         detailExpandable
         history={false}
@@ -987,6 +1014,11 @@ export function AppShell({
         {onModules ? (
           <Suspense fallback={null}>
             <ModulesView />
+          </Suspense>
+        ) : null}
+        {onMeetings ? (
+          <Suspense fallback={null}>
+            <MeetingsView />
           </Suspense>
         ) : null}
         {onActivity ? (
