@@ -702,6 +702,63 @@ export const automations = {
   },
 };
 
+// --- Réunions -------------------------------------------------------------------------------------------------
+
+/** Une réunion enregistrée ou importée dans la page Réunions d’Alfred. */
+export interface MeetingInfo {
+  id: string;
+  title: string;
+  createdAt: string;
+  source: "record" | "import";
+  status: "recording" | "importing" | "transcribing" | "diarizing" | "ready" | "failed";
+  error: string | null;
+  notice: string | null;
+  durationMs: number;
+  language: string;
+  diarized: boolean;
+  segments: number;
+  speakers: number;
+}
+
+/** Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. */
+export interface MeetingDetail extends Omit<MeetingInfo, "segments" | "speakers"> {
+  segments: { idx: number; startMs: number; endMs: number; text: string; speaker: number | null }[];
+  speakers: { speaker: number; name: string; named: boolean; voice: string | null; speechMs: number }[];
+  summary: { summary: string; decisions: string[]; actions: { owner: string; task: string; due: string }[] } | null;
+  /** Une ligne par passage : `[mm:ss] Locuteur : texte`. */
+  transcript: string;
+}
+
+export interface MeetingHit {
+  meeting: string;
+  title: string;
+  kind: "title" | "segment" | "summary";
+  segment: number | null;
+  /** Extrait, le texte trouvé entre crochets. */
+  snippet: string;
+  createdAt: string;
+  startMs: number | null;
+}
+
+/**
+ * Lit les réunions de l’utilisateur (enregistrements transcrits, comptes rendus). Lecture seule ; la première lecture
+ * demande l’accord de l’utilisateur (« vos réunions »).
+ */
+export const meetings = {
+  /** Toutes les réunions, la plus récente d’abord. */
+  list(): Promise<MeetingInfo[]> {
+    return request("meetings.list");
+  },
+  /** Une réunion en entier. */
+  get(id: string): Promise<MeetingDetail> {
+    return request("meetings.get", { id });
+  },
+  /** Recherche plein texte dans les titres, les transcriptions et les comptes rendus (20 résultats, 200 au plus). */
+  search(text: string, limit?: number): Promise<MeetingHit[]> {
+    return request("meetings.search", limit === undefined ? { text } : { text, limit });
+  },
+};
+
 // --- Documents ------------------------------------------------------------------------------------------------
 
 type CellValue = string | number | boolean | null;

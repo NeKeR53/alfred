@@ -44,7 +44,7 @@ Déclarée avec `runtime` (`bash`, `pwsh` ou `python`), la fonction est un fichi
 - **Sortie** : stdout. S’il contient du JSON, c’est la valeur rendue ; sinon, le texte sans ses blancs finaux ; vide, `null`. Au plus 1 Mo.
 - **Erreur** : un code de sortie non nul. Le message est la fin de stderr (ou le code de sortie) ; stderr entier va au journal.
 - **Cadre** : dossier courant = dossier du module ; environnement réduit (PATH, dossier de l’utilisateur, langue) plus `ALFRED_MODULE`, `ALFRED_FUNCTION`, `ALFRED_CALLER`, `ALFRED_SPACE`, et le pont du SDK (`ALFRED_SDK_URL`, `ALFRED_SDK_TOKEN`, ci-dessous). Jamais de secret : un service passe par `clients.request`. 120 secondes au plus, après quoi le script et tout ce qu’il a lancé sont arrêtés ; 40 appels simultanés au plus.
-- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
+- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `meetings.list`, `meetings.get` (`id`), `meetings.search` (`text`, `limit`), `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
 - **Interpréteur** : pour `python`, celui de l’environnement du module s’il déclare des paquets (ci-dessous) ; sinon, cherché dans le PATH du shell de connexion. `bash` (sous Windows, Git Bash, jamais le bash de WSL) ; `pwsh` (sous Windows, à défaut `powershell.exe`, lancé avec `-NoProfile -ExecutionPolicy Bypass`) ; `python3`, puis `python` (sous Windows, à défaut `py -3`). Absent, l’appel échoue et `check` le signale.
 
 ```bash
@@ -1901,3 +1901,59 @@ export default function GraphePage() {
 ```
 
 **Une fonction du module par le noyau (facultatif).** Une fonction `runtime: "python"` reste un processus neuf par appel (section 2). Déclarée avec `kernel: true`, elle tourne dans le noyau : son fichier `functions/<id>.py` définit `def main(input):`, qui rend la sortie, et garde son état entre deux appels (un modèle chargé une fois). Elle n’a alors ni stdin ni stdout, ni `ALFRED_FUNCTION` ni jeton du pont propre à l’appel ; elle partage l’ordre des appels du noyau.
+
+## 20. Réunions : `meetings`
+
+Alfred enregistre les réunions (micro et son de l’ordinateur) ou importe un fichier audio, les transcrit, sépare les voix, nomme les voix connues et rédige le compte rendu (page Réunions, ouverte par la palette Ctrl+K). Un module lit ces réunions : pour en tirer des tâches, les relier à un dossier client, les retrouver par un mot. Lecture seule. La première lecture demande l’accord de l’utilisateur (« vos réunions »), une fois par page ou par fonction.
+
+```ts
+meetings.list(): Promise<MeetingInfo[]>;            // la plus récente d’abord
+meetings.get(id: string): Promise<MeetingDetail>;
+meetings.search(text: string, limit?: number): Promise<MeetingHit[]>; // 20 par défaut, 200 au plus
+
+type MeetingInfo = {
+  id: string;
+  title: string;
+  createdAt: string;      // ISO 8601
+  source: "record" | "import";
+  status: "recording" | "importing" | "transcribing" | "diarizing" | "ready" | "failed";
+  error: string | null;
+  notice: string | null;  // ce qui a manqué (son de l’ordinateur, modèle, passages), une phrase par ligne
+  durationMs: number;
+  language: string;       // "fr", "en"…
+  diarized: boolean;      // voix séparées
+  segments: number;
+  speakers: number;
+};
+type MeetingDetail = Omit<MeetingInfo, "segments" | "speakers"> & {
+  segments: { idx: number; startMs: number; endMs: number; text: string; speaker: number | null }[];
+  speakers: { speaker: number; name: string; named: boolean; voice: string | null; speechMs: number }[];
+  summary: { summary: string; decisions: string[]; actions: { owner: string; task: string; due: string }[] } | null;
+  transcript: string;     // une ligne par passage : "[mm:ss] Locuteur : texte"
+};
+type MeetingHit = {
+  meeting: string; title: string;
+  kind: "title" | "segment" | "summary";
+  segment: number | null; // `idx` du passage trouvé
+  snippet: string;        // extrait, le texte trouvé entre crochets
+  createdAt: string;
+  startMs: number | null;
+};
+```
+
+- Une réunion en cours (`status` autre que `ready` ou `failed`) grandit encore : relis-la plus tard, ne la traite pas comme finie.
+- `speaker` est l’indice d’un locuteur de `speakers` ; `null` avant la séparation des voix. `named` : l’utilisateur l’a nommé (ou Alfred a reconnu sa voix, `voice`). Sinon `name` vaut « Locuteur 1 », « Locuteur 2 »…
+- `summary` est `null` tant que l’utilisateur n’a pas demandé le compte rendu. Pour une autre synthèse, passe `transcript` à `ai.oneShot` (coupe-le au-delà de 100 000 caractères).
+- `search` cherche les mots entiers et leurs débuts (`budg` trouve « budget »), sans casse ni accents.
+- Rien n’est envoyé hors du poste par ces méthodes. La transcription et la séparation des voix tournent en local, ou sur le service choisi par l’utilisateur dans les réglages de l’IA.
+
+```ts
+import { ai, meetings } from "@alfred/sdk";
+
+export async function tachesDeLaDerniereReunion() {
+  const [derniere] = await meetings.list();
+  if (!derniere || derniere.status !== "ready") return [];
+  const reunion = await meetings.get(derniere.id);
+  return reunion.summary?.actions ?? [];
+}
+```

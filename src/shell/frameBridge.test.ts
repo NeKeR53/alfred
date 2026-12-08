@@ -259,6 +259,19 @@ describe("documents", () => {
   });
 });
 
+describe("réunions", () => {
+  it("lit les réunions pour le module du cadre, avec les seuls champs prévus", async () => {
+    await handleFrameRequest(page, "meetings.list", { subject: forged, path: "/x" });
+    await handleFrameRequest(page, "meetings.get", { id: "r1", module: "banque" });
+    await handleFrameRequest(page, "meetings.search", { text: "budget", limit: 5, sql: "DROP" });
+    expect(native.invoke.mock.calls).toEqual([
+      ["frame.meetings.list", { subject: own }],
+      ["frame.meetings.get", { subject: own, id: "r1" }],
+      ["frame.meetings.search", { subject: own, text: "budget", limit: 5 }],
+    ]);
+  });
+});
+
 describe("dossiers du poste et git", () => {
   it("transmettent les seuls champs prévus, et seule une page fait choisir un dossier", async () => {
     const page: FrameIdentity = { kind: "page", module: "produits", reference: "produits/liste" };

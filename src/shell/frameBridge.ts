@@ -897,6 +897,12 @@ export async function handleFrameRequest(
       return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
     case "automations.trigger":
       return invoke("frame.automations.trigger", { ...pick(params, ["id", "event"]), subject });
+    case "meetings.list":
+      return invoke("frame.meetings.list", { subject });
+    case "meetings.get":
+      return invoke("frame.meetings.get", { ...pick(params, ["id"]), subject });
+    case "meetings.search":
+      return invoke("frame.meetings.search", { ...pick(params, ["text", "limit"]), subject });
     case "documents.pdf":
       return invoke("frame.documents.pdf", { ...pick(params, ["name", "title", "blocks"]), subject });
     case "documents.csv":
