@@ -1,0 +1,195 @@
+//! Découpe du son d’une réunion en morceaux à transcrire, sur les silences (détection de voix par l’énergie).
+//!
+//! Le découpeur ne garde pas le son : il reçoit le niveau de chaque trame de 30 ms et rend des bornes en échantillons.
+//! Le son reste dans le fichier WAV, relu au moment de la transcription : la mémoire reste bornée, même pour une
+//! réunion de plusieurs heures.
+
+/// Trame d’analyse : 30 ms à 16 kHz.
+pub const FRAME: usize = 480;
+/// Un morceau dure au moins 4 s : en deçà, Whisper manque de contexte.
+const MIN_CHUNK_FRAMES: usize = 4_000 / 30;
+/// Un silence de 400 ms coupe un morceau assez long.
+const SILENCE_CUT_FRAMES: usize = 400 / 30;
+/// Au-delà de 25 s, le morceau est coupé à son point le plus calme parmi les 10 dernières secondes.
+const MAX_CHUNK_FRAMES: usize = 25_000 / 30;
+const QUIET_SEARCH_FRAMES: usize = 10_000 / 30;
+/// Niveau sous lequel une trame est toujours du silence (bruit de fond d’un micro coupé).
+const ABSOLUTE_FLOOR: f32 = 0.004;
+/// Une trame est de la voix quand son niveau dépasse trois fois le bruit de fond.
+const SPEECH_RATIO: f32 = 3.0;
+/// Un morceau qui n’a pas 300 ms de voix n’est pas transcrit : Whisper y invente des phrases.
+const MIN_VOICED_FRAMES: usize = 300 / 30;
+
+/// Un morceau à transcrire, en échantillons depuis le début de la réunion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chunk {
+    pub start: u64,
+    pub end: u64,
+}
+
+pub struct Chunker {
+    /// Début du morceau en cours, en trames.
+    start: u64,
+    /// Niveau de chaque trame du morceau en cours.
+    levels: Vec<f32>,
+    voiced: Vec<bool>,
+    /// Trames de silence à la suite, à la fin du morceau en cours.
+    silence_run: usize,
+    /// Bruit de fond estimé : suit les minima, remonte lentement.
+    noise: f32,
+    /// Trame partielle en attente.
+    pending: Vec<f32>,
+    /// Échantillons reçus en tout.
+    total: u64,
+}
+
+impl Default for Chunker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Chunker {
+    pub fn new() -> Self {
+        Self { start: 0, levels: Vec::new(), voiced: Vec::new(), silence_run: 0, noise: ABSOLUTE_FLOOR / SPEECH_RATIO, pending: Vec::with_capacity(FRAME), total: 0 }
+    }
+
+    /// Ajoute des échantillons (16 kHz mono) ; rend les morceaux terminés.
+    pub fn push(&mut self, samples: &[f32]) -> Vec<Chunk> {
+        let mut out = Vec::new();
+        self.total += samples.len() as u64;
+        let mut rest = samples;
+        while !rest.is_empty() {
+            let take = (FRAME - self.pending.len()).min(rest.len());
+            self.pending.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if self.pending.len() == FRAME {
+                let level = (self.pending.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
+                self.pending.clear();
+                if let Some(chunk) = self.frame(level) {
+                    out.push(chunk);
+                }
+            }
+        }
+        out
+    }
+
+    fn frame(&mut self, level: f32) -> Option<Chunk> {
+        // Bruit de fond : descend aussitôt vers un niveau plus bas, remonte de 0,2 % par trame (un
+        // bruit de fond qui s’installe est appris en une quinzaine de secondes).
+        self.noise = if level < self.noise { level.max(1e-5) } else { (self.noise * 1.002).min(level) };
+        let voiced = level > ABSOLUTE_FLOOR && level > self.noise * SPEECH_RATIO;
+        self.levels.push(level);
+        self.voiced.push(voiced);
+        self.silence_run = if voiced { 0 } else { self.silence_run + 1 };
+        let len = self.levels.len();
+        if len >= MIN_CHUNK_FRAMES && self.silence_run >= SILENCE_CUT_FRAMES {
+            // Coupe au milieu du silence.
+            return self.cut(len - self.silence_run / 2);
+        }
+        if len >= MAX_CHUNK_FRAMES {
+            let from = len - QUIET_SEARCH_FRAMES;
+            let quiet = (from..len).min_by(|&a, &b| self.levels[a].total_cmp(&self.levels[b])).unwrap_or(len - 1);
+            return self.cut(quiet + 1);
+        }
+        None
+    }
+
+    /// Termine le morceau aux `at` premières trames ; le reste ouvre le suivant. Rend le morceau s’il a de la voix.
+    fn cut(&mut self, at: usize) -> Option<Chunk> {
+        let voiced = self.voiced[..at].iter().filter(|v| **v).count();
+        let chunk = Chunk { start: self.start * FRAME as u64, end: (self.start + at as u64) * FRAME as u64 };
+        self.start += at as u64;
+        self.levels.drain(..at);
+        self.voiced.drain(..at);
+        self.silence_run = self.silence_run.min(self.levels.len());
+        (voiced >= MIN_VOICED_FRAMES).then_some(chunk)
+    }
+
+    /// Fin du son : le dernier morceau, s’il a de la voix.
+    pub fn finish(&mut self) -> Option<Chunk> {
+        let pending = std::mem::take(&mut self.pending);
+        if !pending.is_empty() {
+            let level = (pending.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
+            self.levels.push(level);
+            self.voiced.push(level > ABSOLUTE_FLOOR && level > self.noise * SPEECH_RATIO);
+        }
+        if self.levels.is_empty() {
+            return None;
+        }
+        let len = self.levels.len();
+        let mut chunk = self.cut(len)?;
+        chunk.end = self.total;
+        Some(chunk)
+    }
+}
+
+/// Phrases que Whisper invente sur du bruit ou de la musique (sous-titres de vidéos), à ne pas garder.
+pub fn is_hallucination(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let trimmed = lower.trim().trim_matches(|c: char| !c.is_alphanumeric());
+    const KNOWN: [&str; 8] = [
+        "sous-titres réalisés par",
+        "sous-titrage",
+        "amara.org",
+        "merci d'avoir regardé",
+        "merci d’avoir regardé",
+        "abonnez-vous",
+        "thanks for watching",
+        "subtitles by",
+    ];
+    trimmed.is_empty() || KNOWN.iter().any(|known| lower.contains(known))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(seconds: f32) -> Vec<f32> {
+        (0..(seconds * 16_000.0) as usize).map(|i| 0.2 * (i as f32 * 0.07).sin()).collect()
+    }
+
+    fn silence(seconds: f32) -> Vec<f32> {
+        vec![0.0005; (seconds * 16_000.0) as usize]
+    }
+
+    #[test]
+    fn speech_is_cut_on_silences_and_silence_alone_is_dropped() {
+        let mut chunker = Chunker::new();
+        let mut chunks = Vec::new();
+        chunks.extend(chunker.push(&silence(2.0)));
+        chunks.extend(chunker.push(&tone(5.0)));
+        chunks.extend(chunker.push(&silence(1.0)));
+        chunks.extend(chunker.push(&tone(6.0)));
+        chunks.extend(chunker.push(&silence(10.0)));
+        chunks.extend(chunker.finish());
+        assert_eq!(chunks.len(), 2, "{chunks:?}");
+        // Le premier morceau finit dans le silence d’une seconde, après 7 s.
+        let first_end = chunks[0].end as f32 / 16_000.0;
+        assert!((7.0..8.0).contains(&first_end), "{first_end}");
+        assert_eq!(chunks[1].start, chunks[0].end);
+    }
+
+    #[test]
+    fn a_long_monologue_is_cut_before_thirty_seconds() {
+        let mut chunker = Chunker::new();
+        let mut chunks = Vec::new();
+        // Une minute de parole, avec des respirations de 150 ms : trop courtes pour couper.
+        for _ in 0..30 {
+            chunks.extend(chunker.push(&tone(1.85)));
+            chunks.extend(chunker.push(&silence(0.15)));
+        }
+        chunks.extend(chunker.finish());
+        assert!(chunks.len() >= 3, "{chunks:?}");
+        assert!(chunks.iter().all(|c| c.end - c.start <= 25 * 16_000), "{chunks:?}");
+        assert_eq!(chunks.last().unwrap().end, 60 * 16_000);
+        assert!(chunks.windows(2).all(|w| w[0].end == w[1].start));
+    }
+
+    #[test]
+    fn invented_subtitles_are_recognized() {
+        assert!(is_hallucination("Sous-titres réalisés par la communauté d'Amara.org"));
+        assert!(is_hallucination(" ... "));
+        assert!(!is_hallucination("On valide le budget jeudi."));
+    }
+}

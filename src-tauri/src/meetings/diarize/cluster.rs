@@ -1,0 +1,303 @@
+//! Des locuteurs vus fenêtre par fenêtre aux locuteurs de la réunion : regroupement hiérarchique des empreintes de
+//! voix (liaison moyenne, distance cosinus), puis vote image par image et tours de parole.
+
+use crate::meetings::providers::Turn;
+
+/// Un locuteur repéré par la segmentation dans une fenêtre de 10 s.
+#[derive(Clone, Debug)]
+pub struct Local {
+    /// Début de la fenêtre, en secondes.
+    pub window_start: f64,
+    /// Images (pas de `FRAME_STEP`) où il parle.
+    pub active: Vec<bool>,
+    /// Secondes où il parle seul : la base de son empreinte.
+    pub exclusive: f32,
+    pub embedding: Option<Vec<f32>>,
+}
+
+/// Pas des images de pyannote segmentation-3.0 (270 échantillons à 16 kHz).
+pub const FRAME_STEP: f64 = 270.0 / 16_000.0;
+/// Milieu de la première image (champ réceptif de 991 échantillons).
+pub const FRAME_CENTER: f64 = 991.0 / 2.0 / 16_000.0;
+
+/// Deux groupes dont les voix ont une similarité cosinus moyenne au-dessus de `1 - threshold` sont le même locuteur.
+/// Calibré sur des voix de synthèse et des enregistrements réels (voir les tests de `mod.rs`).
+pub const DISTANCE_THRESHOLD: f32 = 0.55;
+/// Un groupe qui parle moins longtemps (en secondes de parole seule) est rattaché au locuteur le plus proche.
+pub const MIN_SPEECH: f32 = 4.0;
+
+pub fn normalize(vector: &mut [f32]) {
+    let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        vector.iter_mut().for_each(|v| *v /= norm);
+    }
+}
+
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let (mut dot, mut na, mut nb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(b) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na == 0.0 || nb == 0.0 {
+        0.0
+    } else {
+        dot / (na.sqrt() * nb.sqrt())
+    }
+}
+
+/// Regroupement hiérarchique en liaison moyenne (algorithme de la chaîne des plus proches voisins, O(n²)) ; coupe
+/// l’arbre à `threshold`. Rend le groupe de chaque empreinte, numérotés à partir de 0.
+pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
+    let n = embeddings.len();
+    if n <= 1 {
+        return vec![0; n];
+    }
+    let mut dist = vec![0f32; n * n];
+    for i in 0..n {
+        for j in i + 1..n {
+            let d = 1.0 - cosine(&embeddings[i], &embeddings[j]);
+            dist[i * n + j] = d;
+            dist[j * n + i] = d;
+        }
+    }
+    let mut size = vec![1usize; n];
+    let mut active = vec![true; n];
+    let mut remaining = n;
+    let mut merges: Vec<(usize, usize, f32)> = Vec::with_capacity(n - 1);
+    let mut chain: Vec<usize> = Vec::new();
+    while remaining > 1 {
+        if chain.is_empty() {
+            chain.push(active.iter().position(|a| *a).expect("un groupe actif"));
+        }
+        let a = *chain.last().expect("chaîne non vide");
+        let previous = chain.len().checked_sub(2).map(|i| chain[i]);
+        let mut best = previous.unwrap_or(usize::MAX);
+        let mut best_distance = previous.map_or(f32::INFINITY, |p| dist[a * n + p]);
+        for k in 0..n {
+            if active[k] && k != a && dist[a * n + k] < best_distance {
+                best = k;
+                best_distance = dist[a * n + k];
+            }
+        }
+        if Some(best) == previous {
+            chain.pop();
+            chain.pop();
+            // `best` absorbe `a` : mise à jour de Lance-Williams pour la liaison moyenne.
+            let (sa, sb) = (size[a] as f32, size[best] as f32);
+            for k in 0..n {
+                if active[k] && k != a && k != best {
+                    let d = (sa * dist[a * n + k] + sb * dist[best * n + k]) / (sa + sb);
+                    dist[best * n + k] = d;
+                    dist[k * n + best] = d;
+                }
+            }
+            size[best] += size[a];
+            active[a] = false;
+            remaining -= 1;
+            merges.push((a, best, best_distance));
+        } else {
+            chain.push(best);
+        }
+    }
+    // Liaison moyenne : l’arbre est monotone, on rejoue les fusions dans l’ordre des distances.
+    merges.sort_by(|x, y| x.2.total_cmp(&y.2));
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for (a, b, d) in merges {
+        if d > threshold {
+            break;
+        }
+        let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+        parent[ra] = rb;
+    }
+    let mut labels = vec![usize::MAX; n];
+    let mut ids = std::collections::HashMap::new();
+    for (i, label) in labels.iter_mut().enumerate() {
+        let r = root(&mut parent, i);
+        let next = ids.len();
+        *label = *ids.entry(r).or_insert(next);
+    }
+    labels
+}
+
+/// Rattache les petits groupes (moins de `min_speech` secondes de parole seule) au grand groupe le plus proche, puis
+/// renumérote les groupes de 0 à k-1.
+pub fn absorb_small(labels: &mut [usize], embeddings: &[Vec<f32>], speech: &[f32], min_speech: f32) {
+    let count = labels.iter().copied().max().map_or(0, |m| m + 1);
+    let mut total = vec![0f32; count];
+    for (label, s) in labels.iter().zip(speech) {
+        total[*label] += s;
+    }
+    let centroids = centroids(labels, embeddings, count);
+    let large: Vec<usize> = (0..count).filter(|&c| total[c] >= min_speech).collect();
+    if !large.is_empty() {
+        for label in labels.iter_mut() {
+            if total[*label] < min_speech {
+                let here = &centroids[*label];
+                *label = *large
+                    .iter()
+                    .max_by(|&&a, &&b| cosine(here, &centroids[a]).total_cmp(&cosine(here, &centroids[b])))
+                    .expect("au moins un grand groupe");
+            }
+        }
+    }
+    let mut ids = std::collections::HashMap::new();
+    for label in labels.iter_mut() {
+        let next = ids.len();
+        *label = *ids.entry(*label).or_insert(next);
+    }
+}
+
+/// Empreinte moyenne (normée) de chaque groupe.
+pub fn centroids(labels: &[usize], embeddings: &[Vec<f32>], count: usize) -> Vec<Vec<f32>> {
+    let dim = embeddings.first().map_or(0, Vec::len);
+    let mut sums = vec![vec![0f32; dim]; count];
+    for (label, embedding) in labels.iter().zip(embeddings) {
+        let mut e = embedding.clone();
+        normalize(&mut e);
+        sums[*label].iter_mut().zip(&e).for_each(|(s, v)| *s += v);
+    }
+    sums.iter_mut().for_each(|s| normalize(s));
+    sums
+}
+
+/// Les tours de parole : chaque image prend le locuteur qui y a le plus de voix, sur toutes les fenêtres qui la
+/// couvrent ; les silences courts entre deux tours d’un même locuteur sont comblés, les tours très courts écartés.
+pub fn turns(locals: &[(Local, Option<usize>)], speakers: usize, duration: f64) -> Vec<Turn> {
+    let frames = (duration / FRAME_STEP).ceil() as usize + 1;
+    if speakers == 0 || frames == 0 {
+        return Vec::new();
+    }
+    let mut votes = vec![0u16; frames * speakers];
+    for (local, label) in locals {
+        let Some(label) = label else { continue };
+        for (i, active) in local.active.iter().enumerate() {
+            if *active {
+                let t = local.window_start + FRAME_CENTER + i as f64 * FRAME_STEP;
+                let g = (t / FRAME_STEP) as usize;
+                if g < frames {
+                    votes[g * speakers + label] = votes[g * speakers + label].saturating_add(1);
+                }
+            }
+        }
+    }
+    let top: Vec<Option<usize>> = (0..frames)
+        .map(|g| {
+            let row = &votes[g * speakers..(g + 1) * speakers];
+            let (best, count) = row.iter().enumerate().max_by_key(|(_, c)| **c).expect("au moins un locuteur");
+            (*count > 0).then_some(best)
+        })
+        .collect();
+    let mut out: Vec<Turn> = Vec::new();
+    let mut g = 0;
+    while g < frames {
+        let Some(speaker) = top[g] else {
+            g += 1;
+            continue;
+        };
+        let start = g;
+        while g < frames && top[g] == Some(speaker) {
+            g += 1;
+        }
+        let turn = Turn { start: start as f64 * FRAME_STEP, end: (g as f64 * FRAME_STEP).min(duration), speaker };
+        match out.last_mut() {
+            Some(last) if last.speaker == speaker && turn.start - last.end < 0.5 => last.end = turn.end,
+            _ => out.push(turn),
+        }
+    }
+    out.retain(|turn| turn.end - turn.start >= 0.25);
+    // Après le retrait des tours trop courts, deux tours voisins d’un même locuteur se rejoignent.
+    let mut merged: Vec<Turn> = Vec::with_capacity(out.len());
+    for turn in out {
+        match merged.last_mut() {
+            Some(last) if last.speaker == turn.speaker && turn.start - last.end < 1.0 => last.end = turn.end,
+            _ => merged.push(turn),
+        }
+    }
+    merged
+}
+
+/// Le locuteur d’un passage : celui qui y parle le plus longtemps ; à défaut, le tour le plus proche à moins de 2 s.
+pub fn speaker_of(turns: &[Turn], start: f64, end: f64) -> Option<usize> {
+    let mut overlap: Vec<(usize, f64)> = Vec::new();
+    for turn in turns {
+        let shared = turn.end.min(end) - turn.start.max(start);
+        if shared > 0.0 {
+            match overlap.iter_mut().find(|(s, _)| *s == turn.speaker) {
+                Some((_, total)) => *total += shared,
+                None => overlap.push((turn.speaker, shared)),
+            }
+        }
+    }
+    if let Some((speaker, _)) = overlap.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+        return Some(*speaker);
+    }
+    turns
+        .iter()
+        .map(|turn| (turn.speaker, (turn.start - end).max(start - turn.end)))
+        .filter(|(_, gap)| *gap < 2.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(speaker, _)| speaker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn around(base: &[f32], noise: f32, seed: u32) -> Vec<f32> {
+        base.iter().enumerate().map(|(i, v)| v + noise * (((i as u32).wrapping_mul(2_654_435_761u32) ^ seed) % 1000) as f32 / 1000.0).collect()
+    }
+
+    #[test]
+    fn similar_voices_are_grouped_and_distinct_ones_kept_apart() {
+        let a = vec![1.0, 0.2, 0.0, 0.0, 0.0, 0.0];
+        let b = vec![0.0, 0.0, 1.0, 0.3, 0.0, 0.0];
+        let c = vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.4];
+        let embeddings = vec![around(&a, 0.3, 1), around(&b, 0.3, 2), around(&a, 0.3, 3), around(&c, 0.3, 4), around(&b, 0.3, 5), around(&a, 0.3, 6)];
+        let labels = agglomerate(&embeddings, DISTANCE_THRESHOLD);
+        assert_eq!(labels[0], labels[2]);
+        assert_eq!(labels[0], labels[5]);
+        assert_eq!(labels[1], labels[4]);
+        assert_ne!(labels[0], labels[1]);
+        assert_ne!(labels[3], labels[0]);
+        assert_ne!(labels[3], labels[1]);
+        assert_eq!(labels.iter().max(), Some(&2));
+    }
+
+    #[test]
+    fn a_short_stray_group_joins_its_closest_speaker() {
+        let embeddings = vec![vec![1.0, 0.0], vec![1.0, 0.1], vec![0.0, 1.0], vec![0.6, 0.4]];
+        let mut labels = vec![0, 0, 1, 2];
+        absorb_small(&mut labels, &embeddings, &[5.0, 5.0, 6.0, 1.0], MIN_SPEECH);
+        assert_eq!(labels, vec![0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn turns_follow_the_votes_and_segments_take_their_main_speaker() {
+        let frames = (10.0 / FRAME_STEP) as usize;
+        let half = frames / 2;
+        let local = |start: f64, from: usize, to: usize| Local {
+            window_start: start,
+            active: (0..frames).map(|i| i >= from && i < to).collect(),
+            exclusive: 5.0,
+            embedding: None,
+        };
+        let locals = vec![(local(0.0, 0, half), Some(0)), (local(0.0, half, frames), Some(1)), (local(5.0, 0, half), Some(1))];
+        let turns = turns(&locals, 2, 10.0);
+        assert_eq!(turns.len(), 2, "{turns:?}");
+        assert_eq!(turns[0].speaker, 0);
+        assert!((turns[0].end - 5.0).abs() < 0.1, "{turns:?}");
+        assert_eq!(speaker_of(&turns, 0.0, 6.0), Some(0));
+        assert_eq!(speaker_of(&turns, 4.0, 9.0), Some(1));
+        assert_eq!(speaker_of(&turns, 10.5, 11.0), Some(1));
+        assert_eq!(speaker_of(&turns, 30.0, 31.0), None);
+    }
+}

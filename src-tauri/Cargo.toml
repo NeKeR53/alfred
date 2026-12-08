@@ -71,6 +71,13 @@ calamine = { version = "0.40", default-features = false, features = ["dates"] }
 # Lecture des images (OCR) : PP-OCRv6 de PaddleOCR sur ONNX Runtime (`ocr.rs`). ONNX Runtime est lié dans
 # l’exécutable (bibliothèque statique téléchargée au build par la crate `ort`). Version exacte : l’API bouge vite.
 oar-ocr = { version = "=0.11.2", default-features = false, features = ["download-binaries", "simd"] }
+# Réunions : diarisation locale (pyannote segmentation-3.0, WeSpeaker ResNet34) sur le même ONNX Runtime que l’OCR.
+# Même version exacte que celle d’oar-ocr : un seul ONNX Runtime lié.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
+# Banc de filtres de Kaldi pour l’empreinte de voix ; déjà là par une dépendance.
+rustfft = "6.4"
+# Réunions : lecture des fichiers audio et vidéo importés (wav, mp3, m4a, mp4), en Rust pur.
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "mp3", "aac", "isomp4", "flac", "ogg", "vorbis"] }
 # Pages des PDF scannés rendues en images pour l’OCR : moteur PDF en Rust pur, sans pdfium à embarquer.
 hayro = "0.10"
 zip = { version = "7", default-features = false, features = ["deflate"] }
