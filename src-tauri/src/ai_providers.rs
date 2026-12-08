@@ -102,7 +102,7 @@ impl Capability {
 
     /// Alfred a un modèle local pour cette capacité.
     pub fn has_local(self) -> bool {
-        !matches!(self, Capability::Diarization | Capability::Vision | Capability::Llm)
+        !matches!(self, Capability::Vision | Capability::Llm)
     }
 
     fn setting(self) -> String {
@@ -573,7 +573,8 @@ pub fn local_ready(state: &AppState, capability: Capability) -> bool {
         Capability::Transcription => crate::voice::dictation_ready(state),
         // La voix du système parle toujours.
         Capability::Speech => true,
-        Capability::Diarization | Capability::Vision | Capability::Llm => false,
+        Capability::Diarization => crate::meetings::diarize::installed(state),
+        Capability::Vision | Capability::Llm => false,
     }
 }
 
