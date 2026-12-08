@@ -67,6 +67,7 @@ export function NameDialog({
       <Stack gap={12}>
         <TextInput
           label={label}
+          isRequired
           value={name}
           onChange={setName}
           autoFocus
@@ -139,6 +140,7 @@ function TranscriptionModel({ models }: { models: Models }) {
     <Stack gap={8}>
       <Select
         label="Modèle de transcription"
+        isRequired
         description={chosen?.summary}
         value={settings.model}
         options={transcription.levels.map((level) => ({
@@ -281,6 +283,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <TranscriptionModel models={models} />
             <Select
               label="Langue des réunions"
+              isRequired
               value={models.settings.language}
               options={LANGUAGES}
               onChange={(language) => (language ? saveSettings({ ...models.settings, language }) : undefined)}

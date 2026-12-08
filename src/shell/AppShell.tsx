@@ -697,6 +697,9 @@ export function AppShell({
         : navId.entry(opened.zone, opened.id);
   } else if (effective.kind === "modules") {
     selectedId = navId.modules;
+  } else if (effective.kind === "meetings") {
+    // Les Réunions n’ont pas d’entrée dans la barre latérale : aucune n’est en surbrillance.
+    selectedId = "meetings";
   } else if (effective.kind === "agent" && agentZone?.activeId) {
     selectedId = navId.conversation(agentZone.activeId);
   }

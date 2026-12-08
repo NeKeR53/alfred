@@ -5,7 +5,7 @@
  * Chargement : la dernière liste connue s’affiche tout de suite, puis se relit ; la fiche se lit à la sélection.
  * Les passages transcrits, le niveau sonore et l’avancement arrivent par événements, sans relecture.
  */
-import { FileDown, Mic, Settings2, Square, Upload } from "lucide-react";
+import { Mic, Settings2, Square, Upload } from "lucide-react";
 import { type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useState } from "react";
 import {
   type Action,
@@ -167,20 +167,19 @@ function MeetingDetail({ meetingId, onOpen }: { meetingId: string; onOpen: (open
       .then((next) => store.set(next))
       .finally(() => setWriting(null));
   };
+  const summaryAction: Action = {
+    id: "summary",
+    label: meeting.summary ? "Rédiger de nouveau" : "Rédiger le compte rendu",
+    onPress: summarize,
+    ...(hasText ? {} : { disabledReason: "La réunion n’a pas encore de transcription." }),
+    ...(writing === meeting.id ? { isDisabled: true } : {}),
+  };
+  // Tout dans « … » : la ligne de l’en-tête garde sa place pour le titre.
   const actions: Action[] = [
-    {
-      id: "summary",
-      label: meeting.summary ? "Rédiger de nouveau le compte rendu" : "Rédiger le compte rendu",
-      primary: !meeting.summary,
-      onPress: summarize,
-      ...(hasText ? {} : { disabledReason: "La réunion n’a pas encore de transcription." }),
-      ...(writing === meeting.id ? { isDisabled: true } : {}),
-    },
     { id: "rename", label: "Renommer…", onPress: () => onOpen({ kind: "rename", meeting }) },
     {
       id: "docx",
       label: "Exporter en Word…",
-      icon: <FileDown {...icon} />,
       onPress: () => exportMeeting(meeting, "docx"),
       ...(hasText ? {} : { disabledReason: "Rien à exporter pour l’instant." }),
     },
@@ -274,12 +273,13 @@ function MeetingDetail({ meetingId, onOpen }: { meetingId: string; onOpen: (open
       id: "summary",
       title: "Compte rendu",
       empty: hasText ? "Pas encore de compte rendu." : "Le compte rendu se rédige à partir de la transcription.",
+      actions: [summaryAction],
       content:
         writing === meeting.id ? (
           <ProgressBar label="Rédaction du compte rendu" tone="running" />
-        ) : (
+        ) : meeting.summary ? (
           <Summary meeting={meeting} />
-        ),
+        ) : undefined,
     },
     {
       id: "speakers",
@@ -320,7 +320,7 @@ function MeetingDetail({ meetingId, onOpen }: { meetingId: string; onOpen: (open
         meeting.status === "recording"
           ? "Les premières phrases arrivent dans quelques secondes."
           : "Aucune parole transcrite.",
-      content: <Transcript meeting={meeting} />,
+      content: hasText ? <Transcript meeting={meeting} /> : undefined,
     },
   ];
 
