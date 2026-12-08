@@ -14,23 +14,23 @@ Le code est dans `src-tauri/src/ai_providers.rs`. L’écran est dans Réglages 
 | Recherche par le sens | `embeddings` | bge-m3 | `module_semantic.rs` (`POST /embeddings`) |
 | Transcription de la parole | `transcription` | Whisper, Parakeet (onglet Voix) | `voice/service.rs` (`POST /audio/transcriptions`) |
 | Voix | `speech` | voix d’Alfred, voix du système | `voice/service.rs` (`POST /audio/speech`, PCM 24 kHz) |
-| Reconnaissance des locuteurs | `diarization` | aucun ici ; un modèle local arrive avec `claude/reunions` | réunions (`diarize`) |
+| Reconnaissance des locuteurs | `diarization` | à venir (branche `claude/reunions`) | réunions (`diarize`) |
 | Lecture des images (OCR) | `ocr` | PP-OCRv6 | `ocr.rs` (`POST /chat/completions` avec l’image) |
-| Compréhension des images | `vision` | aucun pour l’instant | vision (`chat` avec une image) |
+| Compréhension des images | `vision` | à venir (branche `claude/vision-qwen`) | vision (`chat` avec une image) |
 | Modèle de langage | `llm` | aucun pour l’instant | `chat` |
 | Décisions | `decisions` | Laya | `decisions.rs` (`POST /chat/completions`, réponse JSON) |
 
-### À faire à la fusion de `claude/reunions`
+### Modèles locaux à venir : fait par la branche de la capacité
 
-La branche `claude/reunions` apporte un modèle local de diarisation : `crate::meetings::diarize::installed(state) -> bool`.
-À la fusion, dans `src-tauri/src/ai_providers.rs` :
+Deux capacités reçoivent leur modèle local par leur propre branche. Cette branche-ci ne touche pas à leurs lignes de
+`src-tauri/src/ai_providers.rs` (`Capability::has_local`, `local_ready`), pour que la fusion reste sans conflit.
 
-1. `Capability::has_local` : retirer `Capability::Diarization` de la liste des capacités sans modèle local.
-2. `local_ready` : ajouter `Capability::Diarization => crate::meetings::diarize::installed(state),` et le retirer du
-   bras `=> false`.
+- `diarization` : fait par la branche `claude/reunions`, avec `crate::meetings::diarize::installed(state)`.
+- `vision` : fait par la branche `claude/vision-qwen`, avec `crate::vision::model_status(state)`.
 
-Les réunions appellent ensuite `resolve_for_module(.., Capability::Diarization, module)` : `Local` garde leur modèle,
-`Managed` ou `Remote` appellent `ai_providers::diarize`.
+Chaque branche retire sa capacité de la liste « sans modèle local » de `has_local` et lui donne son bras dans
+`local_ready`. Les réunions et la vision appellent ensuite `resolve_for_module(.., capacité, module)` : `Local` garde
+leur modèle ; `Managed` ou `Remote` appellent `ai_providers::diarize` ou `ai_providers::chat` avec l’image.
 
 ## Ordre de résolution
 
