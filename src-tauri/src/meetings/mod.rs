@@ -313,7 +313,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
     }
     let settings = settings(state)?;
     let id = new_id();
-    std::fs::create_dir_all(dir(state, &id)).map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
     let opened = {
         let system = settings.system_audio;
         tokio::task::spawn_blocking(move || capture::open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
@@ -443,7 +443,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
     }
     let settings = settings(state)?;
     let id = new_id();
-    std::fs::create_dir_all(dir(state, &id)).map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
     let title = title
         .filter(|t| !t.trim().is_empty())
         .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
