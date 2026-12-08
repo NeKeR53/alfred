@@ -70,7 +70,7 @@ trait Synthesis {
     fn speak(&self, sentence: &Sentence) -> Result<(), String>;
 }
 
-trait Player {
+pub(super) trait Player {
     fn feed(&mut self, samples: &[f32]) -> Result<(), String>;
     fn finish(&mut self);
     /// Attend que tout soit joué, au plus `timeout`.
@@ -297,7 +297,7 @@ struct Queue {
 
 /// La sortie par défaut du système, ouverte à la première phrase.
 #[derive(Default)]
-struct Speakers {
+pub(super) struct Speakers {
     output: Option<Output>,
 }
 

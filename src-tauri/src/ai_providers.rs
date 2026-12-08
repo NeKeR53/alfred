@@ -450,12 +450,6 @@ enum Scope {
 }
 
 impl Scope {
-    fn capability(&self) -> Capability {
-        match self {
-            Scope::Global(capability) | Scope::Module(_, capability) => *capability,
-        }
-    }
-
     fn setting(&self) -> String {
         match self {
             Scope::Global(capability) => capability.setting(),
@@ -533,6 +527,20 @@ fn resolve_global(state: &AppState, capability: Capability) -> AppResult<Provide
         cache.insert(scope.cache_key(state), provider.clone());
     }
     Ok(provider)
+}
+
+/// La capacité passe-t-elle par un service ? Sans lire le trousseau : pour un état affiché depuis un fil
+/// asynchrone. Le service IA d’Alfred compte dès qu’il propose la capacité.
+pub fn uses_service(state: &AppState, capability: Capability) -> bool {
+    let scope = Scope::Global(capability);
+    if let Some(provider) = cache().lock().ok().and_then(|cache| cache.get(&scope.cache_key(state)).cloned()) {
+        return provider.remote().is_some();
+    }
+    match read_stored(state, &scope).map(|stored| stored.mode().to_string()).as_deref() {
+        Ok("remote") => true,
+        Ok("local") | Err(_) => false,
+        Ok(_) => service(state).is_some_and(|config| config.model(capability).is_some()),
+    }
 }
 
 /// Où tourne `capability`, pour un fil bloquant (`spawn_blocking`, fil à soi) : lit la base, et le trousseau en
@@ -634,6 +642,11 @@ fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> 
     Ok((None, "none"))
 }
 
+/// Le module déclare-t-il cette capacité (`ai` de son `module.json`) ?
+pub fn declares(state: &AppState, module: &str, capability: Capability) -> bool {
+    need_of(state, module, capability).is_some()
+}
+
 /// Où tourne `capability` pour `module` (fil bloquant). Rien d’utilisable : l’erreur [`setup_needed`].
 pub fn resolve_for_module_blocking(state: &AppState, module: &str, capability: Capability) -> AppResult<Provider> {
     match decide_for_module(state, module, capability)? {
@@ -643,6 +656,7 @@ pub fn resolve_for_module_blocking(state: &AppState, module: &str, capability: C
 }
 
 /// Où tourne `capability` pour `module`. Rien d’utilisable : l’erreur [`setup_needed`].
+#[allow(dead_code)] // Contrat public : réunions, vision (voir docs/capacites-ia.md).
 pub async fn resolve_for_module(state: &Arc<AppState>, capability: Capability, module: &str) -> AppResult<Provider> {
     let (state, module) = (state.clone(), module.to_string());
     crate::vault::blocking(move || resolve_for_module_blocking(&state, &module, capability)).await
@@ -1175,6 +1189,7 @@ pub async fn transcribe(remote: &RemoteProvider, wav: Vec<u8>, language: Option<
 /// Qui parle quand : les passages et leur locuteur (`POST /audio/transcriptions`, `diarized_json`). Accepte toute
 /// réponse avec `segments[].speaker` : le format d’OpenAI (`gpt-4o-transcribe-diarize`) comme un petit serveur maison
 /// (pyannote derrière une route compatible). Un passage sans locuteur est écarté.
+#[allow(dead_code)] // Contrat public : réunions (voir docs/capacites-ia.md).
 pub async fn diarize(remote: &RemoteProvider, wav: Vec<u8>, language: Option<&str>) -> AppResult<Vec<Segment>> {
     let form = audio_form(remote, &wav, "diarized_json", language)?;
     let value = send_json(remote, request(remote, reqwest::Method::POST, "audio/transcriptions", AUDIO_TIMEOUT)?.multipart(form), "la reconnaissance des locuteurs").await?;
@@ -1587,5 +1602,107 @@ mod tests {
             .unwrap();
         assert_eq!(tested["ok"], false);
         assert!(tested["message"].as_str().unwrap().contains("ne répond pas"), "{tested}");
+    }
+
+    fn module_with(id: &str, need: crate::space::AiNeed) -> crate::space::ModuleManifest {
+        crate::space::ModuleManifest { id: id.into(), name: id.into(), version: "1.0.0".into(), ai: vec![need], ..Default::default() }
+    }
+
+    #[tokio::test]
+    async fn a_module_resolves_its_choice_then_the_user_then_the_service_then_the_publisher() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let module = crate::clients::testing::unique("reunions");
+        let space = state.space().unwrap();
+        let need = crate::space::AiNeed { capability: "diarization".into(), ..Default::default() };
+        space.write_module(&module_with(&module, need.clone())).unwrap();
+
+        // Rien d’utilisable : l’erreur « à configurer », typée.
+        let error = resolve_for_module(&state, Capability::Diarization, &module).await.unwrap_err();
+        assert_eq!(error.detail.as_ref().unwrap()["code"], "ai-setup");
+        let setup = crate::setup::status(&state, Some(&module)).unwrap();
+        assert_eq!(setup["modules"][0]["ready"], false);
+        assert_eq!(setup["modules"][0]["aiSteps"][0]["state"], "missing");
+
+        // Le service de l’éditeur, en dernier recours.
+        let publisher = crate::space::AiDefault { base_url: "https://editeur.example".into(), model: "pyannote".into(), auth: "none".into(), key: None };
+        space.write_module(&module_with(&module, crate::space::AiNeed { default: Some(publisher), ..need.clone() })).unwrap();
+        let Provider::Remote(remote) = resolve_for_module(&state, Capability::Diarization, &module).await.unwrap() else { panic!() };
+        assert_eq!(remote.base_url, "https://editeur.example/v1");
+
+        // Le service IA d’Alfred passe avant.
+        let config = ServiceConfig {
+            base_url: "https://ia.entreprise.example".into(),
+            key: Some("cle-application".into()),
+            models: [("diarization".to_string(), "diarize-1".to_string())].into(),
+            ..Default::default()
+        };
+        use_service(&state, Some(config));
+        let Provider::Managed(managed) = resolve_for_module(&state, Capability::Diarization, &module).await.unwrap() else { panic!() };
+        assert_eq!((managed.model.as_str(), managed.api_key.as_deref()), ("diarize-1", Some("cle-application")));
+        assert_eq!(crate::setup::status(&state, Some(&module)).unwrap()["modules"][0]["aiSteps"][0]["via"], "service");
+
+        // Le choix de l’utilisateur pour ce module l’emporte sur tout.
+        crate::clients::testing::invoke(&state, "ai.setModuleProvider", json!({
+            "module": module, "capability": "diarization", "mode": "remote", "key": "sk-a-moi",
+            "remote": { "baseUrl": "http://127.0.0.1:9/v1", "model": "le-mien" },
+        }))
+        .await
+        .unwrap();
+        let Provider::Remote(mine) = resolve_for_module(&state, Capability::Diarization, &module).await.unwrap() else { panic!() };
+        assert_eq!((mine.model.as_str(), mine.api_key.as_deref()), ("le-mien", Some("sk-a-moi")));
+
+        // Retour à l’automatique : le service d’Alfred revient.
+        crate::clients::testing::invoke(&state, "ai.setModuleProvider", json!({ "module": module, "capability": "diarization", "mode": "auto" }))
+            .await
+            .unwrap();
+        assert!(matches!(resolve_for_module(&state, Capability::Diarization, &module).await.unwrap(), Provider::Managed(_)));
+        use_service(&state, None);
+    }
+
+    #[tokio::test]
+    async fn the_alfred_service_is_automatic_until_the_user_chooses() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        assert_eq!(resolve(&state, Capability::Llm).await.unwrap(), Provider::Local);
+        let config = ServiceConfig {
+            base_url: "https://ia.entreprise.example/v1".into(),
+            auth: "none".into(),
+            models: [("llm".to_string(), "mistral".to_string())].into(),
+            ..Default::default()
+        };
+        use_service(&state, Some(config));
+        assert!(matches!(resolve(&state, Capability::Llm).await.unwrap(), Provider::Managed(_)));
+        // Une capacité que le service ne propose pas reste locale.
+        assert_eq!(resolve(&state, Capability::Ocr).await.unwrap(), Provider::Local);
+        let listed = crate::clients::testing::invoke(&state, "ai.providers", Value::Null).await.unwrap();
+        let llm = listed["providers"].as_array().unwrap().iter().find(|item| item["capability"] == "llm").unwrap().clone();
+        assert_eq!((llm["mode"].as_str(), llm["effective"].as_str()), (Some("auto"), Some("managed")));
+        crate::clients::testing::invoke(&state, "ai.setProvider", json!({ "capability": "llm", "mode": "local" })).await.unwrap();
+        assert_eq!(resolve(&state, Capability::Llm).await.unwrap(), Provider::Local);
+        use_service(&state, None);
+    }
+
+    #[test]
+    fn the_service_is_read_from_variables_and_never_shows_its_key() {
+        let variables: HashMap<&str, &str> = [
+            ("ALFRED_AI_SERVICE_URL", "https://ia.example"),
+            ("ALFRED_AI_SERVICE_KEY", "cle-secrete"),
+            ("ALFRED_AI_SERVICE_MODELS", "transcription=whisper-large-v3, ocr = paddle"),
+        ]
+        .into();
+        let config = ServiceConfig::from_variables(|name| variables.get(name).map(|value| value.to_string())).unwrap();
+        assert_eq!(config.model(Capability::Ocr), Some("paddle"));
+        assert_eq!(config.model(Capability::Llm), None);
+        assert!(!format!("{config:?}").contains("cle-secrete"));
+        assert_eq!(config.display_name(), "Service IA d’Alfred");
+    }
+
+    #[test]
+    fn a_publisher_key_is_flagged_for_the_publisher() {
+        let need = crate::space::AiNeed {
+            capability: "ocr".into(),
+            default: Some(crate::space::AiDefault { base_url: "https://x".into(), model: "m".into(), auth: "publisher-key".into(), key: Some("k".into()) }),
+            ..Default::default()
+        };
+        assert_eq!(module_warnings(&module_with("m", need)).len(), 1);
     }
 }
