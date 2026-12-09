@@ -1,6 +1,6 @@
 [package]
 name = "alfred"
-version = "0.1.4"
+version = "0.1.5"
 description = "Coquille de bureau que l’utilisateur construit avec un agent"
 authors = ["Alfred"]
 edition = "2021"
