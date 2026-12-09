@@ -79,7 +79,11 @@ export function PageWindow({
       history={false}
     >
       {/* Panneau de droite : zone droite d’un Workspace (D-598). */}
-      <DetailZone detail={found ? frame.detail : undefined} {...detailOpen(found ? frame : undefined)}>
+      <DetailZone
+        id={frame.panelKey ?? reference}
+        detail={found ? frame.detail : undefined}
+        {...detailOpen(found ? frame : undefined)}
+      >
         {found ? (
           frame.main
         ) : (

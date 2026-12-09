@@ -5,12 +5,15 @@
  * (`shell.setPanelVisible`) ; sans demande, l’état choisi par l’utilisateur est mémorisé.
  *
  * Le `Workspace` est toujours rendu, panneau ou non : les pages gardées montées au centre ne sont jamais remontées
- * quand un panneau apparaît.
+ * quand un panneau apparaît. Son `id` suit la page affichée : chaque page garde sa largeur et son ouverture (D-611 de
+ * socle).
  */
 import type { ReactNode } from "react";
 import { Workspace } from "socle-ui";
 
 export interface DetailZoneProps {
+  /** La page affichée (sa référence, ou `agent`, `modules`…) : clé de mémoire de son panneau. */
+  id: string;
   /** Contenu du panneau de droite ; sans lui, ni zone ni bouton. */
   detail?: ReactNode;
   /** Ouverture demandée par la page ; absente, l’état mémorisé. */
@@ -20,9 +23,9 @@ export interface DetailZoneProps {
   children: ReactNode;
 }
 
-export function DetailZone({ detail, isOpen, onOpenChange, children }: DetailZoneProps) {
+export function DetailZone({ id, detail, isOpen, onOpenChange, children }: DetailZoneProps) {
   return (
-    <Workspace id="alfred-page">
+    <Workspace id={`alfred-page:${id}`}>
       <Workspace.Zone placement="center" label="Contenu" header={false}>
         {children}
       </Workspace.Zone>

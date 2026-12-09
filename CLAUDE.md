@@ -3,7 +3,7 @@
 Règles de performance (React Compiler, montage, build, WebView2, budgets) : @AGENTS.md
 
 ## Design system
-- Package : socle-ui 2.1.0 (installé dans `.yalc/socle-ui` : par yalc depuis app-design sur le Mac, ou sur tout autre poste par `node scripts/socle-fetch.mjs`, au commit `SOCLE_UI_REF` de `.github/workflows/ci.yml`)
+- Package : socle-ui 2.1.1 (installé dans `.yalc/socle-ui` : par yalc depuis app-design sur le Mac, ou sur tout autre poste par `node scripts/socle-fetch.mjs`, au commit `SOCLE_UI_REF` de `.github/workflows/ci.yml`)
 - Guide pour l'IA, à la version installée : node_modules/socle-ui/ai/AI.md
   (specs dans node_modules/socle-ui/ai/specs/, règles dans node_modules/socle-ui/ai/docs/,
   recettes de pages dans node_modules/socle-ui/ai/recipes/)

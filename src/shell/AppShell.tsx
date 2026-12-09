@@ -223,6 +223,8 @@ export interface SectionFrame {
   /** Ouverture du panneau demandée par la page (`shell.setPanelVisible`) ou par l’utilisateur ; absent : l’état mémorisé. */
   isDetailOpen?: boolean;
   onDetailOpenChange?: (isOpen: boolean) => void;
+  /** La page affichée : la largeur et l’ouverture de son panneau de droite sont mémorisées pour elle seule. */
+  panelKey?: string;
   main: ReactNode;
 }
 
@@ -366,6 +368,7 @@ export function useSectionFrame({
 
   return {
     pageTitle: (live && agentBar?.title) || title,
+    ...(page ? { panelKey: page.reference } : {}),
     views: views.length > 1 ? views : undefined,
     activeView: activeId,
     onViewChange: (id) => {
@@ -970,6 +973,15 @@ export function AppShell({
       >
         {/* Panneau de droite : zone droite d’un Workspace de socle-ui (D-598), à la place du panneau de détail. */}
         <DetailZone
+          id={
+            onAgent
+              ? "agent"
+              : onModules
+                ? "modules"
+                : onActivity
+                  ? "activity"
+                  : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`)
+          }
           detail={
             onAgent
               ? agentAvailable
