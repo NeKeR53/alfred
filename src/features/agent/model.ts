@@ -185,6 +185,11 @@ export interface ConversationRuntime {
   tasks?: Record<string, AgentTask>;
   /** Outils appelés par chaque sous-agent de `tasks`, du plus ancien au plus récent. Non enregistrés. */
   taskActivities?: Record<string, TaskActivity[]>;
+  /**
+   * Le plan a été posé pendant la réponse en cours : il se suit au-dessus de la saisie. Faux dès qu’un message part,
+   * pour qu’un plan d’une réponse passée n’y revienne pas. Non enregistré.
+   */
+  planLive?: boolean;
 }
 
 export interface QueuedMessage {

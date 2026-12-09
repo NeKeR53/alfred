@@ -18,6 +18,7 @@ import { type ConversationRuntime, lastAssistantText } from "./model";
 import { oneShot } from "./oneShot";
 import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
+import { livePlan } from "./panel/PlanSteps";
 import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
 import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
@@ -265,6 +266,7 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
                 content: (
                   <>
                     <Transcript conversation={conversation} runtime={runtime} />
+                    {livePlan(conversation.plan, runtime)}
                     <ConversationQuestion conversation={conversation} runtime={runtime} />
                     <Composer conversation={conversation} responding={runtime.status !== "idle"} compact />
                   </>

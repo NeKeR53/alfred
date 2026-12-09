@@ -11,6 +11,8 @@ import { GitSummaryPill, type useWorkspaceGit } from "./ConversationList";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
+import { livePlan } from "./panel/PlanSteps";
+import { usePlanInPanel } from "./planPanel";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 
@@ -124,6 +126,10 @@ export function AgentChat({
         {alerts}
       </>
     ) : undefined;
+  // Le plan de la réponse en cours : une ligne au-dessus de la question et de la saisie, tout le plan au survol ;
+  // rien quand un panneau de droite ouvert le montre déjà.
+  const planInPanel = usePlanInPanel(conversation?.id);
+  const plan = conversation && shown && !planInPanel ? livePlan(conversation.plan, runtime) : undefined;
   const question =
     conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
   const composer =
@@ -188,6 +194,7 @@ export function AgentChat({
       isDraggingFiles={dragging}
       alerts={notices}
       // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
+      {...(plan ? { plan } : {})}
       question={question}
       composer={composer}
       {...(aside ? { aside } : {})}

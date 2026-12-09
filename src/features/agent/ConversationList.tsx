@@ -15,6 +15,7 @@ import type { Conversation, ConversationHeader } from "./model";
 import { planSection } from "./panel/PlanSteps";
 import { TaskModal } from "./panel/TaskModal";
 import { delegateTasks, tasksSection, useTaskClock } from "./panel/TasksSection";
+import { useShowsPlanInPanel } from "./planPanel";
 import { useAgents } from "./store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "./summary";
 
@@ -297,6 +298,8 @@ export function ConversationList({
    */
   withList?: boolean;
 }) {
+  // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
+  useShowsPlanInPanel(active?.id);
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
   const stopTask = useAgents((state) => state.stopTask);

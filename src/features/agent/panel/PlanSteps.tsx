@@ -1,6 +1,15 @@
 import { Circle, CircleCheck, CircleDot } from "lucide-react";
-import { type DetailSection, List, type ListItemData } from "socle-ui";
+import type { ReactNode } from "react";
+import {
+  currentPlanStep,
+  type DetailSection,
+  List,
+  type ListItemData,
+  PlanTracker,
+  type PlanTrackerStep,
+} from "socle-ui";
 import type { PlanStep } from "../harness";
+import type { ConversationRuntime } from "../model";
 
 const STEP_STATE: Record<PlanStep["status"], { label: string; icon: typeof Circle }> = {
   pending: { label: "À faire", icon: Circle },
@@ -36,4 +45,21 @@ export function planSection(plan: readonly PlanStep[] | undefined): DetailSectio
     summary: { label: `${done} sur ${plan.length}`, tone: done === plan.length ? "success" : "neutral" },
     content: <PlanSteps steps={plan} />,
   };
+}
+
+const TRACKER_STATUS: Record<PlanStep["status"], PlanTrackerStep["status"]> = {
+  pending: "pending",
+  inProgress: "in_progress",
+  completed: "done",
+};
+
+/**
+ * Suivi du plan au-dessus de la saisie (`PlanTracker` de socle-ui, zone `plan` de `ChatPage`) : seulement pendant la
+ * réponse qui l’a posé, et tant qu’il reste une étape. Sinon rien, pour que le pied garde sa forme ordinaire. Le plan
+ * complet reste dans le panneau de la conversation.
+ */
+export function livePlan(plan: readonly PlanStep[] | undefined, runtime: ConversationRuntime): ReactNode | undefined {
+  if (!plan?.length || runtime.status === "idle" || !runtime.planLive) return undefined;
+  const steps = plan.map((step) => ({ label: step.text, status: TRACKER_STATUS[step.status] }));
+  return currentPlanStep(steps) < 0 ? undefined : <PlanTracker steps={steps} />;
 }

@@ -966,6 +966,22 @@ describe("lot 3 · enregistrement et chargement", () => {
     ]);
   });
 
+  it("un plan posé pendant la réponse se suit au-dessus de la saisie ; un nouveau message l’en retire jusqu’au plan suivant", async () => {
+    const id = start({ provider: "claude" });
+    await useAgents.getState().send(id, message("Ajoute une page Factures"));
+    const live = sessions[0]!;
+    live.emit({ type: "status", status: "responding" });
+    expect(useAgents.getState().runtime[id]?.planLive).toBeFalsy();
+    live.emit({ type: "plan", steps: [{ text: "Lire le guide", status: "inProgress" }] });
+    flushAgentUpdates();
+    expect(useAgents.getState().runtime[id]?.planLive).toBe(true);
+    live.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    await useAgents.getState().send(id, message("Et la page Clients"));
+    expect(useAgents.getState().runtime[id]?.planLive).toBe(false);
+    expect(conversation(id).plan).toEqual([{ text: "Lire le guide", status: "inProgress" }]);
+  });
+
   it("suit les tâches de l’agent hors du relevé, les arrête une par une, et les dit arrêtées à la fermeture", async () => {
     const id = start({ provider: "claude" });
     await useAgents.getState().send(id, message("Lance le serveur"));

@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.85.0
+### Catalogue de socle-ui 1.88.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -431,6 +431,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `NumberField` | Composant | Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures. | `docs/alfred/socle/specs/NumberField.md` |
 | `OffscreenStage` | Composant | Rendre des vues à une taille fixe pour les capturer ou les mesurer, sans qu'elles se voient ni se focalisent. | `docs/alfred/socle/specs/OffscreenStage.md` |
 | `Pagination` | Composant | `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant. `ListPage` l'utilise en mode `pages` (D-175, D-359). | `docs/alfred/socle/specs/Pagination.md` |
+| `PlanTracker` | Composant | Suivi du plan de l'agent pendant qu'il travaille, juste au-dessus de la saisie : une ligne avec l'étape en cours et son rang (« 2/5 · Clarifier la demande »), qui change à chaque avancement. Au survol, tout le plan (D-601). | `docs/alfred/socle/specs/PlanTracker.md` |
 | `Popover` | Composant | Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page. Exemples : partager, filtrer, aperçu rapide, réglages rapides. | `docs/alfred/socle/specs/Popover.md` |
 | `ProgressBar` | Composant | Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota. | `docs/alfred/socle/specs/ProgressBar.md` |
 | `ProgressIndicator` | Composant | Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps. | `docs/alfred/socle/specs/ProgressIndicator.md` |
@@ -461,8 +462,9 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `UsageRing` | Composant | `UsageRing` montre une part utilisée (contexte d'une conversation, quota) dans une petite jauge en anneau. Un clic ouvre le volet des limites, dont l'app donne le contenu, le plus souvent des lignes `UsageMeter`. | `docs/alfred/socle/specs/UsageRing.md` |
 | `VisuallyHidden` | Composant | Un texte pour les lecteurs d'écran seulement : une légende de groupe, une annonce de changement. | `docs/alfred/socle/specs/VisuallyHidden.md` |
 | `ActionBar` | Pattern | Une app décrit ses actions par des données (`Action`). `ActionBar` les dessine selon la zone où elle se trouve : bouton à texte, bouton-icône ou entrée du menu « … ». La page ne choisit aucun bouton. Les gabarits (ListPage, DetailPage, Drawer) s'appuient sur ce modèle. | `docs/alfred/socle/specs/ActionBar.md` |
-| `Drawer` | Pattern | Contenu du panneau de détail d'AppShell (D-018) : les propriétés et les réglages de l'élément sélectionné, rangés en sections. Il se place dans le slot `detail` d'AppShell. | `docs/alfred/socle/specs/Drawer.md` |
-| `ChatPage` | Gabarit | Gabarit d'une page de chat avec un agent, dans la zone `main` d'AppShell ou dans une fenêtre à part : barre d'outils, relevé (`ChatTranscript`), puis un pied aligné sur la colonne de 760 px du relevé (alertes, question de l'agent, saisie, options). Il porte la zone de dépôt de fichiers de toute la page (D-382). | `docs/alfred/socle/specs/ChatPage.md` |
+| `Drawer` | Pattern | Contenu du panneau de détail d'AppShell (D-018) : les propriétés et les réglages de l'élément sélectionné, rangés en sections. Il se place dans la zone droite d'un `Workspace`, seul ou dans un onglet (D-598), ou dans le slot `detail` d'AppShell. | `docs/alfred/socle/specs/Drawer.md` |
+| `Workspace` | Pattern | Composer une page en **zones** : un centre, une zone à droite, une zone en bas. Chaque zone a un en-tête facultatif (onglets ou titre à gauche, actions à droite) et un contenu libre. L'app, ou son IA, choisit ce qu'elle met où : la conversation au centre et l'aperçu d'un document à droite, des terminaux en bas, une liste au centre et le détail de l'élément choisi à droite. | `docs/alfred/socle/specs/Workspace.md` |
+| `ChatPage` | Gabarit | Gabarit d'une page de chat avec un agent, dans la zone `main` d'AppShell ou dans une fenêtre à part : barre d'outils, relevé (`ChatTranscript`), puis un pied aligné sur la colonne de 760 px du relevé (alertes, plan de l'agent, question de l'agent, saisie, options). Il porte la zone de dépôt de fichiers de toute la page (D-382). | `docs/alfred/socle/specs/ChatPage.md` |
 | `DetailPage` | Gabarit | Gabarit de la zone `main` d'AppShell pour un élément ouvert en entier : une demande, une facture, un document. Il montre le contenu principal de l'élément, en sections. | `docs/alfred/socle/specs/DetailPage.md` |
 | `FormPage` | Gabarit | `FormPage` montre un formulaire long, rangé en sections : créer un objet riche, modifier sa fiche, remplir une demande. L'app décrit ses champs par des données ; le gabarit les dessine avec les champs du lot 1 (D-190). | `docs/alfred/socle/specs/FormPage.md` |
 | `ListPage` | Gabarit | Gabarit d'une page qui liste des éléments de même nature : demandes, contacts, factures, fichiers. L'app **décrit** sa page par des données (titre, colonnes typées, filtres, actions) ; le gabarit dessine tout, y compris le chargement, le vide, l'absence de résultat et l'erreur (D-173). Il se place dans la zone `main` d'`AppShell`. | `docs/alfred/socle/specs/ListPage.md` |
