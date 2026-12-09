@@ -59,6 +59,7 @@ mod menu_sections;
 mod menu_zones;
 mod oauth;
 mod ocr;
+mod onnx_runtime;
 mod vision;
 mod office;
 mod page_recipes;

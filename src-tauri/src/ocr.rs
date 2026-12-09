@@ -116,6 +116,7 @@ struct Reader {
 fn load_reader(detection: &Path, recognition: &Path) -> AppResult<Reader> {
     use oar_ocr::core::config::OrtSessionConfig;
     use oar_ocr::domain::tasks::TextDetectionConfig;
+    crate::onnx_runtime::ready().map_err(model_error)?;
     let yaml = std::fs::read_to_string(recognition.join("inference.yml")).map_err(model_error)?;
     let dict = character_dict(&yaml).ok_or_else(|| AppError::new("dictionnaire des caractères absent d’inference.yml"))?;
     // La moitié des cœurs, entre 2 et 8 : le reste de l’ordinateur garde la main.

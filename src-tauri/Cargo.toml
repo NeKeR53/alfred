@@ -23,6 +23,8 @@ verify = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Vérifie l’archive d’ONNX Runtime téléchargée pour Windows (`build.rs`).
+sha2 = "0.10"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -68,8 +70,9 @@ rust_xlsxwriter = { version = "0.93", default-features = false }
 pdf-extract = "0.12.1"
 # Lecture des classeurs (xlsx, xls, xlsb, ods), dates comprises.
 calamine = { version = "0.40", default-features = false, features = ["dates"] }
-# Lecture des images (OCR) : PP-OCRv6 de PaddleOCR sur ONNX Runtime (`ocr.rs`). ONNX Runtime est lié dans
-# l’exécutable (bibliothèque statique téléchargée au build par la crate `ort`). Version exacte : l’API bouge vite.
+# Lecture des images (OCR) : PP-OCRv6 de PaddleOCR sur ONNX Runtime (`ocr.rs`). Mac et Linux : ONNX Runtime est lié
+# dans l’exécutable (bibliothèque statique téléchargée au build par la crate `ort`). Windows : `onnxruntime.dll` est
+# chargée à l’exécution (`load-dynamic`, plus bas, et `onnx_runtime.rs`). Version exacte : l’API bouge vite.
 oar-ocr = { version = "=0.11.2", default-features = false, features = ["download-binaries", "simd"] }
 # Réunions : diarisation locale (pyannote segmentation-3.0, WeSpeaker ResNet34) sur le même ONNX Runtime que l’OCR.
 # Même version exacte que celle d’oar-ocr : un seul ONNX Runtime lié.
@@ -147,3 +150,6 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Registry", "Win32_System_SystemInformation"] }
+# ONNX Runtime chargé à l’exécution (`onnx_runtime.rs`) : aucune bibliothèque C++ liée au build, qui marche ainsi avec
+# Visual Studio 2019. La DLL officielle de Microsoft est posée à côté de l’exécutable par `build.rs`.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }

@@ -85,6 +85,7 @@ struct Models {
 }
 
 fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
+    crate::onnx_runtime::ready().map_err(model_error)?;
     let environment = ort::init().with_name("alfred-diarisation").build().map_err(model_error)?;
     let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
     let session = |path: PathBuf| -> AppResult<ort::session::Session> {

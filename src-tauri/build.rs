@@ -39,12 +39,70 @@ fn stage_transcribe_libs() {
             std::fs::copy(entry.path(), vision.join(entry.file_name())).expect("copie d'une DLL de la compréhension des images");
         }
     }
+    stage_onnxruntime(&dest);
     // Le runtime Visual C++ dont ces DLL ont besoin : sans lui, Alfred ne démarrerait pas sur un PC qui ne l'a pas.
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32");
     for name in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
         std::fs::copy(system.join(name), dest.join(name)).expect("runtime Visual C++ de la machine de build");
     }
 }
+
+/// ONNX Runtime officiel de Microsoft (OCR, séparation des voix), chargé à l’exécution sur Windows
+/// (`src/onnx_runtime.rs`). Version et empreinte de `onnxruntime-win-x64-<version>.zip` des publications GitHub ;
+/// la version suit la crate `ort` (2.0.0-rc.15 attend ONNX Runtime 1.31).
+#[cfg(windows)]
+const ONNXRUNTIME_VERSION: &str = "1.31.0";
+#[cfg(windows)]
+const ONNXRUNTIME_SHA256: &str = "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195";
+
+/// Pose `onnxruntime.dll` dans `dest` (installée à côté de l’exécutable) et dans le dossier de build (`tauri dev`).
+/// La DLL vient de `ALFRED_ONNXRUNTIME_DIR` si ce dossier est donné (build hors ligne), sinon de l’archive officielle,
+/// téléchargée une fois (curl et tar de Windows) puis gardée dans `target/onnxruntime-<version>`.
+#[cfg(windows)]
+fn stage_onnxruntime(dest: &std::path::Path) {
+    use sha2::Digest as _;
+    use std::path::PathBuf;
+    use std::process::Command;
+    println!("cargo:rerun-if-env-changed=ALFRED_ONNXRUNTIME_DIR");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    // OUT_DIR = target/[cible/]<profil>/build/<paquet>/out
+    let profile = out.ancestors().nth(3).expect("dossier du profil de build").to_path_buf();
+    let lib = match std::env::var_os("ALFRED_ONNXRUNTIME_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => {
+            let cache = profile.parent().expect("dossier target").join(format!("onnxruntime-{ONNXRUNTIME_VERSION}"));
+            let name = format!("onnxruntime-win-x64-{ONNXRUNTIME_VERSION}");
+            let lib = cache.join(&name).join("lib");
+            if !lib.join("onnxruntime.dll").is_file() {
+                std::fs::create_dir_all(&cache).expect("dossier d’ONNX Runtime");
+                let zip = cache.join(format!("{name}.zip"));
+                let url = format!("https://github.com/microsoft/onnxruntime/releases/download/v{ONNXRUNTIME_VERSION}/{name}.zip");
+                let status = Command::new("curl.exe").args(["-fsSL", "--retry", "3", "-o"]).arg(&zip).arg(&url).status();
+                assert!(status.is_ok_and(|status| status.success()), "téléchargement d’ONNX Runtime impossible : {url} (ou donner ALFRED_ONNXRUNTIME_DIR)");
+                let digest = sha2::Sha256::digest(std::fs::read(&zip).expect("archive d’ONNX Runtime"));
+                let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+                assert_eq!(hex, ONNXRUNTIME_SHA256, "empreinte inattendue pour {url}");
+                let status = Command::new("tar.exe").arg("-xf").arg(&zip).arg("-C").arg(&cache).status();
+                assert!(status.is_ok_and(|status| status.success()), "extraction d’ONNX Runtime impossible");
+                let _ = std::fs::remove_file(&zip);
+            }
+            lib
+        }
+    };
+    for name in ["onnxruntime.dll", "onnxruntime_providers_shared.dll"] {
+        let source = lib.join(name);
+        if !source.is_file() {
+            assert_ne!(name, "onnxruntime.dll", "onnxruntime.dll absente de {}", lib.display());
+            continue;
+        }
+        std::fs::copy(&source, dest.join(name)).expect("copie d’ONNX Runtime");
+        // `tauri dev` lance l’exécutable du dossier de build : la DLL doit y être aussi.
+        let _ = std::fs::copy(&source, profile.join(name));
+    }
+}
+
+#[cfg(not(windows))]
+fn stage_onnxruntime(_: &std::path::Path) {}
 
 fn main() {
     // Service IA d’Alfred fourni au build (voir `ai_providers.rs`, docs/capacites-ia.md) : jamais dans le dépôt.
