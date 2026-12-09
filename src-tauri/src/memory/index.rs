@@ -1,0 +1,713 @@
+//! Index de la mémoire, sans base : tout est rangé dans `.index/` du dossier et se reconstruit à partir des fichiers.
+//!
+//! - `manifeste.json` : chemin, empreinte, date de modification et front-matter de chaque fichier. Seuls les fichiers
+//!   changés sont relus ; les filtres (date, module, personne, projet) se font à partir de lui.
+//! - `plein-texte/` : l’index Tantivy (mots-clés, racinisation française, accents ignorés).
+//! - `vecteurs.json` : les vecteurs des passages, par le modèle de la recherche par le sens d’Alfred
+//!   (`module_semantic::embedder`), quand il y en a un.
+//! - `_index.md` dans chaque dossier : une ligne par fichier (date, titre, module, résumé), pour l’utilisateur et
+//!   l’agent.
+//!
+//! Une recherche fusionne les mots-clés et le sens par classement réciproque (RRF), puis applique les filtres.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tantivy::collector::TopDocs;
+use tantivy::query::QueryParser;
+use tantivy::schema::{Schema, TextFieldIndexing, TextOptions, Value as _, STORED, STRING};
+use tantivy::tokenizer::{AsciiFoldingFilter, Language, LowerCaser, RemoveLongFilter, SimpleTokenizer, Stemmer, TextAnalyzer};
+use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
+
+use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
+use crate::error::{AppError, AppResult};
+use crate::module_semantic::Embedder;
+
+const MANIFEST: &str = "manifeste.json";
+const FULL_TEXT: &str = "plein-texte";
+const VECTORS: &str = "vecteurs.json";
+const TOKENIZER: &str = "fr_memoire";
+/// Version du format des caches : une autre version les reconstruit en entier.
+const VERSION: u32 = 1;
+/// Constante du classement réciproque.
+const RRF_K: f32 = 60.0;
+/// Longueur d’un passage pour les vecteurs.
+const CHUNK: usize = 1_500;
+
+/// Un index à la fois par processus : la boucle de fond et une recherche ne s’ouvrent pas l’index en écriture ensemble.
+static LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileMeta {
+    pub hash: String,
+    pub mtime: u64,
+    pub size: u64,
+    pub kind: String,
+    pub title: String,
+    /// Date (`AAAA-MM-JJ`) : `debut` ou `date` du front-matter, sinon celle du nom du fichier.
+    pub date: String,
+    pub module: String,
+    pub people: Vec<String>,
+    pub project: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Manifest {
+    pub version: u32,
+    pub files: BTreeMap<String, FileMeta>,
+    pub indexed_at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Chunk {
+    path: String,
+    /// Vecteur en f32 petit-boutiste, en base64.
+    vector: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Vectors {
+    version: u32,
+    model: String,
+    chunks: Vec<Chunk>,
+}
+
+/// Ce qu’une mise à jour a fait.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Report {
+    pub files: usize,
+    pub changed: usize,
+    pub removed: usize,
+    pub embedded: usize,
+    /// La recherche par le sens n’a pas pu se mettre à jour (le modèle manque ou a échoué).
+    pub semantic_error: Option<String>,
+}
+
+fn cache(folder: &Path) -> PathBuf {
+    folder.join(CACHE_DIR)
+}
+
+pub fn load_manifest(folder: &Path) -> Manifest {
+    fs::read_to_string(cache(folder).join(MANIFEST))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
+        .filter(|manifest| manifest.version == VERSION)
+        .unwrap_or_default()
+}
+
+fn save_json(path: &Path, value: &impl Serialize) -> AppResult<()> {
+    files::write_atomic(path, &serde_json::to_string(value)?)
+}
+
+fn hash(content: &[u8]) -> String {
+    Sha256::digest(content).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn modified(meta: &fs::Metadata) -> u64 {
+    meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|duration| duration.as_millis() as u64).unwrap_or(0)
+}
+
+/// Date d’un fichier : son front-matter, sinon un `AAAA-MM-JJ` dans son chemin.
+fn date_of(relative: &str, fields: &BTreeMap<String, Field>) -> String {
+    for key in ["debut", "date"] {
+        if let Some(text) = fields.get(key).and_then(Field::text) {
+            if text.len() >= 10 && text.is_char_boundary(10) {
+                return text[..10].to_string();
+            }
+        }
+    }
+    let bytes = relative.as_bytes();
+    (0..bytes.len().saturating_sub(9))
+        .find(|&start| {
+            let part = &relative[start..start + 10];
+            part.chars().enumerate().all(|(index, character)| if index == 4 || index == 7 { character == '-' } else { character.is_ascii_digit() })
+        })
+        .map(|start| relative[start..start + 10].to_string())
+        .unwrap_or_default()
+}
+
+fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> FileMeta {
+    let (fields, body) = files::parse(content);
+    let text = |key: &str| fields.get(key).and_then(Field::text).unwrap_or_default().to_string();
+    let title = fields
+        .get("titre")
+        .and_then(Field::text)
+        .map(str::to_string)
+        .or_else(|| files::title_of(body))
+        .unwrap_or_else(|| relative.rsplit('/').next().unwrap_or(relative).trim_end_matches(".md").to_string());
+    FileMeta {
+        hash,
+        mtime: modified(file),
+        size: file.len(),
+        kind: text("type"),
+        title,
+        date: date_of(relative, &fields),
+        module: text("module"),
+        people: fields.get("personnes").map(Field::list).unwrap_or_default().iter().map(|name| crate::space::slug(name)).collect(),
+        project: text("projet"),
+        summary: files::summary_of(body, 140),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tantivy
+// ---------------------------------------------------------------------------------------------------------------
+
+struct FullText {
+    index: Index,
+    path: tantivy::schema::Field,
+    title: tantivy::schema::Field,
+    body: tantivy::schema::Field,
+}
+
+fn schema() -> Schema {
+    let mut builder = Schema::builder();
+    let text = TextOptions::default().set_indexing_options(
+        TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(tantivy::schema::IndexRecordOption::WithFreqsAndPositions),
+    );
+    builder.add_text_field("path", STRING | STORED);
+    builder.add_text_field("title", text.clone());
+    builder.add_text_field("body", text);
+    builder.build()
+}
+
+fn analyzer() -> TextAnalyzer {
+    TextAnalyzer::builder(SimpleTokenizer::default())
+        .filter(RemoveLongFilter::limit(40))
+        .filter(LowerCaser)
+        .filter(Stemmer::new(Language::French))
+        .filter(AsciiFoldingFilter)
+        .build()
+}
+
+fn tantivy_error(error: impl std::fmt::Display) -> AppError {
+    AppError::new(format!("Index de la mémoire : {error}"))
+}
+
+/// Ouvre l’index plein texte ; `fresh` : il vient d’être créé (tout est à indexer).
+fn open_full_text(folder: &Path) -> AppResult<(FullText, bool)> {
+    let dir = cache(folder).join(FULL_TEXT);
+    let opened = if dir.join("meta.json").is_file() { Index::open_in_dir(&dir).ok().filter(|index| index.schema() == schema()) } else { None };
+    let (index, fresh) = match opened {
+        Some(index) => (index, false),
+        None => {
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir)?;
+            (Index::create_in_dir(&dir, schema()).map_err(tantivy_error)?, true)
+        }
+    };
+    index.tokenizers().register(TOKENIZER, analyzer());
+    let schema = index.schema();
+    let field = |name: &str| schema.get_field(name).map_err(tantivy_error);
+    Ok((FullText { path: field("path")?, title: field("title")?, body: field("body")?, index }, fresh))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Vecteurs
+// ---------------------------------------------------------------------------------------------------------------
+
+fn encode(vector: &[f32]) -> String {
+    let bytes: Vec<u8> = vector.iter().flat_map(|value| value.to_le_bytes()).collect();
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn decode(text: &str) -> Vec<f32> {
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .unwrap_or_default()
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        .collect()
+}
+
+/// Les passages d’un texte : découpé par titres, puis par longueur.
+fn chunks_of(title: &str, body: &str) -> Vec<String> {
+    let mut sections: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for line in body.lines() {
+        if line.starts_with('#') && !current.trim().is_empty() {
+            sections.push(std::mem::take(&mut current));
+        }
+        current.push_str(line);
+        current.push('\n');
+    }
+    if !current.trim().is_empty() {
+        sections.push(current);
+    }
+    let mut chunks = Vec::new();
+    for section in sections {
+        let chars: Vec<char> = section.chars().collect();
+        for part in chars.chunks(CHUNK) {
+            let text: String = part.iter().collect();
+            if !text.trim().is_empty() {
+                chunks.push(format!("{title}\n{}", text.trim()));
+            }
+        }
+    }
+    chunks.truncate(24);
+    chunks
+}
+
+fn cosine(left: &[f32], right: &[f32]) -> f32 {
+    if left.len() != right.len() || left.is_empty() {
+        return 0.0;
+    }
+    let dot: f32 = left.iter().zip(right).map(|(a, b)| a * b).sum();
+    let norm = |vector: &[f32]| vector.iter().map(|value| value * value).sum::<f32>().sqrt();
+    let product = norm(left) * norm(right);
+    if product == 0.0 { 0.0 } else { dot / product }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mise à jour
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Le dossier dont `_index.md` liste ce fichier : le mois pour un événement (`evenements/AAAA/MM`), sinon son dossier.
+fn index_dir(relative: &str) -> Option<String> {
+    let parts: Vec<&str> = relative.split('/').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    if parts[0] == EVENTS_DIR && parts.len() >= 5 {
+        return Some(parts[..3].join("/"));
+    }
+    Some(parts[..parts.len() - 1].join("/"))
+}
+
+/// Réécrit `_index.md` des dossiers touchés.
+fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<String>) -> AppResult<()> {
+    for dir in dirs {
+        let mut rows: Vec<(&String, &FileMeta)> =
+            manifest.files.iter().filter(|(path, meta)| index_dir(path).as_deref() == Some(dir.as_str()) && meta.kind != "brut").collect();
+        let path = folder.join(dir).join(FOLDER_INDEX);
+        if rows.is_empty() {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        rows.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));
+        let mut text = format!("# {dir}\n\n_Index tenu par Alfred : il se réécrit tout seul._\n\n");
+        for (relative, meta) in rows {
+            let link = relative.strip_prefix(&format!("{dir}/")).unwrap_or(relative);
+            let mut line = format!("- {}[{}]({link})", if meta.date.is_empty() { String::new() } else { format!("{} · ", meta.date) }, meta.title);
+            if !meta.module.is_empty() {
+                line.push_str(&format!(" · {}", meta.module));
+            }
+            if !meta.summary.is_empty() && meta.summary != meta.title {
+                line.push_str(&format!(" · {}", meta.summary));
+            }
+            text.push_str(&line);
+            text.push('\n');
+        }
+        if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            files::write_atomic(&path, &text)?;
+        }
+    }
+    Ok(())
+}
+
+/// Met l’index à jour : relit les fichiers changés, retire ceux qui ont disparu. `embedder` : le modèle de la recherche
+/// par le sens, s’il y en a un.
+pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Report> {
+    let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !folder.is_dir() {
+        return Ok(Report::default());
+    }
+    let mut manifest = load_manifest(folder);
+    let (full_text, fresh) = open_full_text(folder)?;
+    if fresh {
+        manifest.files.clear();
+    }
+    let mut vectors: Vectors = fs::read_to_string(cache(folder).join(VECTORS))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(|vectors: &Vectors| vectors.version == VERSION)
+        .unwrap_or_default();
+    let model = embedder.map(|embedder| embedder.model().to_string());
+    let rebuild_vectors = model.is_some() && model.as_deref() != Some(vectors.model.as_str());
+    if rebuild_vectors {
+        vectors = Vectors { version: VERSION, model: model.clone().unwrap_or_default(), chunks: Vec::new() };
+    }
+    let embedded_paths: BTreeSet<String> = vectors.chunks.iter().map(|chunk| chunk.path.clone()).collect();
+
+    let present = files::markdown_files(folder);
+    let mut changed: Vec<(String, String)> = Vec::new();
+    let mut report = Report { files: present.len(), ..Default::default() };
+    let mut touched_dirs = BTreeSet::new();
+    let mut next = BTreeMap::new();
+    for relative in &present {
+        let path = folder.join(relative);
+        let Ok(file) = fs::metadata(&path) else { continue };
+        let known = manifest.files.get(relative);
+        if let Some(known) = known.filter(|known| known.mtime == modified(&file) && known.size == file.len()) {
+            next.insert(relative.clone(), known.clone());
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else { continue };
+        let digest = hash(content.as_bytes());
+        let meta = meta_of(relative, &content, digest.clone(), &file);
+        if known.is_some_and(|known| known.hash == digest) {
+            next.insert(relative.clone(), meta);
+            continue;
+        }
+        if let Some(dir) = index_dir(relative) {
+            touched_dirs.insert(dir);
+        }
+        changed.push((relative.clone(), content));
+        next.insert(relative.clone(), meta);
+    }
+    let removed: Vec<String> = manifest.files.keys().filter(|path| !next.contains_key(*path)).cloned().collect();
+    for path in &removed {
+        if let Some(dir) = index_dir(path) {
+            touched_dirs.insert(dir);
+        }
+    }
+    report.changed = changed.len();
+    report.removed = removed.len();
+
+    if !changed.is_empty() || !removed.is_empty() {
+        let mut writer: IndexWriter<TantivyDocument> = full_text.index.writer(30_000_000).map_err(tantivy_error)?;
+        for path in removed.iter().chain(changed.iter().map(|(path, _)| path)) {
+            writer.delete_term(Term::from_field_text(full_text.path, path));
+        }
+        for (path, content) in &changed {
+            let (_, body) = files::parse(content);
+            let title = next.get(path).map(|meta| meta.title.clone()).unwrap_or_default();
+            writer
+                .add_document(doc!(full_text.path => path.as_str(), full_text.title => title, full_text.body => body))
+                .map_err(tantivy_error)?;
+        }
+        writer.commit().map_err(tantivy_error)?;
+    }
+
+    if let Some(embedder) = embedder {
+        // À calculer : les fichiers changés, et ceux qui n’ont pas encore de vecteur (modèle arrivé après coup).
+        let gone: BTreeSet<&String> = removed.iter().chain(changed.iter().map(|(path, _)| path)).collect();
+        vectors.chunks.retain(|chunk| !gone.contains(&chunk.path));
+        let mut todo: Vec<(String, String)> = changed.iter().filter(|(path, _)| !path.ends_with("brut.md")).cloned().collect();
+        for (path, meta) in &next {
+            if meta.kind != "brut" && !todo.iter().any(|(todo, _)| todo == path) && (rebuild_vectors || !embedded_paths.contains(path)) {
+                if let Ok(content) = fs::read_to_string(folder.join(path)) {
+                    todo.push((path.clone(), content));
+                }
+            }
+        }
+        let mut passages: Vec<(String, String)> = Vec::new();
+        for (path, content) in &todo {
+            let (_, body) = files::parse(content);
+            let title = next.get(path).map(|meta| meta.title.as_str()).unwrap_or_default();
+            passages.extend(chunks_of(title, body).into_iter().map(|text| (path.clone(), text)));
+        }
+        for batch in passages.chunks(16) {
+            let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
+            match embedder.embed(&texts, false) {
+                Ok(computed) => {
+                    for ((path, _), vector) in batch.iter().zip(computed) {
+                        vectors.chunks.push(Chunk { path: path.clone(), vector: encode(&vector) });
+                        report.embedded += 1;
+                    }
+                }
+                Err(error) => {
+                    report.semantic_error = Some(error.message);
+                    break;
+                }
+            }
+        }
+        vectors.version = VERSION;
+        vectors.model = embedder.model().to_string();
+        save_json(&cache(folder).join(VECTORS), &vectors)?;
+    }
+
+    manifest.version = VERSION;
+    manifest.files = next;
+    manifest.indexed_at = crate::app_db::now();
+    write_folder_indexes(folder, &manifest, &touched_dirs)?;
+    // Les `_index.md` réécrits ne sont pas des fichiers de la mémoire : le manifeste ne les compte pas.
+    save_json(&cache(folder).join(MANIFEST), &manifest)?;
+    Ok(report)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Recherche
+// ---------------------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Filters {
+    pub module: Option<String>,
+    /// Bornes de date incluses, `AAAA-MM-JJ`.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Une personne (nom ou identifiant).
+    pub person: Option<String>,
+    pub project: Option<String>,
+    /// Type de fichier (`reunion`, `journal`, `synthese`…).
+    pub kind: Option<String>,
+}
+
+impl Filters {
+    fn accepts(&self, meta: &FileMeta) -> bool {
+        if meta.kind == "brut" {
+            return false;
+        }
+        if self.module.as_deref().is_some_and(|module| module != meta.module) {
+            return false;
+        }
+        if self.kind.as_deref().is_some_and(|kind| kind != meta.kind) {
+            return false;
+        }
+        if self.project.as_deref().is_some_and(|project| crate::space::slug(project) != crate::space::slug(&meta.project)) {
+            return false;
+        }
+        if let Some(person) = self.person.as_deref() {
+            if !meta.people.contains(&crate::space::slug(person)) {
+                return false;
+            }
+        }
+        if self.from.as_deref().is_some_and(|from| meta.date.as_str() < from) || self.to.as_deref().is_some_and(|to| !meta.date.is_empty() && meta.date.as_str() > to) {
+            return false;
+        }
+        true
+    }
+}
+
+fn keyword_ranks(folder: &Path, query: &str, limit: usize) -> AppResult<Vec<String>> {
+    let (full_text, _) = open_full_text(folder)?;
+    let reader = full_text.index.reader().map_err(tantivy_error)?;
+    let searcher = reader.searcher();
+    let mut parser = QueryParser::for_index(&full_text.index, vec![full_text.title, full_text.body]);
+    parser.set_field_boost(full_text.title, 2.0);
+    let (query, _) = parser.parse_query_lenient(query);
+    let top = searcher.search(&query, &TopDocs::with_limit(limit).order_by_score()).map_err(tantivy_error)?;
+    let mut paths = Vec::new();
+    for (_, address) in top {
+        let document: TantivyDocument = searcher.doc(address).map_err(tantivy_error)?;
+        if let Some(path) = document.get_first(full_text.path).and_then(|value| value.as_str()) {
+            paths.push(path.to_string());
+        }
+    }
+    Ok(paths)
+}
+
+fn semantic_ranks(folder: &Path, query: &str, limit: usize, embedder: &dyn Embedder) -> AppResult<Vec<String>> {
+    let Ok(text) = fs::read_to_string(cache(folder).join(VECTORS)) else { return Ok(Vec::new()) };
+    let vectors: Vectors = serde_json::from_str(&text).unwrap_or_default();
+    if vectors.model != embedder.model() || vectors.chunks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(question) = embedder.embed(&[query.to_string()], true)?.into_iter().next() else { return Ok(Vec::new()) };
+    let mut best: HashMap<String, f32> = HashMap::new();
+    for chunk in &vectors.chunks {
+        let score = cosine(&question, &decode(&chunk.vector));
+        let entry = best.entry(chunk.path.clone()).or_insert(f32::MIN);
+        if score > *entry {
+            *entry = score;
+        }
+    }
+    let mut ranked: Vec<(String, f32)> = best.into_iter().collect();
+    ranked.sort_by(|left, right| right.1.total_cmp(&left.1));
+    Ok(ranked.into_iter().take(limit).map(|(path, _)| path).collect())
+}
+
+/// Fusion par classement réciproque : seuls les rangs comptent, pas les scores (incomparables d’une recherche à l’autre).
+pub fn fuse(lists: &[Vec<String>]) -> Vec<(String, f32)> {
+    let mut scores: HashMap<String, f32> = HashMap::new();
+    for list in lists {
+        for (rank, path) in list.iter().enumerate() {
+            *scores.entry(path.clone()).or_default() += 1.0 / (RRF_K + rank as f32 + 1.0);
+        }
+    }
+    let mut fused: Vec<(String, f32)> = scores.into_iter().collect();
+    fused.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    fused
+}
+
+/// L’extrait d’un fichier autour du premier mot de la question qu’il contient ; sinon son résumé.
+fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
+    let words: Vec<String> = query.split_whitespace().filter(|word| word.chars().count() > 2).map(str::to_lowercase).collect();
+    if let Ok(content) = fs::read_to_string(folder.join(relative)) {
+        let (_, body) = files::parse(&content);
+        if let Some(line) = body.lines().map(str::trim).find(|line| !line.starts_with('#') && words.iter().any(|word| line.to_lowercase().contains(word.as_str()))) {
+            return files::shorten(line, 200);
+        }
+    }
+    meta.summary.clone()
+}
+
+/// Cherche dans la mémoire : mots-clés et sens fusionnés, puis filtres. Sans question, les fichiers filtrés, du plus
+/// récent au plus ancien.
+pub fn search(folder: &Path, query: &str, filters: &Filters, limit: usize, embedder: Option<&dyn Embedder>) -> AppResult<Value> {
+    let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let manifest = load_manifest(folder);
+    let limit = limit.clamp(1, 100);
+    let query = query.trim();
+    let mut semantic_error = None;
+    let ranked: Vec<(String, f32)> = if query.is_empty() {
+        let mut all: Vec<(&String, &FileMeta)> = manifest.files.iter().filter(|(_, meta)| filters.accepts(meta)).collect();
+        all.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));
+        all.into_iter().map(|(path, _)| (path.clone(), 0.0)).collect()
+    } else {
+        let mut lists = vec![if folder.join(CACHE_DIR).join(FULL_TEXT).is_dir() { keyword_ranks(folder, query, 50)? } else { Vec::new() }];
+        if let Some(embedder) = embedder {
+            match semantic_ranks(folder, query, 50, embedder) {
+                Ok(list) => lists.push(list),
+                Err(error) => semantic_error = Some(error.message),
+            }
+        }
+        // Un journal ne fait que pointer vers les notes : à score égal ou non, les notes passent devant.
+        let mut fused = fuse(&lists);
+        fused.sort_by_key(|(path, _)| manifest.files.get(path).is_some_and(|meta| meta.kind == "journal"));
+        fused
+    };
+    let hits: Vec<Value> = ranked
+        .into_iter()
+        .filter_map(|(path, score)| manifest.files.get(&path).filter(|meta| filters.accepts(meta)).map(|meta| (path, score, meta)))
+        .take(limit)
+        .map(|(path, score, meta)| {
+            json!({
+                "path": path,
+                "title": meta.title,
+                "date": meta.date,
+                "module": meta.module,
+                "kind": meta.kind,
+                "people": meta.people,
+                "project": meta.project,
+                "excerpt": excerpt(folder, &path, query, meta),
+                "score": score,
+            })
+        })
+        .collect();
+    Ok(json!({ "hits": hits, "semanticError": semantic_error }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::files::{write_entry, Entry};
+    use chrono::{Local, TimeZone};
+
+    /// Un modèle de test : un vecteur par mot connu.
+    struct Words;
+    impl Embedder for Words {
+        fn embed(&self, texts: &[String], _query: bool) -> AppResult<Vec<Vec<f32>>> {
+            let vocabulary = ["budget", "argent", "vacances", "congé"];
+            Ok(texts
+                .iter()
+                .map(|text| {
+                    let lower = text.to_lowercase();
+                    // « argent » et « budget » parlent de la même chose ; « congé » et « vacances » aussi.
+                    let money = (lower.contains(vocabulary[0]) || lower.contains(vocabulary[1])) as u8 as f32;
+                    let leave = (lower.contains(vocabulary[2]) || lower.contains(vocabulary[3])) as u8 as f32;
+                    vec![money, leave, 0.1]
+                })
+                .collect())
+        }
+        fn model(&self) -> &str {
+            "test/mots"
+        }
+    }
+
+    fn entry(module: &str, title: &str, body: &str, day: u32, people: &[&str]) -> Entry {
+        Entry {
+            module: module.into(),
+            kind: "reunion".into(),
+            title: title.into(),
+            at: Local.with_ymd_and_hms(2026, 12, day, 10, 0, 0).unwrap(),
+            people: people.iter().map(|name| name.to_string()).collect(),
+            project: None,
+            body: body.into(),
+            raw: None,
+            source: "evenement".into(),
+        }
+    }
+
+    #[test]
+    fn keywords_find_french_words_without_accents_and_with_plurals() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", "Point budget", "Les réunions de décembre sont validées.", 9, &["Marie"])).unwrap();
+        write_entry(folder, &entry("ocr", "Facture Orange", "Montant 42 €.", 8, &[])).unwrap();
+        let report = update(folder, None).unwrap();
+        assert_eq!(report.changed, report.files);
+        assert!(report.files >= 4, "{report:?}");
+
+        let found = search(folder, "reunion decembre", &Filters::default(), 10, None).unwrap();
+        assert_eq!(found["hits"][0]["title"], "Point budget", "{found:#}");
+
+        // Filtres : module, personne, dates.
+        let filters = Filters { module: Some("ocr".into()), ..Default::default() };
+        let listed = search(folder, "", &filters, 10, None).unwrap();
+        assert_eq!(listed["hits"].as_array().unwrap().len(), 1);
+        let filters = Filters { person: Some("Marie".into()), ..Default::default() };
+        assert_eq!(search(folder, "", &filters, 10, None).unwrap()["hits"][0]["title"], "Point budget");
+        let filters = Filters { from: Some("2026-12-09".into()), kind: Some("reunion".into()), ..Default::default() };
+        assert_eq!(search(folder, "", &filters, 10, None).unwrap()["hits"].as_array().unwrap().len(), 1);
+
+        // Les `_index.md` sont écrits, et ne comptent pas comme des fichiers de la mémoire.
+        let month = folder.join("evenements/2026/12/_index.md");
+        let index = fs::read_to_string(&month).unwrap();
+        assert!(index.contains("[Point budget]") && index.contains("[Facture Orange]"), "{index}");
+        assert!(fs::read_to_string(folder.join("journal/2026/12/_index.md")).unwrap().contains("2026-12-09"));
+        let again = update(folder, None).unwrap();
+        assert_eq!((again.changed, again.removed), (0, 0));
+    }
+
+    #[test]
+    fn a_changed_or_removed_file_is_reindexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let note = write_entry(folder, &entry("reunions", "Point budget", "Texte", 9, &[])).unwrap();
+        update(folder, None).unwrap();
+        // L’utilisateur modifie le fichier à la main : le fichier gagne.
+        let content = fs::read_to_string(&note).unwrap().replace("Texte", "Texte sur les éoliennes");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&note, content).unwrap();
+        assert_eq!(update(folder, None).unwrap().changed, 1);
+        assert_eq!(search(folder, "eolienne", &Filters::default(), 5, None).unwrap()["hits"][0]["title"], "Point budget");
+        fs::remove_dir_all(note.parent().unwrap()).unwrap();
+        assert_eq!(update(folder, None).unwrap().removed, 1);
+        assert!(search(folder, "eolienne", &Filters::default(), 5, None).unwrap()["hits"].as_array().unwrap().is_empty());
+        // Le mois n’a plus d’événement : son `_index.md` disparaît.
+        assert!(!folder.join("evenements/2026/12/_index.md").exists());
+    }
+
+    #[test]
+    fn meaning_and_keywords_are_fused() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", "Point budget", "Le budget du trimestre.", 9, &[])).unwrap();
+        write_entry(folder, &entry("reunions", "Absences", "Marie part en congé.", 8, &[])).unwrap();
+        let report = update(folder, Some(&Words)).unwrap();
+        assert!(report.embedded > 0 && report.semantic_error.is_none(), "{report:?}");
+        // « vacances » n’est écrit nulle part : seul le sens trouve « congé ».
+        let found = search(folder, "vacances", &Filters::default(), 5, Some(&Words)).unwrap();
+        assert_eq!(found["hits"][0]["title"], "Absences", "{found:#}");
+        // Un autre modèle : tout est recalculé.
+        assert!(update(folder, Some(&Words)).unwrap().embedded == 0);
+    }
+
+    #[test]
+    fn reciprocal_rank_fusion_prefers_what_both_lists_agree_on() {
+        let fused = fuse(&[vec!["a".into(), "b".into()], vec!["b".into(), "c".into()]]);
+        assert_eq!(fused[0].0, "b");
+        assert_eq!(fused.len(), 3);
+    }
+
+    #[test]
+    fn dates_come_from_front_matter_or_path() {
+        let fields = BTreeMap::from([("debut".to_string(), Field::Text("2026-12-09T14:00".into()))]);
+        assert_eq!(date_of("x.md", &fields), "2026-12-09");
+        assert_eq!(date_of("syntheses/jours/2026-12-08.md", &BTreeMap::new()), "2026-12-08");
+        assert_eq!(date_of("personnes/marie.md", &BTreeMap::new()), "");
+    }
+}

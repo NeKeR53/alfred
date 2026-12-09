@@ -657,6 +657,42 @@ pub fn resolve_for_module_blocking(state: &AppState, module: &str, capability: C
     }
 }
 
+/// Réglage propre à la consolidation de la mémoire (`memory/`), séparé du modèle du chat : rangé comme le choix d’un
+/// module, sous un identifiant réservé qu’aucun module de l’espace ne peut prendre (`valid_id` refuse le `_`).
+pub const MEMORY_SCOPE: &str = "_memoire";
+
+/// Le modèle de langage de la consolidation et ce qui le décide. À appeler hors d’un fil asynchrone (trousseau).
+pub fn memory_model(state: &AppState) -> AppResult<Value> {
+    let capability = Capability::Llm;
+    let scope = Scope::Module(MEMORY_SCOPE.to_string(), capability);
+    let chosen = read_stored(state, &scope)?;
+    let (provider, via) = decide_for_module(state, MEMORY_SCOPE, capability)?;
+    let remote = provider.as_ref().and_then(Provider::remote);
+    Ok(json!({
+        "mode": chosen.mode(),
+        "baseUrl": chosen.remote.as_ref().map(|remote| remote.base_url.clone()).unwrap_or_default(),
+        "model": chosen.remote.as_ref().map(|remote| remote.model.clone()).unwrap_or_default(),
+        "hasKey": key_of(&scope)?.is_some(),
+        "via": via,
+        "ready": remote.is_some(),
+        "host": remote.map(RemoteProvider::host),
+        "effectiveModel": remote.map(|remote| remote.model.clone()),
+        "service": service(state).filter(|config| config.model(capability).is_some()).map(|config| config.display_name()),
+    }))
+}
+
+/// Enregistre le modèle de la consolidation : `auto` (le modèle de langage d’Alfred), `remote` (adresse, modèle, clé).
+pub fn set_memory_model(state: &AppState, args: &Value) -> AppResult<Value> {
+    save_choice(state, &Scope::Module(MEMORY_SCOPE.to_string(), Capability::Llm), args, false)?;
+    state.emit("ai:providers", json!({ "capability": Capability::Llm.id() }));
+    memory_model(state)
+}
+
+/// Le service qui rédige la consolidation ; aucun : `None` (la consolidation se fait sans rédaction).
+pub fn memory_writer(state: &AppState) -> AppResult<Option<RemoteProvider>> {
+    Ok(decide_for_module(state, MEMORY_SCOPE, Capability::Llm)?.0.and_then(|provider| provider.remote().cloned()))
+}
+
 /// Où tourne `capability` pour `module`. Rien d’utilisable : l’erreur [`setup_needed`].
 #[allow(dead_code)] // Contrat public : réunions, vision (voir docs/capacites-ia.md).
 pub async fn resolve_for_module(state: &Arc<AppState>, capability: Capability, module: &str) -> AppResult<Provider> {

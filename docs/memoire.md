@@ -1,0 +1,93 @@
+# Mémoire d’Alfred
+
+Alfred garde, à la demande, une trace de ce que fait l’utilisateur dans l’application : réunions, comptes rendus,
+documents lus, notes. Tout est rangé dans un dossier de fichiers Markdown à lui ; les index se reconstruisent à partir
+de ces fichiers. Le code est dans `src-tauri/src/memory/` ; l’écran dans Réglages › Mémoire
+(`src/features/memory/MemorySettings.tsx`) et l’étape « Mémoire » de l’accueil (`src/shell/welcome/MemoryStep.tsx`).
+
+## Activation
+
+| Ce que veut l’utilisateur | Global | Modules |
+| --- | --- | --- |
+| Pas de mémoire du tout (défaut) | désactivé | tous « comme partout » |
+| Mémoire partout | activé | tous « comme partout » |
+| Quelques modules seulement | désactivé | ces modules sur « toujours » |
+| Partout sauf certains modules | activé | ces modules sur « jamais » |
+
+Règle de résolution (`settings.rs`, `Settings::active`) : la pause coupe tout ; sinon le réglage du module gagne s’il
+est « toujours » ou « jamais » ; sinon l’interrupteur global. L’agent est une source réglable comme un module
+(`agent`). Les réglages sont rangés dans la base d’Alfred (`memory.settings`).
+
+## Capture
+
+Un seul point de contrôle, `memory::record`, applique la règle avant toute écriture :
+
+- un événement publié par un module (`frame.events.publish`) entre de lui-même : titre, corps, personnes, projet et
+  texte brut lus dans les champs usuels du contenu (`titre`, `resume`, `compteRendu`, `participants`, `projet`,
+  `transcription`…) ; une panne de la mémoire ne fait jamais échouer la publication ;
+- un module note explicitement par `memory.note` du SDK (`frame.memory.note`), rangé sous son propre module ;
+- l’agent, par l’outil `memory_note`, seulement quand l’utilisateur le demande ;
+- numéros de carte et mots de passe sont masqués avant l’écriture (`files::redact`).
+
+## Fichiers
+
+```
+Memoire/
+  MEMOIRE.md                          index court, lu en premier par l’agent
+  journal/2026/12/2026-12-09.md       une ligne par action, on n’y fait qu’ajouter
+  evenements/2026/12/2026-12-09_1400_point-budget/
+    note.md                           front-matter + résumé + lignes [decision] [action] [fait]
+    brut.md                           texte brut, effacé après la durée de conservation
+  personnes/marie-dupont.md           fiches : [fait] …, [ancien] … (vrai jusqu’au …)
+  projets/alfred.md
+  syntheses/jours/2026-12-08.md
+  syntheses/semaines/2026-S50.md
+  syntheses/mois/2026-12.md
+  _index.md                           dans chaque dossier, réécrit par Alfred
+  .index/                             caches jetables : manifeste, Tantivy, vecteurs, état de la consolidation
+```
+
+## Index, sans base
+
+- `manifeste.json` : chemin, empreinte, date et front-matter de chaque fichier ; seuls les fichiers changés sont relus.
+- `plein-texte/` : Tantivy, racinisation française, accents ignorés.
+- `vecteurs.json` : passages calculés par le modèle de la recherche par le sens d’Alfred, s’il y en a un.
+- Une recherche fusionne mots-clés et sens par classement réciproque (RRF), puis filtre (dates, module, personne,
+  projet, type). Un fichier modifié à la main est relu au passage suivant : le fichier gagne toujours.
+
+## Consolidation
+
+Le rangement fait après coup : synthèse de chaque journée passée (résumé, décisions, actions, faits), mise à jour des
+fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
+
+- Pas de tâche de nuit : `.index/etat.json` garde l’empreinte de chaque journée consolidée. La boucle de fond rattrape
+  le retard 45 s après le démarrage, puis toutes les heures, ou à la demande (« Consolider maintenant »). Le travail
+  se fait jour par jour : une fermeture d’Alfred ne perd rien. Une journée complétée après coup est refaite.
+- Modèle propre à la consolidation, séparé du chat : réglage `ai.module._memoire.llm` (`ai_providers::MEMORY_SCOPE`),
+  « Automatique » (le modèle de langage d’Alfred) ou « Mon propre service » (adresse, modèle, clé au trousseau).
+- Sans modèle de langage, la consolidation se fait sans rédaction : listes des événements, décisions et actions notées.
+  Un modèle en échec donne la même synthèse, refaite au passage suivant.
+- Un fait contredit n’est jamais effacé : il devient `[ancien] … _(vrai jusqu’au …)_`.
+- Les modules réglés sur « jamais » sont laissés hors des synthèses.
+
+## Oubli et conservation
+
+- `memory.forget` : un fichier (l’événement entier pour une note), un jour, ou tout ce qu’a noté un module ; les
+  journées touchées sont consolidées à nouveau.
+- Les textes bruts sont effacés après 90 jours (réglable) ; la note de l’événement le signale.
+
+## Commandes
+
+| Commande | Rôle |
+| --- | --- |
+| `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
+| `memory.update` | `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` |
+| `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
+| `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
+| `memory.search`, `memory.read`, `memory.note`, `memory.forget` | Aussi outils de l’agent : `memory_search`, `memory_read`, `memory_note` |
+
+## Pas encore fait
+
+- Pas d’indicateur par module dans la barre du haut : il demande un composant de socle-ui (`/design propose`).
+- Les conversations de l’agent ne sont pas notées d’elles-mêmes, seulement à la demande (« retiens que… »).
+- Pas de chiffrement du dossier.

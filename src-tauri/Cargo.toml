@@ -98,6 +98,9 @@ quick-xml = "0.42"
 # Hugging Face, dans le cache partagé avec Python. TLS par le vérificateur du système : les certificats d’entreprise
 # installés sur le poste sont acceptés.
 hf-hub = "=1.0.0"
+# Mémoire (`memory/`) : recherche par mots-clés dans les fichiers Markdown, index rangé dans un dossier de fichiers
+# (pas de base), racinisation française.
+tantivy = "0.27"
 # Racines de certificats du système (Trousseau, magasin de Windows), données aux programmes Python lancés par Alfred :
 # sans elles, Python ne reconnaît pas l’autorité d’une entreprise. Déjà là par reqwest (rustls-tls-native-roots).
 rustls-native-certs = "0.8"

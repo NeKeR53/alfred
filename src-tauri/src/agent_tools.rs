@@ -997,6 +997,38 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             &[],
         ),
         tool(
+            "memory_search",
+            "Cherche dans la mémoire de l’utilisateur : ce qu’il a fait dans l’application (réunions, comptes rendus, documents lus, notes), si la mémoire est activée. Mots-clés et sens à la fois. Sans `query`, liste les fichiers filtrés, du plus récent au plus ancien. Commence par `memory_read` sans chemin (l’index `MEMOIRE.md`) pour une vue d’ensemble.",
+            json!({
+                "query": { "type": "string", "description": "La question, en mots simples (« budget Q1 », « réunion avec Marie »)." },
+                "from": { "type": "string", "description": "Date de début incluse, AAAA-MM-JJ." },
+                "to": { "type": "string", "description": "Date de fin incluse, AAAA-MM-JJ." },
+                "module": { "type": "string", "description": "Seulement ce qu’a noté ce module." },
+                "person": { "type": "string", "description": "Seulement ce qui concerne cette personne." },
+                "project": { "type": "string" },
+                "kind": { "type": "string", "description": "Type : `journal`, `synthese`, `personne`, `projet`, `note`, ou le type d’un événement." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+            }),
+            &[],
+        ),
+        tool(
+            "memory_read",
+            "Lit un fichier de la mémoire par son chemin (rendu par `memory_search`). Sans chemin : `MEMOIRE.md`, l’index court (dernières synthèses, personnes, projets).",
+            json!({ "path": { "type": "string", "description": "Chemin relatif au dossier de la mémoire." } }),
+            &[],
+        ),
+        tool(
+            "memory_note",
+            "Note un fait dans la mémoire, seulement quand l’utilisateur le demande (« retiens que… », « note que… »). Rien n’est gardé si la mémoire n’est pas activée pour l’agent : dis-le-lui.",
+            json!({
+                "title": { "type": "string", "description": "Titre court." },
+                "text": { "type": "string", "description": "Le contenu, en Markdown ; une décision en `- [decision] …`, une action en `- [action] …`, un fait en `- [fait] …`." },
+                "people": { "type": "array", "items": { "type": "string" }, "description": "Les personnes concernées." },
+                "project": { "type": "string" },
+            }),
+            &["text"],
+        ),
+        tool(
             "plan",
             "Pose ou met à jour ton plan, affiché à l’utilisateur à côté de la conversation, sans apparaître dans la liste des outils. Seulement si ton harnais n’a pas son propre outil de liste de tâches. `alfred plan \"Créer la table\" \"Écrire la page\" \"Vérifier\" --current 2` : les étapes avant la 2e sont faites, la 2e en cours, les suivantes à faire. `alfred plan --current 3` avance le même plan ; `alfred plan --done` le termine.",
             json!({
@@ -1435,6 +1467,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
         _ => args.clone(),
     };
     match name {
+        "memory_search" => crate::memory::search(state, args),
+        "memory_read" => crate::memory::read(state, args),
+        "memory_note" => crate::memory::note(state, crate::memory::AGENT_SOURCE, "agent", args),
         "space_overview" => {
             let clients = match crate::clients::handle(state, "clients.list", &Value::Null).await {
                 Some(Ok(clients)) => clients,

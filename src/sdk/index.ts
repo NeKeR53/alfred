@@ -290,6 +290,33 @@ export const events = {
   },
 };
 
+// --- Mémoire --------------------------------------------------------------------------------------------------
+
+/** Ce que le module demande de garder en mémoire. */
+export interface MemoryNote {
+  /** Titre court : « Point budget avec Marie ». */
+  title?: string;
+  /** Contenu en Markdown : résumé, puis `- [decision] …`, `- [action] …`, `- [fait] …`. */
+  text?: string;
+  /** Type d’événement (`reunion`, `facture`…) ; `note` par défaut. */
+  kind?: string;
+  people?: string[];
+  project?: string;
+  /** Texte brut (transcription, texte lu), effacé après la durée de conservation ; le résumé reste. */
+  raw?: string;
+}
+
+/**
+ * Mémoire de l’utilisateur : le module y note ce qui s’est passé (une réunion et son compte rendu, un document lu).
+ * Rien n’est gardé si l’utilisateur n’a pas activé la mémoire pour ce module : `saved` le dit, sans erreur. Les
+ * événements publiés (`events.publish`) y entrent aussi d’eux-mêmes.
+ */
+export const memory = {
+  note(note: MemoryNote): Promise<{ saved: boolean; path?: string; reason?: string }> {
+    return request("memory.note", { ...note });
+  },
+};
+
 // --- Recherche plein texte ------------------------------------------------------------------------------------
 
 export interface SearchResult<Key = string | number> {

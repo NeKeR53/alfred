@@ -494,7 +494,7 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
 
 /// Le modèle chargé, s’il est installé ; `None` sinon. Un modèle qu’Alfred n’a pas su charger (une révision au
 /// format changé) n’est pas rechargé à chaque passage : l’erreur reste jusqu’au prochain téléchargement.
-fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
+pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
     if let Some(remote) = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?.remote() {
         return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone()))));
