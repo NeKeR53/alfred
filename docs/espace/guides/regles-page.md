@@ -38,7 +38,7 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 
 ## Recette
 
-- Pars de la recette la plus proche (`docs/alfred/socle/recipes/<recette>.md`). Ouvre sa capture `<recette>-clair.png`.
+- Pars de la recette la plus proche (`docs/alfred/socle/recipes/<recette>.md`). Regarde sa capture `<recette>-clair.png` avec ton outil de lecture d’image (jamais `open`).
 - Première ligne du fichier, obligatoire : `// Recette : <recette>`. Sans recette adaptée : `// Recette : aucune (raison)`.
 - `check` refuse une page sans recette ou avec une recette inconnue.
 
@@ -108,5 +108,5 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 ## Fin
 
 - `alfred verify <module/page>` quand tous les fichiers sont écrits : il lance `check`, prend la capture, essaie l'action principale et lit la console. Il rend « Contrôlé ». Corrige ce qu’il signale (`designWarnings`, `review`, `selfReview` compris), puis relance-le.
-- Ouvre la capture et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Tout à oui : `alfred verify <module/page> --review '{…}'`. « Vérifié » seulement alors.
+- Regarde la capture et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Tout à oui : `alfred verify <module/page> --review '{…}'`. « Vérifié » seulement alors.
 - Le compte rendu cite la phrase `report` telle quelle : « Contrôlé » n'est jamais « vérifié ».

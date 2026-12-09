@@ -2335,4 +2335,32 @@ export default function Console() {
         assert_eq!(found.len(), 2);
         assert!(found.iter().any(|source| source.contains("functions.call(\"lire\"")));
     }
+
+    /// Une maquette montre l’écran entier : la page au centre, l’élément choisi à droite et les journaux en bas, dans
+    /// un `Workspace` du même fichier. Aucune zone n’y est refusée.
+    #[test]
+    fn une_maquette_compose_ses_zones_dans_un_workspace() {
+        let found = messages(
+            r#"// Recette : ListDetail
+import { Drawer, Page, PageSection, Workspace } from "socle-ui";
+const EXEMPLE = { builds: [{ id: "b1", nom: "Build 1" }], journal: "ok" };
+export default function Maquette() {
+  return (
+    <Workspace id="maquette">
+      <Workspace.Zone placement="center" label="Builds" header={false}>
+        <Page title="Builds">
+          <PageSection title="Derniers builds">{EXEMPLE.builds.length}</PageSection>
+        </Page>
+      </Workspace.Zone>
+      <Workspace.Zone placement="right" label="Détail" header={false}>
+        <Drawer header={{ title: "Build 1" }} fields={[{ id: "etat", label: "État", value: "Réussi" }]} />
+      </Workspace.Zone>
+      <Workspace.Zone placement="bottom" label="Journal">{EXEMPLE.journal}</Workspace.Zone>
+    </Workspace>
+  );
+}
+"#,
+        );
+        assert!(!found.iter().any(|message| message.contains("refusé")), "{found:?}");
+    }
 }

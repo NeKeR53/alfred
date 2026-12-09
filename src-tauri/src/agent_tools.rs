@@ -517,11 +517,11 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "mockup",
-            "Montre une maquette à l’utilisateur, en image dans la conversation, sans rien créer : ni module, ni entrée du menu, ni fichier. Pour toute maquette et toute proposition de page, AVANT son accord ; `place_page` seulement après. Le code est une page complète dans un seul fichier : première ligne `// Recette : …`, gabarits de socle-ui, données d’exemple dans une constante, aucun import relatif, aucune lecture. Un changement d’une page existante se montre ainsi, sans toucher à son fichier. Sans `code`, rend la liste des recettes ; avec, rend `capture` et `design` (à corriger).",
+            "Montre une maquette à l’utilisateur, en image dans la conversation, sans rien créer : ni module, ni entrée du menu, ni fichier. Pour toute maquette et toute proposition de page, AVANT son accord ; `place_page` seulement après. La maquette montre l’écran entier, en une seule image : la page et toutes ses zones. Avec un panneau de droite ou une zone du bas, compose-les dans le même fichier avec `Workspace` de socle-ui : `<Workspace.Zone placement=\"center\">` (la page), `\"right\"` (le `Drawer` de l’élément choisi, la conversation ou l’aperçu), `\"bottom\"` (terminaux, journaux, un onglet chacun) ; jamais une image par zone. Le code est une page complète dans un seul fichier : première ligne `// Recette : …`, gabarits de socle-ui, données d’exemple dans une constante, aucun import relatif, aucune lecture. Un changement d’une page existante se montre ainsi, sans toucher à son fichier. Sans `code`, rend la liste des recettes ; avec, rend `capture` et `design` (à corriger). L’image s’affiche d’elle-même dans la conversation.",
             json!({
                 "title": { "type": "string", "description": "Titre de la page montrée, en français ; le garder d’une version à l’autre." },
                 "code": { "type": "string", "description": "Code TSX de la page ; `-` pour l’entrée standard." },
-                "panel": { "type": "boolean", "description": "La maquette est un panneau de droite (`Drawer`)." },
+                "panel": { "type": "boolean", "description": "La maquette est un panneau de droite seul (`Drawer`), sans sa page. Pour montrer la page avec son panneau, un `Workspace` sans `panel`." },
                 "selection": { "description": "Pour un panneau : l’élément choisi qu’il montre." },
             }),
             &["title"],
@@ -933,7 +933,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "verify",
-            "Vérification avant de dire « c’est fait », en deux temps. 1. Sans `review` : `check` du module de la page (compilation, erreurs d’exécution avec la console, design, tests de lecture), capture de la page entière avec son auto-revue (`selfReview`), essai de l’action principale (son bouton plein est appuyé dans un cadre d’essai : lectures permises, écritures retenues) et ses erreurs et alertes de console. Rend au mieux `controlled` et un `report` « Contrôlé : … » : contrôlé n’est pas vérifié. 2. Ouvre la capture (`capture`), juge chaque critère de `selfReview.answer`, puis relance avec `review` : `verified` et « Vérifié : … » seulement si tout est propre et tous tes critères à oui. `captureError` si la capture est impossible.",
+            "Vérification avant de dire « c’est fait », en deux temps. 1. Sans `review` : `check` du module de la page (compilation, erreurs d’exécution avec la console, design, tests de lecture), capture de la page entière avec son auto-revue (`selfReview`), essai de l’action principale (son bouton plein est appuyé dans un cadre d’essai : lectures permises, écritures retenues) et ses erreurs et alertes de console. Rend au mieux `controlled` et un `report` « Contrôlé : … » : contrôlé n’est pas vérifié. 2. Regarde la capture (`capture`), juge chaque critère de `selfReview.answer`, puis relance avec `review` : `verified` et « Vérifié : … » seulement si tout est propre et tous tes critères à oui. `captureError` si la capture est impossible.",
             json!({
                 "page": { "type": "string", "description": "« module/page » (onglet, panneau ou page des Réglages) ; son titre est aussi compris." },
                 "module": { "type": "string", "description": "Module de la page, si `page` ne donne que son identifiant." },
@@ -1537,7 +1537,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             } else {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
-                    "{plan_step}1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et ouvre sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, essai de l’action principale, console ; ajoute `--examples true` sans données) : il rend « Contrôlé ». Ouvre la capture, corrige, puis relance `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
+                    "{plan_step}1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et regarde sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, essai de l’action principale, console ; ajoute `--examples true` sans données) : il rend « Contrôlé ». Regarde la capture, corrige, puis relance `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
                     prefix = module.replace('-', "_"),
                     page = placed.reference,
                 )
@@ -1558,7 +1558,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 return Ok(json!({
                     "designPreferences": design_preferences(&space),
                     "recipes": crate::page_recipes::listing(),
-                    "next": "Prends la recette la plus proche, lis sa fiche (`sheet`), ouvre sa capture, puis `alfred mockup \"<titre>\" --code - <<'EOF'` avec toute la page (première ligne `// Recette : …`, données dans une constante `EXEMPLE`).",
+                    "next": "Prends la recette la plus proche, lis sa fiche (`sheet`), regarde sa capture, puis `alfred mockup \"<titre>\" --code - <<'EOF'` avec tout l’écran (première ligne `// Recette : …`, données dans une constante `EXEMPLE`) : un panneau de droite ou une zone du bas va dans un `Workspace` du même fichier (spec `Workspace`), pas dans une autre maquette.",
                 }));
             };
             let panel = opt_arg::<bool>(args, "panel")?.unwrap_or(false);
@@ -1598,7 +1598,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let next = if failed || !design.is_empty() {
                 "Corrige `runtimeError` (message dans `logs`) et `design`, puis relance `alfred mockup` avec le même titre."
             } else {
-                "Ouvre la capture et réponds à `selfReview`. Puis demande l’accord de l’utilisateur (`alfred-question`) et termine ton tour. `place_page` seulement après son accord pour construire."
+                "Regarde la capture et réponds à `selfReview`. L’utilisateur la voit déjà dans la conversation. Puis demande l’accord de l’utilisateur (`alfred-question`) et termine ton tour. `place_page` seulement après son accord pour construire."
             };
             let mut details = json!({
                 "page": page,
@@ -2214,7 +2214,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                             "page": reference,
                             "verified": false,
                             "report": "Non vérifié : l’auto-revue porte sur une capture plus ancienne que le code de la page.",
-                            "next": format!("Relance `alfred verify {reference}` sans `review` : ouvre la nouvelle capture, puis réponds à son `selfReview.answer`."),
+                            "next": format!("Relance `alfred verify {reference}` sans `review` : regarde la nouvelle capture, puis réponds à son `selfReview.answer`."),
                         }));
                     }
                     match crate::page_recipes::read_review(review) {
@@ -2318,9 +2318,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
             let next = if verified {
                 format!("C’est vérifié : cite dans ton compte rendu « Vérifié : {summary}. »")
             } else if controlled && review_no.is_none() {
-                format!("Contrôlé n’est pas vérifié. Ouvre la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Corrige tous les « non » d’un coup puis relance `alfred verify {reference}`. Quand tu les crois tous à oui, relance `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
+                format!("Contrôlé n’est pas vérifié. Regarde la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Corrige tous les « non » d’un coup puis relance `alfred verify {reference}`. Quand tu les crois tous à oui, relance `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
             } else if controlled {
-                format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, ouvre la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
+                format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, regarde la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
             } else if capture_error.is_some() && clean {
                 format!("Ne dis pas que la page est vérifiée à l’écran. Dis-le dans ton compte rendu : « {summary}. » Ne relance pas la capture.")
             } else {
@@ -2337,7 +2337,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
                 review.insert("answer".to_string(), crate::page_recipes::answer_template());
                 review.insert(
                     "next".to_string(),
-                    json!("Ouvre la capture (et `compareWith`). Pour chaque critère de `answer` (dans l’ordre de `criteria`, puis `objet-principal` = `mainObject`), réponds `ok` et un `pourquoi` qui dit ce que tu vois. Corrige les « non » d’un coup ; quand tout est à oui, renvoie tes réponses par `verify --review`."),
+                    json!("Regarde la capture (et `compareWith`). Pour chaque critère de `answer` (dans l’ordre de `criteria`, puis `objet-principal` = `mainObject`), réponds `ok` et un `pourquoi` qui dit ce que tu vois. Corrige les « non » d’un coup ; quand tout est à oui, renvoie tes réponses par `verify --review`."),
                 );
             }
             if let Some(object) = details.as_object_mut() {
