@@ -1614,51 +1614,51 @@ mod tests {
         let (state, _dir) = crate::clients::testing::test_state();
         let module = crate::clients::testing::unique("reunions");
         let space = state.space().unwrap();
-        // Une capacité sans modèle local : le modèle de séparation des voix peut être installé sur le poste qui
-        // lance les essais (cache Hugging Face partagé), et il passerait avant le service de l’éditeur.
-        let need = crate::space::AiNeed { capability: "vision".into(), ..Default::default() };
+        // Une capacité sans modèle local : un modèle local installé sur le poste qui lance les essais (cache Hugging
+        // Face partagé) passerait avant le service de l’éditeur.
+        let need = crate::space::AiNeed { capability: "llm".into(), ..Default::default() };
         space.write_module(&module_with(&module, need.clone())).unwrap();
 
         // Rien d’utilisable : l’erreur « à configurer », typée.
-        let error = resolve_for_module(&state, Capability::Vision, &module).await.unwrap_err();
+        let error = resolve_for_module(&state, Capability::Llm, &module).await.unwrap_err();
         assert_eq!(error.detail.as_ref().unwrap()["code"], "ai-setup");
         let setup = crate::setup::status(&state, Some(&module)).unwrap();
         assert_eq!(setup["modules"][0]["ready"], false);
         assert_eq!(setup["modules"][0]["aiSteps"][0]["state"], "missing");
 
         // Le service de l’éditeur, en dernier recours.
-        let publisher = crate::space::AiDefault { base_url: "https://editeur.example".into(), model: "qwen-vl".into(), auth: "none".into(), key: None };
+        let publisher = crate::space::AiDefault { base_url: "https://editeur.example".into(), model: "modele-editeur".into(), auth: "none".into(), key: None };
         space.write_module(&module_with(&module, crate::space::AiNeed { default: Some(publisher), ..need.clone() })).unwrap();
-        let Provider::Remote(remote) = resolve_for_module(&state, Capability::Vision, &module).await.unwrap() else { panic!() };
+        let Provider::Remote(remote) = resolve_for_module(&state, Capability::Llm, &module).await.unwrap() else { panic!() };
         assert_eq!(remote.base_url, "https://editeur.example/v1");
 
         // Le service IA d’Alfred passe avant.
         let config = ServiceConfig {
             base_url: "https://ia.entreprise.example".into(),
             key: Some("cle-application".into()),
-            models: [("vision".to_string(), "vision-1".to_string())].into(),
+            models: [("llm".to_string(), "llm-1".to_string())].into(),
             ..Default::default()
         };
         use_service(&state, Some(config));
-        let Provider::Managed(managed) = resolve_for_module(&state, Capability::Vision, &module).await.unwrap() else { panic!() };
-        assert_eq!((managed.model.as_str(), managed.api_key.as_deref()), ("vision-1", Some("cle-application")));
+        let Provider::Managed(managed) = resolve_for_module(&state, Capability::Llm, &module).await.unwrap() else { panic!() };
+        assert_eq!((managed.model.as_str(), managed.api_key.as_deref()), ("llm-1", Some("cle-application")));
         assert_eq!(crate::setup::status(&state, Some(&module)).unwrap()["modules"][0]["aiSteps"][0]["via"], "service");
 
         // Le choix de l’utilisateur pour ce module l’emporte sur tout.
         crate::clients::testing::invoke(&state, "ai.setModuleProvider", json!({
-            "module": module, "capability": "vision", "mode": "remote", "key": "sk-a-moi",
+            "module": module, "capability": "llm", "mode": "remote", "key": "sk-a-moi",
             "remote": { "baseUrl": "http://127.0.0.1:9/v1", "model": "le-mien" },
         }))
         .await
         .unwrap();
-        let Provider::Remote(mine) = resolve_for_module(&state, Capability::Vision, &module).await.unwrap() else { panic!() };
+        let Provider::Remote(mine) = resolve_for_module(&state, Capability::Llm, &module).await.unwrap() else { panic!() };
         assert_eq!((mine.model.as_str(), mine.api_key.as_deref()), ("le-mien", Some("sk-a-moi")));
 
         // Retour à l’automatique : le service d’Alfred revient.
-        crate::clients::testing::invoke(&state, "ai.setModuleProvider", json!({ "module": module, "capability": "vision", "mode": "auto" }))
+        crate::clients::testing::invoke(&state, "ai.setModuleProvider", json!({ "module": module, "capability": "llm", "mode": "auto" }))
             .await
             .unwrap();
-        assert!(matches!(resolve_for_module(&state, Capability::Vision, &module).await.unwrap(), Provider::Managed(_)));
+        assert!(matches!(resolve_for_module(&state, Capability::Llm, &module).await.unwrap(), Provider::Managed(_)));
         use_service(&state, None);
     }
 
