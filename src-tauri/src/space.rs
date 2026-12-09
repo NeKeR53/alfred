@@ -143,6 +143,50 @@ pub struct ModuleManifest {
     /// ses fonctions de lecture les alimentent. Contrat entre modules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<StateDecl>,
+    /// Capacités d’IA dont le module a besoin (transcription, OCR…) : la configuration du module les propose
+    /// (`ai_providers`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ai: Vec<AiNeed>,
+}
+
+/// Une capacité d’IA dont un module a besoin (`ai` de `module.json`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiNeed {
+    /// `embeddings`, `transcription`, `speech`, `diarization`, `ocr`, `vision`, `llm`, `decisions`.
+    pub capability: String,
+    /// Le module ne fonctionne pas sans : sa configuration reste incomplète tant qu’elle n’est pas prête.
+    pub required: bool,
+    /// Nom montré dans la configuration ; défaut : celui de la capacité.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Pourquoi le module en a besoin.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub help: String,
+    /// Modèle local conseillé, s’il y en a plusieurs (information).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_model: Option<String>,
+    /// Service proposé par l’éditeur du module, utilisé en dernier recours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<AiDefault>,
+}
+
+impl Default for AiNeed {
+    fn default() -> Self {
+        Self { capability: String::new(), required: true, label: String::new(), help: String::new(), local_model: None, default: None }
+    }
+}
+
+/// Service par défaut d’un module : adresse compatible OpenAI et modèle.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiDefault {
+    pub base_url: String,
+    pub model: String,
+    /// `none` (proxy sans clé, recommandé) ou `publisher-key` (clé dans `key`, lisible par tous).
+    pub auth: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// Type d’entité déclaré par le module qui détient le client : nom, champ identifiant, forme, version du contrat.

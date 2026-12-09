@@ -153,6 +153,31 @@ fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     Ok(image.to_rgb8())
 }
 
+fn open_pdf(bytes: Vec<u8>) -> AppResult<hayro::hayro_syntax::Pdf> {
+    hayro::hayro_syntax::Pdf::new(bytes).map_err(|error| AppError::new(format!("Ce PDF n’a pas pu être lu : {error:?}")))
+}
+
+/// Une page d’un PDF rendue en image, à 200 points par pouce sur fond blanc.
+fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
+    use hayro::vello_cpu::color::palette::css::WHITE;
+    let pages = pdf.pages();
+    let page = pages.get(index).ok_or_else(|| AppError::new(format!("Ce PDF n’a pas de page {}.", index + 1)))?;
+    let (width, height) = page.render_dimensions();
+    let scale = (PDF_DPI / 72.0).min(PDF_MAX_SIDE / width.max(height).max(1.0));
+    let cache = hayro::RenderCache::new();
+    let pixmap = hayro::render(
+        page,
+        &cache,
+        &hayro::hayro_interpret::InterpreterSettings::default(),
+        &hayro::RenderSettings::default(),
+        &hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE },
+    );
+    let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
+    // Fond blanc opaque : les composantes prémultipliées sont celles de l’image.
+    let rgb: Vec<u8> = pixmap.data_as_u8_slice().chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+    image::RgbImage::from_raw(w, h, rgb).ok_or_else(|| AppError::new("La page n’a pas pu être rendue."))
+}
+
 impl Reader {
     /// Texte d’une image : les lignes dans l’ordre de lecture, avec leur certitude et leur cadre.
     fn read(&self, image: image::RgbImage) -> AppResult<Value> {
@@ -178,32 +203,14 @@ impl Reader {
     }
 
     fn pdf_page(&self, path: &Path, page: Option<usize>) -> AppResult<Value> {
-        use hayro::vello_cpu::color::palette::css::WHITE;
         let mut opened = self.pdf.borrow_mut();
         if opened.as_ref().is_none_or(|(open, _)| open != path) {
             let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("PDF introuvable : {error}")))?;
-            let pdf = hayro::hayro_syntax::Pdf::new(bytes).map_err(|error| AppError::new(format!("Ce PDF n’a pas pu être lu : {error:?}")))?;
-            *opened = Some((path.to_path_buf(), pdf));
+            *opened = Some((path.to_path_buf(), open_pdf(bytes)?));
         }
         let Some((_, pdf)) = opened.as_ref() else { return Err(AppError::new("Ce PDF n’a pas pu être lu.")) };
-        let pages = pdf.pages();
-        let Some(index) = page else { return Ok(json!({ "pages": pages.len() })) };
-        let page = pages.get(index).ok_or_else(|| AppError::new(format!("Ce PDF n’a pas de page {}.", index + 1)))?;
-        let (width, height) = page.render_dimensions();
-        let scale = (PDF_DPI / 72.0).min(PDF_MAX_SIDE / width.max(height).max(1.0));
-        let cache = hayro::RenderCache::new();
-        let pixmap = hayro::render(
-            page,
-            &cache,
-            &hayro::hayro_interpret::InterpreterSettings::default(),
-            &hayro::RenderSettings::default(),
-            &hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE },
-        );
-        let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-        // Fond blanc opaque : les composantes prémultipliées sont celles de l’image.
-        let rgb: Vec<u8> = pixmap.data_as_u8_slice().chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
-        let image = image::RgbImage::from_raw(w, h, rgb).ok_or_else(|| AppError::new("La page n’a pas pu être rendue."))?;
-        self.read(image)
+        let Some(index) = page else { return Ok(json!({ "pages": pdf.pages().len() })) };
+        self.read(render_page(pdf, index)?)
     }
 
     /// Une demande : `{"image": base64}`, `{"pdf": chemin, "page": n}` (à partir de 0) ou `{"pdf": chemin}` (nombre de
@@ -393,6 +400,65 @@ impl Ocr for Local<'_> {
 /// La lecture des images, si son modèle est installé.
 pub fn reader(state: &AppState) -> Option<Local<'_>> {
     installed(state).map(|_| Local(state))
+}
+
+/// Consigne donnée au modèle de vision d’un service pour lire une image.
+const SERVICE_PROMPT: &str = "Transcris exactement tout le texte visible de cette image, dans l’ordre de lecture, une ligne de texte par ligne. Ne traduis pas, ne commente pas, n’ajoute rien. Sans texte visible, réponds par une chaîne vide.";
+
+/// La lecture des images par un service compatible OpenAI (`ai_providers`) : chaque image part au modèle de vision
+/// du service. Les pages d’un PDF sont rendues ici, dans Alfred (hayro, Rust pur), puis envoyées une à une.
+pub struct Service(pub crate::ai_providers::RemoteProvider);
+
+impl Service {
+    fn read_png(&self, mime: &str, bytes: Vec<u8>) -> AppResult<String> {
+        use crate::ai_providers::{block_on, chat, ChatMessage, ChatOptions};
+        let message = ChatMessage::user_with_image(SERVICE_PROMPT, mime, bytes);
+        let text = block_on(chat(&self.0, &[message], ChatOptions::default())).map_err(|error| model_error(error.message))?;
+        Ok(text.trim().trim_start_matches("```").trim_end_matches("```").trim().to_string())
+    }
+}
+
+fn png_of(image: &image::RgbImage) -> AppResult<Vec<u8>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut out, image::ImageFormat::Png).map_err(model_error)?;
+    Ok(out.into_inner())
+}
+
+impl Ocr for Service {
+    fn image(&self, bytes: &[u8]) -> AppResult<Value> {
+        // Une image que le service ne lirait pas (TIFF, BMP, orientation EXIF) part en PNG redressé.
+        let text = match image::guess_format(bytes) {
+            Ok(image::ImageFormat::Png) => self.read_png("image/png", bytes.to_vec())?,
+            Ok(image::ImageFormat::WebP) => self.read_png("image/webp", bytes.to_vec())?,
+            _ => self.read_png("image/png", png_of(&decode_image(bytes)?)?)?,
+        };
+        let lines: Vec<Value> = text.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| json!({ "text": line })).collect();
+        Ok(json!({ "text": text, "lines": lines }))
+    }
+
+    fn pdf(&self, bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
+        let pdf = open_pdf(bytes.to_vec())?;
+        let all: Vec<usize> = match pages {
+            Some(pages) => pages.to_vec(),
+            None => (0..pdf.pages().len()).collect(),
+        };
+        all.into_iter().map(|page| Ok((page, self.read_png("image/png", png_of(&render_page(&pdf, page)?)?)?))).collect()
+    }
+}
+
+/// La lecture des images pour un module : le service choisi (le sien, celui d’Alfred), sinon le modèle local
+/// installé. `Ok(None)` : rien d’installé, et le module ne déclare pas l’OCR (l’appelant dit où l’installer). Un
+/// module qui déclare l’OCR reçoit l’erreur « à configurer » (`ai-setup`). À appeler dans un fil bloquant.
+pub fn reader_for<'a>(state: &'a AppState, module: &str) -> AppResult<Option<Box<dyn Ocr + 'a>>> {
+    use crate::ai_providers::{declares, resolve_for_module_blocking, Capability};
+    match resolve_for_module_blocking(state, module, Capability::Ocr) {
+        Ok(provider) => Ok(match provider.remote() {
+            Some(remote) => Some(Box::new(Service(remote.clone()))),
+            None => reader(state).map(|local| Box::new(local) as Box<dyn Ocr>),
+        }),
+        Err(error) if declares(state, module, Capability::Ocr) => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 pub fn model_status(state: &AppState) -> Value {

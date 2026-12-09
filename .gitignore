@@ -23,3 +23,9 @@ src-tauri/model-parts/
 # Installation locale du design system (yalc) : à ne pas commiter
 .yalc
 yalc.lock
+
+# Service IA d’Alfred fourni au déploiement : sa clé d’application ne va jamais dans le dépôt (docs/capacites-ia.md)
+ai-service.json
+ai-service.*.json
+.env.ai-service
+*.ai-service.env

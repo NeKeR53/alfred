@@ -422,7 +422,7 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
     unreachable_failure(host)
 }
 
-fn certificate_failure(host: &str) -> String {
+pub(crate) fn certificate_failure(host: &str) -> String {
     format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).")
 }
 
@@ -430,7 +430,7 @@ fn unreachable_failure(host: &str) -> String {
     format!("{host} est injoignable. Vérifiez l’adresse de la source et la connexion au réseau.")
 }
 
-fn certificate_refused(error: &(dyn std::error::Error + 'static)) -> bool {
+pub(crate) fn certificate_refused(error: &(dyn std::error::Error + 'static)) -> bool {
     let mut current = Some(error);
     while let Some(failure) = current {
         let text = failure.to_string().to_lowercase();

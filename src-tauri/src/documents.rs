@@ -939,13 +939,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             | "frame.documents.pptx" => produce(&space, &subject.module, &command, &args),
             "frame.documents.extractText" => {
                 let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
-                let ocr = crate::ocr::reader(&state);
-                extract_text(&info, &bytes, ocr.as_ref().map(|ocr| ocr as &dyn Ocr))
+                let ocr = crate::ocr::reader_for(&state, &subject.module)?;
+                extract_text(&info, &bytes, ocr.as_deref())
             }
             "frame.documents.ocr" => {
                 let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
-                let ocr = crate::ocr::reader(&state);
-                ocr_file(&info, &bytes, ocr.as_ref().map(|ocr| ocr as &dyn Ocr))
+                let ocr = crate::ocr::reader_for(&state, &subject.module)?;
+                ocr_file(&info, &bytes, ocr.as_deref())
             }
             _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
         }

@@ -1,4 +1,5 @@
 mod agent_cli;
+mod ai_providers;
 mod agent_setup;
 mod agent_workspace;
 mod agents;
@@ -318,6 +319,7 @@ pub fn run() {
             jobs::start(state.clone());
             module_events::start(state.clone());
             agents::watches::start(state.clone());
+            ai_providers::start(state.clone());
             module_semantic::start(state.clone());
             file_text::start(state.clone());
             team_sync::start(state.clone());

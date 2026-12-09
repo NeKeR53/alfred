@@ -443,6 +443,30 @@ impl Embedder for Remote {
     }
 }
 
+/// Les vecteurs calculés par un service compatible OpenAI (`ai_providers`). Son modèle s’appelle
+/// `remote:<hôte>/<modèle>` : passer d’un modèle à l’autre recalcule l’index.
+struct ServiceEmbedder {
+    remote: crate::ai_providers::RemoteProvider,
+    id: String,
+}
+
+impl ServiceEmbedder {
+    fn new(remote: crate::ai_providers::RemoteProvider) -> Self {
+        Self { id: remote.id(), remote }
+    }
+}
+
+impl Embedder for ServiceEmbedder {
+    fn embed(&self, texts: &[String], _query: bool) -> AppResult<Vec<Vec<f32>>> {
+        // Appelé dans un fil bloquant (boucle de fond, recherche) : l’appel réseau y attend sa réponse, borné.
+        crate::ai_providers::block_on(crate::ai_providers::embed(&self.remote, texts)).map_err(|error| model_error(error.message))
+    }
+
+    fn model(&self) -> &str {
+        &self.id
+    }
+}
+
 #[derive(Default)]
 struct ModelState {
     loaded: Option<Arc<dyn Embedder>>,
@@ -471,6 +495,10 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
 /// Le modèle chargé, s’il est installé ; `None` sinon. Un modèle qu’Alfred n’a pas su charger (une révision au
 /// format changé) n’est pas rechargé à chaque passage : l’erreur reste jusqu’au prochain téléchargement.
 fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
+    // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
+    if let Some(remote) = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?.remote() {
+        return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone()))));
+    }
     {
         let current = model_state().lock().map_err(|_| model_error("indisponible"))?;
         if let Some(loaded) = current.loaded.clone() {
@@ -919,6 +947,11 @@ pub fn kick() {
     wake().notify_one();
 }
 
+/// Le fournisseur des vecteurs a changé (`ai_providers`) : l’index se recalcule si le modèle n’est plus le même.
+pub fn provider_changed() {
+    kick();
+}
+
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
@@ -965,7 +998,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let space = state.space()?;
                 if command == "frame.semantic.status" {
                     let mut value = status(&space, &subject.module, &index)?;
-                    value["model"] = model_status(&state)["status"].clone();
+                    let remote = crate::ai_providers::resolve_blocking(&state, crate::ai_providers::Capability::Embeddings)?.remote().is_some();
+                    value["model"] = if remote { json!("ready") } else { model_status(&state)["status"].clone() };
                     return Ok(value);
                 }
                 let text: String = arg(&args, "text")?;

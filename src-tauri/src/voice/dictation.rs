@@ -301,7 +301,7 @@ impl Transcriber for LocalDictation {
 }
 
 /// Retire les annotations (`[BLANK_AUDIO]`, `[Musique]`…) et normalise les espaces : il ne reste que ce qui a été dit.
-fn clean_transcript(text: &str) -> String {
+pub(super) fn clean_transcript(text: &str) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut depth = 0usize;
     for c in text.chars() {

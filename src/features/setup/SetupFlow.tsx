@@ -40,6 +40,7 @@ import type { ClientsController } from "../clients/useClients";
 import { templateOfPage, userPages } from "../modules/menuApi";
 import { errorMessage } from "../vault/api";
 import { AccountWizard, failureText } from "./AccountWizard";
+import { AiNeedStep } from "./AiNeedStep";
 import type { ModuleSetup } from "./api";
 import {
   type AccountOption,
@@ -68,6 +69,7 @@ const PAGES = "pages";
 const DONE = "fin";
 const pageStep = (entry: string) => `page:${entry}`;
 const accountStep = (key: string) => `compte:${key}`;
+const aiStep = (key: string) => `ia:${key}`;
 
 /** Ce que dit la carte d’un compte, selon son état. */
 const CARD_STATE: Record<AccountState, { label: string; tone: "success" | "pending" | "danger" }> = {
@@ -124,15 +126,20 @@ export function flowSteps(setup: ModuleSetup, snapshot: Snapshot, overview: Clie
   ]);
   // Un compte dont aucune page n’a besoin (fonctions seules, dépendance) a sa propre étape.
   const orphans = setup.steps.filter((step) => !step.optional && !covered.has(step.key));
+  // Un modèle d’IA a son étape s’il ne tourne pas, ou si l’utilisateur a déjà fait un choix pour ce module (il
+  // le retrouve). Couvert par le service IA d’Alfred ou le modèle installé : rien à demander.
+  const models = (setup.aiSteps ?? []).filter((step) => step.state !== "ready" || step.choice.mode !== "auto");
   return {
     pages,
     plans,
     orphans,
+    models,
     ids: [
       INTRO,
       ...(pages ? [PAGES] : []),
       ...plans.map((plan) => pageStep(plan.entry.id)),
       ...orphans.map((step) => accountStep(step.key)),
+      ...models.map((step) => aiStep(step.key)),
       DONE,
     ],
   };
@@ -145,9 +152,10 @@ export function resumeStep(
   overview: ClientsController["overview"],
   need?: string,
 ): string {
-  const { plans, orphans } = flowSteps(setup, snapshot, overview);
+  const { plans, orphans, models } = flowSteps(setup, snapshot, overview);
   const open = plans.filter((plan) => !pageDone(plan, snapshot, overview));
   const lonely = orphans.filter((step) => step.state !== "ready");
+  const waiting = models.filter((step) => !step.optional && step.state !== "ready");
   if (need) {
     const page = open.find((plan) => plan.needs.some((item) => item.key === need));
     if (page) return pageStep(page.entry.id);
@@ -155,6 +163,7 @@ export function resumeStep(
   }
   if (open[0]) return pageStep(open[0].entry.id);
   if (lonely[0]) return accountStep(lonely[0].key);
+  if (waiting[0]) return aiStep(waiting[0].key);
   return DONE;
 }
 
@@ -174,6 +183,7 @@ export function SetupFlow({
   step: wanted,
   onClose,
   onOpenSection,
+  onSetupChanged = () => {},
 }: {
   /** Titre de la modale : « Configurer … ». */
   title: string;
@@ -187,6 +197,8 @@ export function SetupFlow({
   onClose: () => void;
   /** Ferme le parcours et ouvre une page du menu. */
   onOpenSection: (id: string) => void;
+  /** Relit la configuration du module (après le choix d’un modèle d’IA). */
+  onSetupChanged?: () => void;
 }) {
   const snapshot = useShell((state) => state.snapshot);
   const overview = services.overview;
@@ -239,7 +251,7 @@ export function SetupFlow({
   if (!setup || !snapshot || !flow || !current || (overview === undefined && !services.error))
     return frame(<ProgressBar label="Chargement de la configuration" />);
 
-  const { ids, plans, orphans } = flow;
+  const { ids, plans, orphans, models } = flow;
   // Une page retirée entre-temps : on reprend à l’étape suivante qui existe encore.
   const shown = ids.includes(current) ? current : resumeStep(setup, snapshot, overview);
   const index = ids.indexOf(shown);
@@ -252,6 +264,7 @@ export function SetupFlow({
   const previous = () => go(ids[Math.max(0, index - 1)] ?? INTRO);
   const plan = plans.find((candidate) => pageStep(candidate.entry.id) === shown);
   const orphan = orphans.find((candidate) => accountStep(candidate.key) === shown);
+  const model = models.find((candidate) => aiStep(candidate.key) === shown);
   const options = (key: string) => optionsOf(snapshot, overview, key);
   const keyOf = (option: AccountOption) => `${option.client.id}#${option.instance.id}`;
 
@@ -369,6 +382,8 @@ export function SetupFlow({
             title: page.entry.label,
             description: pageDone(page, snapshot, overview) ? "Prête" : "Compte à choisir",
           };
+        const ai = models.find((candidate) => aiStep(candidate.key) === id);
+        if (ai) return { id, title: ai.label, description: ai.state === "ready" ? "Prêt" : "Modèle à choisir" };
         const lone = orphans.find((candidate) => accountStep(candidate.key) === id);
         return {
           id,
@@ -810,7 +825,7 @@ export function SetupFlow({
     // L’assistant d’un compte a ses propres boutons.
     action = null;
   } else {
-    const ready = plan ? pageReady : orphan ? orphan.state === "ready" : true;
+    const ready = plan ? pageReady : orphan ? orphan.state === "ready" : model ? model.state === "ready" : true;
     action = (
       <Button
         variant={ready ? "primary" : "secondary"}
@@ -838,17 +853,19 @@ export function SetupFlow({
   return frame(
     <Stack gap="lg">
       {stepper}
-      {shown === INTRO
-        ? intro
-        : shown === PAGES
-          ? pagesStep
-          : shown === DONE
-            ? done
-            : plan
-              ? pageView(plan)
-              : orphan
-                ? orphanView(orphan.key, orphan.label)
-                : null}
+      {shown === INTRO ? (
+        intro
+      ) : shown === PAGES ? (
+        pagesStep
+      ) : shown === DONE ? (
+        done
+      ) : plan ? (
+        pageView(plan)
+      ) : orphan ? (
+        orphanView(orphan.key, orphan.label)
+      ) : model ? (
+        <AiNeedStep step={model} moduleName={setup.name} onChanged={onSetupChanged} />
+      ) : null}
     </Stack>,
     <>
       <Button variant="subtle" onPress={onClose}>
