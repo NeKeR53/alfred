@@ -777,9 +777,22 @@ fn pdf_text(bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<(Vec<String>, Vec<
     Ok((pages, read_pages, Vec::new()))
 }
 
+/// Une image presque sans texte (photo, schéma sans légende) : sa description la rend cherchable.
+const DESCRIBE_BELOW: usize = 24;
+
+fn little_text(text: &str) -> bool {
+    text.chars().filter(|c| c.is_alphanumeric()).count() < DESCRIBE_BELOW
+}
+
 /// Texte d’un fichier du module : PDF (pages scannées lues par l’OCR), Word, PowerPoint, classeur, image (OCR) ou
-/// texte. `ocr` : la lecture des images, `None` si son modèle n’est pas installé.
-pub fn extract_text(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<Value> {
+/// texte. `ocr` : la lecture des images, `None` si son modèle n’est pas installé. `vision` : la description des images
+/// presque sans texte, `Ok(None)` si aucun moteur n’est réglé, `Err` si son réglage n’a pas pu être lu.
+pub fn extract_text(
+    info: &FileInfo,
+    bytes: &[u8],
+    ocr: Option<&dyn Ocr>,
+    vision: AppResult<Option<&dyn crate::vision::Describe>>,
+) -> AppResult<Value> {
     let lower = info.name.to_ascii_lowercase();
     let mut extra = serde_json::Map::new();
     let (text, pages) = if info.mime == "application/pdf" || lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
@@ -807,9 +820,42 @@ pub fn extract_text(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> App
             .join("\n\u{c}");
         (text.trim().to_string(), None)
     } else if is_image(info, &lower) {
-        let ocr = ocr.ok_or_else(crate::ocr::missing_model)?;
-        extra.insert("ocrPages".into(), json!([1]));
-        (ocr.image(bytes)?["text"].as_str().unwrap_or_default().to_string(), None)
+        let read = match (ocr, &vision) {
+            (Some(ocr), _) => {
+                extra.insert("ocrPages".into(), json!([1]));
+                ocr.image(bytes)?["text"].as_str().unwrap_or_default().to_string()
+            }
+            // Sans OCR, la description seule.
+            (None, Ok(Some(_))) => String::new(),
+            (None, _) => return Err(crate::ocr::missing_model()),
+        };
+        if !little_text(&read) {
+            (read, None)
+        } else {
+            match vision {
+                Ok(Some(vision)) => match vision.describe(bytes, &info.sha256) {
+                    Ok(description) => {
+                        extra.insert("description".into(), json!(description));
+                        let text = if read.trim().is_empty() {
+                            format!("Description de l’image : {description}")
+                        } else {
+                            format!("{}\n\nDescription de l’image : {description}", read.trim())
+                        };
+                        (text, None)
+                    }
+                    // Une description qui échoue est dite, jamais prise pour une image vide.
+                    Err(error) => {
+                        extra.insert("descriptionError".into(), json!(error.message));
+                        (read, None)
+                    }
+                },
+                Ok(None) => (read, None),
+                Err(error) => {
+                    extra.insert("descriptionError".into(), json!(error.message));
+                    (read, None)
+                }
+            }
+        }
     } else if info.mime.starts_with("text/") || matches!(info.mime.as_str(), "application/json" | "application/xml") {
         (String::from_utf8_lossy(bytes).to_string(), None)
     } else {
@@ -940,7 +986,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "frame.documents.extractText" => {
                 let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
                 let ocr = crate::ocr::reader_for(&state, &subject.module)?;
-                extract_text(&info, &bytes, ocr.as_deref())
+                // La description n’est demandée que pour une image : le réglage n’est lu qu’alors.
+                let describer = if is_image(&info, &info.name.to_ascii_lowercase()) {
+                    crate::vision::describer(&state, &subject.module)
+                } else {
+                    Ok(None)
+                };
+                let vision = describer.as_ref().map(|describer| describer.as_ref().map(|describer| describer as &dyn crate::vision::Describe));
+                extract_text(&info, &bytes, ocr.as_deref(), vision.map_err(Clone::clone))
             }
             "frame.documents.ocr" => {
                 let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
@@ -1054,22 +1107,22 @@ mod tests {
         let pdf = produce(&space, "notes", "frame.documents.pdf", &json!({ "name": "r.pdf", "blocks": [{ "type": "paragraph", "text": "Bonjour" }] })).unwrap();
         let (info, bytes) = module_files::read(&space, "notes", pdf["id"].as_str().unwrap()).unwrap();
         assert_eq!(info.name, "r.pdf");
-        assert!(extract_text(&info, &bytes, None).unwrap()["text"].as_str().unwrap().contains("Bonjour"));
+        assert!(extract_text(&info, &bytes, None, Ok(None)).unwrap()["text"].as_str().unwrap().contains("Bonjour"));
         // Sans modèle d’OCR, une image ne se lit pas, et l’erreur dit où l’installer.
         let image = module_files::save(&space, "notes", "x.png", None, b"png").unwrap();
-        assert!(extract_text(&image, b"png", None).unwrap_err().message.contains("Réglages"));
+        assert!(extract_text(&image, b"png", None, Ok(None)).unwrap_err().message.contains("Réglages"));
         let word = produce(&space, "notes", "frame.documents.docx", &json!({ "name": "Note", "blocks": [{ "type": "paragraph", "text": "Été" }] })).unwrap();
         let (info, bytes) = module_files::read(&space, "notes", word["id"].as_str().unwrap()).unwrap();
         assert_eq!(info.name, "Note.docx");
-        assert_eq!(extract_text(&info, &bytes, None).unwrap()["text"], "Été");
+        assert_eq!(extract_text(&info, &bytes, None, Ok(None)).unwrap()["text"], "Été");
         let slides = produce(&space, "notes", "frame.documents.pptx", &json!({ "name": "Revue", "slides": [{ "title": "Un" }, { "title": "Deux" }] })).unwrap();
         let (info, bytes) = module_files::read(&space, "notes", slides["id"].as_str().unwrap()).unwrap();
         assert_eq!(info.name, "Revue.pptx");
-        let read = extract_text(&info, &bytes, None).unwrap();
+        let read = extract_text(&info, &bytes, None, Ok(None)).unwrap();
         assert_eq!((read["text"].as_str().unwrap(), read["pages"].as_u64()), ("Un\n\u{c}Deux", Some(2)));
         let book = produce(&space, "notes", "frame.documents.xlsx", &json!({ "name": "Comptes", "sheets": [{ "name": "Mars", "columns": ["Poste", "Montant"], "rows": [["Loyer", 900]] }] })).unwrap();
         let (info, bytes) = module_files::read(&space, "notes", book["id"].as_str().unwrap()).unwrap();
-        let read = extract_text(&info, &bytes, None).unwrap();
+        let read = extract_text(&info, &bytes, None, Ok(None)).unwrap();
         assert_eq!((read["text"].as_str().unwrap(), &read["sheets"]), ("# Mars\nPoste\tMontant\nLoyer\t900", &json!(["Mars"])));
     }
 
@@ -1096,7 +1149,7 @@ mod tests {
     #[test]
     fn images_and_scanned_pages_are_read_by_the_ocr() {
         let ocr = FakeOcr(Default::default());
-        let read = extract_text(&file("photo.JPG", "image/jpeg"), b"jpeg", Some(&ocr)).unwrap();
+        let read = extract_text(&file("photo.JPG", "image/jpeg"), b"jpeg", Some(&ocr), Ok(None)).unwrap();
         assert_eq!((read["text"].as_str().unwrap(), &read["ocrPages"]), ("Facture n° 12", &json!([1])));
         // Un PDF : la page presque sans texte (« 12 » et le pied de page) passe par l’OCR, l’autre garde son texte.
         let pdf = render_pdf(None, &blocks(json!([
@@ -1104,13 +1157,13 @@ mod tests {
             { "type": "pageBreak" },
             { "type": "paragraph", "text": "12" }
         ])));
-        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr)).unwrap();
+        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr), Ok(None)).unwrap();
         let text = read["text"].as_str().unwrap();
         assert!(text.starts_with("Une vraie page") && text.ends_with("Page scannée 2"), "{text}");
         assert_eq!((read["pages"].as_u64(), &read["ocrPages"]), (Some(2), &json!([2])));
         assert_eq!(*ocr.0.borrow(), vec!["image 4".to_string(), "pdf Some([1])".to_string()]);
         // Sans modèle, la page scannée est signalée au lieu de passer pour vide.
-        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, None).unwrap();
+        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, None, Ok(None)).unwrap();
         assert_eq!(read["unreadPages"], json!([2]));
         // L’OCR d’un PDF lit toutes ses pages ; celui d’une image rend aussi ses lignes.
         let read = ocr_file(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr)).unwrap();
@@ -1118,5 +1171,58 @@ mod tests {
         assert_eq!(ocr_file(&file("a.png", "image/png"), b"png", Some(&ocr)).unwrap()["lines"][0]["box"], json!([1, 2, 3, 4]));
         assert!(ocr_file(&file("a.txt", "text/plain"), b"x", Some(&ocr)).is_err());
         assert!(ocr_file(&file("a.png", "image/png"), b"png", None).is_err());
+    }
+
+    /// Une description factice : elle compte ses appels, ou échoue.
+    struct FakeVision(std::cell::Cell<usize>, bool);
+
+    impl crate::vision::Describe for FakeVision {
+        fn describe(&self, _bytes: &[u8], _sha256: &str) -> AppResult<String> {
+            self.0.set(self.0.get() + 1);
+            if self.1 { Err(AppError::new("service injoignable")) } else { Ok("Un salon lumineux, canapé gris. Mots-clés : salon, canapé".into()) }
+        }
+    }
+
+    #[test]
+    fn an_image_almost_without_text_is_described_to_be_found() {
+        let photo = file("visite.jpg", "image/jpeg");
+        let vision = FakeVision(Default::default(), false);
+        // Une photo sans texte : l’OCR ne trouve rien, la description entre dans le texte.
+        struct Blank;
+        impl Ocr for Blank {
+            fn image(&self, _bytes: &[u8]) -> AppResult<Value> {
+                Ok(json!({ "text": "12", "lines": [] }))
+            }
+            fn pdf(&self, _bytes: &[u8], _pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
+                Ok(Vec::new())
+            }
+        }
+        let read = extract_text(&photo, b"jpeg", Some(&Blank), Ok(Some(&vision))).unwrap();
+        assert_eq!(read["text"], "12\n\nDescription de l’image : Un salon lumineux, canapé gris. Mots-clés : salon, canapé");
+        assert_eq!(read["description"], "Un salon lumineux, canapé gris. Mots-clés : salon, canapé");
+        // Une image pleine de texte : pas de description.
+        struct Full;
+        impl Ocr for Full {
+            fn image(&self, _bytes: &[u8]) -> AppResult<Value> {
+                Ok(json!({ "text": "Facture n° 12 du 3 mars, total 1 240 euros", "lines": [] }))
+            }
+            fn pdf(&self, _bytes: &[u8], _pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
+                Ok(Vec::new())
+            }
+        }
+        let read = extract_text(&file("facture.png", "image/png"), b"png", Some(&Full), Ok(Some(&vision))).unwrap();
+        assert!(read.get("description").is_none());
+        assert_eq!(vision.0.get(), 1);
+        // Sans OCR, la description seule.
+        let read = extract_text(&photo, b"jpeg", None, Ok(Some(&vision))).unwrap();
+        assert!(read["text"].as_str().unwrap().starts_with("Description de l’image : Un salon"));
+        // Un échec est dit, pas pris pour une image vide.
+        let failing = FakeVision(Default::default(), true);
+        let read = extract_text(&photo, b"jpeg", Some(&Blank), Ok(Some(&failing))).unwrap();
+        assert_eq!(read["descriptionError"], "service injoignable");
+        let read = extract_text(&photo, b"jpeg", Some(&Blank), Err(AppError::new("trousseau fermé"))).unwrap();
+        assert_eq!(read["descriptionError"], "trousseau fermé");
+        // Ni OCR ni vision : l’erreur dit où installer l’OCR.
+        assert!(extract_text(&photo, b"jpeg", None, Err(AppError::new("x"))).is_err());
     }
 }

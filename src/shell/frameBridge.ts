@@ -482,6 +482,7 @@ const DRY_RUN_READS = new Set([
   "search.query",
   "semantic.search",
   "semantic.status",
+  "vision.status",
   "clients.instances",
   "clients.params",
 ]);
@@ -877,6 +878,12 @@ export async function handleFrameRequest(
       return invoke("frame.semantic.search", { ...pick(params, ["index", "text", "limit"]), subject });
     case "semantic.status":
       return invoke("frame.semantic.status", { ...pick(params, ["index"]), subject });
+    case "vision.describe":
+      return invoke("frame.vision.describe", { ...pick(params, ["id"]), subject });
+    case "vision.ask":
+      return invoke("frame.vision.ask", { ...pick(params, ["id", "question"]), subject });
+    case "vision.status":
+      return invoke("frame.vision.status", { subject });
     case "ai.decide":
       return invoke("frame.ai.decide", {
         ...pick(params, ["text", "question", "type", "choices", "questions", "preset"]),

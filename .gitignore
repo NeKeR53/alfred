@@ -6,6 +6,7 @@ src-tauri/runtime
 src-tauri/gen
 src-tauri/transcribe-libs
 src-tauri/qwen-libs
+src-tauri/vl-libs
 src/runtime/generated
 .idea
 .vscode

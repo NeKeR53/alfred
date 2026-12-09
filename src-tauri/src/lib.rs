@@ -57,6 +57,7 @@ mod menu_sections;
 mod menu_zones;
 mod oauth;
 mod ocr;
+mod vision;
 mod office;
 mod page_recipes;
 mod page_brief;
@@ -214,6 +215,14 @@ pub const OCR_WORKER_FLAG: &str = ocr::WORKER_FLAG;
 /// Processus de lecture des images : rend le code de sortie.
 pub fn ocr_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     ocr::worker_main(args)
+}
+
+/// Argument qui fait de l’exécutable le processus de compréhension des images (`vision.rs`).
+pub const VISION_WORKER_FLAG: &str = vision::WORKER_FLAG;
+
+/// Processus de compréhension des images : rend le code de sortie.
+pub fn vision_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    vision::worker_main(args)
 }
 
 /// Argument qui fait de l’exécutable le processus des décisions (`decisions.rs`).

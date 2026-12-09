@@ -5,13 +5,14 @@ import { useDecisionsSection } from "./DecisionsSection";
 import { describeSource, useModelSource } from "./ModelSourceSection";
 import { useOcrSection } from "./OcrSection";
 import { useSemanticSection } from "./SemanticSection";
+import { useVisionSection } from "./VisionSection";
 
 /**
  * « Modèles locaux » : une ligne par modèle téléchargé à la demande (recherche par le sens, décisions, lecture des
- * images). La source des téléchargements est dite dans la description et se change par l’action de la section.
+ * images, et un par modèle de compréhension des images). La source des téléchargements est dite dans la description et se change par l’action de la section.
  */
 export function useLocalModelsSection(): SettingsSection {
-  const models = [useSemanticSection(), useDecisionsSection(), useOcrSection()];
+  const models = [useSemanticSection(), useDecisionsSection(), useOcrSection(), useVisionSection()];
   const { source, error, edit } = useModelSource();
   const alerts = models.filter((model) => model.content);
   return {

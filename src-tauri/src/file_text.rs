@@ -176,7 +176,7 @@ pub fn process_pending(space: &Space, ocr: Option<&dyn Ocr>, limit: usize) -> Ap
                     .optional()?;
                 match known {
                     Some(text) => ("done", Some(info.sha256), Some(text), None),
-                    None => match crate::documents::extract_text(&info, &bytes, ocr) {
+                    None => match crate::documents::extract_text(&info, &bytes, ocr, Ok(None)) {
                         Ok(read) => {
                             let waiting = read["unreadPages"].as_array().is_some_and(|pages| !pages.is_empty());
                             let text = read["text"].as_str().unwrap_or_default().to_string();

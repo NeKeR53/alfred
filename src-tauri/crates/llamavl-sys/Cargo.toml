@@ -1,0 +1,20 @@
+[package]
+name = "llamavl-sys"
+version = "0.1.0"
+edition = "2021"
+description = "Compréhension des images (Qwen2.5-VL) par llama.cpp et libmtmd (MIT, v1.1.1), et sa liaison Rust"
+license = "MIT"
+links = "llamavl"
+publish = false
+
+[lib]
+doctest = false
+
+[build-dependencies]
+cmake = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

@@ -29,5 +29,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::OCR_WORKER_FLAG) {
         std::process::exit(alfred_lib::ocr_worker_main(std::env::args_os().skip(2).collect()));
     }
+    // Compréhension des images, isolée de même.
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::VISION_WORKER_FLAG) {
+        std::process::exit(alfred_lib::vision_worker_main(std::env::args_os().skip(2).collect()));
+    }
     alfred_lib::run();
 }
