@@ -366,7 +366,8 @@ export function replayedHistory(turns: readonly Turn[], currentTurnId?: string):
             {
               kind: "user",
               content: [
-                turn.user.references?.length ? referenceInstructions(turn.user.references) : "",
+                // Seuls les fichiers cités suivent : « Utilise le skill … » devant un ancien message le ferait relire.
+                referenceInstructions((turn.user.references ?? []).filter(({ kind }) => kind === "file")),
                 `${replayedText(turn.user)}${attachmentPrompt(turn.user.attachments)}`,
               ]
                 .filter(Boolean)

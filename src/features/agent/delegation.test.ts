@@ -195,6 +195,17 @@ describe("la coordinatrice pilote ses délégués", () => {
     expect(reports).toHaveLength(1);
   });
 
+  it("relance avec une question reportée sans lui remettre l’en-tête d’une précision", async () => {
+    mocks.agents.loaded.d1 = { id: "d1", provider: "claude", archived: false, turns: [turn("done")] };
+    const message = "Question de la coordinatrice : Quelle version ?";
+    claims([[{ ...claimed({}), conversation: "d1", launch: "continue", message }]]);
+    await runReadyTasks();
+    expect(mocks.agents.send).toHaveBeenCalledWith(
+      "d1",
+      expect.objectContaining({ text: `${message}\n\n${RETURN_CONTRACT}` }),
+    );
+  });
+
   it("relance sans consigne avec le message de relance", async () => {
     mocks.agents.loaded.d1 = { id: "d1", provider: "claude", archived: false, turns: [turn("done")] };
     claims([[{ ...claimed({}), conversation: "d1", launch: "continue" }]]);

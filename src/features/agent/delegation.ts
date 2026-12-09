@@ -57,6 +57,8 @@ interface ClaimedTask {
 /** Consigne de fin d’un délégué : le contrat de retour que la coordinatrice reçoit. */
 export const RETURN_CONTRACT = [
   "Tu es un agent délégué : une coordinatrice t’a confié cette tâche et attend ton rapport.",
+  "Fais exactement ce que la tâche demande, sans plus : ne relis ni skill ni fichier qui ne sert pas cette tâche.",
+  "Une question de la coordinatrice appelle toujours une réponse, dans le `summary` de ton rapport.",
   "Quand tu as terminé (ou si tu ne peux pas continuer), finis ta réponse par un bloc ```json qui suit ce contrat :",
   '{ "status": "success" | "partial" | "failed" | "needs_information" | "cancelled", "summary": "600 caractères au plus", "artifacts": ["chemins relatifs à ton dossier de travail"], "questions": ["ce qu’il te manque"] }',
 ].join("\n");
@@ -218,7 +220,12 @@ async function continueTask(task: ClaimedTask) {
     );
     return;
   }
-  const text = task.message ? `Précision de la coordinatrice : ${task.message}` : RELAUNCH_MESSAGE;
+  // Une précision ou une question reportée (le tour venait de finir) porte déjà son en-tête.
+  const text = !task.message
+    ? RELAUNCH_MESSAGE
+    : /^(Précision|Question) de la coordinatrice : /.test(task.message)
+      ? task.message
+      : `Précision de la coordinatrice : ${task.message}`;
   await runTurn(task, id, `${text}\n\n${RETURN_CONTRACT}`);
 }
 

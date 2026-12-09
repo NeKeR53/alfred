@@ -878,6 +878,12 @@ fn precision(text: &str) -> String {
     format!("Précision de la coordinatrice : {text}")
 }
 
+/// Question de la coordinatrice : le délégué y répond toujours, dans son rapport. Sans cette consigne, il appliquait
+/// la question comme une précision, sans réponse, et la coordinatrice la reposait en boucle.
+fn question(text: &str) -> String {
+    format!("Question de la coordinatrice : {text}\nRéponds-y dans le `summary` de ton rapport, même si ta tâche est déjà faite.")
+}
+
 fn checked_instruction(text: Option<&str>) -> AppResult<Option<&str>> {
     match text.map(str::trim) {
         Some("") | None => Ok(None),
@@ -929,7 +935,9 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
 /// Complète la tâche d’un délégué : la précision rejoint son objectif. S’il travaille, elle part aussi dans sa
 /// conversation (glissée dans sa réponse si son agent le sait, sinon à la suite) ; la tâche reste en cours et rend un
 /// seul rapport. Une tâche pas encore partie la reçoit avec son objectif. Une tâche finie se relance.
-pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str) -> AppResult<Value> {
+/// `asked` en fait une question : le délégué y répond dans son rapport. Elle ne change pas l’objectif d’un délégué
+/// au travail : une relance `fresh` ne la reposerait pas.
+pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, asked: bool) -> AppResult<Value> {
     let db = open(&state.space()?)?;
     let text = checked_instruction(Some(text))?.ok_or_else(|| AppError::new("La précision est vide."))?;
     let (status, conversation, _) = owned_task(state, &db, coordinator, id)?;
@@ -938,14 +946,17 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str) ->
             "Cette tâche est finie : relance-la avec `relaunch_task` et ta consigne (`instruction`).",
         ));
     }
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET goal = goal || char(10) || char(10) || ?3, updated_at = ?4
-         WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, precision(text), now_ms()],
-    )?;
     let live = conversation.is_some() && (status == "running" || status == "interrupted");
+    let message = if asked { question(text) } else { precision(text) };
+    if !(asked && live) {
+        db.execute(
+            "UPDATE _alfred_agent_tasks SET goal = goal || char(10) || char(10) || ?3, updated_at = ?4
+             WHERE id = ?1 AND coordinator = ?2",
+            params![id, coordinator, message, now_ms()],
+        )?;
+    }
     if live {
-        push_action(&db, id, Action { kind: "message".into(), text: Some(precision(text)) })?;
+        push_action(&db, id, Action { kind: "message".into(), text: Some(message) })?;
         state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     }
     Ok(json!({
@@ -1081,7 +1092,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "delegate",
-            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules) ; pas pour une seule tâche ni un petit travail.",
+            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules) ; pas pour une seule tâche ni un petit travail.",
             json!({
                 "requestId": { "type": "string" },
                 "tasks": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object",
@@ -1110,8 +1121,8 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "add_to_task",
-            "Complète la tâche d’un délégué qui travaille ou n’est pas encore parti : la précision rejoint son objectif et, s’il travaille, sa conversation. Sa tâche reste en cours et rend un seul rapport. Pour une tâche finie, utilise `relaunch_task` avec `instruction`.",
-            json!({ "id": { "type": "string" }, "instruction": { "type": "string" } }),
+            "Complète la tâche d’un délégué qui travaille ou n’est pas encore parti : la précision rejoint son objectif et, s’il travaille, sa conversation. Sa tâche reste en cours et rend un seul rapport. `question: true` en fait une question : le délégué y répond dans son rapport ; ne la repose pas. Pour une tâche finie, utilise `relaunch_task` avec `instruction`.",
+            json!({ "id": { "type": "string" }, "instruction": { "type": "string" }, "question": { "type": "boolean" } }),
             &["id", "instruction"],
         ),
         tool(
@@ -1162,8 +1173,10 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
             let fresh = opt_arg::<bool>(args, "fresh")?.unwrap_or(false);
             relaunch(state, conversation, &id, extra.as_deref(), fresh)
         }),
-        "add_to_task" => arg::<String>(args, "id")
-            .and_then(|id| add_to_task(state, conversation, &id, &arg::<String>(args, "instruction")?)),
+        "add_to_task" => arg::<String>(args, "id").and_then(|id| {
+            let asked = opt_arg::<bool>(args, "question")?.unwrap_or(false);
+            add_to_task(state, conversation, &id, &arg::<String>(args, "instruction")?, asked)
+        }),
         "stop_task" => arg::<String>(args, "id").and_then(|id| stop_task(state, conversation, &id)),
         _ => arg::<String>(args, "id").and_then(|id| archive_task(state, conversation, &id)),
     })
@@ -1597,12 +1610,12 @@ mod tests {
         let (api, ecran) = (&ids[0], &ids[1]);
 
         // Tâche en attente : l’objectif seul.
-        assert_eq!(add_to_task(&state, "coord", ecran, "Mode sombre").unwrap()["delivered"], "goal");
+        assert_eq!(add_to_task(&state, "coord", ecran, "Mode sombre", false).unwrap()["delivered"], "goal");
         assert!(goal_of(&state, ecran).ends_with("Précision de la coordinatrice : Mode sombre"));
         assert!(actions_of(&open(&state.space().unwrap()).unwrap(), ecran).unwrap().is_empty());
 
         // Délégué au travail : la précision attend l’interface qui attend son tour.
-        assert_eq!(add_to_task(&state, "coord", api, "Utilise la v2").unwrap()["delivered"], "conversation");
+        assert_eq!(add_to_task(&state, "coord", api, "Utilise la v2", false).unwrap()["delivered"], "conversation");
         assert!(goal_of(&state, api).ends_with("Précision de la coordinatrice : Utilise la v2"));
         assert!(claim(&state, None, std::slice::from_ref(api), &[]).unwrap().is_empty(), "personne n’attend son tour ici");
         let message = claim(&state, None, std::slice::from_ref(api), std::slice::from_ref(api)).unwrap();
@@ -1625,7 +1638,7 @@ mod tests {
 
         // Pendant une interruption : la précision part avec la reprise.
         session_closed(&state, "ajout-api");
-        add_to_task(&state, "coord", api, "Garde les noms").unwrap();
+        add_to_task(&state, "coord", api, "Garde les noms", false).unwrap();
         let resumed = claim(&state, None, &[], &[]).unwrap();
         let resumed = resumed.iter().find(|task| task["id"] == api.as_str()).unwrap();
         assert_eq!(
@@ -1635,9 +1648,25 @@ mod tests {
 
         // Tâche finie : la relance avec consigne.
         report(&state, api, &json!({ "status": "success", "summary": "API prête" }), "").unwrap();
-        let refused = add_to_task(&state, "coord", api, "Encore").unwrap_err();
+        let refused = add_to_task(&state, "coord", api, "Encore", false).unwrap_err();
         assert!(refused.message.contains("relaunch_task"), "{}", refused.message);
-        assert!(add_to_task(&state, "coord", ecran, " ").is_err(), "une précision vide est refusée");
+        assert!(add_to_task(&state, "coord", ecran, " ", false).is_err(), "une précision vide est refusée");
+    }
+
+    /// Une question de la coordinatrice part dans la conversation du délégué avec la consigne d’y répondre dans son
+    /// rapport. Elle ne change pas l’objectif d’un délégué au travail.
+    #[test]
+    fn a_coordinator_asks_a_delegate_a_question() {
+        let (state, _dir, work) = setup();
+        let ids = running_task(&state, &work, "question", &[("api", &[])]);
+        let api = &ids[0];
+        let goal = goal_of(&state, api);
+        assert_eq!(add_to_task(&state, "coord", api, "Quelle version ?", true).unwrap()["delivered"], "conversation");
+        assert_eq!(goal_of(&state, api), goal, "l’objectif ne change pas");
+        let message = claim(&state, None, std::slice::from_ref(api), std::slice::from_ref(api)).unwrap();
+        let text = message[0]["message"].as_str().unwrap();
+        assert!(text.starts_with("Question de la coordinatrice : Quelle version ?"), "{text}");
+        assert!(text.contains("Réponds-y"), "{text}");
     }
 
     /// Arrêter un délégué : sa tâche passe « annulée » par la coordinatrice, ses dépendants sont annulés, et son tour

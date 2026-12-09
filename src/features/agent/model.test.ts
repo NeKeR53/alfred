@@ -144,6 +144,26 @@ describe("lot 3 · moteur", () => {
     expect(replayedHistory(value.turns, "t1")).toBe("");
   });
 
+  it("ne remet pas « Utilise le skill » devant un ancien message rejoué, mais garde les fichiers cités", () => {
+    const value = validateConversation(conversation());
+    const first = value.turns[0]!;
+    const turns = [
+      {
+        ...first,
+        user: {
+          ...first.user,
+          references: [
+            { kind: "skill" as const, name: "relire", path: "/s/relire" },
+            { kind: "file" as const, name: "a.ts", path: "/w/a.ts" },
+          ],
+        },
+      },
+    ];
+    const history = replayedHistory(turns);
+    expect(history).not.toContain("Utilise le skill");
+    expect(history).toContain("Fichier ou dossier référencé");
+  });
+
   it("valide une conversation relue et refuse ce qui est mal formé", () => {
     expect(validateConversation(conversation()).id).toBe("c1");
     expect(() => validateConversation(conversation({ provider: "gpt" }))).toThrow("invalide");
