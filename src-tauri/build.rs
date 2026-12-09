@@ -56,49 +56,117 @@ const ONNXRUNTIME_VERSION: &str = "1.31.0";
 const ONNXRUNTIME_SHA256: &str = "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195";
 
 /// Pose `onnxruntime.dll` dans `dest` (installée à côté de l’exécutable) et dans le dossier de build (`tauri dev`).
-/// La DLL vient de `ALFRED_ONNXRUNTIME_DIR` si ce dossier est donné (build hors ligne), sinon de l’archive officielle,
-/// téléchargée une fois (curl et tar de Windows) puis gardée dans `target/onnxruntime-<version>`.
+/// Source : `ALFRED_ONNXRUNTIME_DIR` si ce dossier est donné (build hors ligne), sinon l’archive officielle, téléchargée
+/// une fois puis gardée dans `target/onnxruntime-<version>`. `ALFRED_ONNXRUNTIME_URL` remplace l’adresse (miroir
+/// d’entreprise) ; l’empreinte est vérifiée dans tous les cas.
+///
+/// Téléchargement : curl de Windows (proxy de `HTTPS_PROXY`, contrôle de révocation des certificats non bloquant,
+/// courant derrière un proxy d’entreprise), puis PowerShell, qui suit le proxy du système avec le compte Windows.
+/// En cas d’échec, un build de dev continue avec un avertissement : Alfred démarre, seuls l’OCR et la séparation des
+/// voix disent que la DLL manque. Un build de release s’arrête : l’installeur serait incomplet.
 #[cfg(windows)]
 fn stage_onnxruntime(dest: &std::path::Path) {
-    use sha2::Digest as _;
     use std::path::PathBuf;
-    use std::process::Command;
-    println!("cargo:rerun-if-env-changed=ALFRED_ONNXRUNTIME_DIR");
+    for key in ["ALFRED_ONNXRUNTIME_DIR", "ALFRED_ONNXRUNTIME_URL", "HTTPS_PROXY", "https_proxy"] {
+        println!("cargo:rerun-if-env-changed={key}");
+    }
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     // OUT_DIR = target/[cible/]<profil>/build/<paquet>/out
     let profile = out.ancestors().nth(3).expect("dossier du profil de build").to_path_buf();
     let lib = match std::env::var_os("ALFRED_ONNXRUNTIME_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => {
-            let cache = profile.parent().expect("dossier target").join(format!("onnxruntime-{ONNXRUNTIME_VERSION}"));
-            let name = format!("onnxruntime-win-x64-{ONNXRUNTIME_VERSION}");
-            let lib = cache.join(&name).join("lib");
-            if !lib.join("onnxruntime.dll").is_file() {
-                std::fs::create_dir_all(&cache).expect("dossier d’ONNX Runtime");
-                let zip = cache.join(format!("{name}.zip"));
-                let url = format!("https://github.com/microsoft/onnxruntime/releases/download/v{ONNXRUNTIME_VERSION}/{name}.zip");
-                let status = Command::new("curl.exe").args(["-fsSL", "--retry", "3", "-o"]).arg(&zip).arg(&url).status();
-                assert!(status.is_ok_and(|status| status.success()), "téléchargement d’ONNX Runtime impossible : {url} (ou donner ALFRED_ONNXRUNTIME_DIR)");
-                let digest = sha2::Sha256::digest(std::fs::read(&zip).expect("archive d’ONNX Runtime"));
-                let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-                assert_eq!(hex, ONNXRUNTIME_SHA256, "empreinte inattendue pour {url}");
-                let status = Command::new("tar.exe").arg("-xf").arg(&zip).arg("-C").arg(&cache).status();
-                assert!(status.is_ok_and(|status| status.success()), "extraction d’ONNX Runtime impossible");
-                let _ = std::fs::remove_file(&zip);
+        // Le dossier `lib` de l’archive, ou le dossier extrait lui-même.
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            if dir.join("onnxruntime.dll").is_file() { Ok(dir.clone()) } else { Ok(dir.join("lib")) }
+        }
+        None => download_onnxruntime(&profile.parent().expect("dossier target").join(format!("onnxruntime-{ONNXRUNTIME_VERSION}"))),
+    };
+    let lib = lib.and_then(|lib| {
+        if lib.join("onnxruntime.dll").is_file() { Ok(lib) } else { Err(format!("onnxruntime.dll absente de {}", lib.display())) }
+    });
+    let lib = match lib {
+        Ok(lib) => lib,
+        Err(error) => {
+            let help = format!(
+                "ONNX Runtime {ONNXRUNTIME_VERSION} (OCR, séparation des voix) n’a pas pu être posé : {error}\n\
+                 Solution : télécharger https://github.com/microsoft/onnxruntime/releases/download/v{ONNXRUNTIME_VERSION}/onnxruntime-win-x64-{ONNXRUNTIME_VERSION}.zip \
+                 avec un navigateur, l’extraire, puis donner son dossier dans ALFRED_ONNXRUNTIME_DIR."
+            );
+            if std::env::var("PROFILE").as_deref() == Ok("release") {
+                panic!("{help}");
             }
-            lib
+            for line in help.lines() {
+                println!("cargo:warning={line}");
+            }
+            return;
         }
     };
     for name in ["onnxruntime.dll", "onnxruntime_providers_shared.dll"] {
         let source = lib.join(name);
-        if !source.is_file() {
-            assert_ne!(name, "onnxruntime.dll", "onnxruntime.dll absente de {}", lib.display());
-            continue;
+        if source.is_file() {
+            std::fs::copy(&source, dest.join(name)).expect("copie d’ONNX Runtime");
+            // `tauri dev` lance l’exécutable du dossier de build : la DLL doit y être aussi.
+            let _ = std::fs::copy(&source, profile.join(name));
         }
-        std::fs::copy(&source, dest.join(name)).expect("copie d’ONNX Runtime");
-        // `tauri dev` lance l’exécutable du dossier de build : la DLL doit y être aussi.
-        let _ = std::fs::copy(&source, profile.join(name));
     }
+}
+
+/// Télécharge, vérifie et extrait l’archive officielle dans `cache` ; rend son dossier `lib`.
+#[cfg(windows)]
+fn download_onnxruntime(cache: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use sha2::Digest as _;
+    use std::process::Command;
+    let name = format!("onnxruntime-win-x64-{ONNXRUNTIME_VERSION}");
+    let lib = cache.join(&name).join("lib");
+    if lib.join("onnxruntime.dll").is_file() {
+        return Ok(lib);
+    }
+    std::fs::create_dir_all(cache).map_err(|error| format!("{}: {error}", cache.display()))?;
+    let zip = cache.join(format!("{name}.zip"));
+    let url = std::env::var("ALFRED_ONNXRUNTIME_URL")
+        .ok()
+        .filter(|url| !url.is_empty())
+        .unwrap_or_else(|| format!("https://github.com/microsoft/onnxruntime/releases/download/v{ONNXRUNTIME_VERSION}/{name}.zip"));
+    let verified = |zip: &std::path::Path| -> Result<(), String> {
+        let bytes = std::fs::read(zip).map_err(|error| error.to_string())?;
+        let hex: String = sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        if hex == ONNXRUNTIME_SHA256 { Ok(()) } else { Err(format!("empreinte inattendue ({hex}) : page d’un proxy ou fichier tronqué ?")) }
+    };
+    let run = |command: &mut Command| -> Result<(), String> {
+        let output = command.output().map_err(|error| error.to_string())?;
+        if output.status.success() {
+            return verified(&zip);
+        }
+        Err(String::from_utf8_lossy(&output.stderr).trim().replace('\n', " "))
+    };
+    let mut errors = Vec::new();
+    let _ = std::fs::remove_file(&zip);
+    let curl = run(Command::new("curl.exe")
+        .args(["-fsSL", "--retry", "3", "--ssl-revoke-best-effort", "-o"])
+        .arg(&zip)
+        .arg(&url));
+    if let Err(error) = curl {
+        errors.push(format!("curl : {error}"));
+        let _ = std::fs::remove_file(&zip);
+        let script = format!(
+            "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; \
+             [Net.WebRequest]::DefaultWebProxy.Credentials=[Net.CredentialCache]::DefaultNetworkCredentials; \
+             Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{}'",
+            zip.display()
+        );
+        let powershell = run(Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]));
+        if let Err(error) = powershell {
+            errors.push(format!("PowerShell : {error}"));
+            let _ = std::fs::remove_file(&zip);
+            return Err(format!("téléchargement de {url} impossible ({})", errors.join(" ; ")));
+        }
+    }
+    let output = Command::new("tar.exe").arg("-xf").arg(&zip).arg("-C").arg(cache).output().map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(&zip);
+    if !output.status.success() {
+        return Err(format!("extraction impossible : {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(lib)
 }
 
 #[cfg(not(windows))]

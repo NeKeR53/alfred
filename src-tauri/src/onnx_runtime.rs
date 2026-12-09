@@ -23,7 +23,12 @@ pub fn ready() -> Result<(), String> {
                 .flatten()
                 .map(|dir| dir.join("onnxruntime.dll"))
                 .find(|path| path.is_file())
-                .ok_or_else(|| format!("onnxruntime.dll introuvable à côté de {}", exe.display()))?;
+                .ok_or_else(|| {
+                    format!(
+                        "onnxruntime.dll introuvable à côté de {}. Le build n’a pas pu la télécharger : voir ses avertissements, ou donner ALFRED_ONNXRUNTIME_DIR et relancer le build.",
+                        exe.display()
+                    )
+                })?;
             ort::init_from(&path).map(drop).map_err(|error| error.to_string())
         })
         .clone()
