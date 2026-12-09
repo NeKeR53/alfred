@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 1.88.0
+### Catalogue de socle-ui 2.1.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -431,7 +431,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `NumberField` | Composant | Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures. | `docs/alfred/socle/specs/NumberField.md` |
 | `OffscreenStage` | Composant | Rendre des vues à une taille fixe pour les capturer ou les mesurer, sans qu'elles se voient ni se focalisent. | `docs/alfred/socle/specs/OffscreenStage.md` |
 | `Pagination` | Composant | `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant. `ListPage` l'utilise en mode `pages` (D-175, D-359). | `docs/alfred/socle/specs/Pagination.md` |
-| `PlanTracker` | Composant | Suivi du plan de l'agent pendant qu'il travaille, juste au-dessus de la saisie : une ligne avec l'étape en cours et son rang (« 2/5 · Clarifier la demande »), qui change à chaque avancement. Au survol, tout le plan (D-601). | `docs/alfred/socle/specs/PlanTracker.md` |
+| `PlanTracker` | Composant | Suivi du plan de l'agent pendant qu'il travaille, juste au-dessus de la saisie : une ligne avec l'étape en cours et son rang (« 2/5 · Clarifier la demande »), qui change à chaque avancement. Au survol, tout le plan (D-610). | `docs/alfred/socle/specs/PlanTracker.md` |
 | `Popover` | Composant | Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page. Exemples : partager, filtrer, aperçu rapide, réglages rapides. | `docs/alfred/socle/specs/Popover.md` |
 | `ProgressBar` | Composant | Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota. | `docs/alfred/socle/specs/ProgressBar.md` |
 | `ProgressIndicator` | Composant | Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps. | `docs/alfred/socle/specs/ProgressIndicator.md` |

@@ -18,6 +18,7 @@
     "tauri:diagnostic": "tauri build --config src-tauri/tauri.diagnostic.conf.json",
     "deploy:local": "sh scripts/deploy-local.sh",
     "socle:updated": "sh scripts/deploy-local.sh",
+    "socle:fetch": "node scripts/socle-fetch.mjs",
     "lint": "eslint src"
   },
   "dependencies": {

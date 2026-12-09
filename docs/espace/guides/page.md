@@ -11,14 +11,14 @@ Avant d’écrire, décide ce qui domine, puis déclare-le : `alfred layout_plan
 | Élément | Place |
 |---|---|
 | L’objet principal : ce que l’utilisateur regarde 80 % du temps (une présentation, une liste, un document, un tableau de bord) | La zone dominante : toute la page, ou la colonne principale |
-| L’assistant (conversation) ou les outils qui servent l’objet | Colonne latérale (`<Page fill>` puis `PageGrid columns="main-side"`, 360 à 420 px) ou panneau de droite |
+| L’assistant (conversation) ou les outils qui servent l’objet | Une zone d’un `Workspace` : le centre, la zone droite ou la zone bas, chacune avec onglets et actions (spec `Workspace`). `PageGrid columns="main-side"` reste accepté |
 | Les actions sur l’objet (Nouveau, Exporter, Publier) | Barre du haut : `actions` du gabarit, une seule `primary` |
 | Les exemples, l’aide au départ | État vide de l’objet |
 
 Recette par archétype :
 - Collection à chercher et ouvrir : `ListDetail` ou `Catalog`.
 - Synthèse chiffrée : `Dashboard`. Éléments suivis un par un : `TrackingBoard`. File à traiter : `TriageQueue`. Articles à lire : `KnowledgeBase`.
-- Un objet produit avec son assistant (présentation, rapport, page HTML) : `Atelier`. L’objet est un `ArtifactPreview` (HTML isolé, slides, plein écran), l’assistant un `AgentConversation` en colonne latérale.
+- Un objet produit avec son assistant (présentation, rapport, page HTML) : `Atelier`. L’objet est un `ArtifactPreview` (HTML isolé, slides, plein écran), l’assistant un `AgentConversation`. Avec un `Workspace` : la conversation au centre, l’aperçu dans la zone droite (onglets Aperçu et Détail, ce dernier en `Drawer`), ouverte par un élément de la conversation (`useWorkspace().open("right")`) ; des terminaux en bas si la page en a.
 - Une conversation seule : page agent (`place_page --agent`), sans TSX.
 
 Un objet et son assistant forment un seul usage : une seule page, pas deux onglets. Un composant qui manque au catalogue : `layout_plan` le dit (`missing`, avec le plus proche) ; dis-le à l’utilisateur en une phrase et construis avec le plus proche.
@@ -68,7 +68,7 @@ export default function Questions() {
 
 Où la placer :
 - **Pleine page** : `<AgentConversation height="fill" />` seul, sans gabarit autour. Son nom et ses actions vont dans la barre du haut : elle n’a pas de bandeau à elle.
-- **À côté de l’objet qu’elle sert** (une présentation, un rapport) : `<Page fill>` puis `<PageGrid columns="main-side">`, l’objet d’abord, la conversation ensuite, en colonne latérale (recette `Atelier`).
+- **À côté de l’objet qu’elle sert** (une présentation, un rapport) : un `Workspace`, la conversation dans une zone et l’objet dans une autre (par exemple la conversation au centre, l’aperçu à droite) ; ou `<Page fill>` puis `<PageGrid columns="main-side">`, l’objet d’abord, la conversation ensuite (recette `Atelier`).
 - **Deux conversations, ou une liste et sa conversation** : `PageGrid columns={2}`, colonnes égales ; l’ordre décide du côté.
 - **Panneau de droite** : une page `panel`, dans une section de `Drawer` ; elle montre les conversations de sa page. L’identifiant passe par `shell.publish`.
 - **Modale** : dans `Modal` (`size="xl"`).

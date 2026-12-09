@@ -7,7 +7,8 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires, recette, composants).
 
 - Objet principal (ce que l'utilisateur regarde 80 % du temps) → zone dominante : toute la page ou la colonne principale.
-- Assistant ou outils qui servent l'objet → colonne latérale (`<Page fill>`, `PageGrid columns="main-side"`) ou panneau de droite.
+- Assistant ou outils qui servent l'objet → zones d'un `Workspace` (socle-ui 2) : le centre, une zone à droite, une zone en bas, chacune avec ses onglets et ses actions ; masquable (bouton carré dans la barre du haut) ou fixe. `PageGrid columns="main-side"` reste accepté.
+- Une zone en ouvre une autre : `useWorkspace().open("right")` (une pièce jointe de la conversation ouvre l'aperçu à droite). Des terminaux, des journaux → zone du bas, un onglet chacun.
 - Actions sur l'objet → barre du haut (`actions`), une seule `primary`.
 - Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `Dashboard` ; suivi → `TrackingBoard` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
 - Un objet et son assistant = un seul usage, une seule page.

@@ -6,9 +6,14 @@ dossier d’espace sous git, rangé par modules ; chaque tour d’agent y fait u
 
 ## Développement
 
-Prérequis : Node.js, pnpm, Rust stable et les dépendances système de Tauri 2.
+Prérequis : Node.js, pnpm, git, Rust stable et les dépendances système de Tauri 2.
+
+socle-ui (le design system, dépôt NeKeR53/app-design) n’est pas dans ce dépôt. Sur un poste sans yalc, une fois
+après chaque changement de `SOCLE_UI_REF` (`.github/workflows/ci.yml`), le récupérer et le construire au commit
+épinglé, comme la CI :
 
 ```bash
+node scripts/socle-fetch.mjs
 pnpm install
 pnpm tauri dev
 ```

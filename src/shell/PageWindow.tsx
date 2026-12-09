@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import { useEffect } from "react";
 import { EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
 import { useSectionFrame } from "./AppShell";
+import { DetailZone, detailOpen } from "./DetailZone";
 import { findPage } from "./navigationLayout";
 import { cleanView, openView } from "./openViews";
 import { pageWindowParams } from "./pageWindowMode";
@@ -75,24 +76,23 @@ export function PageWindow({
       onViewChange={found ? frame.onViewChange : undefined}
       onViewClose={found ? frame.onViewClose : undefined}
       actions={frame.actions}
-      detail={found ? frame.detail : undefined}
-      isDetailOpen={found ? frame.isDetailOpen : undefined}
-      onDetailOpenChange={found ? frame.onDetailOpenChange : undefined}
-      detailExpandable
       history={false}
     >
-      {found ? (
-        frame.main
-      ) : (
-        <EmptyState
-          title="Page introuvable"
-          description={
-            snapshot
-              ? "Cette page n’est plus dans la navigation de l’espace de travail ouvert. Vous pouvez fermer cette fenêtre."
-              : "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred."
-          }
-        />
-      )}
+      {/* Panneau de droite : zone droite d’un Workspace (D-598). */}
+      <DetailZone detail={found ? frame.detail : undefined} {...detailOpen(found ? frame : undefined)}>
+        {found ? (
+          frame.main
+        ) : (
+          <EmptyState
+            title="Page introuvable"
+            description={
+              snapshot
+                ? "Cette page n’est plus dans la navigation de l’espace de travail ouvert. Vous pouvez fermer cette fenêtre."
+                : "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred."
+            }
+          />
+        )}
+      </DetailZone>
     </SocleShell>
   );
 }

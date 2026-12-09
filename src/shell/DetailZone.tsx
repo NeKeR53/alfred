@@ -1,0 +1,56 @@
+/**
+ * Le panneau de droite d’une page, dans la zone droite d’un `Workspace` de socle-ui (D-598), à la place du panneau de
+ * détail d’AppShell. Ce que la page y met ne change pas : sa page placée en panneau (`placement: { kind: "panel" }`,
+ * un `Drawer`), la conversation d’un agent lancé par la page. L’ouverture pilotée par la page reste la même
+ * (`shell.setPanelVisible`) ; sans demande, l’état choisi par l’utilisateur est mémorisé.
+ *
+ * Le `Workspace` est toujours rendu, panneau ou non : les pages gardées montées au centre ne sont jamais remontées
+ * quand un panneau apparaît.
+ */
+import type { ReactNode } from "react";
+import { Workspace } from "socle-ui";
+
+export interface DetailZoneProps {
+  /** Contenu du panneau de droite ; sans lui, ni zone ni bouton. */
+  detail?: ReactNode;
+  /** Ouverture demandée par la page ; absente, l’état mémorisé. */
+  isOpen?: boolean;
+  onOpenChange?: (isOpen: boolean) => void;
+  /** Le contenu de la page, au centre. */
+  children: ReactNode;
+}
+
+export function DetailZone({ detail, isOpen, onOpenChange, children }: DetailZoneProps) {
+  return (
+    <Workspace id="alfred-page">
+      <Workspace.Zone placement="center" label="Contenu" header={false}>
+        {children}
+      </Workspace.Zone>
+      {detail ? (
+        <Workspace.Zone
+          placement="right"
+          label="Panneau de droite"
+          header={false}
+          defaultSize={400}
+          {...(isOpen !== undefined ? { isOpen } : {})}
+          {...(onOpenChange ? { onOpenChange } : {})}
+        >
+          {detail}
+        </Workspace.Zone>
+      ) : null}
+    </Workspace>
+  );
+}
+
+/** L’ouverture du panneau telle que le cadre de la page la donne, sans clé vide. */
+export function detailOpen(
+  frame:
+    | { isDetailOpen?: boolean | undefined; onDetailOpenChange?: ((isOpen: boolean) => void) | undefined }
+    | undefined,
+): { isOpen?: boolean; onOpenChange?: (isOpen: boolean) => void } {
+  if (!frame) return {};
+  return {
+    ...(frame.isDetailOpen !== undefined ? { isOpen: frame.isDetailOpen } : {}),
+    ...(frame.onDetailOpenChange ? { onOpenChange: frame.onDetailOpenChange } : {}),
+  };
+}

@@ -37,6 +37,7 @@ import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from
 import { accountName } from "./accountName";
 import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
+import { DetailZone, detailOpen } from "./DetailZone";
 import { EXAMPLE_HINT, setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
 import { NamedIcon, SectionIcon } from "./icons";
@@ -965,39 +966,39 @@ export function AppShell({
             </>
           )
         }
-        detail={
-          onAgent
-            ? agentAvailable
-              ? agentDetail
-              : undefined
-            : onModules
-              ? modulesFrame.detail
-              : onActivity
-                ? undefined
-                : frame.detail
-        }
-        isDetailOpen={onSection ? frame.isDetailOpen : onModules ? modulesFrame.isDetailOpen : undefined}
-        onDetailOpenChange={
-          onSection ? frame.onDetailOpenChange : onModules ? modulesFrame.onDetailOpenChange : undefined
-        }
-        detailExpandable
         history={false}
       >
-        {onAgent ? agentPage : null}
-        {onModules ? (
-          <Suspense fallback={null}>
-            <ModulesView />
-          </Suspense>
-        ) : null}
-        {onActivity ? (
-          <Suspense fallback={null}>
-            <ActivityPage />
-          </Suspense>
-        ) : null}
-        {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-        <Stack hidden={!onSection || !shownSection} fill>
-          {frame.main}
-        </Stack>
+        {/* Panneau de droite : zone droite d’un Workspace de socle-ui (D-598), à la place du panneau de détail. */}
+        <DetailZone
+          detail={
+            onAgent
+              ? agentAvailable
+                ? agentDetail
+                : undefined
+              : onModules
+                ? modulesFrame.detail
+                : onActivity
+                  ? undefined
+                  : frame.detail
+          }
+          {...detailOpen(onSection ? frame : onModules ? modulesFrame : undefined)}
+        >
+          {onAgent ? agentPage : null}
+          {onModules ? (
+            <Suspense fallback={null}>
+              <ModulesView />
+            </Suspense>
+          ) : null}
+          {onActivity ? (
+            <Suspense fallback={null}>
+              <ActivityPage />
+            </Suspense>
+          ) : null}
+          {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
+          <Stack hidden={!onSection || !shownSection} fill>
+            {frame.main}
+          </Stack>
+        </DetailZone>
       </SocleShell>
       {settingsOpen ? (
         <Suspense fallback={null}>
