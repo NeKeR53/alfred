@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -13,6 +13,7 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
+import { useShell } from "../../shell/store";
 import { pickOption, pressRowAction, renderSections } from "../space/sections.test-helper";
 import { describeMemory, type MemoryModel, type MemoryOverview, type MemoryPatch } from "./api";
 import { useMemorySections } from "./MemorySettings";
@@ -136,28 +137,14 @@ it("active la mémoire pour un seul module, sans l’interrupteur global", async
   expect(screen.getByRole("switch", { name: "Mémoire activée" })).not.toBeChecked();
 });
 
-it("essaie le modèle de consolidation avant de l’enregistrer, sous son propre réglage", async () => {
+it("renvoie le choix du modèle de consolidation à la rubrique Modèles d’IA", async () => {
   const user = userEvent.setup();
   renderSections(useMemorySections);
   await screen.findByText("Sans rédaction");
-  await pressRowAction(user, "Modèle de consolidation", "Modifier…");
-  const dialog = await screen.findByRole("dialog");
-  // Aucun modèle de langage sur cet ordinateur : le choix n’est pas proposé.
-  expect(within(dialog).queryByRole("radio", { name: /Sur cet ordinateur/ })).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole("radio", { name: /Mon propre service/ }));
-  await user.type(within(dialog).getByRole("textbox", { name: /Adresse du service/ }), "https://ia.example/v1");
-  await user.type(within(dialog).getByRole("textbox", { name: /Modèle/ }), "petit-modele");
-  await user.type(within(dialog).getByLabelText(/Clé API/), "sk-test");
-  await user.click(within(dialog).getByRole("button", { name: "Enregistrer" }));
-  await waitFor(() => expect(calls.some((call) => call.command === "memory.setModel")).toBe(true));
-  const tested = calls.find((call) => call.command === "ai.testProvider");
-  expect(tested?.args).toMatchObject({ capability: "llm", module: "_memoire", mode: "remote", model: "petit-modele" });
-  expect(calls.find((call) => call.command === "memory.setModel")?.args).toMatchObject({
-    mode: "remote",
-    remote: { baseUrl: "https://ia.example/v1", model: "petit-modele" },
-    key: "sk-test",
-  });
-  expect(await screen.findByText("Mon service : ia.example, modèle petit-modele.")).toBeInTheDocument();
+  await pressRowAction(user, "Modèle de consolidation", "Modifier dans Modèles d’IA…");
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(Object.values(useShell.getState().activeTab)).toContain("ai-models");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("résume l’état de la mémoire en une phrase", () => {

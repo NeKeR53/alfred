@@ -6,13 +6,37 @@ Alfred se sert de plusieurs modèles d’IA. Chacun est une **capacité**. Chaqu
 - **sur cet ordinateur** : un modèle téléchargé une seule fois par la source des modèles (voir [modeles.md](modeles.md)) ;
 - **mon propre service** : un service compatible OpenAI choisi par l’utilisateur (adresse, modèle, clé API).
 
-Le code est dans `src-tauri/src/ai_providers.rs`. L’écran est dans Réglages → Agent, section « Modèles d’IA »
-(`src/features/space/AiProvidersSection.tsx`).
+Le code est dans `src-tauri/src/ai_providers.rs` (où tourne chaque capacité) et `src-tauri/src/ai_local.rs` (le
+modèle local de chaque capacité, sous une seule forme). L’écran est la rubrique Réglages → **Modèles d’IA**
+(`src/features/aiModels/`). C’est le seul endroit où un modèle se choisit : la Voix, la Mémoire, Général et Agent y
+renvoient.
+
+## La rubrique « Modèles d’IA »
+
+Trois niveaux, dans cet ordre :
+
+1. **Par défaut** : « Sur cet ordinateur » ou « Par une API ». En API, un fournisseur par défaut (service IA d’Alfred,
+   OpenAI, Mistral, Groq, OpenRouter ou autre : adresse et clé) se saisit une seule fois. Réglage
+   `ai.provider.default`, clé au trousseau `ai-provider-default`.
+2. **Par fonctionnalité** : une ligne courte par capacité. « Configurer… » ouvre une modale : « Comme le réglage par
+   défaut », « Sur cet ordinateur » ou « Par une API ». Puis **un seul** choix de modèle : en local, un modèle absent
+   se télécharge à l’enregistrement (« Télécharger (taille) » sur la ligne s’il manque) ; en API, le modèle se choisit
+   dans la liste du fournisseur (`ai.listModels`, `GET {adresse}/models`, triée par capacité), ou se saisit si le
+   service ne donne pas de liste. L’API est essayée avant d’être enregistrée ; la modale reste ouverte si l’essai
+   échoue. « Tester » essaie l’API déjà réglée.
+3. **Par module** : pour chaque module qui déclare `ai` (et pour la consolidation de la mémoire) : « Comme proposé par
+   le module », « Comme le réglage de la fonctionnalité », « Sur cet ordinateur » ou « Par une API ».
+
+Puis la source des téléchargements et une ligne « Espace utilisé », avec « Libérer… » pour les modèles téléchargés
+qui ne servent pas. Aucune longue liste de modèles : seulement le modèle choisi.
+
+Les modales sont des `useOpenForm` de socle-ui, enchaînées (mode, puis fournisseur et clé, puis modèle) : un
+formulaire de socle-ui n’a pas de champ conditionnel.
 
 | Capacité (`Capability`) | Identifiant | Modèle local | Point d’appel |
 | --- | --- | --- | --- |
 | Recherche par le sens | `embeddings` | bge-m3 | `module_semantic.rs` (`POST /embeddings`) |
-| Transcription de la parole | `transcription` | Whisper, Parakeet (onglet Voix) | `voice/service.rs` (`POST /audio/transcriptions`) |
+| Transcription de la parole | `transcription` | Whisper, ou un fichier GGUF/ggml | `voice/service.rs` (`POST /audio/transcriptions`) |
 | Voix | `speech` | voix d’Alfred, voix du système | `voice/service.rs` (`POST /audio/speech`, PCM 24 kHz) |
 | Reconnaissance des locuteurs | `diarization` | à venir (branche `claude/reunions`) | réunions (`diarize`) |
 | Lecture des images (OCR) | `ocr` | PP-OCRv6 | `ocr.rs` (`POST /chat/completions` avec l’image) |
@@ -34,21 +58,30 @@ leur modèle ; `Managed` ou `Remote` appellent `ai_providers::diarize` ou `ai_pr
 
 ## Ordre de résolution
 
-Pour une capacité, sans module (`resolve`, `resolve_blocking`) :
+Pour une capacité, sans module (`resolve`, `resolve_blocking`, `decide_global`) :
 
-1. le choix global de l’utilisateur, s’il en a fait un : « Sur cet ordinateur » ou « Mon propre service » ;
-2. sinon, « Automatique » (le défaut) : le service IA d’Alfred, s’il propose la capacité et que sa clé est là ;
-3. sinon, le local. Si le modèle local manque, le point d’appel garde son message d’installation.
+1. le réglage de la fonctionnalité (`ai.provider.<capacité>`), s’il n’est pas « Comme le réglage par défaut » ;
+2. sinon le réglage par défaut (`ai.provider.default`) : local, ou l’API par défaut avec le modèle choisi pour cette
+   fonctionnalité (`defaultModel`) ;
+3. sinon, le service IA d’Alfred, s’il propose la capacité et que sa clé est là ;
+4. sinon, le local. Si le modèle local manque, le point d’appel garde son message d’installation.
 
-Pour une capacité demandée par un module (`resolve_for_module`) :
+Une API incomplète (sans adresse ou sans modèle) ne sert pas : la résolution passe au niveau suivant.
 
-1. le choix de l’utilisateur pour ce module (`ai.module.<module>.<capacité>`) ;
-2. le choix global de l’utilisateur (local ou son service) ;
-3. le service IA d’Alfred ;
+Pour une capacité demandée par un module (`resolve_for_module`, `decide_for_module`) :
+
+1. le choix forcé de l’utilisateur pour ce module (`ai.module.<module>.<capacité>`) : local, une API, ou le service
+   par défaut de l’éditeur ;
+2. la recommandation du module (`ai[].recommended`), si elle est utilisable, sauf si l’utilisateur a choisi « Comme le
+   réglage de la fonctionnalité » ;
+3. le réglage de la fonctionnalité, puis le réglage par défaut, puis le service IA d’Alfred (comme ci-dessus) ;
 4. le modèle local, s’il est installé ;
 5. le service par défaut du module (`ai[].default` de `module.json`) ;
 6. sinon, l’erreur « à configurer » : `AppError` avec `detail.code = "ai-setup"`, `detail.module`,
    `detail.capability`. L’interface en fait une invitation à la configuration du module. Jamais un échec silencieux.
+
+`via` dit quel niveau a servi : `module`, `recommended`, `capability`, `default`, `service`, `local`, `publisher` ou
+`none`.
 
 La recherche par le sens a un seul index par espace : elle suit toujours le réglage global, jamais celui d’un module.
 
@@ -93,7 +126,9 @@ Une capacité qui gagne un modèle local :
 
 1. `Capability::has_local` la compte ;
 2. `local_ready` dit quand il est prêt ;
-3. `module_steps` (`localInstallable`) et `AiNeedStep.tsx` (`DOWNLOADS`) proposent son téléchargement.
+3. `ai_local.rs` la décrit sous la forme commune (`options`, `current`, `wanted`, `downloading`, `error`) et branche
+   `ai.useLocalModel`, `ai.downloadLocalModel` et `ai.removeLocalModel` sur ses commandes. La rubrique et
+   `AiNeedStep.tsx` la proposent alors sans autre code.
 
 ## Modules : déclarer une capacité IA
 
@@ -107,6 +142,7 @@ Dans `module.json` :
       "required": true,
       "label": "Transcription des réunions",
       "help": "Pour écrire le compte rendu.",
+      "recommended": { "mode": "remote", "baseUrl": "https://api.groq.com/openai/v1", "model": "whisper-large-v3", "auth": "none" },
       "default": { "baseUrl": "https://ia.editeur.example/v1", "model": "whisper-large-v3", "auth": "none" }
     }
   ]
@@ -120,11 +156,27 @@ Dans `module.json` :
   module**. La configuration du module affiche un avertissement à l’éditeur (`warnings` de `modules.setup`). Préférer
   le service IA d’Alfred ou un proxy sans clé.
 
-La configuration du module (`modules.setup`, `aiSteps`) montre une étape par capacité qui ne tourne pas. Elle propose :
-télécharger le modèle local, utiliser le service de l’éditeur, ou « Mon propre service » (essayé avant d’être
-enregistré). Quand le service IA d’Alfred couvre la capacité, l’étape n’apparaît pas : il n’y a rien à demander. Le
+La configuration du module (`modules.setup`, `aiSteps`) montre une étape par capacité qui ne tourne pas, ou qui suit
+la recommandation du module. Elle propose : télécharger le modèle local, ou « Configurer… » (la même modale que la
+rubrique). Quand le service IA d’Alfred couvre la capacité, l’étape n’apparaît pas : il n’y a rien à demander. Le
 choix est rangé par module (`ai.module.<module>.<capacité>`, clé au trousseau `ai-module-<module>-<capacité>`) et se
-change ensuite depuis la configuration du module.
+change ensuite dans Réglages → Modèles d’IA, section « Par module ».
+
+### Modules : recommander un modèle
+
+`recommended` dit le modèle que l’éditeur conseille. Il passe avant le réglage de la fonctionnalité, mais
+l’utilisateur garde la main : il force, pour ce module, « Comme le réglage de la fonctionnalité », le local ou une
+autre API.
+
+- `{ "mode": "remote", "baseUrl", "model", "auth": "none" | "publisher-key", "key"? }` : une API. Sans clé
+  (`auth: "none"`), Alfred prend la clé que l’utilisateur a déjà saisie pour cet hôte (`ai-host-<hôte>`), sinon
+  appelle sans clé. `publisher-key` : même avertissement que pour `default` (la clé est lisible par tous).
+- `{ "mode": "local", "model"? }` : le modèle de cet ordinateur. Il ne sert que s’il est installé.
+
+Une recommandation inutilisable (sans adresse, sans modèle, local absent) passe au niveau suivant. À l’installation,
+`AiNeedStep` le dit : « Ce module utilise <modèle> chez <hôte>, recommandé par son éditeur : vos données y sont
+envoyées. » `check` signale une recommandation mal formée comme une erreur (mode inconnu, adresse ou modèle absent
+en `remote`, `publisher-key` sans clé), et la clé de l’éditeur comme un avertissement.
 
 ## Livrer Alfred avec le service IA de l’entreprise
 
@@ -198,8 +250,11 @@ d’authentification (`service_auth`) est prête pour un autre mode (compte de l
 
 ## Clés et vie privée
 
-- Clés au trousseau : `ai-provider-<capacité>` (mon service), `ai-module-<module>-<capacité>` (mon service pour un
-  module), `ai-service-key` (service d’Alfred). Jamais renvoyées à l’interface (seulement `hasKey`), jamais dans un
+- Clés au trousseau : `ai-provider-default` (l’API par défaut), `ai-provider-<capacité>` (l’API d’une
+  fonctionnalité), `ai-module-<module>-<capacité>` (l’API d’un module), `ai-service-key` (service d’Alfred). Une clé
+  saisie est aussi gardée pour son hôte (`ai-host-<hôte>`) : la même clé sert à toutes les fonctionnalités et
+  recommandations qui visent cet hôte, sans la ressaisir. Effacer une clé efface aussi celle de l’hôte si c’est la
+  même. Jamais renvoyées à l’interface (seulement `hasKey`), jamais dans un
   journal ni un message d’erreur : un message du service qui la citerait en est nettoyé.
 - Une clé ne part qu’à l’hôte de son adresse : les redirections ne sont pas suivies.
 - En distant, les données (texte, audio, images) quittent l’ordinateur pour ce service. En local, rien ne part.
@@ -208,16 +263,21 @@ d’authentification (`service_auth`) est prête pour un autre mode (compte de l
 
 | Commande | Rôle |
 | --- | --- |
-| `ai.providers` | État de chaque capacité : mode, service de l’utilisateur, `hasKey`, ce qui sert (`effective`), service d’Alfred, modèle local. |
-| `ai.setProvider` | Choix global : `{ capability, mode: "auto" \| "local" \| "remote", remote: { baseUrl, model, voice }, key }`. `key` absente : inchangée ; vide : effacée. |
-| `ai.setModuleProvider` | Choix pour un module : `{ module, capability, mode: "auto" \| "local" \| "remote" \| "publisher", remote, key }`. Rend ses étapes. |
+| `ai.providers` | `{ providers, service, default }` : pour chaque capacité, mode (`default`, `local`, `remote`, `managed`), API, `hasKey`, `defaultModel`, ce qui sert (`effective`, `via`, `effectiveHost`, `effectiveModel`), modèle local ; le réglage par défaut. |
+| `ai.setProvider` | Réglage d’une fonctionnalité, ou par défaut avec `capability: "default"` : `{ capability, mode: "default" \| "local" \| "remote" \| "managed", remote: { baseUrl, model, voice }, defaultModel, key }`. `key` absente : inchangée ; vide : effacée. |
+| `ai.moduleProviders` | En une commande, pour chaque module qui déclare `ai` (et la mémoire, `_memoire`) : ses étapes (`via`, `recommended`, `general`) et ses avertissements. |
+| `ai.setModuleProvider` | Choix pour un module : `{ module, capability, mode: "auto" \| "capability" \| "local" \| "remote" \| "publisher", remote, key }`. Rend ses étapes. |
 | `ai.testProvider` | Essai : `GET /models`, sinon un petit appel de la capacité. Valeurs de l’écran essayées avant l’enregistrement. |
+| `ai.listModels` | Les modèles d’une API (`GET {adresse}/models`), triés pour la capacité : `{ ok, models, filtered }`, ou `{ ok: false, reason: "unlisted" \| "failed", message }`. `unlisted` : saisie libre du modèle. |
+| `ai.localModels` | Le modèle local de chaque capacité, sous une seule forme : `options` (taille, téléchargé, conseillé), `current`, `wanted`, `downloading`, `error`, `removable`. |
+| `ai.useLocalModel`, `ai.downloadLocalModel`, `ai.removeLocalModel` | Choisir le modèle local d’une capacité (`{ capability, model, path? }`), le télécharger, le supprimer. Un modèle choisi absent reste `wanted` jusqu’à la fin du téléchargement. |
 
 ## Tests
 
 `cargo test --lib ai_providers` : faux serveurs HTTP locaux (réponse, 401 sans fuite de clé, serveur qui ne répond
 jamais, port fermé), formats (vecteurs, transcription, locuteurs, voix PCM et WAV, image en data URI), résolution
-(module, utilisateur, service d’Alfred, éditeur, rien d’utilisable). Côté interface : `AiProvidersSection.test.tsx`
-et `AiNeedStep.test.tsx` (le cœur qui ne répond jamais n’empêche pas l’affichage).
+(module, recommandation, fonctionnalité, défaut, service d’Alfred, éditeur, rien d’utilisable), clé par hôte, liste
+des modèles. `cargo test --lib ai_local` : une forme par capacité. Côté interface : `AiModelsSettings.test.tsx` et
+`AiNeedStep.test.tsx` (le cœur qui ne répond jamais n’empêche pas l’affichage).
 
 Non vérifié par les tests : un vrai service (OpenAI, vLLM, le service de l’entreprise), et Windows.

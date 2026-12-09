@@ -26,7 +26,6 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { startWelcome } from "../../shell/welcome/store";
 import { useBackupsSection } from "./BackupsSection";
-import { useLocalModelsSection } from "./LocalModelsSection";
 import { spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {
@@ -537,7 +536,8 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
 }
 
 /**
- * Rubrique « Général » : les espaces de travail, les sauvegardes, les modèles locaux et l’historique. Les accès
+ * Rubrique « Général » : les espaces de travail, les sauvegardes et l’historique. Les modèles d’IA ont leur
+ * rubrique. Les accès
  * accordés sont dans la rubrique « Accès ».
  * Sans espace ouvert, une seule section le dit ; les crochets tournent quand même, sans rien lire.
  */
@@ -546,7 +546,6 @@ export function useSpaceSections(): SettingsSection[] {
   const sections = [
     useSpacesSection(snapshot ?? null),
     useBackupsSection(snapshot ?? null),
-    useLocalModelsSection(),
     useHistorySection(snapshot ?? null),
   ];
   // L’interface d’abord : les titres des sections tout de suite, chacune attend l’espace de travail.

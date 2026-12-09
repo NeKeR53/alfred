@@ -1,22 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { formatSize } from "../space/BackupsSection";
+import { openSettings } from "../settings/open";
 import { LoadingRows } from "../space/SpaceSettings";
 import {
   getVoiceSettings,
-  installAlfredVoice,
   listSystemVoices,
   onAlfredVoice,
   type SystemVoice,
   saveVoiceSettings,
   type VoiceConfig,
-  type VoiceStatus,
 } from "./api";
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
-import { useWhisperLevelRows } from "./WhisperLevelRows";
 
 const LANGUAGES = [
   { id: "fr", label: "Français" },
@@ -35,12 +32,6 @@ const PAUSES = [
   { id: "3000", label: "3 secondes" },
 ];
 
-const BACKENDS = [
-  { id: "qwen", label: "Alfred" },
-  { id: "system", label: "Système" },
-  { id: "kokoro", label: "Kokoro" },
-];
-
 /** Valeur de la liste pour la voix par défaut du système : un `Select` de Socle n’a pas d’option vide. */
 const SYSTEM_DEFAULT = "__system";
 
@@ -57,18 +48,10 @@ const VOICE_SECTIONS = [
   { id: "agent", title: "Agent" },
 ];
 
-/** L’état du modèle de la voix d’Alfred, en une phrase. */
-function voiceModelState(status: VoiceStatus | undefined): string {
-  const download = status?.qwenDownload;
-  if (download && "total" in download)
-    return `Téléchargement : ${formatSize(download.received)} sur ${formatSize(download.total)}.`;
-  if (download && "error" in download) return `Le téléchargement a échoué : ${download.error}`;
-  return status?.qwenInstalled
-    ? "Téléchargée. Le modèle reste en mémoire (≈ 3 Go) pour répondre sans attendre."
-    : "Le modèle Qwen3-TTS (1,3 Go) se télécharge depuis Hugging Face.";
-}
-
-/** Rubrique « Voix » des Réglages : la dictée (modèle local) et la lecture à voix haute. */
+/**
+ * Rubrique « Voix » des Réglages : les préférences de la dictée et de la lecture à voix haute. Les modèles (dictée,
+ * voix d’Alfred) se choisissent dans « Modèles d’IA », comme tous les modèles.
+ */
 export function useVoiceSections(): SettingsSection[] {
   const [config, setConfig] = useLastKnown<VoiceConfig | undefined>("reglages/voix", undefined);
   // L’état de la voix n’a qu’une source : `status` du store, que ses actions tiennent à jour (refonte, 2.6).
@@ -101,18 +84,8 @@ export function useVoiceSections(): SettingsSection[] {
       );
   }, [setVoices, setConfig]);
 
-  const download = status?.qwenDownload;
-  const downloadFailed = Boolean(download && "error" in download);
-  // Alfred annonce l’avancement et la fin du téléchargement de sa voix.
+  // Alfred annonce la fin du téléchargement de sa voix, et un modèle changé dans « Modèles d’IA ».
   useEffect(() => onAlfredVoice(() => void useVoice.getState().refresh()), []);
-
-  // Le modèle de dictée a changé côté Alfred (choisi, ou téléchargé puis choisi) : réglages et état relus.
-  const reloadAfterWhisper = useCallback(() => {
-    getVoiceSettings()
-      .then(setConfig)
-      .catch((error) => setLoadError(errorMessage(error)));
-    void useVoice.getState().refresh();
-  }, [setConfig]);
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */
   const save = async (wanted: VoiceConfig) => {
@@ -151,14 +124,6 @@ export function useVoiceSections(): SettingsSection[] {
       }),
     );
 
-  const whisperRows = useWhisperLevelRows({
-    onChanged: reloadAfterWhisper,
-    onCustom: async (whisperModel) => {
-      if (config) await saveOrReport({ ...config, whisperLevel: null, whisperModel });
-    },
-    openForm,
-  });
-
   // Les voix de la langue de la dictée d’abord ; la voix choisie reste proposée même absente de la liste.
   const voiceOptions = useMemo(() => {
     const language = config?.language && config.language !== "auto" ? config.language : "fr";
@@ -192,18 +157,6 @@ export function useVoiceSections(): SettingsSection[] {
       content: <LoadingRows label={`Chargement : ${section.title}`} rows={2} />,
     }));
 
-  const install = async () => {
-    try {
-      useVoice.setState({ status: await installAlfredVoice() });
-    } catch (error) {
-      notify({
-        title: "Le téléchargement de la voix n’a pas commencé",
-        description: errorMessage(error),
-        tone: "error",
-      });
-    }
-  };
-
   /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix ; le store tient l’état. */
   const setPreference = (preferences: { dictation?: boolean; readNotifications?: boolean; pauseSendMs?: number }) =>
     useVoice.getState().setPreferences(preferences);
@@ -222,17 +175,6 @@ export function useVoiceSections(): SettingsSection[] {
   const backendRows: Setting[] =
     config.ttsBackend === "qwen"
       ? [
-          {
-            id: "install",
-            type: "action",
-            label: "Installation",
-            description: voiceModelState(status),
-            action: {
-              id: "install",
-              label: status?.qwenInstalled ? "Télécharger à nouveau" : downloadFailed ? "Réessayer" : "Télécharger",
-              onPress: install,
-            },
-          },
           path(
             "reference",
             "Voix à cloner",
@@ -291,21 +233,15 @@ export function useVoiceSections(): SettingsSection[] {
               onChange: (rate) => save({ ...config, rate: Number(rate) }),
             },
           ]
-        : [
-            path(
-              "kokoro-python",
-              "Python de Kokoro",
-              "L’interpréteur où kokoro-onnx est installé.",
-              config.kokoroPython ?? "",
-              (value) => saveOrReport({ ...config, kokoroPython: value || null }),
-            ),
-            path("kokoro-model", "Modèle Kokoro", "Fichier kokoro-v1.0.onnx.", config.kokoroModel ?? "", (value) =>
-              saveOrReport({ ...config, kokoroModel: value || null }),
-            ),
-            path("kokoro-voices", "Voix Kokoro", "Fichier voices-v1.0.bin.", config.kokoroVoices ?? "", (value) =>
-              saveOrReport({ ...config, kokoroVoices: value || null }),
-            ),
-          ];
+        : [];
+
+  const models: Setting = {
+    id: "models",
+    type: "item",
+    label: "Modèles de la voix",
+    description: "Le modèle de la dictée et la voix d’Alfred se choisissent dans Modèles d’IA.",
+    actions: [{ id: "open", label: "Choisir les modèles…", onPress: () => openSettings("ai-models") }],
+  };
 
   return [
     {
@@ -322,6 +258,7 @@ export function useVoiceSections(): SettingsSection[] {
           value: status?.enabled ?? config.enabled,
           onChange: (enabled) => useVoice.getState().setEnabled(enabled),
         },
+        models,
       ],
     },
     {
@@ -338,7 +275,6 @@ export function useVoiceSections(): SettingsSection[] {
           value: dictation,
           onChange: (value) => setPreference({ dictation: value }),
         },
-        ...whisperRows,
         {
           id: "language",
           type: "select",
@@ -361,17 +297,8 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "reading",
       title: "Lecture à voix haute",
-      description: "La voix d’Alfred est un majordome âgé à la voix grave, générée sur cet ordinateur par Qwen3-TTS.",
+      description: "La voix d’Alfred est un majordome âgé à la voix grave. Sa voix se choisit dans Modèles d’IA.",
       settings: [
-        {
-          id: "backend",
-          type: "select",
-          label: "Synthèse",
-          description: "Alfred : sa voix, calculée sur la carte graphique. Kokoro n’a qu’une voix française, féminine.",
-          value: config.ttsBackend,
-          options: BACKENDS,
-          onChange: (ttsBackend) => save({ ...config, ttsBackend: ttsBackend as VoiceConfig["ttsBackend"] }),
-        },
         ...backendRows,
         {
           id: "try",

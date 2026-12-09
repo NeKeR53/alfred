@@ -42,10 +42,11 @@ export interface AiSetupStep {
   optional: boolean;
   state: "ready" | "missing";
   /**
-   * Ce qui l’a décidé : `module` (le choix fait pour ce module), `global` (Réglages), `service` (le service IA
-   * d’Alfred), `local` (le modèle installé), `publisher` (le service de l’éditeur), `none`.
+   * Ce qui l’a décidé : `module` (le choix forcé pour ce module), `recommended` (le modèle recommandé par le
+   * module), `capability` (le réglage de la fonctionnalité), `default` (le réglage par défaut), `service` (le
+   * service IA d’Alfred), `local` (le modèle installé), `publisher` (le service par défaut du module), `none`.
    */
-  via: "module" | "global" | "service" | "local" | "publisher" | "none";
+  via: "module" | "recommended" | "capability" | "default" | "service" | "local" | "publisher" | "none";
   provider: "local" | "remote" | "managed" | null;
   model: string | null;
   host: string | null;
@@ -56,6 +57,10 @@ export interface AiSetupStep {
   localInstallable: boolean;
   /** Service proposé par l’éditeur du module. */
   publisher: { host: string; model: string } | null;
+  /** Modèle recommandé par le module (`ai[].recommended`) ; `usable` faux : il manque quelque chose (clé, modèle local). */
+  recommended: { mode: "remote" | "local"; host: string | null; model: string; usable: boolean } | null;
+  /** Ce que donnent le réglage de la fonctionnalité et le réglage par défaut. */
+  general: { provider: "local" | "remote" | "managed" | null; host: string | null; model: string | null };
   /** Choix rangé pour ce module ; la clé n’est jamais renvoyée. */
   choice: { mode: string; baseUrl: string; model: string; hasKey: boolean };
 }

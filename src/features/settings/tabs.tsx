@@ -1,8 +1,9 @@
-import { Bot, Brain, FolderOpen, Keyboard, Mic, Palette, ShieldCheck } from "lucide-react";
+import { Bot, Brain, Cpu, FolderOpen, Keyboard, Mic, Palette, ShieldCheck } from "lucide-react";
 import { useShortcutSections } from "../../shell/ShortcutSettings";
 import type { BuiltInTab } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
+import { useAiModelsSections } from "../aiModels/AiModelsSettings";
 import { useMemorySections } from "../memory/MemorySettings";
 import { useNavigationSections } from "../navigation/NavigationSettings";
 import { useAppearanceSections, useSpaceSections } from "../space/SpaceSettings";
@@ -19,7 +20,7 @@ function useAppearanceAndMenuSections() {
 /**
  * Rubriques des Réglages, dans l’ordre de la barre latérale : des préférences seules (refonte des Réglages, 2.1).
  * Général (les espaces de travail, les sauvegardes, l’historique ; les Réglages s’ouvrent dessus), Apparence et menu,
- * Agent, Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
+ * Agent, Modèles d’IA (tous les modèles, par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
  * latérale. Les pages de l’espace de travail placées dans les Réglages suivent.
  */
 export const settingsTabs: BuiltInTab[] = [
@@ -44,6 +45,30 @@ export const settingsTabs: BuiltInTab[] = [
     group: "alfred",
     icon: icon(Bot),
     useSections: useAgentSections,
+  },
+  {
+    id: "ai-models",
+    label: "Modèles d’IA",
+    group: "alfred",
+    icon: icon(Cpu),
+    useSections: useAiModelsSections,
+    keywords: [
+      "modèle",
+      "IA",
+      "API",
+      "clé",
+      "fournisseur",
+      "embedding",
+      "OCR",
+      "vision",
+      "transcription",
+      "dictée",
+      "voix",
+      "local",
+      "télécharger",
+      "Hugging Face",
+      "source des modèles",
+    ],
   },
   {
     id: "memory",
