@@ -44,7 +44,7 @@ Déclarée avec `runtime` (`bash`, `pwsh` ou `python`), la fonction est un fichi
 - **Sortie** : stdout. S’il contient du JSON, c’est la valeur rendue ; sinon, le texte sans ses blancs finaux ; vide, `null`. Au plus 1 Mo.
 - **Erreur** : un code de sortie non nul. Le message est la fin de stderr (ou le code de sortie) ; stderr entier va au journal.
 - **Cadre** : dossier courant = dossier du module ; environnement réduit (PATH, dossier de l’utilisateur, langue) plus `ALFRED_MODULE`, `ALFRED_FUNCTION`, `ALFRED_CALLER`, `ALFRED_SPACE`, et le pont du SDK (`ALFRED_SDK_URL`, `ALFRED_SDK_TOKEN`, ci-dessous). Jamais de secret : un service passe par `clients.request`. 120 secondes au plus, après quoi le script et tout ce qu’il a lancé sont arrêtés ; 40 appels simultanés au plus.
-- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
+- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `memory.note` (`title`, `text`, `kind`, `people`, `project`, `raw`), `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
 - **Interpréteur** : pour `python`, celui de l’environnement du module s’il déclare des paquets (ci-dessous) ; sinon, cherché dans le PATH du shell de connexion. `bash` (sous Windows, Git Bash, jamais le bash de WSL) ; `pwsh` (sous Windows, à défaut `powershell.exe`, lancé avec `-NoProfile -ExecutionPolicy Bypass`) ; `python3`, puis `python` (sous Windows, à défaut `py -3`). Absent, l’appel échoue et `check` le signale.
 
 ```bash
@@ -1585,6 +1585,24 @@ import { db, type ModuleEvent } from "@alfred/sdk";
 export default async function ({ payload }: ModuleEvent<{ id: number; titre: string }>) {
   await db.execute("INSERT OR IGNORE INTO taches_taches (ticket, titre) VALUES (?, ?)", [payload.id, payload.titre]);
 }
+```
+
+### La mémoire de l’utilisateur : `memory.note`
+
+Si l’utilisateur a activé sa mémoire pour le module (Réglages › Mémoire), chaque événement publié y entre de lui-même :
+une ligne au journal du jour et, s’il a un contenu, une note. Les champs usuels du contenu sont repris : `titre` ou
+`title`, `resume`, `compteRendu` ou `texte` (le corps), `participants` ou `personnes`, `projet`, `transcription` ou
+`brut` (texte brut, effacé après la durée de conservation). Pour noter sans publier d’événement :
+
+```ts
+import { memory } from "@alfred/sdk";
+await memory.note({
+  title: "Point budget avec Marie",
+  text: "Budget validé.\n\n- [decision] Budget Q1 à 12 k€\n- [action] Envoyer le devis @Alexandre pour le 2026-12-12",
+  kind: "reunion",
+  people: ["Marie Dupont"],
+  raw: transcription,
+}); // → { saved: false, reason } si la mémoire n’est pas activée pour ce module : ce n’est pas une erreur.
 ```
 
 ## 14. Historique des données : `history`

@@ -1,6 +1,6 @@
 /**
  * Accueil au premier démarrage, quand aucun espace n’est connu : bienvenue, l’espace de travail, les modules d’un
- * marketplace, quelques réglages, puis le résumé. Il se relance depuis Réglages › Général (« Revoir l’accueil »).
+ * marketplace, la mémoire, quelques réglages, puis le résumé. Il se relance depuis Réglages › Général (« Revoir l’accueil »).
  * Quand le dernier espace est fermé, `ShortWelcome` n’en garde que le choix de l’espace.
  */
 import { FolderOpen } from "lucide-react";
@@ -17,20 +17,24 @@ import {
 } from "socle-ui";
 import { useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL } from "../../features/agent/harness/types";
+import { describeMemory } from "../../features/memory/api";
+import { useMemory } from "../../features/memory/MemorySettings";
 import { openOnboarding } from "../../features/setup/Onboarding";
 import { ACCENT_LABEL } from "../../features/space/SpaceSettings";
 import { Row, Stack, Text } from "../../kit";
 import { SETTINGS_SECTION } from "../navigationLayout";
 import { useShell } from "../store";
 import { BasicsStep, harnessSummary } from "./BasicsStep";
+import { MemoryStep } from "./MemoryStep";
 import { ModulesStep } from "./ModulesStep";
 import { SpaceChoice } from "./SpaceChoice";
 import { closeWelcome, goToStep, useWelcome, WELCOME_STEPS, type WelcomeStep } from "./store";
 
-/** Les trois étapes numérotées de l’accueil ; « Bonjour » et « C’est prêt » les encadrent. */
+/** Les quatre étapes numérotées de l’accueil ; « Bonjour » et « C’est prêt » les encadrent. */
 const NUMBERED_STEPS = [
   { id: "space", title: "Espace" },
   { id: "modules", title: "Modules" },
+  { id: "memory", title: "Mémoire" },
   { id: "basics", title: "Réglages" },
 ] as const;
 
@@ -125,6 +129,7 @@ function ReadyStep() {
   const themeLabel = theme === "system" ? "comme votre ordinateur" : theme === "dark" ? "sombre" : "clair";
   const accent = snapshot?.accent ? ACCENT_LABEL[snapshot.accent as keyof typeof ACCENT_LABEL] : null;
   const names = imported.map((module) => module.name);
+  const memory = useMemory().overview;
 
   return (
     <Frame title="C’est prêt" intro="Voici ce que nous avons mis en place. Tout se change ensuite dans les Réglages.">
@@ -150,6 +155,7 @@ function ReadyStep() {
               : `${listNames(names)} ${names.length > 1 ? "sont importés" : "est importé"}.`
           }
         />
+        <PropertyRow label="Mémoire" value={memory ? describeMemory(memory) : "…"} />
         <PropertyRow
           label="Apparence"
           value={`Thème ${themeLabel}${accent ? `, accent ${accent.toLocaleLowerCase("fr")}` : ""}.`}
@@ -199,7 +205,7 @@ export function Accueil() {
   }, [active, startupError]);
 
   // Sans espace ouvert, les étapes suivantes n’ont rien où écrire : retour au choix de l’espace.
-  const lost = !snapshot && (step === "modules" || step === "basics");
+  const lost = !snapshot && (step === "modules" || step === "memory" || step === "basics");
   useEffect(() => {
     if (lost) goToStep("space");
   }, [lost]);
@@ -210,7 +216,7 @@ export function Accueil() {
     return (
       <Frame
         title="Bonjour, je suis Alfred"
-        intro="Je vous aide à assembler votre propre application : des pages, des outils et des réglages, rangés dans un dossier à vous. Nous allons la préparer ensemble en trois étapes."
+        intro="Je vous aide à assembler votre propre application : des pages, des outils et des réglages, rangés dans un dossier à vous. Nous allons la préparer ensemble en quatre étapes."
         onClose={onClose}
       >
         {startupError ? <Alert tone="danger">{startupError}</Alert> : null}
@@ -262,7 +268,7 @@ export function Accueil() {
         onClose={onClose}
       >
         <ModulesStep
-          onDone={() => goToStep("basics")}
+          onDone={() => goToStep("memory")}
           footer={(primary) => (
             <Footer
               secondary={
@@ -274,6 +280,35 @@ export function Accueil() {
               primary={primary}
             />
           )}
+        />
+      </Frame>
+    );
+  }
+
+  if (step === "memory") {
+    return (
+      <Frame
+        title="Votre mémoire"
+        intro="Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord."
+        step="memory"
+        onClose={onClose}
+      >
+        <MemoryStep
+          footer={
+            <Footer
+              secondary={
+                <>
+                  <BackButton step="memory" />
+                  <LaterButton step="memory" />
+                </>
+              }
+              primary={
+                <Button variant="primary" onPress={() => goToStep("basics")}>
+                  Continuer
+                </Button>
+              }
+            />
+          }
         />
       </Frame>
     );

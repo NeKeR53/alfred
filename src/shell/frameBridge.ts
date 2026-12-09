@@ -871,6 +871,11 @@ export async function handleFrameRequest(
       return invoke("frame.history.revert", { ...pick(params, ["id"]), subject });
     case "events.publish":
       return invoke("frame.events.publish", { ...pick(params, ["event", "payload", "occurrence"]), subject });
+    case "memory.note":
+      return invoke("frame.memory.note", {
+        ...pick(params, ["title", "text", "kind", "people", "project", "raw"]),
+        subject,
+      });
     case "commands.run":
       return invoke("frame.commands.run", { ...pick(params, ["program", "args", "input", "timeout", "cwd"]), subject });
     case "semantic.search":

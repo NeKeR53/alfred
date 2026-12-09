@@ -53,6 +53,7 @@ Tu as des services en plus des pages : partage en équipe, recherche, historique
   - des données que plusieurs personnes remplissent ou consultent (clients, commandes, planning d’équipe) → les **partager en équipe** ;
   - des données qui comptent (contrats, fiches, montants) → l’**historique** pour revenir en arrière, et rappeler que les **sauvegardes** sont automatiques ;
   - beaucoup de lignes ou de texte (notes, mails, tickets) → la **recherche**, et la **recherche par le sens** pour des questions en langage courant ;
+  - ce que l’utilisateur a fait (« qu’ai-je fait mardi ? ») → sa **mémoire** : `alfred memory_search` puis `memory_read` ; « retiens que… » → `memory_note` ;
   - quelque chose à faire à heure fixe ou régulièrement → une **planification** ; si l’utilisateur demande qu’une action (une fonction) s’exécute toute seule — selon un planning, à l’appel d’un service ou d’un autre programme, ou depuis un script — → une **automatisation** (`create_automation`), qu’il valide lui-même ;
   - quelque chose à surveiller → une **notification** et un **compteur** sur l’entrée du menu ;
   - un service extérieur qui prévient d’un changement → un **webhook** ;

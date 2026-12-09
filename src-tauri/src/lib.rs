@@ -40,6 +40,7 @@ mod libraries;
 #[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
+mod memory;
 mod mockups;
 mod file_text;
 mod model_files;
@@ -321,6 +322,7 @@ pub fn run() {
             agents::watches::start(state.clone());
             ai_providers::start(state.clone());
             module_semantic::start(state.clone());
+            memory::start(state.clone());
             file_text::start(state.clone());
             team_sync::start(state.clone());
             automations::start(state.clone());

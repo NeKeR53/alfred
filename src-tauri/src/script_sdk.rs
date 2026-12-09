@@ -45,6 +45,7 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     ("history.list", "frame.history.list", &["table", "key", "limit"]),
     ("history.revert", "frame.history.revert", &["id"]),
     ("events.publish", "frame.events.publish", &["event", "payload", "occurrence"]),
+    ("memory.note", "frame.memory.note", &["title", "text", "kind", "people", "project", "raw"]),
     ("states.get", "frame.states.get", &["name", "key", "params", "instance"]),
     ("states.publish", "frame.states.publish", &["name", "key", "params", "instance", "value"]),
     ("states.subscribe", "frame.states.subscribe", &["name", "key", "params", "instance", "seconds"]),

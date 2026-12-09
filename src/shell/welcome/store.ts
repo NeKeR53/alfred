@@ -4,9 +4,9 @@
  */
 import { create } from "zustand";
 
-export type WelcomeStep = "hello" | "space" | "modules" | "basics" | "ready";
+export type WelcomeStep = "hello" | "space" | "modules" | "memory" | "basics" | "ready";
 
-export const WELCOME_STEPS: readonly WelcomeStep[] = ["hello", "space", "modules", "basics", "ready"];
+export const WELCOME_STEPS: readonly WelcomeStep[] = ["hello", "space", "modules", "memory", "basics", "ready"];
 
 interface WelcomeState {
   /** Vrai pendant le parcours : il reste affiché une fois l’espace ouvert, jusqu’à « Ouvrir Alfred ». */

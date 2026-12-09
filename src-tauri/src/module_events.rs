@@ -373,8 +373,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     return Ok(json!({ "event": format!("{}/{id}", subject.module), "subscribers": 0, "duplicate": true }));
                 }
             }
-            let result = publish(&space, &subject.module, &id, args.get("payload").unwrap_or(&Value::Null))?;
+            let payload = args.get("payload").unwrap_or(&Value::Null);
+            let result = publish(&space, &subject.module, &id, payload)?;
             kick();
+            // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication).
+            crate::memory::capture_event(state, &subject.module, &id, payload);
             Ok(result)
         })(),
         "events.deliveries" => (|| {
