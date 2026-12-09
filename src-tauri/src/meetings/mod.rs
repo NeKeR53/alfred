@@ -14,6 +14,7 @@ pub mod audio_file;
 pub mod capture;
 pub mod chunker;
 pub mod diarize;
+pub mod live;
 pub mod providers;
 pub mod store;
 
@@ -124,7 +125,7 @@ fn activity() -> std::sync::MutexGuard<'static, Activity> {
 }
 
 fn changed(state: &AppState, id: &str) {
-    state.emit(CHANGED, json!({ "id": id }));
+    live::emit(state, CHANGED, json!({ "id": id }));
 }
 
 fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
@@ -199,7 +200,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
                 let added = db(&state).and_then(|db| store::add_segment(&db, &id, start_ms, end_ms, &text));
                 if let Ok(idx) = added {
-                    state.emit(SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
+                    live::emit(&state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
                 }
             }
             Err(error) => {
@@ -215,6 +216,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
 
 /// Après l’enregistrement ou l’import : séparation des voix, puis réunion prête.
 async fn finish(state: Arc<AppState>, id: String) {
+    live::forget_level(&id);
     let language = settings(&state).map(|s| s.language).unwrap_or_else(|_| "fr".into());
     set_status(&state, &id, "diarizing", None);
     if let Err(error) = run_diarization(&state, &id, &language).await {
@@ -234,7 +236,7 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> App
     let key = id.to_string();
     let progress = move |done: f32| {
         activity().busy.insert(key.clone(), done);
-        notifier.emit(CHANGED, json!({ "id": key, "progress": done }));
+        live::emit(&notifier, CHANGED, json!({ "id": key, "progress": done }));
     };
     let started = Instant::now();
     let result = diarizer.diarize(&wav, &progress).await;
@@ -401,7 +403,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         for chunk in done {
             let _ = chunks.send(chunk);
         }
-        state.emit(LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
+        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
         if errors.len() > last_reported_error {
             last_reported_error = errors.len();
@@ -470,7 +472,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
                 }
                 if last_emit.elapsed() > Duration::from_millis(500) {
                     last_emit = Instant::now();
-                    state.emit(LEVEL, json!({ "id": key, "elapsedMs": total * 1000 / SAMPLE_RATE }));
+                    live::emit(&state, LEVEL, json!({ "id": key, "elapsedMs": total * 1000 / SAMPLE_RATE }));
                 }
                 !activity().cancelled.contains(&key)
             });
@@ -683,16 +685,23 @@ pub fn export_blocks(meeting: &Value) -> Vec<crate::documents::Block> {
     blocks
 }
 
-fn export(state: &AppState, id: &str, format: &str, path: &Path) -> AppResult<Value> {
+/// Le document d’une réunion : nom de fichier, type et contenu.
+fn export_bytes(state: &AppState, id: &str, format: &str) -> AppResult<(String, &'static str, Vec<u8>)> {
     let meeting = get(state, id)?;
     let title = meeting["title"].as_str().unwrap_or("Réunion").to_string();
     let blocks = export_blocks(&meeting);
-    let bytes = match format {
-        "docx" => crate::office::render_docx(Some(&title), &blocks)?,
-        "pdf" => crate::documents::render_pdf(Some(&title), &blocks),
-        "md" => markdown(&title, &blocks).into_bytes(),
+    let (mime, bytes) = match format {
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", crate::office::render_docx(Some(&title), &blocks)?),
+        "pdf" => ("application/pdf", crate::documents::render_pdf(Some(&title), &blocks)),
+        "md" => ("text/markdown", markdown(&title, &blocks).into_bytes()),
         other => return Err(AppError::new(format!("Format d’export inconnu : {other} (docx, pdf ou md)."))),
     };
+    let safe: String = title.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    Ok((format!("{}.{format}", safe.trim()), mime, bytes))
+}
+
+fn export(state: &AppState, id: &str, format: &str, path: &Path) -> AppResult<Value> {
+    let (_, _, bytes) = export_bytes(state, id, format)?;
     std::fs::write(path, &bytes).map_err(|error| AppError::new(format!("Export impossible : {error}.")))?;
     Ok(json!({ "path": path, "bytes": bytes.len() }))
 }
@@ -785,7 +794,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     current.model = level.to_string();
                     let _ = save_settings(&state, &current);
                 }
-                state.emit(CHANGED, json!({ "models": true }));
+                live::emit(&state, CHANGED, json!({ "models": true }));
             })
             .and_then(|()| models(state)),
             Err(error) => Err(error),
@@ -827,7 +836,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "meetings.voices.forget" => match arg::<String>(&args, "voice") {
             Ok(voice) => blocking(state, move |state| {
                 store::forget_voice(&*db(state)?, &voice)?;
-                state.emit(CHANGED, json!({ "voices": true }));
+                live::emit(state, CHANGED, json!({ "voices": true }));
                 voices(state)
             })
             .await,
@@ -848,38 +857,126 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Ok(id), Ok(format), Ok(path)) => blocking(state, move |state| export(state, &id, &format, Path::new(&path))).await,
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         },
-        // SDK : lecture des réunions par une page ou une fonction, avec l’accord de l’utilisateur.
-        "frame.meetings.list" | "frame.meetings.get" | "frame.meetings.search" => {
-            let subject: Subject = match arg(&args, "subject") {
-                Ok(subject) => subject,
-                Err(error) => return Some(Err(error)),
-            };
-            if let Err(error) = crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await {
-                return Some(Err(error));
-            }
-            match command {
-                "frame.meetings.list" => blocking(state, list).await,
-                "frame.meetings.get" => match arg::<String>(&args, "id") {
-                    Ok(id) => blocking(state, move |state| {
-                        let mut meeting = get(state, &id)?;
-                        meeting["transcript"] = json!(transcript_text(&meeting));
-                        Ok(meeting)
-                    })
-                    .await,
-                    Err(error) => Err(error),
-                },
-                _ => match arg::<String>(&args, "text") {
-                    Ok(text) => {
-                        let limit = opt_arg::<usize>(&args, "limit").ok().flatten().unwrap_or(20).min(200);
-                        blocking(state, move |state| store::search(&*db(state)?, &text, limit).map(Value::from)).await
-                    }
-                    Err(error) => Err(error),
-                },
-            }
-        }
+        // SDK : les réunions pour une page ou une fonction de module, avec l’accord de l’utilisateur. Lire, puis
+        // enregistrer et modifier, sont deux accords distincts.
+        command if command.starts_with("frame.meetings.") => frame(state, &command["frame.".len()..], args).await,
         _ => return None,
     };
     Some(result)
+}
+
+/// Méthodes du SDK (`meetings.*`) qui ne font que lire.
+const READS: [&str; 7] = ["list", "get", "search", "watch", "models", "voices", "recording"];
+/// Méthodes qui enregistrent ou modifient.
+const WRITES: [&str; 16] = [
+    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "nameSpeaker", "forgetVoice", "setSummary", "export",
+    "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
+];
+
+/// Une méthode du SDK : l’accord, puis la commande du cœur. Seuls les champs prévus passent (le cadre les a déjà
+/// filtrés) ; un fichier se désigne par son identifiant dans les fichiers du module, jamais par un chemin.
+async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Value> {
+    let subject: Subject = arg(&args, "subject")?;
+    let method = method.to_string();
+    if READS.contains(&method.as_str()) {
+        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
+    } else if WRITES.contains(&method.as_str()) {
+        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
+        crate::permissions::ensure(state, &subject, "meetings:write", "enregistrer et modifier vos réunions").await?;
+    } else {
+        return Err(AppError::new(format!("Méthode inconnue : meetings.{method}")));
+    }
+    let call = |command: &str, fields: Value| {
+        let state = state.clone();
+        let command = command.to_string();
+        async move { Box::pin(handle(&state, &command, &fields)).await.unwrap_or_else(|| Err(AppError::new("Commande inconnue."))) }
+    };
+    let pick = |names: &[&str]| {
+        let mut fields = serde_json::Map::new();
+        for name in names {
+            if let Some(value) = args.get(*name) {
+                fields.insert((*name).to_string(), value.clone());
+            }
+        }
+        Value::Object(fields)
+    };
+    match method.as_str() {
+        "list" => call("meetings.list", json!({})).await,
+        "get" => {
+            let id: String = arg(&args, "id")?;
+            blocking(state, move |state| {
+                let mut meeting = get(state, &id)?;
+                meeting["transcript"] = json!(transcript_text(&meeting));
+                Ok(meeting)
+            })
+            .await
+        }
+        "search" => {
+            let text: String = arg(&args, "text")?;
+            let limit = opt_arg::<usize>(&args, "limit")?.unwrap_or(20).min(200);
+            blocking(state, move |state| store::search(&*db(state)?, &text, limit).map(Value::from)).await
+        }
+        "watch" => {
+            let after = opt_arg::<u64>(&args, "after")?.unwrap_or(0);
+            let wait = opt_arg::<f64>(&args, "wait")?.unwrap_or(0.0).clamp(0.0, live::MAX_WAIT.as_secs_f64());
+            Ok(live::watch(after, Duration::from_secs_f64(wait)).await)
+        }
+        "models" | "settings" => call("meetings.models", json!({})).await,
+        "voices" => call("meetings.voices.list", json!({})).await,
+        "recording" => call("meetings.recording", json!({})).await,
+        "transcript" => call("meetings.transcript", pick(&["id"])).await,
+        "start" => call("meetings.record.start", pick(&["title"])).await,
+        "stop" => call("meetings.record.stop", json!({})).await,
+        "import" => {
+            let file: String = arg(&args, "file")?;
+            let space = state.space()?;
+            let path = crate::module_files::path_of(&space, &subject.module, &file)?;
+            let title = crate::module_files::info(&space, &subject.module, &file)
+                .ok()
+                .map(|info| Path::new(&info.name).file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or(info.name));
+            let title: Option<String> = opt_arg::<String>(&args, "title")?.or(title);
+            import(state, path, title).await
+        }
+        // Fichiers choisis par l’utilisateur dans le sélecteur que montre la coquille (`meetings.pick`) : le cadre
+        // ne nomme jamais un chemin, et les fonctions n’ont pas cette méthode (`script_sdk`).
+        "importPaths" => {
+            let paths: Vec<String> = arg(&args, "paths")?;
+            let mut created = Vec::new();
+            for path in paths {
+                created.push(import(state, PathBuf::from(path), None).await?);
+            }
+            Ok(Value::Array(created))
+        }
+        "rename" | "nameSpeaker" | "setSummary" => {
+            let (command, fields) = match method.as_str() {
+                "rename" => ("meetings.rename", pick(&["id", "title"])),
+                "nameSpeaker" => ("meetings.speaker.rename", pick(&["id", "speaker", "name", "remember"])),
+                _ => ("meetings.summary.set", pick(&["id", "summary"])),
+            };
+            // La réunion rendue a la même forme que `get` : avec sa transcription en texte.
+            let mut meeting = call(command, fields).await?;
+            meeting["transcript"] = json!(transcript_text(&meeting));
+            Ok(meeting)
+        }
+        "remove" => call("meetings.delete", pick(&["id"])).await,
+        "diarize" => call("meetings.diarize", pick(&["id"])).await,
+        "forgetVoice" => call("meetings.voices.forget", pick(&["voice"])).await,
+        "saveSettings" => call("meetings.settings.set", pick(&["settings"])).await,
+        "downloadModel" => call("meetings.model.download", pick(&["level"])).await,
+        "downloadDiarization" => call("meetings.diarization.download", json!({})).await,
+        // Export : un fichier du module, que la page ouvre ou enregistre ailleurs (`files.open`, `files.export`).
+        _ => {
+            let id: String = arg(&args, "id")?;
+            let format: String = arg(&args, "format")?;
+            let module = subject.module.clone();
+            blocking(state, move |state| {
+                let (name, mime, bytes) = export_bytes(state, &id, &format)?;
+                let space = state.space()?;
+                Ok(json!(crate::module_files::save(&space, &module, &name, Some(mime), &bytes)?))
+            })
+            .await
+        }
+    }
 }
 
 /// Au démarrage d’Alfred : une réunion restée « en cours » (Alfred fermé pendant un enregistrement ou un

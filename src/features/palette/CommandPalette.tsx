@@ -7,12 +7,10 @@
  */
 import {
   Activity,
-  AudioLines,
   Bot,
   Gauge,
   MessageSquare,
   MessageSquarePlus,
-  Mic,
   Moon,
   Play,
   ScrollText,
@@ -40,7 +38,6 @@ import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
 import { useAgents } from "../agent/store";
-import { recordMeeting } from "../meetings/open";
 import { openSettings, settingsTabs } from "../settings/tabs";
 
 interface PaletteState {
@@ -263,13 +260,6 @@ function OpenPalette() {
       icon: icon16(ScrollText),
       onAction: () => openActivity({ tab: "history" }),
     },
-    {
-      id: "aller:réunions",
-      label: "Réunions",
-      description: "Enregistrements, transcriptions et comptes rendus",
-      icon: icon16(AudioLines),
-      onAction: () => shell().setView({ kind: "meetings" }),
-    },
     ...sections.map((section) => ({
       id: `aller:section:${section.id}`,
       label: section.label,
@@ -344,19 +334,6 @@ function OpenPalette() {
             shell().setView({ kind: "agent" });
           },
         })),
-      ],
-    },
-    {
-      id: "réunions",
-      title: "Réunions",
-      items: [
-        {
-          id: "réunions:enregistrer",
-          label: "Enregistrer une réunion",
-          description: "Micro et son de l’ordinateur, transcrits en direct",
-          icon: icon16(Mic),
-          onAction: () => void recordMeeting(),
-        },
       ],
     },
     {

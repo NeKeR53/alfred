@@ -270,6 +270,44 @@ describe("réunions", () => {
       ["frame.meetings.search", { subject: own, text: "budget", limit: 5 }],
     ]);
   });
+
+  it("enregistre, modifie et suit les réunions avec les seuls champs prévus", async () => {
+    await handleFrameRequest(page, "meetings.start", { title: "Point", path: "/x" });
+    await handleFrameRequest(page, "meetings.stop", { id: "r1" });
+    await handleFrameRequest(page, "meetings.nameSpeaker", {
+      id: "r1",
+      speaker: 0,
+      name: "Thomas",
+      remember: false,
+      voice: "v",
+    });
+    await handleFrameRequest(page, "meetings.export", { id: "r1", format: "pdf", path: "/etc/x" });
+    await handleFrameRequest(page, "meetings.import", { file: "f1", path: "/etc/passwd" });
+    await handleFrameRequest(page, "meetings.watch", { after: 3, wait: 20, subject: forged });
+    expect(native.invoke.mock.calls).toEqual([
+      ["frame.meetings.start", { subject: own, title: "Point" }],
+      ["frame.meetings.stop", { subject: own }],
+      ["frame.meetings.nameSpeaker", { subject: own, id: "r1", speaker: 0, name: "Thomas", remember: false }],
+      ["frame.meetings.export", { subject: own, id: "r1", format: "pdf" }],
+      ["frame.meetings.import", { subject: own, file: "f1" }],
+      ["frame.meetings.watch", { subject: own, after: 3, wait: 20 }],
+    ]);
+  });
+
+  it("montre le sélecteur d’enregistrements dans la coquille, jamais à une fonction", async () => {
+    native.pickFiles.mockResolvedValue(["/Users/x/reunion.m4a"]);
+    await handleFrameRequest(page, "meetings.pick", { paths: ["/etc/passwd"] });
+    expect(native.pickFiles).toHaveBeenCalledWith(
+      "Importer un enregistrement",
+      expect.objectContaining({ multiple: true }),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("frame.meetings.importPaths", {
+      paths: ["/Users/x/reunion.m4a"],
+      subject: own,
+    });
+    const fonction: FrameIdentity = { kind: "function", module: "notes", reference: "notes/importer" };
+    await expect(handleFrameRequest(fonction, "meetings.pick", {})).rejects.toThrow(/fonction/);
+  });
 });
 
 describe("dossiers du poste et git", () => {

@@ -44,7 +44,7 @@ Déclarée avec `runtime` (`bash`, `pwsh` ou `python`), la fonction est un fichi
 - **Sortie** : stdout. S’il contient du JSON, c’est la valeur rendue ; sinon, le texte sans ses blancs finaux ; vide, `null`. Au plus 1 Mo.
 - **Erreur** : un code de sortie non nul. Le message est la fin de stderr (ou le code de sortie) ; stderr entier va au journal.
 - **Cadre** : dossier courant = dossier du module ; environnement réduit (PATH, dossier de l’utilisateur, langue) plus `ALFRED_MODULE`, `ALFRED_FUNCTION`, `ALFRED_CALLER`, `ALFRED_SPACE`, et le pont du SDK (`ALFRED_SDK_URL`, `ALFRED_SDK_TOKEN`, ci-dessous). Jamais de secret : un service passe par `clients.request`. 120 secondes au plus, après quoi le script et tout ce qu’il a lancé sont arrêtés ; 40 appels simultanés au plus.
-- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `meetings.list`, `meetings.get` (`id`), `meetings.search` (`text`, `limit`), `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
+- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `meetings.list`, `meetings.get` (`id`), `meetings.search` (`text`, `limit`), `meetings.recording`, `meetings.start` (`title`), `meetings.stop`, `meetings.import` (`file`, `title`), `meetings.rename`, `meetings.remove`, `meetings.diarize`, `meetings.nameSpeaker` (`id`, `speaker`, `name`, `remember`), `meetings.voices`, `meetings.forgetVoice` (`voice`), `meetings.setSummary` (`id`, `summary`), `meetings.export` (`id`, `format`), `meetings.models`, `meetings.watch` (`after`, `wait`), `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
 - **Interpréteur** : pour `python`, celui de l’environnement du module s’il déclare des paquets (ci-dessous) ; sinon, cherché dans le PATH du shell de connexion. `bash` (sous Windows, Git Bash, jamais le bash de WSL) ; `pwsh` (sous Windows, à défaut `powershell.exe`, lancé avec `-NoProfile -ExecutionPolicy Bypass`) ; `python3`, puis `python` (sous Windows, à défaut `py -3`). Absent, l’appel échoue et `check` le signale.
 
 ```bash
@@ -1904,12 +1904,41 @@ export default function GraphePage() {
 
 ## 20. Réunions : `meetings`
 
-Alfred enregistre les réunions (micro et son de l’ordinateur) ou importe un fichier audio, les transcrit, sépare les voix, nomme les voix connues et rédige le compte rendu (page Réunions, ouverte par la palette Ctrl+K). Un module lit ces réunions : pour en tirer des tâches, les relier à un dossier client, les retrouver par un mot. Lecture seule. La première lecture demande l’accord de l’utilisateur (« vos réunions »), une fois par page ou par fonction.
+Le cœur d’Alfred enregistre les réunions (micro et son de l’ordinateur) ou importe un enregistrement, les transcrit, sépare les voix, reconnaît les voix déjà nommées. Il n’a pas de page à lui : un module les montre. Le module « Réunions » du marketplace en est un (sa page et son panneau). Un autre module s’en sert pour tirer des tâches d’une réunion, la relier à un dossier client, la retrouver par un mot.
+
+Deux accords de l’utilisateur, demandés à la première utilisation, une fois par page ou par fonction : lire (« vos réunions »), puis enregistrer et modifier (« enregistrer et modifier vos réunions »). Les méthodes qui changent quelque chose demandent les deux.
 
 ```ts
+// Lire
 meetings.list(): Promise<MeetingInfo[]>;            // la plus récente d’abord
 meetings.get(id: string): Promise<MeetingDetail>;
 meetings.search(text: string, limit?: number): Promise<MeetingHit[]>; // 20 par défaut, 200 au plus
+meetings.recording(): Promise<string | null>;       // réunion en cours d’enregistrement
+meetings.watch(after: number, wait?: number): Promise<MeetingWatch>; // préférer useMeetingsLive (ci-dessous)
+
+// Enregistrer et importer
+meetings.start(title?: string): Promise<MeetingInfo>; // une seule à la fois
+meetings.stop(): Promise<MeetingInfo>;                 // la séparation des voix suit en arrière-plan
+meetings.pick(): Promise<MeetingInfo[]>;               // sélecteur de la coquille, sans limite de taille ; [] s’il annule
+meetings.import(file: string, title?: string): Promise<MeetingInfo>; // fichier du module (`useFileDrop`), 50 Mo au plus
+
+// Modifier
+meetings.rename(id, title): Promise<MeetingDetail>;
+meetings.remove(id): Promise<void>;                    // le dossier de la réunion part à la corbeille
+meetings.diarize(id): Promise<MeetingInfo>;            // relance la séparation des voix
+meetings.nameSpeaker(id, speaker, name, remember = true): Promise<MeetingDetail>; // `remember` : reconnaître cette voix ensuite
+meetings.voices(): Promise<Voice[]>;  meetings.forgetVoice(voice): Promise<Voice[]>;
+meetings.setSummary(id, summary): Promise<MeetingDetail>; // compte rendu rédigé par la page (`ai.oneShot`)
+meetings.export(id, format: "docx" | "pdf" | "md"): Promise<FileInfo>; // fichier du module ; `files.export(id)` l’enregistre ailleurs
+
+// Réglages et modèles locaux
+meetings.models(): Promise<MeetingModels>;             // réglages, modèles de transcription, modèle de séparation des voix
+meetings.saveSettings(settings: MeetingSettings): Promise<MeetingModels>; // { model, language, systemAudio }
+meetings.downloadModel(level: string): Promise<MeetingModels>;
+meetings.downloadDiarization(): Promise<MeetingModels["diarization"]>;
+
+// En direct, tant que la page est affichée
+useMeetingsLive(onEvent: (event: MeetingEvent) => void): { levels: Record<string, MeetingLevel>; error?: Error; retry(): void };
 
 type MeetingInfo = {
   id: string;
@@ -1924,6 +1953,7 @@ type MeetingInfo = {
   diarized: boolean;      // voix séparées
   segments: number;
   speakers: number;
+  progress: number | null; // séparation des voix en cours, de 0 à 1
 };
 type MeetingDetail = Omit<MeetingInfo, "segments" | "speakers"> & {
   segments: { idx: number; startMs: number; endMs: number; text: string; speaker: number | null }[];
@@ -1939,16 +1969,24 @@ type MeetingHit = {
   createdAt: string;
   startMs: number | null;
 };
+type MeetingEvent =
+  | { name: "segment"; payload: { id: string; segment: MeetingDetail["segments"][number] } } // passage transcrit
+  | { name: "changed"; payload: { id?: string; progress?: number; models?: true; voices?: true } | null }
+  | { name: "diarization-model"; payload: null };       // téléchargement du modèle de séparation des voix
+type MeetingLevel = { id: string; mic?: number; system?: number; elapsedMs: number }; // RMS de 0 à 1
 ```
 
-- Une réunion en cours (`status` autre que `ready` ou `failed`) grandit encore : relis-la plus tard, ne la traite pas comme finie.
+- `useMeetingsLive` lit le journal du cœur par attente longue (`meetings.watch`, 20 secondes au plus par appel), sans minuterie. Le niveau sonore n’y est pas journalisé : le hook rend le dernier de chaque réunion qui s’enregistre. Un `changed` sans `payload` dit que des événements ont été perdus, ou que la lecture a repris : relire tout ce qui est affiché. Une lecture refusée s’arrête et se dit par `error` ; `retry()` la relance.
+- Un passage transcrit arrive par `segment` : l’ajouter à la fiche affichée, sans relire. Un `changed` avec `progress` donne l’avancement ; un autre `changed` de la réunion demande une relecture.
+- Une réunion en cours (`status` autre que `ready` ou `failed`) grandit encore : ne la traite pas comme finie.
 - `speaker` est l’indice d’un locuteur de `speakers` ; `null` avant la séparation des voix. `named` : l’utilisateur l’a nommé (ou Alfred a reconnu sa voix, `voice`). Sinon `name` vaut « Locuteur 1 », « Locuteur 2 »…
-- `summary` est `null` tant que l’utilisateur n’a pas demandé le compte rendu. Pour une autre synthèse, passe `transcript` à `ai.oneShot` (coupe-le au-delà de 100 000 caractères).
+- `summary` est `null` tant que personne ne l’a rédigé. Pour le rédiger, passe `transcript` à `ai.oneShot` (coupe-le au-delà de 90 000 caractères, résume chaque partie, puis fonds les résumés), puis `setSummary`.
 - `search` cherche les mots entiers et leurs débuts (`budg` trouve « budget »), sans casse ni accents.
-- Rien n’est envoyé hors du poste par ces méthodes. La transcription et la séparation des voix tournent en local, ou sur le service choisi par l’utilisateur dans les réglages de l’IA.
+- `pick` et le sélecteur sont réservés à une page ou un panneau ; une fonction a les autres méthodes par le pont du SDK.
+- La transcription et la séparation des voix tournent sur le poste, ou sur le service choisi par l’utilisateur dans les réglages de l’IA. Un module qui en dépend les déclare dans `ai` de `module.json` (`transcription`, `diarization`, et `llm` pour le compte rendu).
 
 ```ts
-import { ai, meetings } from "@alfred/sdk";
+import { meetings } from "@alfred/sdk";
 
 export async function tachesDeLaDerniereReunion() {
   const [derniere] = await meetings.list();

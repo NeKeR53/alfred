@@ -704,7 +704,7 @@ export const automations = {
 
 // --- Réunions -------------------------------------------------------------------------------------------------
 
-/** Une réunion enregistrée ou importée dans la page Réunions d’Alfred. */
+/** Une réunion enregistrée ou importée. */
 export interface MeetingInfo {
   id: string;
   title: string;
@@ -718,6 +718,8 @@ export interface MeetingInfo {
   diarized: boolean;
   segments: number;
   speakers: number;
+  /** Avancement de la séparation des voix en cours, entre 0 et 1. */
+  progress: number | null;
 }
 
 /** Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. */
@@ -740,9 +742,67 @@ export interface MeetingHit {
   startMs: number | null;
 }
 
+/** Réglages des réunions : modèle local de transcription, langue, son de l’ordinateur. */
+export interface MeetingSettings {
+  model: string;
+  language: string;
+  systemAudio: boolean;
+}
+
+/** Modèles locaux des réunions et leur état (téléchargement compris). */
+export interface MeetingModels {
+  settings: MeetingSettings;
+  transcription: {
+    levels: { id: string; label: string; bytes: number; summary: string; installed: boolean }[];
+    current: string | null;
+    recommended: string;
+    recommendedReason: string;
+    downloading: { level: string; received: number; total: number } | null;
+    error: { level: string; message: string } | null;
+  };
+  diarization: {
+    model: string;
+    sizeMb: number;
+    status: "ready" | "missing" | "downloading" | "damaged";
+    received: number | null;
+    total: number | null;
+    error: string | null;
+  };
+}
+
+/** Niveau sonore d’une réunion en cours (0 à 1) et durée enregistrée. */
+export interface MeetingLevel {
+  id: string;
+  mic?: number;
+  system?: number;
+  elapsedMs: number;
+}
+
+/** Événement des réunions : `changed` (une réunion, `progress` de la séparation des voix, `models`, `voices`), `segment` (passage transcrit), `diarization-model`. */
+export interface MeetingEvent {
+  name: "changed" | "segment" | "diarization-model";
+  payload: {
+    id?: string;
+    progress?: number;
+    models?: boolean;
+    voices?: boolean;
+    segment?: MeetingDetail["segments"][number];
+  } | null;
+}
+
+export interface MeetingWatch {
+  cursor: number;
+  events: MeetingEvent[];
+  levels: Record<string, MeetingLevel>;
+  /** Des événements ont été oubliés depuis `after` : relire ce qui est affiché. */
+  lost: boolean;
+}
+
 /**
- * Lit les réunions de l’utilisateur (enregistrements transcrits, comptes rendus). Lecture seule ; la première lecture
- * demande l’accord de l’utilisateur (« vos réunions »).
+ * Les réunions de l’utilisateur : enregistrer (micro et son de l’ordinateur), importer, transcrire, séparer et nommer
+ * les voix, rédiger le compte rendu, exporter. Lire demande l’accord « vos réunions » ; enregistrer ou modifier, en
+ * plus, « enregistrer et modifier vos réunions ». La transcription et la séparation des voix tournent sur le poste ou
+ * sur le service choisi dans les réglages de l’IA.
  */
 export const meetings = {
   /** Toutes les réunions, la plus récente d’abord. */
@@ -757,7 +817,121 @@ export const meetings = {
   search(text: string, limit?: number): Promise<MeetingHit[]> {
     return request("meetings.search", limit === undefined ? { text } : { text, limit });
   },
+  /** Identifiant de la réunion en cours d’enregistrement, ou `null`. */
+  recording(): Promise<string | null> {
+    return request("meetings.recording");
+  },
+  /** Commence l’enregistrement (une seule réunion à la fois) ; rend la réunion créée. */
+  start(title?: string): Promise<MeetingInfo> {
+    return request("meetings.start", title ? { title } : {});
+  },
+  /** Arrête l’enregistrement en cours ; la séparation des voix suit en arrière-plan. */
+  stop(): Promise<MeetingInfo> {
+    return request("meetings.stop");
+  },
+  /** Fait choisir des enregistrements sur le disque (audio ou vidéo, sans limite de taille) et les importe ; `[]` s’il annule. Page ou panneau seulement. */
+  pick(): Promise<MeetingInfo[]> {
+    return request("meetings.pick");
+  },
+  /** Importe un fichier audio ou vidéo déjà rangé dans le module (`useFileDrop`, 50 Mo au plus) ; rend la réunion créée. */
+  import(file: string, title?: string): Promise<MeetingInfo> {
+    return request("meetings.import", title ? { file, title } : { file });
+  },
+  rename(id: string, title: string): Promise<MeetingDetail> {
+    return request("meetings.rename", { id, title });
+  },
+  /** Supprime la réunion ; son dossier part à la corbeille. */
+  remove(id: string): Promise<void> {
+    return request<void>("meetings.remove", { id });
+  },
+  /** Relance la séparation des voix. */
+  diarize(id: string): Promise<MeetingInfo> {
+    return request("meetings.diarize", { id });
+  },
+  /** Nomme un locuteur ; `remember` (vrai par défaut) garde sa voix pour la reconnaître ensuite. */
+  nameSpeaker(id: string, speaker: number, name: string, remember = true): Promise<MeetingDetail> {
+    return request("meetings.nameSpeaker", { id, speaker, name, remember });
+  },
+  /** Voix connues. */
+  voices(): Promise<{ id: string; name: string; samples: number }[]> {
+    return request("meetings.voices");
+  },
+  forgetVoice(voice: string): Promise<{ id: string; name: string; samples: number }[]> {
+    return request("meetings.forgetVoice", { voice });
+  },
+  /** Enregistre le compte rendu (rédigé par exemple avec `ai.oneShot` sur `get(id).transcript`). */
+  setSummary(id: string, summary: NonNullable<MeetingDetail["summary"]>): Promise<MeetingDetail> {
+    return request("meetings.setSummary", { id, summary });
+  },
+  /** Document de la réunion (compte rendu puis transcription), rangé comme fichier du module. */
+  export(id: string, format: "docx" | "pdf" | "md"): Promise<FileInfo> {
+    return request("meetings.export", { id, format });
+  },
+  /** Modèles locaux et réglages. */
+  models(): Promise<MeetingModels> {
+    return request("meetings.models");
+  },
+  saveSettings(settings: MeetingSettings): Promise<MeetingModels> {
+    return request("meetings.saveSettings", { settings });
+  },
+  /** Télécharge un modèle de transcription (Hugging Face) ; l’avancement arrive par `watch` (`changed`, `models`). */
+  downloadModel(level: string): Promise<MeetingModels> {
+    return request("meetings.downloadModel", { level });
+  },
+  /** Télécharge le modèle de séparation des voix (événement `diarization-model`). */
+  downloadDiarization(): Promise<MeetingModels["diarization"]> {
+    return request("meetings.downloadDiarization");
+  },
+  /** Événements après `after` (0 : seulement le curseur) ; attend au plus `wait` secondes (25) qu’il en arrive. */
+  watch(after: number, wait = 0): Promise<MeetingWatch> {
+    return request("meetings.watch", { after, wait });
+  },
 };
+
+/**
+ * Suit les réunions tant que la page est affichée : `onEvent` reçoit chaque événement, et le hook rend le dernier
+ * niveau sonore de chaque réunion qui s’enregistre. Des événements perdus (`lost`) donnent un `changed` sans `id` :
+ * relire tout ce qui est affiché. Une lecture refusée ou en échec s’arrête et se dit (`error`) ; `retry` la relance.
+ */
+export function useMeetingsLive(onEvent: (event: MeetingEvent) => void): {
+  levels: Record<string, MeetingLevel>;
+  error: Error | undefined;
+  retry: () => void;
+} {
+  const latest = useRef(onEvent);
+  latest.current = onEvent;
+  const [levels, setLevels] = useState<Record<string, MeetingLevel>>({});
+  const [error, setError] = useState<Error | undefined>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      let cursor = 0;
+      // Après une reprise, ce qui est affiché peut avoir vieilli : un premier `changed` le fait relire.
+      let stale = attempt > 0;
+      while (active) {
+        try {
+          const found = await meetings.watch(cursor, cursor === 0 ? 0 : 20);
+          if (!active) return;
+          setError(undefined);
+          if (found.lost || stale) latest.current({ name: "changed", payload: null });
+          stale = false;
+          for (const event of found.events) latest.current(event);
+          setLevels((current) => (sameValue(current, found.levels) ? current : found.levels));
+          cursor = found.cursor;
+        } catch (failure) {
+          if (active) setError(failure instanceof Error ? failure : new Error(String(failure)));
+          return;
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
+  return { levels, error, retry };
+}
 
 // --- Documents ------------------------------------------------------------------------------------------------
 

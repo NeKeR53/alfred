@@ -302,7 +302,7 @@ fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
         Err(failure) => {
             let error = model_error(unsupported(&EMBEDDING, &embedding, &failure.into_error().message));
             lock().damaged = Some(error.message.clone());
-            state.emit(EVENT, Value::Null);
+            crate::meetings::live::emit(&state, EVENT, Value::Null);
             Err(error)
         }
     }
@@ -383,7 +383,7 @@ where
                 lock().downloading = Some((offset + received, SEGMENTATION_BYTES + EMBEDDING_BYTES));
                 if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 2 * 1024 * 1024 {
                     notified.store(received, std::sync::atomic::Ordering::Relaxed);
-                    notifier.emit(EVENT, Value::Null);
+                    crate::meetings::live::emit(&notifier, EVENT, Value::Null);
                 }
             })
             .await;
@@ -400,7 +400,7 @@ where
                 current.loaded = None;
             }
         }
-        state.emit(EVENT, Value::Null);
+        crate::meetings::live::emit(&state, EVENT, Value::Null);
         if result.is_ok() {
             done(state).await;
         }
