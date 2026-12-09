@@ -381,6 +381,10 @@ pub struct IndexDecl {
     pub key: String,
     /// Colonnes de texte indexées.
     pub columns: Vec<String>,
+    /// Colonnes qui portent l’identifiant d’un fichier du module (ou une liste JSON d’identifiants) : le texte du
+    /// fichier (OCR compris) compte avec la ligne (`file_text.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 impl IndexDecl {

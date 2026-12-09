@@ -655,12 +655,17 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
     let [ai, au, ad] = trigger_names(module, &index.id).map(|name| quoted(&name));
     let target = quoted(&index.table);
     let (module_literal, id_literal) = (literal(module), literal(&index.id));
-    let watched = index.columns.iter().map(|column| quoted(column)).collect::<Vec<_>>().join(", ");
+    let watched = index.columns.iter().chain(&index.files).map(|column| quoted(column)).collect::<Vec<_>>().join(", ");
+    // Les fichiers cités partent en file : leur texte s’ajoute à la ligne quand il est lu (`file_text.rs`).
+    crate::file_text::ensure_table(db)?;
+    let enqueue = crate::file_text::enqueue_sql(module, &index.files);
     db.execute_batch(&format!(
         "CREATE TRIGGER {ai} AFTER INSERT ON {target} BEGIN
+           {enqueue}
            INSERT OR IGNORE INTO _alfred_vector_queue VALUES ({module_literal}, {id_literal}, new.rowid);
          END;
          CREATE TRIGGER {au} AFTER UPDATE OF {watched} ON {target} BEGIN
+           {enqueue}
            INSERT OR IGNORE INTO _alfred_vector_queue VALUES ({module_literal}, {id_literal}, new.rowid);
          END;
          CREATE TRIGGER {ad} AFTER DELETE ON {target} BEGIN
@@ -669,6 +674,7 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
          END;
          INSERT OR IGNORE INTO _alfred_vector_queue SELECT {module_literal}, {id_literal}, rowid FROM {target};"
     ))?;
+    crate::file_text::enqueue_existing(db, module, index)?;
     Ok(())
 }
 
@@ -695,7 +701,7 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
     if index.columns.is_empty() {
         return Err("Un index sémantique nomme au moins une colonne (`columns`).".into());
     }
-    for column in index.columns.iter().chain(std::iter::once(&index.key().to_string())) {
+    for column in index.columns.iter().chain(&index.files).chain(std::iter::once(&index.key().to_string())) {
         if !existing.contains(column) {
             return Err(format!("La colonne « {column} » n’existe pas dans « {} ».", index.table));
         }
@@ -799,8 +805,13 @@ pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppRe
         for (module, idx, row_id) in &batch {
             let declaration = space.module(module).ok().and_then(|manifest| manifest.semantic.into_iter().find(|index| &index.id == idx));
             let text: Option<String> = declaration.and_then(|index| {
-                let columns = index.columns.iter().map(|column| format!("COALESCE(CAST({} AS TEXT), '')", quoted(column))).collect::<Vec<_>>().join(" || char(10) || ");
-                db.query_row(&format!("SELECT {columns} FROM {} WHERE rowid = ?1", quoted(&index.table)), [row_id], |row| row.get(0)).ok()
+                let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", quoted(column))).collect::<Vec<_>>();
+                // Le texte des fichiers cités, une fois lu, suit celui des colonnes.
+                if !index.files.is_empty() {
+                    columns.push(crate::file_text::text_sql(module, &index.files, "t."));
+                }
+                let columns = columns.join(" || char(10) || ");
+                db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", quoted(&index.table)), [row_id], |row| row.get(0)).ok()
             });
             match text.map(|text: String| text.trim().chars().take(4_000).collect::<String>()).filter(|text| !text.is_empty()) {
                 Some(text) => {
@@ -849,10 +860,14 @@ fn declared(space: &Space, module: &str, index: &str) -> AppResult<IndexDecl> {
 }
 
 pub fn status(space: &Space, module: &str, index: &str) -> AppResult<Value> {
-    declared(space, module, index)?;
+    let declaration = declared(space, module, index)?;
     let db = crate::space_db::open(space)?;
     let (indexed, pending) = counts(&db, module, index)?;
-    Ok(json!({ "indexed": indexed, "pending": pending }))
+    let mut value = json!({ "indexed": indexed, "pending": pending });
+    if !declaration.files.is_empty() {
+        value["files"] = crate::file_text::counts(space, module)?;
+    }
+    Ok(value)
 }
 
 /// Les lignes les plus proches du sens de `text`, avec leur similarité (de -1 à 1, plus grand = plus proche).
@@ -1005,7 +1020,7 @@ mod tests {
         let manifest = ModuleManifest {
             id: "notes".into(),
             name: "Notes".into(),
-            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["titre".into(), "corps".into()] }],
+            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["titre".into(), "corps".into()], files: vec![] }],
             ..Default::default()
         };
         space.write_module(&manifest).unwrap();
@@ -1053,7 +1068,7 @@ mod tests {
         let manifest = ModuleManifest {
             id: "notes".into(),
             name: "Notes".into(),
-            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["corps".into()] }],
+            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["corps".into()], files: vec![] }],
             ..Default::default()
         };
         space.write_module(&manifest).unwrap();

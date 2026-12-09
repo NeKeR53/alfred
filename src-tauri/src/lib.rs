@@ -40,6 +40,7 @@ mod libraries;
 mod loading_ratchet;
 mod marketplace;
 mod mockups;
+mod file_text;
 mod model_files;
 mod module_events;
 mod module_files;
@@ -318,6 +319,7 @@ pub fn run() {
             module_events::start(state.clone());
             agents::watches::start(state.clone());
             module_semantic::start(state.clone());
+            file_text::start(state.clone());
             team_sync::start(state.clone());
             automations::start(state.clone());
             state_refresh::start(state.clone());

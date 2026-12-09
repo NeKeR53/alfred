@@ -196,7 +196,8 @@ pub fn read(space: &Space, module: &str, id: &str) -> AppResult<(FileInfo, Vec<u
 
 pub fn remove(space: &Space, module: &str, id: &str) -> AppResult<()> {
     std::fs::remove_dir_all(file_dir(space, module, id)?)?;
-    Ok(())
+    // Son texte quitte les index qui le citaient.
+    crate::file_text::forget(space, module, id)
 }
 
 /// Adresse `data:` d’une image, pour l’afficher dans une page (les images extérieures y sont bloquées).

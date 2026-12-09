@@ -224,9 +224,25 @@ impl Reader {
     }
 }
 
+/// La lecture passe après le reste de l’ordinateur : elle sert surtout en arrière-plan (index des fichiers).
+fn lower_priority() {
+    #[cfg(unix)]
+    // SAFETY : change seulement la priorité de ce processus.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+    #[cfg(windows)]
+    // SAFETY : pseudo-poignée du processus courant, toujours valide.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS};
+        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+    }
+}
+
 /// Le processus de lecture, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     let [detection, recognition] = &args[..] else { return 2 };
+    lower_priority();
     crate::compute_worker::serve(
         || Ok((load_reader(Path::new(detection), Path::new(recognition))?, "processeur".to_string())),
         |reader, args| Ok(reader.answer(args)),
@@ -443,6 +459,10 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
             }
         }
         state.emit("ocr:changed", Value::Null);
+        if result.is_ok() {
+            // Les fichiers des index qui attendaient l’OCR sont relus.
+            crate::file_text::kick();
+        }
     });
     Ok(())
 }
