@@ -30,6 +30,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
          CREATE TABLE IF NOT EXISTS agent_scopes (
            conversation TEXT PRIMARY KEY, module TEXT NOT NULL, functions TEXT NOT NULL);",
     )?;
+    crate::meetings::store::migrate(db)?;
     Ok(())
 }
 

@@ -1,0 +1,1006 @@
+//! Réunions : enregistrer (micro et son du système) ou importer un fichier audio ou vidéo, transcrire au fil de
+//! l’eau, séparer et nommer les voix, garder le compte rendu, exporter et chercher.
+//!
+//! **Chemin de chargement** : la liste et une réunion se lisent dans la base d’Alfred (rapide, sur un fil bloquant).
+//! L’enregistrement, la transcription et la séparation des voix tournent en tâches de fond ; la page suit leurs
+//! événements : `meetings:changed` (une réunion change d’état), `meetings:segment` (un passage transcrit),
+//! `meetings:level` (niveaux du micro et du système, 10 fois par seconde). Une panne du transcripteur ou de la
+//! séparation des voix n’arrête pas l’enregistrement : la réunion garde son son et dit ce qui a manqué.
+//!
+//! **Mémoire bornée** : le son va dans un WAV écrit au fil de l’eau ; le découpeur ne garde que des niveaux ; la
+//! transcription relit chaque morceau (25 s au plus) dans le fichier.
+
+pub mod audio_file;
+pub mod capture;
+pub mod chunker;
+pub mod diarize;
+pub mod live;
+pub mod providers;
+pub mod store;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+
+use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::permissions::Subject;
+use crate::state::AppState;
+use crate::voice::stt::Transcriber;
+
+use chunker::{Chunk, Chunker};
+use providers::Diarization;
+
+const SETTING: &str = "meetings";
+pub const CHANGED: &str = "meetings:changed";
+pub const SEGMENT: &str = "meetings:segment";
+pub const LEVEL: &str = "meetings:level";
+/// Une voix enregistrée est reconnue au-dessus de cette similarité cosinus avec l’empreinte d’un locuteur.
+pub const VOICE_MATCH: f32 = 0.6;
+const SAMPLE_RATE: u64 = 16_000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Modèle de transcription local (un niveau de `dictation_models`).
+    pub model: String,
+    /// Langue parlée (`fr`, `en`… ; `auto` : détectée).
+    pub language: String,
+    /// Enregistrer aussi le son du système (les autres participants d’une visio).
+    pub system_audio: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { model: "large-v3-turbo".into(), language: "fr".into(), system_audio: true }
+    }
+}
+
+fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+}
+
+pub fn settings(state: &AppState) -> AppResult<Settings> {
+    Ok(crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+}
+
+fn save_settings(state: &AppState, settings: &Settings) -> AppResult<()> {
+    crate::voice::dictation_models::find(&settings.model).ok_or_else(|| AppError::new(format!("Modèle de transcription inconnu : {}.", settings.model)))?;
+    crate::app_db::set_setting(&*db(state)?, SETTING, &serde_json::to_value(settings)?)
+}
+
+/// Les modèles de transcription (téléchargés ou non) et celui de la séparation des voix.
+fn models(state: &AppState) -> AppResult<Value> {
+    let settings = settings(state)?;
+    let mut transcription = crate::voice::dictation_models::status(Some(&settings.model), Path::new(""));
+    transcription["recommended"] = json!("large-v3-turbo");
+    transcription["recommendedReason"] = json!("Conseillé pour les réunions : précis en français, rapide sur la carte graphique.");
+    Ok(json!({ "settings": settings, "transcription": transcription, "diarization": diarize::model_status(state) }))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dossier et fichiers d’une réunion
+// ---------------------------------------------------------------------------------------------------------------
+
+fn dir(state: &AppState, id: &str) -> PathBuf {
+    state.data_dir.join("meetings").join(id)
+}
+
+pub fn audio_path(state: &AppState, id: &str) -> PathBuf {
+    dir(state, id).join("audio.wav")
+}
+
+fn valid_id(id: &str) -> AppResult<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(store::not_found());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Activité : enregistrement et traitements en cours
+// ---------------------------------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Activity {
+    /// La réunion en cours d’enregistrement, et de quoi l’arrêter.
+    recording: Option<(String, Arc<AtomicBool>)>,
+    /// Réunions en cours de traitement (transcription, import, séparation des voix), et leur avancement.
+    busy: std::collections::HashMap<String, f32>,
+    /// Imports à annuler.
+    cancelled: std::collections::HashSet<String>,
+}
+
+fn activity() -> std::sync::MutexGuard<'static, Activity> {
+    static ACTIVITY: OnceLock<Mutex<Activity>> = OnceLock::new();
+    ACTIVITY.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn changed(state: &AppState, id: &str) {
+    live::emit(state, CHANGED, json!({ "id": id }));
+}
+
+fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
+    if let Ok(db) = db(state) {
+        let _ = store::set_status(&db, id, status, error);
+    }
+    changed(state, id);
+}
+
+fn add_notice(state: &AppState, id: &str, notice: &str) {
+    if let Ok(db) = db(state) {
+        let current: Option<String> = store::get(&db, id).ok().and_then(|m| m["notice"].as_str().map(str::to_string));
+        let text = match current {
+            Some(current) if current.contains(notice) => current,
+            Some(current) => format!("{current}\n{notice}"),
+            None => notice.to_string(),
+        };
+        let _ = store::set_notice(&db, id, Some(&text));
+    }
+    changed(state, id);
+}
+
+/// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi.
+fn local_transcriber(settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
+    let level = crate::voice::dictation_models::find(&settings.model)
+        .ok_or_else(|| AppError::new(format!("Modèle de transcription inconnu : {}.", settings.model)))?;
+    let path = level.path().ok_or_else(|| {
+        AppError::new(format!("Le modèle {} n’est pas téléchargé : téléchargez-le depuis la page Réunions.", level.label))
+    })?;
+    let config = crate::voice::VoiceConfig { whisper_model: path, language: settings.language.clone(), ..Default::default() };
+    let dictation = crate::voice::dictation::LocalDictation::new(&config).map_err(|error| AppError::new(error.to_string()))?;
+    Ok(Arc::new(Owned(Arc::new(dictation))))
+}
+
+/// Un processus de dictée propre aux réunions, arrêté quand plus personne ne s’en sert.
+struct Owned(Arc<crate::voice::dictation::LocalDictation>);
+
+impl Transcriber for Owned {
+    fn transcribe(&self, samples: Vec<f32>) -> crate::voice::stt::BoxFuture<'_, Result<String, crate::voice::VoiceError>> {
+        self.0.transcribe(samples)
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        let dictation = self.0.clone();
+        crate::blocking::spawn(async move { dictation.shutdown().await });
+    }
+}
+
+/// Transcrit les morceaux au fur et à mesure qu’ils arrivent, dans l’ordre. Rend quand le canal se ferme.
+async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppResult<Arc<dyn Transcriber>>, mut chunks: mpsc::UnboundedReceiver<Chunk>) {
+    let wav = audio_path(&state, &id);
+    let transcriber = match transcriber {
+        Ok(transcriber) => Some(transcriber),
+        Err(error) => {
+            add_notice(&state, &id, &format!("Transcription impossible : {}", error.message));
+            None
+        }
+    };
+    let mut failures = 0;
+    while let Some(chunk) = chunks.recv().await {
+        let Some(transcriber) = transcriber.as_ref() else { continue };
+        let path = wav.clone();
+        let samples = match tokio::task::spawn_blocking(move || audio_file::read_range(&path, chunk.start, chunk.end)).await {
+            Ok(Ok(samples)) => samples,
+            _ => continue,
+        };
+        match transcriber.transcribe(samples).await {
+            Ok(text) if chunker::is_hallucination(&text) => {}
+            Ok(text) => {
+                let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
+                let added = db(&state).and_then(|db| store::add_segment(&db, &id, start_ms, end_ms, &text));
+                if let Ok(idx) = added {
+                    live::emit(&state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
+                }
+            }
+            Err(error) => {
+                failures += 1;
+                log::warn!("Réunion {id} : morceau non transcrit ({error})");
+                if failures == 1 {
+                    add_notice(&state, &id, &format!("Des passages n’ont pas pu être transcrits : {error}."));
+                }
+            }
+        }
+    }
+}
+
+/// Après l’enregistrement ou l’import : séparation des voix, puis réunion prête.
+async fn finish(state: Arc<AppState>, id: String) {
+    live::forget_level(&id);
+    let language = settings(&state).map(|s| s.language).unwrap_or_else(|_| "fr".into());
+    set_status(&state, &id, "diarizing", None);
+    if let Err(error) = run_diarization(&state, &id, &language).await {
+        add_notice(&state, &id, &format!("Voix non séparées : {}", error.message));
+    }
+    activity().busy.remove(&id);
+    set_status(&state, &id, "ready", None);
+}
+
+async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> AppResult<()> {
+    let wav = audio_path(state, id);
+    if audio_file::samples(&wav) < SAMPLE_RATE * 2 {
+        return Ok(());
+    }
+    let diarizer = providers::diarizer(state, language).await?;
+    let notifier = state.clone();
+    let key = id.to_string();
+    let progress = move |done: f32| {
+        activity().busy.insert(key.clone(), done);
+        live::emit(&notifier, CHANGED, json!({ "id": key, "progress": done }));
+    };
+    let started = Instant::now();
+    let result = diarizer.diarize(&wav, &progress).await;
+    diarize::release();
+    let diarization = result?;
+    log::info!("Réunion {id} : voix séparées en {:.1} s ({} locuteurs)", started.elapsed().as_secs_f64(), diarization.embeddings.len().max(diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0)));
+    let state = state.clone();
+    let id = id.to_string();
+    tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
+}
+
+/// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées.
+pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization) -> AppResult<()> {
+    let mut db = db(state)?;
+    let spans = store::segment_spans(&db, id)?;
+    let assignments: Vec<(i64, Option<i64>)> = spans
+        .iter()
+        .map(|(idx, start, end)| (*idx, diarize::cluster::speaker_of(&diarization.turns, *start as f64 / 1000.0, *end as f64 / 1000.0).map(|s| s as i64)))
+        .collect();
+    let count = diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0).max(diarization.embeddings.len());
+    let mut speech = vec![0u64; count];
+    for turn in &diarization.turns {
+        speech[turn.speaker] += ((turn.end - turn.start) * 1000.0) as u64;
+    }
+    let names = recognize(&store::voices(&db)?, &diarization.embeddings);
+    let speakers: Vec<store::Speaker> = (0..count)
+        .map(|s| store::Speaker {
+            speaker: s as i64,
+            name: names.get(s).cloned().flatten().map(|(_, name)| name),
+            voice: names.get(s).cloned().flatten().map(|(voice, _)| voice),
+            embedding: diarization.embeddings.get(s).cloned().unwrap_or_default(),
+            speech_ms: speech[s],
+        })
+        .collect();
+    store::replace_speakers(&mut db, id, &speakers, &assignments)?;
+    Ok(())
+}
+
+/// Les voix enregistrées reconnues parmi les locuteurs : chaque voix va au plus à un locuteur, le plus proche
+/// d’abord, au-dessus de [`VOICE_MATCH`]. Rend `(voix, nom)` par locuteur.
+pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>]) -> Vec<Option<(String, String)>> {
+    let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+    for (s, embedding) in embeddings.iter().enumerate() {
+        for (v, voice) in voices.iter().enumerate() {
+            let similarity = diarize::cluster::cosine(embedding, &voice.embedding);
+            if similarity >= VOICE_MATCH {
+                pairs.push((similarity, s, v));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out = vec![None; embeddings.len()];
+    let mut used = vec![false; voices.len()];
+    for (_, s, v) in pairs {
+        if out[s].is_none() && !used[v] {
+            used[v] = true;
+            out[s] = Some((voices[v].id.clone(), voices[v].name.clone()));
+        }
+    }
+    out
+}
+
+fn new_id() -> String {
+    let now = chrono::Local::now();
+    format!("{}-{}", now.format("%Y%m%d-%H%M%S"), &uuid::Uuid::new_v4().simple().to_string()[..6])
+}
+
+fn default_title(prefix: &str) -> String {
+    format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M"))
+}
+
+/// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro est ouvert quand elle revient.
+async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppResult<Value> {
+    if let Some((id, _)) = activity().recording.clone() {
+        return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
+    }
+    let settings = settings(state)?;
+    let id = new_id();
+    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    let opened = {
+        let system = settings.system_audio;
+        tokio::task::spawn_blocking(move || capture::open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
+    }
+    .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}.")))?;
+    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title("Réunion"));
+    {
+        let db = db(state)?;
+        store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &settings.model })?;
+        if let Err(reason) = &opened.system {
+            store::set_notice(&db, &id, Some(&format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")))?;
+        }
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    activity().recording = Some((id.clone(), stop.clone()));
+    activity().busy.insert(id.clone(), 0.0);
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let (transcriber, _) = match providers::transcriber(state, &settings.language, || local_transcriber(&settings)).await {
+        Ok((transcriber, label)) => (Ok(transcriber), label),
+        Err(error) => (Err(error), String::new()),
+    };
+    let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
+    let recorder_state = state.clone();
+    let recorder_id = id.clone();
+    std::thread::Builder::new()
+        .name("alfred-meeting-recorder".into())
+        .spawn(move || {
+            let result = record(&recorder_state, &recorder_id, opened, &stop, &sender);
+            drop(sender);
+            if let Err(error) = &result {
+                add_notice(&recorder_state, &recorder_id, &format!("Enregistrement interrompu : {error}"));
+            }
+            activity().recording = None;
+            set_status(&recorder_state, &recorder_id, "transcribing", None);
+            let state = recorder_state.clone();
+            crate::blocking::spawn(async move {
+                let _ = transcription.await;
+                finish(state, recorder_id).await;
+            });
+        })
+        .map_err(|error| AppError::new(error.to_string()))?;
+    changed(state, &id);
+    let db = db(state)?;
+    store::get(&db, &id)
+}
+
+/// La boucle d’enregistrement : toutes les 100 ms, mélange, écrit et découpe. Rend à l’arrêt.
+fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool, chunks: &mpsc::UnboundedSender<Chunk>) -> Result<(), String> {
+    let mut mix = audio_file::create(&audio_path(state, id), 1)?;
+    let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
+    let mut chunker = Chunker::new();
+    let mut total = 0u64;
+    let mut last_flush = Instant::now();
+    let mut last_reported_error = 0;
+    let system = opened.system.as_ref().ok().cloned();
+    let mut silent_system = 0u64;
+    let result = loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let stopping = stop.load(Ordering::SeqCst);
+        let (mic, other) = capture::drain(&opened.mic, system.as_ref());
+        let mixed = capture::mix(&mic, &other);
+        let mut write = || -> Result<(), hound::Error> {
+            for (i, sample) in mixed.iter().enumerate() {
+                mix.write_sample(audio_file::to_i16(*sample))?;
+                tracks.write_sample(audio_file::to_i16(mic[i]))?;
+                tracks.write_sample(audio_file::to_i16(other[i]))?;
+            }
+            Ok(())
+        };
+        if let Err(error) = write() {
+            break Err(format!("écriture du son impossible : {error}"));
+        }
+        total += mixed.len() as u64;
+        if system.is_some() && capture::rms(&other) < 1e-6 {
+            silent_system += mixed.len() as u64;
+        }
+        let done = chunker.push(&mixed);
+        if !done.is_empty() || last_flush.elapsed() > Duration::from_secs(5) {
+            // Le morceau doit être sur le disque avant que la transcription le relise.
+            if let Err(error) = mix.flush().and_then(|()| tracks.flush()) {
+                break Err(format!("écriture du son impossible : {error}"));
+            }
+            last_flush = Instant::now();
+        }
+        for chunk in done {
+            let _ = chunks.send(chunk);
+        }
+        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
+        let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
+        if errors.len() > last_reported_error {
+            last_reported_error = errors.len();
+            log::warn!("Réunion {id} : {}", errors.join(" ; "));
+        }
+        if stopping {
+            break Ok(());
+        }
+    };
+    opened.stop();
+    let last = chunker.finish();
+    let finalized = mix.finalize().and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
+    if let Some(chunk) = last {
+        let _ = chunks.send(chunk);
+    }
+    if let Ok(db) = db(state) {
+        let _ = store::set_duration(&db, id, total * 1000 / SAMPLE_RATE);
+    }
+    // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend
+    // alors du silence au lieu d’une erreur).
+    if system.is_some() && total > SAMPLE_RATE * 60 && silent_system * 10 >= total * 9 {
+        add_notice(state, id, "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.");
+    }
+    result.and(finalized)
+}
+
+fn stop_recording(state: &AppState) -> AppResult<Value> {
+    let Some((id, stop)) = activity().recording.clone() else {
+        return Err(AppError::new("Aucune réunion n’est en cours d’enregistrement."));
+    };
+    stop.store(true, Ordering::SeqCst);
+    store::get(&*db(state)?, &id)
+}
+
+/// Importe un fichier audio ou vidéo : copie décodée en WAV, transcription pendant le décodage, puis voix.
+async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> AppResult<Value> {
+    if !path.is_file() {
+        return Err(AppError::new(format!("Fichier introuvable : {}.", path.display())));
+    }
+    let settings = settings(state)?;
+    let id = new_id();
+    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    let title = title
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
+        .unwrap_or_else(|| default_title("Import"));
+    store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &settings.model })?;
+    activity().busy.insert(id.clone(), 0.0);
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let transcriber = providers::transcriber(state, &settings.language, || local_transcriber(&settings)).await.map(|(t, _)| t);
+    let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
+    let worker_state = state.clone();
+    let worker_id = id.clone();
+    crate::blocking::spawn(async move {
+        let state = worker_state.clone();
+        let key = worker_id.clone();
+        let output = audio_path(&state, &key);
+        let decoded = tokio::task::spawn_blocking(move || {
+            let mut chunker = Chunker::new();
+            let mut last_emit = Instant::now();
+            let mut total = 0u64;
+            let result = audio_file::import(&path, &output, |samples| {
+                total += samples.len() as u64;
+                for chunk in chunker.push(samples) {
+                    let _ = sender.send(chunk);
+                }
+                if last_emit.elapsed() > Duration::from_millis(500) {
+                    last_emit = Instant::now();
+                    live::emit(&state, LEVEL, json!({ "id": key, "elapsedMs": total * 1000 / SAMPLE_RATE }));
+                }
+                !activity().cancelled.contains(&key)
+            });
+            if let Some(chunk) = chunker.finish() {
+                let _ = sender.send(chunk);
+            }
+            result
+        })
+        .await
+        .unwrap_or_else(|_| Err("import interrompu".into()));
+        let state = worker_state;
+        match decoded {
+            Ok(total) => {
+                if let Ok(db) = db(&state) {
+                    let _ = store::set_duration(&db, &worker_id, total * 1000 / SAMPLE_RATE);
+                }
+                set_status(&state, &worker_id, "transcribing", None);
+                let _ = transcription.await;
+                finish(state, worker_id).await;
+            }
+            Err(error) => {
+                transcription.abort();
+                activity().busy.remove(&worker_id);
+                activity().cancelled.remove(&worker_id);
+                set_status(&state, &worker_id, "failed", Some(&format!("Import impossible : {error}.")));
+            }
+        }
+    });
+    changed(state, &id);
+    store::get(&*db(state)?, &id)
+}
+
+/// Relance la séparation des voix d’une réunion terminée.
+fn rediarize(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
+    valid_id(id)?;
+    let meeting = store::get(&*db(state)?, id)?;
+    if activity().busy.contains_key(id) {
+        return Err(AppError::new("Cette réunion est encore en cours de traitement."));
+    }
+    if meeting["status"] == "failed" {
+        return Err(AppError::new("Cette réunion n’a pas de son exploitable."));
+    }
+    activity().busy.insert(id.to_string(), 0.0);
+    if let Ok(db) = db(state) {
+        let _ = store::set_notice(&db, id, None);
+    }
+    crate::blocking::spawn(finish(state.clone(), id.to_string()));
+    Ok(meeting)
+}
+
+fn get(state: &AppState, id: &str) -> AppResult<Value> {
+    valid_id(id)?;
+    let db = db(state)?;
+    let mut meeting = store::get(&db, id)?;
+    meeting["segments"] = json!(store::segments(&db, id)?);
+    meeting["speakers"] = json!(store::speakers(&db, id)?);
+    meeting["progress"] = json!(activity().busy.get(id).copied());
+    Ok(meeting)
+}
+
+fn list(state: &AppState) -> AppResult<Value> {
+    let rows = store::list(&*db(state)?)?;
+    let busy = activity().busy.clone();
+    Ok(json!(rows
+        .into_iter()
+        .map(|mut row| {
+            let progress = row["id"].as_str().and_then(|id| busy.get(id).copied());
+            row["progress"] = json!(progress);
+            if let Some(object) = row.as_object_mut() {
+                object.remove("summary");
+            }
+            row
+        })
+        .collect::<Vec<_>>()))
+}
+
+fn delete(state: &AppState, id: &str) -> AppResult<Value> {
+    valid_id(id)?;
+    if activity().recording.as_ref().is_some_and(|(current, _)| current == id) {
+        return Err(AppError::new("Arrêtez l’enregistrement avant de supprimer la réunion."));
+    }
+    if activity().busy.contains_key(id) {
+        activity().cancelled.insert(id.to_string());
+        return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
+    }
+    store::delete(&mut *db(state)?, id)?;
+    // Le son part à la corbeille du système, jamais définitivement.
+    let folder = dir(state, id);
+    if folder.exists() {
+        if let Err(error) = trash::delete(&folder) {
+            log::warn!("Réunion {id} : dossier pas mis à la corbeille ({error})");
+        }
+    }
+    changed(state, id);
+    Ok(Value::Null)
+}
+
+/// Nomme un locuteur. `remember` : sa voix est enregistrée pour être reconnue aux réunions suivantes (moyenne avec
+/// les empreintes déjà gardées sous ce nom).
+fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: bool) -> AppResult<Value> {
+    valid_id(id)?;
+    let db = db(state)?;
+    let name = name.trim();
+    let embedding = store::speaker_embedding(&db, id, speaker)?;
+    if name.is_empty() {
+        store::set_speaker(&db, id, speaker, None, None)?;
+    } else if remember {
+        let embedding = embedding.ok_or_else(|| AppError::new("Ce locuteur n’a pas d’empreinte de voix (séparation faite par un service distant) : son nom est gardé pour cette réunion seulement."))?;
+        let voices = store::voices(&db)?;
+        let voice = match voices.into_iter().find(|voice| voice.name.to_lowercase() == name.to_lowercase()) {
+            Some(mut voice) => {
+                let weight = voice.samples as f32;
+                let mut mean: Vec<f32> = voice.embedding.iter().zip(&embedding).map(|(a, b)| a * weight + b).collect();
+                diarize::cluster::normalize(&mut mean);
+                voice.embedding = mean;
+                voice.samples += 1;
+                voice.name = name.to_string();
+                voice
+            }
+            None => {
+                let mut embedding = embedding;
+                diarize::cluster::normalize(&mut embedding);
+                store::Voice { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), embedding, samples: 1 }
+            }
+        };
+        store::save_voice(&db, &voice)?;
+        store::set_speaker(&db, id, speaker, Some(name), Some(&voice.id))?;
+    } else {
+        store::set_speaker(&db, id, speaker, Some(name), None)?;
+    }
+    drop(db);
+    changed(state, id);
+    get(state, id)
+}
+
+fn voices(state: &AppState) -> AppResult<Value> {
+    let db = db(state)?;
+    let voices = store::voices(&db)?;
+    Ok(json!(voices.iter().map(|voice| json!({ "id": voice.id, "name": voice.name, "samples": voice.samples })).collect::<Vec<_>>()))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compte rendu et export
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Le compte rendu doit avoir cette forme (celle du schéma demandé au modèle par la page).
+fn check_summary(summary: &Value) -> AppResult<()> {
+    let ok = summary["summary"].is_string()
+        && summary["decisions"].as_array().is_some_and(|items| items.iter().all(Value::is_string))
+        && summary["actions"].as_array().is_some_and(|items| items.iter().all(|a| a["task"].is_string()));
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::new("Compte rendu mal formé : il faut `summary`, `decisions` (textes) et `actions` (`owner`, `task`, `due`)."))
+    }
+}
+
+fn clock(ms: i64) -> String {
+    let seconds = ms / 1000;
+    if seconds >= 3600 {
+        format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    } else {
+        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+/// Les blocs du document exporté : en-tête, compte rendu, puis la transcription par locuteur.
+pub fn export_blocks(meeting: &Value) -> Vec<crate::documents::Block> {
+    use crate::documents::Block;
+    let mut blocks = Vec::new();
+    let speakers: std::collections::HashMap<i64, String> = meeting["speakers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some((s["speaker"].as_i64()?, s["name"].as_str()?.to_string())))
+        .collect();
+    let date = meeting["createdAt"].as_str().unwrap_or_default().get(..10).unwrap_or_default().to_string();
+    let mut header = format!("Le {date}, durée {}", clock(meeting["durationMs"].as_i64().unwrap_or(0)));
+    if !speakers.is_empty() {
+        let mut names: Vec<&String> = speakers.values().collect();
+        names.sort();
+        header.push_str(&format!(". Participants : {}", names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    blocks.push(Block::Paragraph { text: format!("{header}.") });
+    let summary = &meeting["summary"];
+    if summary.is_object() {
+        blocks.push(Block::Heading { text: "Résumé".into(), level: 2 });
+        blocks.push(Block::Paragraph { text: summary["summary"].as_str().unwrap_or_default().to_string() });
+        let decisions: Vec<String> = summary["decisions"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(str::to_string)).collect();
+        if !decisions.is_empty() {
+            blocks.push(Block::Heading { text: "Décisions".into(), level: 2 });
+            blocks.push(Block::List { items: decisions, ordered: false });
+        }
+        let actions: Vec<Vec<Value>> = summary["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| vec![json!(a["owner"].as_str().unwrap_or("")), json!(a["task"].as_str().unwrap_or("")), json!(a["due"].as_str().unwrap_or(""))])
+            .collect();
+        if !actions.is_empty() {
+            blocks.push(Block::Heading { text: "Actions".into(), level: 2 });
+            blocks.push(Block::Table { columns: vec!["Qui".into(), "Quoi".into(), "Échéance".into()], rows: actions, widths: vec![1.0, 3.0, 1.0] });
+        }
+    }
+    blocks.push(Block::Heading { text: "Transcription".into(), level: 2 });
+    for segment in meeting["segments"].as_array().into_iter().flatten() {
+        let who = segment["speaker"].as_i64().and_then(|s| speakers.get(&s)).map(|name| format!(" {name} :")).unwrap_or_default();
+        blocks.push(Block::Paragraph { text: format!("[{}]{who} {}", clock(segment["startMs"].as_i64().unwrap_or(0)), segment["text"].as_str().unwrap_or_default()) });
+    }
+    blocks
+}
+
+/// Le document d’une réunion : nom de fichier, type et contenu.
+fn export_bytes(state: &AppState, id: &str, format: &str) -> AppResult<(String, &'static str, Vec<u8>)> {
+    let meeting = get(state, id)?;
+    let title = meeting["title"].as_str().unwrap_or("Réunion").to_string();
+    let blocks = export_blocks(&meeting);
+    let (mime, bytes) = match format {
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", crate::office::render_docx(Some(&title), &blocks)?),
+        "pdf" => ("application/pdf", crate::documents::render_pdf(Some(&title), &blocks)),
+        "md" => ("text/markdown", markdown(&title, &blocks).into_bytes()),
+        other => return Err(AppError::new(format!("Format d’export inconnu : {other} (docx, pdf ou md)."))),
+    };
+    let safe: String = title.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    Ok((format!("{}.{format}", safe.trim()), mime, bytes))
+}
+
+fn export(state: &AppState, id: &str, format: &str, path: &Path) -> AppResult<Value> {
+    let (_, _, bytes) = export_bytes(state, id, format)?;
+    std::fs::write(path, &bytes).map_err(|error| AppError::new(format!("Export impossible : {error}.")))?;
+    Ok(json!({ "path": path, "bytes": bytes.len() }))
+}
+
+fn markdown(title: &str, blocks: &[crate::documents::Block]) -> String {
+    use crate::documents::Block;
+    let mut out = format!("# {title}\n\n");
+    for block in blocks {
+        match block {
+            Block::Heading { text, level } => out.push_str(&format!("{} {text}\n\n", "#".repeat(usize::from(*level) + 1))),
+            Block::Paragraph { text } => out.push_str(&format!("{text}\n\n")),
+            Block::List { items, .. } => {
+                items.iter().for_each(|item| out.push_str(&format!("- {item}\n")));
+                out.push('\n');
+            }
+            Block::Table { columns, rows, .. } => {
+                out.push_str(&format!("| {} |\n|{}|\n", columns.join(" | "), " --- |".repeat(columns.len())));
+                for row in rows {
+                    out.push_str(&format!("| {} |\n", row.iter().map(|v| v.as_str().unwrap_or_default().replace('|', "/")).collect::<Vec<_>>().join(" | ")));
+                }
+                out.push('\n');
+            }
+            Block::PageBreak => {}
+        }
+    }
+    out
+}
+
+/// La transcription en texte, pour le compte rendu (locuteurs nommés, instants).
+fn transcript_text(meeting: &Value) -> String {
+    let speakers: std::collections::HashMap<i64, String> = meeting["speakers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some((s["speaker"].as_i64()?, s["name"].as_str()?.to_string())))
+        .collect();
+    meeting["segments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|segment| {
+            let who = segment["speaker"].as_i64().and_then(|s| speakers.get(&s)).cloned().unwrap_or_else(|| "?".into());
+            format!("[{}] {who} : {}", clock(segment["startMs"].as_i64().unwrap_or(0)), segment["text"].as_str().unwrap_or_default())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Commandes
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Une lecture sur un fil bloquant : la base ne retient jamais le fil de l’interface.
+async fn blocking<T: Send + 'static>(state: &Arc<AppState>, work: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || work(&state)).await.map_err(|_| AppError::new("Réunions indisponibles."))?
+}
+
+pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    if let Some(result) = diarize::handle(state, command, args).await {
+        return Some(result);
+    }
+    let args = args.clone();
+    let result = match command {
+        "meetings.list" => blocking(state, list).await,
+        "meetings.get" => match arg::<String>(&args, "id") {
+            Ok(id) => blocking(state, move |state| get(state, &id)).await,
+            Err(error) => Err(error),
+        },
+        "meetings.transcript" => match arg::<String>(&args, "id") {
+            Ok(id) => blocking(state, move |state| get(state, &id).map(|m| json!({ "text": transcript_text(&m), "title": m["title"] }))).await,
+            Err(error) => Err(error),
+        },
+        "meetings.search" => match arg::<String>(&args, "text") {
+            Ok(text) => {
+                let limit = opt_arg::<usize>(&args, "limit").ok().flatten().unwrap_or(50).min(200);
+                blocking(state, move |state| store::search(&*db(state)?, &text, limit).map(Value::from)).await
+            }
+            Err(error) => Err(error),
+        },
+        "meetings.settings.get" | "meetings.models" => blocking(state, models).await,
+        "meetings.settings.set" => match arg::<Settings>(&args, "settings") {
+            Ok(settings) => blocking(state, move |state| save_settings(state, &settings).and_then(|()| models(state))).await,
+            Err(error) => Err(error),
+        },
+        "meetings.model.download" => match arg::<String>(&args, "level") {
+            Ok(level) => crate::voice::dictation_models::download(state.clone(), &level, |state, level| async move {
+                // Le modèle téléchargé devient celui des réunions ; la dictée garde le sien.
+                if let Ok(mut current) = settings(&state) {
+                    current.model = level.to_string();
+                    let _ = save_settings(&state, &current);
+                }
+                live::emit(&state, CHANGED, json!({ "models": true }));
+            })
+            .and_then(|()| models(state)),
+            Err(error) => Err(error),
+        },
+        "meetings.record.start" => start_recording(state, opt_arg::<String>(&args, "title").ok().flatten()).await,
+        "meetings.record.stop" => blocking(state, stop_recording).await,
+        "meetings.recording" => Ok(json!(activity().recording.as_ref().map(|(id, _)| id.clone()))),
+        "meetings.import" => match arg::<String>(&args, "path") {
+            Ok(path) => import(state, PathBuf::from(path), opt_arg::<String>(&args, "title").ok().flatten()).await,
+            Err(error) => Err(error),
+        },
+        "meetings.rename" => match (arg::<String>(&args, "id"), arg::<String>(&args, "title")) {
+            (Ok(id), Ok(title)) if !title.trim().is_empty() => blocking(state, move |state| {
+                valid_id(&id)?;
+                store::rename(&*db(state)?, &id, title.trim())?;
+                changed(state, &id);
+                get(state, &id)
+            })
+            .await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+            _ => Err(AppError::new("Le titre ne peut pas être vide.")),
+        },
+        "meetings.delete" => match arg::<String>(&args, "id") {
+            Ok(id) => blocking(state, move |state| delete(state, &id)).await,
+            Err(error) => Err(error),
+        },
+        "meetings.diarize" => match arg::<String>(&args, "id") {
+            Ok(id) => rediarize(state, &id),
+            Err(error) => Err(error),
+        },
+        "meetings.speaker.rename" => match (arg::<String>(&args, "id"), arg::<i64>(&args, "speaker"), arg::<String>(&args, "name")) {
+            (Ok(id), Ok(speaker), Ok(name)) => {
+                let remember = opt_arg::<bool>(&args, "remember").ok().flatten().unwrap_or(true);
+                blocking(state, move |state| name_speaker(state, &id, speaker, &name, remember)).await
+            }
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+        },
+        "meetings.voices.list" => blocking(state, voices).await,
+        "meetings.voices.forget" => match arg::<String>(&args, "voice") {
+            Ok(voice) => blocking(state, move |state| {
+                store::forget_voice(&*db(state)?, &voice)?;
+                live::emit(state, CHANGED, json!({ "voices": true }));
+                voices(state)
+            })
+            .await,
+            Err(error) => Err(error),
+        },
+        "meetings.summary.set" => match (arg::<String>(&args, "id"), arg::<Value>(&args, "summary")) {
+            (Ok(id), Ok(summary)) => blocking(state, move |state| {
+                valid_id(&id)?;
+                check_summary(&summary)?;
+                store::set_summary(&*db(state)?, &id, &summary)?;
+                changed(state, &id);
+                get(state, &id)
+            })
+            .await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        },
+        "meetings.export" => match (arg::<String>(&args, "id"), arg::<String>(&args, "format"), arg::<String>(&args, "path")) {
+            (Ok(id), Ok(format), Ok(path)) => blocking(state, move |state| export(state, &id, &format, Path::new(&path))).await,
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+        },
+        // SDK : les réunions pour une page ou une fonction de module, avec l’accord de l’utilisateur. Lire, puis
+        // enregistrer et modifier, sont deux accords distincts.
+        command if command.starts_with("frame.meetings.") => frame(state, &command["frame.".len()..], args).await,
+        _ => return None,
+    };
+    Some(result)
+}
+
+/// Méthodes du SDK (`meetings.*`) qui ne font que lire.
+const READS: [&str; 7] = ["list", "get", "search", "watch", "models", "voices", "recording"];
+/// Méthodes qui enregistrent ou modifient.
+const WRITES: [&str; 16] = [
+    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "nameSpeaker", "forgetVoice", "setSummary", "export",
+    "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
+];
+
+/// Une méthode du SDK : l’accord, puis la commande du cœur. Seuls les champs prévus passent (le cadre les a déjà
+/// filtrés) ; un fichier se désigne par son identifiant dans les fichiers du module, jamais par un chemin.
+async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Value> {
+    let subject: Subject = arg(&args, "subject")?;
+    let method = method.to_string();
+    if READS.contains(&method.as_str()) {
+        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
+    } else if WRITES.contains(&method.as_str()) {
+        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
+        crate::permissions::ensure(state, &subject, "meetings:write", "enregistrer et modifier vos réunions").await?;
+    } else {
+        return Err(AppError::new(format!("Méthode inconnue : meetings.{method}")));
+    }
+    let call = |command: &str, fields: Value| {
+        let state = state.clone();
+        let command = command.to_string();
+        async move { Box::pin(handle(&state, &command, &fields)).await.unwrap_or_else(|| Err(AppError::new("Commande inconnue."))) }
+    };
+    let pick = |names: &[&str]| {
+        let mut fields = serde_json::Map::new();
+        for name in names {
+            if let Some(value) = args.get(*name) {
+                fields.insert((*name).to_string(), value.clone());
+            }
+        }
+        Value::Object(fields)
+    };
+    match method.as_str() {
+        "list" => call("meetings.list", json!({})).await,
+        "get" => {
+            let id: String = arg(&args, "id")?;
+            blocking(state, move |state| {
+                let mut meeting = get(state, &id)?;
+                meeting["transcript"] = json!(transcript_text(&meeting));
+                Ok(meeting)
+            })
+            .await
+        }
+        "search" => {
+            let text: String = arg(&args, "text")?;
+            let limit = opt_arg::<usize>(&args, "limit")?.unwrap_or(20).min(200);
+            blocking(state, move |state| store::search(&*db(state)?, &text, limit).map(Value::from)).await
+        }
+        "watch" => {
+            let after = opt_arg::<u64>(&args, "after")?.unwrap_or(0);
+            let wait = opt_arg::<f64>(&args, "wait")?.unwrap_or(0.0).clamp(0.0, live::MAX_WAIT.as_secs_f64());
+            Ok(live::watch(after, Duration::from_secs_f64(wait)).await)
+        }
+        "models" | "settings" => call("meetings.models", json!({})).await,
+        "voices" => call("meetings.voices.list", json!({})).await,
+        "recording" => call("meetings.recording", json!({})).await,
+        "transcript" => call("meetings.transcript", pick(&["id"])).await,
+        "start" => call("meetings.record.start", pick(&["title"])).await,
+        "stop" => call("meetings.record.stop", json!({})).await,
+        "import" => {
+            let file: String = arg(&args, "file")?;
+            let space = state.space()?;
+            let path = crate::module_files::path_of(&space, &subject.module, &file)?;
+            let title = crate::module_files::info(&space, &subject.module, &file)
+                .ok()
+                .map(|info| Path::new(&info.name).file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or(info.name));
+            let title: Option<String> = opt_arg::<String>(&args, "title")?.or(title);
+            import(state, path, title).await
+        }
+        // Fichiers choisis par l’utilisateur dans le sélecteur que montre la coquille (`meetings.pick`) : le cadre
+        // ne nomme jamais un chemin, et les fonctions n’ont pas cette méthode (`script_sdk`).
+        "importPaths" => {
+            let paths: Vec<String> = arg(&args, "paths")?;
+            let mut created = Vec::new();
+            for path in paths {
+                created.push(import(state, PathBuf::from(path), None).await?);
+            }
+            Ok(Value::Array(created))
+        }
+        "rename" | "nameSpeaker" | "setSummary" => {
+            let (command, fields) = match method.as_str() {
+                "rename" => ("meetings.rename", pick(&["id", "title"])),
+                "nameSpeaker" => ("meetings.speaker.rename", pick(&["id", "speaker", "name", "remember"])),
+                _ => ("meetings.summary.set", pick(&["id", "summary"])),
+            };
+            // La réunion rendue a la même forme que `get` : avec sa transcription en texte.
+            let mut meeting = call(command, fields).await?;
+            meeting["transcript"] = json!(transcript_text(&meeting));
+            Ok(meeting)
+        }
+        "remove" => call("meetings.delete", pick(&["id"])).await,
+        "diarize" => call("meetings.diarize", pick(&["id"])).await,
+        "forgetVoice" => call("meetings.voices.forget", pick(&["voice"])).await,
+        "saveSettings" => call("meetings.settings.set", pick(&["settings"])).await,
+        "downloadModel" => call("meetings.model.download", pick(&["level"])).await,
+        "downloadDiarization" => call("meetings.diarization.download", json!({})).await,
+        // Export : un fichier du module, que la page ouvre ou enregistre ailleurs (`files.open`, `files.export`).
+        _ => {
+            let id: String = arg(&args, "id")?;
+            let format: String = arg(&args, "format")?;
+            let module = subject.module.clone();
+            blocking(state, move |state| {
+                let (name, mime, bytes) = export_bytes(state, &id, &format)?;
+                let space = state.space()?;
+                Ok(json!(crate::module_files::save(&space, &module, &name, Some(mime), &bytes)?))
+            })
+            .await
+        }
+    }
+}
+
+/// Au démarrage d’Alfred : une réunion restée « en cours » (Alfred fermé pendant un enregistrement ou un
+/// traitement) garde son son ; elle est marquée prête avec un message, et sa séparation des voix peut être relancée.
+pub fn start(state: Arc<AppState>) {
+    crate::blocking::spawn(async move {
+        let state2 = state.clone();
+        let _ = tokio::task::spawn_blocking(move || -> AppResult<()> {
+            let db = db(&state2)?;
+            for meeting in store::list(&db)? {
+                let status = meeting["status"].as_str().unwrap_or_default();
+                if matches!(status, "recording" | "importing" | "transcribing" | "diarizing") {
+                    let id = meeting["id"].as_str().unwrap_or_default();
+                    let duration = audio_file::samples(&audio_path(&state2, id)) * 1000 / SAMPLE_RATE;
+                    store::set_duration(&db, id, duration)?;
+                    store::set_status(&db, id, "ready", None)?;
+                    store::set_notice(&db, id, Some("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin."))?;
+                }
+            }
+            Ok(())
+        })
+        .await;
+    });
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Fusionné par Tauri dans l'Info.plist de l'app : la dictée transcrit le micro sur ce Mac. -->
+<!-- Fusionné par Tauri dans l'Info.plist de l'app : la dictée et les réunions transcrivent le micro et le son du
+     système sur ce Mac. -->
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Alfred écoute le micro pendant une dictée, pour la transcrire sur cet ordinateur.</string>
+  <string>Alfred écoute le micro pendant une dictée ou une réunion, pour la transcrire sur cet ordinateur.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Alfred enregistre le son des autres participants d’une réunion en visio, pour la transcrire sur cet ordinateur.</string>
 </dict>
 </plist>

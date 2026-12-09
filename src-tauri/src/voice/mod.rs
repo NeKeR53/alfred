@@ -5,10 +5,10 @@
 //! ouvert peut le fermer. Une page de l’espace doit avoir l’accord de l’utilisateur (« le micro »), demandé une fois.
 //! La lecture, elle, est une file unique : une nouvelle lecture coupe la précédente.
 
-mod audio;
+pub(crate) mod audio;
 mod capture;
 mod config;
-mod dictation;
+pub(crate) mod dictation;
 mod engine;
 mod error;
 mod resample;
@@ -16,10 +16,10 @@ mod service;
 mod sentences;
 mod speech_model;
 mod speech_worker;
-mod stt;
+pub(crate) mod stt;
 mod stt_worker;
 mod tts;
-mod dictation_models;
+pub(crate) mod dictation_models;
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;

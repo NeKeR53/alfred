@@ -1,0 +1,370 @@
+//! Les réunions dans la base d’Alfred (hors de l’espace : elles sont à l’utilisateur, pas à un module) : la réunion,
+//! ses segments transcrits, ses locuteurs, les voix nommées, et l’index plein texte (FTS5) de la recherche.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+use crate::error::{AppError, AppResult};
+
+pub fn migrate(db: &Connection) -> AppResult<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meetings (
+           id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, source TEXT NOT NULL,
+           status TEXT NOT NULL, error TEXT, notice TEXT, duration_ms INTEGER NOT NULL DEFAULT 0,
+           language TEXT NOT NULL DEFAULT 'fr', model TEXT, diarized INTEGER NOT NULL DEFAULT 0, summary TEXT);
+         CREATE TABLE IF NOT EXISTS meeting_segments (
+           meeting TEXT NOT NULL, idx INTEGER NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+           text TEXT NOT NULL, speaker INTEGER, PRIMARY KEY (meeting, idx));
+         CREATE TABLE IF NOT EXISTS meeting_speakers (
+           meeting TEXT NOT NULL, speaker INTEGER NOT NULL, name TEXT, voice TEXT, embedding BLOB,
+           speech_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (meeting, speaker));
+         CREATE TABLE IF NOT EXISTS meeting_voices (
+           id TEXT PRIMARY KEY, name TEXT NOT NULL, embedding BLOB NOT NULL, samples INTEGER NOT NULL,
+           updated_at TEXT NOT NULL);
+         CREATE VIRTUAL TABLE IF NOT EXISTS meeting_search USING fts5(
+           meeting UNINDEXED, kind UNINDEXED, ref UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');",
+    )?;
+    Ok(())
+}
+
+pub fn embedding_to_blob(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+pub fn blob_to_embedding(bytes: &[u8]) -> Vec<f32> {
+    bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+}
+
+pub struct NewMeeting<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub source: &'a str,
+    pub status: &'a str,
+    pub language: &'a str,
+    pub model: &'a str,
+}
+
+pub fn create(db: &Connection, meeting: &NewMeeting<'_>) -> AppResult<()> {
+    db.execute(
+        "INSERT INTO meetings (id, title, created_at, source, status, language, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![meeting.id, meeting.title, crate::app_db::now(), meeting.source, meeting.status, meeting.language, meeting.model],
+    )?;
+    db.execute(
+        "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'title', NULL, ?2)",
+        params![meeting.id, meeting.title],
+    )?;
+    Ok(())
+}
+
+pub fn set_status(db: &Connection, id: &str, status: &str, error: Option<&str>) -> AppResult<()> {
+    db.execute("UPDATE meetings SET status = ?2, error = ?3 WHERE id = ?1", params![id, status, error])?;
+    Ok(())
+}
+
+pub fn set_notice(db: &Connection, id: &str, notice: Option<&str>) -> AppResult<()> {
+    db.execute("UPDATE meetings SET notice = ?2 WHERE id = ?1", params![id, notice])?;
+    Ok(())
+}
+
+pub fn set_duration(db: &Connection, id: &str, duration_ms: u64) -> AppResult<()> {
+    db.execute("UPDATE meetings SET duration_ms = ?2 WHERE id = ?1", params![id, duration_ms as i64])?;
+    Ok(())
+}
+
+pub fn rename(db: &Connection, id: &str, title: &str) -> AppResult<()> {
+    let changed = db.execute("UPDATE meetings SET title = ?2 WHERE id = ?1", params![id, title])?;
+    if changed == 0 {
+        return Err(not_found());
+    }
+    db.execute("UPDATE meeting_search SET text = ?2 WHERE meeting = ?1 AND kind = 'title'", params![id, title])?;
+    Ok(())
+}
+
+pub fn not_found() -> AppError {
+    AppError::new("Cette réunion n’existe plus.")
+}
+
+/// Ajoute un segment transcrit ; rend son numéro.
+pub fn add_segment(db: &Connection, meeting: &str, start_ms: u64, end_ms: u64, text: &str) -> AppResult<i64> {
+    let idx: i64 = db.query_row(
+        "SELECT COALESCE(MAX(idx) + 1, 0) FROM meeting_segments WHERE meeting = ?1",
+        params![meeting],
+        |row| row.get(0),
+    )?;
+    db.execute(
+        "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![meeting, idx, start_ms as i64, end_ms as i64, text],
+    )?;
+    db.execute(
+        "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'segment', ?2, ?3)",
+        params![meeting, idx, text],
+    )?;
+    Ok(idx)
+}
+
+pub fn segments(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare(
+        "SELECT idx, start_ms, end_ms, text, speaker FROM meeting_segments WHERE meeting = ?1 ORDER BY idx",
+    )?;
+    let rows = statement
+        .query_map(params![meeting], |row| {
+            Ok(json!({
+                "idx": row.get::<_, i64>(0)?, "startMs": row.get::<_, i64>(1)?, "endMs": row.get::<_, i64>(2)?,
+                "text": row.get::<_, String>(3)?, "speaker": row.get::<_, Option<i64>>(4)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Bornes des segments, pour leur attribuer un locuteur.
+pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, u64, u64)>> {
+    let mut statement = db.prepare("SELECT idx, start_ms, end_ms FROM meeting_segments WHERE meeting = ?1 ORDER BY idx")?;
+    let rows = statement
+        .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u64, row.get::<_, i64>(2)? as u64)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub struct Speaker {
+    pub speaker: i64,
+    pub name: Option<String>,
+    pub voice: Option<String>,
+    pub embedding: Vec<f32>,
+    pub speech_ms: u64,
+}
+
+/// Remplace les locuteurs d’une réunion et le locuteur de chaque segment (une diarisation, ou sa reprise).
+pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker], assignments: &[(i64, Option<i64>)]) -> AppResult<()> {
+    let tx = db.transaction()?;
+    tx.execute("DELETE FROM meeting_speakers WHERE meeting = ?1", params![meeting])?;
+    for speaker in speakers {
+        tx.execute(
+            "INSERT INTO meeting_speakers (meeting, speaker, name, voice, embedding, speech_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![meeting, speaker.speaker, speaker.name, speaker.voice, embedding_to_blob(&speaker.embedding), speaker.speech_ms as i64],
+        )?;
+    }
+    for (idx, speaker) in assignments {
+        tx.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, speaker])?;
+    }
+    tx.execute("UPDATE meetings SET diarized = 1 WHERE id = ?1", params![meeting])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn speakers(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare(
+        "SELECT speaker, name, voice, speech_ms FROM meeting_speakers WHERE meeting = ?1 ORDER BY speaker",
+    )?;
+    let rows = statement
+        .query_map(params![meeting], |row| {
+            let speaker: i64 = row.get(0)?;
+            let name: Option<String> = row.get(1)?;
+            Ok(json!({
+                "speaker": speaker,
+                "name": name.clone().unwrap_or_else(|| format!("Locuteur {}", speaker + 1)),
+                "named": name.is_some(),
+                "voice": row.get::<_, Option<String>>(2)?,
+                "speechMs": row.get::<_, i64>(3)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub fn speaker_embedding(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<Vec<f32>>> {
+    let blob: Option<Option<Vec<u8>>> = db
+        .query_row(
+            "SELECT embedding FROM meeting_speakers WHERE meeting = ?1 AND speaker = ?2",
+            params![meeting, speaker],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match blob {
+        None => Err(AppError::new("Ce locuteur n’existe pas dans la réunion.")),
+        Some(blob) => Ok(blob.map(|bytes| blob_to_embedding(&bytes)).filter(|e| !e.is_empty())),
+    }
+}
+
+pub fn set_speaker(db: &Connection, meeting: &str, speaker: i64, name: Option<&str>, voice: Option<&str>) -> AppResult<()> {
+    db.execute(
+        "UPDATE meeting_speakers SET name = ?3, voice = ?4 WHERE meeting = ?1 AND speaker = ?2",
+        params![meeting, speaker, name, voice],
+    )?;
+    Ok(())
+}
+
+pub fn set_summary(db: &Connection, meeting: &str, summary: &Value) -> AppResult<()> {
+    let changed = db.execute("UPDATE meetings SET summary = ?2 WHERE id = ?1", params![meeting, summary.to_string()])?;
+    if changed == 0 {
+        return Err(not_found());
+    }
+    db.execute("DELETE FROM meeting_search WHERE meeting = ?1 AND kind = 'summary'", params![meeting])?;
+    db.execute(
+        "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'summary', NULL, ?2)",
+        params![meeting, summary_text(summary)],
+    )?;
+    Ok(())
+}
+
+/// Le texte d’un compte rendu, pour la recherche.
+pub fn summary_text(summary: &Value) -> String {
+    let mut parts = vec![summary["summary"].as_str().unwrap_or_default().to_string()];
+    for decision in summary["decisions"].as_array().into_iter().flatten() {
+        parts.push(decision.as_str().unwrap_or_default().to_string());
+    }
+    for action in summary["actions"].as_array().into_iter().flatten() {
+        parts.push(format!(
+            "{} {} {}",
+            action["owner"].as_str().unwrap_or_default(),
+            action["task"].as_str().unwrap_or_default(),
+            action["due"].as_str().unwrap_or_default()
+        ));
+    }
+    parts.join("\n")
+}
+
+fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let summary: Option<String> = row.get(10)?;
+    Ok(json!({
+        "id": row.get::<_, String>(0)?, "title": row.get::<_, String>(1)?, "createdAt": row.get::<_, String>(2)?,
+        "source": row.get::<_, String>(3)?, "status": row.get::<_, String>(4)?, "error": row.get::<_, Option<String>>(5)?,
+        "notice": row.get::<_, Option<String>>(6)?, "durationMs": row.get::<_, i64>(7)?,
+        "language": row.get::<_, String>(8)?, "diarized": row.get::<_, bool>(9)?,
+        "summary": summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
+        "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,
+    }))
+}
+
+const SELECT: &str = "SELECT id, title, created_at, source, status, error, notice, duration_ms, language, diarized, summary,
+    (SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting = m.id),
+    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id) FROM meetings m";
+
+pub fn list(db: &Connection) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare(&format!("{SELECT} ORDER BY created_at DESC, rowid DESC"))?;
+    let rows = statement.query_map([], meeting_row)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub fn get(db: &Connection, id: &str) -> AppResult<Value> {
+    db.query_row(&format!("{SELECT} WHERE id = ?1"), params![id], meeting_row).optional()?.ok_or_else(not_found)
+}
+
+pub fn delete(db: &mut Connection, id: &str) -> AppResult<()> {
+    let tx = db.transaction()?;
+    for table in ["meeting_segments", "meeting_speakers", "meeting_search"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE meeting = ?1"), params![id])?;
+    }
+    tx.execute("DELETE FROM meetings WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Recherche plein texte dans les titres, transcriptions et comptes rendus. Rend les passages trouvés, réunion par
+/// réunion, avec l’instant du segment.
+pub fn search(db: &Connection, text: &str, limit: usize) -> AppResult<Vec<Value>> {
+    let query = crate::module_search::free_text_query(text, true);
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = db.prepare(
+        "SELECT f.meeting, m.title, f.kind, f.ref, snippet(meeting_search, 3, '[', ']', '…', 12), m.created_at,
+                (SELECT start_ms FROM meeting_segments s WHERE s.meeting = f.meeting AND s.idx = f.ref)
+         FROM meeting_search f JOIN meetings m ON m.id = f.meeting
+         WHERE meeting_search MATCH ?1 ORDER BY bm25(meeting_search) LIMIT ?2",
+    )?;
+    let rows = statement
+        .query_map(params![query, limit as i64], |row| {
+            Ok(json!({
+                "meeting": row.get::<_, String>(0)?, "title": row.get::<_, String>(1)?, "kind": row.get::<_, String>(2)?,
+                "segment": row.get::<_, Option<i64>>(3)?, "snippet": row.get::<_, String>(4)?,
+                "createdAt": row.get::<_, String>(5)?, "startMs": row.get::<_, Option<i64>>(6)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Voix nommées
+// ---------------------------------------------------------------------------------------------------------------
+
+pub struct Voice {
+    pub id: String,
+    pub name: String,
+    pub embedding: Vec<f32>,
+    pub samples: i64,
+}
+
+pub fn voices(db: &Connection) -> AppResult<Vec<Voice>> {
+    let mut statement = db.prepare("SELECT id, name, embedding, samples FROM meeting_voices ORDER BY name")?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(Voice {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                embedding: blob_to_embedding(&row.get::<_, Vec<u8>>(2)?),
+                samples: row.get(3)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub fn save_voice(db: &Connection, voice: &Voice) -> AppResult<()> {
+    db.execute(
+        "INSERT INTO meeting_voices (id, name, embedding, samples, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, embedding = excluded.embedding,
+           samples = excluded.samples, updated_at = excluded.updated_at",
+        params![voice.id, voice.name, embedding_to_blob(&voice.embedding), voice.samples, crate::app_db::now()],
+    )?;
+    Ok(())
+}
+
+/// Oublie une voix : elle n’est plus reconnue, et les locuteurs qui la portaient gardent leur nom sans lien.
+pub fn forget_voice(db: &Connection, id: &str) -> AppResult<()> {
+    db.execute("DELETE FROM meeting_voices WHERE id = ?1", params![id])?;
+    db.execute("UPDATE meeting_speakers SET voice = NULL WHERE voice = ?1", params![id])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        db
+    }
+
+    #[test]
+    fn a_meeting_keeps_its_segments_speakers_and_summary_and_is_searchable() {
+        let mut db = db();
+        create(&db, &NewMeeting { id: "r1", title: "Point budget", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        add_segment(&db, "r1", 0, 4_000, "Bonjour à tous, on commence par le budget.").unwrap();
+        add_segment(&db, "r1", 4_000, 9_000, "Le prévisionnel est validé pour l’année prochaine.").unwrap();
+        replace_speakers(
+            &mut db,
+            "r1",
+            &[Speaker { speaker: 0, name: None, voice: None, embedding: vec![1.0, 0.0], speech_ms: 4_000 }],
+            &[(0, Some(0)), (1, Some(0))],
+        )
+        .unwrap();
+        set_summary(&db, "r1", &json!({ "summary": "Réunion sur le budget.", "decisions": ["Valider le prévisionnel"], "actions": [{ "owner": "Marie", "task": "Envoyer le tableau", "due": "vendredi" }] })).unwrap();
+        let meeting = get(&db, "r1").unwrap();
+        assert_eq!((meeting["segments"].as_i64(), meeting["speakers"].as_i64()), (Some(2), Some(1)));
+        assert!(meeting["diarized"].as_bool().unwrap());
+        assert_eq!(speakers(&db, "r1").unwrap()[0]["name"], "Locuteur 1");
+        let found = search(&db, "previsionnel", 10).unwrap();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.iter().any(|hit| hit["kind"] == "segment" && hit["startMs"] == 4_000));
+        assert!(found.iter().any(|hit| hit["kind"] == "summary"));
+        assert_eq!(search(&db, "Marie", 10).unwrap().len(), 1);
+        rename(&db, "r1", "Comité budget").unwrap();
+        assert_eq!(search(&db, "comité", 10).unwrap()[0]["kind"], "title");
+        delete(&mut db, "r1").unwrap();
+        assert!(search(&db, "budget", 10).unwrap().is_empty());
+        assert!(get(&db, "r1").is_err());
+    }
+}

@@ -30,6 +30,7 @@ pub fn downmix(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
 
 /// Niveau efficace d'un tampon, entre 0 et 1 pour un signal normalisé.
 #[cfg(test)]
+#[allow(dead_code)]
 pub fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;

@@ -30,6 +30,9 @@ import { useShell } from "./store";
 import { setTopBarActions } from "./topBarActions";
 import { declareTopBarSearch, removeTopBarSearch, setTopBarQuery, topBarQueryOf } from "./topBarSearchStore";
 
+/** Enregistrements qu’une page de réunions peut importer. */
+const MEETING_AUDIO = ["wav", "mp3", "m4a", "mp4", "aac", "flac", "ogg", "oga", "mov"];
+
 export interface FrameIdentity {
   kind: "page" | "panel" | "function";
   module: string;
@@ -904,6 +907,47 @@ export async function handleFrameRequest(
       return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
     case "automations.trigger":
       return invoke("frame.automations.trigger", { ...pick(params, ["id", "event"]), subject });
+    case "meetings.list":
+    case "meetings.recording":
+    case "meetings.stop":
+    case "meetings.voices":
+    case "meetings.models":
+    case "meetings.downloadDiarization":
+      return invoke(`frame.${method}`, { subject });
+    case "meetings.get":
+    case "meetings.remove":
+    case "meetings.diarize":
+      return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
+    case "meetings.search":
+      return invoke("frame.meetings.search", { ...pick(params, ["text", "limit"]), subject });
+    case "meetings.start":
+      return invoke("frame.meetings.start", { ...pick(params, ["title"]), subject });
+    case "meetings.pick": {
+      // Le sélecteur est montré par la coquille : un enregistrement peut dépasser la taille d’un fichier du module.
+      if (identity.kind === "function")
+        throw new AlfredError({ message: "Une fonction ne peut pas ouvrir de fenêtre : faites-le depuis une page." });
+      const paths = await pickFiles("Importer un enregistrement", { multiple: true, extensions: MEETING_AUDIO });
+      if (paths.length === 0) return [];
+      return invoke("frame.meetings.importPaths", { paths, subject });
+    }
+    case "meetings.import":
+      return invoke("frame.meetings.import", { ...pick(params, ["file", "title"]), subject });
+    case "meetings.rename":
+      return invoke("frame.meetings.rename", { ...pick(params, ["id", "title"]), subject });
+    case "meetings.nameSpeaker":
+      return invoke("frame.meetings.nameSpeaker", { ...pick(params, ["id", "speaker", "name", "remember"]), subject });
+    case "meetings.forgetVoice":
+      return invoke("frame.meetings.forgetVoice", { ...pick(params, ["voice"]), subject });
+    case "meetings.setSummary":
+      return invoke("frame.meetings.setSummary", { ...pick(params, ["id", "summary"]), subject });
+    case "meetings.export":
+      return invoke("frame.meetings.export", { ...pick(params, ["id", "format"]), subject });
+    case "meetings.saveSettings":
+      return invoke("frame.meetings.saveSettings", { ...pick(params, ["settings"]), subject });
+    case "meetings.downloadModel":
+      return invoke("frame.meetings.downloadModel", { ...pick(params, ["level"]), subject });
+    case "meetings.watch":
+      return invoke("frame.meetings.watch", { ...pick(params, ["after", "wait"]), subject });
     case "documents.pdf":
       return invoke("frame.documents.pdf", { ...pick(params, ["name", "title", "blocks"]), subject });
     case "documents.csv":

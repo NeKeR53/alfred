@@ -40,6 +40,7 @@ mod libraries;
 #[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
+mod meetings;
 mod mockups;
 mod file_text;
 mod model_files;
@@ -225,6 +226,14 @@ pub fn vision_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     vision::worker_main(args)
 }
 
+/// Argument qui fait de l’exécutable le processus de séparation des voix des réunions (`meetings/diarize`).
+pub const DIARIZE_WORKER_FLAG: &str = meetings::diarize::WORKER_FLAG;
+
+/// Processus de séparation des voix : rend le code de sortie.
+pub fn diarize_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    meetings::diarize::worker_main(args)
+}
+
 /// Argument qui fait de l’exécutable le processus des décisions (`decisions.rs`).
 pub const DECIDE_WORKER_FLAG: &str = decisions::WORKER_FLAG;
 
@@ -329,6 +338,7 @@ pub fn run() {
             module_events::start(state.clone());
             agents::watches::start(state.clone());
             ai_providers::start(state.clone());
+            meetings::start(state.clone());
             module_semantic::start(state.clone());
             file_text::start(state.clone());
             team_sync::start(state.clone());
