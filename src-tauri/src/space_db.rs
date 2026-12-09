@@ -467,6 +467,7 @@ pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
     crate::module_search::drop_module(&db, module)?;
     crate::module_history::drop_module(&db, module)?;
     crate::module_semantic::drop_module(&db, module)?;
+    crate::file_text::drop_module(&db, module)?;
     // Ses fichiers partent avec ses tables ; les sauvegardes les gardent.
     let files = crate::backups::files_root(space).join(module);
     if valid_id(module) && files.is_dir() {

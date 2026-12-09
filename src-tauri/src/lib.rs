@@ -42,6 +42,7 @@ mod loading_ratchet;
 mod marketplace;
 mod meetings;
 mod mockups;
+mod file_text;
 mod model_files;
 mod module_events;
 mod module_files;
@@ -330,6 +331,7 @@ pub fn run() {
             ai_providers::start(state.clone());
             meetings::start(state.clone());
             module_semantic::start(state.clone());
+            file_text::start(state.clone());
             team_sync::start(state.clone());
             automations::start(state.clone());
             state_refresh::start(state.clone());

@@ -12,6 +12,7 @@ pub(crate) mod dictation;
 mod engine;
 mod error;
 mod resample;
+mod service;
 mod sentences;
 mod speech_model;
 mod speech_worker;
@@ -153,11 +154,13 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
     if let Some(engine) = slot.as_ref() {
         return Ok(engine.clone());
     }
+    // Un service (le sien, celui d’Alfred) pour la dictée ou la voix : rien de local à charger pour elle.
+    let (transcriber, speaker) = services(state, &config).await?;
     // Voix d’Alfred pas encore installée : la voix du système parle en attendant.
     if config.tts_backend == config::TTS_QWEN && config.check_speech().is_err() {
         config.tts_backend = config::TTS_SYSTEM.into();
     }
-    let engine = Arc::new(VoiceEngine::start(&config).map_err(voice_error)?);
+    let engine = Arc::new(VoiceEngine::start_with(&config, transcriber, speaker).map_err(voice_error)?);
     let mut events = engine.subscribe();
     let relay = Arc::downgrade(state);
     tokio::spawn(async move {
@@ -178,6 +181,29 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
     Ok(engine)
 }
 
+type Services = (Option<Arc<dyn stt::Transcriber>>, Option<Arc<dyn tts::Speaker>>);
+
+/// La dictée et la voix d’un service, si l’utilisateur les y envoie (`ai_providers`).
+async fn services(state: &Arc<AppState>, config: &VoiceConfig) -> AppResult<Services> {
+    use crate::ai_providers::{resolve, Capability};
+    let transcriber = resolve(state, Capability::Transcription)
+        .await?
+        .remote()
+        .map(|remote| Arc::new(service::ServiceTranscriber::new(remote.clone(), &config.language)) as Arc<dyn stt::Transcriber>);
+    let speaker = resolve(state, Capability::Speech)
+        .await?
+        .remote()
+        .map(|remote| Arc::new(service::ServiceSpeaker::new(remote.clone())) as Arc<dyn tts::Speaker>);
+    Ok((transcriber, speaker))
+}
+
+/// La dictée passe-t-elle par un service ?
+async fn remote_dictation(state: &Arc<AppState>) -> bool {
+    crate::ai_providers::resolve(state, crate::ai_providers::Capability::Transcription)
+        .await
+        .is_ok_and(|provider| provider.remote().is_some())
+}
+
 /// Charge la voix d’Alfred et le modèle de dictée en arrière-plan, pour que la première lecture et la
 /// première dictée n’attendent pas leur chargement (≈ 10 s). Rien si la voix est coupée.
 pub fn preload(state: Arc<AppState>) {
@@ -187,7 +213,7 @@ pub fn preload(state: Arc<AppState>) {
         };
         // Seuls les modèles lents à charger méritent d’être préparés : la voix du système parle tout de suite.
         let alfred_voice = config.tts_backend == config::TTS_QWEN && config.check_speech().is_ok();
-        let dictation = config.check().is_ok();
+        let dictation = config.check().is_ok() && !remote_dictation(&state).await;
         if !config.enabled || !(alfred_voice || dictation) {
             return;
         }
@@ -423,17 +449,24 @@ async fn stop_speaking() -> AppResult<Value> {
 
 /// État pour les Réglages et le bouton micro : la dictée est-elle réglée ?
 fn status(state: &AppState) -> AppResult<Value> {
+    use crate::ai_providers::{uses_service, Capability};
     let config = effective_config(state)?;
+    // Une dictée ou une voix par un service n’a pas de modèle local à installer.
+    let remote_listen = uses_service(state, Capability::Transcription);
+    let remote_speak = uses_service(state, Capability::Speech);
     let listen = config
         .check()
         .err()
+        .filter(|_| !remote_listen)
         .map(|error| voice_error(error).message);
     let speak = config
         .check_speech()
         .err()
+        .filter(|_| !remote_speak)
         .map(|error| voice_error(error).message);
     Ok(json!({
-        "configured": config.configured(),
+        "configured": config.configured() || remote_listen,
+        "service": { "transcription": remote_listen, "speech": remote_speak },
         "listenError": listen,
         "speakError": speak,
         "listening": owner().is_some(),

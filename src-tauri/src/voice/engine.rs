@@ -79,20 +79,31 @@ struct Listening {
 }
 
 impl VoiceEngine {
-    /// Moteur local complet : micro par défaut, voix configurée. Le processus de dictée ne démarre
+    /// Moteur complet : micro par défaut, voix configurée. Le processus de dictée locale ne démarre
     /// qu'à la première écoute (ou à [`VoiceEngine::warm_up`]) : la parole seule n'en a pas besoin.
-    pub fn start(config: &VoiceConfig) -> Result<Self, VoiceError> {
-        config.check_speech()?;
-        let dictation = Arc::new(LocalDictation::new(config)?);
-        let mut engine = Self::with_backends(
-            Backends {
-                source: Arc::new(CpalSource),
-                transcriber: dictation.clone(),
-                speaker: speaker(config)?,
-            },
-            config.partial_interval(),
-        );
-        engine.dictation = Some(dictation);
+    /// Dictée ou voix passent par un service (`ai_providers`) quand ils sont donnés. Un service
+    /// de dictée reçoit ses partielles au plus toutes les 2 s : chacune est une requête.
+    pub fn start_with(
+        config: &VoiceConfig,
+        transcriber: Option<Arc<dyn Transcriber>>,
+        speaker_override: Option<Arc<dyn Speaker>>,
+    ) -> Result<Self, VoiceError> {
+        let speaker = match speaker_override {
+            Some(speaker) => speaker,
+            None => {
+                config.check_speech()?;
+                speaker(config)?
+            }
+        };
+        let (transcriber, dictation, interval): (Arc<dyn Transcriber>, _, _) = match transcriber {
+            Some(remote) => (remote, None, config.partial_interval().max(Duration::from_secs(2))),
+            None => {
+                let dictation = Arc::new(LocalDictation::new(config)?);
+                (dictation.clone(), Some(dictation), config.partial_interval())
+            }
+        };
+        let mut engine = Self::with_backends(Backends { source: Arc::new(CpalSource), transcriber, speaker }, interval);
+        engine.dictation = dictation;
         Ok(engine)
     }
 

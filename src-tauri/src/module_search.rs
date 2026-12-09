@@ -66,13 +66,16 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
     if index.columns.is_empty() {
         return Err("Un index de recherche nomme au moins une colonne (`columns`).".into());
     }
-    for column in index.columns.iter().chain(std::iter::once(&index.key().to_string())) {
+    for column in index.columns.iter().chain(&index.files).chain(std::iter::once(&index.key().to_string())) {
         if !existing.contains(column) {
             return Err(format!("La colonne « {column} » n’existe pas dans « {} ».", index.table));
         }
     }
     Ok(())
 }
+
+/// Colonne de l’index qui reçoit le texte des fichiers cités (`files`).
+const FILES_COLUMN: &str = "_fichiers";
 
 fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
     let table = fts_table(module, id);
@@ -86,6 +89,9 @@ fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
 
 /// Crée la table FTS5 et ses déclencheurs, puis l’alimente avec les lignes existantes.
 fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+    if !index.files.is_empty() {
+        return create_index_with_files(db, module, index);
+    }
     let table = fts_table(module, &index.id);
     let content = quoted(&index.table);
     let columns: Vec<String> = index.columns.iter().map(|column| quoted(column)).collect();
@@ -110,6 +116,79 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
         ad = quoted(&format!("{table}_ad")),
         au = quoted(&format!("{table}_au")),
     ))?;
+    Ok(())
+}
+
+/// Index qui cite des fichiers : le texte des fichiers n’est pas dans la table du module, l’index garde donc son
+/// propre contenu (colonnes, plus `_fichiers`). Les fichiers cités partent en file ; leur texte arrive quand la
+/// boucle de `file_text.rs` les a lus (`refresh_rows`).
+fn create_index_with_files(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+    crate::file_text::ensure_table(db)?;
+    let table = fts_table(module, &index.id);
+    let fts = quoted(&table);
+    let content = quoted(&index.table);
+    let list = index.columns.iter().map(|column| quoted(column)).chain(std::iter::once(quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
+    let values = |row: &str| {
+        index
+            .columns
+            .iter()
+            .map(|column| format!("{row}{}", quoted(column)))
+            .chain(std::iter::once(crate::file_text::text_sql(module, &index.files, row)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let enqueue = crate::file_text::enqueue_sql(module, &index.files);
+    db.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE {fts} USING fts5({list}, tokenize='unicode61 remove_diacritics 2');
+         CREATE TRIGGER {ai} AFTER INSERT ON {content} BEGIN
+           {enqueue}
+           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
+         END;
+         CREATE TRIGGER {ad} AFTER DELETE ON {content} BEGIN
+           DELETE FROM {fts} WHERE rowid = old.rowid;
+         END;
+         CREATE TRIGGER {au} AFTER UPDATE ON {content} BEGIN
+           {enqueue}
+           DELETE FROM {fts} WHERE rowid = old.rowid;
+           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
+         END;
+         INSERT INTO {fts} (rowid, {list}) SELECT t.rowid, {t_values} FROM {content} AS t;",
+        ai = quoted(&format!("{table}_ai")),
+        ad = quoted(&format!("{table}_ad")),
+        au = quoted(&format!("{table}_au")),
+        new_values = values("new."),
+        t_values = values("t."),
+    ))?;
+    crate::file_text::enqueue_existing(db, module, index)?;
+    Ok(())
+}
+
+/// Récrit dans l’index les lignes de la table choisies par `filter` (`WHERE …` sur `t`, paramètre `?1`), avec le
+/// texte de leurs fichiers tel qu’il est lu maintenant.
+pub fn refresh_rows(db: &Connection, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
+    let fts = quoted(&fts_table(module, &index.id));
+    let content = quoted(&index.table);
+    let list = index.columns.iter().map(|column| quoted(column)).chain(std::iter::once(quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
+    let values = index
+        .columns
+        .iter()
+        .map(|column| format!("t.{}", quoted(column)))
+        .chain(std::iter::once(crate::file_text::text_sql(module, &index.files, "t.")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    db.execute_batch("SAVEPOINT refresh_rows;")?;
+    let result = (|| -> AppResult<()> {
+        db.execute(&format!("DELETE FROM {fts} WHERE rowid IN (SELECT t.rowid FROM {content} AS t {filter})"), [param])?;
+        db.execute(&format!("INSERT INTO {fts} (rowid, {list}) SELECT t.rowid, {values} FROM {content} AS t {filter}"), [param])?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => db.execute_batch("RELEASE refresh_rows;")?,
+        Err(error) => {
+            let _ = db.execute_batch("ROLLBACK TO refresh_rows; RELEASE refresh_rows;");
+            return Err(error);
+        }
+    }
     Ok(())
 }
 
@@ -342,6 +421,7 @@ mod tests {
                 table: "notes_n".into(),
                 key: "uid".into(),
                 columns: vec!["titre".into(), "corps".into()],
+                files: vec![],
             }],
             ..Default::default()
         };

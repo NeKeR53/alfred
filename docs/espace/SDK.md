@@ -765,7 +765,7 @@ return (
 
 ## 7. IA
 
-`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide` n’est pas concerné : il tourne toujours sur l’ordinateur.
+`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide`, la recherche par le sens, l’OCR et la voix suivent eux le réglage « Modèles d’IA » des Réglages : sur l’ordinateur, sur le service IA fourni avec Alfred, ou sur le service de l’utilisateur (voir `docs/capacites-ia.md`).
 
 ### `ai.oneShot` : une réponse structurée
 
@@ -797,6 +797,14 @@ export function analyser(ticket: { titre: string; description: string }) {
   });
 }
 ```
+
+### `ai` de `module.json` : les modèles d’IA dont le module a besoin
+
+```json
+"ai": [{ "capability": "ocr", "required": true, "help": "Pour lire les factures scannées." }]
+```
+
+`capability` : `embeddings`, `transcription`, `speech`, `diarization`, `ocr`, `vision`, `llm` ou `decisions`. La configuration du module montre une étape par capacité qui ne tourne pas encore : télécharger le modèle local, ou choisir un service. Quand le service IA d’Alfred la couvre, l’étape n’apparaît pas. Tant qu’une capacité requise manque, `documents.ocr` ou `ai.decide` rejettent avec `detail.code = "ai-setup"` : propose alors à l’utilisateur d’ouvrir la configuration du module. `default: { baseUrl, model, auth: "none" }` propose le service de l’éditeur (un proxy sans clé), utilisé en dernier recours ; une clé dans `module.json` (`auth: "publisher-key"`) se lit par toute personne qui installe le module.
 
 ### `ai.watch` : relancer un agent sur un événement
 
@@ -1514,6 +1522,10 @@ search.query(index: string, text: string, options?: { limit?: number; offset?: n
 - `raw: true` : le texte est une requête FTS5 (`"expression exacte"`, `OR`, `NOT`, `NEAR(a b)`, `titre: mot`) ; une erreur de syntaxe rejette la promesse (« Recherche mal formée… »).
 - Résultats du plus pertinent au moins pertinent (`score`, plus grand = meilleur), `total` pour paginer avec `offset`. `parts` découpe l’extrait pour mettre les mots trouvés en gras.
 - Une déclaration fausse (table ou colonne absente) apparaît dans `check` (`migrations`, fichier « module.json (search …) »).
+- **Texte des fichiers** : `files` nomme les colonnes qui portent l’identifiant d’un fichier du module (`files.save`, section 9), ou une liste JSON d’identifiants. Le texte du fichier compte alors avec la ligne : PDF, Word, PowerPoint, classeur, texte, et les images et pages scannées lues par l’OCR local. Exemple : `{ "id": "pieces", "table": "compta_pieces", "key": "id", "columns": ["libelle"], "files": ["fichier"] }`. Le même champ vaut pour `semantic` (section 15).
+  - Alfred lit les fichiers en arrière-plan, un à la fois : une ligne écrite est trouvée tout de suite par ses colonnes, puis par le texte de ses fichiers quand il est lu (environ 0,3 s par image ou page scannée, bien plus vite pour un fichier qui a déjà du texte). Un même contenu n’est lu qu’une fois par module.
+  - Sans modèle d’OCR, les images et les pages scannées attendent ; elles sont lues dès que l’utilisateur l’installe (Réglages → Général → Modèles locaux). Un fichier qui ne se lit pas (zip, audio) ne compte pas. `semantic.status(index).files` donne ces comptes.
+  - Un fichier retiré (`files.remove`) quitte les index. Chaque module n’indexe que ses propres fichiers.
 
 ```tsx
 import { search, useAsync } from "@alfred/sdk";
@@ -1617,7 +1629,7 @@ semantic.search(index: string, text: string, options?: { limit?: number }): // 1
 semantic.status(index: string): Promise<{ indexed: number; pending: number; model: "ready" | "missing" | "downloading" }>;
 ```
 
-- Même déclaration que `search` (section 12) : `key` (`id` par défaut) revient avec chaque résultat, `columns` sont réunies en un texte (4 000 caractères au plus par ligne). Chaque écriture met la ligne en file ; Alfred calcule les vecteurs en arrière-plan (quelques dizaines de lignes par seconde). `pending` dit combien attendent encore.
+- Même déclaration que `search` (section 12) : `key` (`id` par défaut) revient avec chaque résultat, `columns` sont réunies en un texte (4 000 caractères au plus par ligne), suivies du texte des fichiers nommés dans `files` (le début d’un long document seulement). Chaque écriture met la ligne en file ; Alfred calcule les vecteurs en arrière-plan (quelques dizaines de lignes par seconde). `pending` dit combien attendent encore.
 - `score` : similarité de -1 à 1, résultats du plus proche au moins proche. Il y a toujours des résultats, même lointains, et ce modèle donne des scores serrés (souvent entre 0,75 et 0,9) : montre les premiers, compare les scores entre eux plutôt qu’à un seuil fixe. Pour des mots précis (un nom, une référence), préfère `search.query` ; les deux se combinent.
 - Sans modèle installé, `search` rejette la promesse (« La recherche par le sens n’est pas encore installée… ») : vérifie d’abord `semantic.status(index).model` et, s’il vaut `missing`, dis à l’utilisateur où l’installer au lieu d’afficher une erreur. Les lignes écrites avant restent en file et sont calculées dès l’installation.
 - Recherche exhaustive sur les vecteurs du module : rapide jusqu’à quelques dizaines de milliers de lignes par index.

@@ -57,12 +57,19 @@ function loadShared(): Promise<void> {
 function follow(): () => void {
   listeners += 1;
   if (listeners === 1) {
-    const stops = ["clients:changed", "vault:changed", "space:changed"].map((event) =>
-      onNativeEvent(event, () => void loadShared()),
-    );
+    const stops = [
+      "clients:changed",
+      "vault:changed",
+      "space:changed",
+      // Modèles d’IA : un choix de fournisseur, ou un modèle local téléchargé.
+      "ai:providers",
+      "semantic:changed",
+      "ocr:changed",
+      "decisions:changed",
+    ].map((event) => onNativeEvent(event, () => void loadShared()));
     stops.push(onCoreCatchUp(loadShared));
     stopEvents = () => {
-      for (const stop of stops) stop();
+      for (const stop of stops) stop?.();
     };
   }
   return () => {

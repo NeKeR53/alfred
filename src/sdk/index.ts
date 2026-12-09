@@ -620,8 +620,17 @@ export const semantic = {
   ): Promise<{ pending: number; results: { key: Key; score: number }[] }> {
     return request("semantic.search", { index, text, ...options });
   },
-  /** Lignes calculées et en attente ; `model` : « ready », « missing » (pas téléchargé) ou « downloading ». */
-  status(index: string): Promise<{ indexed: number; pending: number; model: "ready" | "missing" | "downloading" }> {
+  /**
+   * Lignes calculées et en attente ; `model` : « ready », « missing » (pas téléchargé) ou « downloading ». `files`,
+   * pour un index qui cite des fichiers : ceux du module dont le texte reste à lire, ceux qui attendent le modèle
+   * d’OCR, et ceux qui ne se lisent pas.
+   */
+  status(index: string): Promise<{
+    indexed: number;
+    pending: number;
+    model: "ready" | "missing" | "downloading";
+    files?: { pending: number; waitingOcr: number; failed: number };
+  }> {
     return request("semantic.status", { index });
   },
 };
