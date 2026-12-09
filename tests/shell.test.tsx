@@ -28,6 +28,9 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.type(folder, "/Users/lea/Maison");
   await user.click(screen.getByRole("button", { name: "Créer l’espace" }));
   await user.click(await screen.findByRole("button", { name: "Plus tard" }));
+  // Mémoire : rien à noter pour l’instant.
+  expect(await screen.findByRole("heading", { name: "Votre mémoire" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Plus tard" }));
   await user.click(await screen.findByRole("button", { name: "Plus tard" }));
   await user.click(await screen.findByRole("button", { name: "Ouvrir Alfred" }));
 
@@ -73,7 +76,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByTitle("Tâches")).toHaveAttribute("sandbox", "allow-scripts allow-forms");
   // Rien de choisi : ni panneau de droite, ni son bouton. Une sélection publiée par la page le fait apparaître.
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /panneau de détail/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /panneau de droite/i })).not.toBeInTheDocument();
   const taches = { kind: "page", module: "suivi", reference: "suivi/taches" } as const;
   await act(() => handleFrameRequest(taches, "shell.publish", { selection: { tache: 1 } }));
   expect(await screen.findByTitle("Détail")).toBeInTheDocument();
@@ -82,11 +85,11 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(page.src).toContain(`key=${frameKeyOf("suivi")}`);
   expect(page.src).toContain("page=taches");
 
-  // Le panneau de détail se masque et se réaffiche par le bouton de la barre du haut.
-  const detailToggle = screen.getByRole("button", { name: /panneau de détail/i, pressed: true });
+  // Le panneau de droite se masque et se réaffiche par le bouton de la barre du haut.
+  const detailToggle = screen.getByRole("button", { name: /panneau de droite/i, pressed: true });
   await user.click(detailToggle);
   await waitFor(() => expect(screen.queryByTitle("Détail")).not.toBeInTheDocument());
-  await user.click(screen.getByRole("button", { name: /panneau de détail/i, pressed: false }));
+  await user.click(screen.getByRole("button", { name: /panneau de droite/i, pressed: false }));
   expect(await screen.findByTitle("Détail")).toBeInTheDocument();
 
   // L’autre onglet n’est pas encore écrit : l’utilisateur le voit en cours de création.
@@ -99,15 +102,15 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
   // Rien de choisi : le panneau est fermé. Un clic sur un module ouvre sa fiche, sans autre geste ; fermé, le
   // panneau se rouvre au module suivant.
-  expect(screen.getByRole("button", { name: /panneau de détail/i, pressed: false })).toBeVisible();
+  expect(screen.getByRole("button", { name: /panneau de droite/i, pressed: false })).toBeVisible();
   const installed = screen.getByRole("grid", { name: /Installés/ });
   const [first, second] = within(installed).getAllByRole("row").slice(1);
   await user.click(first);
-  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: true })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /panneau de détail/i, pressed: true }));
-  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: false })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /panneau de droite/i, pressed: true }));
+  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: false })).toBeVisible();
   await user.click(second);
-  expect(await screen.findByRole("button", { name: /panneau de détail/i, pressed: true })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Catalogue" }));
   expect(await screen.findByText("Aucun module dans le catalogue")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Comptes et clés" }));
@@ -126,6 +129,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Général",
     "Apparence et menu",
     "Agent",
+    "Modèles d’IA",
+    "Mémoire",
     "Voix",
     "Raccourcis",
     "Accès",
@@ -152,9 +157,10 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(within(nav()).getByRole("button", { name: "Préférences du suivi" }));
   expect(await within(settings).findByTitle("Préférences du suivi")).toBeInTheDocument();
 
-  // La recherche réduit la barre latérale ; Échap ferme la fenêtre et rend la page Agent.
+  // La recherche réduit la barre latérale (« Modèles d’IA » choisit aussi le modèle de la voix) ; Échap ferme la
+  // fenêtre et rend la page Agent.
   await user.type(nav().querySelector("input") as HTMLInputElement, "voix");
-  await waitFor(() => expect(categories()).toEqual(["Voix"]));
+  await waitFor(() => expect(categories()).toEqual(["Modèles d’IA", "Voix"]));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();

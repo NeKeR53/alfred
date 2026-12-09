@@ -39,6 +39,12 @@ async function begin() {
   return { backend, user };
 }
 
+/** L’étape « Votre mémoire », entre les modules et les réglages : « Plus tard », comme un utilisateur qui la passe. */
+async function skipMemory(user: ReturnType<typeof userEvent.setup>) {
+  expect(await screen.findByRole("heading", { name: "Votre mémoire" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Plus tard" }));
+}
+
 async function createSpace(user: ReturnType<typeof userEvent.setup>, name = "Maison") {
   await user.click(await screen.findByRole("button", { name: "Commencer" }));
   await user.type(screen.getByRole("textbox", { name: "Nom de l’espace" }), name);
@@ -119,6 +125,7 @@ it("marketplace passé : la suggestion est proposée sans être ajoutée, et « 
   expect(screen.getByText(/L’adresse du dépôt git où votre équipe partage ses modules/)).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Plus tard" }));
+  await skipMemory(user);
   expect(screen.getByRole("heading", { name: "Quelques réglages" })).toBeVisible();
   expect(backend.commandsCalled()).not.toContain("marketplace.add");
 
@@ -146,6 +153,7 @@ it("marketplace ajouté : le catalogue s’affiche, les modules cochés sont imp
   await user.click(within(list).getByRole("checkbox", { name: /^Jira/ }));
   await user.click(screen.getByRole("button", { name: "Importer 2 modules" }));
 
+  await skipMemory(user);
   expect(await screen.findByRole("heading", { name: "Quelques réglages" })).toBeVisible();
   expect(backend.installed).toEqual(["alfred.place/prefect", "alfred.place/jira"]);
   await user.click(screen.getByRole("button", { name: "Continuer" }));
@@ -161,6 +169,7 @@ it("réglages par défaut : thème du système, accent par défaut, agent détec
   const { backend, user } = await begin();
   await createSpace(user);
   await user.click(screen.getByRole("button", { name: "Plus tard" }));
+  await skipMemory(user);
 
   expect(await selectButton("Mode")).toHaveTextContent("Comme l’ordinateur");
   expect(await selectButton("Couleur d’accent")).toHaveTextContent("Par défaut");
@@ -190,6 +199,7 @@ it("sans agent installé : deux lignes et le lien d’installation, sans rien in
   render(<App />);
   await createSpace(user);
   await user.click(screen.getByRole("button", { name: "Plus tard" }));
+  await skipMemory(user);
   expect(await screen.findByText("Aucun agent n’est installé : Claude Code, Codex ou OpenCode.")).toBeVisible();
   expect(screen.getByRole("button", { name: /Comment l’installer/ })).toBeVisible();
   expect(

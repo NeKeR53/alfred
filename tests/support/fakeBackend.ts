@@ -7,6 +7,8 @@
  * Il joue aussi un faux agent Claude Code derrière les commandes fermées `agents.*` : comme le pilote Rust, il rend
  * des événements normalisés (`agent:event`) au client réel de l’interface (`harness/native.ts`).
  */
+
+import type { MemoryModel, MemoryOverview } from "../../src/features/memory/api";
 import type {
   Diagnostic,
   Layout,
@@ -629,6 +631,39 @@ export class FakeBackend {
     "folders.listAll": () => [],
     "backups.list": () => [],
     "jobs.list": () => [],
+    // Mémoire désactivée, comme au premier démarrage : chaque module de l’espace et l’agent suivent l’interrupteur.
+    "memory.overview": (): MemoryOverview => ({
+      settings: { enabled: false, paused: false, folder: null, modules: {}, rawDays: 90 },
+      folder: "/Users/lea/Documents/Alfred/Memoire",
+      defaultFolder: "/Users/lea/Documents/Alfred/Memoire",
+      folderExists: false,
+      sources: [
+        ...(this.space?.modules ?? []).map((module) => ({ id: module.id, name: module.name })),
+        { id: "agent", name: "Notes de l’agent" },
+      ].map((source) => ({ ...source, mode: "herite" as const, active: false })),
+      status: {
+        indexing: false,
+        consolidating: false,
+        files: 0,
+        indexedAt: null,
+        consolidatedAt: null,
+        error: null,
+        semanticError: null,
+        writerError: null,
+      },
+    }),
+    // Aucun modèle choisi pour la consolidation, ni service IA : rien n’est prêt.
+    "memory.model": (): MemoryModel => ({
+      mode: "auto",
+      baseUrl: "",
+      model: "",
+      hasKey: false,
+      via: "none",
+      ready: false,
+      host: null,
+      effectiveModel: null,
+      service: null,
+    }),
     // Aucun service IA fourni : chaque capacité tourne sur cet ordinateur.
     "ai.providers": () => ({
       service: null,
