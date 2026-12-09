@@ -281,6 +281,22 @@ describe("relevé", () => {
       expect(message).toHaveTextContent(/Envoyé · /);
   });
 
+  it("un texte collé envoyé seul n’a pas de bulle : seule sa pièce est en pointillés pendant l’envoi", () => {
+    const pasted = (id: string, delivery?: Turn["delivery"]) =>
+      turn(id, {
+        user: { text: "", attachments: [], contexts: [{ id: `${id}-p`, title: "Texte collé 1", text: "long" }] },
+        ...(delivery ? { status: "running", items: [], delivery, endedAt: undefined } : {}),
+      });
+    render(<Transcript conversation={conversation([pasted("t1"), pasted("t2", "sending")])} runtime={idle} />);
+    const [sent, sending] = screen.getAllByRole("article", { name: "Vous" }) as [HTMLElement, HTMLElement];
+    for (const message of [sent, sending]) {
+      expect(message.querySelector("[data-message-body]")).toBeNull();
+      expect(within(message).getByRole("button", { name: /^Voir Texte collé 1 · / })).toBeInTheDocument();
+    }
+    expect(sending).toHaveAttribute("data-delivery", "sending");
+    expect(sent).not.toHaveAttribute("data-delivery");
+  });
+
   it("ne redessine pas la bulle d’un message relancé, comme OneApp", () => {
     render(
       <Transcript

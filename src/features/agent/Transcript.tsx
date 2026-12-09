@@ -473,13 +473,14 @@ function UserBubble({
   return (
     <ChatMessage
       role="user"
-      // Sans texte, les pièces jointes forment le message : pas de bulle vide sous elles.
-      attachments={body ? pieces : null}
+      // Sans texte, pas de bulle : les pièces jointes forment le message et passent seules des pointillés au plein
+      // (D-615 de Socle).
+      attachments={pieces}
       actions={actions}
       meta={meta}
       {...(delivery ? { delivery } : {})}
     >
-      {body ?? pieces}
+      {body}
     </ChatMessage>
   );
 }
