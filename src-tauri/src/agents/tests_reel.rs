@@ -464,3 +464,13 @@ async fn claude_suivi_de_factures() {
     run.close().await;
     println!("espace d’essai : {}", root.display());
 }
+
+/// Le vrai `codex app-server` dit la connexion par `account/read`, comme pour l’agent.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Codex, sans modèle"]
+async fn codex_reel_dit_sa_connexion() {
+    let program = super::resolve_program("codex").expect("Codex installé");
+    let state = super::codex::logged_in(&program).await.expect("account/read");
+    println!("connexion de Codex : {state:?}");
+    assert!(state.is_some());
+}

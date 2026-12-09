@@ -1083,6 +1083,27 @@ pub async fn skills(program: &Path, cwd: &str) -> AppResult<Vec<Value>> {
     .await
 }
 
+/// Connexion lue dans la réponse d’`account/read` : un compte, quel qu’il soit (ChatGPT, clé d’API, Bedrock,
+/// Vertex), vaut connexion. Sans compte, Codex n’est « non connecté » que s’il exige une connexion OpenAI : un
+/// fournisseur qui s’en passe laisse l’état inconnu. Une réponse illisible laisse aussi l’état inconnu.
+pub(super) fn account_logged_in(result: &Value) -> Option<bool> {
+    match result.get("account")? {
+        Value::Null => result.get("requiresOpenaiAuth")?.as_bool()?.then_some(false),
+        _ => Some(true),
+    }
+}
+
+/// État de la connexion, lu par `account/read` dans un `codex app-server` : le serveur même qui fait tourner l’agent,
+/// avec la même configuration et le même stockage des identifiants. `codex login status` ne lit que le fichier
+/// d’identifiants, et répond « Not logged in » pour un agent qui marche.
+pub async fn logged_in(program: &Path) -> AppResult<Option<bool>> {
+    let cwd = std::env::temp_dir();
+    utility(program, &cwd.to_string_lossy(), async |rpc: &Rpc| {
+        Ok(account_logged_in(&rpc.request("account/read", json!({ "refreshToken": false })).await?))
+    })
+    .await
+}
+
 /// `agents.skills` : skills de Codex pour le compositeur (`$`, `/`).
 pub async fn skills_command(args: &Value) -> AppResult<Value> {
     let cwd: String = arg(args, "cwd")?;

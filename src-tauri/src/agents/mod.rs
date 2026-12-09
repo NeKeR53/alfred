@@ -277,12 +277,23 @@ fn claude_logged_in(stdout: &[u8]) -> Option<bool> {
     serde_json::from_slice::<Value>(stdout).ok()?.get("loggedIn")?.as_bool()
 }
 
+/// Lit la réponse de `codex login status` (écrite sur la sortie d’erreur). Seul « Not logged in » dit qu’aucun
+/// compte n’est connecté ; un autre échec (configuration illisible, plantage) laisse l’état inconnu.
+fn codex_login_status(success: bool, stdout: &[u8], stderr: &[u8]) -> Option<bool> {
+    if success {
+        return Some(true);
+    }
+    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).to_ascii_lowercase().contains("not logged in");
+    (said(stdout) || said(stderr)).then_some(false)
+}
+
 /// Vérifie l’installation d’un harnais : version et, quand le CLI sait le dire, état de la connexion.
 async fn probe(args: &Value) -> AppResult<Value> {
     let provider: Provider = arg(args, "provider")?;
     let Some(program) = resolve_program(provider.program()) else {
         return Ok(json!({ "installed": false }));
     };
+    let codex_program = program.clone();
     let run = move |arguments: &'static [&'static str]| {
         let program = program.clone();
         tokio::task::spawn_blocking(move || command(&program, None).args(arguments).stdin(Stdio::null()).output())
@@ -293,7 +304,16 @@ async fn probe(args: &Value) -> AppResult<Value> {
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).lines().next().unwrap_or_default().trim().to_string());
     let logged_in = match provider {
-        Provider::Codex => run(&["login", "status"]).await.ok().and_then(Result::ok).map(|output| output.status.success()),
+        // `account/read` d’abord ; si le serveur ne répond pas, `codex login status`, dont seul « Not logged in »
+        // vaut absence de connexion : un échec d’une autre nature laisse l’état inconnu.
+        Provider::Codex => match codex::logged_in(&codex_program).await {
+            Ok(state) => state,
+            Err(_) => run(&["login", "status"])
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .and_then(|output| codex_login_status(output.status.success(), &output.stdout, &output.stderr)),
+        },
         // `claude auth status` répond en JSON, avec un code de sortie non nul quand personne n’est connecté.
         Provider::Claude => run(&["auth", "status"]).await.ok().and_then(Result::ok).and_then(|output| claude_logged_in(&output.stdout)),
         // OpenCode n’a pas d’état de connexion unique : ses modèles gratuits répondent sans compte.
@@ -358,6 +378,30 @@ mod tests {
         assert_eq!(claude_logged_in(br#"{"loggedIn": false, "authMethod": "none"}"#), Some(false));
         assert_eq!(claude_logged_in(br#"{"loggedIn": true, "authMethod": "claude.ai"}"#), Some(true));
         assert_eq!(claude_logged_in(b"Not logged in"), None);
+    }
+
+    /// Codex connecté par un autre moyen que le fichier d’identifiants : `login status` échoue sans dire
+    /// « Not logged in », et l’état reste inconnu au lieu de « non connecté ».
+    #[test]
+    fn codex_login_status_is_not_logged_out_on_another_failure() {
+        assert_eq!(codex_login_status(true, b"", b"Logged in using ChatGPT\n"), Some(true));
+        assert_eq!(codex_login_status(false, b"", b"Not logged in\n"), Some(false));
+        assert_eq!(codex_login_status(false, b"", b"Error checking login status: keyring unavailable\n"), None);
+        assert_eq!(codex_login_status(false, b"", b""), None);
+    }
+
+    #[test]
+    fn codex_account_gives_login_state() {
+        use super::codex::account_logged_in;
+        let chatgpt = json!({ "account": { "type": "chatgpt", "email": null, "planType": "plus" }, "requiresOpenaiAuth": true });
+        assert_eq!(account_logged_in(&chatgpt), Some(true));
+        let api_key = json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": true });
+        assert_eq!(account_logged_in(&api_key), Some(true));
+        let bedrock = json!({ "account": { "type": "amazonBedrock" }, "requiresOpenaiAuth": false });
+        assert_eq!(account_logged_in(&bedrock), Some(true));
+        assert_eq!(account_logged_in(&json!({ "account": null, "requiresOpenaiAuth": true })), Some(false));
+        assert_eq!(account_logged_in(&json!({ "account": null, "requiresOpenaiAuth": false })), None);
+        assert_eq!(account_logged_in(&json!({})), None);
     }
 
     #[test]
