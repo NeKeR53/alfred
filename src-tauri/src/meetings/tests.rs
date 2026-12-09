@@ -156,3 +156,23 @@ fn the_export_carries_summary_actions_and_named_transcript() {
     assert!(check_summary(&json!({ "summary": "x" })).is_err());
     assert_eq!(transcript_text(&meeting).lines().count(), 2);
 }
+
+/// Le SDK des pages et des fonctions passe par `frame.meetings.<méthode>` : la méthode arrive sans son espace de
+/// noms (une seule fois « meetings. »), et la liste est rendue une fois l’accord donné.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sdk_reaches_meetings_without_doubling_the_namespace() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let subject = crate::clients::testing::page_subject("reunions");
+    {
+        let space = state.space().unwrap().root.to_string_lossy().to_string();
+        let db = state.app_db.lock().unwrap();
+        crate::app_db::grant(&db, &space, &subject.key(), "meetings:read").unwrap();
+    }
+    let args = json!({ "subject": subject });
+    let listed = handle(&state, "frame.meetings.list", &args).await.expect("commande reconnue");
+    assert_eq!(listed.unwrap(), json!([]));
+    let recording = handle(&state, "frame.meetings.recording", &args).await.expect("commande reconnue");
+    assert!(recording.is_ok(), "{recording:?}");
+    let unknown = handle(&state, "frame.meetings.inconnue", &args).await.expect("commande reconnue");
+    assert_eq!(unknown.unwrap_err().to_string(), "Méthode inconnue : meetings.inconnue");
+}

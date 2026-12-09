@@ -859,7 +859,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         // SDK : les réunions pour une page ou une fonction de module, avec l’accord de l’utilisateur. Lire, puis
         // enregistrer et modifier, sont deux accords distincts.
-        command if command.starts_with("frame.meetings.") => frame(state, &command["frame.".len()..], args).await,
+        command if command.starts_with("frame.meetings.") => frame(state, &command["frame.meetings.".len()..], args).await,
         _ => return None,
     };
     Some(result)
