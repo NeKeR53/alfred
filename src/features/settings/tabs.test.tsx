@@ -24,9 +24,9 @@ beforeEach(() => {
   useShell.setState({ view: { kind: "agent" }, activeTab: {} });
 });
 
-it("range les rubriques : Général, Apparence et menu, Agent, Voix, puis Accès", () => {
+it("range les rubriques : Général, Apparence et menu, Agent, Modèles d’IA, Voix, puis Accès", () => {
   const labels = settingsTabs.map((tab) => tab.label);
-  const order = ["Général", "Apparence et menu", "Agent", "Voix", "Raccourcis", "Accès"].map((label) =>
+  const order = ["Général", "Apparence et menu", "Agent", "Modèles d’IA", "Voix", "Raccourcis", "Accès"].map((label) =>
     labels.indexOf(label),
   );
   expect(order).toEqual([...order].sort((a, b) => a - b));

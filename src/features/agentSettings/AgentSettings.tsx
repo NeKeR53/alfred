@@ -41,7 +41,6 @@ import {
   usePreferences,
 } from "../agent/panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "../agent/store";
-import { useAiProvidersSection } from "../space/AiProvidersSection";
 import { useArchivedSection } from "./ArchivedConversations";
 
 type ProbeResult = Awaited<ReturnType<typeof probe>>;
@@ -348,8 +347,6 @@ export function useAgentSections(): SettingsSection[] {
   // L’éditeur s’active d’abord ici ; il s’enregistre avec sa commande.
   const [editorWanted, setEditorWanted] = useState(false);
   const archived = useArchivedSection();
-  // Où tournent les autres modèles d’IA (OCR, transcription, voix…) : local, service d’Alfred ou service de l’utilisateur.
-  const aiProviders = useAiProvidersSection();
 
   useEffect(() => {
     if (!ready)
@@ -607,7 +604,6 @@ export function useAgentSections(): SettingsSection[] {
           : []),
       ],
     },
-    aiProviders,
     archived,
   );
   return sections;

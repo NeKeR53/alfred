@@ -145,47 +145,6 @@ beforeEach(() => {
         return [];
       case "backups.settings":
         return { keep: 14 };
-      case "decisions.model":
-        return {
-          model: "convaiinnovations/laya-multilingual",
-          sizeMb: 647,
-          status: "missing",
-          received: null,
-          total: null,
-          error: null,
-          damaged: null,
-        };
-      case "ocr.model":
-        return {
-          model: "PaddlePaddle PP-OCRv6 small",
-          sizeMb: 30,
-          status: "missing",
-          received: null,
-          total: null,
-          error: null,
-          damaged: null,
-        };
-      case "semantic.model":
-        return {
-          model: "intfloat/multilingual-e5-small",
-          sizeMb: 470,
-          status: "missing",
-          received: null,
-          total: null,
-          error: null,
-        };
-      case "models.source":
-        return {
-          endpoint: "https://huggingface.co",
-          host: "huggingface.co",
-          origin: "default",
-          custom: null,
-          hasToken: false,
-          envEndpoint: false,
-          envToken: false,
-          loginToken: false,
-          cacheDir: "/Users/test/.cache/huggingface/hub",
-        };
       case "files.reveal":
       case "settings.set":
       case "space.close":
@@ -269,18 +228,12 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   expect(lastCall("space.close")).toEqual({});
 });
 
-it("réunit les modèles locaux dans une section : une ligne par modèle, la source dans la description", async () => {
+it("ne règle plus aucun modèle d’IA : ils ont leur rubrique, Modèles d’IA", async () => {
   renderGeneral();
-  const section = await screen.findByRole("heading", { name: "Modèles locaux" });
-  expect(section).toBeInTheDocument();
-  for (const label of ["Recherche par le sens", "Décisions locales", "Lecture des images"])
-    expect(screen.getByText(label)).toBeInTheDocument();
-  expect(
-    await screen.findByText(/Environ 30 Mo à télécharger une seule fois \(PaddlePaddle PP-OCRv6 small/),
-  ).toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: "Télécharger" })).toHaveLength(3);
-  expect(await screen.findByText(/Source : Hugging Face \(huggingface\.co\)\./)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Changer la source des modèles…" })).toBeEnabled();
+  expect(await screen.findByText("Ajout de la page Tableau des ventes")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Modèles locaux" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Changer la source des modèles…" })).not.toBeInTheDocument();
+  expect(calls.some((call) => /^(semantic|ocr|decisions|vision|models)\./.test(call.command))).toBe(false);
 });
 
 it("remet les réglages d’avant un commit de l’utilisateur, sans commit", async () => {

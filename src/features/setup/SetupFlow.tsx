@@ -126,9 +126,12 @@ export function flowSteps(setup: ModuleSetup, snapshot: Snapshot, overview: Clie
   ]);
   // Un compte dont aucune page n’a besoin (fonctions seules, dépendance) a sa propre étape.
   const orphans = setup.steps.filter((step) => !step.optional && !covered.has(step.key));
-  // Un modèle d’IA a son étape s’il ne tourne pas, ou si l’utilisateur a déjà fait un choix pour ce module (il
-  // le retrouve). Couvert par le service IA d’Alfred ou le modèle installé : rien à demander.
-  const models = (setup.aiSteps ?? []).filter((step) => step.state !== "ready" || step.choice.mode !== "auto");
+  // Un modèle d’IA a son étape s’il ne tourne pas, si le module recommande un modèle (l’utilisateur voit où partent
+  // ses données et peut le remplacer), ou si l’utilisateur a déjà fait un choix pour ce module (il le retrouve).
+  // Couvert par le service IA d’Alfred ou le modèle installé, sans recommandation : rien à demander.
+  const models = (setup.aiSteps ?? []).filter(
+    (step) => step.state !== "ready" || step.choice.mode !== "auto" || step.via === "recommended",
+  );
   return {
     pages,
     plans,

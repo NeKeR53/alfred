@@ -14,7 +14,7 @@ mod error;
 mod resample;
 mod service;
 mod sentences;
-mod speech_model;
+pub(crate) mod speech_model;
 mod speech_worker;
 pub(crate) mod stt;
 mod stt_worker;

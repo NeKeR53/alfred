@@ -1,4 +1,5 @@
 mod agent_cli;
+mod ai_local;
 mod ai_providers;
 mod agent_setup;
 mod agent_workspace;

@@ -21,9 +21,9 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import { useLocalModelsSection } from "./LocalModelsSection";
+import { useAiModelsSections } from "../aiModels/AiModelsSettings";
 import type { ModelSource } from "./ModelSourceSection";
-import { renderSections } from "./sections.test-helper";
+import { pressRowAction, renderSections } from "./sections.test-helper";
 
 const ARTIFACTORY = "https://jfrog.exemple.fr/artifactory/api/huggingfaceml/hf-remote";
 let source: ModelSource;
@@ -58,26 +58,29 @@ beforeEach(() => {
       };
       return source;
     }
+    // Les modèles d’IA eux-mêmes ne répondent jamais : la source s’affiche quand même.
+    if (command.startsWith("ai.")) return new Promise(() => {});
     throw new Error(`Commande inattendue : ${command}`);
   });
 });
 
 it("dit la source utilisée et où sont rangés les modèles", async () => {
-  renderSections(() => [useLocalModelsSection()]);
+  renderSections(useAiModelsSections);
   expect(await screen.findByText(/Hugging Face \(huggingface\.co\)\. Les modèles sont rangés/)).toBeInTheDocument();
   expect(screen.getByText(/\/Users\/moi\/\.cache\/huggingface\/hub/)).toBeInTheDocument();
 });
 
 it("nomme la variable HF_ENDPOINT quand elle décide", async () => {
   source = { ...source, origin: "env", host: "miroir.exemple.fr", envEndpoint: true };
-  renderSections(() => [useLocalModelsSection()]);
+  renderSections(useAiModelsSections);
   expect(await screen.findByText(/miroir\.exemple\.fr, d’après la variable HF_ENDPOINT/)).toBeInTheDocument();
 });
 
 it("enregistre l’adresse d’un Artifactory et son jeton", async () => {
   const user = userEvent.setup();
-  renderSections(() => [useLocalModelsSection()]);
-  await user.click(await screen.findByRole("button", { name: "Changer la source des modèles…" }));
+  renderSections(useAiModelsSections);
+  await screen.findByText(/Les modèles sont rangés/);
+  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
   await user.click(form.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
   await user.click(await screen.findByRole("option", { name: /Miroir de l’entreprise/ }));
@@ -101,14 +104,16 @@ it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Fac
     hasToken: true,
   };
   const user = userEvent.setup();
-  renderSections(() => [useLocalModelsSection()]);
-  await user.click(await screen.findByRole("button", { name: "Changer la source des modèles…" }));
+  renderSections(useAiModelsSections);
+  await screen.findByText(/Les modèles sont rangés/);
+  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
   expect(form.getByText(/Laisser vide pour conserver le jeton enregistré/)).toBeInTheDocument();
   await user.click(form.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(saved).toEqual({ endpoint: ARTIFACTORY }));
 
-  await user.click(await screen.findByRole("button", { name: "Changer la source des modèles…" }));
+  await screen.findByText(/Les modèles sont rangés/);
+  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const again = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
   await user.click(again.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
   await user.click(await screen.findByRole("option", { name: /Hugging Face/ }));
@@ -118,8 +123,9 @@ it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Fac
 
 it("refuse une adresse qui n’en est pas une", async () => {
   const user = userEvent.setup();
-  renderSections(() => [useLocalModelsSection()]);
-  await user.click(await screen.findByRole("button", { name: "Changer la source des modèles…" }));
+  renderSections(useAiModelsSections);
+  await screen.findByText(/Les modèles sont rangés/);
+  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
   await user.click(form.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
   await user.click(await screen.findByRole("option", { name: /Miroir de l’entreprise/ }));

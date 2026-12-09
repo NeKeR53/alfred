@@ -3,7 +3,6 @@
  * fichiers Markdown, à la demande. Désactivée par défaut ; activée partout, par module, ou partout sauf certains.
  */
 import { invoke } from "../../lib/native";
-import type { AiMode } from "../space/AiProvidersSection";
 
 /** Réglage d’une source : suit l’interrupteur global, toujours mémorisée, ou jamais. */
 export type MemoryMode = "herite" | "toujours" | "jamais";
@@ -45,7 +44,8 @@ export interface MemoryOverview {
 
 /** Le modèle de la consolidation, séparé de celui du chat. Jamais la clé. */
 export interface MemoryModel {
-  mode: AiMode;
+  /** `auto` (suit le modèle de langage), `capability`, `remote`… (`ai_providers::memory_model`). */
+  mode: string;
   baseUrl: string;
   model: string;
   hasKey: boolean;
@@ -74,8 +74,6 @@ export const updateMemory = (patch: MemoryPatch) => invoke<MemoryOverview>("memo
 
 export const readMemoryModel = () => invoke<MemoryModel>("memory.model");
 
-export const saveMemoryModel = (args: Record<string, unknown>) => invoke<MemoryModel>("memory.setModel", args);
-
 export const consolidateMemory = () => invoke<{ started: boolean }>("memory.consolidate");
 
 export const forgetMemory = (target: { module?: string; day?: string; path?: string }) =>
@@ -86,7 +84,7 @@ export function describeMemoryModel(model: MemoryModel | undefined): string {
   if (!model) return "…";
   if (!model.ready)
     return "Aucun modèle de langage : les synthèses se font sans rédaction (listes des événements, décisions et actions).";
-  if (model.via === "module") return `Mon service : ${model.host}, modèle ${model.effectiveModel}.`;
+  if (model.via === "module") return `Votre API : ${model.host}, modèle ${model.effectiveModel}.`;
   if (model.via === "service" && model.service) return `${model.service}, modèle ${model.effectiveModel}.`;
   return `Le modèle de langage d’Alfred : ${model.host}, modèle ${model.effectiveModel}.`;
 }

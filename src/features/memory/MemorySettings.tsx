@@ -9,7 +9,9 @@ import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { choiceArgs, providerFields } from "../space/AiProvidersSection";
+import { readModuleProviders } from "../aiModels/api";
+import { configureModule } from "../aiModels/configure";
+import { openSettings } from "../settings/open";
 import {
   consolidateMemory,
   describeMemory,
@@ -23,7 +25,6 @@ import {
   type MemoryPatch,
   readMemory,
   readMemoryModel,
-  saveMemoryModel,
   updateMemory,
 } from "./api";
 
@@ -56,6 +57,7 @@ export function useMemory() {
   const [overview, setOverview] = useLastKnown<MemoryOverview | undefined>("memoire/etat", undefined);
   const [model, setModel] = useLastKnown<MemoryModel | undefined>("memoire/modele", undefined);
   const [error, setError] = useState<string>();
+  const [modelError, setModelError] = useState<string>();
 
   const load = useCallback(async () => {
     try {
@@ -69,8 +71,10 @@ export function useMemory() {
   const loadModel = useCallback(async () => {
     try {
       setModel(await readMemoryModel());
-    } catch {
-      // Le modèle reste tel qu’il était affiché ; « Tester » dira ce qui ne va pas.
+      setModelError(undefined);
+    } catch (failure) {
+      // Le dernier modèle connu reste affiché ; la ligne dit que la lecture a échoué.
+      setModelError(errorMessage(failure));
     }
   }, [setModel]);
 
@@ -92,55 +96,36 @@ export function useMemory() {
     setOverview(await updateMemory(patch));
   };
 
-  return { overview, model, setModel, error, update, reload: load };
+  return { overview, model, modelError, setModel, error, update, reload: load };
 }
 
-/** Choisir le modèle de la consolidation : « Automatique » (le modèle de langage d’Alfred) ou son propre service. */
-export function useEditMemoryModel(model: MemoryModel | undefined, onSaved: (model: MemoryModel) => void) {
+/**
+ * Choisir le modèle de la consolidation, dans la modale commune des modèles d’IA (comme un module : la mémoire suit
+ * le modèle de langage, ou garde le sien). Sert à l’accueil ; les Réglages renvoient à « Modèles d’IA ».
+ */
+export function useEditMemoryModel(_model: MemoryModel | undefined, onSaved: (model: MemoryModel) => void) {
   const openForm = useOpenForm();
   return async () => {
-    await openForm({
-      title: "Modèle de consolidation",
-      description:
-        "Il rédige les synthèses et met à jour les fiches. Un modèle rapide et peu cher suffit ; il reçoit des extraits de votre mémoire.",
-      submitLabel: "Enregistrer",
-      initialValues: {
-        mode: model?.mode === "remote" ? "remote" : "auto",
-        baseUrl: model?.baseUrl ?? "",
-        model: model?.model ?? "",
-        key: "",
-      },
-      fields: providerFields({
-        serviceName: model?.service ?? null,
-        // Pas de modèle de langage sur cet ordinateur pour l’instant.
-        localAvailable: false,
-        hasKey: model?.hasKey ?? false,
-        speech: false,
-      }),
-      onSubmit: async (values) => {
-        const args = choiceArgs(values);
-        if (values.mode === "remote") {
-          const result = await invoke<{ ok: boolean; message: string }>("ai.testProvider", {
-            capability: "llm",
-            module: MEMORY_SCOPE,
-            mode: "remote",
-            baseUrl: args.remote?.baseUrl,
-            model: args.remote?.model,
-            key: args.key,
-          });
-          if (!result.ok) throw new Error(result.message);
-        }
-        onSaved(await saveMemoryModel(args));
-        notify({ title: "Modèle de consolidation enregistré", tone: "success" });
-      },
-    });
+    try {
+      const modules = await readModuleProviders();
+      const memory = modules.find((module) => module.module === MEMORY_SCOPE);
+      const step = memory?.steps[0];
+      if (!memory || !step) throw new Error("Le réglage de la consolidation n’a pas pu être lu.");
+      await configureModule(openForm, step, memory.name, undefined);
+      onSaved(await readMemoryModel());
+    } catch (failure) {
+      notify({
+        title: "Le modèle de consolidation n’a pas été changé",
+        description: errorMessage(failure),
+        tone: "error",
+      });
+    }
   };
 }
 
 export function useMemorySections(): SettingsSection[] {
-  const { overview, model, setModel, error, update } = useMemory();
+  const { overview, model, modelError, error, update } = useMemory();
   const openForm = useOpenForm();
-  const editModel = useEditMemoryModel(model, setModel);
 
   if (error && !overview) {
     return [
@@ -355,12 +340,14 @@ export function useMemorySections(): SettingsSection[] {
           id: "model",
           type: "item",
           label: "Modèle de consolidation",
-          description: describeMemoryModel(model),
+          description: modelError
+            ? `${describeMemoryModel(model)} Le réglage n’a pas pu être relu : ${modelError}`
+            : describeMemoryModel(model),
           tags: model
             ? [model.ready ? { label: "Prêt", tone: "success" } : { label: "Sans rédaction", tone: "warning" }]
             : undefined,
           actions: [
-            { id: "edit", label: "Modifier…", onPress: () => void editModel() },
+            { id: "edit", label: "Modifier dans Modèles d’IA…", onPress: () => openSettings("ai-models") },
             ...(model?.ready ? [{ id: "test", label: "Tester", onPress: () => void testModel() }] : []),
           ],
         },

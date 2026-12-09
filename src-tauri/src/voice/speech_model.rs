@@ -19,7 +19,7 @@ const SPEC: ModelSpec = ModelSpec {
     legacy_revision: "",
     files: &["qwen-talker-0.6b-base-Q8_0.gguf", "qwen-tokenizer-12hz-Q8_0.gguf"],
 };
-const BYTES: u64 = 992_615_488 + 291_150_624;
+pub const BYTES: u64 = 992_615_488 + 291_150_624;
 
 /// Le modèle et son codec, s’ils sont téléchargés.
 pub fn paths() -> Option<(PathBuf, PathBuf)> {
