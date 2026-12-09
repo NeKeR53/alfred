@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 2.1.2
+### Catalogue de socle-ui 2.2.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -419,7 +419,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `HtmlContent` | Composant | Afficher sans risque un HTML reçu de l'extérieur : corps d'un courriel, page enregistrée, description riche d'un service (D-317). | `docs/alfred/socle/specs/HtmlContent.md` |
 | `IconButton` | Composant | Bouton qui ne montre qu'une icône. Il sert aux actions fréquentes et connues : barre supérieure, actions d'une ligne, pied de sidebar, en-tête du panneau de détail. | `docs/alfred/socle/specs/IconButton.md` |
 | `IconPicker` | Composant | `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`). Ils servent à l'apparence d'un objet : l'icône et la couleur d'un produit, l'icône d'une commande ou d'un environnement. | `docs/alfred/socle/specs/IconPicker.md` |
-| `ImageThumbnail` | Composant | Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'agrandit (D-383). `ImageGallery` range plusieurs vignettes en groupes. | `docs/alfred/socle/specs/ImageThumbnail.md` |
+| `ImageThumbnail` | Composant | Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'affiche en grand, seule (D-383, D-614). `ImageGallery` range plusieurs vignettes en groupes. `ImageViewerScope` fait de toutes les images d'une zone (le fil d'une conversation) une seule suite à parcourir avec ← →. | `docs/alfred/socle/specs/ImageThumbnail.md` |
 | `InlineEdit` | Composant | Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue. | `docs/alfred/socle/specs/InlineEdit.md` |
 | `Link` | Composant | Lien dans un texte, une cellule ou une ligne de détail : aller vers une page, un document, une adresse externe ; ou action secondaire dans une phrase (sans `href`). | `docs/alfred/socle/specs/Link.md` |
 | `List` | Composant | Liste d'éléments qui se lisent un par un : un titre, un sous-titre, une méta. Elle sert dans la zone `list` du gabarit `ListPage` (messages, demandes, tâches, contacts) et remplace le tableau sur mobile (spec de Table). | `docs/alfred/socle/specs/List.md` |

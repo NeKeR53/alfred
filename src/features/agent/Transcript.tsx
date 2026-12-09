@@ -10,6 +10,7 @@ import {
   ChatTranscript,
   DiffStat,
   ErrorBoundary,
+  ImageViewerScope,
   isLongPaste,
   Link,
   MentionText,
@@ -700,8 +701,9 @@ export function ConversationQuestion({
 }
 
 /**
- * Relevé d’une conversation (`ChatTranscript` de Socle) : chaque tour, puis les cartes de placement. Il suit le bas
- * tant que l’utilisateur y reste, et s’y recolle à l’ouverture et à chaque envoi. La question de l’agent se pose hors
+ * Relevé d’une conversation (`ChatTranscript` de Socle) : chaque tour, puis les cartes de placement. Ses images se
+ * parcourent ensemble, aux flèches (`ImageViewerScope`). Il suit le bas tant que l’utilisateur y reste, et s’y
+ * recolle à l’ouverture et à chaque envoi. La question de l’agent se pose hors
  * du relevé, au-dessus de la saisie (`ConversationQuestion`).
  */
 export function Transcript({
@@ -770,33 +772,36 @@ export function Transcript({
     >
       <ErrorBoundary resetKey={conversationId}>
         <ConversationResourcesContext.Provider value={resources}>
-          {visibleTurns.map((turn, index) => {
-            const last = index === visibleTurns.length - 1;
-            return (
-              <TurnView
-                key={turn.id}
-                conversationId={conversationId}
-                cwd={cwd}
-                turn={turn}
-                last={last}
-                working={last ? working : undefined}
-                onQuote={onQuote}
-                onOpenFile={onOpenFile}
-                onRetry={onRetry}
-                resend={resend}
-                fork={fork}
-                changes={summaries.get(turn.id)}
-              />
-            );
-          })}
-          {runtime.queued
-            .filter((item) => item.sending)
-            .map((item) => (
-              <LeavingEntry key={item.id} cwd={cwd} item={item} />
+          {/* Toutes les images du fil forment une seule suite : ← → passent d’un message à l’autre (D-614). */}
+          <ImageViewerScope>
+            {visibleTurns.map((turn, index) => {
+              const last = index === visibleTurns.length - 1;
+              return (
+                <TurnView
+                  key={turn.id}
+                  conversationId={conversationId}
+                  cwd={cwd}
+                  turn={turn}
+                  last={last}
+                  working={last ? working : undefined}
+                  onQuote={onQuote}
+                  onOpenFile={onOpenFile}
+                  onRetry={onRetry}
+                  resend={resend}
+                  fork={fork}
+                  changes={summaries.get(turn.id)}
+                />
+              );
+            })}
+            {runtime.queued
+              .filter((item) => item.sending)
+              .map((item) => (
+                <LeavingEntry key={item.id} cwd={cwd} item={item} />
+              ))}
+            {runtime.questions.map((placement) => (
+              <QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />
             ))}
-          {runtime.questions.map((placement) => (
-            <QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />
-          ))}
+          </ImageViewerScope>
         </ConversationResourcesContext.Provider>
       </ErrorBoundary>
     </ChatTranscript>

@@ -146,8 +146,9 @@ describe("captures prises par l’agent", () => {
       "src",
       `data:image/png;base64,${btoa("/echanges/c1/captures/a.png")}`,
     );
-    expect(within(viewer).queryByRole("button", { name: "Image suivante" })).not.toBeInTheDocument();
-    fireEvent.click(within(viewer).getByRole("button", { name: "Fermer" }));
+    // Vue légère de Socle (D-614) : l’image seule, sans bouton ; Échap ferme.
+    expect(within(viewer).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.keyDown(viewer, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -185,23 +186,24 @@ describe("captures prises par l’agent", () => {
     const more = within(row).getByRole("button", { name: "Voir 7 autres images de Tâches" });
     expect(more).toHaveTextContent("+ 7");
     fireEvent.click(more);
-    // La vue agrandie parcourt toutes les captures de la page ; une capture cachée est lue quand on l’atteint.
+    // La vue agrandie parcourt toutes les images du fil (ImageViewerScope) : les dix captures de « Tâches », puis celle
+    // de « Notes », dans l’ordre de la rangée ; une capture cachée est lue quand on l’atteint.
     const viewer = await screen.findByRole("dialog", { name: "Tâches" });
     // Elle s’ouvre sur la plus récente des captures cachées.
-    expect(within(viewer).getByText("7 / 10")).toBeInTheDocument();
+    expect(within(viewer).getByText("7 / 11")).toBeInTheDocument();
     expect(await within(viewer).findByRole("img")).toHaveAttribute(
       "src",
       `data:image/png;base64,${btoa("/captures/6.png")}`,
     );
-    fireEvent.click(within(viewer).getByRole("button", { name: "Image précédente" }));
-    expect(within(viewer).getByText("6 / 10")).toBeInTheDocument();
+    fireEvent.keyDown(viewer, { key: "ArrowLeft" });
+    expect(within(viewer).getByText("6 / 11")).toBeInTheDocument();
     expect(await within(viewer).findByRole("img")).toHaveAttribute(
       "src",
       `data:image/png;base64,${btoa("/captures/5.png")}`,
     );
     fireEvent.keyDown(viewer, { key: "ArrowRight" });
     fireEvent.keyDown(viewer, { key: "ArrowRight" });
-    expect(within(viewer).getByText("8 / 10")).toBeInTheDocument();
+    expect(within(viewer).getByText("8 / 11")).toBeInTheDocument();
   });
 
   it("n’affiche rien pour une capture sans fichier", () => {
