@@ -31,12 +31,12 @@ fn wanted_setting(capability: Capability) -> String {
     format!("ai.local.wanted.{}", capability.id())
 }
 
-fn read_wanted(state: &AppState, capability: Capability) -> Option<String> {
+pub(crate) fn read_wanted(state: &AppState, capability: Capability) -> Option<String> {
     let db = state.app_db.lock().ok()?;
     crate::app_db::get_setting(&db, &wanted_setting(capability)).ok().flatten().and_then(|value| value.as_str().map(str::to_string))
 }
 
-fn write_wanted(state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()> {
+pub(crate) fn write_wanted(state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     crate::app_db::set_setting(&db, &wanted_setting(capability), &model.map_or(Value::Null, |model| json!(model)))
 }
@@ -303,6 +303,12 @@ async fn remove(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     removed.unwrap_or_else(|| Err(AppError::new("Ce modèle ne se supprime pas d’ici.")))?;
     state.emit("ai:local", json!({ "capability": capability.id() }));
     Ok(one(state, capability).await?.unwrap_or(Value::Null))
+}
+
+/// Choisit le modèle local de transcription (la page Réunions comme Réglages) : il sert s’il est là, sinon il est
+/// retenu jusqu’à son téléchargement.
+pub(crate) async fn choose_transcription(state: &Arc<AppState>, model: &str) -> AppResult<Value> {
+    use_model(state, &json!({ "capability": "transcription", "model": model })).await
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {

@@ -780,6 +780,10 @@ export interface MeetingHit {
 
 /** Réglages des réunions : modèle local de transcription, langue, son de l’ordinateur. */
 export interface MeetingSettings {
+  /**
+   * Le modèle local de transcription d’Alfred (Réglages → Modèles d’IA), le même pour la dictée : le changer ici le
+   * change partout. Vide : aucun n’est choisi.
+   */
   model: string;
   language: string;
   systemAudio: boolean;
@@ -910,7 +914,10 @@ export const meetings = {
   saveSettings(settings: MeetingSettings): Promise<MeetingModels> {
     return request("meetings.saveSettings", { settings });
   },
-  /** Télécharge un modèle de transcription (Hugging Face) ; l’avancement arrive par `watch` (`changed`, `models`). */
+  /**
+   * Télécharge un modèle de transcription (Hugging Face) ; une fois là, il sert à toute la transcription d’Alfred.
+   * L’avancement arrive par `watch` (`changed`, `models`).
+   */
   downloadModel(level: string): Promise<MeetingModels> {
     return request("meetings.downloadModel", { level });
   },

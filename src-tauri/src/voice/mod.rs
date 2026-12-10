@@ -123,6 +123,41 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     Ok(config)
 }
 
+/// Le modèle de transcription local choisi dans Réglages → Modèles d’IA : le même pour la dictée, les réunions et
+/// les fichiers audio, quel que soit son moteur (Parakeet, Qwen3-ASR, Whisper ou un fichier).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DictationChoice {
+    /// Identifiant du modèle téléchargé par Alfred ; `None` : un fichier indiqué à la main.
+    pub id: Option<String>,
+    /// Nom montré à l’utilisateur.
+    pub label: String,
+    /// Son fichier, s’il est sur cet ordinateur.
+    pub path: Option<std::path::PathBuf>,
+}
+
+/// Le message d’un modèle choisi mais absent : il nomme ce modèle et dit où le télécharger.
+pub fn missing_model_message(label: &str) -> String {
+    format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages → Modèles d’IA, Transcription de la parole.")
+}
+
+/// Le modèle de transcription choisi, présent ou non. Rien de choisi : une erreur qui dit où choisir.
+pub fn dictation_choice(state: &AppState) -> AppResult<DictationChoice> {
+    let config = load_config(state)?;
+    if let Some(id) = config.whisper_level {
+        let level = dictation_models::find(&id)
+            .ok_or_else(|| AppError::new(format!("Modèle de transcription inconnu : {id}.")))?;
+        return Ok(DictationChoice { id: Some(level.id.to_string()), label: level.label.to_string(), path: level.path() });
+    }
+    let file = config::expand_home(&config.whisper_model);
+    if file.as_os_str().is_empty() {
+        return Err(AppError::new(
+            "Aucun modèle de transcription n’est choisi : Réglages → Modèles d’IA, Transcription de la parole.",
+        ));
+    }
+    let label = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| file.display().to_string());
+    Ok(DictationChoice { id: None, label, path: file.is_file().then_some(file) })
+}
+
 /// La dictée locale est-elle prête (modèle choisi et présent) ? Sans écrire sur le disque.
 pub fn dictation_ready(state: &AppState) -> bool {
     let Ok(mut config) = load_config(state) else { return false };
@@ -133,6 +168,11 @@ pub fn dictation_ready(state: &AppState) -> bool {
         }
     }
     config.check().is_ok()
+}
+
+/// Range les réglages de la voix tels quels (sans relancer le moteur).
+pub fn save_config(state: &AppState, config: &VoiceConfig) -> AppResult<()> {
+    app_db::set_setting(&*lock_db(state)?, SETTING, &serde_json::to_value(config)?)
 }
 
 pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
@@ -490,13 +530,11 @@ fn whisper_levels(state: &AppState) -> AppResult<Value> {
 }
 
 /// Choisit un niveau déjà téléchargé : la dictée s’en sert tout de suite (le moteur est refait).
-async fn use_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
+pub(crate) async fn use_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     let level = dictation_models::find(id)
         .ok_or_else(|| AppError::new(format!("Modèle de dictée inconnu : {id}.")))?;
     if level.path().is_none() {
-        return Err(AppError::new(format!(
-            "Le modèle {id} n’est pas téléchargé."
-        )));
+        return Err(AppError::new(missing_model_message(level.label)));
     }
     let mut config = load_config(state)?;
     config.whisper_level = Some(level.id.to_string());
