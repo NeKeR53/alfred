@@ -176,3 +176,21 @@ async fn the_sdk_reaches_meetings_without_doubling_the_namespace() {
     let unknown = handle(&state, "frame.meetings.inconnue", &args).await.expect("commande reconnue");
     assert_eq!(unknown.unwrap_err().to_string(), "Méthode inconnue : meetings.inconnue");
 }
+
+/// L’arrêt d’un enregistrement : le fil de l’enregistreur (un fil ordinaire, hors de Tokio) lance la suite sans
+/// paniquer, et la réunion finit prête. Avant, `tokio::spawn` paniquait sur ce fil et fermait Alfred.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_recording_runs_from_a_plain_thread() {
+    let (_dir, state) = state();
+    let id = "20261210-035210-abcdef";
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    let transcription = tokio::spawn(async {});
+    let runtime = tokio::runtime::Handle::current();
+    let thread_state = state.clone();
+    let next = std::thread::spawn(move || after_recording(&runtime, thread_state, id.to_string(), Ok(()), transcription))
+        .join()
+        .expect("le fil de l’enregistreur ne panique pas");
+    next.await.unwrap();
+    assert_eq!(store::get(&db(&state).unwrap(), id).unwrap()["status"], "ready");
+}

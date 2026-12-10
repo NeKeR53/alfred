@@ -338,6 +338,8 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
         Err(error) => (Err(error), String::new()),
     };
     let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
+    // Le fil de l’enregistrement n’est pas un fil de Tokio : il garde le runtime pour lancer la suite.
+    let runtime = tokio::runtime::Handle::current();
     let recorder_state = state.clone();
     let recorder_id = id.clone();
     std::thread::Builder::new()
@@ -345,21 +347,34 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
         .spawn(move || {
             let result = record(&recorder_state, &recorder_id, opened, &stop, &sender);
             drop(sender);
-            if let Err(error) = &result {
-                add_notice(&recorder_state, &recorder_id, &format!("Enregistrement interrompu : {error}"));
-            }
-            activity().recording = None;
-            set_status(&recorder_state, &recorder_id, "transcribing", None);
-            let state = recorder_state.clone();
-            crate::blocking::spawn(async move {
-                let _ = transcription.await;
-                finish(state, recorder_id).await;
-            });
+            after_recording(&runtime, recorder_state, recorder_id, result, transcription);
         })
         .map_err(|error| AppError::new(error.to_string()))?;
     changed(state, &id);
     let db = db(state)?;
     store::get(&db, &id)
+}
+
+/// Après la boucle d’enregistrement, sur son fil (hors de Tokio) : la réunion passe en transcription, puis la
+/// séparation des voix part sur `runtime`. Sans lui, `tokio::spawn` panique ici, et en release (`panic = "abort"`)
+/// la panique fermait Alfred à chaque arrêt d’un enregistrement.
+fn after_recording(
+    runtime: &tokio::runtime::Handle,
+    state: Arc<AppState>,
+    id: String,
+    result: Result<(), String>,
+    transcription: tokio::task::JoinHandle<()>,
+) -> tokio::task::JoinHandle<()> {
+    if let Err(error) = &result {
+        add_notice(&state, &id, &format!("Enregistrement interrompu : {error}"));
+    }
+    activity().recording = None;
+    set_status(&state, &id, "transcribing", None);
+    let _runtime = runtime.enter();
+    crate::blocking::spawn(async move {
+        let _ = transcription.await;
+        finish(state, id).await;
+    })
 }
 
 /// La boucle d’enregistrement : toutes les 100 ms, mélange, écrit et découpe. Rend à l’arrêt.
