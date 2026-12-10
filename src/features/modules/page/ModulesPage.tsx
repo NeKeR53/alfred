@@ -21,6 +21,15 @@ const TABS: ModulesTab[] = ["installed", "catalog", "accounts"];
 export const ModulesView = lazy(() => import("./ModulesView"));
 export const useModulesDetail = create<{ detail: ReactNode; open: boolean }>(() => ({ detail: null, open: false }));
 
+/**
+ * La fiche publiée par l’onglet, lue ici seulement : quand elle change, seul ce composant se redessine. La coquille ne
+ * lit que sa présence ; sinon chaque fiche publiée redessinerait la coquille, donc la vue qui l’a publiée, qui en
+ * publierait une nouvelle : une boucle sans fin dès que la fiche n’est pas mémoïsée (React Compiler absent).
+ */
+function ModulesDetail() {
+  return useModulesDetail((state) => state.detail);
+}
+
 // Un élément choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
 useModulesPage.subscribe((state, previous) => {
   const chosen = state[state.tab];
@@ -41,7 +50,7 @@ export interface ModulesFrame {
 export function useModulesFrame(): ModulesFrame {
   const tab = useModulesPage((state) => state.tab);
   const count = useModules((state) => state.overview?.length);
-  const detail = useModulesDetail((state) => state.detail);
+  const hasDetail = useModulesDetail((state) => Boolean(state.detail));
   const open = useModulesDetail((state) => state.open);
   return {
     views: [
@@ -53,7 +62,7 @@ export function useModulesFrame(): ModulesFrame {
     onViewChange: (id) => {
       if (TABS.includes(id as ModulesTab)) useModulesPage.setState({ tab: id as ModulesTab });
     },
-    detail,
+    detail: hasDetail ? <ModulesDetail /> : null,
     isDetailOpen: open,
     onDetailOpenChange: (next) => useModulesDetail.setState({ open: next }),
   };
