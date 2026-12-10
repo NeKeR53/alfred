@@ -1,7 +1,7 @@
 //! Qui parle quand : diarisation locale d’une réunion, sur le modèle de pyannote 3.
 //!
 //! 1. **Segmentation** (pyannote segmentation-3.0, ONNX, dépôt `onnx-community/pyannote-segmentation-3.0`, MIT) :
-//!    des fenêtres de 10 s tous les 5 s ; pour chaque image de 17 ms, l’une des 7 classes « personne, 1, 2, 3, 1+2,
+//!    des fenêtres de 10 s toutes les 2 s ; pour chaque image de 17 ms, l’une des 7 classes « personne, 1, 2, 3, 1+2,
 //!    1+3, 2+3 » (trois locuteurs au plus par fenêtre, deux à la fois).
 //! 2. **Empreinte de voix** (WeSpeaker ResNet34-LM, ONNX, dépôt `hbredin/wespeaker-voxceleb-resnet34-LM`, Apache 2.0) :
 //!    pour chaque locuteur d’une fenêtre qui parle seul au moins 1 s, un vecteur de 256 nombres calculé sur le banc de
@@ -53,7 +53,9 @@ pub const EVENT: &str = "meetings:diarization-model";
 pub const WORKER_FLAG: &str = "--diarize-worker";
 const WINDOW: f64 = 10.0;
 const WINDOW_SAMPLES: usize = 160_000;
-const STEP: f64 = 5.0;
+/// Pas des fenêtres : 2 s, pour des changements de locuteur précis à la seconde près (pyannote en prend 1 s ; 5 s
+/// collait les tours sur une grille de 5 s).
+const STEP: f64 = 2.0;
 /// Son traité par demande au processus.
 const SPAN: f64 = 120.0;
 /// Parole seule nécessaire pour une empreinte.
@@ -449,6 +451,30 @@ pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Opti
         "meetings.diarization.download" => Some(download(state.clone(), |_| async {}).map(|()| model_status(state))),
         _ => None,
     }
+}
+
+/// Pour les essais sur de vrais enregistrements : la diarisation complète de chaque son dans ce processus (ONNX
+/// Runtime n’y charge les modèles qu’une fois), avec les modèles du cache de Hugging Face. Rend aussi le temps de calcul.
+#[cfg(test)]
+pub(crate) fn diarize_with_hub_models(wavs: &[PathBuf]) -> Vec<(Diarization, std::time::Duration)> {
+    let cache = crate::model_files::hub_cache();
+    let segmentation = SEGMENTATION.installed_in(Path::new("/nonexistent"), &cache).expect("segmentation dans le cache");
+    let embedding = EMBEDDING.installed_in(Path::new("/nonexistent"), &cache).expect("empreinte dans le cache");
+    let models = load(&segmentation.dir, &embedding.dir).unwrap();
+    wavs.iter()
+        .map(|wav| {
+            let started = std::time::Instant::now();
+            let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
+            let mut locals = Vec::new();
+            let mut from = 0.0;
+            while from < (duration - WINDOW).max(0.0) + STEP {
+                locals.extend(locals_of(&models.answer(&json!({ "wav": wav, "from": from, "to": from + SPAN })).unwrap()));
+                from += SPAN;
+            }
+            let diarization = assemble(locals, duration);
+            (diarization, started.elapsed())
+        })
+        .collect()
 }
 
 #[cfg(test)]

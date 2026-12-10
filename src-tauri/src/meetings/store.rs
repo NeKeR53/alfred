@@ -126,6 +126,39 @@ pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, u64,
     Ok(rows)
 }
 
+/// Remplace le segment `idx` par plusieurs `(début, fin, texte)`, à sa place : les segments suivants sont
+/// renumérotés, pour que les numéros restent uniques et dans l’ordre du temps (la page les prend pour clés).
+pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64, u64, String)]) -> AppResult<()> {
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let shift = parts.len() as i64 - 1;
+    let tx = db.transaction()?;
+    let speaker: Option<Option<i64>> = tx
+        .query_row("SELECT speaker FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| row.get(0))
+        .optional()?;
+    let Some(speaker) = speaker else { return Err(AppError::new("Ce passage n’existe plus.")) };
+    // En deux temps, par des numéros négatifs : la clé (réunion, numéro) reste unique à chaque ligne modifiée.
+    tx.execute("UPDATE meeting_segments SET idx = -(idx + ?3) - 1 WHERE meeting = ?1 AND idx > ?2", params![meeting, idx, shift])?;
+    tx.execute("UPDATE meeting_segments SET idx = -idx - 1 WHERE meeting = ?1 AND idx < 0", params![meeting])?;
+    tx.execute("DELETE FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx])?;
+    tx.execute("DELETE FROM meeting_search WHERE meeting = ?1 AND kind = 'segment' AND ref = ?2", params![meeting, idx])?;
+    tx.execute(
+        "UPDATE meeting_search SET ref = ref + ?3 WHERE meeting = ?1 AND kind = 'segment' AND ref > ?2",
+        params![meeting, idx, shift],
+    )?;
+    for (i, (start, end, text)) in parts.iter().enumerate() {
+        let at = idx + i as i64;
+        tx.execute(
+            "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text, speaker) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![meeting, at, *start as i64, *end as i64, text, speaker],
+        )?;
+        tx.execute("INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'segment', ?2, ?3)", params![meeting, at, text])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub struct Speaker {
     pub speaker: i64,
     pub name: Option<String>,
@@ -366,5 +399,27 @@ mod tests {
         delete(&mut db, "r1").unwrap();
         assert!(search(&db, "budget", 10).unwrap().is_empty());
         assert!(get(&db, "r1").is_err());
+    }
+
+    #[test]
+    fn a_split_segment_keeps_numbers_unique_ordered_and_searchable() {
+        let mut db = db();
+        create(&db, &NewMeeting { id: "r1", title: "Point", source: "record", status: "ready", language: "fr", model: "large-v3-turbo" }).unwrap();
+        add_segment(&db, "r1", 0, 4_000, "Bonjour.").unwrap();
+        add_segment(&db, "r1", 4_000, 20_000, "Un long passage à deux voix.").unwrap();
+        add_segment(&db, "r1", 20_000, 26_000, "La conclusion budgétaire.").unwrap();
+        let parts = vec![(4_000, 9_000, "Première voix.".to_string()), (9_000, 14_000, "Réponse courte.".to_string()), (14_000, 20_000, "Suite.".to_string())];
+        split_segment(&mut db, "r1", 1, &parts).unwrap();
+        let rows = segments(&db, "r1").unwrap();
+        let summary: Vec<(i64, i64, &str)> = rows.iter().map(|r| (r["idx"].as_i64().unwrap(), r["startMs"].as_i64().unwrap(), r["text"].as_str().unwrap())).collect();
+        assert_eq!(
+            summary,
+            vec![(0, 0, "Bonjour."), (1, 4_000, "Première voix."), (2, 9_000, "Réponse courte."), (3, 14_000, "Suite."), (4, 20_000, "La conclusion budgétaire.")]
+        );
+        // La recherche suit les nouveaux numéros, et l’ancien texte n’est plus trouvé.
+        assert_eq!(search(&db, "budgetaire", 10).unwrap()[0]["startMs"], 20_000);
+        assert_eq!(search(&db, "courte", 10).unwrap()[0]["segment"], 2);
+        assert!(search(&db, "long passage", 10).unwrap().is_empty());
+        assert!(split_segment(&mut db, "r1", 9, &parts).is_err());
     }
 }

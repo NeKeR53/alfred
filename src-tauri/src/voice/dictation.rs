@@ -211,6 +211,13 @@ impl LocalDictation {
         Ok(Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] }))
     }
 
+    /// Pour les essais sur de vrais modèles : le processus de dictée est `program` (l’exécutable d’Alfred), pas
+    /// l’exécutable de test.
+    #[cfg(test)]
+    pub(crate) fn with_program(config: &VoiceConfig, program: PathBuf) -> Self {
+        Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] })
+    }
+
     fn with_launch(config: &VoiceConfig, launch: Launch) -> Self {
         Self {
             launch,

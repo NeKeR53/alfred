@@ -176,26 +176,39 @@ pub fn turns(locals: &[(Local, Option<usize>)], speakers: usize, duration: f64) 
     if speakers == 0 || frames == 0 {
         return Vec::new();
     }
-    let mut votes = vec![0u16; frames * speakers];
+    // Chaque fenêtre vote avec un poids de Hamming, comme l’agrégation de pyannote : ses bords, où le modèle voit
+    // peu de contexte, comptent moins que son milieu.
+    let mut votes = vec![0f32; frames * speakers];
     for (local, label) in locals {
         let Some(label) = label else { continue };
+        let last = local.active.len().saturating_sub(1).max(1) as f64;
         for (i, active) in local.active.iter().enumerate() {
             if *active {
                 let t = local.window_start + FRAME_CENTER + i as f64 * FRAME_STEP;
                 let g = (t / FRAME_STEP) as usize;
                 if g < frames {
-                    votes[g * speakers + label] = votes[g * speakers + label].saturating_add(1);
+                    let weight = 0.54 - 0.46 * (2.0 * std::f64::consts::PI * i as f64 / last).cos();
+                    votes[g * speakers + label] += weight as f32;
                 }
             }
         }
     }
-    let top: Vec<Option<usize>> = (0..frames)
-        .map(|g| {
-            let row = &votes[g * speakers..(g + 1) * speakers];
-            let (best, count) = row.iter().enumerate().max_by_key(|(_, c)| **c).expect("au moins un locuteur");
-            (*count > 0).then_some(best)
-        })
-        .collect();
+    // À égalité, le locuteur de l’image précédente garde la parole ; sinon le plus petit numéro.
+    let mut top: Vec<Option<usize>> = Vec::with_capacity(frames);
+    for g in 0..frames {
+        let row = &votes[g * speakers..(g + 1) * speakers];
+        let best = row.iter().copied().fold(0f32, f32::max);
+        let choice = if best <= 0.0 {
+            None
+        } else {
+            let tied = |s: usize| best - row[s] <= best * 1e-4;
+            match top.last().copied().flatten() {
+                Some(previous) if tied(previous) => Some(previous),
+                _ => (0..speakers).find(|&s| tied(s)),
+            }
+        };
+        top.push(choice);
+    }
     let mut out: Vec<Turn> = Vec::new();
     let mut g = 0;
     while g < frames {
@@ -246,6 +259,64 @@ pub fn speaker_of(turns: &[Turn], start: f64, end: f64) -> Option<usize> {
         .filter(|(_, gap)| *gap < 2.0)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(speaker, _)| speaker)
+}
+
+/// Parole d’un autre locuteur qui justifie de couper un passage, en secondes.
+pub const MIN_SPLIT_SPEECH: f64 = 1.0;
+
+/// Les morceaux d’un passage `[start, end]` (secondes) quand plusieurs locuteurs y parlent chacun au moins
+/// `min_speech` secondes de suite : `(début, fin, locuteur)`, bout à bout de `start` à `end`, coupés au milieu du
+/// silence entre deux locuteurs. Rend une liste vide quand le passage reste entier.
+///
+/// Une prise de parole plus courte reste dans le morceau voisin. Les coupes tombent entre les tours : appliqué de
+/// nouveau sur un morceau, avec les mêmes tours, le calcul ne le coupe plus.
+pub fn pieces(turns: &[Turn], start: f64, end: f64, min_speech: f64) -> Vec<(f64, f64, usize)> {
+    // (début, fin, locuteur, parole) des suites de tours d’un même locuteur, à l’intérieur du passage.
+    let mut runs: Vec<(f64, f64, usize, f64)> = Vec::new();
+    for turn in turns {
+        let (a, b) = (turn.start.max(start), turn.end.min(end));
+        if b <= a {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(last) if last.2 == turn.speaker => {
+                last.1 = b;
+                last.3 += b - a;
+            }
+            _ => runs.push((a, b, turn.speaker, b - a)),
+        }
+    }
+    // La plus courte des prises de parole trop courtes rejoint la suite qui la précède (sinon celle qui la suit) ;
+    // deux suites voisines d’un même locuteur se rejoignent.
+    while runs.len() > 1 {
+        let Some(short) = (0..runs.len()).filter(|&i| runs[i].3 < min_speech).min_by(|&a, &b| runs[a].3.total_cmp(&runs[b].3)) else {
+            break;
+        };
+        let into = if short > 0 { short - 1 } else { 1 };
+        let removed = runs.remove(short);
+        let into = if into > short { into - 1 } else { into };
+        runs[into].0 = runs[into].0.min(removed.0);
+        runs[into].1 = runs[into].1.max(removed.1);
+        let mut merged: Vec<(f64, f64, usize, f64)> = Vec::with_capacity(runs.len());
+        for run in runs.drain(..) {
+            match merged.last_mut() {
+                Some(last) if last.2 == run.2 => {
+                    last.1 = run.1;
+                    last.3 += run.3;
+                }
+                _ => merged.push(run),
+            }
+        }
+        runs = merged;
+    }
+    if runs.len() < 2 {
+        return Vec::new();
+    }
+    let cuts: Vec<f64> = runs.windows(2).map(|pair| (pair[0].1 + pair[1].0) / 2.0).collect();
+    runs.iter()
+        .enumerate()
+        .map(|(i, run)| (if i == 0 { start } else { cuts[i - 1] }, if i + 1 == runs.len() { end } else { cuts[i] }, run.2))
+        .collect()
 }
 
 #[cfg(test)]
@@ -299,5 +370,51 @@ mod tests {
         assert_eq!(speaker_of(&turns, 4.0, 9.0), Some(1));
         assert_eq!(speaker_of(&turns, 10.5, 11.0), Some(1));
         assert_eq!(speaker_of(&turns, 30.0, 31.0), None);
+    }
+
+    fn turn(start: f64, end: f64, speaker: usize) -> Turn {
+        Turn { start, end, speaker }
+    }
+
+    #[test]
+    fn a_passage_is_cut_where_another_voice_speaks_long_enough() {
+        // Passage de 32,4 à 51,7 s ; l’autre voix parle de 41 à 46 s.
+        let turns = vec![turn(24.8, 41.0, 0), turn(41.0, 46.0, 1), turn(46.1, 59.1, 0)];
+        let pieces = pieces(&turns, 32.4, 51.7, MIN_SPLIT_SPEECH);
+        assert_eq!(pieces.iter().map(|p| p.2).collect::<Vec<_>>(), vec![0, 1, 0]);
+        assert_eq!(pieces[0].0, 32.4);
+        assert!((pieces[1].0 - 41.0).abs() < 1e-9 && (pieces[1].1 - 46.05).abs() < 1e-9, "{pieces:?}");
+        assert_eq!(pieces[2].1, 51.7);
+        // Chaque morceau, de nouveau : plus de coupe.
+        for (a, b, _) in &pieces {
+            assert!(super::pieces(&turns, *a, *b, MIN_SPLIT_SPEECH).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_short_reply_or_a_single_voice_keeps_the_passage_whole() {
+        let turns = vec![turn(0.0, 12.0, 0), turn(12.0, 12.8, 1), turn(12.8, 30.0, 0)];
+        assert!(pieces(&turns, 0.0, 30.0, MIN_SPLIT_SPEECH).is_empty());
+        assert!(pieces(&[turn(0.0, 30.0, 2)], 5.0, 9.0, MIN_SPLIT_SPEECH).is_empty());
+        assert!(pieces(&[], 5.0, 9.0, MIN_SPLIT_SPEECH).is_empty());
+        // Deux courtes répliques de part et d’autre d’une longue : elles restent dans les morceaux voisins.
+        let turns = vec![turn(0.0, 0.5, 1), turn(0.6, 6.0, 0), turn(6.0, 6.4, 1), turn(6.5, 9.0, 2)];
+        let cut = pieces(&turns, 0.0, 9.0, MIN_SPLIT_SPEECH);
+        assert_eq!(cut.iter().map(|p| p.2).collect::<Vec<_>>(), vec![0, 2], "{cut:?}");
+        assert_eq!((cut[0].0, cut[1].1), (0.0, 9.0));
+    }
+
+    #[test]
+    fn a_tie_between_windows_keeps_the_current_speaker() {
+        let frames = (10.0 / FRAME_STEP) as usize;
+        let local = |start: f64| Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: None };
+        // Deux fenêtres identiques et deux locuteurs : à égalité partout, pas de va-et-vient ni de dernier indice.
+        let turns = turns(&[(local(0.0), Some(1)), (local(0.0), Some(0))], 2, 10.0);
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert_eq!(turns[0].speaker, 0);
+        // Le milieu d’une fenêtre l’emporte sur le bord d’une autre.
+        let turns = super::turns(&[(local(0.0), Some(0)), (local(8.0), Some(1))], 2, 18.0);
+        let change = turns.iter().find(|t| t.speaker == 1).map(|t| t.start).unwrap();
+        assert!((change - 9.0).abs() < 0.2, "{turns:?}");
     }
 }

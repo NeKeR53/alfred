@@ -243,9 +243,104 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> App
     diarize::release();
     let diarization = result?;
     log::info!("Réunion {id} : voix séparées en {:.1} s ({} locuteurs)", started.elapsed().as_secs_f64(), diarization.embeddings.len().max(diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0)));
+    let transcriber = async {
+        let settings = settings(state)?;
+        providers::transcriber(state, language, || local_transcriber(&settings)).await.map(|(transcriber, _)| transcriber)
+    };
+    split_and_apply(state, id, diarization, transcriber).await
+}
+
+/// Coupe les passages où un autre locuteur parle (voir [`split_at_speaker_changes`]), puis attribue les locuteurs.
+/// Le transcripteur n’est créé que si un passage est à couper.
+async fn split_and_apply(
+    state: &Arc<AppState>,
+    id: &str,
+    diarization: Diarization,
+    transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>>,
+) -> AppResult<()> {
+    let plan = split_plan(&*db(state)?, id, &diarization.turns)?;
+    if !plan.is_empty() {
+        match transcriber.await {
+            Ok(transcriber) => split_at_speaker_changes(state, id, plan, transcriber.as_ref()).await,
+            Err(error) => log::warn!("Réunion {id} : passages non redécoupés, transcription indisponible ({})", error.message),
+        }
+    }
     let state = state.clone();
     let id = id.to_string();
     tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
+}
+
+/// Les passages à couper : `(numéro, morceaux (début, fin) en ms)`.
+type SplitPlan = Vec<(i64, Vec<(u64, u64)>)>;
+
+/// Les passages à couper, du dernier au premier (une coupe renumérote ceux qui suivent).
+fn split_plan(db: &rusqlite::Connection, id: &str, turns: &[providers::Turn]) -> AppResult<SplitPlan> {
+    let mut plan: SplitPlan = store::segment_spans(db, id)?
+        .into_iter()
+        .filter_map(|(idx, start, end)| {
+            let pieces = diarize::cluster::pieces(turns, start as f64 / 1000.0, end as f64 / 1000.0, diarize::cluster::MIN_SPLIT_SPEECH);
+            let ms: Vec<(u64, u64)> = pieces.iter().map(|(a, b, _)| ((a * 1000.0).round() as u64, (b * 1000.0).round() as u64)).collect();
+            (ms.len() > 1).then(|| {
+                // Les bornes extrêmes restent celles du passage, au milliseconde près.
+                let mut ms = ms;
+                ms[0].0 = start;
+                ms.last_mut().expect("deux morceaux").1 = end;
+                (idx, ms)
+            })
+        })
+        .collect();
+    plan.sort_by_key(|(idx, _)| std::cmp::Reverse(*idx));
+    Ok(plan)
+}
+
+/// Un passage transcrit d’un bloc (4 à 25 s, coupé sur les silences) peut contenir plusieurs voix : il prendrait
+/// celle qui parle le plus et effacerait les autres. Chaque morceau d’un passage à couper est retranscrit depuis le
+/// son, et le passage est remplacé par ses morceaux. Si un morceau ne se transcrit pas, le passage reste entier :
+/// aucun texte n’est perdu. Un morceau qui ne rend aucun texte rejoint le morceau voisin.
+async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPlan, transcriber: &dyn Transcriber) {
+    let wav = audio_path(state, id);
+    let mut split = 0;
+    'passages: for (idx, pieces) in plan {
+        let mut parts: Vec<(u64, u64, String)> = Vec::with_capacity(pieces.len());
+        for (start, end) in pieces {
+            let path = wav.clone();
+            let samples = match tokio::task::spawn_blocking(move || audio_file::read_range(&path, start * SAMPLE_RATE / 1000, end * SAMPLE_RATE / 1000)).await {
+                Ok(Ok(samples)) => samples,
+                _ => continue 'passages,
+            };
+            match transcriber.transcribe(samples).await {
+                Ok(text) => {
+                    let text = text.trim().to_string();
+                    if text.is_empty() || chunker::is_hallucination(&text) {
+                        // Pas de texte : le temps du morceau revient au précédent (ou au suivant, pour le premier).
+                        match parts.last_mut() {
+                            Some(last) => last.1 = end,
+                            None => parts.push((start, end, String::new())),
+                        }
+                    } else {
+                        match parts.last_mut() {
+                            Some(last) if last.2.is_empty() => *last = (last.0, end, text),
+                            _ => parts.push((start, end, text)),
+                        }
+                    }
+                }
+                Err(error) => {
+                    log::warn!("Réunion {id} : passage {idx} gardé entier, morceau non transcrit ({error})");
+                    continue 'passages;
+                }
+            }
+        }
+        if parts.len() < 2 || parts.iter().any(|part| part.2.is_empty()) {
+            continue;
+        }
+        match db(state).and_then(|mut db| store::split_segment(&mut db, id, idx, &parts)) {
+            Ok(()) => split += 1,
+            Err(error) => log::warn!("Réunion {id} : passage {idx} non redécoupé ({})", error.message),
+        }
+    }
+    if split > 0 {
+        log::info!("Réunion {id} : {split} passages redécoupés aux changements de locuteur");
+    }
 }
 
 /// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées.

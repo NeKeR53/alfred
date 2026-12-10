@@ -194,3 +194,144 @@ async fn the_end_of_a_recording_runs_from_a_plain_thread() {
     next.await.unwrap();
     assert_eq!(store::get(&db(&state).unwrap(), id).unwrap()["status"], "ready");
 }
+
+/// Faux transcripteur qui échoue toujours.
+struct Broken;
+
+impl Transcriber for Broken {
+    fn transcribe(&self, _samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
+        Box::pin(async { Err(VoiceError::Transcription("moteur tombé".into())) })
+    }
+}
+
+/// Une réunion de 30 s, en trois passages : 0–4 s, 4–24 s (deux voix), 24–30 s.
+fn meeting_with_a_long_passage(state: &Arc<AppState>, id: &str) {
+    std::fs::create_dir_all(dir(state, id)).unwrap();
+    let mut writer = audio_file::create(&audio_path(state, id), 1).unwrap();
+    for sample in tone(30.0) {
+        writer.write_sample(audio_file::to_i16(sample)).unwrap();
+    }
+    writer.finalize().unwrap();
+    let db = db(state).unwrap();
+    store::create(&db, &store::NewMeeting { id, title: "Point", source: "record", status: "diarizing", language: "fr", model: "large-v3-turbo" }).unwrap();
+    store::add_segment(&db, id, 0, 4_000, "Bonjour.").unwrap();
+    store::add_segment(&db, id, 4_000, 24_000, "Un long passage où deux voix parlent.").unwrap();
+    store::add_segment(&db, id, 24_000, 30_000, "Au revoir.").unwrap();
+}
+
+fn diarization_with(turns: Vec<(f64, f64, usize)>) -> Diarization {
+    Diarization {
+        turns: turns.into_iter().map(|(start, end, speaker)| providers::Turn { start, end, speaker }).collect(),
+        embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
+    }
+}
+
+fn fake() -> std::future::Ready<AppResult<Arc<dyn Transcriber>>> {
+    std::future::ready(Ok(Arc::new(Fake { delay: Duration::from_millis(1) }) as Arc<dyn Transcriber>))
+}
+
+/// `(numéro, début, fin, locuteur)` de chaque passage.
+fn passages(state: &AppState, id: &str) -> Vec<(i64, i64, i64, Option<i64>)> {
+    store::segments(&db(state).unwrap(), id)
+        .unwrap()
+        .iter()
+        .map(|s| (s["idx"].as_i64().unwrap(), s["startMs"].as_i64().unwrap(), s["endMs"].as_i64().unwrap(), s["speaker"].as_i64()))
+        .collect()
+}
+
+/// Une réplique de 5 s au milieu d’un passage de 20 s : le passage devient trois passages, chacun avec sa voix et son
+/// texte retranscrit, aux numéros uniques et dans l’ordre. Refaire la séparation ne change plus rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_with_two_voices_is_split_and_stays_split_once() {
+    let (_dir, state) = state();
+    let id = "20261210-050000-aaaaaa";
+    meeting_with_a_long_passage(&state, id);
+    let diarization = || diarization_with(vec![(0.0, 4.0, 0), (4.2, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)]);
+    split_and_apply(&state, id, diarization(), fake()).await.unwrap();
+    let first = passages(&state, id);
+    assert_eq!(
+        first,
+        vec![(0, 0, 4_000, Some(0)), (1, 4_000, 12_100, Some(0)), (2, 12_100, 17_300, Some(1)), (3, 17_300, 24_000, Some(0)), (4, 24_000, 30_000, Some(0))]
+    );
+    let texts: Vec<String> = store::segments(&db(&state).unwrap(), id).unwrap().iter().map(|s| s["text"].as_str().unwrap().to_string()).collect();
+    assert_eq!(texts[2], "5 secondes de parole");
+    assert_eq!(texts[4], "Au revoir.");
+    // Deuxième séparation, mêmes tours : ni coupe en cascade, ni doublon.
+    split_and_apply(&state, id, diarization(), fake()).await.unwrap();
+    assert_eq!(passages(&state, id), first);
+}
+
+/// Une réplique de moins d’une seconde ne coupe pas le passage, et le transcripteur n’est pas créé.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_reply_does_not_split_the_passage() {
+    let (_dir, state) = state();
+    let id = "20261210-050000-bbbbbb";
+    meeting_with_a_long_passage(&state, id);
+    fn never() -> AppResult<Arc<dyn Transcriber>> {
+        panic!("aucun passage à couper : pas de transcripteur")
+    }
+    let unused = async { never() };
+    split_and_apply(&state, id, diarization_with(vec![(0.0, 12.0, 0), (12.0, 12.8, 1), (12.8, 30.0, 0)]), unused).await.unwrap();
+    assert_eq!(passages(&state, id), vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))]);
+}
+
+/// Si un morceau ne se transcrit pas, ou s’il n’y a pas de transcripteur, le passage reste entier avec sa voix
+/// majoritaire : aucun texte n’est perdu.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_retranscription_keeps_the_whole_passage() {
+    let (_dir, state) = state();
+    let id = "20261210-050000-cccccc";
+    meeting_with_a_long_passage(&state, id);
+    let turns = vec![(0.0, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)];
+    let broken = std::future::ready(Ok(Arc::new(Broken) as Arc<dyn Transcriber>));
+    split_and_apply(&state, id, diarization_with(turns.clone()), broken).await.unwrap();
+    let whole = vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))];
+    assert_eq!(passages(&state, id), whole);
+    assert_eq!(store::segments(&db(&state).unwrap(), id).unwrap()[1]["text"], "Un long passage où deux voix parlent.");
+    let missing = std::future::ready(Err::<Arc<dyn Transcriber>, _>(AppError::new("modèle absent")));
+    split_and_apply(&state, id, diarization_with(turns), missing).await.unwrap();
+    assert_eq!(passages(&state, id), whole);
+}
+
+/// Rejoue la séparation des voix complète (diarisation, coupe des passages, retranscription, attribution) sur des
+/// réunions réelles, dans une COPIE du dossier de données. Ignoré par défaut :
+/// `MEETING_REPLAY_DIR=<copie> MEETING_REPLAY_IDS=<id,id> ALFRED_TEST_WORKER=<exécutable d’Alfred>
+///  cargo test --lib replay_real_meetings -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn replay_real_meetings() {
+    let data = PathBuf::from(std::env::var("MEETING_REPLAY_DIR").expect("MEETING_REPLAY_DIR"));
+    let state = AppState::new(&data).unwrap();
+    let model = crate::voice::dictation_models::find("large-v3-turbo").and_then(|level| level.path()).expect("Whisper large-v3-turbo dans le cache");
+    let config = crate::voice::VoiceConfig { whisper_model: model, language: "fr".into(), ..Default::default() };
+    let program = PathBuf::from(std::env::var("ALFRED_TEST_WORKER").expect("ALFRED_TEST_WORKER"));
+    let dictation = Arc::new(crate::voice::dictation::LocalDictation::with_program(&config, program));
+    let ids: Vec<String> = std::env::var("MEETING_REPLAY_IDS").expect("MEETING_REPLAY_IDS").split(',').map(str::to_string).collect();
+    let wavs: Vec<PathBuf> = ids.iter().map(|id| audio_path(&state, id)).collect();
+    let results = tokio::task::spawn_blocking(move || diarize::diarize_with_hub_models(&wavs)).await.unwrap();
+    for (id, (diarization, diarized)) in ids.iter().map(String::as_str).zip(results) {
+        eprintln!("=== {id} : diarisation {:.2} s, {} locuteurs", diarized.as_secs_f64(), diarization.embeddings.len());
+        for turn in &diarization.turns {
+            eprintln!("  tour {:7.2} → {:7.2}  voix {}", turn.start, turn.end, turn.speaker);
+        }
+        let before = store::segments(&db(&state).unwrap(), id).unwrap().len();
+        let started = Instant::now();
+        let transcriber = dictation.clone() as Arc<dyn Transcriber>;
+        split_and_apply(&state, id, diarization, std::future::ready(Ok(transcriber))).await.unwrap();
+        let after = store::segments(&db(&state).unwrap(), id).unwrap();
+        eprintln!("  coupe et attribution {:.2} s : {before} → {} passages", started.elapsed().as_secs_f64(), after.len());
+        for s in &after {
+            let text: String = s["text"].as_str().unwrap_or_default().chars().take(60).collect();
+            eprintln!(
+                "  {:3} {:7.2} → {:7.2}  voix {}  {text}",
+                s["idx"],
+                s["startMs"].as_f64().unwrap_or(0.0) / 1000.0,
+                s["endMs"].as_f64().unwrap_or(0.0) / 1000.0,
+                s["speaker"]
+            );
+        }
+        let speakers = store::speakers(&db(&state).unwrap(), id).unwrap();
+        eprintln!("  locuteurs : {}", speakers.iter().map(|s| format!("{} ({} ms)", s["name"].as_str().unwrap_or("?"), s["speechMs"])).collect::<Vec<_>>().join(", "));
+    }
+    dictation.shutdown().await;
+}
