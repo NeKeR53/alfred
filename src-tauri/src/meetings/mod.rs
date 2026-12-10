@@ -42,6 +42,10 @@ pub const SEGMENT: &str = "meetings:segment";
 pub const LEVEL: &str = "meetings:level";
 /// Une voix enregistrée est reconnue au-dessus de cette similarité cosinus avec l’empreinte d’un locuteur.
 pub const VOICE_MATCH: f32 = 0.6;
+/// Seuil de reconnaissance quand l’utilisateur a dit qui est présent : on ne compare qu’à ces voix-là, avec moins de
+/// risque de confondre deux personnes, donc on peut accepter une empreinte un peu plus éloignée (autre micro, autre
+/// pièce, écho des haut-parleurs).
+pub const EXPECTED_VOICE_MATCH: f32 = 0.5;
 const SAMPLE_RATE: u64 = 16_000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -496,9 +500,16 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois ; les autres locuteurs sont
     // comparés aux voix enregistrées.
     let taken: Vec<&String> = kept.iter().flatten().filter_map(|(_, voice)| voice.as_ref()).collect();
-    let voices: Vec<store::Voice> = store::voices(&db)?.into_iter().filter(|voice| !taken.contains(&&voice.id)).collect();
+    // Personnes présentes données : seules leurs voix sont candidates, avec un seuil plus bas. Une voix absente n’est
+    // jamais proposée.
+    let people = store::people(&db, id)?;
+    let threshold = if people.is_empty() { VOICE_MATCH } else { EXPECTED_VOICE_MATCH };
+    let voices: Vec<store::Voice> = store::voices(&db)?
+        .into_iter()
+        .filter(|voice| !taken.contains(&&voice.id) && (people.is_empty() || people.contains(&voice.id)))
+        .collect();
     let open: Vec<Vec<f32>> = (0..count).map(|s| if kept[s].is_some() { Vec::new() } else { embedding(s) }).collect();
-    let recognized = recognize(&voices, &open);
+    let recognized = recognize(&voices, &open, threshold);
     let mut report = Vec::new();
     let speakers: Vec<store::Speaker> = (0..count)
         .filter_map(|s| {
@@ -537,13 +548,14 @@ pub fn inherit_names(named: &[store::NamedSpeaker], embeddings: &[Vec<f32>], cou
 }
 
 /// Les voix enregistrées reconnues parmi les locuteurs : chaque voix va au plus à un locuteur, le plus proche
-/// d’abord, au-dessus de [`VOICE_MATCH`]. Rend `(voix, nom)` par locuteur.
-pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>]) -> Vec<Option<(String, String)>> {
+/// d’abord, au-dessus de `threshold` ([`VOICE_MATCH`], ou [`EXPECTED_VOICE_MATCH`] parmi les personnes présentes).
+/// Rend `(voix, nom)` par locuteur.
+pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>], threshold: f32) -> Vec<Option<(String, String)>> {
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (s, embedding) in embeddings.iter().enumerate() {
         for (v, voice) in voices.iter().enumerate() {
             let similarity = diarize::cluster::cosine(embedding, &voice.embedding);
-            if similarity >= VOICE_MATCH {
+            if similarity >= threshold {
                 pairs.push((similarity, s, v));
             }
         }
@@ -627,8 +639,12 @@ fn default_title(prefix: &str) -> String {
 }
 
 /// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro est ouvert quand elle revient.
-async fn start_recording(state: &Arc<AppState>, title: Option<String>, participants: Option<u32>) -> AppResult<Value> {
+async fn start_recording(state: &Arc<AppState>, title: Option<String>, participants: Option<u32>, people: Vec<String>) -> AppResult<Value> {
     check_participants(participants)?;
+    let people = {
+        let state = state.clone();
+        blocking(&state, move |state| check_people(&*db(state)?, people)).await?
+    };
     if let Some((id, _)) = activity().recording.clone() {
         return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
     }
@@ -646,6 +662,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
         let db = db(state)?;
         store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &model })?;
         store::set_participants(&db, &id, participants)?;
+        store::set_people(&db, &id, &people)?;
         if let Err(reason) = &opened.system {
             store::set_notice(&db, &id, Some(&format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")))?;
         }
@@ -896,15 +913,45 @@ fn check_participants(count: Option<u32>) -> AppResult<()> {
     }
 }
 
-/// Donne (ou oublie, `None`) le nombre de participants : la séparation des voix ne rend pas plus de locuteurs. Une
-/// réunion prête est séparée de nouveau ; pendant l’enregistrement, la passe suivante en tient compte.
-async fn set_participants(state: &Arc<AppState>, id: String, count: Option<u32>) -> AppResult<Value> {
-    check_participants(count)?;
+/// Les personnes présentes : des voix enregistrées, chacune une fois. Une voix inconnue est refusée.
+fn check_people(db: &rusqlite::Connection, people: Vec<String>) -> AppResult<Vec<String>> {
+    let known: Vec<String> = store::voices(db)?.into_iter().map(|voice| voice.id).collect();
+    let mut out: Vec<String> = Vec::new();
+    for person in people {
+        if !known.contains(&person) {
+            return Err(AppError::new("Cette voix n’est pas enregistrée : choisissez parmi les voix connues."));
+        }
+        if !out.contains(&person) {
+            out.push(person);
+        }
+    }
+    Ok(out)
+}
+
+/// Ce que l’utilisateur dit d’une réunion pour guider la séparation des voix.
+enum Hint {
+    Participants(Option<u32>),
+    People(Vec<String>),
+}
+
+/// Donne le nombre de participants (`None` l’oublie : la séparation ne rend pas plus de locuteurs) ou les personnes
+/// présentes (vide : rien de dit). Une réunion prête est séparée de nouveau ; pendant l’enregistrement, la passe
+/// suivante en tient compte.
+async fn set_hint(state: &Arc<AppState>, id: String, hint: Hint) -> AppResult<Value> {
+    if let Hint::Participants(count) = &hint {
+        check_participants(*count)?;
+    }
     let key = id.clone();
     let meeting = blocking(state, move |state| {
         valid_id(&key)?;
         let db = db(state)?;
-        store::set_participants(&db, &key, count)?;
+        match hint {
+            Hint::Participants(count) => store::set_participants(&db, &key, count)?,
+            Hint::People(people) => {
+                let people = check_people(&db, people)?;
+                store::set_people(&db, &key, &people)?;
+            }
+        }
         store::get(&db, &key)
     })
     .await?;
@@ -1235,12 +1282,18 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             },
             Err(error) => Err(error),
         },
-        "meetings.record.start" => match opt_arg::<u32>(&args, "participants") {
-            Ok(participants) => start_recording(state, opt_arg::<String>(&args, "title").ok().flatten(), participants).await,
-            Err(error) => Err(error),
+        "meetings.record.start" => match (opt_arg::<u32>(&args, "participants"), opt_arg::<Vec<String>>(&args, "people")) {
+            (Ok(participants), Ok(people)) => {
+                start_recording(state, opt_arg::<String>(&args, "title").ok().flatten(), participants, people.unwrap_or_default()).await
+            }
+            (Err(error), _) | (_, Err(error)) => Err(error),
         },
         "meetings.participants.set" => match (arg::<String>(&args, "id"), opt_arg::<u32>(&args, "count")) {
-            (Ok(id), Ok(count)) => set_participants(state, id, count).await,
+            (Ok(id), Ok(count)) => set_hint(state, id, Hint::Participants(count)).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        },
+        "meetings.people.set" => match (arg::<String>(&args, "id"), opt_arg::<Vec<String>>(&args, "people")) {
+            (Ok(id), Ok(people)) => set_hint(state, id, Hint::People(people.unwrap_or_default())).await,
             (Err(error), _) | (_, Err(error)) => Err(error),
         },
         "meetings.record.stop" => blocking(state, stop_recording).await,
@@ -1315,8 +1368,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
 const READS: [&str; 8] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
-const WRITES: [&str; 17] = [
-    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "nameSpeaker", "forgetVoice", "setSummary", "export",
+const WRITES: [&str; 18] = [
+    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "setSummary", "export",
     "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
 ];
 
@@ -1373,7 +1426,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "voiceSample" => call("meetings.voice.sample", pick(&["id", "speaker"])).await,
         "recording" => call("meetings.recording", json!({})).await,
         "transcript" => call("meetings.transcript", pick(&["id"])).await,
-        "start" => call("meetings.record.start", pick(&["title", "participants"])).await,
+        "start" => call("meetings.record.start", pick(&["title", "participants", "people"])).await,
         "stop" => call("meetings.record.stop", json!({})).await,
         "import" => {
             let file: String = arg(&args, "file")?;
@@ -1409,6 +1462,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "remove" => call("meetings.delete", pick(&["id"])).await,
         "diarize" => call("meetings.diarize", pick(&["id"])).await,
         "setParticipants" => call("meetings.participants.set", pick(&["id", "count"])).await,
+        "setPeople" => call("meetings.people.set", pick(&["id", "people"])).await,
         "forgetVoice" => call("meetings.voices.forget", pick(&["voice"])).await,
         "saveSettings" => call("meetings.settings.set", pick(&["settings"])).await,
         "downloadModel" => call("meetings.model.download", pick(&["level"])).await,

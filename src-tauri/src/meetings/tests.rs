@@ -88,7 +88,7 @@ fn voice(id: &str, name: &str, embedding: Vec<f32>) -> store::Voice {
 fn recorded_voices_are_recognized_once_each_above_the_threshold() {
     let voices = vec![voice("v1", "Marie", vec![1.0, 0.0, 0.0]), voice("v2", "Paul", vec![0.0, 1.0, 0.0])];
     let speakers = vec![vec![0.9, 0.3, 0.0], vec![0.95, 0.1, 0.0], vec![0.1, 0.2, 1.0], vec![0.1, 0.9, 0.1]];
-    let names = recognize(&voices, &speakers);
+    let names = recognize(&voices, &speakers, VOICE_MATCH);
     // Les deux premiers ressemblent à Marie : seul le plus proche la reçoit.
     assert_eq!(names[0], None);
     assert_eq!(names[1].as_ref().map(|n| n.1.as_str()), Some("Marie"));
@@ -260,6 +260,44 @@ async fn the_number_of_participants_is_kept_and_checked() {
     assert_eq!(set(Value::Null).await.unwrap().unwrap()["participants"], Value::Null);
     // La migration se rejoue sans rien casser.
     store::migrate(&db(&state).unwrap()).unwrap();
+}
+
+/// Personnes présentes données : seules leurs voix sont reconnues, avec un seuil plus bas ; une voix absente n’est
+/// jamais proposée, même identique. Rien de dit : toutes les voix, seuil habituel.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
+    let (_dir, state) = state();
+    let id = "20261210-140000-666666";
+    {
+        let db = db(&state).unwrap();
+        store::save_voice(&db, &voice("marie", "Marie", vec![1.0, 0.0, 0.0])).unwrap();
+        store::save_voice(&db, &voice("paul", "Paul", vec![0.0, 1.0, 0.0])).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Point", source: "import", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, id, 0, 4_000, "Bonjour.").unwrap();
+        store::add_segment(&db, id, 4_000, 9_000, "Réponse.").unwrap();
+    }
+    // Locuteur 1 : à 0,55 de Marie (sous VOICE_MATCH, au-dessus d’EXPECTED_VOICE_MATCH) ; locuteur 2 : Paul tout juste.
+    let marie_far = vec![0.55, 0.0, (1.0f32 - 0.55 * 0.55).sqrt()];
+    assert!((diarize::cluster::cosine(&marie_far, &[1.0, 0.0, 0.0]) - 0.55).abs() < 1e-3);
+    let diarization = Diarization {
+        turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
+        embeddings: vec![marie_far, vec![0.0, 1.0, 0.0]],
+    };
+    let names = |state: &AppState| -> Vec<String> {
+        get(state, id).unwrap()["speakers"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+    };
+    apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+    assert_eq!(names(&state), vec!["Locuteur 1", "Paul"]);
+    let set = |people: Value| {
+        let state = state.clone();
+        async move { handle(&state, "meetings.people.set", &json!({ "id": id, "people": people })).await.unwrap() }
+    };
+    assert_eq!(set(json!(["marie", "marie"])).await.unwrap()["people"], json!(["marie"]));
+    apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+    assert_eq!(names(&state), vec!["Marie", "Locuteur 2"]);
+    assert!(set(json!(["inconnu"])).await.is_err());
+    assert_eq!(store::people(&db(&state).unwrap(), id).unwrap(), vec!["marie".to_string()]);
+    assert_eq!(set(Value::Null).await.unwrap()["people"], json!([]));
 }
 
 #[test]

@@ -758,6 +758,8 @@ export interface MeetingInfo {
   progress: number | null;
   /** Nombre de participants donné par l’utilisateur (`null` : inconnu) ; la séparation ne rend pas plus de voix. */
   participants: number | null;
+  /** Personnes présentes (identifiants de `meetings.voices()`) ; seules leurs voix sont reconnues. Vide : rien de dit. */
+  people: string[];
 }
 
 /** Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. */
@@ -907,12 +909,14 @@ export const meetings = {
   },
   /**
    * Commence l’enregistrement (une seule réunion à la fois) ; rend la réunion créée. `participants` (1 à 20), s’il est
-   * connu : la séparation des voix ne rend pas plus de locuteurs.
+   * connu : la séparation des voix ne rend pas plus de locuteurs. `people` : les voix enregistrées
+   * (`meetings.voices()`) des personnes présentes ; seules elles sont reconnues, plus facilement.
    */
-  start(title?: string, participants?: number): Promise<MeetingInfo> {
+  start(title?: string, participants?: number, people?: string[]): Promise<MeetingInfo> {
     return request("meetings.start", {
       ...(title ? { title } : {}),
       ...(participants === undefined ? {} : { participants }),
+      ...(people === undefined || people.length === 0 ? {} : { people }),
     });
   },
   /** Arrête l’enregistrement en cours ; la séparation des voix suit en arrière-plan. */
@@ -944,6 +948,13 @@ export const meetings = {
    */
   setParticipants(id: string, count: number | null): Promise<MeetingDetail> {
     return request("meetings.setParticipants", { id, count });
+  },
+  /**
+   * Donne les personnes présentes (identifiants de `meetings.voices()` ; `[]` : rien de dit). Seules leurs voix sont
+   * reconnues. Une réunion prête est séparée de nouveau.
+   */
+  setPeople(id: string, people: string[]): Promise<MeetingDetail> {
+    return request("meetings.setPeople", { id, people });
   },
   /** Nomme un locuteur ; `remember` (vrai par défaut) garde sa voix pour la reconnaître ensuite. */
   nameSpeaker(id: string, speaker: number, name: string, remember = true): Promise<MeetingDetail> {

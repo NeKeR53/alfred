@@ -30,6 +30,30 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_participants {
         db.execute_batch("ALTER TABLE meetings ADD COLUMN participants INTEGER")?;
     }
+    // Personnes présentes, données par l’utilisateur : identifiants de voix enregistrées, en JSON (NULL : rien dit).
+    let has_people: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'people'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_people {
+        db.execute_batch("ALTER TABLE meetings ADD COLUMN people TEXT")?;
+    }
+    Ok(())
+}
+
+fn people_of(text: Option<String>) -> Vec<String> {
+    text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// Les personnes présentes à une réunion (identifiants de voix enregistrées), vide si rien n’a été dit.
+pub fn people(db: &Connection, id: &str) -> AppResult<Vec<String>> {
+    let text: Option<Option<String>> = db.query_row("SELECT people FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    text.ok_or_else(not_found).map(people_of)
+}
+
+pub fn set_people(db: &Connection, id: &str, people: &[String]) -> AppResult<()> {
+    let text = (!people.is_empty()).then(|| json!(people).to_string());
+    let changed = db.execute("UPDATE meetings SET people = ?2 WHERE id = ?1", params![id, text])?;
+    if changed == 0 {
+        return Err(not_found());
+    }
     Ok(())
 }
 
@@ -314,12 +338,13 @@ fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "summary": summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
         "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,
         "participants": row.get::<_, Option<i64>>(13)?,
+        "people": people_of(row.get::<_, Option<String>>(14)?),
     }))
 }
 
 const SELECT: &str = "SELECT id, title, created_at, source, status, error, notice, duration_ms, language, diarized, summary,
     (SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting = m.id),
-    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id), participants FROM meetings m";
+    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id), participants, people FROM meetings m";
 
 pub fn list(db: &Connection) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(&format!("{SELECT} ORDER BY created_at DESC, rowid DESC"))?;
