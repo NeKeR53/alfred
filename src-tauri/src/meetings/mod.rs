@@ -214,24 +214,29 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
     }
 }
 
-/// Après l’enregistrement ou l’import : séparation des voix, puis réunion prête.
-async fn finish(state: Arc<AppState>, id: String) {
+/// Après l’enregistrement ou l’import : séparation des voix, puis réunion prête. `live` : la séparation faite pendant
+/// l’enregistrement, que la dernière passe complète.
+async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     live::forget_level(&id);
     let language = settings(&state).map(|s| s.language).unwrap_or_else(|_| "fr".into());
+    let live = match live {
+        Some(task) => task.await.ok().flatten(),
+        None => None,
+    };
     set_status(&state, &id, "diarizing", None);
-    if let Err(error) = run_diarization(&state, &id, &language).await {
+    if let Err(error) = run_diarization(&state, &id, &language, live).await {
         add_notice(&state, &id, &format!("Voix non séparées : {}", error.message));
     }
     activity().busy.remove(&id);
     set_status(&state, &id, "ready", None);
 }
 
-async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> AppResult<()> {
+async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
     let wav = audio_path(state, id);
     if audio_file::samples(&wav) < SAMPLE_RATE * 2 {
+        diarize::release();
         return Ok(());
     }
-    let diarizer = providers::diarizer(state, language).await?;
     let notifier = state.clone();
     let key = id.to_string();
     let progress = move |done: f32| {
@@ -239,7 +244,19 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> App
         live::emit(&notifier, CHANGED, json!({ "id": key, "progress": done }));
     };
     let started = Instant::now();
-    let result = diarizer.diarize(&wav, &progress).await;
+    // Séparée pendant l’enregistrement : il ne reste que les dernières secondes, et les noms donnés sont gardés.
+    let continued = live.is_some();
+    let result = match live {
+        Some(mut live) => {
+            progress(0.5);
+            tokio::task::spawn_blocking(move || live.advance(true))
+                .await
+                .map_err(|_| AppError::new("Séparation des voix interrompue."))
+                .and_then(|result| result)
+                .map(Option::unwrap_or_default)
+        }
+        None => providers::diarizer(state, language).await?.diarize(&wav, &progress).await,
+    };
     diarize::release();
     let diarization = result?;
     log::info!("Réunion {id} : voix séparées en {:.1} s ({} locuteurs)", started.elapsed().as_secs_f64(), diarization.embeddings.len().max(diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0)));
@@ -247,7 +264,7 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str) -> App
         let settings = settings(state)?;
         providers::transcriber(state, language, || local_transcriber(&settings)).await.map(|(transcriber, _)| transcriber)
     };
-    split_and_apply(state, id, diarization, transcriber).await
+    split_and_apply(state, id, diarization, transcriber, continued).await
 }
 
 /// Coupe les passages où un autre locuteur parle (voir [`split_at_speaker_changes`]), puis attribue les locuteurs.
@@ -257,6 +274,7 @@ async fn split_and_apply(
     id: &str,
     diarization: Diarization,
     transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>>,
+    keep_names: bool,
 ) -> AppResult<()> {
     let plan = split_plan(&*db(state)?, id, &diarization.turns)?;
     if !plan.is_empty() {
@@ -267,7 +285,7 @@ async fn split_and_apply(
     }
     let state = state.clone();
     let id = id.to_string();
-    tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
+    tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization, keep_names, true)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
 }
 
 /// Les passages à couper : `(numéro, morceaux (début, fin) en ms)`.
@@ -343,9 +361,14 @@ async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPl
     }
 }
 
-/// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées.
-pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization) -> AppResult<()> {
+/// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées. `keep_names` : les numéros viennent de
+/// la séparation en direct, stables ; un locuteur déjà nommé (par l’utilisateur ou une voix reconnue) garde son nom.
+/// `finished` : la séparation est complète (la réunion est marquée « voix séparées »).
+pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, keep_names: bool, finished: bool) -> AppResult<()> {
+    // Le verrou de la base est tenu de la lecture des noms à l’écriture : un nom donné pendant ce temps n’est pas perdu.
     let mut db = db(state)?;
+    let kept: std::collections::HashMap<i64, (String, Option<String>)> =
+        if keep_names { store::speaker_names(&db, id)?.into_iter().collect() } else { Default::default() };
     let spans = store::segment_spans(&db, id)?;
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
@@ -356,17 +379,24 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization) 
     for turn in &diarization.turns {
         speech[turn.speaker] += ((turn.end - turn.start) * 1000.0) as u64;
     }
-    let names = recognize(&store::voices(&db)?, &diarization.embeddings);
+    // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois ; les autres locuteurs sont
+    // comparés aux voix enregistrées.
+    let taken: Vec<&String> = kept.values().filter_map(|(_, voice)| voice.as_ref()).collect();
+    let voices: Vec<store::Voice> = store::voices(&db)?.into_iter().filter(|voice| !taken.contains(&&voice.id)).collect();
+    let open: Vec<Vec<f32>> = (0..count)
+        .map(|s| if kept.contains_key(&(s as i64)) { Vec::new() } else { diarization.embeddings.get(s).cloned().unwrap_or_default() })
+        .collect();
+    let names = recognize(&voices, &open);
     let speakers: Vec<store::Speaker> = (0..count)
-        .map(|s| store::Speaker {
-            speaker: s as i64,
-            name: names.get(s).cloned().flatten().map(|(_, name)| name),
-            voice: names.get(s).cloned().flatten().map(|(voice, _)| voice),
-            embedding: diarization.embeddings.get(s).cloned().unwrap_or_default(),
-            speech_ms: speech[s],
+        .map(|s| {
+            let (name, voice) = match kept.get(&(s as i64)) {
+                Some((name, voice)) => (Some(name.clone()), voice.clone()),
+                None => names.get(s).cloned().flatten().map_or((None, None), |(voice, name)| (Some(name), Some(voice))),
+            };
+            store::Speaker { speaker: s as i64, name, voice, embedding: diarization.embeddings.get(s).cloned().unwrap_or_default(), speech_ms: speech[s] }
         })
         .collect();
-    store::replace_speakers(&mut db, id, &speakers, &assignments)?;
+    store::replace_speakers(&mut db, id, &speakers, &assignments, finished)?;
     Ok(())
 }
 
@@ -392,6 +422,58 @@ pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>]) -> Vec<Option
         }
     }
     out
+}
+
+/// La séparation des voix pendant l’enregistrement, rendue à l’arrêt pour que la séparation finale la complète.
+type LiveVoices = tokio::task::JoinHandle<Option<diarize::Live>>;
+
+/// Intervalle entre deux passes de la séparation en direct : une voix nouvelle est signalée 10 à 25 s après avoir
+/// commencé à parler (une fenêtre de 10 s doit être entière, et la voix avoir parlé seule 4 s).
+const LIVE_EVERY: Duration = Duration::from_secs(15);
+
+/// La séparation des voix suit-elle l’enregistrement ? Sur ce poste seulement, modèle installé : un service distant
+/// ne rend pas d’empreinte pour relier ses passes.
+async fn local_diarization(state: &Arc<AppState>) -> bool {
+    matches!(crate::ai_providers::resolve(state, crate::ai_providers::Capability::Diarization).await, Ok(crate::ai_providers::Provider::Local))
+        && diarize::installed(state)
+}
+
+/// Sépare les voix au fil de l’enregistrement : à chaque passe, chaque passage reçoit son locuteur et la page relit
+/// la réunion (`changed` avec `speakers`) ; un locuteur sans nom est une voix à nommer. Rend la séparation à l’arrêt ;
+/// `None` après une panne, et la séparation finale reprend alors tout le son.
+async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -> Option<diarize::Live> {
+    let mut live = diarize::Live::new(state.clone(), audio_path(&state, &id));
+    loop {
+        let wake = Instant::now() + LIVE_EVERY;
+        while Instant::now() < wake {
+            if stop.load(Ordering::SeqCst) {
+                return Some(live);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let (back, result) = tokio::task::spawn_blocking(move || {
+            let result = live.advance(false);
+            (live, result)
+        })
+        .await
+        .ok()?;
+        live = back;
+        match result {
+            Ok(Some(diarization)) => {
+                let (state2, id2) = (state.clone(), id.clone());
+                match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, true, false)).await {
+                    Ok(Ok(())) => live::emit(&state, CHANGED, json!({ "id": id, "speakers": true })),
+                    Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
+                    Err(_) => return None,
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                log::warn!("Réunion {id} : séparation des voix en direct arrêtée ({}), elle se fera à la fin", error.message);
+                return None;
+            }
+        }
+    }
 }
 
 fn new_id() -> String {
@@ -433,6 +515,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
         Err(error) => (Err(error), String::new()),
     };
     let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
+    let voices = if local_diarization(state).await { Some(crate::blocking::spawn(diarize_live(state.clone(), id.clone(), stop.clone()))) } else { None };
     // Le fil de l’enregistrement n’est pas un fil de Tokio : il garde le runtime pour lancer la suite.
     let runtime = tokio::runtime::Handle::current();
     let recorder_state = state.clone();
@@ -442,7 +525,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
         .spawn(move || {
             let result = record(&recorder_state, &recorder_id, opened, &stop, &sender);
             drop(sender);
-            after_recording(&runtime, recorder_state, recorder_id, result, transcription);
+            after_recording(&runtime, recorder_state, recorder_id, result, transcription, voices);
         })
         .map_err(|error| AppError::new(error.to_string()))?;
     changed(state, &id);
@@ -459,6 +542,7 @@ fn after_recording(
     id: String,
     result: Result<(), String>,
     transcription: tokio::task::JoinHandle<()>,
+    voices: Option<LiveVoices>,
 ) -> tokio::task::JoinHandle<()> {
     if let Err(error) = &result {
         add_notice(&state, &id, &format!("Enregistrement interrompu : {error}"));
@@ -468,7 +552,7 @@ fn after_recording(
     let _runtime = runtime.enter();
     crate::blocking::spawn(async move {
         let _ = transcription.await;
-        finish(state, id).await;
+        finish(state, id, voices).await;
     })
 }
 
@@ -601,7 +685,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
                 }
                 set_status(&state, &worker_id, "transcribing", None);
                 let _ = transcription.await;
-                finish(state, worker_id).await;
+                finish(state, worker_id, None).await;
             }
             Err(error) => {
                 transcription.abort();
@@ -629,7 +713,7 @@ fn rediarize(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     if let Ok(db) = db(state) {
         let _ = store::set_notice(&db, id, None);
     }
-    crate::blocking::spawn(finish(state.clone(), id.to_string()));
+    crate::blocking::spawn(finish(state.clone(), id.to_string(), None));
     Ok(meeting)
 }
 
@@ -716,6 +800,34 @@ fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: 
     drop(db);
     changed(state, id);
     get(state, id)
+}
+
+/// Durée la plus longue d’un extrait de voix, en millisecondes.
+const VOICE_SAMPLE_MS: u64 = 6_000;
+
+/// Un extrait de la voix d’un locuteur, pour la reconnaître à l’oreille : jusqu’à 6 s au milieu de son plus long
+/// passage (un passage coupé aux changements de locuteur n’a qu’une voix). PCM 16 bits, 16 kHz, mono, en base64 : la
+/// page le joue avec l’API Web Audio.
+fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
+    use base64::Engine as _;
+    valid_id(id)?;
+    let longest = store::segments(&*db(state)?, id)?
+        .iter()
+        .filter(|segment| segment["speaker"].as_i64() == Some(speaker))
+        .map(|segment| (segment["startMs"].as_u64().unwrap_or(0), segment["endMs"].as_u64().unwrap_or(0)))
+        .max_by_key(|(start, end)| end.saturating_sub(*start));
+    let (start, end) = longest.ok_or_else(|| AppError::new("Cette voix n’a pas encore de passage transcrit."))?;
+    let length = end.saturating_sub(start).min(VOICE_SAMPLE_MS);
+    let from = start + (end.saturating_sub(start) - length) / 2;
+    let rate = SAMPLE_RATE / 1000;
+    let samples = audio_file::read_range(&audio_path(state, id), from * rate, (from + length) * rate).map_err(AppError::new)?;
+    let bytes: Vec<u8> = samples.iter().flat_map(|sample| audio_file::to_i16(*sample).to_le_bytes()).collect();
+    Ok(json!({
+        "startMs": from,
+        "endMs": from + length,
+        "sampleRate": SAMPLE_RATE,
+        "pcm": base64::engine::general_purpose::STANDARD.encode(bytes),
+    }))
 }
 
 fn voices(state: &AppState) -> AppResult<Value> {
@@ -943,6 +1055,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         },
         "meetings.voices.list" => blocking(state, voices).await,
+        "meetings.voice.sample" => match (arg::<String>(&args, "id"), arg::<i64>(&args, "speaker")) {
+            (Ok(id), Ok(speaker)) => blocking(state, move |state| voice_sample(state, &id, speaker)).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        },
         "meetings.voices.forget" => match arg::<String>(&args, "voice") {
             Ok(voice) => blocking(state, move |state| {
                 store::forget_voice(&*db(state)?, &voice)?;
@@ -976,7 +1092,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
-const READS: [&str; 7] = ["list", "get", "search", "watch", "models", "voices", "recording"];
+const READS: [&str; 8] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
 const WRITES: [&str; 16] = [
     "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "nameSpeaker", "forgetVoice", "setSummary", "export",
@@ -1033,6 +1149,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         }
         "models" | "settings" => call("meetings.models", json!({})).await,
         "voices" => call("meetings.voices.list", json!({})).await,
+        "voiceSample" => call("meetings.voice.sample", pick(&["id", "speaker"])).await,
         "recording" => call("meetings.recording", json!({})).await,
         "transcript" => call("meetings.transcript", pick(&["id"])).await,
         "start" => call("meetings.record.start", pick(&["title"])).await,

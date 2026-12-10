@@ -814,7 +814,10 @@ export interface MeetingLevel {
   elapsedMs: number;
 }
 
-/** Événement des réunions : `changed` (une réunion, `progress` de la séparation des voix, `models`, `voices`), `segment` (passage transcrit), `diarization-model`. */
+/**
+ * Événement des réunions : `changed` (une réunion, `progress` de la séparation des voix, `speakers` : voix séparées en
+ * direct pendant l’enregistrement, `models`, `voices`), `segment` (passage transcrit), `diarization-model`.
+ */
 export interface MeetingEvent {
   name: "changed" | "segment" | "diarization-model";
   payload: {
@@ -822,8 +825,47 @@ export interface MeetingEvent {
     progress?: number;
     models?: boolean;
     voices?: boolean;
+    speakers?: boolean;
     segment?: MeetingDetail["segments"][number];
   } | null;
+}
+
+/** Quelques secondes de la voix d’un locuteur : PCM 16 bits mono en base64, à `sampleRate` Hz. */
+export interface VoiceSample {
+  startMs: number;
+  endMs: number;
+  sampleRate: number;
+  pcm: string;
+}
+
+let voicePlayer: { context: AudioContext; source: AudioBufferSourceNode | null } | null = null;
+
+/**
+ * Joue un extrait de voix (`meetings.voiceSample`) par l’API Web Audio ; un extrait déjà en cours s’arrête. Rend quand
+ * l’extrait est fini ou remplacé. À appeler sur un geste de l’utilisateur (le navigateur bloque le son sinon).
+ */
+export function playVoiceSample(sample: VoiceSample): Promise<void> {
+  const bytes = Uint8Array.from(atob(sample.pcm), (c) => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  const count = bytes.length >> 1;
+  voicePlayer ??= { context: new AudioContext(), source: null };
+  const player = voicePlayer;
+  const buffer = player.context.createBuffer(1, Math.max(count, 1), sample.sampleRate);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < count; i++) channel[i] = view.getInt16(i * 2, true) / 32_768;
+  player.source?.stop();
+  const source = player.context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(player.context.destination);
+  player.source = source;
+  return new Promise((resolve) => {
+    source.onended = () => {
+      if (player.source === source) player.source = null;
+      resolve();
+    };
+    void player.context.resume();
+    source.start();
+  });
 }
 
 export interface MeetingWatch {
@@ -887,6 +929,13 @@ export const meetings = {
   /** Nomme un locuteur ; `remember` (vrai par défaut) garde sa voix pour la reconnaître ensuite. */
   nameSpeaker(id: string, speaker: number, name: string, remember = true): Promise<MeetingDetail> {
     return request("meetings.nameSpeaker", { id, speaker, name, remember });
+  },
+  /**
+   * Quelques secondes de la voix d’un locuteur (le milieu de son plus long passage), pour la reconnaître à l’oreille.
+   * `pcm` : PCM 16 bits mono en base64, à jouer avec `playVoiceSample`.
+   */
+  voiceSample(id: string, speaker: number): Promise<VoiceSample> {
+    return request("meetings.voiceSample", { id, speaker });
   },
   /** Voix connues. */
   voices(): Promise<{ id: string; name: string; samples: number }[]> {

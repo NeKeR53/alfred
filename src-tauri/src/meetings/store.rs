@@ -168,7 +168,8 @@ pub struct Speaker {
 }
 
 /// Remplace les locuteurs d’une réunion et le locuteur de chaque segment (une diarisation, ou sa reprise).
-pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker], assignments: &[(i64, Option<i64>)]) -> AppResult<()> {
+/// `finished` : la séparation est complète ; pendant l’enregistrement, les passes en direct laissent `diarized` à 0.
+pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker], assignments: &[(i64, Option<i64>)], finished: bool) -> AppResult<()> {
     let tx = db.transaction()?;
     tx.execute("DELETE FROM meeting_speakers WHERE meeting = ?1", params![meeting])?;
     for speaker in speakers {
@@ -180,7 +181,9 @@ pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker]
     for (idx, speaker) in assignments {
         tx.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, speaker])?;
     }
-    tx.execute("UPDATE meetings SET diarized = 1 WHERE id = ?1", params![meeting])?;
+    if finished {
+        tx.execute("UPDATE meetings SET diarized = 1 WHERE id = ?1", params![meeting])?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -201,6 +204,15 @@ pub fn speakers(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
                 "speechMs": row.get::<_, i64>(3)?,
             }))
         })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Les locuteurs nommés d’une réunion : `(numéro, (nom, voix enregistrée))`.
+pub fn speaker_names(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, (String, Option<String>))>> {
+    let mut statement = db.prepare("SELECT speaker, name, voice FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL")?;
+    let rows = statement
+        .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, (row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -382,6 +394,7 @@ mod tests {
             "r1",
             &[Speaker { speaker: 0, name: None, voice: None, embedding: vec![1.0, 0.0], speech_ms: 4_000 }],
             &[(0, Some(0)), (1, Some(0))],
+            true,
         )
         .unwrap();
         set_summary(&db, "r1", &json!({ "summary": "Réunion sur le budget.", "decisions": ["Valider le prévisionnel"], "actions": [{ "owner": "Marie", "task": "Envoyer le tableau", "due": "vendredi" }] })).unwrap();

@@ -445,6 +445,40 @@ impl Diarizer for Local {
     }
 }
 
+/// La séparation des voix pendant l’enregistrement : chaque passe calcule les fenêtres complètes du son écrit
+/// depuis la précédente, puis regroupe tout ce qui a été vu ([`cluster::Tracker`], numéros stables). À l’arrêt, la
+/// dernière passe va jusqu’au bout du son : la séparation finale ne recalcule rien de ce qui l’a déjà été.
+pub struct Live {
+    state: Arc<AppState>,
+    wav: PathBuf,
+    /// Début de la prochaine fenêtre à calculer, en secondes.
+    next: f64,
+    tracker: cluster::Tracker,
+}
+
+impl Live {
+    pub fn new(state: Arc<AppState>, wav: PathBuf) -> Self {
+        Self { state, wav, next: 0.0, tracker: cluster::Tracker::default() }
+    }
+
+    /// Une passe, sur ce fil (bloquant). `finished` : le son est complet, les dernières fenêtres sont complétées de
+    /// silence comme dans la séparation d’une réunion terminée. Rend `None` quand aucune fenêtre n’est neuve.
+    pub fn advance(&mut self, finished: bool) -> AppResult<Option<Diarization>> {
+        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
+        // Une fenêtre ne se calcule qu’entière : elle commence au plus tard à `duration - WINDOW`.
+        let upper = if finished { (duration - WINDOW).max(0.0) + STEP } else { duration - WINDOW + 1e-6 };
+        let mut computed = false;
+        while self.next < upper {
+            let to = (self.next + SPAN).min(upper);
+            let reply = call(&self.state, &json!({ "wav": self.wav, "from": self.next, "to": to }))?;
+            self.tracker.add(locals_of(&reply));
+            self.next = to;
+            computed = true;
+        }
+        Ok((computed || finished).then(|| self.tracker.diarize(duration)))
+    }
+}
+
 pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Option<AppResult<Value>> {
     match command {
         "meetings.diarization.model" => Some(Ok(model_status(state))),

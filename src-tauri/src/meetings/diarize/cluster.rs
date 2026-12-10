@@ -1,7 +1,7 @@
 //! Des locuteurs vus fenêtre par fenêtre aux locuteurs de la réunion : regroupement hiérarchique des empreintes de
 //! voix (liaison moyenne, distance cosinus), puis vote image par image et tours de parole.
 
-use crate::meetings::providers::Turn;
+use crate::meetings::providers::{Diarization, Turn};
 
 /// Un locuteur repéré par la segmentation dans une fenêtre de 10 s.
 #[derive(Clone, Debug)]
@@ -319,6 +319,138 @@ pub fn pieces(turns: &[Turn], start: f64, end: f64, min_speech: f64) -> Vec<(f64
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Pendant l’enregistrement : des locuteurs aux numéros stables
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Un groupe recalculé reprend le numéro d’un locuteur déjà suivi quand leurs empreintes moyennes ont au moins cette
+/// similarité cosinus (la même voix, vue sur plus de son, en est bien au-dessus).
+pub const SAME_SPEAKER: f32 = 0.6;
+/// Empreintes au-delà desquelles une passe ne regroupe plus tout (la matrice des distances pèserait 36 Mo et plus) :
+/// chaque nouvelle empreinte rejoint le locuteur suivi le plus proche, ou un nouveau locuteur.
+pub const MAX_RECLUSTER: usize = 3_000;
+
+/// La séparation des voix au fil de l’enregistrement. Chaque passe regroupe toutes les empreintes vues depuis le
+/// début (une voix nouvelle corrige aussi les passages d’avant), puis chaque groupe reprend le numéro du locuteur suivi
+/// dont il est le plus proche : un nom donné pendant la réunion reste sur la même voix d’une passe à l’autre.
+#[derive(Default)]
+pub struct Tracker {
+    locals: Vec<Local>,
+    /// Étiquette de chaque fenêtre-locuteur à empreinte, en numéros stables, après la dernière passe.
+    labels: Vec<usize>,
+    /// Empreinte moyenne de chaque locuteur suivi ; l’indice est son numéro.
+    centroids: Vec<Vec<f32>>,
+}
+
+impl Tracker {
+    pub fn add(&mut self, locals: impl IntoIterator<Item = Local>) {
+        self.locals.extend(locals);
+    }
+
+    /// Les tours de parole et les empreintes, numéros stables, pour un son de `duration` secondes.
+    pub fn diarize(&mut self, duration: f64) -> Diarization {
+        let with: Vec<usize> = (0..self.locals.len()).filter(|&i| self.locals[i].embedding.is_some()).collect();
+        if with.is_empty() {
+            return Diarization { turns: Vec::new(), embeddings: self.centroids.clone() };
+        }
+        let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| self.locals[i].embedding.clone().unwrap_or_default()).collect();
+        let speech: Vec<f32> = with.iter().map(|&i| self.locals[i].exclusive).collect();
+        let groups = if embeddings.len() <= MAX_RECLUSTER || self.centroids.is_empty() {
+            let mut groups = agglomerate(&embeddings, DISTANCE_THRESHOLD);
+            absorb_small(&mut groups, &embeddings, &speech, MIN_SPEECH);
+            groups
+        } else {
+            self.extend_groups(&embeddings, &speech)
+        };
+        let count = groups.iter().copied().max().map_or(0, |m| m + 1);
+        let group_centroids = centroids(&groups, &embeddings, count);
+        let stable = self.match_groups(&group_centroids);
+        self.labels = groups.iter().map(|g| stable[*g]).collect();
+        for (g, centroid) in group_centroids.into_iter().enumerate() {
+            self.centroids[stable[g]] = centroid;
+        }
+        let mut labelled: Vec<(Local, Option<usize>)> = self.locals.iter().cloned().map(|local| (local, None)).collect();
+        for (&i, &label) in with.iter().zip(&self.labels) {
+            labelled[i].1 = Some(label);
+        }
+        Diarization { turns: turns(&labelled, self.centroids.len(), duration), embeddings: self.centroids.clone() }
+    }
+
+    /// Le numéro stable de chaque groupe : les paires groupe–locuteur suivi les plus proches d’abord, au-dessus de
+    /// [`SAME_SPEAKER`] ; un groupe sans locuteur suivi devient un nouveau locuteur.
+    fn match_groups(&mut self, groups: &[Vec<f32>]) -> Vec<usize> {
+        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        for (g, group) in groups.iter().enumerate() {
+            for (s, tracked) in self.centroids.iter().enumerate() {
+                let similarity = cosine(group, tracked);
+                if similarity >= SAME_SPEAKER {
+                    pairs.push((similarity, g, s));
+                }
+            }
+        }
+        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut stable = vec![usize::MAX; groups.len()];
+        let mut taken = vec![false; self.centroids.len()];
+        for (_, g, s) in pairs {
+            if stable[g] == usize::MAX && !taken[s] {
+                taken[s] = true;
+                stable[g] = s;
+            }
+        }
+        for (g, label) in stable.iter_mut().enumerate() {
+            if *label == usize::MAX {
+                *label = self.centroids.len();
+                self.centroids.push(groups[g].clone());
+            }
+        }
+        stable
+    }
+
+    /// Très longue réunion : les empreintes déjà étiquetées gardent leur locuteur ; une nouvelle rejoint le locuteur
+    /// suivi le plus proche (distance sous [`DISTANCE_THRESHOLD`]). Les autres sont regroupées entre elles : un groupe
+    /// qui a assez parlé est une nouvelle voix, les autres rejoignent le locuteur le plus proche.
+    fn extend_groups(&self, embeddings: &[Vec<f32>], speech: &[f32]) -> Vec<usize> {
+        let tracked = self.centroids.len();
+        let nearest = |e: &[f32]| {
+            (0..tracked).map(|s| (s, cosine(e, &self.centroids[s]))).max_by(|a, b| a.1.total_cmp(&b.1)).expect("un locuteur suivi")
+        };
+        let mut groups: Vec<usize> = Vec::with_capacity(embeddings.len());
+        let mut unmatched: Vec<usize> = Vec::new();
+        for (i, embedding) in embeddings.iter().enumerate() {
+            match self.labels.get(i) {
+                Some(&label) => groups.push(label),
+                None => {
+                    let (s, similarity) = nearest(embedding);
+                    if 1.0 - similarity <= DISTANCE_THRESHOLD {
+                        groups.push(s);
+                    } else {
+                        groups.push(usize::MAX);
+                        unmatched.push(i);
+                    }
+                }
+            }
+        }
+        if !unmatched.is_empty() {
+            let new: Vec<Vec<f32>> = unmatched.iter().map(|&i| embeddings[i].clone()).collect();
+            let sub = agglomerate(&new, DISTANCE_THRESHOLD);
+            let mut total = vec![0f32; sub.iter().copied().max().map_or(0, |m| m + 1)];
+            for (&g, &i) in sub.iter().zip(&unmatched) {
+                total[g] += speech[i];
+            }
+            for (&g, &i) in sub.iter().zip(&unmatched) {
+                groups[i] = if total[g] >= MIN_SPEECH { tracked + g } else { nearest(&embeddings[i]).0 };
+            }
+        }
+        // Numéros de groupe sans trou, pour `centroids`.
+        let mut ids = std::collections::HashMap::new();
+        for group in groups.iter_mut() {
+            let next = ids.len();
+            *group = *ids.entry(*group).or_insert(next);
+        }
+        groups
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +548,55 @@ mod tests {
         let turns = super::turns(&[(local(0.0), Some(0)), (local(8.0), Some(1))], 2, 18.0);
         let change = turns.iter().find(|t| t.speaker == 1).map(|t| t.start).unwrap();
         assert!((change - 9.0).abs() < 0.2, "{turns:?}");
+    }
+    fn speaking(start: f64, voice: &[f32], seed: u32) -> Local {
+        let frames = (10.0 / FRAME_STEP) as usize;
+        Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: Some(around(voice, 0.2, seed)) }
+    }
+
+    #[test]
+    fn a_tracked_voice_keeps_its_number_when_a_new_voice_arrives() {
+        let a = [1.0, 0.2, 0.0, 0.0, 0.0, 0.0];
+        let b = [0.0, 0.0, 1.0, 0.3, 0.0, 0.0];
+        let c = [0.0, 0.0, 0.0, 0.0, 1.0, 0.4];
+        let mut tracker = Tracker::default();
+        // Première passe : B parle d’abord, puis A.
+        tracker.add([speaking(0.0, &b, 1), speaking(10.0, &b, 2), speaking(20.0, &a, 3), speaking(30.0, &a, 4)]);
+        let first = tracker.diarize(40.0);
+        assert_eq!(first.embeddings.len(), 2);
+        let speaker_b = speaker_of(&first.turns, 0.0, 10.0).unwrap();
+        let speaker_a = speaker_of(&first.turns, 20.0, 30.0).unwrap();
+        assert_ne!(speaker_a, speaker_b);
+        // Deuxième passe : C arrive, A reparle. Les numéros de A et B ne bougent pas, C en reçoit un nouveau.
+        tracker.add([speaking(40.0, &c, 5), speaking(50.0, &c, 6), speaking(60.0, &a, 7)]);
+        let second = tracker.diarize(70.0);
+        assert_eq!(second.embeddings.len(), 3);
+        assert_eq!(speaker_of(&second.turns, 0.0, 10.0), Some(speaker_b));
+        assert_eq!(speaker_of(&second.turns, 20.0, 30.0), Some(speaker_a));
+        assert_eq!(speaker_of(&second.turns, 60.0, 70.0), Some(speaker_a));
+        assert_eq!(speaker_of(&second.turns, 40.0, 50.0), Some(2));
+    }
+
+    #[test]
+    fn a_very_long_meeting_extends_the_groups_without_reclustering() {
+        let a = [1.0, 0.2, 0.0, 0.0, 0.0, 0.0];
+        let b = [0.0, 0.0, 1.0, 0.3, 0.0, 0.0];
+        let c = [0.0, 0.0, 0.0, 0.0, 1.0, 0.4];
+        let mut tracker = Tracker::default();
+        tracker.add([speaking(0.0, &a, 1), speaking(10.0, &b, 2)]);
+        tracker.diarize(20.0);
+        // Au-delà de la limite, la passe suivante passe par `extend_groups`.
+        let labels = tracker.labels.clone();
+        let extended = tracker.extend_groups(
+            &[around(&a, 0.2, 1), around(&b, 0.2, 2), around(&a, 0.2, 3), around(&c, 0.2, 4), around(&c, 0.2, 5), around(&b, 0.2, 6)],
+            &[9.0, 9.0, 9.0, 3.0, 3.0, 0.5],
+        );
+        assert_eq!(extended[0], labels[0]);
+        assert_eq!(extended[1], labels[1]);
+        assert_eq!(extended[2], extended[0]);
+        assert_eq!(extended[5], extended[1]);
+        // C a parlé 6 s en tout : une nouvelle voix.
+        assert_eq!(extended[3], extended[4]);
+        assert!(extended[3] != extended[0] && extended[3] != extended[1]);
     }
 }
