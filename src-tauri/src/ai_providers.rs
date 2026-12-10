@@ -961,7 +961,14 @@ fn shown_mode(stored: &Stored) -> &str {
 
 fn status_of(state: &AppState, capability: Capability, stored: &Stored, has_key: bool) -> Value {
     let remote = stored.remote.clone().unwrap_or_default();
-    let (decided, via) = decide_global(state, capability).unwrap_or((None, "none"));
+    let (mut decided, mut via) = decide_global(state, capability).unwrap_or((None, "none"));
+    // Réglage par défaut jamais touché (`auto`) et pas de service d’Alfred pour cette fonctionnalité : le défaut est
+    // cet ordinateur, comme l’écran le dit. La fonctionnalité qui le suit n’est pas « à configurer ».
+    if decided.is_none() && via == "service" && capability.has_local() && stored.mode() == "auto" {
+        if read_stored(state, &Scope::Default).is_ok_and(|default| default.mode() == "auto") {
+            (decided, via) = (Some(Provider::Local), "default");
+        }
+    }
     let effective = decided.clone().unwrap_or(Provider::Local);
     let offered = service(state).and_then(|config| config.model(capability).map(|model| (config.display_name(), model.to_string())));
     json!({
@@ -2203,6 +2210,20 @@ mod tests {
         let all = invoke("ai.providers", Value::Null).await.unwrap();
         assert!(!all.to_string().contains("sk-defaut"));
         assert_eq!(all["default"]["hasKey"], true);
+    }
+
+    #[tokio::test]
+    async fn a_feature_that_follows_the_untouched_default_runs_on_this_computer() {
+        // Réglage par défaut jamais touché, sans service d’Alfred : l’écran dit « Sur cet ordinateur ». Une
+        // fonctionnalité qui le suit est complète, sur cet ordinateur, et ne se dit pas « à configurer ».
+        let (state, _dir) = crate::clients::testing::test_state();
+        let all = crate::clients::testing::invoke(&state, "ai.providers", Value::Null).await.unwrap();
+        assert_eq!(all["default"]["effective"], "local", "{all}");
+        let embeddings = all["providers"].as_array().unwrap().iter().find(|entry| entry["capability"] == "embeddings").unwrap();
+        assert_eq!(embeddings["mode"], "default");
+        assert_eq!((embeddings["effective"].as_str(), embeddings["via"].as_str()), (Some("local"), Some("default")), "{embeddings}");
+        assert_eq!(embeddings["complete"], true, "{embeddings}");
+        assert_eq!(resolve(&state, Capability::Embeddings).await.unwrap(), Provider::Local);
     }
 
     #[tokio::test]

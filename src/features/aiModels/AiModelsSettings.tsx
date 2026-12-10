@@ -65,6 +65,15 @@ function progress(local: LocalModels | undefined): string | null {
     : "Téléchargement en cours…";
 }
 
+/**
+ * L’API choisie pour la fonctionnalité n’est pas complète. Jamais vrai quand elle tourne sur cet ordinateur : par son
+ * propre réglage, ou parce qu’elle suit un réglage par défaut qui est cet ordinateur.
+ */
+function apiIncomplete(feature: FeatureStatus, providers: AiProviders | undefined): boolean {
+  if (feature.complete || feature.mode === "local") return false;
+  return !(feature.mode === "default" && providers?.default.effective === "local");
+}
+
 /** Une fonctionnalité en une phrase : ce qui tourne, et pourquoi. */
 export function describeFeature(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders) {
   const follows = feature.via === "default" || (feature.mode === "default" && feature.via !== "none");
@@ -73,7 +82,7 @@ export function describeFeature(feature: FeatureStatus, local: LocalModels | und
     return `${prefix}API · ${providers.service?.name ?? feature.service.name} · ${feature.service.model}`;
   if (feature.effective === "remote" && feature.effectiveHost)
     return `${prefix}API · ${providerName(feature.baseUrl && feature.via === "capability" ? feature.baseUrl : (providers.default.baseUrl ?? ""))} · ${feature.effectiveModel}`;
-  if (!feature.complete && feature.mode !== "local") {
+  if (apiIncomplete(feature, providers)) {
     if (feature.mode === "default" && providers.default.effective === "remote")
       return `${prefix}API · ${providerName(providers.default.baseUrl)} : choisissez son modèle.`;
     if (!feature.local.available) return "Aucun modèle sur cet ordinateur : choisissez une API.";
@@ -87,11 +96,10 @@ export function describeFeature(feature: FeatureStatus, local: LocalModels | und
 }
 
 /** L’état d’une fonctionnalité, en une étiquette. */
-function featureTag(feature: FeatureStatus, local: LocalModels | undefined): Tag {
+function featureTag(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders | undefined): Tag {
   if (local?.downloading && feature.effective === "local") return { label: "Téléchargement", tone: "info" };
   if (feature.effective !== "local") return { label: "Prêt", tone: "success" };
-  if (!feature.local.available || (!feature.complete && feature.mode !== "local"))
-    return { label: "À configurer", tone: "warning" };
+  if (!feature.local.available || apiIncomplete(feature, providers)) return { label: "À configurer", tone: "warning" };
   const chosen = chosenLocal(local);
   if (chosen && !chosen.installed) return { label: "À télécharger", tone: "warning" };
   return feature.local.ready || chosen?.installed
@@ -269,7 +277,7 @@ export function useAiModelsSections(): SettingsSection[] {
             type: "item",
             label,
             description: describeFeature(feature, local, providers),
-            tags: [featureTag(feature, local)],
+            tags: [featureTag(feature, local, providers)],
             actions: [
               {
                 id: "configure",

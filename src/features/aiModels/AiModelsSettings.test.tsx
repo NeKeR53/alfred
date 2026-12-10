@@ -437,3 +437,22 @@ it("la voix d’Alfred se télécharge depuis sa ligne ; en attendant, la voix d
     }),
   );
 });
+
+it("une fonctionnalité qui suit le réglage par défaut jamais touché tourne sur cet ordinateur : jamais « À configurer »", async () => {
+  // Réponse d’un cœur d’avant le correctif : défaut `auto` montré « sur cet ordinateur », fonctionnalité incomplète.
+  providers.default = { mode: "auto", effective: "local", baseUrl: "", host: null, hasKey: false };
+  providers.providers = providers.providers.map((entry) =>
+    entry.capability === "llm" ? entry : { ...entry, via: "service", complete: false },
+  );
+  renderSections(useAiModelsSections, "Modèles d’IA");
+  expect(await screen.findByText("Suit le réglage par défaut · Local · BGE-M3")).toBeInTheDocument();
+  expect(screen.getByText("Suit le réglage par défaut · Local · Whisper turbo")).toBeInTheDocument();
+  expect(screen.queryByText(/L’API n’est pas complète/)).not.toBeInTheDocument();
+  // Le modèle de la recherche est là : prêt. Celui de la dictée manque : à télécharger, avec sa taille.
+  expect(screen.getAllByText("Prêt")).toHaveLength(1);
+  expect(screen.getAllByText("À télécharger")).toHaveLength(1);
+  expect(screen.getByRole("group", { name: "Actions sur Transcription de la parole" })).toBeInTheDocument();
+  // Seul le modèle de langage, sans modèle local, reste à configurer.
+  expect(screen.getAllByText("À configurer")).toHaveLength(1);
+  expect(screen.getByText("Aucun modèle sur cet ordinateur : choisissez une API.")).toBeInTheDocument();
+});
