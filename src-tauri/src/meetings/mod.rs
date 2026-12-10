@@ -153,6 +153,18 @@ pub fn audio_path(state: &AppState, id: &str) -> PathBuf {
     dir(state, id).join("audio.wav")
 }
 
+/// Le son où séparer les voix : `voices.wav` (sans l’écho des haut-parleurs, voir `capture::echo_gate`) pour une
+/// réunion enregistrée, sinon le son de la réunion (import, réunion d’avant). La transcription, elle, garde le son
+/// complet : rien n’est perdu quand l’utilisateur parle par-dessus la visio.
+pub fn separation_path(state: &AppState, id: &str) -> PathBuf {
+    let voices = dir(state, id).join("voices.wav");
+    if voices.is_file() {
+        voices
+    } else {
+        audio_path(state, id)
+    }
+}
+
 fn valid_id(id: &str) -> AppResult<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(store::not_found());
@@ -283,7 +295,7 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
 }
 
 async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
-    let wav = audio_path(state, id);
+    let wav = separation_path(state, id);
     if audio_file::samples(&wav) < SAMPLE_RATE * 2 {
         diarize::release();
         return Ok(());
@@ -295,18 +307,20 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: 
         live::emit(&notifier, CHANGED, json!({ "id": key, "progress": done }));
     };
     let started = Instant::now();
-    // Séparée pendant l’enregistrement : il ne reste que les dernières secondes, et les noms donnés sont gardés.
-    let continued = live.is_some();
+    let participants = {
+        let state = state.clone();
+        let key = id.to_string();
+        blocking(&state, move |state| store::participants(&*db(state)?, &key)).await.unwrap_or(None)
+    };
+    // Séparée pendant l’enregistrement : il ne reste que les dernières fenêtres à calculer, puis tout est regroupé à
+    // neuf. Les noms donnés suivent leur voix (`Names::Inherit`).
     let result = match live {
         Some(mut live) => {
             progress(0.5);
-            tokio::task::spawn_blocking(move || live.advance(true))
-                .await
-                .map_err(|_| AppError::new("Séparation des voix interrompue."))
-                .and_then(|result| result)
-                .map(Option::unwrap_or_default)
+            live.set_participants(participants);
+            tokio::task::spawn_blocking(move || live.finish()).await.map_err(|_| AppError::new("Séparation des voix interrompue.")).and_then(|result| result)
         }
-        None => providers::diarizer(state, language).await?.diarize(&wav, &progress).await,
+        None => providers::diarizer(state, language).await?.diarize(&wav, participants, &progress).await,
     };
     diarize::release();
     let diarization = result?;
@@ -315,7 +329,7 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: 
         let settings = settings(state)?;
         providers::transcriber(state, language, || local_transcriber(state, &settings)).await.map(|(transcriber, _)| transcriber)
     };
-    split_and_apply(state, id, diarization, transcriber, continued).await
+    split_and_apply(state, id, diarization, transcriber, Names::Inherit).await
 }
 
 /// Coupe les passages où un autre locuteur parle (voir [`split_at_speaker_changes`]), puis attribue les locuteurs.
@@ -325,7 +339,7 @@ async fn split_and_apply(
     id: &str,
     diarization: Diarization,
     transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>>,
-    keep_names: bool,
+    names: Names,
 ) -> AppResult<()> {
     let plan = split_plan(&*db(state)?, id, &diarization.turns)?;
     if !plan.is_empty() {
@@ -336,7 +350,7 @@ async fn split_and_apply(
     }
     let state = state.clone();
     let id = id.to_string();
-    tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization, keep_names, true)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
+    tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization, names, true)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
 }
 
 /// Les passages à couper : `(numéro, morceaux (début, fin) en ms)`.
@@ -412,14 +426,25 @@ async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPl
     }
 }
 
-/// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées. `keep_names` : les numéros viennent de
-/// la séparation en direct, stables ; un locuteur déjà nommé (par l’utilisateur ou une voix reconnue) garde son nom.
+/// Ce que deviennent les noms déjà donnés aux locuteurs d’une réunion quand une séparation est appliquée.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Names {
+    /// Aucun : seules les voix enregistrées sont reconnues (essais).
+    #[cfg(test)]
+    Fresh,
+    /// Les numéros viennent de la séparation en direct, stables : un locuteur nommé garde son nom par son numéro.
+    KeepNumbers,
+    /// Une séparation complète renumérote : chaque locuteur prend le nom du locuteur nommé dont l’empreinte est la plus
+    /// proche (au moins [`diarize::cluster::SAME_SPEAKER`]). Deux locuteurs peuvent hériter du même nom.
+    Inherit,
+}
+
+/// Attribue un locuteur à chaque passage et reconnaît les voix enregistrées (voir [`Names`] pour les noms déjà
+/// donnés). Un locuteur sans temps de parole et sans nom n’a pas de ligne : pas de voix fantôme à nommer.
 /// `finished` : la séparation est complète (la réunion est marquée « voix séparées »).
-pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, keep_names: bool, finished: bool) -> AppResult<()> {
+pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, names: Names, finished: bool) -> AppResult<()> {
     // Le verrou de la base est tenu de la lecture des noms à l’écriture : un nom donné pendant ce temps n’est pas perdu.
     let mut db = db(state)?;
-    let kept: std::collections::HashMap<i64, (String, Option<String>)> =
-        if keep_names { store::speaker_names(&db, id)?.into_iter().collect() } else { Default::default() };
     let spans = store::segment_spans(&db, id)?;
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
@@ -430,25 +455,58 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     for turn in &diarization.turns {
         speech[turn.speaker] += ((turn.end - turn.start) * 1000.0) as u64;
     }
+    let embedding = |s: usize| diarization.embeddings.get(s).cloned().unwrap_or_default();
+    // Les noms repris : par numéro (direct) ou par voix (séparation complète).
+    let kept: Vec<Option<(String, Option<String>)>> = match names {
+        #[cfg(test)]
+        Names::Fresh => vec![None; count],
+        Names::KeepNumbers => {
+            let named: std::collections::HashMap<i64, (String, Option<String>)> = store::speaker_names(&db, id)?.into_iter().collect();
+            (0..count).map(|s| named.get(&(s as i64)).cloned()).collect()
+        }
+        Names::Inherit => inherit_names(&store::named_speakers(&db, id)?, &diarization.embeddings, count),
+    };
     // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois ; les autres locuteurs sont
     // comparés aux voix enregistrées.
-    let taken: Vec<&String> = kept.values().filter_map(|(_, voice)| voice.as_ref()).collect();
+    let taken: Vec<&String> = kept.iter().flatten().filter_map(|(_, voice)| voice.as_ref()).collect();
     let voices: Vec<store::Voice> = store::voices(&db)?.into_iter().filter(|voice| !taken.contains(&&voice.id)).collect();
-    let open: Vec<Vec<f32>> = (0..count)
-        .map(|s| if kept.contains_key(&(s as i64)) { Vec::new() } else { diarization.embeddings.get(s).cloned().unwrap_or_default() })
-        .collect();
-    let names = recognize(&voices, &open);
+    let open: Vec<Vec<f32>> = (0..count).map(|s| if kept[s].is_some() { Vec::new() } else { embedding(s) }).collect();
+    let recognized = recognize(&voices, &open);
+    let mut report = Vec::new();
     let speakers: Vec<store::Speaker> = (0..count)
-        .map(|s| {
-            let (name, voice) = match kept.get(&(s as i64)) {
-                Some((name, voice)) => (Some(name.clone()), voice.clone()),
-                None => names.get(s).cloned().flatten().map_or((None, None), |(voice, name)| (Some(name), Some(voice))),
+        .filter_map(|s| {
+            let (name, voice, how) = match &kept[s] {
+                Some((name, voice)) => (Some(name.clone()), voice.clone(), "nom repris"),
+                None => recognized.get(s).cloned().flatten().map_or((None, None, "sans nom"), |(voice, name)| (Some(name), Some(voice), "voix reconnue")),
             };
-            store::Speaker { speaker: s as i64, name, voice, embedding: diarization.embeddings.get(s).cloned().unwrap_or_default(), speech_ms: speech[s] }
+            if speech[s] == 0 && name.is_none() {
+                return None;
+            }
+            report.push(format!("locuteur {} : {:.1} s, {how}{}", s + 1, speech[s] as f64 / 1000.0, name.as_ref().map(|n| format!(" « {n} »")).unwrap_or_default()));
+            Some(store::Speaker { speaker: s as i64, name, voice, embedding: embedding(s), speech_ms: speech[s] })
         })
         .collect();
     store::replace_speakers(&mut db, id, &speakers, &assignments, finished)?;
+    if finished {
+        diarize::journal(&dir(state, id), &format!("Locuteurs enregistrés ({} sur {count}) : {}", speakers.len(), report.join(" ; ")));
+    }
     Ok(())
+}
+
+/// Le nom repris par chaque locuteur d’une nouvelle séparation : celui du locuteur nommé dont l’empreinte est la plus
+/// proche, au moins [`diarize::cluster::SAME_SPEAKER`]. Plusieurs locuteurs peuvent reprendre le même nom.
+pub fn inherit_names(named: &[store::NamedSpeaker], embeddings: &[Vec<f32>], count: usize) -> Vec<Option<(String, Option<String>)>> {
+    (0..count)
+        .map(|s| {
+            let embedding = embeddings.get(s)?;
+            named
+                .iter()
+                .map(|(name, voice, print)| (name, voice, diarize::cluster::cosine(embedding, print)))
+                .filter(|(_, _, similarity)| *similarity >= diarize::cluster::SAME_SPEAKER)
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|(name, voice, _)| (name.clone(), voice.clone()))
+        })
+        .collect()
 }
 
 /// Les voix enregistrées reconnues parmi les locuteurs : chaque voix va au plus à un locuteur, le plus proche
@@ -493,7 +551,8 @@ async fn local_diarization(state: &Arc<AppState>) -> bool {
 /// la réunion (`changed` avec `speakers`) ; un locuteur sans nom est une voix à nommer. Rend la séparation à l’arrêt ;
 /// `None` après une panne, et la séparation finale reprend alors tout le son.
 async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -> Option<diarize::Live> {
-    let mut live = diarize::Live::new(state.clone(), audio_path(&state, &id));
+    // `voices.wav` : l’enregistreur l’écrit toujours, mais il peut ne pas encore exister à cet instant.
+    let mut live = diarize::Live::new(state.clone(), dir(&state, &id).join("voices.wav"));
     loop {
         let wake = Instant::now() + LIVE_EVERY;
         while Instant::now() < wake {
@@ -502,6 +561,10 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
+        // Le nombre de participants peut être donné pendant l’enregistrement.
+        let (state2, id2) = (state.clone(), id.clone());
+        let participants = blocking(&state2, move |state| store::participants(&*db(state)?, &id2)).await.unwrap_or(None);
+        live.set_participants(participants);
         let (back, result) = tokio::task::spawn_blocking(move || {
             let result = live.advance(false);
             (live, result)
@@ -512,7 +575,7 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
         match result {
             Ok(Some(diarization)) => {
                 let (state2, id2) = (state.clone(), id.clone());
-                match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, true, false)).await {
+                match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, Names::KeepNumbers, false)).await {
                     Ok(Ok(())) => live::emit(&state, CHANGED, json!({ "id": id, "speakers": true })),
                     Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
                     Err(_) => return None,
@@ -537,7 +600,8 @@ fn default_title(prefix: &str) -> String {
 }
 
 /// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro est ouvert quand elle revient.
-async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppResult<Value> {
+async fn start_recording(state: &Arc<AppState>, title: Option<String>, participants: Option<u32>) -> AppResult<Value> {
+    check_participants(participants)?;
     if let Some((id, _)) = activity().recording.clone() {
         return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
     }
@@ -554,6 +618,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
     {
         let db = db(state)?;
         store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &model })?;
+        store::set_participants(&db, &id, participants)?;
         if let Err(reason) = &opened.system {
             store::set_notice(&db, &id, Some(&format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")))?;
         }
@@ -612,6 +677,9 @@ fn after_recording(
 fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool, chunks: &mpsc::UnboundedSender<Chunk>) -> Result<(), String> {
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
+    let mut voices = audio_file::create(&dir(state, id).join("voices.wav"), 1)?;
+    let mut gate = Vec::new();
+    let (mut blocks, mut gated) = (0u64, 0u64);
     let mut chunker = Chunker::new();
     let mut total = 0u64;
     let mut last_flush = Instant::now();
@@ -623,9 +691,14 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         let stopping = stop.load(Ordering::SeqCst);
         let (mic, other) = capture::drain(&opened.mic, system.as_ref());
         let mixed = capture::mix(&mic, &other);
+        gate.clear();
+        let (b, g) = capture::echo_gate(&mic, &other, &mixed, &mut gate);
+        blocks += b;
+        gated += g;
         let mut write = || -> Result<(), hound::Error> {
             for (i, sample) in mixed.iter().enumerate() {
                 mix.write_sample(audio_file::to_i16(*sample))?;
+                voices.write_sample(audio_file::to_i16(gate[i]))?;
                 tracks.write_sample(audio_file::to_i16(mic[i]))?;
                 tracks.write_sample(audio_file::to_i16(other[i]))?;
             }
@@ -641,7 +714,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         let done = chunker.push(&mixed);
         if !done.is_empty() || last_flush.elapsed() > Duration::from_secs(5) {
             // Le morceau doit être sur le disque avant que la transcription le relise.
-            if let Err(error) = mix.flush().and_then(|()| tracks.flush()) {
+            if let Err(error) = mix.flush().and_then(|()| tracks.flush()).and_then(|()| voices.flush()) {
                 break Err(format!("écriture du son impossible : {error}"));
             }
             last_flush = Instant::now();
@@ -661,13 +734,22 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     };
     opened.stop();
     let last = chunker.finish();
-    let finalized = mix.finalize().and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
+    let finalized = mix.finalize().and_then(|()| tracks.finalize()).and_then(|()| voices.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
     if let Some(chunk) = last {
         let _ = chunks.send(chunk);
     }
     if let Ok(db) = db(state) {
         let _ = store::set_duration(&db, id, total * 1000 / SAMPLE_RATE);
     }
+    diarize::journal(
+        &dir(state, id),
+        &format!(
+            "Enregistrement : {:.0} s, son du système {}, écho retiré sur {gated} blocs de 10 ms sur {blocks} ({:.1} %)",
+            total as f64 / SAMPLE_RATE as f64,
+            if system.is_some() { "enregistré" } else { "absent" },
+            if blocks == 0 { 0.0 } else { gated as f64 * 100.0 / blocks as f64 }
+        ),
+    );
     // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend
     // alors du silence au lieu d’une erreur).
     if system.is_some() && total > SAMPLE_RATE * 60 && silent_system * 10 >= total * 9 {
@@ -768,6 +850,37 @@ fn rediarize(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     }
     crate::blocking::spawn(finish(state.clone(), id.to_string(), None));
     Ok(meeting)
+}
+
+/// Plus grand nombre de participants accepté.
+const MAX_PARTICIPANTS: u32 = 20;
+
+fn check_participants(count: Option<u32>) -> AppResult<()> {
+    match count {
+        Some(count) if !(1..=MAX_PARTICIPANTS).contains(&count) => {
+            Err(AppError::new(format!("Le nombre de participants va de 1 à {MAX_PARTICIPANTS}.")))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Donne (ou oublie, `None`) le nombre de participants : la séparation des voix ne rend pas plus de locuteurs. Une
+/// réunion prête est séparée de nouveau ; pendant l’enregistrement, la passe suivante en tient compte.
+async fn set_participants(state: &Arc<AppState>, id: String, count: Option<u32>) -> AppResult<Value> {
+    check_participants(count)?;
+    let key = id.clone();
+    let meeting = blocking(state, move |state| {
+        valid_id(&key)?;
+        let db = db(state)?;
+        store::set_participants(&db, &key, count)?;
+        store::get(&db, &key)
+    })
+    .await?;
+    if meeting["status"] == "ready" && !activity().busy.contains_key(&id) {
+        rediarize(state, &id)?;
+    }
+    changed(state, &id);
+    blocking(state, move |state| get(state, &id)).await
 }
 
 fn get(state: &AppState, id: &str) -> AppResult<Value> {
@@ -1090,7 +1203,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             },
             Err(error) => Err(error),
         },
-        "meetings.record.start" => start_recording(state, opt_arg::<String>(&args, "title").ok().flatten()).await,
+        "meetings.record.start" => match opt_arg::<u32>(&args, "participants") {
+            Ok(participants) => start_recording(state, opt_arg::<String>(&args, "title").ok().flatten(), participants).await,
+            Err(error) => Err(error),
+        },
+        "meetings.participants.set" => match (arg::<String>(&args, "id"), opt_arg::<u32>(&args, "count")) {
+            (Ok(id), Ok(count)) => set_participants(state, id, count).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        },
         "meetings.record.stop" => blocking(state, stop_recording).await,
         "meetings.recording" => Ok(json!(activity().recording.as_ref().map(|(id, _)| id.clone()))),
         "meetings.import" => match arg::<String>(&args, "path") {
@@ -1163,8 +1283,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
 const READS: [&str; 8] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
-const WRITES: [&str; 16] = [
-    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "nameSpeaker", "forgetVoice", "setSummary", "export",
+const WRITES: [&str; 17] = [
+    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "nameSpeaker", "forgetVoice", "setSummary", "export",
     "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
 ];
 
@@ -1221,7 +1341,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "voiceSample" => call("meetings.voice.sample", pick(&["id", "speaker"])).await,
         "recording" => call("meetings.recording", json!({})).await,
         "transcript" => call("meetings.transcript", pick(&["id"])).await,
-        "start" => call("meetings.record.start", pick(&["title"])).await,
+        "start" => call("meetings.record.start", pick(&["title", "participants"])).await,
         "stop" => call("meetings.record.stop", json!({})).await,
         "import" => {
             let file: String = arg(&args, "file")?;
@@ -1256,6 +1376,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         }
         "remove" => call("meetings.delete", pick(&["id"])).await,
         "diarize" => call("meetings.diarize", pick(&["id"])).await,
+        "setParticipants" => call("meetings.participants.set", pick(&["id", "count"])).await,
         "forgetVoice" => call("meetings.voices.forget", pick(&["voice"])).await,
         "saveSettings" => call("meetings.settings.set", pick(&["settings"])).await,
         "downloadModel" => call("meetings.model.download", pick(&["level"])).await,

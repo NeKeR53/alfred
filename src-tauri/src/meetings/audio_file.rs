@@ -38,6 +38,41 @@ pub fn read_range(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String>
     Ok(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect())
 }
 
+/// L’énergie (moyenne des carrés) du micro et du son du système, par images de `frame` échantillons, dans les pistes
+/// d’un enregistrement (`tracks.wav` : stéréo 16 bits, micro à gauche, son du système à droite, en-tête de 44 octets),
+/// à partir de l’image `first`. Seules les images complètes déjà écrites : le fichier peut être en cours d’écriture.
+/// Sans fichier (réunion importée), rien.
+pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, f32)>, String> {
+    let Ok(mut file) = File::open(path) else { return Ok(Vec::new()) };
+    let frame_bytes = frame as u64 * 4;
+    let available = file.metadata().map(|meta| meta.len().saturating_sub(HEADER) / frame_bytes).unwrap_or(0);
+    if available <= first {
+        return Ok(Vec::new());
+    }
+    file.seek(SeekFrom::Start(HEADER + first * frame_bytes)).map_err(|error| error.to_string())?;
+    let mut out = Vec::with_capacity((available - first) as usize);
+    // Par blocs de 4 096 images (4,4 Mo) : une longue réunion ne se charge pas en mémoire d’un coup.
+    let mut left = available - first;
+    let mut bytes = Vec::new();
+    while left > 0 {
+        let take = left.min(4_096);
+        bytes.resize((take * frame_bytes) as usize, 0);
+        file.read_exact(&mut bytes).map_err(|error| format!("lecture du son impossible : {error}"))?;
+        for image in bytes.chunks_exact(frame_bytes as usize) {
+            let (mut mic, mut system) = (0f32, 0f32);
+            for pair in image.chunks_exact(4) {
+                let left = f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0;
+                let right = f32::from(i16::from_le_bytes([pair[2], pair[3]])) / 32_768.0;
+                mic += left * left;
+                system += right * right;
+            }
+            out.push((mic / frame as f32, system / frame as f32));
+        }
+        left -= take;
+    }
+    Ok(out)
+}
+
 /// Nombre d’échantillons d’un WAV d’Alfred.
 pub fn samples(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len().saturating_sub(HEADER) / 2).unwrap_or(0)
@@ -150,6 +185,32 @@ mod tests {
         assert_eq!(middle.len(), 100);
         assert!(middle.iter().any(|s| s.abs() > 0.1));
         assert!(read_range(&output, total, total + 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_energy_of_each_track_is_read_by_frame_from_an_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tracks.wav");
+        let mut writer = create(&path, 2).unwrap();
+        // 3 images de 270 : micro seul, son du système seul, silence ; puis une image incomplète.
+        for i in 0..270 * 3 + 100 {
+            let (mic, system) = match i / 270 {
+                0 => (0.5, 0.0),
+                1 => (0.0, 0.25),
+                _ => (0.0, 0.0),
+            };
+            writer.write_sample(to_i16(mic)).unwrap();
+            writer.write_sample(to_i16(system)).unwrap();
+        }
+        writer.flush().unwrap();
+        let energies = read_energies(&path, 0, 270).unwrap();
+        assert_eq!(energies.len(), 3);
+        assert!((energies[0].0 - 0.25).abs() < 1e-3 && energies[0].1 == 0.0, "{energies:?}");
+        assert!(energies[1].0 == 0.0 && (energies[1].1 - 0.0625).abs() < 1e-3, "{energies:?}");
+        assert_eq!(read_energies(&path, 1, 270).unwrap(), energies[1..].to_vec());
+        assert!(read_energies(&path, 3, 270).unwrap().is_empty());
+        assert!(read_energies(&dir.path().join("absent.wav"), 0, 270).unwrap().is_empty());
+        writer.finalize().unwrap();
     }
 
     #[test]

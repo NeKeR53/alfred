@@ -112,14 +112,14 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
         turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
         embeddings: vec![a, b],
     };
-    apply_diarization(&state, first, &diarization(vec![1.0, 0.0, 0.1], vec![0.0, 1.0, 0.0]), false, true).unwrap();
+    apply_diarization(&state, first, &diarization(vec![1.0, 0.0, 0.1], vec![0.0, 1.0, 0.0]), Names::Fresh, true).unwrap();
     let meeting = get(&state, first).unwrap();
     assert_eq!(meeting["segments"][0]["speaker"], 0);
     assert_eq!(meeting["segments"][1]["speaker"], 1);
     assert_eq!(meeting["speakers"][1]["name"], "Locuteur 2");
     name_speaker(&state, first, 0, "Marie", true).unwrap();
     // Même voix, légèrement différente, et dans l’autre ordre.
-    apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), false, true).unwrap();
+    apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), Names::Fresh, true).unwrap();
     let meeting = get(&state, second).unwrap();
     assert_eq!(meeting["speakers"][1]["name"], "Marie");
     assert_eq!(meeting["speakers"][0]["name"], "Locuteur 1");
@@ -129,7 +129,7 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
     name_speaker(&state, second, 1, "marie", true).unwrap();
     assert_eq!(store::voices(&db(&state).unwrap()).unwrap()[0].samples, 2);
     store::forget_voice(&db(&state).unwrap(), voices[0]["id"].as_str().unwrap()).unwrap();
-    apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), false, true).unwrap();
+    apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), Names::Fresh, true).unwrap();
     assert_eq!(get(&state, second).unwrap()["speakers"][1]["name"], "Locuteur 2");
 }
 
@@ -151,11 +151,11 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     // Marie est connue d’une réunion précédente.
     let marie = vec![0.0, 0.0, 1.0];
-    apply_diarization(&state, earlier, &Diarization { turns: vec![turn(0.0, 4.0, 0)], embeddings: vec![marie.clone()] }, false, true).unwrap();
+    apply_diarization(&state, earlier, &Diarization { turns: vec![turn(0.0, 4.0, 0)], embeddings: vec![marie.clone()] }, Names::Fresh, true).unwrap();
     name_speaker(&state, earlier, 0, "Marie", true).unwrap();
     // Première passe : deux voix inconnues.
     let first = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]] };
-    apply_diarization(&state, id, &first, true, false).unwrap();
+    apply_diarization(&state, id, &first, Names::KeepNumbers, false).unwrap();
     let meeting = get(&state, id).unwrap();
     assert_eq!(meeting["speakers"][0]["named"], false);
     assert_eq!(meeting["diarized"], false);
@@ -166,17 +166,100 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
         turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1), turn(10.0, 15.0, 2)],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.1, 0.95, 0.0], vec![0.05, 0.0, 0.98]],
     };
-    apply_diarization(&state, id, &second, true, false).unwrap();
+    apply_diarization(&state, id, &second, Names::KeepNumbers, false).unwrap();
     let meeting = get(&state, id).unwrap();
     assert_eq!(meeting["speakers"][1]["name"], "Paul");
     assert_eq!(meeting["speakers"][2]["name"], "Marie");
     assert_eq!(meeting["speakers"][0]["named"], false);
     assert_eq!(meeting["segments"][2]["speaker"], 2);
     // Fin : mêmes numéros, noms gardés, réunion séparée.
-    apply_diarization(&state, id, &second, true, true).unwrap();
+    apply_diarization(&state, id, &second, Names::KeepNumbers, true).unwrap();
     let meeting = get(&state, id).unwrap();
     assert_eq!((meeting["speakers"][1]["name"].as_str(), meeting["speakers"][2]["name"].as_str()), (Some("Paul"), Some("Marie")));
     assert_eq!(meeting["diarized"], true);
+}
+
+/// Fin de l’enregistrement : la séparation complète regroupe à neuf et renumérote. Un nom donné en direct retrouve sa
+/// voix par l’empreinte, et deux locuteurs proches de la même voix nommée héritent tous deux du nom.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
+    let (_dir, state) = state();
+    let id = "20261210-110000-333333";
+    {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Visio", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, id, 0, 5_000, "Bonjour.").unwrap();
+        store::add_segment(&db, id, 5_000, 10_000, "Salut.").unwrap();
+        store::add_segment(&db, id, 10_000, 15_000, "On y va.").unwrap();
+    }
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let (paul, lea) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]);
+    // En direct : Léa est le locuteur 1, Paul le 2 ; l’utilisateur nomme Paul.
+    let live = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![lea.clone(), paul.clone()] };
+    apply_diarization(&state, id, &live, Names::KeepNumbers, false).unwrap();
+    name_speaker(&state, id, 1, "Paul", false).unwrap();
+    // Séparation finale : Paul parle en premier et sa voix est scindée en deux locuteurs ; Léa est le troisième.
+    let last = Diarization {
+        turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 2), turn(10.0, 15.0, 1)],
+        embeddings: vec![vec![0.95, 0.1, 0.0], vec![0.9, 0.0, 0.3], vec![0.05, 0.98, 0.0]],
+    };
+    apply_diarization(&state, id, &last, Names::Inherit, true).unwrap();
+    let meeting = get(&state, id).unwrap();
+    let names: Vec<&str> = meeting["speakers"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["Paul", "Paul", "Locuteur 3"]);
+    assert_eq!(meeting["segments"][0]["speaker"], 0);
+    assert_eq!(meeting["diarized"], true);
+    // La séparation est écrite dans le journal de la réunion.
+    let log = std::fs::read_to_string(dir(&state, id).join("separation.log")).unwrap();
+    assert!(log.contains("nom repris « Paul »"), "{log}");
+}
+
+/// Un locuteur sans temps de parole et sans nom n’a pas de ligne : pas de voix fantôme à nommer. Un locuteur nommé
+/// garde la sienne, même muet pendant cette passe.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speaker_without_speech_or_name_is_not_listed() {
+    let (_dir, state) = state();
+    let id = "20261210-120000-444444";
+    {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, id, 0, 5_000, "Bonjour.").unwrap();
+    }
+    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let voices = vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
+    let first = Diarization { turns: vec![turn(0.0, 3.0, 0), turn(3.0, 5.0, 1)], embeddings: voices.clone() };
+    apply_diarization(&state, id, &first, Names::KeepNumbers, false).unwrap();
+    let speakers = store::speakers(&db(&state).unwrap(), id).unwrap();
+    assert_eq!(speakers.iter().map(|s| s["speaker"].as_i64().unwrap()).collect::<Vec<_>>(), vec![0, 1]);
+    name_speaker(&state, id, 1, "Marie", false).unwrap();
+    let second = Diarization { turns: vec![turn(0.0, 5.0, 0)], embeddings: voices };
+    apply_diarization(&state, id, &second, Names::KeepNumbers, false).unwrap();
+    let speakers = store::speakers(&db(&state).unwrap(), id).unwrap();
+    assert_eq!(speakers.len(), 2);
+    assert_eq!(speakers[1]["name"], "Marie");
+    assert_eq!(speakers[1]["speechMs"], 0);
+}
+
+/// Le nombre de participants se donne au départ ou ensuite, de 1 à 20, et s’oublie par `null`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_number_of_participants_is_kept_and_checked() {
+    let (_dir, state) = state();
+    let id = "20261210-130000-555555";
+    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    assert_eq!(get(&state, id).unwrap()["participants"], Value::Null);
+    let set = |count: Value| {
+        let state = state.clone();
+        async move { handle(&state, "meetings.participants.set", &json!({ "id": id, "count": count })).await }
+    };
+    assert_eq!(set(json!(5)).await.unwrap().unwrap()["participants"], 5);
+    assert_eq!(store::participants(&db(&state).unwrap(), id).unwrap(), Some(5));
+    assert!(set(json!(0)).await.unwrap().is_err());
+    assert!(set(json!(21)).await.unwrap().is_err());
+    assert_eq!(store::participants(&db(&state).unwrap(), id).unwrap(), Some(5));
+    assert_eq!(set(Value::Null).await.unwrap().unwrap()["participants"], Value::Null);
+    // La migration se rejoue sans rien casser.
+    store::migrate(&db(&state).unwrap()).unwrap();
 }
 
 #[test]
@@ -293,7 +376,7 @@ async fn a_passage_with_two_voices_is_split_and_stays_split_once() {
     let id = "20261210-050000-aaaaaa";
     meeting_with_a_long_passage(&state, id);
     let diarization = || diarization_with(vec![(0.0, 4.0, 0), (4.2, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)]);
-    split_and_apply(&state, id, diarization(), fake(), false).await.unwrap();
+    split_and_apply(&state, id, diarization(), fake(), Names::Fresh).await.unwrap();
     let first = passages(&state, id);
     assert_eq!(
         first,
@@ -303,7 +386,7 @@ async fn a_passage_with_two_voices_is_split_and_stays_split_once() {
     assert_eq!(texts[2], "5 secondes de parole");
     assert_eq!(texts[4], "Au revoir.");
     // Deuxième séparation, mêmes tours : ni coupe en cascade, ni doublon.
-    split_and_apply(&state, id, diarization(), fake(), false).await.unwrap();
+    split_and_apply(&state, id, diarization(), fake(), Names::Fresh).await.unwrap();
     assert_eq!(passages(&state, id), first);
 }
 
@@ -317,7 +400,7 @@ async fn a_short_reply_does_not_split_the_passage() {
         panic!("aucun passage à couper : pas de transcripteur")
     }
     let unused = async { never() };
-    split_and_apply(&state, id, diarization_with(vec![(0.0, 12.0, 0), (12.0, 12.8, 1), (12.8, 30.0, 0)]), unused, false).await.unwrap();
+    split_and_apply(&state, id, diarization_with(vec![(0.0, 12.0, 0), (12.0, 12.8, 1), (12.8, 30.0, 0)]), unused, Names::Fresh).await.unwrap();
     assert_eq!(passages(&state, id), vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))]);
 }
 
@@ -330,12 +413,12 @@ async fn a_failed_retranscription_keeps_the_whole_passage() {
     meeting_with_a_long_passage(&state, id);
     let turns = vec![(0.0, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)];
     let broken = std::future::ready(Ok(Arc::new(Broken) as Arc<dyn Transcriber>));
-    split_and_apply(&state, id, diarization_with(turns.clone()), broken, false).await.unwrap();
+    split_and_apply(&state, id, diarization_with(turns.clone()), broken, Names::Fresh).await.unwrap();
     let whole = vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))];
     assert_eq!(passages(&state, id), whole);
     assert_eq!(store::segments(&db(&state).unwrap(), id).unwrap()[1]["text"], "Un long passage où deux voix parlent.");
     let missing = std::future::ready(Err::<Arc<dyn Transcriber>, _>(AppError::new("modèle absent")));
-    split_and_apply(&state, id, diarization_with(turns), missing, false).await.unwrap();
+    split_and_apply(&state, id, diarization_with(turns), missing, Names::Fresh).await.unwrap();
     assert_eq!(passages(&state, id), whole);
 }
 
@@ -363,7 +446,7 @@ async fn replay_real_meetings() {
         let before = store::segments(&db(&state).unwrap(), id).unwrap().len();
         let started = Instant::now();
         let transcriber = dictation.clone() as Arc<dyn Transcriber>;
-        split_and_apply(&state, id, diarization, std::future::ready(Ok(transcriber)), false).await.unwrap();
+        split_and_apply(&state, id, diarization, std::future::ready(Ok(transcriber)), Names::Fresh).await.unwrap();
         let after = store::segments(&db(&state).unwrap(), id).unwrap();
         eprintln!("  coupe et attribution {:.2} s : {before} → {} passages", started.elapsed().as_secs_f64(), after.len());
         for s in &after {

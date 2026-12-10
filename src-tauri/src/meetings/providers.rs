@@ -34,9 +34,10 @@ pub struct Diarization {
     pub embeddings: Vec<Vec<f32>>,
 }
 
-/// Qui sépare les locuteurs d’un WAV 16 kHz mono.
+/// Qui sépare les locuteurs d’un WAV 16 kHz mono. `participants` : le nombre de personnes, s’il est connu (un
+/// service distant l’ignore).
 pub trait Diarizer: Send + Sync {
-    fn diarize<'a>(&'a self, wav: &'a Path, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>>;
+    fn diarize<'a>(&'a self, wav: &'a Path, participants: Option<usize>, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>>;
 }
 
 /// Le transcripteur des réunions : `local` (le processus de dictée avec le modèle choisi pour les réunions) ou le
@@ -94,7 +95,7 @@ struct RemoteDiarizer {
 }
 
 impl Diarizer for RemoteDiarizer {
-    fn diarize<'a>(&'a self, wav: &'a Path, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>> {
+    fn diarize<'a>(&'a self, wav: &'a Path, _participants: Option<usize>, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>> {
         Box::pin(async move {
             let total = super::audio_file::samples(wav);
             let language = (self.language != "auto").then_some(self.language.as_str());

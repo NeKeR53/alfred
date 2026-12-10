@@ -13,6 +13,43 @@ pub struct Local {
     /// Secondes où il parle seul : la base de son empreinte.
     pub exclusive: f32,
     pub embedding: Option<Vec<f32>>,
+    /// D’où vient la voix : micro, son du système, ou inconnu (import, pas de son du système, les deux pistes).
+    pub source: Source,
+}
+
+/// D’où vient une voix, d’après les deux pistes de l’enregistrement (`tracks.wav` : micro à gauche, son du système à
+/// droite). Une voix du micro et une voix du son du système ne sont jamais la même personne : elles ne se regroupent
+/// jamais. Une voix d’origine inconnue reste libre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Unknown,
+    Mic,
+    System,
+}
+
+impl Source {
+    /// Micro d’un côté, son du système de l’autre.
+    pub fn conflicts(self, other: Source) -> bool {
+        matches!((self, other), (Source::Mic, Source::System) | (Source::System, Source::Mic))
+    }
+
+    /// La source d’un groupe qui réunit les deux : la connue l’emporte sur l’inconnue.
+    pub fn join(self, other: Source) -> Source {
+        if self == Source::Unknown {
+            other
+        } else {
+            self
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Unknown => "inconnue",
+            Source::Mic => "micro",
+            Source::System => "son du système",
+        }
+    }
 }
 
 /// Pas des images de pyannote segmentation-3.0 (270 échantillons à 16 kHz).
@@ -25,6 +62,13 @@ pub const FRAME_CENTER: f64 = 991.0 / 2.0 / 16_000.0;
 pub const DISTANCE_THRESHOLD: f32 = 0.55;
 /// Un groupe qui parle moins longtemps (en secondes de parole seule) est rattaché au locuteur le plus proche.
 pub const MIN_SPEECH: f32 = 4.0;
+/// Après le regroupement, deux groupes dont les empreintes moyennes ont au moins cette similarité cosinus sont la même
+/// voix : ils fusionnent. Le regroupement en liaison moyenne laisse souvent une même voix en plusieurs groupes quand
+/// elle change de ton, de micro ou passe par l’écho des haut-parleurs ; leurs moyennes, elles, restent proches.
+pub const MERGE_SIMILAR: f32 = 0.7;
+/// Distance entre une voix du micro et une voix du son du système : au-delà de toute coupe, elles ne se regroupent
+/// jamais, même pour respecter un nombre de participants.
+pub const CANNOT_LINK: f32 = 2.0;
 
 pub fn normalize(vector: &mut [f32]) {
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -48,16 +92,19 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// Regroupement hiérarchique en liaison moyenne (algorithme de la chaîne des plus proches voisins, O(n²)) ; coupe
-/// l’arbre à `threshold`. Rend le groupe de chaque empreinte, numérotés à partir de 0.
-pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
+/// l’arbre à `threshold`. `sources` (une par empreinte, ou vide) : une voix du micro et une voix du son du système sont
+/// à [`CANNOT_LINK`] l’une de l’autre. `max_groups` (le nombre de participants, s’il est connu) : les fusions continuent
+/// au-delà du seuil tant qu’il reste plus de groupes. Rend le groupe de chaque empreinte, numérotés à partir de 0.
+pub fn agglomerate(embeddings: &[Vec<f32>], sources: &[Source], threshold: f32, max_groups: Option<usize>) -> Vec<usize> {
     let n = embeddings.len();
     if n <= 1 {
         return vec![0; n];
     }
+    let mut source: Vec<Source> = (0..n).map(|i| sources.get(i).copied().unwrap_or_default()).collect();
     let mut dist = vec![0f32; n * n];
     for i in 0..n {
         for j in i + 1..n {
-            let d = 1.0 - cosine(&embeddings[i], &embeddings[j]);
+            let d = if source[i].conflicts(source[j]) { CANNOT_LINK } else { 1.0 - cosine(&embeddings[i], &embeddings[j]) };
             dist[i * n + j] = d;
             dist[j * n + i] = d;
         }
@@ -67,28 +114,44 @@ pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
     let mut remaining = n;
     let mut merges: Vec<(usize, usize, f32)> = Vec::with_capacity(n - 1);
     let mut chain: Vec<usize> = Vec::new();
+    // Un groupe n’entre qu’une fois dans la chaîne : avec les distances forcées micro/système, la liaison n’est plus
+    // tout à fait réductible, et la chaîne pourrait sinon tourner en rond.
+    let mut in_chain = vec![false; n];
     while remaining > 1 {
         if chain.is_empty() {
-            chain.push(active.iter().position(|a| *a).expect("un groupe actif"));
+            let first = active.iter().position(|a| *a).expect("un groupe actif");
+            chain.push(first);
+            in_chain[first] = true;
         }
         let a = *chain.last().expect("chaîne non vide");
         let previous = chain.len().checked_sub(2).map(|i| chain[i]);
         let mut best = previous.unwrap_or(usize::MAX);
         let mut best_distance = previous.map_or(f32::INFINITY, |p| dist[a * n + p]);
         for k in 0..n {
-            if active[k] && k != a && dist[a * n + k] < best_distance {
+            if active[k] && k != a && !in_chain[k] && dist[a * n + k] < best_distance {
                 best = k;
                 best_distance = dist[a * n + k];
             }
         }
+        if best == usize::MAX {
+            // Tous les autres groupes sont déjà dans la chaîne : on repart de celui-ci seul.
+            chain.iter().for_each(|&c| in_chain[c] = false);
+            chain.clear();
+            chain.push(a);
+            in_chain[a] = true;
+            continue;
+        }
         if Some(best) == previous {
             chain.pop();
             chain.pop();
+            in_chain[a] = false;
+            in_chain[best] = false;
             // `best` absorbe `a` : mise à jour de Lance-Williams pour la liaison moyenne.
             let (sa, sb) = (size[a] as f32, size[best] as f32);
+            source[best] = source[best].join(source[a]);
             for k in 0..n {
                 if active[k] && k != a && k != best {
-                    let d = (sa * dist[a * n + k] + sb * dist[best * n + k]) / (sa + sb);
+                    let d = if source[best].conflicts(source[k]) { CANNOT_LINK } else { (sa * dist[a * n + k] + sb * dist[best * n + k]) / (sa + sb) };
                     dist[best * n + k] = d;
                     dist[k * n + best] = d;
                 }
@@ -99,9 +162,11 @@ pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
             merges.push((a, best, best_distance));
         } else {
             chain.push(best);
+            in_chain[best] = true;
         }
     }
-    // Liaison moyenne : l’arbre est monotone, on rejoue les fusions dans l’ordre des distances.
+    // On rejoue les fusions dans l’ordre des distances : sous le seuil, ou tant qu’il reste plus de groupes que de
+    // participants (jamais entre le micro et le son du système).
     merges.sort_by(|x, y| x.2.total_cmp(&y.2));
     let mut parent: Vec<usize> = (0..n).collect();
     fn root(parent: &mut [usize], mut i: usize) -> usize {
@@ -111,12 +176,17 @@ pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
         }
         i
     }
+    let mut groups = n;
     for (a, b, d) in merges {
-        if d > threshold {
+        let too_many = max_groups.is_some_and(|max| groups > max.max(1));
+        if d >= CANNOT_LINK || (d > threshold && !too_many) {
             break;
         }
         let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
-        parent[ra] = rb;
+        if ra != rb {
+            parent[ra] = rb;
+            groups -= 1;
+        }
     }
     let mut labels = vec![usize::MAX; n];
     let mut ids = std::collections::HashMap::new();
@@ -128,32 +198,81 @@ pub fn agglomerate(embeddings: &[Vec<f32>], threshold: f32) -> Vec<usize> {
     labels
 }
 
-/// Rattache les petits groupes (moins de `min_speech` secondes de parole seule) au grand groupe le plus proche, puis
-/// renumérote les groupes de 0 à k-1.
-pub fn absorb_small(labels: &mut [usize], embeddings: &[Vec<f32>], speech: &[f32], min_speech: f32) {
+/// La source de chaque groupe : celle de ses voix connues.
+pub fn group_sources(labels: &[usize], sources: &[Source], count: usize) -> Vec<Source> {
+    let mut out = vec![Source::Unknown; count];
+    for (i, label) in labels.iter().enumerate() {
+        out[*label] = out[*label].join(sources.get(i).copied().unwrap_or_default());
+    }
+    out
+}
+
+/// Renumérote les groupes de 0 à k-1, dans l’ordre de première apparition.
+fn renumber(labels: &mut [usize]) {
+    let mut ids = std::collections::HashMap::new();
+    for label in labels.iter_mut() {
+        let next = ids.len();
+        *label = *ids.entry(*label).or_insert(next);
+    }
+}
+
+/// Fusionne, deux par deux et les plus proches d’abord, les groupes dont les empreintes moyennes ont au moins
+/// [`MERGE_SIMILAR`] de similarité (jamais le micro avec le son du système), puis renumérote.
+pub fn merge_close(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Source]) {
+    loop {
+        let count = labels.iter().copied().max().map_or(0, |m| m + 1);
+        let centroids = centroids(labels, embeddings, count);
+        let kinds = group_sources(labels, sources, count);
+        let mut best: Option<(f32, usize, usize)> = None;
+        for a in 0..count {
+            for b in a + 1..count {
+                let similarity = cosine(&centroids[a], &centroids[b]);
+                if similarity >= MERGE_SIMILAR && !kinds[a].conflicts(kinds[b]) && best.is_none_or(|(s, _, _)| similarity > s) {
+                    best = Some((similarity, a, b));
+                }
+            }
+        }
+        let Some((_, a, b)) = best else { break };
+        labels.iter_mut().filter(|label| **label == b).for_each(|label| *label = a);
+        renumber(labels);
+    }
+}
+
+/// Le regroupement complet : liaison moyenne, petits groupes rattachés, groupes proches fusionnés. Rend le groupe de
+/// chaque empreinte et le nombre de groupes avant la fusion des groupes proches.
+pub fn regroup(embeddings: &[Vec<f32>], speech: &[f32], sources: &[Source], max_groups: Option<usize>) -> (Vec<usize>, usize) {
+    let mut labels = agglomerate(embeddings, sources, DISTANCE_THRESHOLD, max_groups);
+    absorb_small(&mut labels, embeddings, speech, sources, MIN_SPEECH);
+    let before = labels.iter().copied().max().map_or(0, |m| m + 1);
+    merge_close(&mut labels, embeddings, sources);
+    (labels, before)
+}
+
+/// Rattache les petits groupes (moins de `min_speech` secondes de parole seule) au grand groupe compatible le plus
+/// proche (jamais le micro au son du système), puis renumérote les groupes de 0 à k-1.
+pub fn absorb_small(labels: &mut [usize], embeddings: &[Vec<f32>], speech: &[f32], sources: &[Source], min_speech: f32) {
     let count = labels.iter().copied().max().map_or(0, |m| m + 1);
     let mut total = vec![0f32; count];
     for (label, s) in labels.iter().zip(speech) {
         total[*label] += s;
     }
     let centroids = centroids(labels, embeddings, count);
+    let kinds = group_sources(labels, sources, count);
     let large: Vec<usize> = (0..count).filter(|&c| total[c] >= min_speech).collect();
-    if !large.is_empty() {
-        for label in labels.iter_mut() {
-            if total[*label] < min_speech {
-                let here = &centroids[*label];
-                *label = *large
-                    .iter()
-                    .max_by(|&&a, &&b| cosine(here, &centroids[a]).total_cmp(&cosine(here, &centroids[b])))
-                    .expect("au moins un grand groupe");
+    for label in labels.iter_mut() {
+        if total[*label] < min_speech {
+            let here = &centroids[*label];
+            let kind = kinds[*label];
+            if let Some(&into) = large
+                .iter()
+                .filter(|&&c| !kind.conflicts(kinds[c]))
+                .max_by(|&&a, &&b| cosine(here, &centroids[a]).total_cmp(&cosine(here, &centroids[b])))
+            {
+                *label = into;
             }
         }
     }
-    let mut ids = std::collections::HashMap::new();
-    for label in labels.iter_mut() {
-        let next = ids.len();
-        *label = *ids.entry(*label).or_insert(next);
-    }
+    renumber(labels);
 }
 
 /// Empreinte moyenne (normée) de chaque groupe.
@@ -330,6 +449,18 @@ pub const SAME_SPEAKER: f32 = 0.6;
 /// chaque nouvelle empreinte rejoint le locuteur suivi le plus proche, ou un nouveau locuteur.
 pub const MAX_RECLUSTER: usize = 3_000;
 
+/// Ce qu’a fait la dernière passe de [`Tracker::diarize`], pour le journal de la réunion.
+#[derive(Clone, Debug, Default)]
+pub struct Pass {
+    pub embeddings: usize,
+    /// Groupes après la liaison moyenne et le rattachement des petits groupes, puis après la fusion des groupes proches.
+    pub groups_before: usize,
+    pub groups_after: usize,
+    /// Numéros suivis depuis le début, et numéros créés par cette passe.
+    pub tracked: usize,
+    pub created: usize,
+}
+
 /// La séparation des voix au fil de l’enregistrement. Chaque passe regroupe toutes les empreintes vues depuis le
 /// début (une voix nouvelle corrige aussi les passages d’avant), puis chaque groupe reprend le numéro du locuteur suivi
 /// dont il est le plus proche : un nom donné pendant la réunion reste sur la même voix d’une passe à l’autre.
@@ -340,6 +471,12 @@ pub struct Tracker {
     labels: Vec<usize>,
     /// Empreinte moyenne de chaque locuteur suivi ; l’indice est son numéro.
     centroids: Vec<Vec<f32>>,
+    /// Source de chaque locuteur suivi.
+    kinds: Vec<Source>,
+    /// Nombre de participants, s’il est connu : le regroupement ne rend pas plus de groupes.
+    pub max_groups: Option<usize>,
+    /// La dernière passe.
+    pub last: Pass,
 }
 
 impl Tracker {
@@ -347,28 +484,52 @@ impl Tracker {
         self.locals.extend(locals);
     }
 
+    pub fn locals_mut(&mut self) -> &mut [Local] {
+        &mut self.locals
+    }
+
+    /// Toutes les fenêtres-locuteurs vues depuis le début : la séparation finale les regroupe à neuf.
+    pub fn into_locals(self) -> Vec<Local> {
+        self.locals
+    }
+
     /// Les tours de parole et les empreintes, numéros stables, pour un son de `duration` secondes.
     pub fn diarize(&mut self, duration: f64) -> Diarization {
         let with: Vec<usize> = (0..self.locals.len()).filter(|&i| self.locals[i].embedding.is_some()).collect();
+        self.last = Pass { embeddings: with.len(), tracked: self.centroids.len(), ..Pass::default() };
         if with.is_empty() {
             return Diarization { turns: Vec::new(), embeddings: self.centroids.clone() };
         }
         let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| self.locals[i].embedding.clone().unwrap_or_default()).collect();
         let speech: Vec<f32> = with.iter().map(|&i| self.locals[i].exclusive).collect();
-        let groups = if embeddings.len() <= MAX_RECLUSTER || self.centroids.is_empty() {
-            let mut groups = agglomerate(&embeddings, DISTANCE_THRESHOLD);
-            absorb_small(&mut groups, &embeddings, &speech, MIN_SPEECH);
-            groups
+        let sources: Vec<Source> = with.iter().map(|&i| self.locals[i].source).collect();
+        let (groups, before) = if embeddings.len() <= MAX_RECLUSTER || self.centroids.is_empty() {
+            regroup(&embeddings, &speech, &sources, self.max_groups)
         } else {
-            self.extend_groups(&embeddings, &speech)
+            let groups = self.extend_groups(&embeddings, &speech);
+            let count = groups.iter().copied().max().map_or(0, |m| m + 1);
+            (groups, count)
         };
         let count = groups.iter().copied().max().map_or(0, |m| m + 1);
         let group_centroids = centroids(&groups, &embeddings, count);
-        let stable = self.match_groups(&group_centroids);
+        let group_kinds = group_sources(&groups, &sources, count);
+        let known = self.centroids.len();
+        let stable = self.match_groups(&group_centroids, &group_kinds);
         self.labels = groups.iter().map(|g| stable[*g]).collect();
-        for (g, centroid) in group_centroids.into_iter().enumerate() {
-            self.centroids[stable[g]] = centroid;
+        // Empreinte moyenne de chaque locuteur suivi, sur toutes ses empreintes de cette passe (plusieurs groupes peuvent
+        // rejoindre le même) ; un locuteur sans empreinte cette passe garde la sienne.
+        let updated = centroids(&self.labels, &embeddings, self.centroids.len());
+        let mut present = vec![false; self.centroids.len()];
+        self.labels.iter().for_each(|&s| present[s] = true);
+        for (s, centroid) in updated.into_iter().enumerate() {
+            if present[s] {
+                self.centroids[s] = centroid;
+            }
         }
+        for (g, &s) in stable.iter().enumerate() {
+            self.kinds[s] = self.kinds[s].join(group_kinds[g]);
+        }
+        self.last = Pass { embeddings: with.len(), groups_before: before, groups_after: count, tracked: self.centroids.len(), created: self.centroids.len() - known };
         let mut labelled: Vec<(Local, Option<usize>)> = self.locals.iter().cloned().map(|local| (local, None)).collect();
         for (&i, &label) in with.iter().zip(&self.labels) {
             labelled[i].1 = Some(label);
@@ -376,24 +537,20 @@ impl Tracker {
         Diarization { turns: turns(&labelled, self.centroids.len(), duration), embeddings: self.centroids.clone() }
     }
 
-    /// Le numéro stable de chaque groupe : les paires groupe–locuteur suivi les plus proches d’abord, au-dessus de
-    /// [`SAME_SPEAKER`] ; un groupe sans locuteur suivi devient un nouveau locuteur.
-    fn match_groups(&mut self, groups: &[Vec<f32>]) -> Vec<usize> {
-        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
-        for (g, group) in groups.iter().enumerate() {
-            for (s, tracked) in self.centroids.iter().enumerate() {
-                let similarity = cosine(group, tracked);
-                if similarity >= SAME_SPEAKER {
-                    pairs.push((similarity, g, s));
-                }
-            }
-        }
-        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    /// Le numéro stable de chaque groupe : le locuteur suivi le plus proche au-dessus de [`SAME_SPEAKER`], même si un
+    /// autre groupe le reprend aussi (une voix scindée en deux groupes par une passe reste un seul locuteur). Un groupe
+    /// ne devient un nouveau locuteur que si aucun locuteur suivi n’atteint le seuil. Jamais le micro avec le son du
+    /// système.
+    fn match_groups(&mut self, groups: &[Vec<f32>], kinds: &[Source]) -> Vec<usize> {
         let mut stable = vec![usize::MAX; groups.len()];
-        let mut taken = vec![false; self.centroids.len()];
-        for (_, g, s) in pairs {
-            if stable[g] == usize::MAX && !taken[s] {
-                taken[s] = true;
+        let known = self.centroids.len();
+        for (g, group) in groups.iter().enumerate() {
+            let nearest = (0..known)
+                .filter(|&s| !kinds[g].conflicts(self.kinds[s]))
+                .map(|s| (s, cosine(group, &self.centroids[s])))
+                .filter(|(_, similarity)| *similarity >= SAME_SPEAKER)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((s, _)) = nearest {
                 stable[g] = s;
             }
         }
@@ -401,6 +558,7 @@ impl Tracker {
             if *label == usize::MAX {
                 *label = self.centroids.len();
                 self.centroids.push(groups[g].clone());
+                self.kinds.push(kinds[g]);
             }
         }
         stable
@@ -432,7 +590,7 @@ impl Tracker {
         }
         if !unmatched.is_empty() {
             let new: Vec<Vec<f32>> = unmatched.iter().map(|&i| embeddings[i].clone()).collect();
-            let sub = agglomerate(&new, DISTANCE_THRESHOLD);
+            let sub = agglomerate(&new, &[], DISTANCE_THRESHOLD, None);
             let mut total = vec![0f32; sub.iter().copied().max().map_or(0, |m| m + 1)];
             for (&g, &i) in sub.iter().zip(&unmatched) {
                 total[g] += speech[i];
@@ -465,7 +623,7 @@ mod tests {
         let b = vec![0.0, 0.0, 1.0, 0.3, 0.0, 0.0];
         let c = vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.4];
         let embeddings = vec![around(&a, 0.3, 1), around(&b, 0.3, 2), around(&a, 0.3, 3), around(&c, 0.3, 4), around(&b, 0.3, 5), around(&a, 0.3, 6)];
-        let labels = agglomerate(&embeddings, DISTANCE_THRESHOLD);
+        let labels = agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, None);
         assert_eq!(labels[0], labels[2]);
         assert_eq!(labels[0], labels[5]);
         assert_eq!(labels[1], labels[4]);
@@ -479,7 +637,7 @@ mod tests {
     fn a_short_stray_group_joins_its_closest_speaker() {
         let embeddings = vec![vec![1.0, 0.0], vec![1.0, 0.1], vec![0.0, 1.0], vec![0.6, 0.4]];
         let mut labels = vec![0, 0, 1, 2];
-        absorb_small(&mut labels, &embeddings, &[5.0, 5.0, 6.0, 1.0], MIN_SPEECH);
+        absorb_small(&mut labels, &embeddings, &[5.0, 5.0, 6.0, 1.0], &[], MIN_SPEECH);
         assert_eq!(labels, vec![0, 0, 1, 0]);
     }
 
@@ -492,6 +650,7 @@ mod tests {
             active: (0..frames).map(|i| i >= from && i < to).collect(),
             exclusive: 5.0,
             embedding: None,
+            source: Source::Unknown,
         };
         let locals = vec![(local(0.0, 0, half), Some(0)), (local(0.0, half, frames), Some(1)), (local(5.0, 0, half), Some(1))];
         let turns = turns(&locals, 2, 10.0);
@@ -539,7 +698,7 @@ mod tests {
     #[test]
     fn a_tie_between_windows_keeps_the_current_speaker() {
         let frames = (10.0 / FRAME_STEP) as usize;
-        let local = |start: f64| Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: None };
+        let local = |start: f64| Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: None, source: Source::Unknown };
         // Deux fenêtres identiques et deux locuteurs : à égalité partout, pas de va-et-vient ni de dernier indice.
         let turns = turns(&[(local(0.0), Some(1)), (local(0.0), Some(0))], 2, 10.0);
         assert_eq!(turns.len(), 1, "{turns:?}");
@@ -551,7 +710,7 @@ mod tests {
     }
     fn speaking(start: f64, voice: &[f32], seed: u32) -> Local {
         let frames = (10.0 / FRAME_STEP) as usize;
-        Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: Some(around(voice, 0.2, seed)) }
+        Local { window_start: start, active: vec![true; frames], exclusive: 9.0, embedding: Some(around(voice, 0.2, seed)), source: Source::Unknown }
     }
 
     #[test]
@@ -598,5 +757,74 @@ mod tests {
         // C a parlé 6 s en tout : une nouvelle voix.
         assert_eq!(extended[3], extended[4]);
         assert!(extended[3] != extended[0] && extended[3] != extended[1]);
+    }
+
+    #[test]
+    fn a_voice_split_in_two_groups_keeps_its_tracked_number() {
+        let mut tracker = Tracker { centroids: vec![vec![1.0, 0.0, 0.0, 0.0], vec![0.0, 1.0, 0.0, 0.0]], kinds: vec![Source::Unknown; 2], ..Tracker::default() };
+        // Une passe scinde la voix 0 en deux groupes, à 0,46 l’un de l’autre mais tous deux proches d’elle ; une
+        // troisième voix arrive.
+        let a1 = vec![0.8, 0.0, 0.6, 0.0];
+        let a2 = vec![0.8, 0.0, -0.3, 0.52];
+        assert!(cosine(&a1, &a2) < MERGE_SIMILAR);
+        let stable = tracker.match_groups(&[a1, a2, vec![0.0, 0.0, 0.0, 1.0]], &[Source::Unknown; 3]);
+        assert_eq!(stable, vec![0, 0, 2]);
+        assert_eq!(tracker.centroids.len(), 3, "un seul nouveau numéro, pour la voix nouvelle");
+    }
+
+    #[test]
+    fn a_tracked_voice_is_never_taken_across_microphone_and_system() {
+        let mut tracker = Tracker { centroids: vec![vec![1.0, 0.0]], kinds: vec![Source::Mic], ..Tracker::default() };
+        assert_eq!(tracker.match_groups(&[vec![1.0, 0.05]], &[Source::Unknown]), vec![0]);
+        assert_eq!(tracker.match_groups(&[vec![1.0, 0.05]], &[Source::System]), vec![1]);
+    }
+
+    #[test]
+    fn the_number_of_participants_caps_the_groups() {
+        let voices: Vec<Vec<f32>> = (0..4).map(|k| (0..4).map(|i| if i == k { 1.0 } else { 0.05 }).collect()).collect();
+        let embeddings: Vec<Vec<f32>> = voices.iter().flat_map(|v| [v.clone(), v.clone()]).collect();
+        let count = |labels: &[usize]| labels.iter().copied().max().map_or(0, |m| m + 1);
+        assert_eq!(count(&agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, None)), 4);
+        assert_eq!(count(&agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, Some(2))), 2);
+        assert_eq!(count(&agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, Some(1))), 1);
+        // Plus de participants que de voix : le seuil décide seul.
+        assert_eq!(count(&agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, Some(6))), 4);
+        // Les mêmes empreintes vont toujours ensemble.
+        let labels = agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, Some(2));
+        assert!((0..4).all(|k| labels[2 * k] == labels[2 * k + 1]));
+    }
+
+    #[test]
+    fn microphone_and_system_voices_never_group_and_unknown_ones_stay_free() {
+        let voice = vec![1.0, 0.1, 0.0];
+        let embeddings = vec![voice.clone(), voice.clone(), voice.clone()];
+        let sources = [Source::Mic, Source::System, Source::Unknown];
+        let labels = agglomerate(&embeddings, &sources, DISTANCE_THRESHOLD, None);
+        assert_ne!(labels[0], labels[1]);
+        assert!(labels[2] == labels[0] || labels[2] == labels[1]);
+        // Même pour tenir un seul participant.
+        let labels = agglomerate(&embeddings, &sources, DISTANCE_THRESHOLD, Some(1));
+        assert_ne!(labels[0], labels[1]);
+        // Sans pistes, rien ne change.
+        assert_eq!(agglomerate(&embeddings, &[], DISTANCE_THRESHOLD, None), vec![0, 0, 0]);
+        // Ni la fusion des groupes proches, ni le rattachement des petits groupes ne les réunissent.
+        let mut labels = vec![0, 1];
+        merge_close(&mut labels, &embeddings[..2], &sources[..2]);
+        assert_eq!(labels, vec![0, 1]);
+        let mut labels = vec![0, 1];
+        absorb_small(&mut labels, &embeddings[..2], &[9.0, 1.0], &sources[..2], MIN_SPEECH);
+        assert_eq!(labels, vec![0, 1]);
+    }
+
+    #[test]
+    fn groups_whose_mean_voices_are_close_merge() {
+        let embeddings = vec![vec![1.0, 0.0, 0.0], vec![0.8, 0.6, 0.0], vec![0.0, 0.0, 1.0]];
+        // 0 et 1 : 0,8 de similarité ; 2 : une autre voix.
+        let mut labels = vec![0, 1, 2];
+        merge_close(&mut labels, &embeddings, &[]);
+        assert_eq!(labels, vec![0, 0, 1]);
+        let mut apart = vec![0, 1];
+        merge_close(&mut apart, &[vec![1.0, 0.0], vec![0.5, 0.86]], &[]);
+        assert_eq!(apart, vec![0, 1]);
     }
 }

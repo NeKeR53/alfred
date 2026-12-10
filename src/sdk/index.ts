@@ -756,6 +756,8 @@ export interface MeetingInfo {
   speakers: number;
   /** Avancement de la séparation des voix en cours, entre 0 et 1. */
   progress: number | null;
+  /** Nombre de participants donné par l’utilisateur (`null` : inconnu) ; la séparation ne rend pas plus de voix. */
+  participants: number | null;
 }
 
 /** Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. */
@@ -903,9 +905,15 @@ export const meetings = {
   recording(): Promise<string | null> {
     return request("meetings.recording");
   },
-  /** Commence l’enregistrement (une seule réunion à la fois) ; rend la réunion créée. */
-  start(title?: string): Promise<MeetingInfo> {
-    return request("meetings.start", title ? { title } : {});
+  /**
+   * Commence l’enregistrement (une seule réunion à la fois) ; rend la réunion créée. `participants` (1 à 20), s’il est
+   * connu : la séparation des voix ne rend pas plus de locuteurs.
+   */
+  start(title?: string, participants?: number): Promise<MeetingInfo> {
+    return request("meetings.start", {
+      ...(title ? { title } : {}),
+      ...(participants === undefined ? {} : { participants }),
+    });
   },
   /** Arrête l’enregistrement en cours ; la séparation des voix suit en arrière-plan. */
   stop(): Promise<MeetingInfo> {
@@ -929,6 +937,13 @@ export const meetings = {
   /** Relance la séparation des voix. */
   diarize(id: string): Promise<MeetingInfo> {
     return request("meetings.diarize", { id });
+  },
+  /**
+   * Donne le nombre de participants (1 à 20 ; `null` l’oublie) : la séparation ne rend pas plus de locuteurs. Une
+   * réunion prête est séparée de nouveau ; pendant l’enregistrement, la passe suivante en tient compte.
+   */
+  setParticipants(id: string, count: number | null): Promise<MeetingDetail> {
+    return request("meetings.setParticipants", { id, count });
   },
   /** Nomme un locuteur ; `remember` (vrai par défaut) garde sa voix pour la reconnaître ensuite. */
   nameSpeaker(id: string, speaker: number, name: string, remember = true): Promise<MeetingDetail> {

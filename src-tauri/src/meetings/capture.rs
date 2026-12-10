@@ -187,6 +187,33 @@ pub fn mix(mic: &[f32], system: &[f32]) -> Vec<f32> {
     mic.iter().zip(system).map(|(a, b)| (a + b).clamp(-1.0, 1.0)).collect()
 }
 
+/// Niveau (RMS) au-dessus duquel le son du système est actif : quelqu’un parle dans la visio.
+pub const ECHO_LEVEL: f32 = 0.005;
+/// Sans casque, la voix de la visio sort des haut-parleurs et revient dans le micro, en retard et colorée : le mélange
+/// contient alors chaque voix distante deux fois, et la séparation en fait autant de voix de plus. Quand le son du
+/// système est actif et que le micro n’est pas au moins `ECHO_RATIO` fois plus fort, le micro n’est que cet écho : le
+/// son des voix ne garde que le son du système. Plus fort, c’est l’utilisateur qui parle par-dessus : on garde tout.
+pub const ECHO_RATIO: f32 = 2.0;
+/// Blocs de la porte d’écho : 10 ms à 16 kHz.
+pub const ECHO_BLOCK: usize = 160;
+
+/// Le son des voix pour la séparation (`voices.wav`), bloc de 10 ms par bloc : le son du système seul là où le micro
+/// n’est que son écho, le mélange ailleurs. Rend le nombre de blocs et celui des blocs où l’écho a été retiré.
+pub fn echo_gate(mic: &[f32], system: &[f32], mixed: &[f32], out: &mut Vec<f32>) -> (u64, u64) {
+    let (mut blocks, mut gated) = (0, 0);
+    for ((mic, system), mixed) in mic.chunks(ECHO_BLOCK).zip(system.chunks(ECHO_BLOCK)).zip(mixed.chunks(ECHO_BLOCK)) {
+        blocks += 1;
+        let level = rms(system);
+        if level > ECHO_LEVEL && rms(mic) < ECHO_RATIO * level {
+            gated += 1;
+            out.extend_from_slice(system);
+        } else {
+            out.extend_from_slice(mixed);
+        }
+    }
+    (blocks, gated)
+}
+
 pub fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -197,6 +224,32 @@ pub fn rms(samples: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wave(amplitude: f32, step: f32) -> Vec<f32> {
+        (0..ECHO_BLOCK * 3).map(|i| amplitude * (i as f32 * step).sin()).collect()
+    }
+
+    #[test]
+    fn the_echo_gate_keeps_the_system_alone_when_the_microphone_only_hears_the_speakers() {
+        let remote = wave(0.2, 0.05);
+        // L’écho : la voix distante, plus faible et décalée, dans le micro.
+        let echo: Vec<f32> = remote.iter().map(|s| s * 0.4).rev().collect();
+        let mut out = Vec::new();
+        assert_eq!(echo_gate(&echo, &remote, &mix(&echo, &remote), &mut out), (3, 3));
+        assert_eq!(out, remote);
+        // L’utilisateur seul : le micro tel quel.
+        let local = wave(0.3, 0.03);
+        let silent = vec![0.0; local.len()];
+        out.clear();
+        assert_eq!(echo_gate(&local, &silent, &mix(&local, &silent), &mut out), (3, 0));
+        assert_eq!(out, local);
+        // Les deux forts (l’utilisateur parle par-dessus la visio) : le mélange.
+        let loud = wave(0.6, 0.03);
+        let mixed = mix(&loud, &remote);
+        out.clear();
+        assert_eq!(echo_gate(&loud, &remote, &mixed, &mut out), (3, 0));
+        assert_eq!(out, mixed);
+    }
 
     #[test]
     fn the_microphone_sets_the_pace_and_system_backlog_is_bounded() {

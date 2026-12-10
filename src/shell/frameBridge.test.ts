@@ -272,8 +272,9 @@ describe("réunions", () => {
   });
 
   it("enregistre, modifie et suit les réunions avec les seuls champs prévus", async () => {
-    await handleFrameRequest(page, "meetings.start", { title: "Point", path: "/x" });
+    await handleFrameRequest(page, "meetings.start", { title: "Point", participants: 5, path: "/x" });
     await handleFrameRequest(page, "meetings.stop", { id: "r1" });
+    await handleFrameRequest(page, "meetings.setParticipants", { id: "r1", count: null, title: "x" });
     await handleFrameRequest(page, "meetings.nameSpeaker", {
       id: "r1",
       speaker: 0,
@@ -285,8 +286,9 @@ describe("réunions", () => {
     await handleFrameRequest(page, "meetings.import", { file: "f1", path: "/etc/passwd" });
     await handleFrameRequest(page, "meetings.watch", { after: 3, wait: 20, subject: forged });
     expect(native.invoke.mock.calls).toEqual([
-      ["frame.meetings.start", { subject: own, title: "Point" }],
+      ["frame.meetings.start", { subject: own, title: "Point", participants: 5 }],
       ["frame.meetings.stop", { subject: own }],
+      ["frame.meetings.setParticipants", { subject: own, id: "r1", count: null }],
       ["frame.meetings.nameSpeaker", { subject: own, id: "r1", speaker: 0, name: "Thomas", remember: false }],
       ["frame.meetings.export", { subject: own, id: "r1", format: "pdf" }],
       ["frame.meetings.import", { subject: own, file: "f1" }],

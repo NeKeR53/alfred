@@ -926,7 +926,9 @@ export async function handleFrameRequest(
     case "meetings.search":
       return invoke("frame.meetings.search", { ...pick(params, ["text", "limit"]), subject });
     case "meetings.start":
-      return invoke("frame.meetings.start", { ...pick(params, ["title"]), subject });
+      return invoke("frame.meetings.start", { ...pick(params, ["title", "participants"]), subject });
+    case "meetings.setParticipants":
+      return invoke("frame.meetings.setParticipants", { ...pick(params, ["id", "count"]), subject });
     case "meetings.pick": {
       // Le sélecteur est montré par la coquille : un enregistrement peut dépasser la taille d’un fichier du module.
       if (identity.kind === "function")

@@ -24,6 +24,26 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
          CREATE VIRTUAL TABLE IF NOT EXISTS meeting_search USING fts5(
            meeting UNINDEXED, kind UNINDEXED, ref UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');",
     )?;
+    // Nombre de participants, donné par l’utilisateur (NULL : inconnu). Ajouté aux bases d’avant.
+    let has_participants: bool =
+        db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'participants'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_participants {
+        db.execute_batch("ALTER TABLE meetings ADD COLUMN participants INTEGER")?;
+    }
+    Ok(())
+}
+
+/// Le nombre de participants d’une réunion, s’il est connu.
+pub fn participants(db: &Connection, id: &str) -> AppResult<Option<usize>> {
+    let count: Option<Option<i64>> = db.query_row("SELECT participants FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    count.ok_or_else(not_found).map(|count| count.map(|c| c.max(1) as usize))
+}
+
+pub fn set_participants(db: &Connection, id: &str, count: Option<u32>) -> AppResult<()> {
+    let changed = db.execute("UPDATE meetings SET participants = ?2 WHERE id = ?1", params![id, count])?;
+    if changed == 0 {
+        return Err(not_found());
+    }
     Ok(())
 }
 
@@ -217,6 +237,21 @@ pub fn speaker_names(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, (Str
     Ok(rows)
 }
 
+/// Un locuteur nommé : `(nom, voix enregistrée, empreinte)`.
+pub type NamedSpeaker = (String, Option<String>, Vec<f32>);
+
+/// Les locuteurs nommés d’une réunion, avec leur empreinte. Une nouvelle séparation, qui renumérote, s’en sert pour
+/// rendre chaque nom à sa voix.
+pub fn named_speakers(db: &Connection, meeting: &str) -> AppResult<Vec<NamedSpeaker>> {
+    let mut statement = db.prepare("SELECT name, voice, embedding FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL ORDER BY speaker")?;
+    let rows = statement
+        .query_map(params![meeting], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<Vec<u8>>>(2)?.map(|b| blob_to_embedding(&b)).unwrap_or_default()))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 pub fn speaker_embedding(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<Vec<f32>>> {
     let blob: Option<Option<Vec<u8>>> = db
         .query_row(
@@ -278,12 +313,13 @@ fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "language": row.get::<_, String>(8)?, "diarized": row.get::<_, bool>(9)?,
         "summary": summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
         "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,
+        "participants": row.get::<_, Option<i64>>(13)?,
     }))
 }
 
 const SELECT: &str = "SELECT id, title, created_at, source, status, error, notice, duration_ms, language, diarized, summary,
     (SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting = m.id),
-    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id) FROM meetings m";
+    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id), participants FROM meetings m";
 
 pub fn list(db: &Connection) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(&format!("{SELECT} ORDER BY created_at DESC, rowid DESC"))?;
