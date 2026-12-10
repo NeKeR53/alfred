@@ -346,6 +346,7 @@ fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
     crate::voice::save_config(&state, &config).unwrap();
     let shown = models(&state).unwrap();
     assert_eq!(shown["settings"]["model"], "parakeet-ultra", "{shown}");
+    assert_eq!(shown["transcription"]["recommended"], "parakeet-ultra", "{shown}");
     if crate::voice::dictation_models::find("parakeet-ultra").unwrap().path().is_none() {
         let error = transcription_model(&state).unwrap_err().message;
         assert!(error.contains("Parakeet Ultra") && error.contains("Modèles d’IA"), "{error}");

@@ -271,7 +271,7 @@ it("un module recommande son modèle ; on le voit, avec la raison, et on peut le
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("radio", { name: /Comme proposé par le module/ })).toBeChecked();
   expect(within(dialog).getByText(/vos données y sont envoyées/)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("radio", { name: /Comme le réglage de la fonctionnalité/ }));
+  await user.click(within(dialog).getByRole("radio", { name: /Comme le réglage général/ }));
   await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
   await waitFor(() =>
     expect(calls.find((call) => call.command === "ai.setModuleProvider")?.args).toEqual({
@@ -455,4 +455,37 @@ it("une fonctionnalité qui suit le réglage par défaut jamais touché tourne s
   // Seul le modèle de langage, sans modèle local, reste à configurer.
   expect(screen.getAllByText("À configurer")).toHaveLength(1);
   expect(screen.getByText("Aucun modèle sur cet ordinateur : choisissez une API.")).toBeInTheDocument();
+});
+
+it("un module sans choix à lui suit le réglage général et le nomme : Parakeet Ultra, jamais un Whisper", async () => {
+  const user = userEvent.setup();
+  const step: AiSetupStep = {
+    key: "reunions/ai:transcription",
+    module: "reunions",
+    capability: "transcription",
+    label: "Transcription",
+    help: "",
+    optional: false,
+    state: "ready",
+    via: "capability",
+    provider: "local",
+    model: "Parakeet Ultra",
+    host: null,
+    service: null,
+    localReady: true,
+    localInstallable: false,
+    publisher: null,
+    recommended: null,
+    general: { provider: "local", host: null, model: "Parakeet Ultra" },
+    choice: { mode: "auto", baseUrl: "", model: "", hasKey: false },
+  };
+  modules = [{ module: "reunions", name: "Réunions", steps: [step], warnings: [] }];
+  renderSections(useAiModelsSections, "Modèles d’IA");
+  expect(await screen.findByText("Parakeet Ultra, sur cet ordinateur · réglage général.")).toBeInTheDocument();
+  await pressRowAction(user, "Réunions · Transcription", "Configurer…");
+  const dialog = await screen.findByRole("dialog");
+  const general = within(dialog).getByRole("radio", { name: /Comme le réglage général \(Parakeet Ultra\)/ });
+  expect(general).toBeChecked();
+  expect(within(dialog).getByText("Aujourd’hui : Parakeet Ultra, sur cet ordinateur.")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Whisper|par défaut/)).not.toBeInTheDocument();
 });

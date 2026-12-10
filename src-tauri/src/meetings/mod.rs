@@ -114,9 +114,8 @@ fn models(state: &AppState) -> AppResult<Value> {
         .or_else(|| crate::voice::dictation_choice(state).ok().and_then(|choice| choice.id))
         .unwrap_or_default();
     let config = crate::voice::load_config(state)?;
-    let mut transcription = crate::voice::dictation_models::status(Some(&chosen), &config.whisper_model);
-    transcription["recommended"] = json!("large-v3-turbo");
-    transcription["recommendedReason"] = json!("Conseillé pour les réunions : précis en français, rapide sur la carte graphique.");
+    // Le modèle conseillé est celui d’Alfred pour toute la transcription : pas un autre propre aux réunions.
+    let transcription = crate::voice::dictation_models::status(Some(&chosen), &config.whisper_model);
     let mut shown = serde_json::to_value(&settings)?;
     shown["model"] = json!(chosen);
     Ok(json!({ "settings": shown, "transcription": transcription, "diarization": diarize::model_status(state) }))

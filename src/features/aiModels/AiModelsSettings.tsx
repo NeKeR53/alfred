@@ -111,14 +111,16 @@ function featureTag(feature: FeatureStatus, local: LocalModels | undefined, prov
 function describeStep(step: AiSetupStep): string {
   const what =
     step.provider === "local"
-      ? "Sur cet ordinateur"
+      ? step.model
+        ? `${step.model}, sur cet ordinateur`
+        : "Sur cet ordinateur"
       : step.provider
         ? `${step.model} chez ${step.host}`
         : "Rien d’utilisable : à configurer";
   const why: Record<AiSetupStep["via"], string> = {
     module: "votre choix pour ce module",
     recommended: "recommandé par le module",
-    capability: "réglage de la fonctionnalité",
+    capability: "réglage général",
     default: "réglage par défaut",
     service: "réglage par défaut",
     local: "modèle installé",
