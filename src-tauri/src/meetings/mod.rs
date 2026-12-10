@@ -165,6 +165,32 @@ pub fn separation_path(state: &AppState, id: &str) -> PathBuf {
     }
 }
 
+/// Une réunion enregistrée avant `voices.wav` (ses pistes existent, pas son son des voix) : on le refait avec la
+/// porte d’écho de l’enregistrement, sur un fil bloquant, avant de séparer les voix. En cas d’échec, la séparation
+/// lit le son de la réunion, comme avant.
+async fn rebuild_voices(state: &Arc<AppState>, id: &str) {
+    let folder = dir(state, id);
+    let (tracks, voices) = (folder.join("tracks.wav"), folder.join("voices.wav"));
+    if voices.is_file() || !tracks.is_file() {
+        return;
+    }
+    let started = Instant::now();
+    let (from, to) = (tracks.clone(), voices.clone());
+    let result = tokio::task::spawn_blocking(move || audio_file::rebuild_voices(&from, &to)).await.unwrap_or_else(|_| Err("calcul interrompu".into()));
+    let line = match result {
+        Ok((blocks, gated)) => format!(
+            "Son des voix refait depuis tracks.wav en {:.1} s : écho retiré sur {gated} blocs de 10 ms sur {blocks} ({:.1} %)",
+            started.elapsed().as_secs_f64(),
+            if blocks == 0 { 0.0 } else { gated as f64 * 100.0 / blocks as f64 }
+        ),
+        Err(error) => {
+            log::warn!("Réunion {id} : {error}, séparation sur le son complet");
+            format!("{error} : la séparation lit audio.wav")
+        }
+    };
+    diarize::journal(&folder, &line);
+}
+
 fn valid_id(id: &str) -> AppResult<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(store::not_found());
@@ -295,6 +321,7 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
 }
 
 async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
+    rebuild_voices(state, id).await;
     let wav = separation_path(state, id);
     if audio_file::samples(&wav) < SAMPLE_RATE * 2 {
         diarize::release();
@@ -678,8 +705,8 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
     let mut voices = audio_file::create(&dir(state, id).join("voices.wav"), 1)?;
-    let mut gate = Vec::new();
-    let (mut blocks, mut gated) = (0u64, 0u64);
+    let mut gate = capture::EchoGate::default();
+    let mut gated_out = Vec::new();
     let mut chunker = Chunker::new();
     let mut total = 0u64;
     let mut last_flush = Instant::now();
@@ -691,14 +718,14 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         let stopping = stop.load(Ordering::SeqCst);
         let (mic, other) = capture::drain(&opened.mic, system.as_ref());
         let mixed = capture::mix(&mic, &other);
-        gate.clear();
-        let (b, g) = capture::echo_gate(&mic, &other, &mixed, &mut gate);
-        blocks += b;
-        gated += g;
+        gated_out.clear();
+        gate.push(&mic, &other, &mixed, &mut gated_out);
         let mut write = || -> Result<(), hound::Error> {
+            for sample in &gated_out {
+                voices.write_sample(audio_file::to_i16(*sample))?;
+            }
             for (i, sample) in mixed.iter().enumerate() {
                 mix.write_sample(audio_file::to_i16(*sample))?;
-                voices.write_sample(audio_file::to_i16(gate[i]))?;
                 tracks.write_sample(audio_file::to_i16(mic[i]))?;
                 tracks.write_sample(audio_file::to_i16(other[i]))?;
             }
@@ -733,8 +760,11 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         }
     };
     opened.stop();
+    gated_out.clear();
+    gate.finish(&mut gated_out);
+    let tail: Result<(), hound::Error> = gated_out.iter().try_for_each(|sample| voices.write_sample(audio_file::to_i16(*sample)));
     let last = chunker.finish();
-    let finalized = mix.finalize().and_then(|()| tracks.finalize()).and_then(|()| voices.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
+    let finalized = tail.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).and_then(|()| voices.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
     if let Some(chunk) = last {
         let _ = chunks.send(chunk);
     }
@@ -744,10 +774,12 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     diarize::journal(
         &dir(state, id),
         &format!(
-            "Enregistrement : {:.0} s, son du système {}, écho retiré sur {gated} blocs de 10 ms sur {blocks} ({:.1} %)",
+            "Enregistrement : {:.0} s, son du système {}, écho retiré sur {} blocs de 10 ms sur {} ({:.1} %)",
             total as f64 / SAMPLE_RATE as f64,
             if system.is_some() { "enregistré" } else { "absent" },
-            if blocks == 0 { 0.0 } else { gated as f64 * 100.0 / blocks as f64 }
+            gate.gated,
+            gate.blocks,
+            if gate.blocks == 0 { 0.0 } else { gate.gated as f64 * 100.0 / gate.blocks as f64 }
         ),
     );
     // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend

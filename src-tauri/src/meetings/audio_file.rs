@@ -73,6 +73,50 @@ pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, 
     Ok(out)
 }
 
+/// Refait le son des voix (`voices.wav`) d’une réunion enregistrée avant lui, depuis ses pistes (`tracks.wav`), avec
+/// la porte d’écho de l’enregistrement ([`super::capture::EchoGate`]). Lu et écrit par morceaux d’une seconde : la
+/// mémoire reste bornée. Écrit d’abord à côté, puis renommé : un échec ne laisse jamais de `voices.wav` à moitié.
+/// Rend le nombre de blocs de 10 ms et celui des blocs où l’écho a été retiré.
+pub fn rebuild_voices(tracks: &Path, output: &Path) -> Result<(u64, u64), String> {
+    let mut file = File::open(tracks).map_err(|error| format!("pistes illisibles : {error}"))?;
+    let frames = file.metadata().map(|meta| meta.len().saturating_sub(HEADER) / 4).unwrap_or(0);
+    file.seek(SeekFrom::Start(HEADER)).map_err(|error| error.to_string())?;
+    let partial = output.with_extension("wav.partiel");
+    let mut writer = create(&partial, 1)?;
+    let mut gate = super::capture::EchoGate::default();
+    let (mut mic, mut system, mut out, mut bytes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut left = frames;
+    let result = (|| -> Result<(), String> {
+        let mut write = |out: &[f32]| out.iter().try_for_each(|sample| writer.write_sample(to_i16(*sample))).map_err(|error| error.to_string());
+        while left > 0 {
+            let take = left.min(SAMPLE_RATE as u64);
+            bytes.resize((take * 4) as usize, 0);
+            file.read_exact(&mut bytes).map_err(|error| format!("pistes illisibles : {error}"))?;
+            mic.clear();
+            system.clear();
+            for pair in bytes.chunks_exact(4) {
+                mic.push(f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0);
+                system.push(f32::from(i16::from_le_bytes([pair[2], pair[3]])) / 32_768.0);
+            }
+            left -= take;
+            out.clear();
+            gate.push(&mic, &system, &super::capture::mix(&mic, &system), &mut out);
+            write(&out)?;
+        }
+        out.clear();
+        gate.finish(&mut out);
+        write(&out)
+    })();
+    let finalized = result.and_then(|()| writer.finalize().map_err(|error| error.to_string()));
+    match finalized.and_then(|()| std::fs::rename(&partial, output).map_err(|error| error.to_string())) {
+        Ok(()) => Ok((gate.blocks, gate.gated)),
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            Err(format!("son des voix non refait : {error}"))
+        }
+    }
+}
+
 /// Nombre d’échantillons d’un WAV d’Alfred.
 pub fn samples(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len().saturating_sub(HEADER) / 2).unwrap_or(0)
@@ -211,6 +255,62 @@ mod tests {
         assert!(read_energies(&path, 3, 270).unwrap().is_empty());
         assert!(read_energies(&dir.path().join("absent.wav"), 0, 270).unwrap().is_empty());
         writer.finalize().unwrap();
+    }
+
+    /// Une réunion enregistrée avant `voices.wav` : refait depuis ses pistes, il prend les mêmes décisions que la porte
+    /// d’écho pendant l’enregistrement, quelle que soit la taille des morceaux reçus alors.
+    #[test]
+    fn voices_rebuilt_from_the_tracks_match_the_ones_written_while_recording() {
+        use crate::meetings::capture::{mix, EchoGate};
+        let dir = tempfile::tempdir().unwrap();
+        // 3 s : l’utilisateur seul, puis la visio et son écho dans le micro, puis les deux à la fois.
+        let quantize = |v: f32| f32::from(to_i16(v)) / 32_768.0;
+        let (mut mic, mut system) = (Vec::new(), Vec::new());
+        for i in 0..48_000 {
+            let t = i as f32;
+            let remote = 0.2 * (t * 0.05).sin();
+            let (m, s) = match i / 16_000 {
+                0 => (0.3 * (t * 0.03).sin(), 0.0),
+                1 => (0.4 * remote, remote),
+                _ => (0.6 * (t * 0.03).sin(), remote),
+            };
+            mic.push(m);
+            system.push(s);
+        }
+        // Pendant l’enregistrement : des morceaux d’environ 100 ms, de tailles inégales.
+        let mut live = EchoGate::default();
+        let mut expected = Vec::new();
+        let mut tracks = create(&dir.path().join("tracks.wav"), 2).unwrap();
+        let mut at = 0;
+        for (k, size) in [1_601usize, 1_599, 1_700, 1_480].iter().cycle().enumerate() {
+            if at >= mic.len() {
+                break;
+            }
+            let end = (at + size + k % 3).min(mic.len());
+            let (m, s) = (&mic[at..end], &system[at..end]);
+            live.push(m, s, &mix(m, s), &mut expected);
+            for i in 0..m.len() {
+                tracks.write_sample(to_i16(m[i])).unwrap();
+                tracks.write_sample(to_i16(s[i])).unwrap();
+            }
+            at = end;
+        }
+        live.finish(&mut expected);
+        tracks.finalize().unwrap();
+        let voices = dir.path().join("voices.wav");
+        let (blocks, gated) = rebuild_voices(&dir.path().join("tracks.wav"), &voices).unwrap();
+        assert_eq!((blocks, gated), (live.blocks, live.gated));
+        assert_eq!(blocks, 300);
+        assert_eq!(gated, 100, "l’écho seul est retiré, rien d’autre");
+        // Les pistes gardent des entiers de 16 bits : le son refait ne s’écarte que de quelques pas de quantification.
+        let rebuilt = read_range(&voices, 0, 48_000).unwrap();
+        assert_eq!(rebuilt.len(), expected.len());
+        let gap = rebuilt.iter().zip(&expected).map(|(a, b)| (a - quantize(*b)).abs()).fold(0f32, f32::max);
+        assert!(gap <= 3.0 / 32_768.0, "écart {gap}");
+        assert!(!dir.path().join("voices.wav.partiel").exists());
+        // Pas de pistes : rien n’est écrit.
+        assert!(rebuild_voices(&dir.path().join("absent.wav"), &dir.path().join("autre.wav")).is_err());
+        assert!(!dir.path().join("autre.wav").exists());
     }
 
     #[test]

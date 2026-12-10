@@ -214,6 +214,46 @@ pub fn echo_gate(mic: &[f32], system: &[f32], mixed: &[f32], out: &mut Vec<f32>)
     (blocks, gated)
 }
 
+/// La porte d’écho au fil de l’eau : les blocs de 10 ms sont comptés depuis le début du son, quelle que soit la
+/// taille des morceaux reçus (le reste attend le morceau suivant). Pendant l’enregistrement comme en refaisant
+/// `voices.wav` depuis `tracks.wav`, les mêmes blocs prennent donc les mêmes décisions.
+#[derive(Default)]
+pub struct EchoGate {
+    mic: Vec<f32>,
+    system: Vec<f32>,
+    mixed: Vec<f32>,
+    pub blocks: u64,
+    pub gated: u64,
+}
+
+impl EchoGate {
+    /// Ajoute un morceau ; écrit dans `out` le son des blocs complets.
+    pub fn push(&mut self, mic: &[f32], system: &[f32], mixed: &[f32], out: &mut Vec<f32>) {
+        self.mic.extend_from_slice(mic);
+        self.system.extend_from_slice(system);
+        self.mixed.extend_from_slice(mixed);
+        let ready = self.mixed.len() / ECHO_BLOCK * ECHO_BLOCK;
+        self.drain(ready, out);
+    }
+
+    /// Fin du son : le dernier bloc, incomplet.
+    pub fn finish(&mut self, out: &mut Vec<f32>) {
+        self.drain(self.mixed.len(), out);
+    }
+
+    fn drain(&mut self, count: usize, out: &mut Vec<f32>) {
+        if count == 0 {
+            return;
+        }
+        let (blocks, gated) = echo_gate(&self.mic[..count], &self.system[..count], &self.mixed[..count], out);
+        self.blocks += blocks;
+        self.gated += gated;
+        self.mic.drain(..count);
+        self.system.drain(..count);
+        self.mixed.drain(..count);
+    }
+}
+
 pub fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
