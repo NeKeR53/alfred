@@ -10,6 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::ai_providers::{self, Capability, Provider, RemoteProvider};
+
+/// Le module qui porte les réunions : son choix de modèle (Réglages → Modèles d’IA, Par module) passe en premier.
+pub const MODULE: &str = "reunions";
 use crate::error::AppResult;
 use crate::state::AppState;
 use crate::voice::stt::{BoxFuture, Transcriber};
@@ -43,7 +46,10 @@ pub async fn transcriber(
     language: &str,
     local: impl FnOnce() -> AppResult<Arc<dyn Transcriber>>,
 ) -> AppResult<(Arc<dyn Transcriber>, String)> {
-    match ai_providers::resolve(state, Capability::Transcription).await? {
+    // Le choix fait pour le module Réunions, sinon celui de la fonctionnalité. Rien d’utilisable : cet ordinateur,
+    // dont le transcripteur dit quel modèle manque.
+    let provider = ai_providers::resolve_for_module(state, Capability::Transcription, MODULE).await.unwrap_or(Provider::Local);
+    match provider {
         Provider::Local => Ok((local()?, "local".into())),
         provider => {
             let remote = provider.remote().cloned().expect("fournisseur distant");

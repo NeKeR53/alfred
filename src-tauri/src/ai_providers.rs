@@ -789,7 +789,12 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
             let chosen_url = chosen.remote.as_ref().map(|remote| remote.base_url.clone()).unwrap_or_default();
             let has_key = key_for(&scope, &chosen_url).ok().flatten().is_some();
             // Ce que donne le réglage de la fonctionnalité (et le réglage par défaut), pour le dire à l’écran.
-            let general = decide_global(state, capability).ok().and_then(|(provider, _)| provider);
+            let general = decide_shown(state, capability).0;
+            // Le modèle local nommé : « sur cet ordinateur (Parakeet Ultra) », jamais un autre à sa place.
+            let model_of = |provider: Option<&Provider>| match provider {
+                Some(Provider::Local) => local_model_label(state, capability),
+                provider => provider.and_then(Provider::remote).map(|remote| remote.model.clone()),
+            };
             let recommended = need.recommended.as_ref().map(|recommended| {
                 json!({
                     "mode": recommended.mode,
@@ -810,7 +815,7 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 "state": if provider.is_some() { "ready" } else { "missing" },
                 "via": via,
                 "provider": provider.as_ref().map(Provider::kind),
-                "model": provider.as_ref().and_then(Provider::remote).map(|remote| remote.model.clone()),
+                "model": model_of(provider.as_ref()),
                 "host": provider.as_ref().and_then(Provider::remote).map(RemoteProvider::host),
                 "service": service(state).filter(|config| config.model(capability).is_some()).map(|config| config.display_name()),
                 "localReady": local,
@@ -820,7 +825,7 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 "general": {
                     "provider": general.as_ref().map(Provider::kind),
                     "host": general.as_ref().and_then(Provider::remote).map(RemoteProvider::host),
-                    "model": general.as_ref().and_then(Provider::remote).map(|remote| remote.model.clone()),
+                    "model": model_of(general.as_ref()),
                 },
                 "choice": {
                     "mode": chosen.mode(),
@@ -959,16 +964,33 @@ fn shown_mode(stored: &Stored) -> &str {
     }
 }
 
+/// Ce que donne le réglage de la fonctionnalité, tel que l’écran le montre. Réglage par défaut jamais touché (`auto`)
+/// et pas de service d’Alfred pour cette fonctionnalité : le défaut est cet ordinateur, comme l’écran le dit ; la
+/// fonctionnalité qui le suit n’est pas « à configurer ».
+fn decide_shown(state: &AppState, capability: Capability) -> (Option<Provider>, &'static str) {
+    let (decided, via) = decide_global(state, capability).unwrap_or((None, "none"));
+    let untouched = |scope: &Scope| read_stored(state, scope).is_ok_and(|stored| stored.mode() == "auto");
+    if decided.is_none() && via == "service" && capability.has_local() && untouched(&Scope::Global(capability)) && untouched(&Scope::Default) {
+        return (Some(Provider::Local), "default");
+    }
+    (decided, via)
+}
+
+/// Le nom du modèle local d’une fonctionnalité (celui choisi, même s’il manque encore), pour le dire à l’écran.
+pub fn local_model_label(state: &AppState, capability: Capability) -> Option<String> {
+    match capability {
+        Capability::Transcription => {
+            let wanted = crate::ai_local::read_wanted(state, capability)
+                .and_then(|id| crate::voice::dictation_models::find(&id).map(|level| level.label.to_string()));
+            wanted.or_else(|| crate::voice::dictation_choice(state).ok().map(|choice| choice.label))
+        }
+        _ => local_status(state, capability)["model"].as_str().map(str::to_string),
+    }
+}
+
 fn status_of(state: &AppState, capability: Capability, stored: &Stored, has_key: bool) -> Value {
     let remote = stored.remote.clone().unwrap_or_default();
-    let (mut decided, mut via) = decide_global(state, capability).unwrap_or((None, "none"));
-    // Réglage par défaut jamais touché (`auto`) et pas de service d’Alfred pour cette fonctionnalité : le défaut est
-    // cet ordinateur, comme l’écran le dit. La fonctionnalité qui le suit n’est pas « à configurer ».
-    if decided.is_none() && via == "service" && capability.has_local() && stored.mode() == "auto" {
-        if read_stored(state, &Scope::Default).is_ok_and(|default| default.mode() == "auto") {
-            (decided, via) = (Some(Provider::Local), "default");
-        }
-    }
+    let (decided, via) = decide_shown(state, capability);
     let effective = decided.clone().unwrap_or(Provider::Local);
     let offered = service(state).and_then(|config| config.model(capability).map(|model| (config.display_name(), model.to_string())));
     json!({
@@ -2029,6 +2051,24 @@ mod tests {
 
     fn module_with(id: &str, need: crate::space::AiNeed) -> crate::space::ModuleManifest {
         crate::space::ModuleManifest { id: id.into(), name: id.into(), version: "1.0.0".into(), ai: vec![need], ..Default::default() }
+    }
+
+    /// Parakeet choisi pour toute la transcription, module Réunions sans choix à lui : sa ligne et son étape
+    /// d’installation nomment Parakeet Ultra (le réglage général), jamais un Whisper.
+    #[test]
+    fn a_module_without_its_own_choice_shows_the_general_local_model() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let mut config = crate::voice::load_config(&state).unwrap();
+        config.whisper_level = Some("parakeet-ultra".into());
+        crate::voice::save_config(&state, &config).unwrap();
+        let module = module_with("reunions", crate::space::AiNeed { capability: "transcription".into(), local_model: Some("large-v3-turbo".into()), ..Default::default() });
+        let step = &module_steps(&state, &module)[0];
+        assert_eq!(step["general"]["provider"], "local", "{step}");
+        assert_eq!(step["general"]["model"], "Parakeet Ultra", "{step}");
+        if step["provider"] == "local" {
+            assert_eq!(step["model"], "Parakeet Ultra", "{step}");
+        }
+        assert!(!step.to_string().contains("Whisper"), "{step}");
     }
 
     #[tokio::test]

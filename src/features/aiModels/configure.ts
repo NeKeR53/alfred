@@ -521,10 +521,16 @@ export function describeRecommended(step: AiSetupStep): string | null {
   return `${recommended.model} chez ${recommended.host}`;
 }
 
+/** Le choix « suivre le réglage général », avec le modèle qu’il donne : « Comme le réglage général (Parakeet Ultra) ». */
+export function generalLabel(step: AiSetupStep): string {
+  return step.general.model ? `Comme le réglage général (${step.general.model})` : "Comme le réglage général";
+}
+
 /** Ce que donne le réglage de la fonctionnalité, en une phrase. */
 export function describeGeneral(step: AiSetupStep): string {
   const general = step.general;
-  if (general.provider === "local") return "sur cet ordinateur";
+  if (general.provider === "local")
+    return general.model ? `${general.model}, sur cet ordinateur` : "sur cet ordinateur";
   if (general.provider && general.model) return `${general.model} chez ${general.host}`;
   return "rien d’utilisable pour l’instant";
 }
@@ -559,14 +565,14 @@ export async function configureModule(
         }
       : {
           value: "auto",
-          label: "Comme le réglage de la fonctionnalité",
+          label: generalLabel(step),
           description: `Aujourd’hui : ${describeGeneral(step)}.`,
         },
     ...(recommended
       ? [
           {
             value: "capability",
-            label: "Comme le réglage de la fonctionnalité",
+            label: generalLabel(step),
             description: `Aujourd’hui : ${describeGeneral(step)}.`,
           },
         ]

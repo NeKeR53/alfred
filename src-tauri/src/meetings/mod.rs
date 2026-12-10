@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
+use crate::ai_providers::Capability;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
@@ -50,7 +51,9 @@ const SAMPLE_RATE: u64 = 16_000;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Modèle de transcription local (un niveau de `dictation_models`).
+    /// Ancien modèle propre aux réunions, seulement relu pour être repris (`settings`). Le modèle local de
+    /// transcription est maintenant celui de Réglages → Modèles d’IA, le même pour la dictée et les réunions.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub model: String,
     /// Langue parlée (`fr`, `en`… ; `auto` : détectée).
     pub language: String,
@@ -60,7 +63,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { model: "large-v3-turbo".into(), language: "fr".into(), system_audio: true }
+        Self { model: String::new(), language: "fr".into(), system_audio: true }
     }
 }
 
@@ -68,22 +71,74 @@ fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connect
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
+/// Les réglages des réunions. Un ancien modèle propre aux réunions est repris une fois comme modèle de transcription
+/// d’Alfred, si aucun n’était choisi (sinon le choix de Modèles d’IA l’emporte), puis oublié.
 pub fn settings(state: &AppState) -> AppResult<Settings> {
-    Ok(crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    let mut settings: Settings =
+        crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    if !settings.model.is_empty() {
+        adopt_legacy_model(state, &settings.model)?;
+        settings.model.clear();
+        save_settings(state, &settings)?;
+    }
+    Ok(settings)
+}
+
+fn adopt_legacy_model(state: &AppState, model: &str) -> AppResult<()> {
+    let Some(level) = crate::voice::dictation_models::find(model) else { return Ok(()) };
+    let mut config = crate::voice::load_config(state)?;
+    let chosen = config.whisper_level.is_some() || !config.whisper_model.as_os_str().is_empty();
+    if chosen || crate::ai_local::read_wanted(state, Capability::Transcription).is_some() {
+        return Ok(());
+    }
+    if level.path().is_some() {
+        config.whisper_level = Some(level.id.to_string());
+        crate::voice::save_config(state, &config)
+    } else {
+        crate::ai_local::write_wanted(state, Capability::Transcription, Some(level.id))
+    }
 }
 
 fn save_settings(state: &AppState, settings: &Settings) -> AppResult<()> {
-    crate::voice::dictation_models::find(&settings.model).ok_or_else(|| AppError::new(format!("Modèle de transcription inconnu : {}.", settings.model)))?;
+    let settings = Settings { model: String::new(), ..settings.clone() };
     crate::app_db::set_setting(&*db(state)?, SETTING, &serde_json::to_value(settings)?)
 }
 
 /// Les modèles de transcription (téléchargés ou non) et celui de la séparation des voix.
+///
+/// Le modèle de transcription est celui de Réglages → Modèles d’IA (`settings.model` : celui choisi, même s’il manque
+/// encore) : le changer ici le change aussi pour la dictée.
 fn models(state: &AppState) -> AppResult<Value> {
     let settings = settings(state)?;
-    let mut transcription = crate::voice::dictation_models::status(Some(&settings.model), Path::new(""));
-    transcription["recommended"] = json!("large-v3-turbo");
-    transcription["recommendedReason"] = json!("Conseillé pour les réunions : précis en français, rapide sur la carte graphique.");
-    Ok(json!({ "settings": settings, "transcription": transcription, "diarization": diarize::model_status(state) }))
+    let chosen = crate::ai_local::read_wanted(state, Capability::Transcription)
+        .or_else(|| crate::voice::dictation_choice(state).ok().and_then(|choice| choice.id))
+        .unwrap_or_default();
+    let config = crate::voice::load_config(state)?;
+    // Le modèle conseillé est celui d’Alfred pour toute la transcription : pas un autre propre aux réunions.
+    let transcription = crate::voice::dictation_models::status(Some(&chosen), &config.whisper_model);
+    let mut shown = serde_json::to_value(&settings)?;
+    shown["model"] = json!(chosen);
+    Ok(json!({ "settings": shown, "transcription": transcription, "diarization": diarize::model_status(state) }))
+}
+
+/// Le modèle de transcription local qui sert, et son fichier. Un modèle choisi qui manque est nommé, avec où le
+/// télécharger ; jamais un autre modèle à sa place.
+fn transcription_model(state: &AppState) -> AppResult<(String, PathBuf)> {
+    let wanted = crate::ai_local::read_wanted(state, Capability::Transcription);
+    let missing = |id: &str| {
+        let label = crate::voice::dictation_models::find(id).map_or(id, |level| level.label);
+        AppError::new(crate::voice::missing_model_message(label))
+    };
+    match crate::voice::dictation_choice(state) {
+        Ok(crate::voice::DictationChoice { path: Some(path), id, label }) => Ok((id.unwrap_or(label), path)),
+        Ok(choice) => Err(wanted.as_deref().map_or_else(|| AppError::new(crate::voice::missing_model_message(&choice.label)), missing)),
+        Err(error) => Err(wanted.as_deref().map_or(error, missing)),
+    }
+}
+
+/// L’identifiant du modèle local retenu pour une réunion (gardé avec elle), vide s’il n’y en a pas.
+fn transcription_model_id(state: &AppState) -> String {
+    transcription_model(state).map(|(id, _)| id).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -148,13 +203,9 @@ fn add_notice(state: &AppState, id: &str, notice: &str) {
     changed(state, id);
 }
 
-/// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi.
-fn local_transcriber(settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
-    let level = crate::voice::dictation_models::find(&settings.model)
-        .ok_or_else(|| AppError::new(format!("Modèle de transcription inconnu : {}.", settings.model)))?;
-    let path = level.path().ok_or_else(|| {
-        AppError::new(format!("Le modèle {} n’est pas téléchargé : téléchargez-le depuis la page Réunions.", level.label))
-    })?;
+/// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi dans Modèles d’IA.
+fn local_transcriber(state: &AppState, settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
+    let (_, path) = transcription_model(state)?;
     let config = crate::voice::VoiceConfig { whisper_model: path, language: settings.language.clone(), ..Default::default() };
     let dictation = crate::voice::dictation::LocalDictation::new(&config).map_err(|error| AppError::new(error.to_string()))?;
     Ok(Arc::new(Owned(Arc::new(dictation))))
@@ -262,7 +313,7 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: 
     log::info!("Réunion {id} : voix séparées en {:.1} s ({} locuteurs)", started.elapsed().as_secs_f64(), diarization.embeddings.len().max(diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0)));
     let transcriber = async {
         let settings = settings(state)?;
-        providers::transcriber(state, language, || local_transcriber(&settings)).await.map(|(transcriber, _)| transcriber)
+        providers::transcriber(state, language, || local_transcriber(state, &settings)).await.map(|(transcriber, _)| transcriber)
     };
     split_and_apply(state, id, diarization, transcriber, continued).await
 }
@@ -491,6 +542,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
         return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
     }
     let settings = settings(state)?;
+    let model = transcription_model_id(state);
     let id = new_id();
     tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
     let opened = {
@@ -501,7 +553,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title("Réunion"));
     {
         let db = db(state)?;
-        store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &settings.model })?;
+        store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &model })?;
         if let Err(reason) = &opened.system {
             store::set_notice(&db, &id, Some(&format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")))?;
         }
@@ -510,7 +562,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>) -> AppRes
     activity().recording = Some((id.clone(), stop.clone()));
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
-    let (transcriber, _) = match providers::transcriber(state, &settings.language, || local_transcriber(&settings)).await {
+    let (transcriber, _) = match providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await {
         Ok((transcriber, label)) => (Ok(transcriber), label),
         Err(error) => (Err(error), String::new()),
     };
@@ -644,10 +696,11 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
         .filter(|t| !t.trim().is_empty())
         .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
         .unwrap_or_else(|| default_title("Import"));
-    store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &settings.model })?;
+    let model = transcription_model_id(state);
+    store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &model })?;
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
-    let transcriber = providers::transcriber(state, &settings.language, || local_transcriber(&settings)).await.map(|(t, _)| t);
+    let transcriber = providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await.map(|(t, _)| t);
     let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
     let worker_state = state.clone();
     let worker_id = id.clone();
@@ -1005,20 +1058,36 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             Err(error) => Err(error),
         },
         "meetings.settings.get" | "meetings.models" => blocking(state, models).await,
+        // Le modèle de transcription choisi ici est celui de Modèles d’IA : un seul pour la dictée et les réunions.
         "meetings.settings.set" => match arg::<Settings>(&args, "settings") {
-            Ok(settings) => blocking(state, move |state| save_settings(state, &settings).and_then(|()| models(state))).await,
+            Ok(settings) => {
+                let model = settings.model.clone();
+                let current = blocking(state, move |state| save_settings(state, &settings).and_then(|()| models(state))).await;
+                match current {
+                    Ok(current) if !model.is_empty() && current["settings"]["model"] != model.as_str() => {
+                        match crate::ai_local::choose_transcription(state, &model).await {
+                            Ok(_) => blocking(state, models).await,
+                            Err(error) => Err(error),
+                        }
+                    }
+                    other => other,
+                }
+            }
             Err(error) => Err(error),
         },
         "meetings.model.download" => match arg::<String>(&args, "level") {
-            Ok(level) => crate::voice::dictation_models::download(state.clone(), &level, |state, level| async move {
-                // Le modèle téléchargé devient celui des réunions ; la dictée garde le sien.
-                if let Ok(mut current) = settings(&state) {
-                    current.model = level.to_string();
-                    let _ = save_settings(&state, &current);
-                }
-                live::emit(&state, CHANGED, json!({ "models": true }));
-            })
-            .and_then(|()| models(state)),
+            Ok(level) => match crate::ai_local::write_wanted(state, Capability::Transcription, Some(&level)) {
+                Ok(()) => crate::voice::dictation_models::download(state.clone(), &level, |state, level| async move {
+                    // Le modèle téléchargé sert partout : dictée, réunions, fichiers.
+                    if crate::voice::use_whisper_level(&state, level).await.is_ok() {
+                        let _ = crate::ai_local::write_wanted(&state, Capability::Transcription, None);
+                    }
+                    state.emit("ai:local", json!({ "capability": "transcription" }));
+                    live::emit(&state, CHANGED, json!({ "models": true }));
+                })
+                .and_then(|()| models(state)),
+                Err(error) => Err(error),
+            },
             Err(error) => Err(error),
         },
         "meetings.record.start" => start_recording(state, opt_arg::<String>(&args, "title").ok().flatten()).await,

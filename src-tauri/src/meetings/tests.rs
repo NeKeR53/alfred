@@ -381,3 +381,55 @@ async fn replay_real_meetings() {
     }
     dictation.shutdown().await;
 }
+
+/// Le modèle de transcription des réunions est celui de Modèles d’IA (ici Parakeet Ultra), pas un Whisper à part.
+/// Absent, il est nommé, avec où le télécharger.
+#[test]
+fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
+    let (_dir, state) = state();
+    let mut config = crate::voice::load_config(&state).unwrap();
+    config.whisper_level = Some("parakeet-ultra".into());
+    crate::voice::save_config(&state, &config).unwrap();
+    let shown = models(&state).unwrap();
+    assert_eq!(shown["settings"]["model"], "parakeet-ultra", "{shown}");
+    assert_eq!(shown["transcription"]["recommended"], "parakeet-ultra", "{shown}");
+    if crate::voice::dictation_models::find("parakeet-ultra").unwrap().path().is_none() {
+        let error = transcription_model(&state).unwrap_err().message;
+        assert!(error.contains("Parakeet Ultra") && error.contains("Modèles d’IA"), "{error}");
+        assert!(!error.contains("Whisper"), "{error}");
+    }
+
+    // Un modèle choisi qui manque encore (retenu par Modèles d’IA) est celui que l’erreur nomme.
+    crate::ai_local::write_wanted(&state, Capability::Transcription, Some("qwen3-asr-0.6b")).unwrap();
+    assert_eq!(models(&state).unwrap()["settings"]["model"], "qwen3-asr-0.6b");
+    config.whisper_level = None;
+    crate::voice::save_config(&state, &config).unwrap();
+    let error = transcription_model(&state).unwrap_err().message;
+    assert!(error.contains("Qwen3-ASR 0.6B"), "{error}");
+}
+
+/// L’ancien modèle propre aux réunions est repris une fois si rien n’était choisi, puis oublié ; un choix fait dans
+/// Modèles d’IA l’emporte toujours.
+#[test]
+fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
+    let (_dir, state) = state();
+    let old = json!({ "model": "medium", "language": "en", "systemAudio": false });
+    crate::app_db::set_setting(&*db(&state).unwrap(), SETTING, &old).unwrap();
+    let read = settings(&state).unwrap();
+    assert_eq!((read.language.as_str(), read.system_audio, read.model.as_str()), ("en", false, ""));
+    let config = crate::voice::load_config(&state).unwrap();
+    let adopted = config.whisper_level.or_else(|| crate::ai_local::read_wanted(&state, Capability::Transcription));
+    assert_eq!(adopted.as_deref(), Some("medium"));
+    let stored = crate::app_db::get_setting(&*db(&state).unwrap(), SETTING).unwrap().unwrap();
+    assert!(stored.get("model").is_none(), "{stored}");
+
+    // Déjà un choix : l’ancien modèle des réunions ne le remplace pas.
+    let (_other, state) = self::state();
+    let mut config = crate::voice::load_config(&state).unwrap();
+    config.whisper_level = Some("parakeet-ultra".into());
+    crate::voice::save_config(&state, &config).unwrap();
+    crate::app_db::set_setting(&*db(&state).unwrap(), SETTING, &json!({ "model": "large-v3-turbo" })).unwrap();
+    settings(&state).unwrap();
+    assert_eq!(crate::voice::load_config(&state).unwrap().whisper_level.as_deref(), Some("parakeet-ultra"));
+    assert_eq!(crate::ai_local::read_wanted(&state, Capability::Transcription), None);
+}

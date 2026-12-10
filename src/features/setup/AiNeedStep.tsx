@@ -16,21 +16,22 @@ import type { AiSetupStep } from "./api";
 
 /** Ce qui fait tourner la fonctionnalité, en une phrase. */
 export function describeAiStep(step: AiSetupStep): string {
+  const here = step.model ? `${step.model}, sur cet ordinateur,` : "Le modèle de cet ordinateur";
   if (step.state !== "ready") return "Rien ne la fait tourner pour l’instant.";
   switch (step.via) {
     case "service":
       return `${step.service ?? "Le service IA d’Alfred"} s’en charge (modèle ${step.model}).`;
     case "recommended":
       return step.provider === "local"
-        ? "Le modèle de cet ordinateur s’en charge, comme le recommande le module."
+        ? `${here} s’en charge, comme le recommande le module.`
         : `${step.model} chez ${step.host} s’en charge, comme le recommande le module.`;
     case "publisher":
       return `Le service de l’éditeur du module s’en charge (${step.host}, modèle ${step.model}).`;
     case "local":
-      return "Le modèle de cet ordinateur s’en charge.";
+      return `${here} s’en charge.`;
     default:
       return step.provider === "local"
-        ? "Le modèle de cet ordinateur s’en charge."
+        ? `${here} s’en charge.`
         : `Votre API s’en charge (${step.host}, modèle ${step.model}).`;
   }
 }

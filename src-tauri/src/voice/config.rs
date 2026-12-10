@@ -124,12 +124,12 @@ impl VoiceConfig {
     pub fn check(&self) -> Result<(), VoiceError> {
         if let Some(level) = &self.whisper_missing {
             return Err(VoiceError::Config(format!(
-                "le modèle {level} n'est pas téléchargé (Réglages, onglet Voix : Télécharger)"
+                "le modèle {level} n'est pas téléchargé (Réglages → Modèles d’IA, Transcription de la parole : Télécharger)"
             )));
         }
         if !self.configured() {
             return Err(VoiceError::Config(
-                "aucun modèle de dictée n'est choisi (Réglages, onglet Voix : téléchargez-en un)".into(),
+                "aucun modèle de dictée n'est choisi (Réglages → Modèles d’IA, Transcription de la parole)".into(),
             ));
         }
         if !self.whisper_model.is_file() {
@@ -200,7 +200,7 @@ impl VoiceConfig {
     }
 }
 
-fn expand_home(path: &Path) -> PathBuf {
+pub(crate) fn expand_home(path: &Path) -> PathBuf {
     match (
         path.strip_prefix("~"),
         std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
