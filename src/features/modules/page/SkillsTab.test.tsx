@@ -108,6 +108,37 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
   expect(useSkills.getState().list?.space[0]?.active).toBe(false);
 });
 
+it("crée un module pour un skill depuis sa fiche, puis ouvre la fiche du module", async () => {
+  const user = userEvent.setup();
+  useModulesPage.setState({ tab: "skills", skills: "space:pptx-maison" });
+  renderTab();
+  const card = await screen.findByRole("complementary", { name: "Fiche" });
+  expect(await within(card).findByText("Aucun")).toBeInTheDocument();
+  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+    calls.push({ command, args });
+    if (command === "skills.createModule") return { module: "pptx-maison" };
+    if (command === "skills.read") return { body: "", truncated: false, files: [], complete: true };
+    return null;
+  });
+  await user.click(within(card).getByRole("button", { name: "Créer un module pour ce skill" }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === "skills.createModule")?.args).toEqual({ name: "pptx-maison" }),
+  );
+  await waitFor(() => expect(useModulesPage.getState()).toMatchObject({ tab: "installed", installed: "pptx-maison" }));
+});
+
+it("propose d’ouvrir le module d’un skill qui en a déjà un, et refuse de retirer ce skill", async () => {
+  const user = userEvent.setup();
+  if (list !== "hang") list.space[0]!.modules = ["presentations"];
+  useModulesPage.setState({ tab: "skills", skills: "space:pptx-maison" });
+  renderTab();
+  const card = await screen.findByRole("complementary", { name: "Fiche" });
+  expect(await within(card).findByText("presentations")).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Ouvrir le module" })).toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Plus d'actions" }));
+  expect(await screen.findByRole("menuitem", { name: /Retirer de l’espace/ })).toHaveAttribute("aria-disabled", "true");
+});
+
 it("s’affiche tout de suite quand la lecture des skills ne répond jamais", async () => {
   list = "hang";
   renderTab();

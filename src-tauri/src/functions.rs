@@ -140,7 +140,8 @@ async fn call_script(
             scripts::run(ScriptCall {
                 runtime: declared.runtime,
                 file: space.function_path(&manifest.id, declared),
-                dir: space.module_dir(&manifest.id),
+                // Fonction d’un skill : le dossier du skill, où sont ses scripts et ses références.
+                dir: crate::skill_modules::function_dir(space, manifest, &declared.id),
                 env,
                 input,
                 timeout: scripts::TIMEOUT,

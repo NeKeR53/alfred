@@ -123,6 +123,30 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 - `webhooks[].function`, `schedules[].function` : identifiant d’une fonction **du même module**, sans préfixe.
 - `schedules` : `everyMinutes` (au moins 1), `everySeconds` (au moins 5) **ou** `at` (« HH:MM », heure locale, une fois par jour), un seul des trois ; `input` est passé à la fonction (`{}` par défaut).
 
+### Module au-dessus d’un skill : le champ `skill`
+
+`"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Un tel module n’a souvent aucune page ; des pages peuvent venir ensuite.
+
+Ce que le skill expose est décrit dans `skills/<nom>/alfred.skill.json`, facultatif :
+
+```json
+{
+  "functions": [
+    { "id": "saluer", "description": "Rend « Bonjour <nom> ».", "runtime": "python", "file": "scripts/saluer.py", "effect": "read",
+      "input": { "type": "object", "properties": { "nom": { "type": "string" } }, "required": ["nom"] },
+      "output": { "type": "object" }, "tests": [{ "name": "Alexandre", "input": { "nom": "Alexandre" } }] }
+  ],
+  "python": { "requirements": ["requests>=2"] },
+  "needs": [{ "id": "annuaire", "label": "Annuaire", "help": "Compte de l’annuaire.", "optional": true }]
+}
+```
+
+- `functions` : la forme des fonctions de `module.json`, plus `file` (chemin dans le dossier du skill ; par défaut `scripts/<id>.<ext>`). `runtime` vaut `bash`, `pwsh` ou `python` : pas de TypeScript, pas de noyau (`kernel`). Elles s’appellent `<module>/<fonction>` et tournent dans le dossier du skill.
+- `python` : comme dans `module.json` ; ignoré si le module a le sien.
+- `needs` : les services du skill. Chacun devient un client du module (`clients`), sauf si le module en déclare déjà un de cet `id`.
+
+Rien de cela ne s’écrit dans `module.json` : Alfred l’ajoute à la lecture. Une fonction du module de même `id` passe avant celle du skill. Un script ne reçoit aucun secret : il joint ses services par `import alfred`, avec les comptes du module. `check` signale dans `structure` un skill absent, un `alfred.skill.json` illisible, un champ inconnu ou une fonction refusée (`file` hors du dossier du skill, `runtime` absent). Un skill dont un module se sert ne peut pas être retiré.
+
 ### Page agent : le champ `agent` d’une page
 
 ```json

@@ -25,6 +25,8 @@ export interface Skill {
   folder?: string;
   /** Skill du poste : un skill de ce nom est déjà dans l’espace. */
   inSpace: boolean;
+  /** Skill de l’espace : les modules qui s’appuient sur lui. */
+  modules?: string[];
 }
 
 export interface SkillsList {
@@ -83,6 +85,8 @@ export const skillsApi = {
   read: (dir: string) => invoke<SkillCard>("skills.read", { dir }),
   import: (path: string) => invoke<Skill>("skills.import", { path }),
   remove: (name: string) => invoke("skills.remove", { name }),
+  /** Écrit `modules/<id>/module.json` pour le skill (sans page) ; rend l’identifiant du module. */
+  createModule: (name: string) => invoke<{ module: string }>("skills.createModule", { name }),
 };
 
 let users = 0;

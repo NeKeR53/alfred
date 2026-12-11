@@ -6,12 +6,13 @@
  * changement) ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
  * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
  */
-import { Download, FolderInput, Power, Trash2 } from "lucide-react";
+import { Blocks, Download, FolderInput, Power, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import {
   chooseAndImportSkill,
+  createSkillModule,
   importLocalSkill,
   removeSkill,
   SKILL_STATUS,
@@ -23,7 +24,7 @@ import {
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
 import { errorMessage } from "../api";
 import { shortList } from "./InstalledTab";
-import { useModulesPage } from "./open";
+import { openModules, useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -64,6 +65,7 @@ export function skillActions(row: SkillRow, withRemove: boolean): Action[] {
       onPress: () => toggleSkill(skill),
     },
     { id: "copy", label: "Copier le chemin du SKILL.md", kind: "copy", copyValue: skill.path },
+    ...(withRemove ? [moduleAction(skill)] : []),
     ...(withRemove
       ? [
           {
@@ -71,6 +73,9 @@ export function skillActions(row: SkillRow, withRemove: boolean): Action[] {
             label: "Retirer de l’espace…",
             icon: <Trash2 {...icon} />,
             danger: true,
+            disabledReason: skill.modules?.length
+              ? `Le module ${skill.modules.join(", ")} s’appuie sur ce skill : retirez d’abord le module.`
+              : undefined,
             confirm: {
               title: `Retirer ${skill.name} de l’espace de travail ?`,
               message: "Son dossier part à la corbeille du système, d’où vous pouvez le récupérer.",
@@ -81,6 +86,27 @@ export function skillActions(row: SkillRow, withRemove: boolean): Action[] {
         ]
       : []),
   ];
+}
+
+/**
+ * Module de sécurité du skill : le créer (comptes, coffre, accords, journal ; sans page), ou ouvrir celui qui
+ * s’appuie déjà sur lui.
+ */
+function moduleAction(skill: SkillRow["skill"]): Action {
+  const existing = skill.modules?.[0];
+  return existing
+    ? {
+        id: "module",
+        label: "Ouvrir le module",
+        icon: <Blocks {...icon} />,
+        onPress: () => openModules({ module: existing }),
+      }
+    : {
+        id: "module",
+        label: "Créer un module pour ce skill",
+        icon: <Blocks {...icon} />,
+        onPress: () => createSkillModule(skill),
+      };
 }
 
 /** SKILL.md et fichiers du skill choisi, lus à part ; l’ancienne fiche reste jusqu’à la nouvelle. */
@@ -161,6 +187,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       fields: [
         { id: "description", label: "Description", value: row.description },
         { id: "origin", label: "Origine", value: row.origin },
+        ...(row.local ? [] : [{ id: "module", label: "Module", value: row.skill.modules?.join(", ") || "Aucun" }]),
         { id: "path", label: "SKILL.md", value: row.skill.path },
       ],
     },

@@ -120,3 +120,21 @@ export async function removeSkill(skill: Skill) {
     notify({ title: "Retrait impossible", description: errorMessage(error), tone: "error" });
   }
 }
+
+/**
+ * « Créer un module pour ce skill » : un module sans page, qui donne au skill les comptes, le coffre, les accords et
+ * le journal d’Alfred. Sa fiche s’ouvre ensuite dans Plugins → Modules, pour la configuration.
+ */
+export async function createSkillModule(skill: Skill) {
+  try {
+    const { module } = await skillsApi.createModule(skill.name);
+    notify({
+      title: `Module ${module} créé`,
+      description: `Il s’appuie sur le skill ${skill.name}. Ajoutez-y les comptes demandés.`,
+      tone: "success",
+    });
+    openModules({ module });
+  } catch (error) {
+    notify({ title: "Module non créé", description: errorMessage(error), tone: "error" });
+  }
+}
