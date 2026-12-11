@@ -1,5 +1,5 @@
 /**
- * Section « Skills » de Réglages → Agent : les skills de l’espace (Actif ou Inactif, à changer d’un clic), puis ceux
+ * Section « Skills » de Réglages → Agent : les skills de l’espace (un interrupteur par ligne), puis ceux
  * que les harnais trouvent déjà sur le poste, avec leur origine et « Importer ». Une ligne par skill : la description
  * suit le nom sur la même ligne et se coupe (texte entier au survol). La fiche complète est dans Plugins → Skills.
  *
@@ -7,7 +7,7 @@
  * pas répondu (une lecture du disque du poste) ; une relecture garde la liste affichée ; une panne s’affiche à la
  * place de la liste, jamais comme une liste vide.
  */
-import { Download, ExternalLink, FolderInput, Power } from "lucide-react";
+import { Download, ExternalLink, FolderInput } from "lucide-react";
 import { useEffect } from "react";
 import { Badge, type SettingsSection, Table } from "socle-ui";
 import { openModules } from "../modules/page/open";
@@ -27,7 +27,7 @@ const icon = { size: 16, "aria-hidden": true } as const;
 
 const COLUMNS = [
   { id: "name", label: "Nom" },
-  { id: "status", label: "État", width: 140 },
+  { id: "active", label: "Actif", width: 90 },
 ];
 const LOCAL_COLUMNS = [
   { id: "name", label: "Nom" },
@@ -44,6 +44,16 @@ function cell(row: SkillRow, column: string) {
 }
 
 const description = (row: SkillRow) => row.description || undefined;
+
+/** Interrupteur de la colonne « Actif » : effet immédiat, retour et notification si le cœur refuse. */
+const activeSwitch = (row: SkillRow, column: string) =>
+  column === "active"
+    ? {
+        label: `Activer ${row.name}`,
+        isSelected: row.active,
+        onChange: (next: boolean) => toggleSkill(row.skill, next),
+      }
+    : undefined;
 
 export function useSkillsSections(): SettingsSection[] {
   const list = useSkills((state) => state.list);
@@ -89,13 +99,7 @@ export function useSkillsSections(): SettingsSection[] {
           rowDescription={description}
           rowDescriptionPlacement="inline"
           onAction={(id) => openSkill(String(id).replace(/^space:/, ""))}
-          rowActions={(row) => [
-            {
-              icon: <Power {...icon} />,
-              label: row.skill.active ? "Désactiver" : "Activer",
-              onPress: () => toggleSkill(row.skill),
-            },
-          ]}
+          cellSwitch={activeSwitch}
         />
       ) : undefined,
     },

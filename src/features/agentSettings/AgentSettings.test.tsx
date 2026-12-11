@@ -319,12 +319,12 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et active d’
   renderAgent();
   const table = await screen.findByRole("grid", { name: "Skills de l’espace de travail" });
   const row = within(table).getByRole("row", { name: /pptx-maison/ });
-  // La description suit le nom sur la même ligne (précision en ligne), l’état est dans sa colonne.
+  // La description suit le nom sur la même ligne (précision en ligne), l’interrupteur est dans sa colonne.
   expect(within(row).getByText(/Crée des présentations/)).toBeInTheDocument();
-  expect(within(row).getByText("Inactif")).toBeInTheDocument();
-  // Actions de ligne : au survol (Table de Socle).
-  await user.hover(row);
-  await user.click(await within(row).findByRole("button", { name: "Activer pptx-maison" }));
+  const toggle = within(row).getByRole("switch", { name: "Activer pptx-maison" });
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  expect(toggle).toBeChecked();
   await waitFor(() => expect(activations).toEqual([{ name: "pptx-maison", active: true }]));
   // Effet immédiat, sans attendre de relecture.
   expect(useSkills.getState().list?.space[0]?.active).toBe(true);

@@ -26,6 +26,8 @@ export interface SkillRow {
   status: SkillStatus;
   skill: Skill;
   local: boolean;
+  /** Skill de l’espace actif : la valeur de l’interrupteur. */
+  active: boolean;
   [key: string]: unknown;
 }
 
@@ -40,6 +42,7 @@ function row(skill: Skill, local: boolean): SkillRow {
     status: local ? (skill.inSpace ? "Importé" : "Sur le poste") : skill.active ? "Actif" : "Inactif",
     skill,
     local,
+    active: !local && skill.active,
   };
 }
 
@@ -66,19 +69,21 @@ export function skillsSummary(list: SkillsList): string[] {
   ].filter(Boolean);
 }
 
-/** Active ou désactive : effet immédiat, et notification si le cœur refuse. */
-export function toggleSkill(skill: Skill) {
-  const next = !skill.active;
-  useSkills
+/**
+ * Active ou désactive : effet immédiat, et notification si le cœur refuse. La promesse se résout dans les deux cas :
+ * l’interrupteur d’une case reste « en cours » jusque-là, puis montre la valeur du store (revenue si refus).
+ */
+export function toggleSkill(skill: Skill, next = !skill.active): Promise<void> {
+  return useSkills
     .getState()
     .setActive(skill.name, next)
-    .catch((error) =>
+    .catch((error) => {
       notify({
         title: next ? `${skill.name} n’a pas été activé` : `${skill.name} n’a pas été désactivé`,
         description: errorMessage(error),
         tone: "error",
-      }),
-    );
+      });
+    });
 }
 
 /** Ouvre la fiche d’un skill de l’espace dans Plugins → Skills. */
