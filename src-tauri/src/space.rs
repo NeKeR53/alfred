@@ -96,6 +96,13 @@ pub struct ModuleManifest {
     /// Modules dont celui-ci utilise les fonctions et les clients.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
+    /// Skill de l’espace sur lequel le module s’appuie (`skills/<nom>/`) : ses fonctions et ses besoins s’ajoutent au
+    /// module à la lecture (`skill_modules`). Un module ne s’appuie que sur un skill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+    /// Ce que le skill a ajouté en mémoire ; jamais écrit.
+    #[serde(skip)]
+    pub skill_link: Option<crate::skill_modules::SkillLink>,
     /// Présent quand le module vient d’un marketplace. Tenu dans `alfred.lock.json` (`module_lock`), jamais écrit
     /// dans `module.json` ; lu dans `module.json` seulement pour l’ancien format, migré à la lecture.
     #[serde(skip_serializing)]
@@ -1176,6 +1183,15 @@ impl Space {
 
     /// Fichier d’une fonction déclarée.
     pub fn function_path(&self, module: &str, function: &FunctionDecl) -> PathBuf {
+        // Fonction apportée par un skill : son script est dans le dossier du skill.
+        if let Some(file) = self
+            .module(module)
+            .ok()
+            .filter(|manifest| manifest.skill.is_some())
+            .and_then(|manifest| crate::skill_modules::function_file(&manifest, &function.id))
+        {
+            return file;
+        }
         self.module_dir(module).join("functions").join(function.file_name())
     }
 
@@ -1263,6 +1279,7 @@ impl Space {
                 manifest.published = entry.published;
             }
         }
+        crate::skill_modules::merge(&self.root, &mut manifest);
         Ok(manifest)
     }
 
@@ -1272,7 +1289,8 @@ impl Space {
         check_id("module", &manifest.id)?;
         let dir = self.module_dir(&manifest.id);
         fs::create_dir_all(dir.join("pages"))?;
-        write_json(&dir.join(MODULE_FILE), manifest)?;
+        // Ce qu’un skill ajoute en mémoire ne s’écrit pas : il reste dans `alfred.skill.json`.
+        write_json(&dir.join(MODULE_FILE), crate::skill_modules::stripped(manifest).as_ref())?;
         if manifest.origin.is_some() || !manifest.published.is_empty() {
             crate::module_lock::record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
         }
@@ -1287,7 +1305,7 @@ impl Space {
         Ok(manifest)
     }
 
-    fn unique_module_id(&self, wanted: &str) -> String {
+    pub(crate) fn unique_module_id(&self, wanted: &str) -> String {
         let existing: BTreeSet<String> = self.module_ids().into_iter().collect();
         if !existing.contains(wanted) {
             return wanted.to_string();
@@ -1803,6 +1821,9 @@ impl Space {
                 problems.push(Problem { module: module.id.clone(), message });
             }
             for message in crate::python::env::problems(module) {
+                problems.push(Problem { module: module.id.clone(), message });
+            }
+            for message in crate::skill_modules::problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }

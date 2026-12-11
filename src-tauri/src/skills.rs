@@ -58,6 +58,9 @@ pub struct Skill {
     pub folder: Option<String>,
     /// Skill du poste : un skill de ce nom est déjà dans l’espace.
     pub in_space: bool,
+    /// Skill de l’espace : les modules qui s’appuient sur lui (`skill` de leur `module.json`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -69,6 +72,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let args = args.clone();
         let command = command.to_string();
         let home = crate::dispatch::home_dir();
+        let created = command == "skills.createModule";
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
             match command.as_str() {
                 "skills.list" => Ok((
@@ -87,6 +91,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     remove(&space, &arg::<String>(&args, "name")?)?;
                     Ok((Value::Null, true))
                 }
+                "skills.createModule" => {
+                    let id = crate::skill_modules::create_module(&space, &arg::<String>(&args, "name")?)?;
+                    Ok((json!({ "module": id }), true))
+                }
                 _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
             }
         })
@@ -94,6 +102,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         .map_err(|_| AppError::new("La lecture des skills a été interrompue."))??;
         if changed {
             state.emit(CHANGED, Value::Null);
+        }
+        if created {
+            // Un module de plus : la coquille relit l’espace (menus, page Plugins).
+            state.emit("space:changed", Value::Null);
         }
         Ok(value)
     }
@@ -124,12 +136,14 @@ fn describe(dir: &Path, file: &Path) -> Skill {
         origin: None,
         folder: None,
         in_space: false,
+        modules: Vec::new(),
     }
 }
 
 /// Skills de l’espace (`skills/<nom>/SKILL.md`), avec leur activation, par ordre de nom.
 pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
     let active: HashSet<String> = space.manifest()?.active_skills.into_iter().collect();
+    let mut modules = crate::skill_modules::modules_by_skill(space);
     let Ok(entries) = fs::read_dir(space.root.join(SKILLS_DIR)) else { return Ok(Vec::new()) };
     let mut skills: Vec<Skill> = entries
         .flatten()
@@ -140,6 +154,7 @@ pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
             let file = skill_file(&dir)?;
             let mut skill = describe(&dir, &file);
             skill.active = active.contains(&skill.name);
+            skill.modules = modules.remove(&skill.name).unwrap_or_default();
             Some(skill)
         })
         .take(MAX_LISTED)
@@ -358,6 +373,14 @@ pub fn set_active(space: &Space, name: &str, active: bool) -> AppResult<()> {
 /// Retire un skill de l’espace : son dossier part à la corbeille du système, d’où il se récupère.
 pub fn remove(space: &Space, name: &str) -> AppResult<()> {
     let dir = existing(space, name)?;
+    // Un module s’appuie sur lui : le retirer casserait ses fonctions.
+    let modules = crate::skill_modules::modules_of(space, name);
+    if !modules.is_empty() {
+        return Err(AppError::new(format!(
+            "Le skill « {name} » sert au module « {} » : retirez d’abord le module, ou son champ `skill`.",
+            modules.join(" », « ")
+        )));
+    }
     trash::delete(&dir)
         .map_err(|error| AppError::new(format!("Le skill « {name} » n’a pas pu aller à la corbeille : {error}")))?;
     let mut manifest = space.manifest()?;

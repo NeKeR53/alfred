@@ -87,6 +87,7 @@ mod space_db;
 mod space_snapshots;
 #[cfg(test)]
 mod no_commit_tests;
+mod skill_modules;
 mod skills;
 mod spaces;
 mod state;
