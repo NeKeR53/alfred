@@ -1345,6 +1345,24 @@ fn replace_modules(
         }
         fingerprints.insert(placement.id.clone(), module_lock::dir_fingerprint(&staging));
     }
+    // Le skill livré avec un module va dans `skills/<nom>/`, dans la même opération : préparé à côté lui aussi.
+    let mut skills: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (placement, staging) in placements.iter().zip(staged.clone()) {
+        let previous = space.module_dir(&placement.id);
+        let Some((source, target)) = crate::skill_modules::pose(&space.root, &staging, Some(&previous)) else { continue };
+        if skills.iter().any(|(_, planned)| *planned == target) {
+            continue;
+        }
+        let skill_staging = tmp.join(format!("skill-{}", uuid::Uuid::new_v4().simple()));
+        staged.push(skill_staging.clone());
+        if let Err(error) = crate::skill_modules::copy_skill(&source, &skill_staging) {
+            for dir in &staged {
+                let _ = remove_tree(dir);
+            }
+            return Err(error);
+        }
+        skills.push((skill_staging, target));
+    }
 
     let ids: Vec<String> = placements.iter().map(|placement| placement.id.clone()).collect();
     let _hold = release_modules(state, space, &ids);
@@ -1390,6 +1408,21 @@ fn replace_modules(
         }
         aside.push((target, kept));
     }
+    // Un skill remplacé (mise à jour d’un skill resté tel que livré) est mis de côté comme un module.
+    for (_, target) in &skills {
+        if !target.exists() {
+            continue;
+        }
+        let kept = tmp.join(format!("skill-ancien-{}", uuid::Uuid::new_v4().simple()));
+        if let Err(error) = rename_dir(target, &kept) {
+            undo(&aside, &placed);
+            return Err(AppError::with_detail(
+                format!("Le skill de « {} » est en cours d’utilisation. Rien n’a changé.", target.display()),
+                json!({ "error": error.message }),
+            ));
+        }
+        aside.push((target.clone(), kept));
+    }
     for (index, (placement, staging)) in placements.iter().zip(&staged).enumerate() {
         before_place(index);
         let target = space.module_dir(&placement.id);
@@ -1401,6 +1434,21 @@ fn replace_modules(
             ));
         }
         placed.push((target, staging.clone()));
+    }
+    if !skills.is_empty() {
+        fs::create_dir_all(space.root.join(crate::skills::SKILLS_DIR))?;
+    }
+    for (index, (staging, target)) in skills.iter().enumerate() {
+        before_place(placements.len() + index);
+        if let Err(error) = rename_dir(staging, target) {
+            undo(&aside, &placed);
+            let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
+            return Err(AppError::with_detail(
+                format!("Le skill « {name} » n’a pas pu être mis en place. Rien n’a changé."),
+                json!({ "error": error.message }),
+            ));
+        }
+        placed.push((target.clone(), staging.clone()));
     }
     for id in hide {
         if let Err(error) = space.set_visibility(&space::module_key(id), true) {
@@ -2334,6 +2382,14 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
         }
     }
     for function in &manifest.functions {
+        // Fonction du skill : son script est dans le dossier du skill, et part avec lui.
+        if let Some(path) = crate::skill_modules::function_file(manifest, &function.id) {
+            if !path.is_file() {
+                let message = format!("La fonction « {} » du skill est déclarée mais son fichier n’existe pas.", function.id);
+                problems.push(Problem { file: path.to_string_lossy().to_string(), line: None, column: None, message });
+            }
+            continue;
+        }
         let file = format!("functions/{}", function.file_name());
         if !dir.join(&file).is_file() {
             let message = format!("La fonction « {} » est déclarée mais son fichier n’existe pas.", function.id);
@@ -2351,11 +2407,20 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
             message: "Fichier de librairie modifié ou absent : réinstaller les librairies du module.".to_string(),
         });
     }
-    for file in list_files(&dir) {
+    // Fichiers du module, puis ceux du skill qui partira avec lui (`.skill/<nom>/`) : la copie livrée qu’un module
+    // installé garde encore est remplacée par celle de l’espace.
+    let bundle = format!("{}/", crate::skill_modules::BUNDLE_DIR);
+    let mut files: Vec<(String, PathBuf)> =
+        list_files(&dir).into_iter().filter(|file| !file.starts_with(&bundle)).map(|file| (file.clone(), dir.join(file))).collect();
+    if let Some(skill) = manifest.skill.as_deref().and_then(|name| crate::skill_modules::skill_dir(&space.root, name)) {
+        let name = manifest.skill.clone().unwrap_or_default();
+        files.extend(list_files(&skill).into_iter().map(|file| (format!("{bundle}{name}/{file}"), skill.join(file))));
+    }
+    for (file, path) in files {
         if file.starts_with(&format!("{}/", crate::libraries::DIR)) {
             continue;
         }
-        let Ok(bytes) = fs::read(dir.join(&file)) else {
+        let Ok(bytes) = fs::read(&path) else {
             problems.push(Problem { file, line: None, column: None, message: "Fichier illisible.".to_string() });
             continue;
         };
@@ -2410,6 +2475,8 @@ pub(crate) fn remote_advanced(error: &AppError) -> bool {
 
 /// Ce qui part dans le marketplace pour une publication.
 struct Release<'a> {
+    /// Racine de l’espace : le skill du module y est lu.
+    space_root: &'a Path,
     /// Dossier du module dans l’espace.
     source: &'a Path,
     id: &'a str,
@@ -2466,6 +2533,8 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
         copy_tree(release.source, &target)?;
         fs::write(target.join(MODULE_FILE), release.manifest)?;
         fs::write(target.join(CHANGELOG), &changelog)?;
+        // Le skill sur lequel le module s’appuie part avec lui (`.skill/<nom>/`).
+        crate::skill_modules::bundle(release.space_root, &target)?;
         let commit = commit_clone(clone, &format!("Publication du module {} v{version}", release.name))?
             .ok_or_else(|| AppError::new("Rien à publier : le marketplace contient déjà exactement ce contenu."))?;
 
@@ -2563,7 +2632,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
         ));
     }
     let release =
-        Release { source: &source, id: module_id, name: &name, version: wanted, manifest: &published_manifest, notes };
+        Release { space_root: &space.root, source: &source, id: module_id, name: &name, version: wanted, manifest: &published_manifest, notes };
     let (commit, changelog) = match publish_into_clone(&clone, &release, &mut || {}) {
         Ok(published) => published,
         Err(error) => {
@@ -2814,6 +2883,141 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(calls, 1);
+    }
+
+    /// Skill « bonjour » dans un espace, et un module sans page qui s’appuie sur lui.
+    fn skill_module(space: &Space, version: &str) {
+        let dir = space.root.join(crate::skills::SKILLS_DIR).join("bonjour");
+        fs::create_dir_all(dir.join("scripts")).unwrap();
+        fs::write(dir.join("SKILL.md"), "---\nname: bonjour\ndescription: Salue.\n---\n# Bonjour\n").unwrap();
+        fs::write(dir.join("scripts/saluer.py"), format!("print('{version}')\n")).unwrap();
+        fs::write(
+            dir.join(crate::skill_modules::SKILL_MANIFEST),
+            "{\"functions\":[{\"id\":\"saluer\",\"runtime\":\"python\",\"effect\":\"read\"}]}",
+        )
+        .unwrap();
+        if !space.module_dir("bonjour").exists() {
+            crate::skill_modules::create_module(space, "bonjour").unwrap();
+        }
+        git::commit_all(&space.root, "Skill bonjour").unwrap();
+    }
+
+    fn skill_file(space: &Space) -> String {
+        fs::read_to_string(space.root.join("skills/bonjour/scripts/saluer.py")).unwrap_or_default()
+    }
+
+    fn skill_warning(space: &Space) -> Option<String> {
+        crate::skill_modules::bundle_warning(space, "bonjour")
+    }
+
+    /// Un module publié emporte une copie de son skill (`<module>/.skill/<nom>/`). À l’installation, Alfred la pose
+    /// dans `skills/<nom>/` ; un skill de ce nom déjà là est gardé tel quel, avec un avertissement ; à la mise à
+    /// jour, un skill resté tel que livré suit la nouvelle version, un skill changé sur place est gardé.
+    #[tokio::test]
+    async fn a_published_module_carries_its_skill() {
+        let root = tempfile::tempdir().unwrap();
+        let remote = bare_remote(root.path());
+        let (author, author_space) = desk(root.path(), "auteur");
+        skill_module(&author_space, "v1");
+        call(&author, "marketplace.add", json!({ "url": remote, "name": "Équipe" })).await.unwrap();
+        let publish = |version: &'static str| {
+            let author = author.clone();
+            async move {
+                call(&author, "marketplace.publish", json!({ "module": "bonjour", "marketplace": "equipe", "version": version, "notes": "" })).await
+            }
+        };
+        publish("1.0.0").await.unwrap();
+        let clone = clone_dir(&author, "equipe");
+        assert_eq!(fs::read_to_string(clone.join("bonjour/.skill/bonjour/scripts/saluer.py")).unwrap(), "print('v1')\n");
+        assert!(clone.join("bonjour/.skill/bonjour/SKILL.md").is_file());
+        assert!(!author_space.module_dir("bonjour").join(".skill").exists(), "le module local ne change pas");
+
+        // Poste B, sans ce skill : il est posé avec le module, inactif, sans avertissement.
+        let (reader, reader_space) = desk(root.path(), "lecteur");
+        call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();
+        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "bonjour" })).await.unwrap();
+        assert_eq!(skill_file(&reader_space), "print('v1')\n");
+        assert_eq!(reader_space.module("bonjour").unwrap().functions[0].id, "saluer");
+        assert_eq!(skill_warning(&reader_space), None);
+        assert!(crate::skill_modules::problems(&reader_space.module("bonjour").unwrap()).is_empty());
+
+        // Poste C, avec son propre skill « bonjour » : gardé tel quel, et la fiche du module le dit.
+        let (other, other_space) = desk(root.path(), "autre");
+        let own = other_space.root.join("skills/bonjour");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("SKILL.md"), "---\nname: bonjour\ndescription: Le mien.\n---\n").unwrap();
+        call(&other, "marketplace.add", json!({ "url": remote })).await.unwrap();
+        call(&other, "marketplace.install", json!({ "marketplace": "marketplace", "module": "bonjour" })).await.unwrap();
+        assert!(fs::read_to_string(own.join("SKILL.md")).unwrap().contains("Le mien"));
+        assert!(!own.join("scripts").exists());
+        let warning = skill_warning(&other_space).unwrap();
+        assert!(warning.contains("gardé tel quel"), "{warning}");
+        let overview = crate::modules_overview::overview(&other).unwrap();
+        let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
+        assert_eq!(row["skill"]["name"], "bonjour");
+        assert!(row["skill"]["problems"].to_string().contains("gardé tel quel"), "{row}");
+
+        // Nouvelle version du skill, publiée avec le module.
+        skill_module(&author_space, "v2");
+        publish("1.1.0").await.unwrap();
+        // B n’a pas touché au skill : il suit la mise à jour.
+        call(&reader, "marketplace.update", json!({ "module": "bonjour" })).await.unwrap();
+        assert_eq!(skill_file(&reader_space), "print('v2')\n");
+        assert_eq!(skill_warning(&reader_space), None);
+        // C garde le sien.
+        call(&other, "marketplace.update", json!({ "module": "bonjour" })).await.unwrap();
+        assert!(fs::read_to_string(own.join("SKILL.md")).unwrap().contains("Le mien"));
+        assert!(skill_warning(&other_space).is_some());
+        // B change son skill sur place : la version suivante ne l’écrase pas.
+        fs::write(reader_space.root.join("skills/bonjour/scripts/saluer.py"), "print('à moi')\n").unwrap();
+        skill_module(&author_space, "v3");
+        publish("1.2.0").await.unwrap();
+        call(&reader, "marketplace.update", json!({ "module": "bonjour" })).await.unwrap();
+        assert_eq!(skill_file(&reader_space), "print('à moi')\n");
+        assert!(skill_warning(&reader_space).is_some());
+
+        // Sans son skill dans l’espace, le module ne part pas.
+        fs::remove_dir_all(author_space.root.join("skills/bonjour")).unwrap();
+        let refused = publish("1.3.0").await.unwrap_err();
+        assert!(refused.message.contains("introuvable"), "{}", refused.message);
+    }
+
+    /// La pose du skill fait partie de l’opération tout ou rien : si elle échoue, le module n’est pas posé non plus
+    /// et `skills/` n’a rien reçu.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_whose_skill_fails_leaves_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let (state, space) = desk(root.path(), "poste");
+        let source = root.path().join("catalogue").join("bonjour");
+        fs::create_dir_all(source.join(".skill/bonjour/scripts")).unwrap();
+        fs::write(source.join(MODULE_FILE), "{\"name\":\"bonjour\",\"version\":\"1.0.0\",\"skill\":\"bonjour\"}\n").unwrap();
+        fs::write(source.join(".skill/bonjour/SKILL.md"), "---\nname: bonjour\n---\n").unwrap();
+        fs::write(source.join(".skill/bonjour/scripts/saluer.py"), "print(1)\n").unwrap();
+        let placements = [Placement { id: "bonjour".into(), source: source.clone() }];
+        let record = |lock: &mut Lock, fingerprints: &BTreeMap<String, String>| {
+            lock.modules.entry("bonjour".into()).or_default().origin =
+                Some(Origin { version: "1.0.0".into(), fingerprint: fingerprints["bonjour"].clone(), ..Origin::default() });
+        };
+        let skills = space.root.join(crate::skills::SKILLS_DIR);
+        fs::create_dir_all(&skills).unwrap();
+        // `skills/` en lecture seule tient lieu de dossier verrouillé.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&skills, fs::Permissions::from_mode(0o555)).unwrap();
+            let refused = replace_modules(&state, &space, &placements, &[], record, &mut |_| {});
+            fs::set_permissions(&skills, fs::Permissions::from_mode(0o755)).unwrap();
+            let error = refused.unwrap_err();
+            assert!(error.message.contains("skill « bonjour »"), "{}", error.message);
+            assert!(!space.module_dir("bonjour").exists(), "le module n’est pas posé");
+            assert!(!skills.join("bonjour").exists());
+            assert!(!space.root.join(module_lock::LOCK_FILE).exists(), "le fichier verrouillé n’est pas écrit");
+            assert_eq!(fs::read_dir(space.local_dir().join("tmp")).map(|entries| entries.count()).unwrap_or(0), 0);
+            // Libre, l’installation passe : module et skill.
+            replace_modules(&state, &space, &placements, &[], record, &mut |_| {}).unwrap();
+            assert!(skills.join("bonjour/scripts/saluer.py").is_file());
+            assert!(space.module_dir("bonjour").join(".skill/bonjour/SKILL.md").is_file());
+        }
     }
 
     /// Un module qui ne peut pas être déplacé (sous Windows : un fichier encore ouvert) reste entier : la mise à jour
@@ -3348,7 +3552,7 @@ mod tests {
         let clone = clone_dir(&state, "equipe");
         let source = space.module_dir("suivi");
         let manifest = fs::read_to_string(source.join(MODULE_FILE)).unwrap();
-        let release = |version: [u64; 3]| Release { source: &source, id: "suivi", name: "Suivi", version, manifest: &manifest, notes: "Notes" };
+        let release = |version: [u64; 3]| Release { space_root: &space.root, source: &source, id: "suivi", name: "Suivi", version, manifest: &manifest, notes: "Notes" };
 
         // Un collègue pousse entre notre rafraîchissement et notre envoi.
         let colleague = root.path().join("collegue");

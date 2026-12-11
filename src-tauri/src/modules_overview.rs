@@ -53,7 +53,9 @@ pub fn overview(state: &Arc<AppState>) -> AppResult<Value> {
                 })
                 .collect();
             let share = share_of(state, &space, module);
-            entry(module, setup.as_ref(), update.as_ref(), published, share)
+            let mut row = entry(module, setup.as_ref(), update.as_ref(), published, share);
+            row["skill"] = crate::skill_modules::overview(&space, &module.id);
+            row
         })
         .collect();
     Ok(json!({ "modules": modules }))

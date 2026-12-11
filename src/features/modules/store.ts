@@ -56,6 +56,11 @@ export interface ModuleOverview {
     lastError: string | null;
     problems: string[];
   } | null;
+  /**
+   * Skill sur lequel le module s’appuie, et ce qu’il faut en savoir : problème de `check`, ou skill de l’espace qui
+   * n’est pas celui livré avec le module (gardé tel quel). Absent pour un module sans skill.
+   */
+  skill?: { name: string; problems: string[] } | null;
   /** Le seul état montré dans la liste : le plus important. */
   status: { label: string; tone: StatusTone };
 }
