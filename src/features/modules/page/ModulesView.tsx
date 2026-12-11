@@ -4,6 +4,7 @@ import { useCatalogTab } from "./CatalogTab";
 import { useInstalledTab } from "./InstalledTab";
 import { useModulesDetail } from "./ModulesPage";
 import { useModulesPage } from "./open";
+import { useSkillsTab } from "./SkillsTab";
 
 /** Donne la fiche de l’onglet au panneau de détail de la coquille ; la retire quand l’onglet part. */
 function useDetail(detail: ReactNode) {
@@ -25,14 +26,23 @@ function Catalog() {
   return main;
 }
 
+function Skills() {
+  const { main, detail } = useSkillsTab();
+  useDetail(detail);
+  return main;
+}
+
 function Accounts() {
   const { main, detail } = useAccountsTab();
   useDetail(detail);
   return main;
 }
 
-/** Contenu de la page Modules : seul l’onglet ouvert est monté et calculé. */
+/** Contenu de la page Plugins : seul l’onglet ouvert est monté et calculé. */
 export default function ModulesView() {
   const tab = useModulesPage((state) => state.tab);
-  return tab === "catalog" ? <Catalog /> : tab === "accounts" ? <Accounts /> : <Installed />;
+  if (tab === "catalog") return <Catalog />;
+  if (tab === "skills") return <Skills />;
+  if (tab === "accounts") return <Accounts />;
+  return <Installed />;
 }

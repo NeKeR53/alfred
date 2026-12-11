@@ -137,6 +137,19 @@ impl StartOptions {
         Ok(())
     }
 
+    /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
+    /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
+    /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
+    fn add_skills(&mut self) {
+        let (Some(space), Some(_), false) = (&self.space_dir, &self.conversation, self.one_shot) else { return };
+        if let Some(skills) = crate::skills::instructions(Path::new(space)) {
+            self.instructions = Some(match self.instructions.take() {
+                Some(text) => format!("{text}\n\n{skills}"),
+                None => skills,
+            });
+        }
+    }
+
     /// Dossiers où l’agent écrit librement : son dossier, et celui de l’espace sauf en mode espace de travail.
     pub fn roots(&self) -> Vec<String> {
         let mut roots = vec![self.cwd.clone()];
@@ -439,6 +452,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let mut options: StartOptions = serde_json::from_value(args.clone())
         .map_err(|error| AppError::new(format!("Options d’agent invalides : {error}")))?;
     options.validate()?;
+    options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
     }
@@ -705,6 +719,43 @@ mod tests {
         assert!(!calls.shows(&direct));
         let other = Activity::new("c1", ActivityKind::Command, "Commande", ActivityStatus::Running).detail(Some("alfred check"));
         assert!(calls.shows(&other) && calls.shows(&other));
+    }
+
+    #[test]
+    fn a_conversation_of_the_space_receives_its_active_skills() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let skill = space.root.join("skills/pptx");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Crée des présentations\n---\n").unwrap();
+        let options = |instructions: Option<&str>, one_shot: bool| StartOptions {
+            cwd: space.root.to_string_lossy().into(),
+            space_dir: Some(space.root.to_string_lossy().into()),
+            conversation: Some("c1".into()),
+            instructions: instructions.map(str::to_string),
+            one_shot,
+            ..StartOptions::default()
+        };
+        let mut inactive = options(Some("Tu es Alfred."), false);
+        inactive.add_skills();
+        assert_eq!(inactive.instructions.as_deref(), Some("Tu es Alfred."), "aucun skill actif : rien ne s’ajoute");
+
+        crate::skills::set_active(&space, "pptx", true).unwrap();
+        let mut active = options(Some("Tu es Alfred."), false);
+        active.add_skills();
+        let text = active.instructions.unwrap();
+        assert!(text.starts_with("Tu es Alfred.\n\nSkills actifs"), "{text}");
+        assert!(text.contains(&skill.join("SKILL.md").to_string_lossy().to_string()));
+
+        let mut alone = options(None, false);
+        alone.add_skills();
+        assert!(alone.instructions.unwrap().starts_with("Skills actifs"));
+        let mut one_shot = options(None, true);
+        one_shot.add_skills();
+        assert_eq!(one_shot.instructions, None, "un appel unique ne reçoit pas les skills");
+        let mut page = StartOptions { space_dir: None, ..options(None, false) };
+        page.add_skills();
+        assert_eq!(page.instructions, None, "une page agent n’a pas l’espace, donc pas ses skills");
     }
 
     #[test]

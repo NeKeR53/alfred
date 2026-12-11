@@ -1,0 +1,122 @@
+/**
+ * Ce que les écrans des skills partagent : états, lignes, actions (activer, importer, retirer). Réglages → Agent →
+ * Skills et Plugins → Skills en sont deux vues ; chaque élément tient sur une ligne.
+ */
+import { pickFolder } from "../../lib/native";
+import { notify } from "../../shell/notifications";
+import { errorMessage } from "../modules/api";
+import { openModules } from "../modules/page/open";
+import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
+
+export type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé";
+
+export const SKILL_STATUS = {
+  Actif: { label: "Actif", tone: "success" },
+  Inactif: { label: "Inactif", tone: "neutral" },
+  "Sur le poste": { label: "Sur le poste", tone: "info" },
+  Importé: { label: "Importé", tone: "neutral" },
+} as const;
+
+export interface SkillRow {
+  /** `space:<nom>` pour un skill de l’espace, `local:<dossier>` pour un skill du poste. */
+  id: string;
+  name: string;
+  description: string;
+  origin: string;
+  status: SkillStatus;
+  skill: Skill;
+  local: boolean;
+  [key: string]: unknown;
+}
+
+export const spaceRowId = (name: string) => `space:${name}`;
+
+function row(skill: Skill, local: boolean): SkillRow {
+  return {
+    id: local ? `local:${skill.dir}` : spaceRowId(skill.name),
+    name: skill.name,
+    description: skill.description ?? "",
+    origin: local ? `${skill.origin ?? "Poste"} · ${skill.folder ?? ""}` : "Espace de travail",
+    status: local ? (skill.inSpace ? "Importé" : "Sur le poste") : skill.active ? "Actif" : "Inactif",
+    skill,
+    local,
+  };
+}
+
+/** Les skills de l’espace, puis ceux du poste. */
+export function skillRows(list: SkillsList): SkillRow[] {
+  return [...list.space.map((skill) => row(skill, false)), ...list.local.map((skill) => row(skill, true))];
+}
+
+export function spaceRows(list: SkillsList): SkillRow[] {
+  return list.space.map((skill) => row(skill, false));
+}
+
+export function localRows(list: SkillsList): SkillRow[] {
+  return list.local.map((skill) => row(skill, true));
+}
+
+/** Résumé du pied de la liste : skills actifs, puis skills du poste à importer. */
+export function skillsSummary(list: SkillsList): string[] {
+  const active = list.space.filter((skill) => skill.active).length;
+  const available = list.local.filter((skill) => !skill.inSpace).length;
+  return [
+    active ? `${active} ${active > 1 ? "actifs" : "actif"}` : "",
+    available ? `${available} sur le poste` : "",
+  ].filter(Boolean);
+}
+
+/** Active ou désactive : effet immédiat, et notification si le cœur refuse. */
+export function toggleSkill(skill: Skill) {
+  const next = !skill.active;
+  useSkills
+    .getState()
+    .setActive(skill.name, next)
+    .catch((error) =>
+      notify({
+        title: next ? `${skill.name} n’a pas été activé` : `${skill.name} n’a pas été désactivé`,
+        description: errorMessage(error),
+        tone: "error",
+      }),
+    );
+}
+
+/** Ouvre la fiche d’un skill de l’espace dans Plugins → Skills. */
+export function openSkill(name: string) {
+  openModules({ tab: "skills", entry: spaceRowId(name) });
+}
+
+async function importFrom(path: string) {
+  try {
+    const skill = await skillsApi.import(path);
+    notify({
+      title: `${skill.name} importé`,
+      description: "Il est inactif : activez-le pour que l’agent s’en serve.",
+      tone: "success",
+      action: { label: "Ouvrir la fiche", run: () => openSkill(skill.name) },
+    });
+  } catch (error) {
+    notify({ title: "Import impossible", description: errorMessage(error), tone: "error" });
+  }
+}
+
+/** « Importer un skill… » : choix d’un dossier qui contient un SKILL.md, puis copie dans l’espace. */
+export async function chooseAndImportSkill() {
+  const path = await pickFolder("Choisir le dossier d’un skill (avec son SKILL.md)");
+  if (path) await importFrom(path);
+}
+
+/** Importe un skill du poste dans l’espace. */
+export function importLocalSkill(skill: Skill) {
+  return importFrom(skill.dir);
+}
+
+/** Retire un skill de l’espace : son dossier part à la corbeille. */
+export async function removeSkill(skill: Skill) {
+  try {
+    await skillsApi.remove(skill.name);
+    notify({ title: `${skill.name} retiré`, description: "Son dossier est dans la corbeille.", tone: "success" });
+  } catch (error) {
+    notify({ title: "Retrait impossible", description: errorMessage(error), tone: "error" });
+  }
+}

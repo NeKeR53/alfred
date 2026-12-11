@@ -226,14 +226,34 @@ fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>)
     roots
 }
 
+/// Dossiers de skills que lit au moins un harnais (Claude Code, Codex ou OpenCode), pour un dossier de travail : ceux
+/// de `catalog_roots` réunis, sans doublon, dans l’ordre du premier harnais qui les lit.
+pub(crate) fn skill_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    ["claude", "codex", "opencode"]
+        .into_iter()
+        .flat_map(|provider| catalog_roots(cwd, provider, "skill", home))
+        .filter(|root| seen.insert(root.clone()))
+        .collect()
+}
+
 /// `description:` de l’en-tête YAML d’un fichier Markdown, pour la liste des suggestions.
 fn description_of(path: &Path) -> Option<String> {
     header_description(&fs::read_to_string(path).ok()?)
 }
 
+/// `name:` de l’en-tête YAML d’un fichier Markdown, sur une ligne (guillemets retirés).
+pub(crate) fn header_name(text: &str) -> Option<String> {
+    let header = text.strip_prefix("---")?.split("\n---").next()?;
+    header.lines().find_map(|line| {
+        let value = line.strip_prefix("name:")?.trim().trim_matches(|c| c == '"' || c == '\'');
+        (!value.is_empty()).then(|| value.to_string())
+    })
+}
+
 /// Valeur de `description:` sur une ligne (guillemets retirés) ou en bloc YAML (`>`, `>-`, `|`…) : les lignes
 /// indentées qui suivent sont réunies en une seule.
-fn header_description(text: &str) -> Option<String> {
+pub(crate) fn header_description(text: &str) -> Option<String> {
     let header = text.strip_prefix("---")?.split("\n---").next()?;
     let mut lines = header.lines();
     while let Some(line) = lines.next() {

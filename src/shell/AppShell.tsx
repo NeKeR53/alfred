@@ -29,7 +29,7 @@ import {
 import { ACTIVITY_VIEWS, type ActivityTab, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
-import { openModules } from "../features/modules/page/open";
+import { openModules, PLUGINS_LABEL } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { inTauri, openPageWindow } from "../lib/native";
@@ -761,7 +761,7 @@ export function AppShell({
       id={navId.modules}
       icon={<Boxes size={16} aria-hidden="true" />}
       hue={FIXED_HUES.modules}
-      label="Modules"
+      label={PLUGINS_LABEL}
       tabbar
     />
   );
@@ -940,7 +940,7 @@ export function AppShell({
           onAgent
             ? (agentAvailable && agentTitle) || "Agent"
             : onModules
-              ? "Modules"
+              ? PLUGINS_LABEL
               : onActivity
                 ? "Activité"
                 : frame.pageTitle

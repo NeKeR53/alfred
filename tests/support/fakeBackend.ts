@@ -142,6 +142,20 @@ export class FakeBackend {
   marketplaces: Array<{ id: string; url: string; name: string; addedAt: string; lastChecked: string | null }> = [];
   catalogs = new Map<string, FakeOffer[]>();
   installed: string[] = [];
+  skills: {
+    space: Array<{ name: string; description?: string; dir: string; path: string; active: boolean; inSpace: boolean }>;
+    local: Array<{
+      name: string;
+      description?: string;
+      dir: string;
+      path: string;
+      active: boolean;
+      origin: string;
+      folder: string;
+      inSpace: boolean;
+    }>;
+  } = { space: [], local: [] };
+  skillsHang = false;
   /** Fichiers que l’agent a modifiés depuis le dernier commit. */
   changed: string[] = [];
   readonly pending = new Map<string, (answer: { result?: unknown; error?: string }) => void>();
@@ -796,6 +810,20 @@ export class FakeBackend {
       this.installed.push(`${marketplace.id}/${offer.id}`);
       this.space.modules.push({ id: offer.id, name: offer.name, sections: [], pages: [], functions: [] });
       this.changed.push("alfred.lock.json");
+      return null;
+    },
+    // Skills de l’espace et du poste ; `skillsHang` laisse la lecture sans réponse.
+    "skills.list": () => (this.skillsHang ? new Promise(() => undefined) : clone(this.skills as unknown as Json)),
+    "skills.read": () => ({
+      body: "---\nname: x\n---\n# Consignes\nCorps",
+      truncated: false,
+      files: [],
+      complete: true,
+    }),
+    "skills.setActive": (args) => {
+      const skill = this.skills.space.find((candidate) => candidate.name === args.name);
+      if (!skill) throw new Error("Skill introuvable.");
+      skill.active = Boolean(args.active);
       return null;
     },
     "marketplace.updates": () => [],

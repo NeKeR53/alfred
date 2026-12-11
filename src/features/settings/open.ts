@@ -23,12 +23,12 @@ export function openSettings(tab: string) {
   shell.setActiveTab(SETTINGS_SECTION, tab);
 }
 
-/** Ouvre la fiche d’un module, dans la page Modules (onglet Installés). */
+/** Ouvre la fiche d’un module, dans la page Plugins (onglet Modules). */
 export function openModuleSettings(module: string) {
   openModules({ module });
 }
 
-/** Ouvre le catalogue des modules à importer et les marketplaces branchés : onglet Catalogue de la page Modules. */
+/** Ouvre le catalogue des modules à importer et les marketplaces branchés : onglet Marketplaces de la page Plugins. */
 export function openMarketplaces() {
   openModules({ tab: "catalog" });
 }

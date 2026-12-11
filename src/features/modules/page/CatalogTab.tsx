@@ -1,6 +1,7 @@
 /**
- * Onglet Catalogue de la page Modules : les modules des marketplaces branchés, et la même fiche qu’un module
- * installé, en lecture seule, avec « Importer ». Les sources (marketplaces) se gèrent dans le « … » de l’en-tête.
+ * Onglet Marketplaces de la page Plugins (l’ancien Catalogue) : les modules des marketplaces branchés, filtrables par
+ * marketplace, et la même fiche qu’un module installé, en lecture seule, avec « Importer ». Les marketplaces
+ * s’ajoutent et se retirent dans les actions de l’onglet.
  */
 import { Download, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
@@ -80,7 +81,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   );
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: "Nom" },
-    { id: "source", label: "Source" },
+    { id: "source", label: "Marketplace" },
     { id: "version", label: "Version", type: "number", sortable: false },
     { id: "inSpace", label: "Dans l’espace", type: "status", statuses: IN_SPACE },
   ];
@@ -91,7 +92,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
 
   const main = (
     <ListPage<Row>
-      title="Catalogue"
+      title="Marketplaces"
       description={
         marketplaces?.length
           ? `Les modules des marketplaces branchés : ${marketplaces.map((marketplace) => marketplace.name).join(", ")}.${
@@ -106,8 +107,8 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       columns={columns}
       itemName={{ one: "module", other: "modules" }}
       summary={rows ? catalogSummary(rows.map((row) => row.inSpace)) : undefined}
-      filters={[{ id: "source", label: "Source", allLabel: "Toutes les sources", options: sources }]}
-      search={{ label: "le catalogue" }}
+      filters={[{ id: "source", label: "Marketplace", allLabel: "Tous les marketplaces", options: sources }]}
+      search={{ label: "les modules des marketplaces" }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ catalog: row?.id ?? null })}
       actions={[
@@ -271,7 +272,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
           ? [
               {
                 id: "open",
-                label: "Ouvrir sa fiche dans Installés",
+                label: "Ouvrir sa fiche dans Modules",
                 icon: <SquareArrowOutUpRight {...icon} />,
                 onPress: () => openModules({ module: entry.module.id }),
               },
@@ -308,7 +309,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
             setInstalling(null);
             notify({
               title: `${installing.module.name} importé`,
-              description: "Sa fiche est dans Installés.",
+              description: "Sa fiche est dans Modules.",
               tone: "success",
               action: { label: "Ouvrir la fiche", run: () => openModules({ module: installing.module.id }) },
             });

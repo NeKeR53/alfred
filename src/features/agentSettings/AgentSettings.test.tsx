@@ -22,13 +22,14 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { checkHarnesses, listModels, type Provider, useHarnesses } from "../agent/harness";
 import { probe } from "../agent/harness/native";
 import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
+import { type SkillsList, useSkills } from "../skills/store";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
 import { useAgentSections, validateTextEditorCommand, versionNumber } from "./AgentSettings";
 
@@ -37,11 +38,40 @@ const renderAgent = () => renderSections(useAgentSections, "Agent");
 let settings: Array<Record<string, unknown>>;
 let codexModelsFail: boolean;
 let settingsFail: boolean;
+let skills: SkillsList | "hang";
+let activations: Array<Record<string, unknown>>;
 
 beforeEach(async () => {
   settings = [];
   codexModelsFail = true;
   settingsFail = false;
+  activations = [];
+  skills = {
+    space: [
+      {
+        name: "pptx-maison",
+        description: "Crée des présentations au format maison, avec les gabarits et les logos de l’entreprise",
+        dir: "/tmp/espace/skills/pptx-maison",
+        path: "/tmp/espace/skills/pptx-maison/SKILL.md",
+        active: false,
+        inSpace: false,
+      },
+    ],
+    local: [
+      {
+        name: "relire",
+        description: "Relit un texte",
+        dir: "/Users/lea/.claude/skills/relire",
+        path: "/Users/lea/.claude/skills/relire/SKILL.md",
+        active: false,
+        origin: "Claude Code",
+        folder: "~/.claude/skills",
+        inSpace: false,
+      },
+    ],
+  };
+  useSkills.setState({ list: undefined, failure: undefined, updatedAt: undefined });
+  vi.mocked(onNativeEvent).mockReturnValue(() => {});
   useNotifications.getState().clear();
   useShell.setState({ snapshot: { path: "/tmp/espace" } as never });
   useAgents.setState({ ready: true, defaults: { provider: "claude", autonomy: "ask", models: {} } });
@@ -58,6 +88,12 @@ beforeEach(async () => {
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     if (command === "settings.get") return null;
     if (command === "conversations.list") return [];
+    if (command === "skills.list") return skills === "hang" ? new Promise(() => {}) : skills;
+    if (command === "skills.setActive") {
+      activations.push(args);
+      if (args.name === "refuse") throw new Error("Refusé.");
+      return null;
+    }
     if (command === "settings.set") {
       if (settingsFail) throw new Error("Disque plein.");
       settings.push(args);
@@ -276,4 +312,31 @@ it("valide la commande de l’éditeur comme OneApp", () => {
   expect(validateTextEditorCommand("")).toBe("Saisissez la commande de lancement de l’éditeur.");
   expect(validateTextEditorCommand('code "{{directory}}')).toBe("Fermez les guillemets de la commande de l’éditeur.");
   expect(validateTextEditorCommand('code "{{directory}}"')).toBeUndefined();
+});
+
+it("liste les skills de l’espace et du poste, une ligne chacun, et active d’un clic", async () => {
+  const user = userEvent.setup();
+  renderAgent();
+  const table = await screen.findByRole("grid", { name: "Skills de l’espace de travail" });
+  const row = within(table).getByRole("row", { name: /pptx-maison/ });
+  // La description suit le nom sur la même ligne (précision en ligne), l’état est dans sa colonne.
+  expect(within(row).getByText(/Crée des présentations/)).toBeInTheDocument();
+  expect(within(row).getByText("Inactif")).toBeInTheDocument();
+  // Actions de ligne : au survol (Table de Socle).
+  await user.hover(row);
+  await user.click(await within(row).findByRole("button", { name: "Activer pptx-maison" }));
+  await waitFor(() => expect(activations).toEqual([{ name: "pptx-maison", active: true }]));
+  // Effet immédiat, sans attendre de relecture.
+  expect(useSkills.getState().list?.space[0]?.active).toBe(true);
+  const local = screen.getByRole("grid", { name: "Skills du poste" });
+  expect(within(local).getByRole("row", { name: /relire/ })).toHaveTextContent("Claude Code · ~/.claude/skills");
+});
+
+it("s’affiche tout de suite quand la lecture des skills ne répond jamais", async () => {
+  skills = "hang";
+  renderAgent();
+  // Le reste de la rubrique est là ; seules les deux sections des skills attendent, en squelettes.
+  expect(await screen.findByRole("switch", { name: "Activer l’éditeur de texte" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
+  expect(screen.queryByRole("grid", { name: "Skills de l’espace de travail" })).toBeNull();
 });

@@ -1,18 +1,21 @@
 /**
- * Page Modules, entrée fixe du pied de la sidebar (recette « Liste et fiche ») : trois onglets fixes dans la barre du
- * haut (Installés, Catalogue, Comptes et clés), la liste de l’onglet dans le contenu, la fiche de l’élément choisi
- * dans le panneau de détail.
+ * Page Plugins (nom dans `PLUGINS_LABEL`), entrée fixe du pied de la sidebar (recette « Liste et fiche ») : quatre
+ * onglets fixes dans la barre du haut (Marketplaces, Modules, Skills, Comptes et clés), la liste de l’onglet dans le
+ * contenu, la fiche de l’élément choisi dans le panneau de détail. « Marketplaces » est l’ancien Catalogue : les
+ * modules des marketplaces branchés, et la gestion des marketplaces dans ses actions.
  */
 import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
 import { create } from "zustand";
+import { useShell } from "../../../shell/store";
+import { useSkills } from "../../skills/store";
 import { openModulesHook, useModules } from "../store";
 import { type ModulesTab, openModules, useModulesPage } from "./open";
 
 // Une notification (partage en échec) ouvre la fiche du module.
 openModulesHook.current = (module) => openModules({ module });
 
-const TABS: ModulesTab[] = ["installed", "catalog", "accounts"];
+const TABS: ModulesTab[] = ["catalog", "installed", "skills", "accounts"];
 
 /**
  * Contenu de la page Modules : chargé à la première visite, monté seulement affiché, et seul l’onglet ouvert se
@@ -50,12 +53,16 @@ export interface ModulesFrame {
 export function useModulesFrame(): ModulesFrame {
   const tab = useModulesPage((state) => state.tab);
   const count = useModules((state) => state.overview?.length);
-  const hasDetail = useModulesDetail((state) => Boolean(state.detail));
-  const open = useModulesDetail((state) => state.open);
+  const skills = useSkills((state) => state.list?.space.length);
+  // Hors de la page, la fiche ne compte pas : la vue qui la retire en partant ne redessine pas la coquille.
+  const shown = useShell((state) => state.view.kind === "modules");
+  const hasDetail = useModulesDetail((state) => shown && Boolean(state.detail));
+  const open = useModulesDetail((state) => shown && state.open);
   return {
     views: [
-      { id: "installed", label: count === undefined ? "Installés" : `Installés (${count})` },
-      { id: "catalog", label: "Catalogue" },
+      { id: "catalog", label: "Marketplaces" },
+      { id: "installed", label: count === undefined ? "Modules" : `Modules (${count})` },
+      { id: "skills", label: skills === undefined ? "Skills" : `Skills (${skills})` },
       { id: "accounts", label: "Comptes et clés" },
     ],
     activeView: tab,

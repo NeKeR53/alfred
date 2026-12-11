@@ -45,7 +45,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
     if let Some(result) = crate::python::objects::handle(&state, command, &args).await {
         return result;
     }
-    delegate!(kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, commands, functions, agents, conversations, agent_tools, agent_pages, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, team_sync, spaces);
+    delegate!(kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, commands, functions, agents, conversations, agent_tools, agent_pages, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, skills, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, team_sync, spaces);
     match command {
         "app.info" => {
             let server = state.server()?;

@@ -1,5 +1,5 @@
 /**
- * Onglet Installés de la page Modules (recette « Liste et fiche ») : les modules de l’espace en tableau, et la fiche
+ * Onglet Modules de la page Plugins (recette « Liste et fiche ») : les modules de l’espace en tableau, et la fiche
  * du module choisi dans le panneau de détail, en sections fixes, dans le même ordre pour tous.
  */
 import { Activity, Download, FolderX, KeyRound, Link2, Plus, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
@@ -269,7 +269,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
 
   const main = (
     <ListPage<Row>
-      title="Installés"
+      title="Modules"
       description="Les modules de cet espace de travail."
       storageId="modules/installes"
       rows={rows}
@@ -381,7 +381,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
                 {
                   id: "source",
                   label: "Marketplace",
-                  value: "Son marketplace n’est plus branché : le rebrancher dans le Catalogue, ou détacher le module.",
+                  value: "Son marketplace n’est plus branché : le rebrancher dans Marketplaces, ou détacher le module.",
                 },
               ]
             : []),

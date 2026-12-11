@@ -1,7 +1,7 @@
 /**
  * Rubrique « Agent » des Réglages, décrite par données pour `SettingsPage` de Socle (refonte des Réglages, 2.4) :
  * une ligne par harnais, trois choix par défaut en pastilles (`selects`, D-452), l’autonomie en choix visibles
- * (`choice`, D-451), l’éditeur de texte et les conversations archivées.
+ * (`choice`, D-451), l’éditeur de texte, les skills et les conversations archivées.
  */
 import { ListChecks, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -41,6 +41,7 @@ import {
   usePreferences,
 } from "../agent/panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "../agent/store";
+import { useSkillsSections } from "../skills/SkillsSettings";
 import { useArchivedSection } from "./ArchivedConversations";
 
 type ProbeResult = Awaited<ReturnType<typeof probe>>;
@@ -347,6 +348,7 @@ export function useAgentSections(): SettingsSection[] {
   // L’éditeur s’active d’abord ici ; il s’enregistre avec sa commande.
   const [editorWanted, setEditorWanted] = useState(false);
   const archived = useArchivedSection();
+  const skills = useSkillsSections();
 
   useEffect(() => {
     if (!ready)
@@ -604,6 +606,7 @@ export function useAgentSections(): SettingsSection[] {
           : []),
       ],
     },
+    ...skills,
     archived,
   );
   return sections;

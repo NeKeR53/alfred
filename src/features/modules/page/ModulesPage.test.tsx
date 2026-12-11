@@ -4,9 +4,11 @@
  */
 import { act, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { useShell } from "../../../shell/store";
 import { useModulesDetail, useModulesFrame } from "./ModulesPage";
 
+beforeEach(() => useShell.setState({ view: { kind: "modules" } }));
 afterEach(() => useModulesDetail.setState({ detail: null, open: false }));
 
 /** Comme l’onglet : publie à chaque rendu une fiche neuve. */
@@ -41,5 +43,15 @@ it("une fiche publiée à chaque rendu ne fait pas boucler la coquille, même sa
   for (const text of ["Autre fiche", "Encore une autre"])
     act(() => useModulesDetail.setState({ detail: <p>{text}</p> }));
   expect(screen.getByText("Encore une autre")).toBeInTheDocument();
+  expect(shellRenders).toBe(settled);
+});
+
+it("hors de la page, la fiche retirée en partant ne redessine pas la coquille", () => {
+  shellRenders = 0;
+  useModulesDetail.setState({ detail: <p>Fiche</p>, open: true });
+  render(<Shell />);
+  act(() => useShell.setState({ view: { kind: "activity" } }));
+  const settled = shellRenders;
+  act(() => useModulesDetail.setState({ detail: null, open: false }));
   expect(shellRenders).toBe(settled);
 });

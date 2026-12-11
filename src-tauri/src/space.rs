@@ -38,6 +38,9 @@ pub struct SpaceManifest {
     /// Sections du menu créées pendant l’usage par les modules (`menu.addSection`), dans l’ordre de création.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub created_sections: Vec<crate::menu_sections::CreatedSection>,
+    /// Skills de l’espace (`skills/<nom>/`) que les agents reçoivent dans leurs consignes. Un skill absent est inactif.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active_skills: Vec<String>,
 }
 
 /// Clé d’un compte dans `account_pages`.

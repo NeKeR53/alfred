@@ -1,0 +1,514 @@
+//! Skills : des dossiers au format standard des agents (`SKILL.md` avec un en-tête YAML `name` et `description`, puis
+//! `scripts/`, `references/`, `assets/`…). Un skill est une notion à part entière, distincte d’un module : il vit dans
+//! `<espace>/skills/<nom>/`, et on l’active ou non pour l’espace. Les agents reçoivent dans leurs consignes la liste
+//! des skills actifs (nom, description, chemin du `SKILL.md`) ; rien n’est copié dans `.claude/skills` ni ailleurs.
+//!
+//! Les skills que les harnais trouvent déjà sur le poste (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`,
+//! OpenCode, et ceux du dossier de l’espace) sont listés en lecture seule, avec leur origine ; « Importer » en fait une
+//! copie dans l’espace. Toutes les lectures et écritures passent hors des fils d’exécution (`spawn_blocking`).
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::composer::{header_description, header_name, skill_roots};
+use crate::error::{arg, AppError, AppResult};
+use crate::module_lock::SKIPPED;
+use crate::space::{slug, valid_id, Space};
+use crate::state::AppState;
+
+/// Dossier des skills de l’espace.
+pub const SKILLS_DIR: &str = "skills";
+const SKILL_FILE: &str = "SKILL.md";
+/// Événement émis après un import, une activation ou un retrait.
+pub const CHANGED: &str = "skills:changed";
+/// Début du `SKILL.md` lu pour son en-tête.
+const HEAD_BYTES: u64 = 32 * 1024;
+/// `SKILL.md` montré dans la fiche : au-delà, il est coupé.
+const BODY_BYTES: u64 = 256 * 1024;
+const MAX_LISTED: usize = 2_000;
+const MAX_FILES_SHOWN: usize = 500;
+const MAX_IMPORT_FILES: usize = 5_000;
+const MAX_IMPORT_BYTES: u64 = 1024 * 1024 * 1024;
+/// Skills actifs repris dans les consignes d’un agent, au plus.
+const MAX_IN_INSTRUCTIONS: usize = 50;
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    /// Nom du dossier du skill.
+    pub name: String,
+    pub description: Option<String>,
+    /// Dossier du skill, absolu.
+    pub dir: String,
+    /// Chemin absolu de son `SKILL.md`.
+    pub path: String,
+    /// Skill de l’espace : actif ou non. Toujours faux pour un skill du poste.
+    pub active: bool,
+    /// Skill du poste : le harnais qui le lit (« Claude Code », « Codex », « Agents », « OpenCode »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Skill du poste : son dossier parent, raccourci par `~` sous le dossier personnel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Skill du poste : un skill de ce nom est déjà dans l’espace.
+    pub in_space: bool,
+}
+
+pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    if !command.starts_with("skills.") {
+        return None;
+    }
+    let result = async {
+        let space = state.space()?;
+        let args = args.clone();
+        let command = command.to_string();
+        let home = crate::dispatch::home_dir();
+        let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
+            match command.as_str() {
+                "skills.list" => Ok((
+                    json!({ "space": space_skills(&space)?, "local": local_skills(&space, &home) }),
+                    false,
+                )),
+                "skills.read" => Ok((read(&space, &home, &PathBuf::from(arg::<String>(&args, "dir")?))?, false)),
+                "skills.import" => {
+                    Ok((serde_json::to_value(import(&space, &PathBuf::from(arg::<String>(&args, "path")?))?)?, true))
+                }
+                "skills.setActive" => {
+                    set_active(&space, &arg::<String>(&args, "name")?, arg(&args, "active")?)?;
+                    Ok((Value::Null, true))
+                }
+                "skills.remove" => {
+                    remove(&space, &arg::<String>(&args, "name")?)?;
+                    Ok((Value::Null, true))
+                }
+                _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
+            }
+        })
+        .await
+        .map_err(|_| AppError::new("La lecture des skills a été interrompue."))??;
+        if changed {
+            state.emit(CHANGED, Value::Null);
+        }
+        Ok(value)
+    }
+    .await;
+    Some(result)
+}
+
+/// Début d’un fichier texte : assez pour son en-tête YAML.
+fn read_head(path: &Path, limit: u64) -> Option<String> {
+    let mut text = Vec::new();
+    fs::File::open(path).ok()?.take(limit).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
+/// `SKILL.md` d’un dossier, s’il est un vrai fichier (pas un lien symbolique).
+fn skill_file(dir: &Path) -> Option<PathBuf> {
+    let file = dir.join(SKILL_FILE);
+    fs::symlink_metadata(&file).ok()?.is_file().then_some(file)
+}
+
+fn describe(dir: &Path, file: &Path) -> Skill {
+    Skill {
+        name: dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        description: read_head(file, HEAD_BYTES).as_deref().and_then(header_description),
+        dir: dir.to_string_lossy().into_owned(),
+        path: file.to_string_lossy().into_owned(),
+        active: false,
+        origin: None,
+        folder: None,
+        in_space: false,
+    }
+}
+
+/// Skills de l’espace (`skills/<nom>/SKILL.md`), avec leur activation, par ordre de nom.
+pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
+    let active: HashSet<String> = space.manifest()?.active_skills.into_iter().collect();
+    let Ok(entries) = fs::read_dir(space.root.join(SKILLS_DIR)) else { return Ok(Vec::new()) };
+    let mut skills: Vec<Skill> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| entry.file_name().to_str().is_some_and(valid_id))
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let file = skill_file(&dir)?;
+            let mut skill = describe(&dir, &file);
+            skill.active = active.contains(&skill.name);
+            Some(skill)
+        })
+        .take(MAX_LISTED)
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(skills)
+}
+
+/// Harnais qui lit un dossier de skills, d’après son chemin.
+fn origin_of(root: &Path) -> &'static str {
+    let text = root.to_string_lossy().replace('\\', "/");
+    if text.contains("/.claude/") {
+        "Claude Code"
+    } else if text.contains("/.codex/") || std::env::var_os("CODEX_HOME").is_some_and(|codex| root.starts_with(codex)) {
+        "Codex"
+    } else if text.contains("/.agents/") {
+        "Agents"
+    } else {
+        "OpenCode"
+    }
+}
+
+/// Dossier montré à l’utilisateur : `~` pour le dossier personnel.
+fn shown_folder(root: &Path, home: &Option<PathBuf>) -> String {
+    match home.as_ref().and_then(|home| root.strip_prefix(home).ok()) {
+        Some(relative) => format!("~/{}", relative.to_string_lossy().replace('\\', "/")),
+        None => root.to_string_lossy().into_owned(),
+    }
+}
+
+/// Skills que les harnais trouvent déjà sur le poste pour le dossier de l’espace, en lecture seule. Un nom déjà vu
+/// dans un dossier lu avant n’est pas repris, comme pour le harnais.
+pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
+    let in_space: HashSet<String> =
+        space_skills(space).unwrap_or_default().into_iter().map(|skill| skill.name).collect();
+    let mut seen = HashSet::new();
+    let mut skills = Vec::new();
+    for root in skill_roots(&space.root, home) {
+        let Ok(entries) = fs::read_dir(&root) else { continue };
+        for entry in entries.flatten().take(MAX_LISTED) {
+            // Un skill installé par lien symbolique (gestionnaire de paquets) reste un skill du poste.
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let file = dir.join(SKILL_FILE);
+            if !file.is_file() {
+                continue;
+            }
+            let mut skill = describe(&dir, &file);
+            if !seen.insert(skill.name.clone()) {
+                continue;
+            }
+            skill.origin = Some(origin_of(&root).to_string());
+            skill.folder = Some(shown_folder(&root, home));
+            skill.in_space = in_space.contains(&import_name(&dir, &file));
+            skills.push(skill);
+            if skills.len() >= MAX_LISTED {
+                return skills;
+            }
+        }
+    }
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
+}
+
+/// Un dossier de skill que l’interface peut lire : un skill de l’espace, ou un skill d’un dossier que lit un harnais.
+fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
+    let refused = || AppError::new("Ce dossier n’est pas un skill connu d’Alfred.");
+    let parent = dir.parent().ok_or_else(refused)?;
+    let parent = parent.canonicalize().map_err(|_| refused())?;
+    let known = std::iter::once(space.root.join(SKILLS_DIR))
+        .chain(skill_roots(&space.root, home))
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| root == parent);
+    if !known || dir.file_name().is_none() || !dir.join(SKILL_FILE).is_file() {
+        return Err(refused());
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// Fiche d’un skill : son `SKILL.md` (coupé au-delà de 256 Kio) et ses fichiers (500 au plus), sans liens symboliques.
+fn read(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<Value> {
+    let dir = readable_dir(space, home, dir)?;
+    let file = dir.join(SKILL_FILE);
+    let size = fs::metadata(&file)?.len();
+    let body = read_head(&file, BODY_BYTES).ok_or_else(|| AppError::new("Le fichier SKILL.md est illisible."))?;
+    let mut files = Vec::new();
+    let mut pending = vec![dir.clone()];
+    let mut complete = true;
+    'walk: while let Some(folder) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else { continue };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            if SKIPPED.iter().any(|skipped| name == *skipped) {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                if files.len() >= MAX_FILES_SHOWN {
+                    complete = false;
+                    break 'walk;
+                }
+                let path = entry.path();
+                let relative = path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                files.push(json!({ "path": relative, "size": entry.metadata().map(|meta| meta.len()).unwrap_or(0) }));
+            }
+        }
+    }
+    files.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Ok(json!({ "body": body, "truncated": size > BODY_BYTES, "files": files, "complete": complete }))
+}
+
+/// Nom du skill une fois dans l’espace : le `name` de son en-tête s’il est un identifiant valable, sinon le nom de
+/// son dossier, mis en minuscules et en tirets.
+fn import_name(dir: &Path, file: &Path) -> String {
+    read_head(file, HEAD_BYTES)
+        .as_deref()
+        .and_then(header_name)
+        .filter(|name| valid_id(name))
+        .unwrap_or_else(|| slug(&dir.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+/// Copie `from` dans `to`, sans liens symboliques ni fichiers système, dans les limites de l’import.
+fn copy_bounded(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> AppResult<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if SKIPPED.iter().any(|skipped| name == *skipped) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_bounded(&entry.path(), &to.join(&name), files, bytes)?;
+        } else if kind.is_file() {
+            *files += 1;
+            *bytes += entry.metadata()?.len();
+            if *files > MAX_IMPORT_FILES || *bytes > MAX_IMPORT_BYTES {
+                return Err(AppError::new(format!(
+                    "Ce skill est trop gros pour être importé : {MAX_IMPORT_FILES} fichiers et 1 Go au plus."
+                )));
+            }
+            fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Importe le skill du dossier `from` dans `<espace>/skills/<nom>/`. Refuse un dossier sans `SKILL.md`, un nom déjà
+/// pris, un dossier qui contient l’espace. Les liens symboliques ne sont pas copiés. La copie se fait à côté, puis
+/// prend son nom : un échec ne laisse pas de skill à moitié. Le skill importé est inactif.
+pub fn import(space: &Space, from: &Path) -> AppResult<Skill> {
+    if !from.is_absolute() || !from.is_dir() {
+        return Err(AppError::new("Le dossier du skill est introuvable."));
+    }
+    let Some(file) = skill_file(from) else {
+        return Err(AppError::new(
+            "Ce dossier n’est pas un skill : il n’a pas de fichier SKILL.md (avec un en-tête name et description).",
+        ));
+    };
+    let source = from.canonicalize()?;
+    let root = space.root.canonicalize()?;
+    if root.starts_with(&source) {
+        return Err(AppError::new("Ce dossier contient l’espace de travail : il ne peut pas être importé comme skill."));
+    }
+    let skills = space.root.join(SKILLS_DIR);
+    if source.parent().is_some_and(|parent| skills.canonicalize().is_ok_and(|skills| skills == parent)) {
+        return Err(AppError::new("Ce skill est déjà dans l’espace de travail."));
+    }
+    let name = import_name(from, &file);
+    let target = skills.join(&name);
+    if target.exists() {
+        return Err(AppError::new(format!("Un skill « {name} » est déjà dans l’espace de travail.")));
+    }
+    fs::create_dir_all(&skills)?;
+    let staging = skills.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
+    let copied = copy_bounded(from, &staging, &mut 0, &mut 0).and_then(|()| Ok(fs::rename(&staging, &target)?));
+    if let Err(error) = copied {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    let file = target.join(SKILL_FILE);
+    Ok(describe(&target, &file))
+}
+
+fn existing(space: &Space, name: &str) -> AppResult<PathBuf> {
+    let dir = space.root.join(SKILLS_DIR).join(name);
+    if !valid_id(name) || skill_file(&dir).is_none() {
+        return Err(AppError::new(format!("Le skill « {name} » n’est pas dans l’espace de travail.")));
+    }
+    Ok(dir)
+}
+
+/// Active ou désactive un skill de l’espace.
+pub fn set_active(space: &Space, name: &str, active: bool) -> AppResult<()> {
+    existing(space, name)?;
+    let mut manifest = space.manifest()?;
+    let present = manifest.active_skills.iter().any(|skill| skill == name);
+    if present == active {
+        return Ok(());
+    }
+    if active {
+        manifest.active_skills.push(name.to_string());
+        manifest.active_skills.sort();
+    } else {
+        manifest.active_skills.retain(|skill| skill != name);
+    }
+    space.write_manifest(&manifest)
+}
+
+/// Retire un skill de l’espace : son dossier part à la corbeille du système, d’où il se récupère.
+pub fn remove(space: &Space, name: &str) -> AppResult<()> {
+    let dir = existing(space, name)?;
+    trash::delete(&dir)
+        .map_err(|error| AppError::new(format!("Le skill « {name} » n’a pas pu aller à la corbeille : {error}")))?;
+    let mut manifest = space.manifest()?;
+    if manifest.active_skills.iter().any(|skill| skill == name) {
+        manifest.active_skills.retain(|skill| skill != name);
+        space.write_manifest(&manifest)?;
+    }
+    Ok(())
+}
+
+/// Consignes à ajouter à celles d’un agent qui travaille pour l’espace `space_dir` : la liste des skills actifs, avec
+/// le chemin de leur `SKILL.md`. `None` quand aucun n’est actif (ou que l’espace est illisible).
+pub fn instructions(space_dir: &Path) -> Option<String> {
+    let space = Space { root: space_dir.to_path_buf() };
+    let active: Vec<Skill> =
+        space_skills(&space).ok()?.into_iter().filter(|skill| skill.active).take(MAX_IN_INSTRUCTIONS).collect();
+    if active.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = active
+        .iter()
+        .map(|skill| match &skill.description {
+            Some(description) => format!("- {} : {} ({})", skill.name, description, skill.path),
+            None => format!("- {} ({})", skill.name, skill.path),
+        })
+        .collect();
+    Some(format!(
+        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier.\n{}",
+        lines.join("\n")
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_skill(dir: &Path, name: &str, description: &str) {
+        fs::create_dir_all(dir.join("scripts")).unwrap();
+        fs::write(dir.join(SKILL_FILE), format!("---\nname: {name}\ndescription: {description}\n---\n# {name}\nCorps")).unwrap();
+        fs::write(dir.join("scripts/run.sh"), "echo ok").unwrap();
+    }
+
+    fn space() -> (tempfile::TempDir, Space) {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        (dir, space)
+    }
+
+    #[test]
+    fn the_header_gives_the_name_and_the_description() {
+        let text = "---\nname: \"pptx-maison\"\ndescription: >\n  Crée des présentations\n  au format maison.\n---\nCorps";
+        assert_eq!(header_name(text).as_deref(), Some("pptx-maison"));
+        assert_eq!(header_description(text).as_deref(), Some("Crée des présentations au format maison."));
+        assert_eq!(header_name("Pas d’en-tête"), None);
+    }
+
+    #[test]
+    fn a_skill_is_imported_inactive_with_its_files_and_without_symlinks() {
+        let (dir, space) = space();
+        let source = dir.path().join("Mes Présentations");
+        write_skill(&source, "pptx-maison", "Crée des présentations");
+        fs::create_dir_all(source.join(".git")).unwrap();
+        fs::write(source.join(".git/HEAD"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", source.join("lien")).unwrap();
+
+        let skill = import(&space, &source).unwrap();
+        assert_eq!(skill.name, "pptx-maison", "le nom de l’en-tête l’emporte sur celui du dossier");
+        assert!(!skill.active);
+        let target = space.root.join("skills/pptx-maison");
+        assert!(target.join("scripts/run.sh").is_file());
+        assert!(!target.join(".git").exists());
+        assert!(fs::symlink_metadata(target.join("lien")).is_err(), "un lien symbolique n’est pas copié");
+        assert!(
+            !fs::read_dir(space.root.join("skills")).unwrap().flatten().any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".import")),
+            "la copie de travail a pris son nom"
+        );
+
+        let listed = space_skills(&space).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].description.as_deref(), Some("Crée des présentations"));
+        assert!(import(&space, &source).unwrap_err().message.contains("déjà"), "un nom pris est refusé");
+    }
+
+    #[test]
+    fn a_folder_without_skill_md_is_refused() {
+        let (dir, space) = space();
+        let source = dir.path().join("vide");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("README.md"), "Pas un skill").unwrap();
+        assert!(import(&space, &source).unwrap_err().message.contains("SKILL.md"));
+        assert!(!space.root.join("skills").join("vide").exists());
+        // L’espace lui-même, ou un dossier qui le contient, n’est jamais importé.
+        fs::write(dir.path().join(SKILL_FILE), "---\nname: tout\n---\n").unwrap();
+        assert!(import(&space, dir.path()).is_err());
+    }
+
+    #[test]
+    fn activation_is_kept_in_the_space_and_removal_forgets_it() {
+        let (_dir, space) = space();
+        write_skill(&space.root.join("skills/relire"), "relire", "Relit un texte");
+        set_active(&space, "relire", true).unwrap();
+        assert_eq!(space.manifest().unwrap().active_skills, ["relire"]);
+        assert!(space_skills(&space).unwrap()[0].active);
+        set_active(&space, "relire", false).unwrap();
+        assert!(space.manifest().unwrap().active_skills.is_empty());
+        assert!(set_active(&space, "absent", true).is_err());
+        assert!(set_active(&space, "../relire", true).is_err());
+    }
+
+    #[test]
+    fn instructions_list_only_the_active_skills() {
+        let (_dir, space) = space();
+        assert_eq!(instructions(&space.root), None, "aucun skill : rien");
+        write_skill(&space.root.join("skills/relire"), "relire", "Relit un texte");
+        write_skill(&space.root.join("skills/pptx"), "pptx", "Crée des présentations");
+        assert_eq!(instructions(&space.root), None, "aucun skill actif : rien");
+        set_active(&space, "pptx", true).unwrap();
+        let text = instructions(&space.root).unwrap();
+        let path = space.root.join("skills/pptx/SKILL.md");
+        assert!(text.contains(&format!("- pptx : Crée des présentations ({})", path.display())), "{text}");
+        assert!(!text.contains("relire"));
+        assert!(text.contains("lis d’abord son SKILL.md"));
+    }
+
+    #[test]
+    fn local_skills_come_from_the_harness_folders_with_their_origin() {
+        let (dir, space) = space();
+        let home = Some(dir.path().join("maison"));
+        write_skill(&dir.path().join("maison/.claude/skills/relire"), "relire", "Relit");
+        write_skill(&dir.path().join("maison/.agents/skills/pptx"), "pptx", "Présente");
+        write_skill(&space.root.join(".claude/skills/local"), "local", "Du dossier");
+        write_skill(&space.root.join("skills/pptx"), "pptx", "Déjà là");
+        let local = local_skills(&space, &home);
+        let find = |name: &str| local.iter().find(|skill| skill.name == name).unwrap();
+        assert_eq!(find("relire").origin.as_deref(), Some("Claude Code"));
+        assert_eq!(find("relire").folder.as_deref(), Some("~/.claude/skills"));
+        assert_eq!(find("pptx").origin.as_deref(), Some("Agents"));
+        assert!(find("pptx").in_space);
+        assert!(!find("relire").in_space);
+        assert!(local.iter().any(|skill| skill.name == "local"));
+
+        // La fiche se lit pour un skill connu, jamais pour un dossier quelconque.
+        let card = read(&space, &home, Path::new(&find("relire").dir)).unwrap();
+        assert!(card["body"].as_str().unwrap().contains("Corps"));
+        assert_eq!(card["files"].as_array().unwrap().len(), 2);
+        let other = dir.path().join("ailleurs/skill");
+        write_skill(&other, "ailleurs", "Hors des dossiers");
+        assert!(read(&space, &home, &other).is_err());
+    }
+}
