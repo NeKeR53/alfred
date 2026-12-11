@@ -282,6 +282,101 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     Ok(id)
 }
 
+// Distribution par un marketplace. Tout passe par ces quatre fonctions (`bundle`, `pose`, `copy_skill`,
+// `bundle_warning`), pour qu’un gestionnaire de paquets (APM) puisse les remplacer sans toucher au reste.
+
+/// Dossier, dans un module publié (et donc installé), de la copie de son skill : `.skill/<nom>/`.
+pub const BUNDLE_DIR: &str = ".skill";
+
+/// Champ `skill` du `module.json` d’un dossier de module.
+fn skill_in(module_dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(module_dir.join("module.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value.get("skill")?.as_str().filter(|name| valid_id(name)).map(str::to_string)
+}
+
+/// Copie du skill livrée avec un module : son nom et son dossier, s’il y en a une.
+fn bundled(module_dir: &Path) -> Option<(String, PathBuf)> {
+    let name = skill_in(module_dir)?;
+    let dir = module_dir.join(BUNDLE_DIR).join(&name);
+    dir.join("SKILL.md").is_file().then_some((name, dir))
+}
+
+/// Copie un skill, sans liens symboliques ni fichiers système.
+pub fn copy_skill(from: &Path, to: &Path) -> AppResult<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if crate::module_lock::SKIPPED.iter().any(|skipped| name == *skipped) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_skill(&entry.path(), &to.join(&name))?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Publication : le dossier publié du module (`published`, dans le clone du marketplace) reçoit `.skill/<nom>/`, la
+/// copie du skill de l’espace sur lequel il s’appuie. Une copie plus ancienne est retirée d’abord ; un module sans
+/// skill n’en garde aucune. Refusé si le skill manque dans l’espace.
+pub fn bundle(space_root: &Path, published: &Path) -> AppResult<()> {
+    let old = published.join(BUNDLE_DIR);
+    if old.exists() {
+        fs::remove_dir_all(&old)?;
+    }
+    let Some(name) = skill_in(published) else { return Ok(()) };
+    let dir = skill_dir(space_root, &name).ok_or_else(|| {
+        AppError::new(format!(
+            "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui."
+        ))
+    })?;
+    copy_skill(&dir, &old.join(&name))
+}
+
+/// Installation ou mise à jour : le skill livré avec `staged` (copie du module prête à prendre sa place) et où le
+/// poser, `(copie livrée, skills/<nom>)`. `None` s’il n’y a rien à poser : pas de skill livré, ou un skill de ce nom
+/// déjà dans l’espace et gardé tel quel. Exception : un skill resté identique à celui livré avec la version installée
+/// (`previous`) suit la mise à jour.
+pub fn pose(space_root: &Path, staged: &Path, previous: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
+    let (name, source) = bundled(staged)?;
+    let target = space_root.join(SKILLS_DIR).join(&name);
+    if !target.exists() {
+        return Some((source, target));
+    }
+    let fingerprint = crate::module_lock::dir_fingerprint;
+    let current = fingerprint(&target);
+    let untouched = previous
+        .and_then(bundled)
+        .is_some_and(|(previous_name, previous_dir)| previous_name == name && fingerprint(&previous_dir) == current);
+    (untouched && fingerprint(&source) != current).then_some((source, target))
+}
+
+/// Avertissement pour la fiche du module : le skill de l’espace n’est pas celui livré avec le module (un skill de ce
+/// nom était déjà là, ou il a changé depuis), et il a été gardé tel quel.
+pub fn bundle_warning(space: &Space, module: &str) -> Option<String> {
+    let (name, delivered) = bundled(&space.module_dir(module))?;
+    let present = skill_dir(&space.root, &name)?;
+    let fingerprint = crate::module_lock::dir_fingerprint;
+    (fingerprint(&present) != fingerprint(&delivered)).then(|| {
+        format!(
+            "skills/{name}/ gardé tel quel : il diffère du skill livré."
+        )
+    })
+}
+
+/// Skill du module pour sa fiche : son nom et ce qu’il faut savoir (`check` et avertissement de livraison).
+pub fn overview(space: &Space, module: &str) -> Value {
+    let Some(name) = module_skill(space, module) else { return Value::Null };
+    let mut problems = space.module(module).map(|manifest| problems(&manifest)).unwrap_or_default();
+    problems.extend(bundle_warning(space, module));
+    serde_json::json!({ "name": name, "problems": problems })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -8,6 +8,7 @@ Quand : un skill de l’espace (`skills/<nom>/SKILL.md`) doit joindre un service
 3. Crée `modules/<id>/module.json` avec `"skill": "<nom>"`, `name`, `description` et `setup.welcome`, sans page. Plugins → Skills, « Créer un module pour ce skill », fait la même chose.
 4. Un script ne lit jamais de secret : il joint ses services par `import alfred` (`alfred.clients`), avec les comptes du module. Il tourne dans le dossier du skill.
 5. Lance `alfred check --module <id>` : un skill absent, un `alfred.skill.json` illisible ou une fonction refusée sont dans `structure`. Des pages viennent ensuite sur ce module (`alfred guide page`).
+6. Publié, le module emporte son skill (`.skill/<nom>/`), posé dans `skills/<nom>/` chez qui l’installe, sauf si un skill de ce nom y est déjà. N’écris jamais dans `.skill/`.
 
 ## Exemple complet
 

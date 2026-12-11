@@ -548,6 +548,22 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             ] satisfies DetailField[])
           : [],
       },
+      ...(module.skill
+        ? [
+            {
+              id: "skill",
+              title: "Skill",
+              fields: [
+                { id: "name", label: "Skill", value: module.skill.name },
+                ...module.skill.problems.map((problem, index) => ({
+                  id: `skill-problem-${index}`,
+                  label: "À savoir",
+                  value: problem,
+                })),
+              ] satisfies DetailField[],
+            },
+          ]
+        : []),
       {
         id: "dependencies",
         title: "Dépendances",

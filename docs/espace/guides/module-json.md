@@ -147,6 +147,8 @@ Ce que le skill expose est décrit dans `skills/<nom>/alfred.skill.json`, facult
 
 Rien de cela ne s’écrit dans `module.json` : Alfred l’ajoute à la lecture. Une fonction du module de même `id` passe avant celle du skill. Un script ne reçoit aucun secret : il joint ses services par `import alfred`, avec les comptes du module. `check` signale dans `structure` un skill absent, un `alfred.skill.json` illisible, un champ inconnu ou une fonction refusée (`file` hors du dossier du skill, `runtime` absent). Un skill dont un module se sert ne peut pas être retiré.
 
+Publié sur un marketplace, le module emporte une copie de son skill, rangée dans son dossier publié sous `.skill/<nom>/` ; un module dont le skill manque n’est pas publié. À l’installation et à la mise à jour, Alfred pose cette copie dans `skills/<nom>/`, dans la même opération que le module : tout, ou rien. Un skill de ce nom déjà dans l’espace est gardé tel quel, et la fiche du module le signale ; seul un skill resté tel qu’il avait été livré suit une mise à jour. N’écris jamais dans `.skill/` : c’est la copie livrée, pas le skill.
+
 ### Page agent : le champ `agent` d’une page
 
 ```json
