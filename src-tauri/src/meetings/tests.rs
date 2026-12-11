@@ -300,6 +300,26 @@ async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
     assert_eq!(set(Value::Null).await.unwrap()["people"], json!([]));
 }
 
+/// Porte d’écho désactivée : la séparation lit le son complet, même quand un `voices.wav` d’avant existe (il pouvait
+/// ne contenir que le bruit du son du système), et aucun `voices.wav` n’est refait depuis les pistes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_separation_reads_the_full_sound_while_the_echo_gate_is_off() {
+    let (_dir, state) = state();
+    let id = "20261211-070000-777777";
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    std::fs::write(dir(&state, id).join("voices.wav"), b"ancien").unwrap();
+    assert!(!capture::ECHO_GATE);
+    assert_eq!(separation_path(&state, id), audio_path(&state, id));
+    std::fs::remove_file(dir(&state, id).join("voices.wav")).unwrap();
+    let mut tracks = audio_file::create(&dir(&state, id).join("tracks.wav"), 2).unwrap();
+    for _ in 0..32_000 {
+        tracks.write_sample(1000i16).unwrap();
+    }
+    tracks.finalize().unwrap();
+    rebuild_voices(&state, id).await;
+    assert!(!dir(&state, id).join("voices.wav").exists());
+}
+
 #[test]
 fn the_export_carries_summary_actions_and_named_transcript() {
     let meeting = json!({

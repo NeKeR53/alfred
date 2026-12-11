@@ -157,12 +157,12 @@ pub fn audio_path(state: &AppState, id: &str) -> PathBuf {
     dir(state, id).join("audio.wav")
 }
 
-/// Le son où séparer les voix : `voices.wav` (sans l’écho des haut-parleurs, voir `capture::echo_gate`) pour une
-/// réunion enregistrée, sinon le son de la réunion (import, réunion d’avant). La transcription, elle, garde le son
-/// complet : rien n’est perdu quand l’utilisateur parle par-dessus la visio.
+/// Le son où séparer les voix. Porte d’écho désactivée ([`capture::ECHO_GATE`]) : le son complet, `audio.wav`, et un
+/// `voices.wav` déjà écrit est ignoré. Sinon, `voices.wav` (sans l’écho des haut-parleurs) quand il existe. La
+/// transcription garde toujours le son complet.
 pub fn separation_path(state: &AppState, id: &str) -> PathBuf {
     let voices = dir(state, id).join("voices.wav");
-    if voices.is_file() {
+    if capture::ECHO_GATE && voices.is_file() {
         voices
     } else {
         audio_path(state, id)
@@ -175,7 +175,7 @@ pub fn separation_path(state: &AppState, id: &str) -> PathBuf {
 async fn rebuild_voices(state: &Arc<AppState>, id: &str) {
     let folder = dir(state, id);
     let (tracks, voices) = (folder.join("tracks.wav"), folder.join("voices.wav"));
-    if voices.is_file() || !tracks.is_file() {
+    if !capture::ECHO_GATE || voices.is_file() || !tracks.is_file() {
         return;
     }
     let started = Instant::now();
@@ -590,8 +590,10 @@ async fn local_diarization(state: &Arc<AppState>) -> bool {
 /// la réunion (`changed` avec `speakers`) ; un locuteur sans nom est une voix à nommer. Rend la séparation à l’arrêt ;
 /// `None` après une panne, et la séparation finale reprend alors tout le son.
 async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -> Option<diarize::Live> {
-    // `voices.wav` : l’enregistreur l’écrit toujours, mais il peut ne pas encore exister à cet instant.
-    let mut live = diarize::Live::new(state.clone(), dir(&state, &id).join("voices.wav"));
+    // `voices.wav` (porte d’écho active seulement) : l’enregistreur l’écrit toujours, mais il peut ne pas encore
+    // exister à cet instant.
+    let wav = if capture::ECHO_GATE { dir(&state, &id).join("voices.wav") } else { audio_path(&state, &id) };
+    let mut live = diarize::Live::new(state.clone(), wav);
     loop {
         let wake = Instant::now() + LIVE_EVERY;
         while Instant::now() < wake {
@@ -721,7 +723,7 @@ fn after_recording(
 fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool, chunks: &mpsc::UnboundedSender<Chunk>) -> Result<(), String> {
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
-    let mut voices = audio_file::create(&dir(state, id).join("voices.wav"), 1)?;
+    let mut voices = if capture::ECHO_GATE { Some(audio_file::create(&dir(state, id).join("voices.wav"), 1)?) } else { None };
     let mut gate = capture::EchoGate::default();
     let mut gated_out = Vec::new();
     let mut chunker = Chunker::new();
@@ -736,10 +738,14 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         let (mic, other) = capture::drain(&opened.mic, system.as_ref());
         let mixed = capture::mix(&mic, &other);
         gated_out.clear();
-        gate.push(&mic, &other, &mixed, &mut gated_out);
+        if voices.is_some() {
+            gate.push(&mic, &other, &mixed, &mut gated_out);
+        }
         let mut write = || -> Result<(), hound::Error> {
-            for sample in &gated_out {
-                voices.write_sample(audio_file::to_i16(*sample))?;
+            if let Some(voices) = voices.as_mut() {
+                for sample in &gated_out {
+                    voices.write_sample(audio_file::to_i16(*sample))?;
+                }
             }
             for (i, sample) in mixed.iter().enumerate() {
                 mix.write_sample(audio_file::to_i16(*sample))?;
@@ -758,7 +764,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         let done = chunker.push(&mixed);
         if !done.is_empty() || last_flush.elapsed() > Duration::from_secs(5) {
             // Le morceau doit être sur le disque avant que la transcription le relise.
-            if let Err(error) = mix.flush().and_then(|()| tracks.flush()).and_then(|()| voices.flush()) {
+            if let Err(error) = mix.flush().and_then(|()| tracks.flush()).and_then(|()| voices.as_mut().map_or(Ok(()), |v| v.flush())) {
                 break Err(format!("écriture du son impossible : {error}"));
             }
             last_flush = Instant::now();
@@ -777,11 +783,16 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         }
     };
     opened.stop();
-    gated_out.clear();
-    gate.finish(&mut gated_out);
-    let tail: Result<(), hound::Error> = gated_out.iter().try_for_each(|sample| voices.write_sample(audio_file::to_i16(*sample)));
+    let voices_done: Result<(), hound::Error> = match voices {
+        Some(mut voices) => {
+            gated_out.clear();
+            gate.finish(&mut gated_out);
+            gated_out.iter().try_for_each(|sample| voices.write_sample(audio_file::to_i16(*sample))).and_then(|()| voices.finalize())
+        }
+        None => Ok(()),
+    };
     let last = chunker.finish();
-    let finalized = tail.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).and_then(|()| voices.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
+    let finalized = voices_done.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
     if let Some(chunk) = last {
         let _ = chunks.send(chunk);
     }
@@ -791,12 +802,20 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     diarize::journal(
         &dir(state, id),
         &format!(
-            "Enregistrement : {:.0} s, son du système {}, écho retiré sur {} blocs de 10 ms sur {} ({:.1} %)",
+            "Enregistrement : {:.0} s, son du système {}, {}. {}",
             total as f64 / SAMPLE_RATE as f64,
             if system.is_some() { "enregistré" } else { "absent" },
-            gate.gated,
-            gate.blocks,
-            if gate.blocks == 0 { 0.0 } else { gate.gated as f64 * 100.0 / gate.blocks as f64 }
+            if capture::ECHO_GATE {
+                format!(
+                    "écho retiré sur {} blocs de 10 ms sur {} ({:.1} %)",
+                    gate.gated,
+                    gate.blocks,
+                    if gate.blocks == 0 { 0.0 } else { gate.gated as f64 * 100.0 / gate.blocks as f64 }
+                )
+            } else {
+                "porte d’écho désactivée".to_string()
+            },
+            diarize::track_levels(&audio_file::read_energies(&dir(state, id).join("tracks.wav"), 0, diarize::FRAME_SAMPLES).unwrap_or_default())
         ),
     );
     // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend

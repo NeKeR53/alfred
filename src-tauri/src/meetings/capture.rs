@@ -187,6 +187,12 @@ pub fn mix(mic: &[f32], system: &[f32]) -> Vec<f32> {
     mic.iter().zip(system).map(|(a, b)| (a + b).clamp(-1.0, 1.0)).collect()
 }
 
+/// La porte d’écho est désactivée : sous Windows, le son du système (loopback) n’est presque jamais muet (souffle,
+/// bruit de confort de la visio, autres applications), il dépassait `ECHO_LEVEL` en continu, et la porte remplaçait
+/// alors la voix du micro par ce bruit : la séparation ne trouvait plus aucune voix. À reprendre : plancher de bruit
+/// de chaque piste, et écho reconnu par la corrélation du micro avec le son du système, pas par le seul niveau.
+/// Désactivée, `voices.wav` n’est ni écrit ni refait, et la séparation lit le son complet (`audio.wav`).
+pub const ECHO_GATE: bool = false;
 /// Niveau (RMS) au-dessus duquel le son du système est actif : quelqu’un parle dans la visio.
 pub const ECHO_LEVEL: f32 = 0.005;
 /// Sans casque, la voix de la visio sort des haut-parleurs et revient dans le micro, en retard et colorée : le mélange

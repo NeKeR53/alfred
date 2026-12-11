@@ -60,7 +60,7 @@ const STEP: f64 = 2.0;
 const SPAN: f64 = 120.0;
 /// Parole seule nécessaire pour une empreinte.
 const MIN_EXCLUSIVE: f32 = 1.0;
-const FRAME_SAMPLES: usize = 270;
+pub const FRAME_SAMPLES: usize = 270;
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Séparation des voix : {error}"))
@@ -242,13 +242,44 @@ pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 /// Une voix vient du micro quand son énergie y est au moins `SOURCE_RATIO` fois celle du son du système sur les images
 /// où elle parle (et l’inverse pour le son du système) ; entre les deux, sa source reste inconnue.
 pub const SOURCE_RATIO: f32 = 4.0;
+/// Le marquage micro / son du système est désactivé : comme la porte d’écho ([`super::capture::ECHO_GATE`]), il compare
+/// des niveaux sans tenir compte du bruit de fond de chaque piste, que le son du système a presque toujours sous
+/// Windows. Désactivé, toutes les sources restent inconnues et le regroupement ne sépare rien d’office. À reprendre
+/// avec le plancher de bruit de chaque piste ([`track_levels`] le mesure dans le journal).
+pub const SOURCES: bool = false;
+
 /// Énergie (moyenne des carrés) sous laquelle le son du système est muet : sans lui, toutes les sources restent
 /// inconnues et le regroupement ne change pas.
 const SILENT_SYSTEM: f32 = 1e-8;
 
 /// La source de chaque fenêtre-locuteur, d’après l’énergie des deux pistes (`audio_file::read_energies`, images de
-/// 270 échantillons depuis le début du son). Sans pistes ou sans son du système, rien ne change (source inconnue).
+/// 270 échantillons depuis le début du son). Marquage désactivé ([`SOURCES`]), sans pistes ou sans son du système :
+/// rien ne change (source inconnue).
 pub fn assign_sources(locals: &mut [LocalSpeaker], energies: &[(f32, f32)]) {
+    if SOURCES {
+        classify_sources(locals, energies);
+    } else {
+        locals.iter_mut().for_each(|local| local.source = Source::Unknown);
+    }
+}
+
+/// Le niveau des deux pistes, pour le journal : RMS médian et plancher de bruit (10e centile) du micro et du son du
+/// système, sur les images de 270 échantillons de `tracks.wav`. Sans pistes : « pistes absentes ».
+pub fn track_levels(energies: &[(f32, f32)]) -> String {
+    if energies.is_empty() {
+        return "pistes absentes".to_string();
+    }
+    let levels = |pick: fn(&(f32, f32)) -> f32| {
+        let mut rms: Vec<f32> = energies.iter().map(|e| pick(e).max(0.0).sqrt()).collect();
+        rms.sort_by(f32::total_cmp);
+        let at = |q: f32| rms[((rms.len() - 1) as f32 * q) as usize];
+        format!("RMS médian {:.4}, plancher (10e centile) {:.4}", at(0.5), at(0.1))
+    };
+    format!("micro : {} ; son du système : {}", levels(|e| e.0), levels(|e| e.1))
+}
+
+/// Le marquage lui-même, d’après le rapport des énergies ([`SOURCE_RATIO`]).
+fn classify_sources(locals: &mut [LocalSpeaker], energies: &[(f32, f32)]) {
     if !energies.iter().any(|(_, system)| *system > SILENT_SYSTEM) {
         locals.iter_mut().for_each(|local| local.source = Source::Unknown);
         return;
@@ -352,7 +383,7 @@ pub fn journal(dir: &Path, line: &str) {
 }
 
 /// La ligne du journal d’une séparation complète : locuteurs, temps de parole et source de chacun.
-fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_groups: Option<usize>, elapsed: std::time::Duration) {
+fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_groups: Option<usize>, elapsed: std::time::Duration, levels: &str) {
     let count = separation.diarization.embeddings.len();
     let mut speech = vec![0f64; count];
     for turn in &separation.diarization.turns {
@@ -366,7 +397,7 @@ fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_group
     journal(
         dir,
         &format!(
-            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. {}",
+            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. Pistes : {levels}. {}",
             separation.locals,
             separation.embeddings,
             separation.groups_before,
@@ -555,7 +586,8 @@ impl Diarizer for Local {
                 let energies = super::audio_file::read_energies(&tracks_of(&wav), 0, FRAME_SAMPLES).unwrap_or_default();
                 assign_sources(&mut locals, &energies);
                 let separation = separate(locals, duration, participants);
-                journal_separation(&dir, &format!("Séparation complète ({})", wav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), &separation, participants, started.elapsed());
+                let levels = track_levels(&energies);
+                journal_separation(&dir, &format!("Séparation complète ({})", wav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), &separation, participants, started.elapsed(), &levels);
                 separation.diarization
             }))
         })
@@ -630,7 +662,7 @@ impl Live {
         journal(
             &self.dir(),
             &format!(
-                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s",
+                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. Pistes : {}",
                 pass.embeddings,
                 pass.groups_before,
                 pass.groups_after,
@@ -640,7 +672,8 @@ impl Live {
                 sources[0],
                 sources[1],
                 sources[2],
-                started.elapsed().as_secs_f64()
+                started.elapsed().as_secs_f64(),
+                track_levels(&self.energies)
             ),
         );
         Ok(Some(diarization))
@@ -655,7 +688,8 @@ impl Live {
         let dir = self.dir();
         let participants = self.tracker.max_groups;
         let separation = separate(self.tracker.into_locals(), duration, participants);
-        journal_separation(&dir, "Séparation finale", &separation, participants, started.elapsed());
+        let levels = track_levels(&self.energies);
+        journal_separation(&dir, "Séparation finale", &separation, participants, started.elapsed(), &levels);
         Ok(separation.diarization)
     }
 }
@@ -719,15 +753,31 @@ mod tests {
         let mut locals = vec![local(0, 4), local(5, 9), local(3, 6)];
         // Images 0-4 : le micro ; 5-9 : le son du système (avec un peu d’écho dans le micro).
         let mut energies: Vec<(f32, f32)> = (0..12).map(|i| if i <= 4 { (0.01, 0.0) } else { (0.001, 0.02) }).collect();
-        assign_sources(&mut locals, &energies);
+        // Le marquage, gardé pour le jour où il tiendra compte du bruit de fond.
+        classify_sources(&mut locals, &energies);
         assert_eq!(locals.iter().map(|l| l.source).collect::<Vec<_>>(), vec![Source::Mic, Source::System, Source::Unknown]);
+        // Désactivé : tout reste inconnu, le regroupement ne sépare rien d’office.
+        assert!(!SOURCES);
+        assign_sources(&mut locals, &energies);
+        assert!(locals.iter().all(|l| l.source == Source::Unknown));
         // Sans son du système : tout reste inconnu.
         energies.iter_mut().for_each(|e| e.1 = 0.0);
-        assign_sources(&mut locals, &energies);
+        classify_sources(&mut locals, &energies);
         assert!(locals.iter().all(|l| l.source == Source::Unknown));
         // Sans pistes (import) : de même.
-        assign_sources(&mut locals, &[]);
+        classify_sources(&mut locals, &[]);
         assert!(locals.iter().all(|l| l.source == Source::Unknown));
+    }
+
+    #[test]
+    fn the_journal_gives_the_median_and_floor_of_each_track() {
+        // Micro : RMS 0,1 sur 9 images, 0,01 sur 1 ; système : bruit constant de RMS 0,02.
+        let energies: Vec<(f32, f32)> = (0..10).map(|i| (if i == 0 { 1e-4 } else { 1e-2 }, 4e-4)).collect();
+        assert_eq!(
+            track_levels(&energies),
+            "micro : RMS médian 0.1000, plancher (10e centile) 0.0100 ; son du système : RMS médian 0.0200, plancher (10e centile) 0.0200"
+        );
+        assert_eq!(track_levels(&[]), "pistes absentes");
     }
 
     /// Bout à bout sur les vrais modèles, s’ils sont dans le cache de Hugging Face, et un son de test :
