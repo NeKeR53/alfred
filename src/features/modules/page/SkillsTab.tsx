@@ -1,6 +1,7 @@
 /**
  * Onglet Skills de la page Plugins (recette « Liste et fiche ») : les skills de l’espace, puis ceux que les harnais
- * trouvent déjà sur le poste, une ligne chacun ; la fiche dans le panneau de détail (SKILL.md, fichiers, état).
+ * trouvent déjà sur le poste, une ligne chacun, avec l’interrupteur « Actif » (grisé pour un skill du poste, à importer
+ * d’abord) ; la fiche dans le panneau de détail (SKILL.md, fichiers, état).
  *
  * Chemin de chargement : la liste vient de `useSkills` (une commande locale, lue au premier affichage puis à chaque
  * changement) ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
@@ -113,7 +114,15 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     { id: "name", label: "Nom" },
     { id: "description", label: "Description" },
     { id: "origin", label: "Origine" },
-    { id: "status", label: "État", type: "status", statuses: SKILL_STATUS },
+    {
+      id: "active",
+      label: "Actif",
+      switch: {
+        label: (row) => `Activer ${row.name}`,
+        onChange: (row, next) => toggleSkill(row.skill, next),
+        isDisabled: (row) => row.local,
+      },
+    },
   ];
   const origins = [...new Set((rows ?? []).map((row) => row.origin))].map((origin) => ({ id: origin, label: origin }));
 
@@ -130,7 +139,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       search={{ label: "les skills" }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ skills: row?.id ?? null })}
-      rowActions={(row) => skillActions(row, false).filter((action) => action.id !== "copy")}
+      rowActions={(row) => skillActions(row, false).filter((action) => action.id === "import")}
       actions={[
         {
           id: "import",

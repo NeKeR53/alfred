@@ -91,8 +91,11 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
   const grid = await screen.findByRole("grid", { name: /Skills/ });
   const space = within(grid).getByRole("row", { name: /pptx-maison/ });
   expect(space).toHaveTextContent("Espace de travail");
-  expect(space).toHaveTextContent("Actif");
-  expect(within(grid).getByRole("row", { name: /relire/ })).toHaveTextContent("Claude Code · ~/.claude/skills");
+  expect(within(space).getByRole("switch", { name: "Activer pptx-maison" })).toBeChecked();
+  const local = within(grid).getByRole("row", { name: /relire/ });
+  expect(local).toHaveTextContent("Claude Code · ~/.claude/skills");
+  // Un skill du poste s’importe d’abord : son interrupteur est grisé.
+  expect(within(local).getByRole("switch", { name: "Activer relire" })).toBeDisabled();
   await user.click(space);
   const card = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(card).findByRole("heading", { name: "Utilisation" })).toBeInTheDocument();
@@ -106,6 +109,30 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
     }),
   );
   expect(useSkills.getState().list?.space[0]?.active).toBe(false);
+});
+
+it("bascule un skill par l’interrupteur de sa ligne, sans ouvrir la fiche, et revient si le cœur refuse", async () => {
+  const user = userEvent.setup();
+  renderTab();
+  const grid = await screen.findByRole("grid", { name: /Skills/ });
+  const toggle = within(grid).getByRole("switch", { name: "Activer pptx-maison" });
+  let refuse!: (error: Error) => void;
+  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+    calls.push({ command, args });
+    if (command === "skills.setActive") return new Promise((_, reject) => (refuse = reject));
+    return null;
+  });
+  await user.click(toggle);
+  // Effet immédiat, en cours, et la ligne n’est pas choisie.
+  expect(toggle).not.toBeChecked();
+  expect(useModulesPage.getState().skills).toBeNull();
+  expect(calls.find((call) => call.command === "skills.setActive")?.args).toEqual({
+    name: "pptx-maison",
+    active: false,
+  });
+  refuse(new Error("alfred.json en lecture seule"));
+  await waitFor(() => expect(toggle).toBeChecked());
+  expect(useSkills.getState().list?.space[0]?.active).toBe(true);
 });
 
 it("s’affiche tout de suite quand la lecture des skills ne répond jamais", async () => {
