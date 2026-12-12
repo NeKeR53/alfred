@@ -61,6 +61,9 @@ pub struct Skill {
     /// Skill de l’espace : les modules qui s’appuient sur lui (`skill` de leur `module.json`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<String>,
+    /// Skill de l’espace livré par un module importé (sa copie `.skill/<nom>/`) : ce module.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivered_by: Option<String>,
     /// Skill de l’espace venu d’APM : « APM », et le paquet qui l’a posé (`.alfred/apm/`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -145,6 +148,7 @@ fn describe(dir: &Path, file: &Path) -> Skill {
         folder: None,
         in_space: false,
         modules: Vec::new(),
+        delivered_by: None,
         source: None,
         package: None,
         marketplace: None,
@@ -200,6 +204,11 @@ pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
     for skill in &mut skills {
         skill.active = active.contains(&skill.name);
         skill.modules = modules.remove(&skill.name).unwrap_or_default();
+        skill.delivered_by = skill
+            .modules
+            .iter()
+            .find(|module| crate::skill_modules::delivered(space, module).as_deref() == Some(skill.name.as_str()))
+            .cloned();
     }
     skills.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(skills)

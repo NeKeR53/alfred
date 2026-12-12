@@ -326,6 +326,13 @@ fn bundled(module_dir: &Path) -> Option<(String, PathBuf)> {
     dir.join("SKILL.md").is_file().then_some((name, dir))
 }
 
+/// Le skill qu’un module a livré à l’import (sa copie `.skill/<nom>/`), s’il est celui de l’espace. Un skill de ce
+/// nom gardé tel quel (déjà là, ou changé depuis) n’est pas livré par le module (`bundle_warning`).
+pub fn delivered(space: &Space, module: &str) -> Option<String> {
+    let (name, _) = bundled(&space.module_dir(module))?;
+    bundle_warning(space, module).is_none().then_some(name)
+}
+
 /// Copie un skill, sans liens symboliques ni fichiers système.
 pub fn copy_skill(from: &Path, to: &Path) -> AppResult<()> {
     fs::create_dir_all(to)?;

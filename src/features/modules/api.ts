@@ -92,6 +92,8 @@ export interface CatalogModule {
   extends?: string | null;
   /** Modules dont celui-ci utilise les fonctions et les clients. */
   requires?: Requirement[];
+  /** Skill sur lequel le module s’appuie, livré avec lui à l’import (`skills/<nom>/`). */
+  skill?: string | null;
   /** Dépendances que l’installation pose ou met à jour, depuis le même marketplace. */
   dependencies?: DependencyStep[];
   /** Ce qui empêche l’installation (dépendance introuvable, trop ancienne…). */

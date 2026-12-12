@@ -283,6 +283,9 @@ export function InstallDialog({
           </Alert>
         ) : null}
         {module.description ? <Text>{module.description}</Text> : null}
+        {module.skill ? (
+          <Text>{`Livre le skill ${module.skill}. Il rejoint les skills de l’espace, inactif ; un skill de ce nom déjà là est gardé tel quel.`}</Text>
+        ) : null}
         <DependencySteps steps={module.dependencies ?? []} />
         <section aria-label="Accès demandés">
           <Stack gap="xs">

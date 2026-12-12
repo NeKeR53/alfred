@@ -1186,6 +1186,8 @@ fn describe(manifest: &ModuleManifest) -> Value {
             "id": function.id, "description": function.description, "tool": function.tool, "effect": function.effect,
         })).collect::<Vec<_>>(),
         "requires": manifest.requires,
+        // Skill sur lequel le module s’appuie, livré avec lui (`skills/<nom>/` à l’import).
+        "skill": manifest.skill,
         "clients": manifest.clients,
         "webhooks": manifest.webhooks,
         "schedules": manifest.schedules,
@@ -2940,6 +2942,11 @@ mod tests {
         assert_eq!(reader_space.module("bonjour").unwrap().functions[0].id, "saluer");
         assert_eq!(skill_warning(&reader_space), None);
         assert!(crate::skill_modules::problems(&reader_space.module("bonjour").unwrap()).is_empty());
+        // Le catalogue dit le skill que livre le module, et la liste des skills, le module qui l’a livré.
+        let catalog = call(&reader, "marketplace.modules", json!({ "id": "marketplace" })).await.unwrap();
+        assert!(catalog.to_string().contains("\"skill\":\"bonjour\""), "{catalog}");
+        let listed = crate::skills::space_skills(&reader_space).unwrap();
+        assert_eq!(listed.iter().find(|skill| skill.name == "bonjour").unwrap().delivered_by.as_deref(), Some("bonjour"));
 
         // Poste C, avec son propre skill « bonjour » : gardé tel quel, et la fiche du module le dit.
         let (other, other_space) = desk(root.path(), "autre");
@@ -2952,6 +2959,8 @@ mod tests {
         assert!(!own.join("scripts").exists());
         let warning = skill_warning(&other_space).unwrap();
         assert!(warning.contains("gardé tel quel"), "{warning}");
+        let listed = crate::skills::space_skills(&other_space).unwrap();
+        assert_eq!(listed.iter().find(|skill| skill.name == "bonjour").unwrap().delivered_by, None, "le sien, pas celui du module");
         let overview = crate::modules_overview::overview(&other).unwrap();
         let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
         assert_eq!(row["skill"]["name"], "bonjour");

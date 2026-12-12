@@ -20,7 +20,7 @@ const icon = { size: 16, "aria-hidden": true } as const;
 
 type Mode = "marketplace" | "repo";
 
-interface Outcome {
+export interface Outcome {
   tone: "success" | "danger" | "warning";
   title: string;
   text: string;
@@ -37,7 +37,7 @@ interface Offer {
   skill: string;
 }
 
-function installedOutcome(source: string, result: ApmInstalled): Outcome {
+export function installedOutcome(source: string, result: ApmInstalled): Outcome {
   if (!result.skills.length)
     return { tone: "warning", title: "Rien de nouveau", text: `${source} est déjà installé dans l’espace de travail.` };
   const names = result.skills.join(", ");
@@ -52,7 +52,7 @@ function installedOutcome(source: string, result: ApmInstalled): Outcome {
   };
 }
 
-function failedOutcome(error: unknown): Outcome {
+export function failedOutcome(error: unknown): Outcome {
   const detail = (error as { detail?: { scan?: boolean } } | undefined)?.detail;
   return detail?.scan
     ? {

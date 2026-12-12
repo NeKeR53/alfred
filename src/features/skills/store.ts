@@ -33,6 +33,8 @@ export interface Skill {
   package?: string;
   /** Skill APM : le marketplace de skills d’où il vient. */
   marketplace?: string;
+  /** Skill de l’espace livré par un module importé : ce module. */
+  deliveredBy?: string;
 }
 
 export interface SkillsList {
