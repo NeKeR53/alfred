@@ -615,6 +615,8 @@ pub struct Update {
     pub scripts: Vec<String>,
     /// Fichiers changés sur place depuis l’installation : la mise à jour ne passe pas.
     pub modified: Vec<String>,
+    /// Politique du paquet : la plus stricte de celles de ses skills (`update_policy`).
+    pub policy: Option<crate::update_policy::Policy>,
 }
 
 impl Update {
@@ -831,6 +833,13 @@ fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
     fs::rename(&project, &swap)?;
     fs::rename(&previous, &project)?;
     fs::rename(&swap, &previous)?;
+    // Un skill en Automatique passe en Manuelle : la version écartée ne revient pas à la vérification suivante.
+    for package in packages(&project)? {
+        for skill in &package.skills {
+            let policy = crate::update_policy::of_skill(state, space, skill, package.marketplace.as_deref());
+            crate::update_policy::hold_after_rollback(space, "skills", skill, policy)?;
+        }
+    }
     crate::functions::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
     Ok(())
 }
@@ -843,7 +852,7 @@ fn read_updates(space: &Space) -> Value {
     fs::read_to_string(updates_path(space))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_else(|| json!({ "pending": [], "kept": [], "checkedAt": null }))
+        .unwrap_or_else(|| json!({ "pending": [], "kept": [], "held": [], "checkedAt": null }))
 }
 
 fn now_seconds() -> u64 {
@@ -854,13 +863,27 @@ fn now_seconds() -> u64 {
 /// attendent l’accord (`pending`). Un paquet changé sur place n’est jamais mis à jour (`kept`).
 pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
     let updates = pending(state, space)?;
+    let marketplaces: BTreeMap<String, Option<String>> =
+        packages(&project_dir(space))?.into_iter().map(|package| (package.key, package.marketplace)).collect();
     let mut waiting = Vec::new();
     let mut kept = Vec::new();
+    let mut held = Vec::new();
     let mut applied = Vec::new();
-    for update in updates {
+    for mut update in updates {
+        let marketplace = marketplaces.get(&update.package).cloned().flatten();
+        let policy = update
+            .skills
+            .iter()
+            .map(|skill| crate::update_policy::of_skill(state, space, skill, marketplace.as_deref()))
+            .min()
+            .unwrap_or_else(|| crate::update_policy::of_marketplace(state, "skills", marketplace.as_deref()));
+        update.policy = Some(policy);
         if !update.modified.is_empty() {
             kept.push(update);
-        } else if update.needs_approval() {
+        } else if policy == crate::update_policy::Policy::Blocked {
+            // Bloquée : la version existe, rien n’est appliqué.
+            held.push(update);
+        } else if policy == crate::update_policy::Policy::Manual || update.needs_approval() {
             waiting.push(update);
         } else {
             match apply(state, space, &update.package) {
@@ -882,7 +905,7 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
             }
         }
     }
-    let saved = json!({ "pending": waiting, "kept": kept, "applied": applied, "checkedAt": now_seconds() });
+    let saved = json!({ "pending": waiting, "kept": kept, "held": held, "applied": applied, "checkedAt": now_seconds() });
     fs::create_dir_all(space.local_dir())?;
     fs::write(updates_path(space), serde_json::to_string_pretty(&saved)?)?;
     Ok(saved)
@@ -903,7 +926,11 @@ fn accept(state: &AppState, space: &Space, key: &str) -> AppResult<Value> {
         &format!("apm/{key}"),
         true,
         None,
-        "Mise à jour acceptée (fonctions changées)",
+        &if update["functions"].as_array().is_some_and(|list| !list.is_empty()) || update["scripts"].as_array().is_some_and(|list| !list.is_empty()) {
+            format!("Mise à jour acceptée ({} → {}, fonctions changées)", update["from"].as_str().unwrap_or(""), update["to"].as_str().unwrap_or(""))
+        } else {
+            format!("Mise à jour appliquée à la main ({} → {})", update["from"].as_str().unwrap_or(""), update["to"].as_str().unwrap_or(""))
+        },
         Some(&json!({ "functions": update["functions"], "scripts": update["scripts"] })),
     );
     if let Some(list) = saved["pending"].as_array_mut() {
@@ -1281,9 +1308,12 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_update_without_new_function_passes_and_a_changed_function_waits() {
+    async fn in_automatic_an_update_without_new_function_passes_and_a_changed_function_waits() {
         let Some((state, _dir, remote)) = setup() else { return };
         let space = state.space().unwrap();
+        for skill in ["notes", "guide"] {
+            invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": skill, "policy": "auto" })).await.unwrap();
+        }
         let manifest = |schema: &str| json!({ "functions": [{ "id": "lire", "runtime": "python", "input": { "type": schema } }] }).to_string();
         let v1 = manifest("object");
         publish(&remote, "a/notes", "n1", &[("notes", &[("SKILL.md", "---\nname: notes\ndescription: v1\n---\n"), ("alfred.skill.json", &v1), ("scripts/lire.py", "print(1)")])]);
@@ -1318,6 +1348,9 @@ mod tests {
         // Retour à la version d’avant, par le verrou gardé.
         invoke(&state, "skillsApm.rollback", json!({})).await.unwrap();
         assert!(read("notes").contains("v1"));
+        // Après le retour, Automatique devient Manuelle : la version écartée ne revient pas seule.
+        let policies = invoke(&state, "updatePolicy.get", json!({})).await.unwrap();
+        assert_eq!(policies["skills"]["notes"], "manual", "{policies}");
 
         // Un skill modifié sur place n’est jamais écrasé.
         std::fs::write(skill_dir(&space.root, "notes").unwrap().join("SKILL.md"), "à moi").unwrap();
@@ -1326,6 +1359,37 @@ mod tests {
         assert!(kept["kept"][0]["modified"].as_array().unwrap().iter().any(|file| file == "notes/SKILL.md"));
         assert!(invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/notes" })).await.is_err());
         assert_eq!(read("notes"), "à moi");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn blocked_applies_nothing_and_manual_waits_for_the_hand() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        publish(&remote, "a/guide", "g1", &[("guide", &[("SKILL.md", "---\nname: guide\ndescription: v1\n---\n")])]);
+        invoke(&state, "skillsApm.install", json!({ "source": "a/guide" })).await.unwrap();
+        let read = || std::fs::read_to_string(skill_dir(&space.root, "guide").unwrap().join("SKILL.md")).unwrap();
+        publish(&remote, "a/guide", "g2", &[("guide", &[("SKILL.md", "---\nname: guide\ndescription: v2\n---\n")])]);
+
+        // Bloquée : la version est vue, rien n’est appliqué ni proposé.
+        invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": "guide", "policy": "blocked" })).await.unwrap();
+        let held = invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        assert_eq!(held["held"][0]["package"], "a/guide", "{held}");
+        assert!(held["pending"].as_array().unwrap().is_empty() && held["applied"].as_array().unwrap().is_empty());
+        assert!(read().contains("v1"));
+
+        // Sans réglage : Manuelle par défaut. La mise à jour attend la main, même sans fonction changée.
+        invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": "guide", "policy": null })).await.unwrap();
+        let manual = invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        assert_eq!(manual["pending"][0]["package"], "a/guide", "{manual}");
+        assert_eq!(manual["pending"][0]["policy"], "manual");
+        assert!(read().contains("v1"));
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/guide" })).await.unwrap();
+        assert!(read().contains("v2"));
+        let journal = {
+            let db = state.app_db.lock().unwrap();
+            crate::app_db::read_journal(&db, &space.root.to_string_lossy(), Some("skills"), 10).unwrap()
+        };
+        assert!(format!("{journal:?}").contains("appliquée à la main"), "{journal:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

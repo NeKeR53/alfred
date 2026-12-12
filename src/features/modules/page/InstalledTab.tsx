@@ -26,6 +26,8 @@ import { openActivity } from "../../activity/open";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
 import { ModuleExportDialog } from "../../space/ModuleDataDialog";
+import { elementPolicyText, type UpdatePolicy, usePolicies } from "../../updates/policy";
+import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
@@ -114,6 +116,21 @@ function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (
 
 const NO_ENTRIES: CatalogEntry[] = [];
 
+/** Change la politique d’un module : effet immédiat dans la liste des mises à jour, retour si le cœur refuse. */
+async function setModulePolicy(module: string, next: UpdatePolicy | null) {
+  const patch = (own: UpdatePolicy | null | undefined) =>
+    useModules.setState((state) => ({
+      updates: state.updates.map((update) =>
+        update.module === module
+          ? { ...update, ownPolicy: own, policy: own ?? update.inheritedPolicy, pinned: own === "blocked" }
+          : update,
+      ),
+    }));
+  const before = useModules.getState().updates.find((update) => update.module === module)?.ownPolicy;
+  patch(next);
+  if (!(await usePolicies.getState().set({ scope: "module", id: module }, next))) patch(before);
+}
+
 export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const overview = useModules((state) => state.overview);
   const updates = useModules((state) => state.updates);
@@ -133,6 +150,40 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     state.catalog?.some((entry) => !entry.module.installed && !entry.module.own) ? state.catalog : undefined,
   );
   const [opened, setOpened] = useState<Opened | null>(null);
+
+  /**
+   * Politique de mise à jour d’un module importé : la sienne (figé = Bloquée), ou celle de son marketplace. Lue dans
+   * la réponse groupée des mises à jour ; un choix s’affiche tout de suite et revient si le cœur refuse.
+   */
+  const modulePolicyField = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    const inherited = update?.inheritedPolicy ?? "manual";
+    const own = update?.ownPolicy ?? undefined;
+    return policyField({
+      label: module.name,
+      value: elementPolicyText({ own, inherited, effective: own ?? inherited }),
+      selected: own,
+      inherited,
+      onChange: (next) => void setModulePolicy(module.module, next),
+    });
+  };
+
+  /** Une version plus récente que la politique n’applique pas : bloquée, ou en attente d’accord. */
+  const updateFields = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    if (!update?.available || update.blocked) return [];
+    if (update.pinned)
+      return [{ id: "held", label: "Mise à jour", value: `v${update.available} existe, non appliquée (bloquée)` }];
+    if (update.policy === "auto" && update.approval?.length)
+      return [
+        {
+          id: "approval",
+          label: "Mise à jour",
+          value: `v${update.available} attend votre accord : ${update.approval.join(", ")}`,
+        },
+      ];
+    return [];
+  };
   const [installing, setInstalling] = useState<CatalogEntry | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -240,12 +291,28 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       { id: "configure", label: "Configurer…", onPress: () => openOnboarding(module.module, "intro") },
       ...(imported
         ? [
-            {
-              id: "pin",
-              label: module.origin.pinned ? "Libérer de cette version" : "Figer sur cette version",
-              onPress: () =>
-                moduleActions.pin(module.module, !module.origin.pinned).catch(failed("Changement impossible")),
-            },
+            ...(updates.find((update) => update.module === module.module)?.rollback
+              ? [
+                  {
+                    id: "rollback",
+                    label: "Revenir à la version d’avant…",
+                    confirm: {
+                      title: `Remettre la version d’avant de ${module.name} ?`,
+                      message:
+                        "La version gardée à la dernière mise à jour revient, d’un seul tenant. En Automatique, le module passe en Manuelle pour ne pas repartir seul.",
+                      confirmLabel: "Revenir",
+                    },
+                    onPress: () =>
+                      moduleActions
+                        .rollback(module.module)
+                        .then(
+                          (result) =>
+                            notify({ title: `${module.name} revenu à la version ${result.to}`, tone: "success" }),
+                          failed("Retour impossible"),
+                        ),
+                  } satisfies Action,
+                ]
+              : []),
             {
               id: "detach",
               label: "Détacher…",
@@ -415,7 +482,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               onPress: () => openOnboarding(module.module, module.setup.ready ? "intro" : "resume"),
             },
           },
-          ...(module.update?.pinned ? [{ id: "pinned", label: "Version", value: "Figée sur cette version" }] : []),
+          ...(module.origin.kind === "marketplace" ? [modulePolicyField(module)] : []),
+          ...updateFields(module),
           ...(module.update?.blocked
             ? [
                 {

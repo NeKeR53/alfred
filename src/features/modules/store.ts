@@ -107,6 +107,7 @@ const EVENTS = [
   "folders:granted",
   "folders:revoked",
   "events:lagged",
+  "updatePolicy:changed",
 ];
 export const BATCH_MS = 250;
 /** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
@@ -165,6 +166,7 @@ interface ModulesState {
  */
 export const moduleActions = {
   pin: (module: string, pinned: boolean) => marketplaceApi.pin(module, pinned),
+  rollback: (module: string) => marketplaceApi.rollback(module),
   detach: (module: string) => marketplaceApi.detach(module),
   allowEdits: (module: string) => marketplaceApi.allowEdits(module),
   uninstall: (module: string, deleteData: boolean) => marketplaceApi.uninstall(module, deleteData),

@@ -12,6 +12,7 @@
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { errorMessage } from "../modules/api";
+import type { UpdatePolicy } from "../updates/policy";
 
 export type ApmHost = "github" | "gitlab" | "ado";
 
@@ -23,6 +24,8 @@ export interface ApmUpdate {
   functions: string[];
   scripts: string[];
   modified: string[];
+  /** Politique du paquet : la plus stricte de celles de ses skills. */
+  policy?: UpdatePolicy | null;
 }
 
 export interface ApmStatus {
@@ -30,7 +33,14 @@ export interface ApmStatus {
   version?: string | null;
   uv: boolean;
   tokens: Record<ApmHost, { label: string; saved: boolean; createUrl: string }>;
-  updates: { pending: ApmUpdate[]; kept: ApmUpdate[]; applied?: ApmUpdate[]; checkedAt: number | null };
+  updates: {
+    pending: ApmUpdate[];
+    kept: ApmUpdate[];
+    /** Versions plus récentes d’un paquet en « Bloquée » : vues, jamais appliquées. */
+    held?: ApmUpdate[];
+    applied?: ApmUpdate[];
+    checkedAt: number | null;
+  };
 }
 
 export interface ApmPlugin {
@@ -146,6 +156,14 @@ export function startApm(): () => void {
 export function pendingUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {
   return status?.updates.pending.find((update) => update.skills.includes(skill));
 }
+
+/** Version plus récente, non appliquée : le skill est en « Bloquée ». */
+export function heldUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {
+  return status?.updates.held?.find((update) => update.skills.includes(skill));
+}
+
+/** Une fonction ajoutée ou changée : l’accord est demandé, quelle que soit la politique. */
+export const needsApproval = (update: ApmUpdate) => update.functions.length > 0 || update.scripts.length > 0;
 
 /** Mise à jour refusée : des fichiers du skill ont changé sur place. */
 export function keptUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {

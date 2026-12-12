@@ -14,6 +14,8 @@ import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn,
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { apmApi, startApm, useApm } from "../../skills/apm";
+import { marketplacePolicy, POLICY_HINTS, POLICY_LABELS, startPolicies, usePolicies } from "../../updates/policy";
+import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
 import { useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
@@ -47,6 +49,10 @@ function syncText(row: Row): string {
   if (row.error) return "Injoignable";
   return row.synced ? new Date(row.synced).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
 }
+
+const kindOf = (row: Row) => (row.type === "Modules" ? "modules" : "skills");
+/** Identifiant du marketplace dans la ligne `modules:<id>` ou `skills:<nom>`. */
+const marketId = (row: Row) => row.id.slice(row.id.indexOf(":") + 1);
 
 const failed = (title: string) => (failure: unknown) =>
   notify({ title, description: errorMessage(failure), tone: "error" });
@@ -90,7 +96,9 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const skillMarkets = useApm((state) => state.marketplaces);
   const [adding, setAdding] = useState<Kind | null>(null);
 
+  const policies = usePolicies((state) => state.policies);
   useEffect(() => startApm(), []);
+  useEffect(() => startPolicies(), []);
   useEffect(() => {
     if (apmInstalled && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
   }, [apmInstalled, skillMarkets]);
@@ -183,6 +191,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   );
 
   const row = rows?.find((candidate) => candidate.id === selected);
+  const policyOf = (row: Row) => marketplacePolicy(policies, kindOf(row), marketId(row));
   const sections = (row: Row): DetailSection[] => [
     {
       id: "about",
@@ -193,6 +202,22 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         { id: "synced", label: "Dernière synchro", value: syncText(row), hideEmpty: true },
         ...(row.error ? [{ id: "error", label: "Erreur", value: row.error }] : []),
       ],
+    },
+    {
+      id: "updates",
+      title: "Mises à jour",
+      fields: [
+        policyField({
+          label: row.name,
+          value: `${POLICY_LABELS[policyOf(row)]}, pour ses ${row.type === "Modules" ? "modules" : "skills"}`,
+          selected: policyOf(row),
+          onChange: (policy) =>
+            void usePolicies
+              .getState()
+              .set({ scope: "marketplace", kind: kindOf(row), id: marketId(row) }, policy === "manual" ? null : policy),
+        }),
+      ],
+      content: `${POLICY_HINTS[policyOf(row)]} Un ${row.type === "Modules" ? "module" : "skill"} peut avoir sa propre politique, dans sa fiche. Un élément modifié sur place n’est jamais écrasé.`,
     },
     {
       id: "items",

@@ -22,6 +22,7 @@ import { invoke, onNativeEvent } from "../../../lib/native";
 import { useShell } from "../../../shell/store";
 import { useApm } from "../../skills/apm";
 import { type SkillsList, useSkills } from "../../skills/store";
+import { type UpdatePolicies, usePolicies } from "../../updates/policy";
 import { useModules } from "../store";
 import { useCatalogTab } from "./CatalogTab";
 import { useInstalledTab } from "./InstalledTab";
@@ -31,6 +32,7 @@ import { useSkillsTab } from "./SkillsTab";
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
 let skills: SkillsList;
 let installReply: () => Promise<unknown>;
+let policies: UpdatePolicies;
 
 const equipe = {
   id: "equipe",
@@ -79,6 +81,8 @@ const overview = (id: string, name: string) => ({
 
 beforeEach(() => {
   calls = [];
+  policies = { marketplaces: {}, modules: {}, skills: {} };
+  usePolicies.setState({ policies: undefined, failure: undefined });
   installReply = async () => ({ skills: ["pptx"], hidden: [] });
   skills = {
     space: [
@@ -94,7 +98,10 @@ beforeEach(() => {
     ],
     local: [],
   };
-  useShell.setState({ snapshot: { path: "/espace", modules: [] } as never, view: { kind: "modules" } });
+  useShell.setState({
+    snapshot: { path: "/espace", modules: [], sections: [], functions: [], pages: [] } as never,
+    view: { kind: "modules" },
+  });
   useModulesPage.setState({ tab: "installed", installed: null, catalog: null, skills: null });
   useModules.setState({
     overview: [overview("factures", "Factures PDF")] as never,
@@ -122,6 +129,17 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     calls.push({ command, args });
     if (command === "skillsApm.install") return installReply();
+    if (command === "updatePolicy.get") return policies;
+    if (command === "folders.list") return [];
+    if (command === "updatePolicy.set") {
+      const { scope, kind, id, policy } = args as { scope: string; kind?: string; id: string; policy: string | null };
+      const map =
+        scope === "marketplace" ? policies.marketplaces : scope === "module" ? policies.modules : policies.skills;
+      const key = scope === "marketplace" ? `${kind}:${id}` : id;
+      if (policy) map[key] = policy as never;
+      else delete map[key];
+      return structuredClone(policies);
+    }
     if (command === "skills.list") return skills;
     if (command === "skills.setActive") return null;
     if (command === "skills.read") return { body: "", truncated: false, files: [], complete: true };
@@ -201,4 +219,108 @@ it("refusé par le scan : rien n’est activé, et le skill reste disponible", a
   await act(async () => undefined);
   expect(calls.map((call) => call.command)).not.toContain("skills.setActive");
   expect(screen.getByRole("switch", { name: "Activer pptx" })).not.toBeChecked();
+});
+
+/** Choisit une politique dans le menu de la ligne « Mises à jour » d’une fiche. */
+async function choosePolicy(user: ReturnType<typeof userEvent.setup>, name: string, choice: string) {
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  await user.click(within(sheet).getByRole("button", { name: `Changer la politique de mise à jour de ${name}` }));
+  await user.click(await screen.findByRole("menuitemradio", { name: choice }));
+}
+
+it("Marketplaces : la politique de mise à jour d’un marketplace se règle dans sa fiche", async () => {
+  const user = userEvent.setup();
+  useModulesPage.setState({ tab: "catalog", catalog: "skills:outils" });
+  show(useCatalogTab);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByText("Manuelle, pour ses skills")).toBeVisible();
+  await choosePolicy(user, "outils", "Automatique");
+  expect(calls).toContainEqual({
+    command: "updatePolicy.set",
+    args: { scope: "marketplace", kind: "skills", id: "outils", policy: "auto" },
+  });
+  expect(await within(sheet).findByText("Automatique, pour ses skills")).toBeVisible();
+});
+
+it("Skills : un skill reprend la politique de son marketplace, ou a la sienne ; une version bloquée se signale", async () => {
+  const user = userEvent.setup();
+  policies.marketplaces["skills:outils"] = "auto";
+  const update = {
+    package: "acme/outils",
+    skills: ["xlsx"],
+    from: "aaaaaaa",
+    to: "bbbbbbb",
+    functions: [],
+    scripts: [],
+    modified: [],
+  };
+  useApm.setState({
+    status: {
+      installed: true,
+      uv: true,
+      tokens: {} as never,
+      updates: { pending: [], kept: [], held: [update], checkedAt: 1 },
+    },
+  });
+  useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
+  show(useSkillsTab);
+  await screen.findByRole("grid", { name: /Skills/ });
+  expect(gridRows(/Skills/).find((row) => row.includes("xlsx"))).toMatch(/Version bloquée/);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByText("Comme le marketplace (automatique)")).toBeVisible();
+  expect(within(sheet).getByText(/non appliquée \(bloquée\)/)).toBeVisible();
+  await choosePolicy(user, "xlsx", "Bloquée");
+  expect(calls).toContainEqual({
+    command: "updatePolicy.set",
+    args: { scope: "skill", id: "xlsx", policy: "blocked" },
+  });
+  expect(await within(sheet).findByText("Bloquée")).toBeVisible();
+});
+
+it("Modules : en Automatique, une fonction changée attend l’accord ; Bloquée se choisit dans la fiche", async () => {
+  const user = userEvent.setup();
+  useModules.setState({
+    updates: [
+      {
+        module: "factures",
+        name: "Factures PDF",
+        current: "1.0.0",
+        available: "1.1.0",
+        pinned: false,
+        sourceMissing: false,
+        withdrawn: false,
+        marketplace: "equipe",
+        marketplaceName: "Équipe",
+        source: equipe.url,
+        notes: "",
+        changes: {
+          pagesAdded: [],
+          pagesRemoved: [],
+          functionsAdded: ["compter"],
+          functionsRemoved: [],
+          newAccesses: [],
+        },
+        dependencies: [],
+        blocked: null,
+        locallyModified: false,
+        edited: false,
+        policy: "auto",
+        ownPolicy: null,
+        inheritedPolicy: "auto",
+        approval: ["fonction compter"],
+        rollback: true,
+      },
+    ] as never,
+  });
+  useModulesPage.setState({ tab: "installed", installed: "factures" });
+  show(useInstalledTab);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByText("Comme le marketplace (automatique)")).toBeVisible();
+  expect(within(sheet).getByText("v1.1.0 attend votre accord : fonction compter")).toBeVisible();
+  await choosePolicy(user, "Factures PDF", "Bloquée");
+  expect(calls).toContainEqual({
+    command: "updatePolicy.set",
+    args: { scope: "module", id: "factures", policy: "blocked" },
+  });
+  expect(await within(sheet).findByText("v1.1.0 existe, non appliquée (bloquée)")).toBeVisible();
 });

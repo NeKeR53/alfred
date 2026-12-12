@@ -836,6 +836,8 @@ export class FakeBackend {
     }),
     "marketplace.updates": () => [],
     "marketplace.publications": () => [],
+    // Politiques de mise à jour : rien de réglé (Manuelle partout).
+    "updatePolicy.get": () => ({ marketplaces: {}, modules: {}, skills: {} }),
     // État de chaque module, calculé par le cœur : ici, tous actifs et configurés.
     "modules.overview": () => ({
       modules: (this.space?.modules ?? []).map((module) => ({

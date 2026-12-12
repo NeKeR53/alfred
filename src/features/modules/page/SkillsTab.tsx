@@ -16,7 +16,17 @@ import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn 
 import { Markdown } from "socle-ui/markdown";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
-import { type ApmStatus, type ApmUpdate, apmApi, keptUpdate, pendingUpdate, startApm, useApm } from "../../skills/apm";
+import {
+  type ApmStatus,
+  type ApmUpdate,
+  apmApi,
+  heldUpdate,
+  keptUpdate,
+  needsApproval,
+  pendingUpdate,
+  startApm,
+  useApm,
+} from "../../skills/apm";
 import {
   chooseAndImportSkill,
   createSkillModule,
@@ -30,6 +40,14 @@ import {
 } from "../../skills/model";
 import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
+import {
+  elementPolicy,
+  elementPolicyText,
+  startPolicies,
+  type UpdatePolicies,
+  usePolicies,
+} from "../../updates/policy";
+import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
@@ -157,7 +175,9 @@ function apmActions(row: SkillRow, status: ApmStatus | undefined): Action[] {
             icon: <RefreshCw {...icon} />,
             confirm: {
               title: `Mettre à jour ${pending.package} ?`,
-              message: `Cette version ajoute ou change des fonctions que l’agent pourra lancer (${updateText(pending)}).`,
+              message: needsApproval(pending)
+                ? `Cette version ajoute ou change des fonctions que l’agent pourra lancer (${updateText(pending)}).`
+                : `Version ${updateText(pending)}. La version actuelle reste gardée : vous pourrez y revenir.`,
               confirmLabel: "Mettre à jour",
             },
             onPress: () =>
@@ -213,8 +233,10 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const marketsFailure = useApm((state) => state.marketplacesFailure);
   const [adding, setAdding] = useState(false);
 
+  const policies = usePolicies((state) => state.policies);
   useEffect(() => startSkills(), []);
   useEffect(() => startApm(), []);
+  useEffect(() => startPolicies(), []);
   // Les skills disponibles se lisent dans le cache d’APM, à la première ouverture de l’onglet.
   useEffect(() => {
     if (apm?.installed && markets === undefined && marketsFailure === undefined)
@@ -222,11 +244,12 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   }, [apm?.installed, markets, marketsFailure]);
 
   const offers = list ? skillOffers(markets, list.space) : [];
-  const rows = list ? [...skillRows(list), ...offers.map(offerRow)] : undefined;
+  const rows = list ? [...skillRows(list).map((row) => withUpdate(row, apm)), ...offers.map(offerRow)] : undefined;
   const columns: ListPageColumn<SkillRow>[] = [
     { id: "name", label: "Nom" },
     { id: "description", label: "Description" },
     { id: "origin", label: "Origine" },
+    { id: "update", label: "Mise à jour", type: "status", statuses: UPDATE_STATUSES },
     {
       id: "active",
       label: "Actif",
@@ -331,6 +354,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         ...(row.skill.source === "APM"
           ? [
               { id: "package", label: "Paquet APM", value: row.skill.package ?? "" },
+              skillPolicyField(row, policies),
               { id: "update", label: "Mise à jour", value: apmUpdateValue(row.name, apm) },
             ]
           : []),
@@ -391,10 +415,50 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   };
 }
 
+/** Pastille « Mise à jour » d’un skill APM, dans la liste. */
+const UPDATE_STATUSES = {
+  "Mise à jour": { label: "Mise à jour", tone: "info" },
+  "Accord demandé": { label: "Accord demandé", tone: "warning" },
+  Bloquée: { label: "Version bloquée", tone: "neutral" },
+  "Modifié sur place": { label: "Modifié sur place", tone: "neutral" },
+} as const;
+
+function withUpdate(row: SkillRow, status: ApmStatus | undefined): SkillRow {
+  if (row.skill.source !== "APM") return row;
+  const pending = pendingUpdate(status, row.name);
+  const update = pending
+    ? needsApproval(pending)
+      ? "Accord demandé"
+      : "Mise à jour"
+    : heldUpdate(status, row.name)
+      ? "Bloquée"
+      : keptUpdate(status, row.name)
+        ? "Modifié sur place"
+        : undefined;
+  return update ? { ...row, update } : row;
+}
+
+/** Politique de mise à jour d’un skill APM : la sienne, ou celle de son marketplace. */
+function skillPolicyField(row: SkillRow, policies: UpdatePolicies | undefined) {
+  const policy = elementPolicy(policies, "skills", row.name, row.skill.marketplace);
+  return policyField({
+    label: row.name,
+    value: elementPolicyText(policy),
+    selected: policy.own,
+    inherited: policy.inherited,
+    onChange: (next) => void usePolicies.getState().set({ scope: "skill", id: row.name }, next),
+  });
+}
+
 /** État de mise à jour d’un skill APM, pour sa fiche. */
 function apmUpdateValue(name: string, status: ApmStatus | undefined): string {
   const pending = pendingUpdate(status, name);
-  if (pending) return `En attente de votre accord : ${updateText(pending)}.`;
+  if (pending)
+    return needsApproval(pending)
+      ? `En attente de votre accord : ${updateText(pending)}.`
+      : `Disponible, à appliquer à la main : ${updateText(pending)}.`;
+  const held = heldUpdate(status, name);
+  if (held) return `Version plus récente non appliquée (bloquée) : ${updateText(held)}.`;
   const kept = keptUpdate(status, name);
   if (kept) return `Gardé tel quel : des fichiers ont changé sur place (${kept.modified.join(", ")}).`;
   if (!status?.updates.checkedAt) return "Pas encore vérifiée";
