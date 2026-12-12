@@ -826,6 +826,14 @@ export class FakeBackend {
       skill.active = Boolean(args.active);
       return null;
     },
+    // APM (skills des marketplaces de skills) n’est pas installé : ni marketplace de skills, ni mise à jour.
+    "skillsApm.status": () => ({
+      installed: false,
+      version: null,
+      uv: true,
+      tokens: {},
+      updates: { pending: [], kept: [], checkedAt: null },
+    }),
     "marketplace.updates": () => [],
     "marketplace.publications": () => [],
     // État de chaque module, calculé par le cœur : ici, tous actifs et configurés.
