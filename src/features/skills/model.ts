@@ -38,7 +38,11 @@ function row(skill: Skill, local: boolean): SkillRow {
     id: local ? `local:${skill.dir}` : spaceRowId(skill.name),
     name: skill.name,
     description: skill.description ?? "",
-    origin: local ? `${skill.origin ?? "Poste"} · ${skill.folder ?? ""}` : "Espace de travail",
+    origin: local
+      ? `${skill.origin ?? "Poste"} · ${skill.folder ?? ""}`
+      : skill.source === "APM"
+        ? `APM · ${skill.marketplace ?? skill.package ?? ""}`
+        : "Espace de travail",
     status: local ? (skill.inSpace ? "Importé" : "Sur le poste") : skill.active ? "Actif" : "Inactif",
     skill,
     local,
@@ -116,11 +120,15 @@ export function importLocalSkill(skill: Skill) {
   return importFrom(skill.dir);
 }
 
-/** Retire un skill de l’espace : son dossier part à la corbeille. */
+/** Retire un skill de l’espace : son dossier part à la corbeille ; un skill APM est retiré par APM. */
 export async function removeSkill(skill: Skill) {
   try {
     await skillsApi.remove(skill.name);
-    notify({ title: `${skill.name} retiré`, description: "Son dossier est dans la corbeille.", tone: "success" });
+    notify({
+      title: `${skill.name} retiré`,
+      description: skill.source === "APM" ? "APM l’a désinstallé." : "Son dossier est dans la corbeille.",
+      tone: "success",
+    });
   } catch (error) {
     notify({ title: "Retrait impossible", description: errorMessage(error), tone: "error" });
   }

@@ -89,6 +89,7 @@ mod space_snapshots;
 mod no_commit_tests;
 mod skill_modules;
 mod skills;
+mod skills_apm;
 mod spaces;
 mod state;
 mod state_refresh;
