@@ -126,6 +126,15 @@ pub(super) fn permissions(autonomy: Autonomy, one_shot: bool, tools: bool) -> Ve
 }
 
 
+/// Skills classiques (sans module) : leurs scripts se lancent sans demande, comme hors d’Alfred. Un skill avec module
+/// n’y est pas : l’agent passe par `alfred`.
+pub(super) fn skill_rules(scripts: &[String], cwd: &Path) -> Vec<Value> {
+    crate::skills::script_commands(scripts, cwd)
+        .into_iter()
+        .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" }))
+        .collect()
+}
+
 #[derive(Default)]
 struct State {
     mapper: LiveMapper,
@@ -475,6 +484,9 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
         None => None,
     };
     let mut rules = permissions(options.autonomy, options.one_shot, launch.token.is_some());
+    if launch.token.is_some() && !options.one_shot {
+        rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
+    }
     // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
     // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
     if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
@@ -735,6 +747,10 @@ mod tests {
     #[test]
     fn modes_become_session_rules() {
         assert_eq!(permissions(Autonomy::Auto, false, false), Vec::<Value>::new());
+        let skill = skill_rules(&["/espace/skills/relire/scripts/relire.py".to_string()], Path::new("/espace"));
+        assert!(skill.iter().all(|rule| rule["action"] == "shell" && rule["effect"] == "allow"));
+        assert!(skill.iter().any(|rule| rule["resource"] == "python3 skills/relire/scripts/relire.py *"), "{skill:?}");
+        assert!(skill_rules(&[], Path::new("/espace")).is_empty());
         assert_eq!(permissions(Autonomy::Workspace, false, true)[0], rule("external_directory", "deny"));
         assert!(permissions(Autonomy::Workspace, false, true).iter().any(|rule| rule["resource"] == "alfred *" && rule["effect"] == "allow"));
         assert_eq!(permissions(Autonomy::Ask, false, false), vec![rule("external_directory", "ask")]);

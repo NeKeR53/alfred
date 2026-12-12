@@ -141,11 +141,14 @@ Ce que le skill expose est décrit dans `skills/<nom>/alfred.skill.json`, facult
 }
 ```
 
-- `functions` : la forme des fonctions de `module.json`, plus `file` (chemin dans le dossier du skill ; par défaut `scripts/<id>.<ext>`). `runtime` vaut `bash`, `pwsh` ou `python` : pas de TypeScript, pas de noyau (`kernel`). Elles s’appellent `<module>/<fonction>` et tournent dans le dossier du skill.
+- `functions` : la forme des fonctions de `module.json`, plus `file` (chemin dans le dossier du skill ; par défaut `scripts/<id>.<ext>`). `runtime` vaut `bash`, `pwsh` ou `python` : pas de TypeScript. Elles s’appellent `<module>/<fonction>` et tournent dans le dossier du skill.
+- `"kernel": true` (python seulement) : le script définit `def main(input):` et tourne dans le noyau Python du module qui s’appuie sur le skill, au lieu d’un processus neuf par appel (moins d’une milliseconde au lieu de 40 environ). Même environnement uv, mêmes accès (`import alfred`, comptes du module), le dossier du skill comme dossier de travail ; ses fichiers voisins s’importent. Un script changé est relu au prochain appel. Le script garde un bloc `if __name__ == "__main__":` qui lit le JSON de stdin et écrit `main(...)` sur stdout : hors d’Alfred, le skill le lance seul. `check` signale un script sans ce bloc dans `skillWarnings`, sans bloquer.
 - `python` : comme dans `module.json` ; ignoré si le module a le sien.
 - `needs` : les services du skill. Chacun devient un client du module (`clients`), sauf si le module en déclare déjà un de cet `id`.
 
 Rien de cela ne s’écrit dans `module.json` : Alfred l’ajoute à la lecture. Une fonction du module de même `id` passe avant celle du skill. Un script ne reçoit aucun secret : il joint ses services par `import alfred`, avec les comptes du module. `check` signale dans `structure` un skill absent, un `alfred.skill.json` illisible, un champ inconnu ou une fonction refusée (`file` hors du dossier du skill, `runtime` absent). Un skill dont un module se sert ne peut pas être retiré.
+
+Dans Alfred, un skill avec un module passe par lui : pages et agents appellent ses fonctions par `api.<module>.<fonction>` (`alfred run`), qui joint les comptes, demande l’accord avant une écriture et note l’appel au journal ; l’agent ne lance pas ses scripts. Un skill sans module s’utilise comme partout : l’agent lit son `SKILL.md` et lance ses scripts, sans carte d’accord.
 
 Publié sur un marketplace, le module emporte une copie de son skill, rangée dans son dossier publié sous `.skill/<nom>/` ; un module dont le skill manque n’est pas publié. À l’installation et à la mise à jour, Alfred pose cette copie dans `skills/<nom>/`, dans la même opération que le module : tout, ou rien. Un skill de ce nom déjà dans l’espace est gardé tel quel, et la fiche du module le signale ; seul un skill resté tel qu’il avait été livré suit une mise à jour. N’écris jamais dans `.skill/` : c’est la copie livrée, pas le skill.
 

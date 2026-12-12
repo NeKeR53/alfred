@@ -167,22 +167,56 @@ sys.modules["alfred_kernel"] = _helpers
 _main_modules = {}
 
 
-def _main(path, args):
-    """Fonction du module en `runtime: python` avec `kernel: true` : `main(input)` de son fichier."""
+def _load_main(real, cwd):
+    """Charge (ou recharge, si le fichier a changé) le fichier d'une fonction passée par le noyau."""
+    stamp = os.stat(real).st_mtime_ns
+    cached = _main_modules.get(real)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    if cached is not None and cwd:
+        # Fichier d'un skill : le surveillant des fichiers ne voit que le dossier du module. Le noyau oublie aussi
+        # les fichiers du skill qu'il a importés, pour relire la version du disque.
+        root = os.path.realpath(cwd) + os.sep
+        for name, loaded in list(sys.modules.items()):
+            if os.path.realpath(getattr(loaded, "__file__", None) or "/").startswith(root):
+                sys.modules.pop(name, None)
+    name = "alfred_function_" + uuid.uuid5(uuid.NAMESPACE_URL, real).hex
+    spec = importlib.util.spec_from_file_location(name, real)
+    if spec is None or spec.loader is None:
+        raise KernelError(f"Fichier de fonction illisible : {real}.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _main_modules[real] = (stamp, module)
+    return module
+
+
+def _main(path, args, cwd=None):
+    """Fonction en `runtime: python` avec `kernel: true` : `main(input)` de son fichier.
+
+    `cwd` (fonction d'un skill) : dossier de travail pendant l'appel, et dossier d'import des fichiers voisins du
+    script ; le noyau revient ensuite au dossier du module."""
     real = os.path.realpath(path)
-    module = _main_modules.get(real)
-    if module is None:
-        name = "alfred_function_" + uuid.uuid5(uuid.NAMESPACE_URL, real).hex
-        spec = importlib.util.spec_from_file_location(name, real)
-        if spec is None or spec.loader is None:
-            raise KernelError(f"Fichier de fonction illisible : {path}.")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _main_modules[real] = module
-    main = getattr(module, "main", None)
-    if not callable(main):
-        raise KernelError("Une fonction passée par le noyau définit `def main(input):` et rend sa sortie.")
-    return _invoke(main, [args])
+    previous = os.getcwd()
+    folder = os.path.dirname(real)
+    added = []
+    if cwd:
+        for entry in (folder, os.path.realpath(cwd)):
+            if entry not in sys.path:
+                sys.path.insert(0, entry)
+                added.append(entry)
+        os.chdir(cwd)
+    try:
+        module = _load_main(real, cwd)
+        main = getattr(module, "main", None)
+        if not callable(main):
+            raise KernelError("Une fonction passée par le noyau définit `def main(input):` et rend sa sortie.")
+        return _invoke(main, [args])
+    finally:
+        if cwd:
+            os.chdir(previous)
+            for entry in added:
+                if entry in sys.path:
+                    sys.path.remove(entry)
 
 
 def _handle(request):
@@ -211,7 +245,7 @@ def _handle(request):
             raise KernelError(f"« {request.get('function')} » n'est pas une fonction : utilisez create pour une classe.")
         return _invoke(function, request.get("args"))
     if op == "main":
-        return _main(request["path"], request.get("args"))
+        return _main(request["path"], request.get("args"), request.get("cwd"))
     if op == "dispose":
         value = _objects.pop(request.get("handle"), None)
         close = getattr(value, "close", None)

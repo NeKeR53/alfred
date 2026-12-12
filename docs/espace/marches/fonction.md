@@ -3,10 +3,11 @@ Quand : « une fonction qui… », un calcul ou une action réutilisable, un scr
 
 ## Étapes
 
-1. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
-2. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
-3. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
-4. Lecture seulement : essaie-la une fois avec `alfred run - <<'EOF'` … `return await api.<module>.<fonction>({…})` … `EOF`. Une écriture ne s’essaie pas : l’utilisateur la teste dans Réglages → Modules (« Tout vérifier »).
+1. Nouveau module avec des fonctions : si l’utilisateur n’a pas dit lequel, pose-lui une seule question, « module classique avec ses fonctions » ou « skill + module au-dessus ». Le skill se réutilise hors d’Alfred et par d’autres agents ; le module garde les pages, les comptes et la sécurité. Second cas : `alfred guide module-skill`.
+2. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
+3. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
+4. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
+5. Lecture seulement : essaie-la une fois avec `alfred run - <<'EOF'` … `return await api.<module>.<fonction>({…})` … `EOF`. Une écriture ne s’essaie pas : l’utilisateur la teste dans Réglages → Modules (« Tout vérifier »).
 
 ## Exemple complet
 

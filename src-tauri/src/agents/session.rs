@@ -101,6 +101,10 @@ pub struct StartOptions {
     /// Interface qui ouvre la session (un identifiant par chargement de la page) : les tâches déléguées partent chez
     /// celle qui tient la coordinatrice (`delegation::claim`).
     pub owner: Option<String>,
+    /// Scripts des skills actifs sans module (chemins absolus), lus au lancement : l’agent les lance sans carte
+    /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
+    #[serde(skip)]
+    pub skill_scripts: Vec<String>,
 }
 
 impl StartOptions {
@@ -142,6 +146,7 @@ impl StartOptions {
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
     fn add_skills(&mut self) {
         let (Some(space), Some(_), false) = (&self.space_dir, &self.conversation, self.one_shot) else { return };
+        self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
         if let Some(skills) = crate::skills::instructions(Path::new(space)) {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) => format!("{text}\n\n{skills}"),

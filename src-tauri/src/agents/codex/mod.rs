@@ -704,7 +704,11 @@ impl Inner {
         // La CLI `alfred` sort du bac à sable, qui coupe le réseau local : le cœur vérifie lui-même chaque commande.
         if method == "item/commandExecution/requestApproval" && !self.options.one_shot {
             let command = read::<g::CommandExecutionRequestApprovalParams>(params).and_then(|request| request.command);
-            if command.as_deref().is_some_and(crate::agent_cli::is_alfred_command) {
+            let script = |command: &str| {
+                crate::skills::is_script_command(command, &self.options.skill_scripts, std::path::Path::new(&self.options.cwd))
+            };
+            // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
+            if command.as_deref().is_some_and(|command| crate::agent_cli::is_alfred_command(command) || script(command)) {
                 let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
                 return;
             }

@@ -107,7 +107,10 @@ async fn call_script(
     if declared.runtime == Runtime::Python && declared.kernel {
         // Le noyau note lui-même au journal ses échecs et ce que le code écrit.
         let file = space.function_path(&manifest.id, declared);
-        let result = crate::python::objects::run_function(state, &manifest.id, &file, input).await;
+        // Fonction d’un skill : le noyau du module, avec le dossier du skill comme dossier de travail.
+        let skill_dir = crate::skill_modules::function_file(manifest, &declared.id)
+            .map(|_| crate::skill_modules::function_dir(space, manifest, &declared.id));
+        let result = crate::python::objects::run_function(state, &manifest.id, &file, skill_dir.as_deref(), input).await;
         let duration = Some(started.elapsed().as_millis() as u64);
         if result.is_ok() {
             journal(state, "function", &reference, true, duration, &format!("Appelée par {caller} (noyau Python)"), Some(&json!({ "caller": caller })));

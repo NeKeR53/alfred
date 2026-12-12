@@ -182,12 +182,22 @@ pub async fn release(state: &Arc<AppState>, module: &str, holder: &str) -> usize
 }
 
 /// Fonction du module en `runtime: "python"` avec `kernel: true` : `main(input)` de son fichier, dans le noyau.
-pub async fn run_function(state: &Arc<AppState>, module: &str, file: &std::path::Path, input: Value) -> AppResult<Value> {
+/// `cwd` : pour une fonction d’un skill, son dossier, dossier de travail pendant l’appel (sinon celui du module).
+pub async fn run_function(
+    state: &Arc<AppState>,
+    module: &str,
+    file: &std::path::Path,
+    cwd: Option<&std::path::Path>,
+    input: Value,
+) -> AppResult<Value> {
     if !file.is_file() {
         return Err(AppError::new("La fonction n’est pas encore écrite."));
     }
     let kernel = kernel_for(state, module).await?;
-    let message = json!({ "op": "main", "path": file.to_string_lossy(), "args": input });
+    let mut message = json!({ "op": "main", "path": file.to_string_lossy(), "args": input });
+    if let Some(cwd) = cwd {
+        message["cwd"] = json!(cwd.to_string_lossy());
+    }
     let name = file.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
     request(state, &kernel, &format!("fonction {name}"), message, scripts::TIMEOUT, None).await
 }

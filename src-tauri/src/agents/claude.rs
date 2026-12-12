@@ -59,6 +59,8 @@ pub(super) struct ClaudeOptions {
     pub json_schema: Option<Value>,
     /// Mode espace de travail : les commandes passent par le bac à sable de Claude Code, bornées au dossier.
     pub sandbox: bool,
+    /// Commandes qui lancent un script d’un skill classique (`skills::script_commands`) : permises sans demande.
+    pub skill_commands: Vec<String>,
 }
 
 /// Mode d’autorisation de Claude Code pour une autonomie.
@@ -143,6 +145,11 @@ pub(super) fn claude_arguments(
     if cli_port.is_some() {
         // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
         args.extend(["--allowedTools".to_string(), "Bash(alfred:*)".to_string()]);
+        // Skills classiques (sans module) : leurs scripts se lancent comme hors d’Alfred. Un skill avec module n’y
+        // est pas : l’agent passe par `alfred`. Rien d’autre n’est permis.
+        for command in &options.skill_commands {
+            args.extend(["--allowedTools".to_string(), format!("Bash({command})")]);
+        }
     }
     Ok(args)
 }
@@ -799,6 +806,7 @@ impl Claude {
             one_shot: options.one_shot,
             json_schema: options.output_schema.clone(),
             sandbox: options.autonomy == Autonomy::Workspace,
+            skill_commands: crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
         };
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
@@ -1011,6 +1019,26 @@ mod tests {
         assert_eq!(message["message"]["content"][0]["text"], "Bonjour");
         assert!(user_message("Bonjour", Some("pas-un-uuid")).get("uuid").is_none());
         assert!(user_message("Bonjour", None).get("uuid").is_none());
+    }
+
+    #[test]
+    fn classic_skill_scripts_pass_without_a_prompt_and_nothing_else() {
+        let scripts = vec!["/espace/skills/relire/scripts/relire.py".to_string()];
+        let options = ClaudeOptions {
+            skill_commands: crate::skills::script_commands(&scripts, Path::new("/espace")),
+            ..ClaudeOptions::default()
+        };
+        let args = claude_arguments(&options, Some(4242), None).unwrap();
+        let allowed: Vec<&str> =
+            args.windows(2).filter(|pair| pair[0] == "--allowedTools").map(|pair| pair[1].as_str()).collect();
+        assert_eq!(allowed[0], "Bash(alfred:*)");
+        assert!(allowed.contains(&"Bash(python3 /espace/skills/relire/scripts/relire.py *)"), "{allowed:?}");
+        assert!(allowed.contains(&"Bash(python3 skills/relire/scripts/relire.py)"), "{allowed:?}");
+        assert!(allowed.iter().all(|rule| *rule == "Bash(alfred:*)" || rule.contains("skills/relire/scripts/relire.py")), "{allowed:?}");
+        // Sans la CLI d’Alfred (pas de conversation), aucune règle ; sans skill classique, la CLI seule.
+        assert!(!claude_arguments(&options, None, None).unwrap().iter().any(|value| value == "--allowedTools"));
+        let alone = claude_arguments(&ClaudeOptions::default(), Some(4242), None).unwrap();
+        assert_eq!(alone.iter().filter(|value| *value == "--allowedTools").count(), 1);
     }
 
     #[test]

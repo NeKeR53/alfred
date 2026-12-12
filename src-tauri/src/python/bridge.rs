@@ -355,4 +355,97 @@ print(Carnet().ajouter("noyau"))
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1");
     }
+
+    /// Fonction `kernel` d’un skill : elle tourne dans le noyau du module qui s’appuie sur le skill, avec le dossier du
+    /// skill comme dossier de travail et les accès du module ; le noyau revient ensuite au dossier du module. Le même
+    /// script se lance aussi seul, hors d’Alfred, par stdin et stdout.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kernel_function_of_a_skill_runs_in_the_module_kernel() {
+        let Some(python) = python() else { return };
+        let (_dir, state, space, _port) = setup().await;
+        let skill = space.root.join("skills/carnet");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::create_dir_all(skill.join("donnees")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: carnet\ndescription: Tient un carnet.\n---\n# Carnet\n").unwrap();
+        std::fs::write(skill.join("donnees/ligne.txt"), "lu dans le skill\n").unwrap();
+        std::fs::write(skill.join("scripts/aide.py"), "def texte():\n    return 'voisin importé'\n").unwrap();
+        std::fs::write(
+            skill.join("scripts/ajouter.py"),
+            r#"import json, os, sys
+import aide
+
+appels = 0
+
+def main(entree):
+    global appels
+    import alfred
+    appels += 1
+    alfred.db.execute("INSERT INTO notes_n (texte) VALUES (?)", [entree["texte"]])
+    n = alfred.db.query("SELECT count(*) AS n FROM notes_n")[0]["n"]
+    with open("donnees/ligne.txt") as fichier:
+        ligne = fichier.read().strip()
+    return {"n": n, "module": alfred.module, "dossier": os.path.basename(os.getcwd()), "ligne": ligne, "appels": appels, "aide": aide.texte()}
+
+if __name__ == "__main__":
+    print(json.dumps(main(json.load(sys.stdin))))
+"#,
+        )
+        .unwrap();
+        let doubler = "import json, sys\n\ndef main(entree):\n    return {'double': entree['n'] * 2}\n\nif __name__ == \"__main__\":\n    print(json.dumps(main(json.load(sys.stdin))))\n";
+        std::fs::write(skill.join("scripts/doubler.py"), doubler).unwrap();
+        std::fs::write(
+            skill.join("alfred.skill.json"),
+            json!({ "functions": [
+                { "id": "ajouter", "runtime": "python", "kernel": true },
+                { "id": "doubler", "runtime": "python", "kernel": true, "effect": "read" }
+            ] })
+            .to_string(),
+        )
+        .unwrap();
+        // Le module « notes » s’appuie sur le skill ; sa propre fonction `ou` passe aussi par le noyau.
+        let mut manifest = space.module("notes").unwrap();
+        manifest.skill = Some("carnet".into());
+        manifest.functions.retain(|function| function.id == "f");
+        manifest.functions.push(FunctionDecl { id: "ou".into(), runtime: crate::scripts::Runtime::Python, kernel: true, ..Default::default() });
+        space.write_module(&crate::skill_modules::stripped(&manifest)).unwrap();
+        std::fs::create_dir_all(space.module_dir("notes").join("functions")).unwrap();
+        std::fs::write(space.module_dir("notes").join("functions/ou.py"), "import os\n\ndef main(entree):\n    return os.path.basename(os.getcwd())\n").unwrap();
+        let merged = space.module("notes").unwrap();
+        assert!(merged.functions.iter().any(|function| function.id == "ajouter" && function.kernel), "{:?}", merged.functions);
+        assert!(crate::skill_modules::warnings(&merged).is_empty(), "{:?}", crate::skill_modules::warnings(&merged));
+
+        let first = crate::functions::call(&state, "notes/ajouter", json!({ "texte": "un" }), "test").await.unwrap();
+        let second = crate::functions::call(&state, "notes/ajouter", json!({ "texte": "deux" }), "test").await.unwrap();
+        assert_eq!(first["module"], "notes", "{first}");
+        assert_eq!(first["dossier"], "carnet", "dossier de travail : celui du skill ({first})");
+        assert_eq!(first["ligne"], "lu dans le skill");
+        assert_eq!(first["aide"], "voisin importé");
+        assert_eq!((first["n"].clone(), second["n"].clone()), (json!(1), json!(2)), "accès à la base du module");
+        assert_eq!(second["appels"], 2, "même noyau, état gardé entre deux appels ({second})");
+        let back = crate::functions::call(&state, "notes/ou", json!({}), "test").await.unwrap();
+        assert_eq!(back, "notes", "le noyau revient au dossier du module");
+        {
+            let db = state.app_db.lock().unwrap();
+            let journal = crate::app_db::read_journal(&db, &space.root.to_string_lossy(), Some("function"), 5).unwrap();
+            assert!(journal.iter().any(|entry| entry["subject"] == "notes/ajouter"), "{journal:?}");
+        }
+
+        // Le script changé sur le disque est relu au prochain appel (le surveillant ne voit pas le dossier du skill).
+        assert_eq!(crate::functions::call(&state, "notes/doubler", json!({ "n": 4 }), "test").await.unwrap()["double"], 8);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(skill.join("scripts/doubler.py"), doubler.replace("* 2", "* 3")).unwrap();
+        assert_eq!(crate::functions::call(&state, "notes/doubler", json!({ "n": 4 }), "test").await.unwrap()["double"], 12);
+
+        // Hors d’Alfred : le même script se lance seul, JSON sur stdin, sortie sur stdout.
+        let mut command = tokio::process::Command::new(&python.program);
+        command.args(&python.args).arg("scripts/doubler.py").current_dir(&skill).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        use tokio::io::AsyncWriteExt;
+        child.stdin.take().unwrap().write_all(br#"{"n": 5}"#).await.unwrap();
+        let output = child.wait_with_output().await.unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let alone: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(alone, json!({ "double": 15 }));
+        crate::python::kernel::kernels().stop(&space.module_dir("notes"), "fin du test");
+    }
 }

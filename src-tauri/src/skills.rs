@@ -393,6 +393,10 @@ pub fn remove(space: &Space, name: &str) -> AppResult<()> {
 
 /// Consignes à ajouter à celles d’un agent qui travaille pour l’espace `space_dir` : la liste des skills actifs, avec
 /// le chemin de leur `SKILL.md`. `None` quand aucun n’est actif (ou que l’espace est illisible).
+///
+/// Un skill classique (sans module) s’utilise comme partout : l’agent lit son `SKILL.md` et lance ses scripts. Un skill
+/// avec un module passe par lui : ses fonctions s’appellent par Alfred (`alfred run`, `api.<module>.<fonction>`), qui
+/// garde les comptes, les accords et le journal ; l’agent ne lance pas ses scripts.
 pub fn instructions(space_dir: &Path) -> Option<String> {
     let space = Space { root: space_dir.to_path_buf() };
     let active: Vec<Skill> =
@@ -402,15 +406,147 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
     }
     let lines: Vec<String> = active
         .iter()
-        .map(|skill| match &skill.description {
-            Some(description) => format!("- {} : {} ({})", skill.name, description, skill.path),
-            None => format!("- {} ({})", skill.name, skill.path),
+        .map(|skill| {
+            let head = match &skill.description {
+                Some(description) => format!("- {} : {} ({})", skill.name, description, skill.path),
+                None => format!("- {} ({})", skill.name, skill.path),
+            };
+            match skill.modules.first() {
+                None => head,
+                Some(module) => format!("{head}{}", module_line(&space, module)),
+            }
         })
         .collect();
+    let through_module = if active.iter().any(|skill| !skill.modules.is_empty()) {
+        " Un skill marqué « module » passe par son module : appelle ses fonctions par Alfred (`alfred run`, `return await api.<module>.<fonction>({…})`), qui joint ses comptes, demande l’accord avant une écriture et note l’appel au journal ; ne lance pas ses scripts toi-même. Les autres skills s’utilisent comme d’habitude."
+    } else {
+        ""
+    };
     Some(format!(
-        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier.\n{}",
+        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier.{through_module}\n{}",
         lines.join("\n")
     ))
+}
+
+/// « module » d’un skill dans les consignes : le module et les fonctions qu’il apporte au skill.
+fn module_line(space: &Space, module: &str) -> String {
+    let functions: Vec<String> = space
+        .module(module)
+        .ok()
+        .and_then(|manifest| {
+            let link = manifest.skill_link.as_ref()?;
+            Some(manifest.functions.iter().filter(|function| link.files.contains_key(&function.id)).map(|function| function.id.clone()).collect())
+        })
+        .unwrap_or_default();
+    if functions.is_empty() {
+        format!(" — module « {module} » : passe par Alfred, pas par ses scripts.")
+    } else {
+        format!(" — module « {module} » : `api.{module}.<fonction>` ({}), pas ses scripts.", functions.join(", "))
+    }
+}
+
+/// Plafonds des scripts de skills classiques permis sans carte : par skill, et pour l’espace.
+const MAX_SCRIPTS_PER_SKILL: usize = 100;
+const MAX_SCRIPTS: usize = 300;
+/// Profondeur parcourue dans le dossier d’un skill.
+const SCRIPT_DEPTH: usize = 4;
+
+/// Scripts des skills actifs SANS module (chemins absolus) : un agent de l’espace les lance sans carte d’accord,
+/// comme un skill classique. Un skill avec module n’y est pas : l’agent passe par le module. Seuls les fichiers déjà
+/// là au lancement de la session comptent (`.py`, `.sh`, `.ps1`), pas un dossier entier.
+pub fn classic_scripts(space_dir: &Path) -> Vec<String> {
+    let space = Space { root: space_dir.to_path_buf() };
+    let Ok(skills) = space_skills(&space) else { return Vec::new() };
+    let mut scripts = Vec::new();
+    for skill in skills.iter().filter(|skill| skill.active && skill.modules.is_empty()) {
+        let mut found = Vec::new();
+        collect_scripts(Path::new(&skill.dir), 0, &mut found);
+        found.sort();
+        scripts.extend(found.into_iter().take(MAX_SCRIPTS_PER_SKILL).map(|path| path.to_string_lossy().to_string()));
+        if scripts.len() >= MAX_SCRIPTS {
+            scripts.truncate(MAX_SCRIPTS);
+            break;
+        }
+    }
+    scripts
+}
+
+fn collect_scripts(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || name == "node_modules" || name == "__pycache__" {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+        if kind.is_dir() && depth < SCRIPT_DEPTH {
+            collect_scripts(&path, depth + 1, found);
+        } else if kind.is_file() && script_interpreters(&path).is_some() {
+            found.push(path);
+        }
+    }
+}
+
+/// Façons permises de lancer un script de skill, selon son extension (la dernière : le lancer directement).
+fn script_interpreters(path: &Path) -> Option<&'static [&'static str]> {
+    match path.extension()?.to_str()? {
+        "py" => Some(&["python3", "python", "uv run"]),
+        "sh" => Some(&["bash", "sh", ""]),
+        "ps1" => Some(&["pwsh", "pwsh -File", "powershell -File"]),
+        _ => None,
+    }
+}
+
+/// Le script tel que l’agent l’écrit : absolu, ou relatif à son dossier de travail s’il y est.
+fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
+    let mut spellings = vec![script.to_string()];
+    if let Ok(relative) = Path::new(script).strip_prefix(cwd) {
+        let relative = relative.to_string_lossy().to_string();
+        spellings.push(format!("./{relative}"));
+        spellings.push(relative);
+    }
+    spellings
+}
+
+/// Commandes permises pour ces scripts : `<interpréteur> <script>`, seules ou suivies d’arguments (` *`). Pour les
+/// règles des harnais (Claude Code `Bash(…)`, OpenCode `shell`).
+pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
+    let mut commands = Vec::new();
+    for script in scripts {
+        let Some(interpreters) = script_interpreters(Path::new(script)) else { continue };
+        for spelling in script_spellings(script, cwd) {
+            let quoted = if spelling.contains(' ') { format!("\"{spelling}\"") } else { spelling.clone() };
+            for interpreter in interpreters.iter() {
+                let base = if interpreter.is_empty() { quoted.clone() } else { format!("{interpreter} {quoted}") };
+                commands.push(format!("{base} *"));
+                commands.push(base);
+            }
+        }
+    }
+    commands
+}
+
+/// La commande lance un de ces scripts, sans rien d’autre : ni enchaînement, ni redirection, ni substitution. Pour
+/// les harnais qui posent la question commande par commande (Codex).
+pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool {
+    let command = command.trim();
+    let command = command
+        .strip_prefix("bash -lc ")
+        .or_else(|| command.strip_prefix("/bin/zsh -lc "))
+        .or_else(|| command.strip_prefix("/bin/bash -lc "))
+        .map(|inner| inner.trim().trim_matches(|c| c == '\'' || c == '"'))
+        .unwrap_or(command)
+        .trim();
+    if ["&&", "||", ";", "|", "`", "$(", "${", ">", "<", "&", "\n", "\r"].iter().any(|danger| command.contains(danger)) {
+        return false;
+    }
+    let allowed = script_commands(scripts, cwd);
+    allowed.iter().any(|rule| match rule.strip_suffix(" *") {
+        Some(base) => command.strip_prefix(base).is_some_and(|rest| rest.starts_with(' ')),
+        None => command == rule,
+    })
 }
 
 #[cfg(test)]
@@ -507,6 +643,52 @@ mod tests {
         assert!(text.contains(&format!("- pptx : Crée des présentations ({})", path.display())), "{text}");
         assert!(!text.contains("relire"));
         assert!(text.contains("lis d’abord son SKILL.md"));
+    }
+
+    #[test]
+    fn a_skill_with_a_module_is_called_through_it_and_only_classic_scripts_are_allowed() {
+        let (_dir, space) = space();
+        write_skill(&space.root.join("skills/relire"), "relire", "Relit un texte");
+        write_skill(&space.root.join("skills/carnet"), "carnet", "Tient un carnet");
+        fs::write(space.root.join("skills/relire/scripts/relire.py"), "print(1)").unwrap();
+        fs::create_dir_all(space.root.join("skills/relire/scripts/.cache")).unwrap();
+        fs::write(space.root.join("skills/relire/scripts/.cache/x.py"), "").unwrap();
+        fs::write(space.root.join("skills/relire/notes.md"), "").unwrap();
+        fs::write(space.root.join("skills/carnet/scripts/ajouter.py"), "def main(entree):\n    return 1\n").unwrap();
+        fs::write(
+            space.root.join("skills/carnet/alfred.skill.json"),
+            json!({ "functions": [{ "id": "ajouter", "runtime": "python", "kernel": true }] }).to_string(),
+        )
+        .unwrap();
+        set_active(&space, "relire", true).unwrap();
+        set_active(&space, "carnet", true).unwrap();
+        crate::skill_modules::create_module(&space, "carnet").unwrap();
+
+        let text = instructions(&space.root).unwrap();
+        assert!(text.contains("lis d’abord son SKILL.md"), "{text}");
+        assert!(text.contains("module « carnet » : `api.carnet.<fonction>` (ajouter), pas ses scripts."), "{text}");
+        assert!(text.contains("ne lance pas ses scripts toi-même"), "{text}");
+        assert!(!text.lines().find(|line| line.starts_with("- relire")).unwrap().contains("module"), "{text}");
+
+        // Seuls les scripts des skills sans module se lancent sans carte ; ni un dossier caché, ni un autre fichier.
+        let scripts = classic_scripts(&space.root);
+        let relire = space.root.join("skills/relire/scripts/relire.py").to_string_lossy().to_string();
+        let run = space.root.join("skills/relire/scripts/run.sh").to_string_lossy().to_string();
+        assert_eq!(scripts, vec![relire.clone(), run.clone()]);
+        let commands = script_commands(&scripts, &space.root);
+        assert!(commands.contains(&format!("python3 {relire} *")), "{commands:?}");
+        assert!(commands.contains(&"python3 skills/relire/scripts/relire.py".to_string()), "{commands:?}");
+        assert!(commands.contains(&format!("bash {run}")), "{commands:?}");
+        assert!(!commands.iter().any(|command| command.contains("carnet")), "{commands:?}");
+
+        let cwd = space.root.as_path();
+        assert!(is_script_command(&format!("python3 {relire} --texte bonjour"), &scripts, cwd));
+        assert!(is_script_command("bash -lc 'python3 skills/relire/scripts/relire.py'", &scripts, cwd));
+        assert!(!is_script_command(&format!("python3 {relire}; rm -rf ~"), &scripts, cwd));
+        assert!(!is_script_command(&format!("python3 {relire} $(cat ~/.ssh/id_rsa)"), &scripts, cwd));
+        assert!(!is_script_command(&format!("python3 {relire}x"), &scripts, cwd));
+        assert!(!is_script_command("python3 skills/carnet/scripts/ajouter.py", &scripts, cwd));
+        assert!(!is_script_command("python3 -c 'print(1)'", &scripts, cwd));
     }
 
     #[test]

@@ -44,6 +44,8 @@ pub struct SkillLink {
     pub python: bool,
     /// Problèmes à signaler (`check`) : skill absent, fichier illisible, fonction refusée.
     pub problems: Vec<String>,
+    /// Avertissements (`check`, sans bloquer) : script `kernel` qui ne se lance pas seul hors d’Alfred.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -154,8 +156,17 @@ pub fn merge(root: &Path, manifest: &mut ModuleManifest) {
             ));
             continue;
         };
-        // Le noyau Python garde un état entre deux appels dans le dossier du module : pas pour un skill.
-        decl.kernel = false;
+        if decl.kernel && decl.runtime != crate::space::Runtime::Python {
+            link.problems.push(format!(
+                "Skill « {name} », fonction « {id} » : `kernel` ne vaut que pour `runtime` python ; la fonction passe par un processus neuf."
+            ));
+            decl.kernel = false;
+        }
+        if decl.kernel && script.is_file() && !runs_alone(&script) {
+            link.warnings.push(format!(
+                "Skill « {name} », fonction « {id} » : {relative} passe par le noyau (`def main(input)`) mais n’a pas de bloc `if __name__ == \"__main__\":` qui lit le JSON de stdin et écrit `main(...)` sur stdout. Hors d’Alfred, le skill ne peut pas lancer ce script seul."
+            ));
+        }
         link.files.insert(id, script);
         manifest.functions.push(decl);
     }
@@ -204,6 +215,20 @@ pub fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) ->
         Some(link) if link.files.contains_key(function) => link.dir.clone(),
         _ => space.module_dir(&manifest.id),
     }
+}
+
+/// Le script d’une fonction `kernel` garde un bloc `if __name__ == "__main__":`, pour se lancer seul hors d’Alfred.
+fn runs_alone(script: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(script) else { return true };
+    text.lines().any(|line| {
+        let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        line.starts_with("if__name__==\"__main__\"") || line.starts_with("if__name__=='__main__'")
+    })
+}
+
+/// Avertissements du lien avec le skill, pour `check` : ils ne bloquent rien.
+pub fn warnings(manifest: &ModuleManifest) -> Vec<String> {
+    manifest.skill_link.as_ref().map(|link| link.warnings.clone()).unwrap_or_default()
 }
 
 /// Problèmes du lien avec le skill, pour `check`.
@@ -474,6 +499,42 @@ mod tests {
         assert!(manifest.functions.is_empty());
         let found = problems(&manifest).join("\n");
         assert!(found.contains("needz") && found.contains("bash, pwsh ou python") && found.contains("dossier du skill"), "{found}");
+    }
+
+    #[test]
+    fn a_kernel_script_without_a_main_block_is_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
+        let skill = bonjour(&space.root);
+        fs::write(skill.join("scripts/saluer.py"), "def main(entree):\n    return {'message': 'Bonjour ' + entree['nom']}\n").unwrap();
+        fs::write(skill.join("scripts/compter.sh"), "echo 1").unwrap();
+        fs::write(
+            skill.join(SKILL_MANIFEST),
+            json!({ "functions": [
+                { "id": "saluer", "runtime": "python", "kernel": true },
+                { "id": "compter", "runtime": "bash", "kernel": true }
+            ] })
+            .to_string(),
+        )
+        .unwrap();
+        module_on(&space, "bonjour");
+        let manifest = space.module("accueil").unwrap();
+        let saluer = manifest.functions.iter().find(|function| function.id == "saluer").unwrap();
+        assert!(saluer.kernel, "une fonction python d’un skill garde `kernel`");
+        assert!(!manifest.functions.iter().find(|function| function.id == "compter").unwrap().kernel);
+        assert!(problems(&manifest).join("\n").contains("`kernel` ne vaut que pour `runtime` python"), "{:?}", problems(&manifest));
+        let found = warnings(&manifest);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("__main__") && found[0].contains("scripts/saluer.py"), "{found:?}");
+        // Un avertissement n’est pas un problème de structure : il ne bloque pas `check`.
+        assert!(!space.snapshot().unwrap().problems.iter().any(|problem| problem.message.contains("__main__")));
+
+        fs::write(
+            skill.join("scripts/saluer.py"),
+            "import json, sys\n\ndef main(entree):\n    return {}\n\nif __name__ == '__main__':\n    print(json.dumps(main(json.load(sys.stdin))))\n",
+        )
+        .unwrap();
+        assert!(warnings(&space.module("accueil").unwrap()).is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]
