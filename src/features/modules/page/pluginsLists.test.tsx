@@ -324,3 +324,86 @@ it("Modules : en Automatique, une fonction changée attend l’accord ; Bloquée
   });
   expect(await within(sheet).findByText("v1.1.0 existe, non appliquée (bloquée)")).toBeVisible();
 });
+
+it("Skills : la version et la plage suivie ; une nouvelle version majeure demande l’accord, même en Automatique", async () => {
+  const user = userEvent.setup();
+  policies.skills.xlsx = "auto";
+  skills = { ...skills, space: [{ ...skills.space[0], version: "1.1.0", range: "^1.1.0" }] };
+  useSkills.setState({ list: skills });
+  const major = {
+    package: "acme/outils",
+    skills: ["xlsx"],
+    from: "aaaaaaa",
+    to: "ccccccc",
+    fromVersion: "1.1.0",
+    toVersion: "2.0.0",
+    major: true,
+    functions: [],
+    scripts: [],
+    modified: [],
+  };
+  useApm.setState({
+    status: {
+      installed: true,
+      uv: true,
+      tokens: {} as never,
+      updates: { pending: [major], kept: [], held: [], checkedAt: 1 },
+    },
+  });
+  useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
+  show(useSkillsTab);
+  await screen.findByRole("grid", { name: /Skills/ });
+  expect(gridRows(/Skills/).find((row) => row.includes("xlsx"))).toMatch(/1\.1\.0.*Majeure 2\.0\.0/);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByText(/\^1\.1\.0 : versions 1\.x/)).toBeVisible();
+  expect(
+    within(sheet).getByText(/Nouvelle version majeure 2\.0\.0, en attente de votre accord : 1\.1\.0 → 2\.0\.0/),
+  ).toBeVisible();
+  await user.click(within(sheet).getByRole("button", { name: "Plus d'actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Passer à la version 2.0.0" }));
+  await user.click(await screen.findByRole("button", { name: "Passer à cette version" }));
+  await waitFor(() =>
+    expect(calls).toContainEqual({ command: "skillsApm.acceptUpdate", args: { package: "acme/outils", major: true } }),
+  );
+});
+
+it("Modules : une nouvelle version majeure se signale dans la liste et attend l’accord", async () => {
+  useModules.setState({
+    overview: [
+      { ...overview("factures", "Factures PDF"), status: { label: "Majeure 2.0.0", tone: "warning" } },
+    ] as never,
+    updates: [
+      {
+        module: "factures",
+        name: "Factures PDF",
+        current: "1.4.0",
+        available: "2.0.0",
+        pinned: false,
+        sourceMissing: false,
+        withdrawn: false,
+        marketplace: "equipe",
+        marketplaceName: "Équipe",
+        source: equipe.url,
+        notes: "",
+        changes: { pagesAdded: [], pagesRemoved: [], functionsAdded: [], functionsRemoved: [], newAccesses: [] },
+        dependencies: [],
+        blocked: null,
+        locallyModified: false,
+        edited: false,
+        policy: "auto",
+        ownPolicy: null,
+        inheritedPolicy: "auto",
+        approval: ["nouvelle version majeure 2.0.0"],
+        major: true,
+        rollback: false,
+      },
+    ] as never,
+  });
+  useModulesPage.setState({ tab: "installed", installed: "factures" });
+  show(useInstalledTab);
+  await screen.findByRole("grid", { name: /Modules/ });
+  expect(gridRows(/Modules/).find((row) => row.includes("Factures PDF"))).toMatch(/Majeure 2\.0\.0/);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByText("v2.0.0, nouvelle version majeure : attend votre accord")).toBeVisible();
+  expect(within(sheet).getByText(/Versions 1\.x ; une nouvelle version majeure demande votre accord/)).toBeVisible();
+});

@@ -33,6 +33,10 @@ export interface Skill {
   package?: string;
   /** Skill APM : le marketplace de skills d’où il vient. */
   marketplace?: string;
+  /** Skill APM : sa version sémantique (le tag installé) ; absente, le paquet suit sa branche par défaut. */
+  version?: string;
+  /** Skill APM : la référence suivie dans apm.yml : une plage (`^1.2.0`) ou une version exacte (`v1.2.0`). */
+  range?: string;
   /** Skill de l’espace livré par un module importé : ce module. */
   deliveredBy?: string;
 }

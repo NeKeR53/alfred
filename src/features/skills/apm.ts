@@ -26,6 +26,11 @@ export interface ApmUpdate {
   modified: string[];
   /** Politique du paquet : la plus stricte de celles de ses skills. */
   policy?: UpdatePolicy | null;
+  /** Versions sémantiques, si le paquet a des tags (sinon `from` et `to` sont des commits). */
+  fromVersion?: string | null;
+  toVersion?: string | null;
+  /** Nouvelle version majeure, hors de la plage suivie : l’accord est toujours demandé. */
+  major?: boolean;
 }
 
 export interface ApmStatus {
@@ -127,7 +132,7 @@ export const apmApi = {
       void useApm.getState().loadStatus();
     }
   },
-  acceptUpdate: (pkg: string) => invoke("skillsApm.acceptUpdate", { package: pkg }),
+  acceptUpdate: (pkg: string, major = false) => invoke("skillsApm.acceptUpdate", { package: pkg, major }),
   rollback: () => invoke("skillsApm.rollback"),
 };
 
@@ -152,9 +157,14 @@ export function startApm(): () => void {
   };
 }
 
-/** Mise à jour en attente d’accord pour ce skill, s’il y en a une. */
+/** Mise à jour en attente pour ce skill, dans sa plage (la même version majeure), s’il y en a une. */
 export function pendingUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {
-  return status?.updates.pending.find((update) => update.skills.includes(skill));
+  return status?.updates.pending.find((update) => !update.major && update.skills.includes(skill));
+}
+
+/** Nouvelle version majeure de ce skill : elle attend toujours l’accord, même en Automatique. */
+export function majorUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {
+  return status?.updates.pending.find((update) => update.major && update.skills.includes(skill));
 }
 
 /** Version plus récente, non appliquée : le skill est en « Bloquée ». */
@@ -163,7 +173,8 @@ export function heldUpdate(status: ApmStatus | undefined, skill: string): ApmUpd
 }
 
 /** Une fonction ajoutée ou changée : l’accord est demandé, quelle que soit la politique. */
-export const needsApproval = (update: ApmUpdate) => update.functions.length > 0 || update.scripts.length > 0;
+export const needsApproval = (update: ApmUpdate) =>
+  Boolean(update.major) || update.functions.length > 0 || update.scripts.length > 0;
 
 /** Mise à jour refusée : des fichiers du skill ont changé sur place. */
 export function keptUpdate(status: ApmStatus | undefined, skill: string): ApmUpdate | undefined {

@@ -22,6 +22,7 @@ import {
   apmApi,
   heldUpdate,
   keptUpdate,
+  majorUpdate,
   needsApproval,
   pendingUpdate,
   startApm,
@@ -153,7 +154,11 @@ function moduleAction(skill: SkillRow["skill"]): Action {
 
 /** Ce qui change dans une mise à jour APM, en mots. */
 function updateText(update: ApmUpdate): string {
-  const parts = [`${update.from.slice(0, 7)} → ${update.to.slice(0, 7)}`];
+  const parts = [
+    update.fromVersion && update.toVersion
+      ? `${update.fromVersion} → ${update.toVersion}`
+      : `${update.from.slice(0, 7)} → ${update.to.slice(0, 7)}`,
+  ];
   if (update.functions.length) parts.push(`fonctions nouvelles ou changées : ${update.functions.join(", ")}`);
   if (update.scripts.length) parts.push(`scripts changés : ${update.scripts.join(", ")}`);
   return parts.join(" ; ");
@@ -166,7 +171,29 @@ const failed = (title: string) => (error: unknown) =>
 function apmActions(row: SkillRow, status: ApmStatus | undefined): Action[] {
   if (row.skill.source !== "APM") return [];
   const pending = pendingUpdate(status, row.name);
+  const major = majorUpdate(status, row.name);
   return [
+    ...(major
+      ? [
+          {
+            id: "apm-major",
+            label: `Passer à la version ${major.toVersion}`,
+            icon: <RefreshCw {...icon} />,
+            confirm: {
+              title: `Passer ${major.package} à la version ${major.toVersion} ?`,
+              message: `Nouvelle version majeure (${updateText(major)}) : elle peut changer la façon dont le skill fonctionne. La plage suivie devient ${major.toVersion?.split(".")[0]}.x. La version actuelle reste gardée : vous pourrez y revenir.`,
+              confirmLabel: "Passer à cette version",
+            },
+            onPress: () =>
+              apmApi
+                .acceptUpdate(major.package, true)
+                .then(
+                  () => notify({ title: `${major.package} passé à la version ${major.toVersion}`, tone: "success" }),
+                  failed("Mise à jour impossible"),
+                ),
+          } satisfies Action,
+        ]
+      : []),
     ...(pending
       ? [
           {
@@ -249,7 +276,9 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     { id: "name", label: "Nom" },
     { id: "description", label: "Description" },
     { id: "origin", label: "Origine" },
-    { id: "update", label: "Mise à jour", type: "status", statuses: UPDATE_STATUSES },
+    // Une version se lit comme un nombre : alignée à droite, comme dans Modules.
+    { id: "version", label: "Version", type: "number", sortable: false },
+    { id: "update", label: "Mise à jour", type: "status", statuses: updateStatuses(rows) },
     {
       id: "active",
       label: "Actif",
@@ -354,6 +383,8 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         ...(row.skill.source === "APM"
           ? [
               { id: "package", label: "Paquet APM", value: row.skill.package ?? "" },
+              { id: "version", label: "Version", value: versionText(row) },
+              { id: "range", label: "Suit", value: rangeText(row) },
               skillPolicyField(row, policies),
               { id: "update", label: "Mise à jour", value: apmUpdateValue(row.name, apm) },
             ]
@@ -415,27 +446,57 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   };
 }
 
-/** Pastille « Mise à jour » d’un skill APM, dans la liste. */
-const UPDATE_STATUSES = {
-  "Mise à jour": { label: "Mise à jour", tone: "info" },
-  "Accord demandé": { label: "Accord demandé", tone: "warning" },
-  Bloquée: { label: "Version bloquée", tone: "neutral" },
-  "Modifié sur place": { label: "Modifié sur place", tone: "neutral" },
-} as const;
+type Tone = "info" | "warning" | "neutral";
+
+/**
+ * Pastille « Mise à jour » d’un skill APM, dans la liste : la version disponible quand elle est connue. Une nouvelle
+ * version majeure passe avant une mise à jour dans la plage : elle attend toujours l’accord.
+ */
+function updateBadge(row: SkillRow, status: ApmStatus | undefined): { label: string; tone: Tone } | undefined {
+  const versioned = (text: string, update: ApmUpdate) => (update.toVersion ? `${text} ${update.toVersion}` : text);
+  const major = majorUpdate(status, row.name);
+  if (major) return { label: versioned("Majeure", major), tone: "warning" };
+  const pending = pendingUpdate(status, row.name);
+  if (pending)
+    return needsApproval(pending)
+      ? { label: versioned("Accord demandé", pending), tone: "warning" }
+      : { label: versioned("Mise à jour", pending), tone: "info" };
+  const held = heldUpdate(status, row.name);
+  if (held) return { label: held.toVersion ? `Bloquée, ${held.toVersion} existe` : "Version bloquée", tone: "neutral" };
+  if (keptUpdate(status, row.name)) return { label: "Modifié sur place", tone: "neutral" };
+  return undefined;
+}
 
 function withUpdate(row: SkillRow, status: ApmStatus | undefined): SkillRow {
   if (row.skill.source !== "APM") return row;
-  const pending = pendingUpdate(status, row.name);
-  const update = pending
-    ? needsApproval(pending)
-      ? "Accord demandé"
-      : "Mise à jour"
-    : heldUpdate(status, row.name)
-      ? "Bloquée"
-      : keptUpdate(status, row.name)
-        ? "Modifié sur place"
-        : undefined;
-  return update ? { ...row, update } : row;
+  const badge = updateBadge(row, status);
+  return { ...row, version: row.skill.version ?? "", update: badge?.label, updateTone: badge?.tone };
+}
+
+/** Les pastilles de la colonne « Mise à jour », d’après les lignes. */
+function updateStatuses(rows: SkillRow[] | undefined) {
+  return Object.fromEntries(
+    (rows ?? [])
+      .filter((row) => typeof row.update === "string")
+      .map((row) => [row.update as string, { label: row.update as string, tone: row.updateTone as Tone }]),
+  );
+}
+
+/** Version d’un skill APM, pour sa fiche. */
+function versionText(row: SkillRow): string {
+  return row.skill.version ?? "Sans version : le dépôt n’a pas de tag, le skill suit sa branche par défaut";
+}
+
+/** Ce que suit un skill APM : une plage (`^1.2.0`) ou une version exacte (`v1.2.0`). */
+function rangeText(row: SkillRow): string {
+  const range = row.skill.range;
+  if (!range) return row.skill.version ? "Sa version exacte" : "La branche par défaut";
+  if (range.startsWith("^")) {
+    const [major, minor] = range.slice(1).split(".");
+    const line = major === "0" ? `0.${minor}` : major;
+    return `${range} : versions ${line}.x ; une nouvelle version majeure demande votre accord`;
+  }
+  return `${range} : cette version exacte`;
 }
 
 /** Politique de mise à jour d’un skill APM : la sienne, ou celle de son marketplace. */
@@ -452,6 +513,8 @@ function skillPolicyField(row: SkillRow, policies: UpdatePolicies | undefined) {
 
 /** État de mise à jour d’un skill APM, pour sa fiche. */
 function apmUpdateValue(name: string, status: ApmStatus | undefined): string {
+  const major = majorUpdate(status, name);
+  if (major) return `Nouvelle version majeure ${major.toVersion}, en attente de votre accord : ${updateText(major)}.`;
   const pending = pendingUpdate(status, name);
   if (pending)
     return needsApproval(pending)

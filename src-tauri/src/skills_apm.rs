@@ -293,6 +293,15 @@ pub struct Package {
     pub plugin: Option<String>,
     /// Skills posés par ce paquet.
     pub skills: Vec<String>,
+    /// Version sémantique résolue sur un tag (`1.2.0`), si le paquet en a ; sinon il suit une branche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Référence demandée dans `apm.yml` : une plage (`^1.2.0`), un tag exact (`v1.2.0`), ou rien (branche).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// Tag qui a donné la version (`v1.2.0`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
     /// Empreinte de chaque fichier posé (chemin relatif au projet → `sha256:…`).
     #[serde(skip)]
     pub hashes: BTreeMap<String, String>,
@@ -341,15 +350,210 @@ pub fn packages(dir: &Path) -> AppResult<Vec<Package>> {
             marketplace: text(dependency, "discovered_via"),
             plugin: text(dependency, "marketplace_plugin_name"),
             skills: skills.into_iter().collect(),
+            // `version` du verrou n’est la version du tag que pour une plage (`constraint`) ; sinon c’est celle
+            // qu’écrit le paquet dans son propre `apm.yml` (vérifié avec APM 0.40.1). La version vient donc du tag.
+            version: tag_of(dependency).as_deref().and_then(semver).map(|[major, minor, patch]| format!("{major}.{minor}.{patch}")),
+            reference: text(dependency, "constraint").or_else(|| text(dependency, "resolved_ref")).filter(|text| !text.is_empty()),
+            tag: tag_of(dependency),
             hashes,
         });
     }
+    // La référence suivie est celle d’apm.yml : une plage réécrite (changement de politique) n’arrive au verrou
+    // qu’à la prochaine installation.
+    let wanted = manifest_refs(&dir.join("apm.yml"));
+    for package in &mut found {
+        if let Some(reference) = wanted.get(&package.key) {
+            package.reference = reference.clone();
+        }
+    }
     Ok(found)
+}
+
+/// Référence de chaque paquet dans `apm.yml` (`None` : la branche par défaut).
+fn manifest_refs(manifest: &Path) -> BTreeMap<String, Option<String>> {
+    let Some(value) = fs::read_to_string(manifest).ok().and_then(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).ok())
+    else {
+        return BTreeMap::new();
+    };
+    value
+        .get("dependencies")
+        .and_then(|deps| deps.get("apm"))
+        .and_then(|apm| apm.as_sequence())
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            let inline = entry.as_str().or_else(|| entry.get("git").and_then(|git| git.as_str())).and_then(|raw| raw.split_once('#')).map(|(_, reference)| reference.to_string());
+            (entry_key(entry), inline.or_else(|| text(entry, "ref")).filter(|reference| !reference.is_empty()))
+        })
+        .collect()
 }
 
 /// Paquet qui a posé ce skill.
 pub fn package_of(space: &Space, name: &str) -> Option<Package> {
     packages(&project_dir(space)).ok()?.into_iter().find(|package| package.skills.iter().any(|skill| skill == name))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Versions sémantiques
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Tag installé : celui qu’a choisi une plage (`resolved_tag`), ou la référence demandée si c’est un tag de version
+/// (`v1.2.0`) ; une branche ou un commit n’en est pas un.
+fn tag_of(dependency: &serde_yaml_ng::Value) -> Option<String> {
+    text(dependency, "resolved_tag")
+        .filter(|tag| !tag.is_empty())
+        .or_else(|| text(dependency, "resolved_ref").filter(|reference| semver(reference).is_some()))
+}
+
+/// `v1.2.3`, `1.2.3` ou `paquet-v1.2.3` → [1, 2, 3]. Une branche ou un commit (sans point) n’en est pas une.
+pub fn semver(text: &str) -> Option<[u64; 3]> {
+    if !text.contains('.') {
+        return None;
+    }
+    let text = text.rsplit(['v', '-']).next().unwrap_or(text);
+    let mut parts = text.split('.').map(|part| part.parse::<u64>().ok());
+    let version = [parts.next()??, parts.next().flatten().unwrap_or(0), parts.next().flatten().unwrap_or(0)];
+    Some(version)
+}
+
+/// Ce que garde une plage `^` : la version majeure, ou la mineure tant que la majeure vaut 0 (`^0.39.0` exclut
+/// 0.40.0, comme APM le résout). Changer de compatibilité, c’est une nouvelle version majeure.
+pub fn compatibility(version: &str) -> Option<(u64, u64)> {
+    semver(version).map(|[major, minor, _]| if major == 0 { (0, minor) } else { (major, 0) })
+}
+
+/// Référence à écrire dans `apm.yml` selon la politique : Bloquée, la version exacte (son tag) ; sinon la plage de
+/// sa version majeure (`^1.2.0`), dont APM prend le tag le plus haut.
+fn wanted_ref(package: &Package, policy: crate::update_policy::Policy) -> Option<String> {
+    let version = package.version.as_deref()?;
+    Some(match policy {
+        crate::update_policy::Policy::Blocked => package.tag.clone().unwrap_or_else(|| format!("v{version}")),
+        _ => format!("^{version}"),
+    })
+}
+
+/// Clé d’une entrée de `apm.yml` (sans sa référence) et l’entrée elle-même.
+fn entry_key(entry: &serde_yaml_ng::Value) -> String {
+    let raw = entry.as_str().map(str::to_string).or_else(|| text(entry, "git")).unwrap_or_default();
+    let bare = raw.split('#').next().unwrap_or_default().to_string();
+    match text(entry, "path") {
+        Some(path) if !path.is_empty() => format!("{bare}/{path}"),
+        _ => bare,
+    }
+}
+
+/// Change la référence d’un paquet dans `apm.yml` (`None` : plus de référence, la branche par défaut). Rien ne
+/// change s’il n’y est pas.
+fn set_ref(manifest: &Path, key: &str, reference: Option<&str>) -> AppResult<bool> {
+    let source = fs::read_to_string(manifest)?;
+    let mut value: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(&source).map_err(|error| AppError::new(format!("apm.yml illisible : {error}")))?;
+    let mut changed = false;
+    if let Some(list) = value.get_mut("dependencies").and_then(|deps| deps.get_mut("apm")).and_then(|apm| apm.as_sequence_mut()) {
+        for entry in list.iter_mut() {
+            if entry_key(entry) != key {
+                continue;
+            }
+            if let Some(raw) = entry.as_str().map(str::to_string) {
+                let bare = raw.split('#').next().unwrap_or_default();
+                *entry = serde_yaml_ng::Value::String(match reference {
+                    Some(reference) => format!("{bare}#{reference}"),
+                    None => bare.to_string(),
+                });
+            } else if let Some(map) = entry.as_mapping_mut() {
+                if let Some(git) = map.get("git").and_then(|git| git.as_str()).map(str::to_string) {
+                    map.insert("git".into(), git.split('#').next().unwrap_or_default().into());
+                }
+                match reference {
+                    Some(reference) => map.insert("ref".into(), reference.into()),
+                    None => map.remove("ref"),
+                };
+            }
+            changed = true;
+        }
+    }
+    if changed {
+        fs::write(manifest, serde_yaml_ng::to_string(&value).map_err(|error| AppError::new(error.to_string()))?)?;
+    }
+    Ok(changed)
+}
+
+/// Politique d’un paquet : la plus stricte de celles de ses skills.
+fn package_policy(state: &AppState, space: &Space, package: &Package) -> crate::update_policy::Policy {
+    package
+        .skills
+        .iter()
+        .map(|skill| crate::update_policy::of_skill(state, space, skill, package.marketplace.as_deref()))
+        .min()
+        .unwrap_or_else(|| crate::update_policy::of_marketplace(state, "skills", package.marketplace.as_deref()))
+}
+
+/// Réécrit la référence de chaque paquet versionné selon sa politique (après un changement de politique). Le
+/// verrou ne bouge pas : la version installée reste ; seule la plage suivie change.
+pub fn retarget(state: &AppState, space: &Space) -> AppResult<()> {
+    let _work = exclusive();
+    let project = project_dir(space);
+    for package in packages(&project)? {
+        // Comparée à apm.yml, pas au verrou : une plage réécrite n’y apparaît qu’à la prochaine installation.
+        if let Some(reference) = wanted_ref(&package, package_policy(state, space, &package)) {
+            set_ref(&project.join("apm.yml"), &package.key, Some(&reference))?;
+        }
+    }
+    Ok(())
+}
+
+/// Écrit le verrou sans le paquet `key` : APM le résoudra de nouveau à la prochaine installation.
+fn forget_in_lock(project: &Path, key: &str) -> AppResult<()> {
+    let lock = project.join("apm.lock.yaml");
+    let Ok(source) = fs::read_to_string(&lock) else { return Ok(()) };
+    let mut value: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(&source).map_err(|error| AppError::new(format!("Verrou d’APM illisible : {error}")))?;
+    if let Some(list) = value.get_mut("dependencies").and_then(|deps| deps.as_sequence_mut()) {
+        list.retain(|dependency| {
+            let repo = text(dependency, "repo_url").unwrap_or_default();
+            let full = match text(dependency, "virtual_path") {
+                Some(path) if !path.is_empty() => format!("{repo}/{path}"),
+                _ => repo,
+            };
+            full != key
+        });
+    }
+    let json: Value = serde_yaml_ng::from_value(value).map_err(|error| AppError::new(error.to_string()))?;
+    fs::write(lock, serde_json::to_string_pretty(&json)?)?;
+    Ok(())
+}
+
+/// Après l’installation d’un paquet : il vise son dernier tag sémantique, s’il en a, puis la plage que demande sa
+/// politique (Bloquée : ce tag exact ; sinon `^<version>`). Sans tag, il reste sur la branche par défaut.
+fn pin_to_latest_tag(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
+    let project = project_dir(space);
+    let manifest = project.join("apm.yml");
+    let (saved_manifest, saved_lock) = (fs::read(&manifest)?, fs::read(project.join("apm.lock.yaml")).ok());
+    let restore = || {
+        let _ = fs::write(&manifest, &saved_manifest);
+        if let Some(lock) = &saved_lock {
+            let _ = fs::write(project.join("apm.lock.yaml"), lock);
+        }
+    };
+    if !set_ref(&manifest, key, Some(">=0.0.0"))? {
+        return Ok(());
+    }
+    forget_in_lock(&project, key)?;
+    let latest = run(state, &project, &["install", "--no-frozen"])?;
+    let package = packages(&project)?.into_iter().find(|package| package.key == key);
+    let Some(package) = package.filter(|package| latest.ok && package.version.is_some()) else {
+        // Pas de tag sémantique : la branche par défaut, telle qu’installée.
+        restore();
+        return Ok(());
+    };
+    let reference = wanted_ref(&package, package_policy(state, space, &package)).unwrap_or_default();
+    set_ref(&manifest, key, Some(&reference))?;
+    let pinned = run(state, &project, &["install", "--no-frozen"])?;
+    if !pinned.ok {
+        restore();
+        return Err(failure(&format!("« {key} » : la version {} n’a pas pu être fixée", package.version.unwrap_or_default()), &pinned));
+    }
+    Ok(())
 }
 
 /// Source donnée par l’utilisateur : `plugin@marketplace`, `owner/repo`, `owner/repo/sous/dossier`, une adresse git.
@@ -383,6 +587,7 @@ fn install(state: &AppState, space: &Space, source: &str, skills: &[String]) -> 
     let dir = project_dir(space);
     ensure_project(&dir)?;
     let before: BTreeSet<String> = installed_names(space);
+    let packages_before: BTreeSet<String> = packages(&dir)?.into_iter().map(|package| package.key).collect();
     let mut args = vec!["install", source.as_str()];
     for skill in skills {
         args.extend(["--skill", checked_skill(skill)?]);
@@ -392,6 +597,16 @@ fn install(state: &AppState, space: &Space, source: &str, skills: &[String]) -> 
         let error = failure(&format!("Installation de « {source} » impossible"), &result);
         crate::functions::journal(state, "skills", &format!("apm/{source}"), false, None, &error.message, None);
         return Err(error);
+    }
+    let new_packages: Vec<String> = packages(&dir)?
+        .into_iter()
+        .map(|package| package.key)
+        .filter(|key| !packages_before.contains(key))
+        .collect();
+    for key in &new_packages {
+        if let Err(error) = pin_to_latest_tag(state, space, key) {
+            log::warn!("{}", error.message);
+        }
     }
     let added: Vec<String> = installed_names(space).difference(&before).cloned().collect();
     let hidden: Vec<String> =
@@ -617,6 +832,11 @@ pub struct Update {
     pub modified: Vec<String>,
     /// Politique du paquet : la plus stricte de celles de ses skills (`update_policy`).
     pub policy: Option<crate::update_policy::Policy>,
+    /// Versions sémantiques, quand le paquet en a (sinon `from` et `to` sont des commits).
+    pub from_version: Option<String>,
+    pub to_version: Option<String>,
+    /// Nouvelle version majeure, hors de la plage suivie : toujours l’accord, même en Automatique.
+    pub major: bool,
 }
 
 impl Update {
@@ -733,7 +953,11 @@ fn prepare(project: &Path, target: &Path, without: Option<&str>) -> AppResult<()
     Ok(())
 }
 
-/// Ce qu’APM propose comme mises à jour : résolues dans `.alfred/apm-stage/`, comparées au projet.
+/// Ce qu’APM propose comme mises à jour, résolues dans des projets à part et comparées au projet :
+/// - dans la plage suivie (`apm.yml` tel quel : `^1.2.0` prend la plus haute 1.x ; un tag exact ne bouge pas ; une
+///   branche prend sa pointe), dans `.alfred/apm-stage/` ;
+/// - la dernière version, toutes majeures confondues (chaque paquet versionné visé par `>=<sa version>`), dans
+///   `.alfred/apm-stage-latest/` : une majeure plus haute est une mise à jour à part, qui demande l’accord.
 fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
     let project = project_dir(space);
     let current = packages(&project)?;
@@ -748,30 +972,57 @@ fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
         return Err(failure("Vérification des mises à jour impossible", &result));
     }
     let next: BTreeMap<String, Package> = packages(&stage)?.into_iter().map(|package| (package.key.clone(), package)).collect();
-    let mut updates = Vec::new();
-    for package in &current {
-        let Some(new) = next.get(&package.key) else { continue };
-        if new.commit == package.commit && new.hashes == package.hashes {
-            continue;
+    let versioned: Vec<&Package> = current.iter().filter(|package| package.version.is_some()).collect();
+    let latest_stage = space.local_dir().join(format!("{STAGE}-latest"));
+    let mut latest: BTreeMap<String, Package> = BTreeMap::new();
+    if !versioned.is_empty() {
+        prepare(&project, &latest_stage, None)?;
+        for package in &versioned {
+            set_ref(&latest_stage.join("apm.yml"), &package.key, Some(&format!(">={}", package.version.as_deref().unwrap_or("0.0.0"))))?;
         }
+        let result = run(state, &latest_stage, &["install", "--update", "--no-frozen"])?;
+        if result.ok {
+            latest = packages(&latest_stage)?.into_iter().map(|package| (package.key.clone(), package)).collect();
+        } else {
+            log::warn!("dernières versions des skills APM illisibles : {}", plain(&result.output));
+        }
+    }
+    let describe = |package: &Package, new: &Package, root: &Path, major: bool| {
         let mut update = Update {
             package: package.key.clone(),
             skills: new.skills.clone(),
             from: package.commit.chars().take(7).collect(),
             to: new.commit.chars().take(7).collect(),
             modified: modified_files(&project, package),
+            from_version: package.version.clone(),
+            to_version: new.version.clone(),
+            major,
             ..Update::default()
         };
         let names: BTreeSet<&String> = package.skills.iter().chain(new.skills.iter()).collect();
         for skill in names {
-            let (functions, scripts) =
-                compare(skill, &skills_root_of(&project).join(skill), &skills_root_of(&stage).join(skill));
+            let (functions, scripts) = compare(skill, &skills_root_of(&project).join(skill), &skills_root_of(root).join(skill));
             update.functions.extend(functions);
             update.scripts.extend(scripts);
         }
-        updates.push(update);
+        update
+    };
+    let mut updates = Vec::new();
+    for package in &current {
+        if let Some(new) = next.get(&package.key) {
+            if new.commit != package.commit || new.hashes != package.hashes {
+                updates.push(describe(package, new, &stage, false));
+            }
+        }
+        let higher_major = |new: &&Package| {
+            matches!((new.version.as_deref().and_then(compatibility), package.version.as_deref().and_then(compatibility)), (Some(to), Some(from)) if to > from)
+        };
+        if let Some(new) = latest.get(&package.key).filter(higher_major) {
+            updates.push(describe(package, new, &latest_stage, true));
+        }
     }
     let _ = fs::remove_dir_all(&stage);
+    let _ = fs::remove_dir_all(&latest_stage);
     Ok(updates)
 }
 
@@ -780,8 +1031,9 @@ fn skills_root_of(project: &Path) -> PathBuf {
 }
 
 /// Applique la mise à jour d’un paquet : APM le résout de nouveau dans un projet à part (les autres restent à leur
-/// version du verrou), puis ce projet prend la place de l’ancien, gardé comme version d’avant.
-fn apply(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
+/// version du verrou), puis ce projet prend la place de l’ancien, gardé comme version d’avant. `major` : la
+/// nouvelle version majeure acceptée, dont la plage remplace l’ancienne (`^2.0.0`).
+fn apply(state: &AppState, space: &Space, key: &str, major: Option<&str>) -> AppResult<()> {
     let project = project_dir(space);
     let package = packages(&project)?
         .into_iter()
@@ -796,6 +1048,9 @@ fn apply(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
     }
     let staged = space.local_dir().join(STAGE);
     prepare(&project, &staged, Some(key))?;
+    if let Some(version) = major {
+        set_ref(&staged.join("apm.yml"), key, Some(&format!("^{version}")))?;
+    }
     let result = run(state, &staged, &["install", "--no-frozen"])?;
     if !result.ok {
         let _ = fs::remove_dir_all(&staged);
@@ -883,10 +1138,11 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
         } else if policy == crate::update_policy::Policy::Blocked {
             // Bloquée : la version existe, rien n’est appliqué.
             held.push(update);
-        } else if policy == crate::update_policy::Policy::Manual || update.needs_approval() {
+        } else if update.major || policy == crate::update_policy::Policy::Manual || update.needs_approval() {
+            // Une nouvelle version majeure attend toujours l’accord, comme une fonction changée.
             waiting.push(update);
         } else {
-            match apply(state, space, &update.package) {
+            match apply(state, space, &update.package, None) {
                 Ok(()) => {
                     crate::functions::journal(
                         state,
@@ -894,7 +1150,12 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
                         &format!("apm/{}", update.package),
                         true,
                         None,
-                        &format!("Mis à jour sans fonction changée ({} → {}) : {}", update.from, update.to, update.skills.join(", ")),
+                        &format!(
+                            "Mis à jour sans fonction changée ({} → {}) : {}",
+                            update.from_version.as_deref().unwrap_or(&update.from),
+                            update.to_version.as_deref().unwrap_or(&update.to),
+                            update.skills.join(", ")
+                        ),
                         None,
                     );
                     applied.push(update);
@@ -912,14 +1173,21 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
 }
 
 /// Accepte la mise à jour en attente d’un paquet (l’utilisateur a vu ses fonctions).
-fn accept(state: &AppState, space: &Space, key: &str) -> AppResult<Value> {
+fn accept(state: &AppState, space: &Space, key: &str, major: bool) -> AppResult<Value> {
     let mut saved = read_updates(space);
     let update = saved["pending"]
         .as_array()
-        .and_then(|list| list.iter().find(|update| update["package"] == key))
+        .and_then(|list| list.iter().find(|update| update["package"] == key && update["major"].as_bool().unwrap_or(false) == major))
         .cloned()
         .ok_or_else(|| AppError::new(format!("Aucune mise à jour en attente pour « {key} ».")))?;
-    apply(state, space, key)?;
+    let to_version = update["toVersion"].as_str().map(str::to_string);
+    // La version installée au moment d’accepter (une mineure a pu passer depuis la vérification).
+    let installed = packages(&project_dir(space))?.into_iter().find(|package| package.key == key).and_then(|package| package.version);
+    apply(state, space, key, if major { to_version.as_deref() } else { None })?;
+    let (from, to) = (
+        installed.or_else(|| update["fromVersion"].as_str().map(str::to_string)).unwrap_or_else(|| update["from"].as_str().unwrap_or("").to_string()),
+        update["toVersion"].as_str().or(update["to"].as_str()).unwrap_or("").to_string(),
+    );
     crate::functions::journal(
         state,
         "skills",
@@ -927,14 +1195,17 @@ fn accept(state: &AppState, space: &Space, key: &str) -> AppResult<Value> {
         true,
         None,
         &if update["functions"].as_array().is_some_and(|list| !list.is_empty()) || update["scripts"].as_array().is_some_and(|list| !list.is_empty()) {
-            format!("Mise à jour acceptée ({} → {}, fonctions changées)", update["from"].as_str().unwrap_or(""), update["to"].as_str().unwrap_or(""))
+            format!("Mise à jour acceptée ({from} → {to}, fonctions changées)")
+        } else if major {
+            format!("Nouvelle version majeure acceptée ({from} → {to})")
         } else {
-            format!("Mise à jour appliquée à la main ({} → {})", update["from"].as_str().unwrap_or(""), update["to"].as_str().unwrap_or(""))
+            format!("Mise à jour appliquée à la main ({from} → {to})")
         },
         Some(&json!({ "functions": update["functions"], "scripts": update["scripts"] })),
     );
     if let Some(list) = saved["pending"].as_array_mut() {
-        list.retain(|update| update["package"] != key);
+        // Une majeure acceptée rend caduque la mise à jour dans l’ancienne plage.
+        list.retain(|update| update["package"] != key || (!major && update["major"].as_bool().unwrap_or(false)));
     }
     fs::write(updates_path(space), serde_json::to_string_pretty(&saved)?)?;
     Ok(saved)
@@ -1016,7 +1287,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     Ok((json!({ "saved": false }), false))
                 }
                 "skillsApm.checkUpdates" => Ok((check(state, &space)?, true)),
-                "skillsApm.acceptUpdate" => Ok((accept(state, &space, &arg::<String>(&args, "package")?)?, true)),
+                "skillsApm.acceptUpdate" => Ok((accept(state, &space, &arg::<String>(&args, "package")?, args["major"].as_bool().unwrap_or(false))?, true)),
                 "skillsApm.rollback" => {
                     rollback(state, &space)?;
                     Ok((Value::Null, true))
@@ -1084,9 +1355,29 @@ def head(repo):
     return open(os.path.join(REMOTE, repo, "HEAD"), encoding="utf-8").read().strip()
 def sha(path):
     return "sha256:" + hashlib.sha256(open(path, "rb").read()).hexdigest()
+def tags(repo):
+    return load(os.path.join(REMOTE, repo, "tags.json"), {})
+def ver(tag):
+    return tuple(int(p) for p in tag.lstrip("v").split("."))
+def resolve(entry):
+    # Comme APM 0.40.1 : une plage (^, >=) prend le plus haut tag qui la tient ; un tag exact, ce tag ; sinon HEAD.
+    repo, ref = entry["git"], entry.get("ref") or ""
+    known = tags(repo)
+    if ref.startswith("^") or ref.startswith(">="):
+        low = ver(ref.lstrip("^>="))
+        fits = [t for t in known if ver(t) >= low and (ref.startswith(">=") or (ver(t)[0], ver(t)[1] if low[0] == 0 else 0) == (low[0], low[1] if low[0] == 0 else 0))]
+        if not fits:
+            print("[x] No tags on " + repo + " satisfy '" + ref + "'"); sys.exit(1)
+        best = max(fits, key=ver)
+        return known[best], {"resolved_ref": ref, "constraint": ref, "resolved_tag": best, "version": best.lstrip("v")}
+    if ref in known:
+        return known[ref], {"resolved_ref": ref, "version": "9.9.9"}
+    return head(repo), {"version": "9.9.9"}
 def deploy(entry, lock):
     repo, skills = entry["git"], entry.get("skills") or []
-    commit = entry.get("commit") or head(repo)
+    commit, extra = resolve(entry)
+    if entry.get("commit"):
+        commit = entry["commit"]; extra = entry.get("extra", extra)
     source = os.path.join(REMOTE, repo, "versions", commit, "skills")
     names = skills or sorted(os.listdir(source))
     files, hashes = [], {}
@@ -1107,8 +1398,10 @@ def deploy(entry, lock):
             for file in found:
                 rel = os.path.join(root, file).replace(os.sep, "/")
                 files.append(rel); hashes[rel] = sha(os.path.join(root, file))
-    lock.append({"repo_url": repo, "resolved_commit": commit, "deployed_files": [".agents/skills/" + n for n in names] + files,
-                 "deployed_file_hashes": hashes, "discovered_via": entry.get("marketplace"), "marketplace_plugin_name": entry.get("plugin")})
+    row = {"repo_url": repo, "resolved_commit": commit, "deployed_files": [".agents/skills/" + n for n in names] + files,
+           "deployed_file_hashes": hashes, "discovered_via": entry.get("marketplace"), "marketplace_plugin_name": entry.get("plugin")}
+    row.update(extra)
+    lock.append(row)
 def read_manifest():
     # apm.yml lu ligne à ligne : celui qu’écrit ce faux, ou celui que réécrit Alfred (autre indentation).
     deps, current, in_skills = [], None, False
@@ -1118,6 +1411,12 @@ def read_manifest():
         text = line.strip()
         if text.startswith("- git:"):
             current = {"git": text[6:].strip(), "skills": []}; deps.append(current); in_skills = False
+            if chr(35) in current["git"]:
+                current["git"], current["ref"] = current["git"].split(chr(35), 1)
+        elif current is not None and text.startswith("ref:"):
+            current["ref"] = text[4:].strip().strip("'").strip('"'); in_skills = False
+        elif current is not None and text.split(":")[0] in ("marketplace", "plugin") and text.split(":", 1)[1].strip().startswith('"'):
+            key, value = text.split(":", 1); current[key] = json.loads(value.strip()); in_skills = False
         elif current is not None and text == "skills:":
             in_skills = True
         elif current is not None and in_skills and text.startswith("- "):
@@ -1129,9 +1428,9 @@ def write_manifest(deps):
     lines = ["name: t", "targets:", "  - agent-skills", "dependencies:", "  apm:" + ("" if deps else " []")]
     for entry in deps:
         lines.append("    - git: " + entry["git"])
-        for key in ("marketplace", "plugin"):
+        for key in ("marketplace", "plugin", "ref"):
             if entry.get(key):
-                lines.append("      " + key + ": " + entry[key])
+                lines.append("      " + key + ": " + json.dumps(entry[key]))
         if entry.get("skills"):
             lines.append("      skills:")
             lines += ["        - " + s for s in entry["skills"]]
@@ -1141,16 +1440,18 @@ def sync(deps, update):
     lock = []
     for entry in deps:
         entry = dict(entry)
-        if not update and entry["git"] in old:
+        if not update and entry["git"] in old and old[entry["git"]].get("resolved_ref") == (entry.get("ref") or old[entry["git"]].get("resolved_ref")):
             entry["commit"] = old[entry["git"]]["resolved_commit"]
+            entry["extra"] = {k: old[entry["git"]][k] for k in ("resolved_ref", "constraint", "resolved_tag", "version") if k in old[entry["git"]]}
         deploy(entry, lock)
     if os.path.exists(".agents"):
         shutil.rmtree(".agents")
     final = []
     for entry in deps:
         entry = dict(entry)
-        if not update and entry["git"] in old:
+        if not update and entry["git"] in old and old[entry["git"]].get("resolved_ref") == (entry.get("ref") or old[entry["git"]].get("resolved_ref")):
             entry["commit"] = old[entry["git"]]["resolved_commit"]
+            entry["extra"] = {k: old[entry["git"]][k] for k in ("resolved_ref", "constraint", "resolved_tag", "version") if k in old[entry["git"]]}
         deploy(entry, final)
     json.dump({"lockfile_version": "4", "dependencies": final}, open("apm.lock.yaml", "w", encoding="utf-8"))
     write_manifest(deps)
@@ -1214,11 +1515,20 @@ elif args[0] == "marketplace":
         }
         std::fs::write(dir.join("HEAD"), commit).unwrap();
     }
+
+    /// Donne le tag `tag` (`v1.2.0`) à la version `commit` d’un dépôt du faux APM.
+    pub fn tag(remote: &Path, repo: &str, tag: &str, commit: &str) {
+        let path = remote.join(repo).join("tags.json");
+        let mut tags: serde_json::Map<String, serde_json::Value> =
+            std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        tags.insert(tag.to_string(), serde_json::Value::String(commit.to_string()));
+        std::fs::write(path, serde_json::to_string(&tags).unwrap()).unwrap();
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{fake, publish};
+    use super::testing::{fake, publish, tag};
     use super::*;
     use crate::clients::testing::{invoke, test_state};
 
@@ -1390,6 +1700,83 @@ mod tests {
             crate::app_db::read_journal(&db, &space.root.to_string_lossy(), Some("skills"), 10).unwrap()
         };
         assert!(format!("{journal:?}").contains("appliquée à la main"), "{journal:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tagged_package_follows_the_range_of_its_policy_and_a_new_major_waits() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        let skill = |description: &str| format!("---\nname: guide\ndescription: {description}\n---\n");
+        let (v1, v11, v2) = (skill("v1.0"), skill("v1.1"), skill("v2.0"));
+        publish(&remote, "a/guide", "c1", &[("guide", &[("SKILL.md", v1.as_str())])]);
+        tag(&remote, "a/guide", "v1.0.0", "c1");
+        publish(&remote, "a/guide", "c-main", &[("guide", &[("SKILL.md", "---\nname: guide\ndescription: main\n---\n")])]);
+        // La référence demandée dans apm.yml (l’entrée du paquet, chaîne `clé#réf` ou objet avec `ref`).
+        let manifest = || {
+            let value: serde_yaml_ng::Value =
+                serde_yaml_ng::from_str(&std::fs::read_to_string(project_dir(&space).join("apm.yml")).unwrap()).unwrap();
+            let entry = value["dependencies"]["apm"][0].clone();
+            format!("a/guide#{}", text(&entry, "ref").unwrap_or_default())
+        };
+        let read = || std::fs::read_to_string(skill_dir(&space.root, "guide").unwrap().join("SKILL.md")).unwrap();
+        let version = || packages(&project_dir(&space)).unwrap()[0].version.clone();
+
+        // À l’installation : le dernier tag, pas la branche par défaut ; Manuelle par défaut, donc la plage ^.
+        invoke(&state, "skillsApm.install", json!({ "source": "a/guide" })).await.unwrap();
+        assert!(read().contains("v1.0"), "{}", read());
+        assert_eq!(version().as_deref(), Some("1.0.0"));
+        assert_eq!(manifest(), "a/guide#^1.0.0");
+
+        // Bloquée : la version exacte ; revenir à Manuelle remet la plage.
+        invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": "guide", "policy": "blocked" })).await.unwrap();
+        assert_eq!(manifest(), "a/guide#v1.0.0");
+        invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": "guide", "policy": "auto" })).await.unwrap();
+        assert_eq!(manifest(), "a/guide#^1.0.0");
+        assert_eq!(version().as_deref(), Some("1.0.0"), "la plage change, pas la version");
+
+        // Automatique : une mineure sans fonction changée s’applique seule ; la majeure attend l’accord.
+        publish(&remote, "a/guide", "c11", &[("guide", &[("SKILL.md", v11.as_str())])]);
+        tag(&remote, "a/guide", "v1.1.0", "c11");
+        publish(&remote, "a/guide", "c2", &[("guide", &[("SKILL.md", v2.as_str())])]);
+        tag(&remote, "a/guide", "v2.0.0", "c2");
+        let checked = invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        assert_eq!(checked["applied"][0]["toVersion"], "1.1.0", "{checked}");
+        assert!(read().contains("v1.1"));
+        let major = &checked["pending"][0];
+        assert_eq!((major["major"].as_bool(), major["toVersion"].as_str()), (Some(true), Some("2.0.0")), "{checked}");
+
+        // L’accepter réécrit la plage sur la nouvelle majeure.
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/guide", "major": true })).await.unwrap();
+        assert!(read().contains("v2.0"));
+        assert_eq!(manifest(), "a/guide#^2.0.0");
+        let journal = {
+            let db = state.app_db.lock().unwrap();
+            crate::app_db::read_journal(&db, &space.root.to_string_lossy(), Some("skills"), 10).unwrap()
+        };
+        assert!(format!("{journal:?}").contains("Nouvelle version majeure acceptée (1.1.0 → 2.0.0)"), "{journal:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_package_without_tag_stays_on_its_branch() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        publish(&remote, "a/notag", "n1", &[("notag", &[("SKILL.md", "---\nname: notag\ndescription: n1\n---\n")])]);
+        invoke(&state, "skillsApm.install", json!({ "source": "a/notag" })).await.unwrap();
+        let package = packages(&project_dir(&space)).unwrap().remove(0);
+        // Le verrou dit « version: 9.9.9 » (celle du paquet) : ce n’est pas une version suivie.
+        assert_eq!((package.version, package.reference), (None, None));
+        assert!(!std::fs::read_to_string(project_dir(&space).join("apm.yml")).unwrap().contains("ref"));
+    }
+
+    #[test]
+    fn versions_read_like_apm_reads_them() {
+        assert_eq!(semver("v1.2.3"), Some([1, 2, 3]));
+        assert_eq!(semver("guide-v0.4.1"), Some([0, 4, 1]));
+        assert_eq!(semver("main"), None);
+        assert_eq!(semver("1234567"), None, "un commit n’est pas une version");
+        // ^0.39.0 exclut 0.40.0 (vérifié avec APM 0.40.1) : passer de 0.39 à 0.40 est une nouvelle majeure.
+        assert!(compatibility("0.40.2") > compatibility("0.39.4"));
+        assert_eq!(compatibility("1.9.0"), compatibility("1.0.0"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

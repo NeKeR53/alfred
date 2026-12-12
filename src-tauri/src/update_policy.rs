@@ -162,6 +162,14 @@ fn set(state: &Arc<AppState>, scope: &str, id: &str, kind: Option<&str>, policy:
         }
         _ => return Err(AppError::new(format!("Portée inconnue : {scope}"))),
     }
+    if scope == "skill" || (scope == "marketplace" && kind == Some("skills")) {
+        // La plage suivie par chaque paquet APM suit sa politique (Bloquée : la version exacte).
+        if let Ok(space) = state.space() {
+            if let Err(error) = crate::skills_apm::retarget(state, &space) {
+                log::warn!("plages des skills APM non réécrites : {}", error.message);
+            }
+        }
+    }
     state.emit(CHANGED, Value::Null);
     get(state)
 }

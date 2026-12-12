@@ -71,6 +71,11 @@ pub struct Skill {
     pub package: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marketplace: Option<String>,
+    /// Skill APM : sa version sémantique (son tag), et la référence suivie dans `apm.yml` (`^1.2.0`, `v1.2.0`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -152,6 +157,8 @@ fn describe(dir: &Path, file: &Path) -> Skill {
         source: None,
         package: None,
         marketplace: None,
+        version: None,
+        range: None,
     }
 }
 
@@ -198,6 +205,8 @@ pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
             skill.source = Some("APM".into());
             skill.package = package.map(|package| package.key.clone());
             skill.marketplace = package.and_then(|package| package.marketplace.clone());
+            skill.version = package.and_then(|package| package.version.clone());
+            skill.range = package.and_then(|package| package.reference.clone());
             skills.push(skill);
         }
     }

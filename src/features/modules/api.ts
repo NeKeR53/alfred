@@ -75,6 +75,8 @@ export interface ModuleUpdate {
   approval?: string[];
   /** Une version d’avant est gardée : « Revenir à la version d’avant ». */
   rollback?: boolean;
+  /** La version disponible change de version majeure (2.0.0 après 1.4.2) : l’accord est toujours demandé. */
+  major?: boolean;
 }
 
 export interface CatalogModule {

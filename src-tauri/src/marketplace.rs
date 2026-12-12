@@ -1848,6 +1848,7 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
             "edited": origin.edited,
             "policy": null,
             "approval": [],
+            "major": false,
             "rollback": previous_dir(&space, &module_id).join(MODULE_FILE).is_file(),
         });
         let marketplace_id = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, &origin.marketplace)).map(|marketplace| marketplace.id.clone());
@@ -1881,6 +1882,7 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
                         },
                     }
                     entry["available"] = json!(available.version);
+                    entry["major"] = json!(is_major_step(&available.version, &current));
                     entry["notes"] = json!(notes_since(&dir, Some(&current)));
                     entry["changes"] = changes(&manifest, &available);
                 }
@@ -2215,7 +2217,18 @@ fn approval_reasons(installed_dir: &Path, installed: &ModuleManifest, available_
     }
     reasons.sort();
     reasons.dedup();
+    // Une nouvelle version majeure (version sémantique de `module.json`) attend toujours l’accord, même sans
+    // fonction changée : elle peut casser ce qui s’appuie sur le module.
+    if is_major_step(&available.version, &installed.version) {
+        reasons.insert(0, format!("nouvelle version majeure {}", available.version));
+    }
     reasons
+}
+
+/// `candidate` passe à une version majeure plus haute que `current` (2.0.0 après 1.4.2 ; 0.5.0 après 0.4.2, comme `^`).
+fn is_major_step(candidate: &str, current: &str) -> bool {
+    let compatibility = |version: [u64; 3]| if version[0] == 0 { (0, version[1]) } else { (version[0], 0) };
+    matches!((parse_version(candidate), parse_version(current)), (Some(candidate), Some(current)) if compatibility(candidate) > compatibility(current))
 }
 
 const AUTO_FILE: &str = "module-updates.json";
@@ -2918,7 +2931,6 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
 pub(crate) fn publications(state: &AppState) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let marketplaces = load(state)?;
-    let own_policies = update_policy::read_space(&space);
     let mut entries = Vec::new();
     for module_id in space.module_ids() {
         let Ok(manifest) = space.module(&module_id) else { continue };
@@ -4199,6 +4211,17 @@ httpd.serve_forever()
         let blocked = auto(&reader).await;
         assert!(blocked["applied"].as_array().unwrap().is_empty() && blocked["waiting"].as_array().unwrap().is_empty(), "{blocked}");
         assert_eq!(version(), "1.0.0");
+
+        // Une nouvelle version majeure (version de module.json) : même en Automatique, elle attend l’accord.
+        crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "module", "id": "crm", "policy": "auto" })).await.unwrap();
+        edit_page("v2");
+        publish("2.0.0").await;
+        let major = auto(&reader).await;
+        assert!(major["applied"].as_array().unwrap().is_empty(), "{major}");
+        assert_eq!(major["waiting"][0]["approval"][0], "nouvelle version majeure 2.0.0", "{major}");
+        let listed = call(&reader, "marketplace.updates", json!({})).await.unwrap();
+        assert_eq!((listed[0]["available"].as_str(), listed[0]["major"].as_bool()), (Some("2.0.0"), Some(true)));
+        assert!(is_major_step("0.5.0", "0.4.2") && !is_major_step("1.9.0", "1.0.0"), "comme une plage ^");
 
         // Un marketplace injoignable : la vérification ne casse rien, le module installé reste listé.
         crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "module", "id": "crm", "policy": null })).await.unwrap();

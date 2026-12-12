@@ -168,12 +168,39 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     });
   };
 
+  /** Ce que suit un module de marketplace : sa version exacte (Bloquée), ou sa version majeure. */
+  const rangeField = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    if (!update) return [];
+    const [major, minor] = update.current.split(".");
+    const line = major === "0" ? `0.${minor}` : major;
+    return [
+      {
+        id: "range",
+        label: "Suit",
+        value:
+          update.policy === "blocked"
+            ? `v${update.current} : cette version exacte`
+            : `Versions ${line}.x ; une nouvelle version majeure demande votre accord`,
+      },
+    ];
+  };
+
   /** Une version plus récente que la politique n’applique pas : bloquée, ou en attente d’accord. */
   const updateFields = (module: ModuleOverview) => {
     const update = updates.find((candidate) => candidate.module === module.module);
     if (!update?.available || update.blocked) return [];
     if (update.pinned)
       return [{ id: "held", label: "Mise à jour", value: `v${update.available} existe, non appliquée (bloquée)` }];
+    const others = update.approval?.filter((reason) => !reason.startsWith("nouvelle version majeure")) ?? [];
+    if (update.major)
+      return [
+        {
+          id: "approval",
+          label: "Mise à jour",
+          value: `v${update.available}, nouvelle version majeure : attend votre accord${others.length ? ` (${others.join(", ")})` : ""}`,
+        },
+      ];
     if (update.policy === "auto" && update.approval?.length)
       return [
         {
@@ -482,7 +509,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               onPress: () => openOnboarding(module.module, module.setup.ready ? "intro" : "resume"),
             },
           },
-          ...(module.origin.kind === "marketplace" ? [modulePolicyField(module)] : []),
+          ...(module.origin.kind === "marketplace" ? [modulePolicyField(module), ...rangeField(module)] : []),
           ...updateFields(module),
           ...(module.update?.blocked
             ? [
