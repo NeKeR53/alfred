@@ -1,5 +1,5 @@
 # Créer un module pour un skill
-Quand : un skill de l’espace (`skills/<nom>/SKILL.md`) doit joindre un service avec un compte, ou ses scripts doivent passer par les accords et le journal d’Alfred ; ou l’utilisateur a choisi « skill + module au-dessus » pour un nouveau module.
+Quand : un skill de l’espace (`skills/<nom>/SKILL.md`) doit joindre un service avec un compte, ou passer par les accords et le journal ; ou l’utilisateur a choisi « skill + module au-dessus ».
 
 ## Étapes
 

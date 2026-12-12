@@ -1444,7 +1444,9 @@ fn send_failure(failure: &reqwest::Error, remote: &RemoteProvider, what: &str) -
     if crate::model_files::certificate_refused(failure) {
         return AppError::new(crate::model_files::certificate_failure(&host));
     }
-    if failure.is_timeout() {
+    // Une connexion qui n’aboutit pas (refusée, ou sans réponse dans le délai) : le service est injoignable. Sous
+    // Windows, un port fermé n’est refusé qu’après plusieurs essais, au-delà du délai de connexion.
+    if failure.is_timeout() && !failure.is_connect() {
         return AppError::new(format!("{host} ne répond pas pour {what} (délai dépassé)."));
     }
     if failure.is_decode() || failure.is_body() {

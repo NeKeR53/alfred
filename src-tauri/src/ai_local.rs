@@ -274,7 +274,8 @@ fn watch_download(state: &Arc<AppState>, capability: Capability) {
         }
     }
     let state = state.clone();
-    tauri::async_runtime::spawn(async move {
+    // Le suivi relit l’état des modèles sur le disque : il cède les fils d’exécution.
+    crate::blocking::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let downloading = match one(&state, capability).await {
