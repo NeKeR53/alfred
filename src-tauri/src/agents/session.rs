@@ -730,7 +730,7 @@ mod tests {
     fn a_conversation_of_the_space_receives_its_active_skills() {
         let dir = tempfile::tempdir().unwrap();
         let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
-        let skill = space.root.join("skills/pptx");
+        let skill = space.root.join("skills").join("pptx");
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Crée des présentations\n---\n").unwrap();
         let options = |instructions: Option<&str>, one_shot: bool| StartOptions {

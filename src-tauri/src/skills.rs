@@ -503,9 +503,13 @@ fn script_interpreters(path: &Path) -> Option<&'static [&'static str]> {
 fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
     let mut spellings = vec![script.to_string()];
     if let Ok(relative) = Path::new(script).strip_prefix(cwd) {
-        let relative = relative.to_string_lossy().to_string();
-        spellings.push(format!("./{relative}"));
-        spellings.push(relative);
+        // Sous Windows, l’agent écrit aussi bien `skills/x/a.py` que `skills\x\a.py`.
+        let native = relative.to_string_lossy().to_string();
+        let slashed = native.replace('\\', "/");
+        for relative in if slashed == native { vec![native] } else { vec![slashed, native] } {
+            spellings.push(format!("./{relative}"));
+            spellings.push(relative);
+        }
     }
     spellings
 }
@@ -639,7 +643,7 @@ mod tests {
         assert_eq!(instructions(&space.root), None, "aucun skill actif : rien");
         set_active(&space, "pptx", true).unwrap();
         let text = instructions(&space.root).unwrap();
-        let path = space.root.join("skills/pptx/SKILL.md");
+        let path = space.root.join("skills").join("pptx").join(SKILL_FILE);
         assert!(text.contains(&format!("- pptx : Crée des présentations ({})", path.display())), "{text}");
         assert!(!text.contains("relire"));
         assert!(text.contains("lis d’abord son SKILL.md"));
@@ -672,8 +676,9 @@ mod tests {
 
         // Seuls les scripts des skills sans module se lancent sans carte ; ni un dossier caché, ni un autre fichier.
         let scripts = classic_scripts(&space.root);
-        let relire = space.root.join("skills/relire/scripts/relire.py").to_string_lossy().to_string();
-        let run = space.root.join("skills/relire/scripts/run.sh").to_string_lossy().to_string();
+        let scripts_dir = space.root.join("skills").join("relire").join("scripts");
+        let relire = scripts_dir.join("relire.py").to_string_lossy().to_string();
+        let run = scripts_dir.join("run.sh").to_string_lossy().to_string();
         assert_eq!(scripts, vec![relire.clone(), run.clone()]);
         let commands = script_commands(&scripts, &space.root);
         assert!(commands.contains(&format!("python3 {relire} *")), "{commands:?}");
