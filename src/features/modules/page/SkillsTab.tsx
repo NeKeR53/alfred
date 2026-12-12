@@ -1,10 +1,13 @@
 /**
- * Onglet Skills de la page Plugins (recette « Liste et fiche ») : les skills de l’espace, puis ceux que les harnais
- * trouvent déjà sur le poste, une ligne chacun, avec l’interrupteur « Actif » (grisé pour un skill du poste, à importer
- * d’abord) ; la fiche dans le panneau de détail (SKILL.md, fichiers, état).
+ * Onglet Skills de la page Plugins (recette « Liste et fiche ») : tous les skills, une ligne chacun : ceux de l’espace
+ * (dont ceux livrés par un module ou posés par APM), ceux que les harnais trouvent sur le poste, et ceux disponibles
+ * dans les marketplaces de skills ajoutés. L’interrupteur « Actif » active un skill de l’espace, installe puis active
+ * un skill disponible, et reste grisé pour un skill du poste (à importer d’abord). Désactiver ne désinstalle pas ;
+ * « Retirer » désinstalle. La fiche est dans le panneau de détail (SKILL.md, fichiers, état).
  *
  * Chemin de chargement : la liste vient de `useSkills` (une commande locale, lue au premier affichage puis à chaque
- * changement) ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
+ * changement) ; les skills disponibles s’y ajoutent quand le catalogue d’APM arrive (son cache, réseau seulement s’il
+ * manque) ; un marketplace injoignable laisse la liste des skills de l’espace telle quelle ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
  * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
  */
 import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
@@ -25,6 +28,7 @@ import {
   skillsSummary,
   toggleSkill,
 } from "../../skills/model";
+import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
 import { errorMessage } from "../api";
 import { shortList } from "./InstalledTab";
@@ -47,7 +51,20 @@ function size(bytes: number): string {
 
 /** Actions d’un skill, communes à la ligne et à la fiche. */
 export function skillActions(row: SkillRow, withRemove: boolean): Action[] {
-  const { skill } = row;
+  const { skill, offer } = row;
+  if (offer)
+    return [
+      {
+        id: "install",
+        label: "Installer et activer",
+        icon: <Download {...icon} />,
+        primary: true,
+        onPress: () => installAndActivate(offer),
+      },
+      ...(offer.market.url
+        ? [{ id: "copy", label: "Copier l’adresse du marketplace", kind: "copy" as const, copyValue: offer.market.url }]
+        : []),
+    ];
   if (row.local)
     return [
       {
@@ -192,12 +209,20 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const selected = useModulesPage((state) => state.skills);
   const apm = useApm((state) => state.status);
   const checking = useApm((state) => state.checking);
+  const markets = useApm((state) => state.marketplaces);
+  const marketsFailure = useApm((state) => state.marketplacesFailure);
   const [adding, setAdding] = useState(false);
 
   useEffect(() => startSkills(), []);
   useEffect(() => startApm(), []);
+  // Les skills disponibles se lisent dans le cache d’APM, à la première ouverture de l’onglet.
+  useEffect(() => {
+    if (apm?.installed && markets === undefined && marketsFailure === undefined)
+      void useApm.getState().loadMarketplaces();
+  }, [apm?.installed, markets, marketsFailure]);
 
-  const rows = list ? skillRows(list) : undefined;
+  const offers = list ? skillOffers(markets, list.space) : [];
+  const rows = list ? [...skillRows(list), ...offers.map(offerRow)] : undefined;
   const columns: ListPageColumn<SkillRow>[] = [
     { id: "name", label: "Nom" },
     { id: "description", label: "Description" },
@@ -207,7 +232,9 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       label: "Actif",
       switch: {
         label: (row) => `Activer ${row.name}`,
-        onChange: (row, next) => toggleSkill(row.skill, next),
+        // Un skill disponible s’installe puis s’active ; désactiver ne désinstalle rien.
+        onChange: (row, next) =>
+          row.offer ? (next ? installAndActivate(row.offer) : undefined) : toggleSkill(row.skill, next),
         isDisabled: (row) => row.local,
       },
     },
@@ -222,7 +249,9 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={{ one: "skill", other: "skills" }}
-      summary={list ? skillsSummary(list) : undefined}
+      summary={
+        list ? [...skillsSummary(list), offers.length ? `${offers.length} disponibles` : ""].filter(Boolean) : undefined
+      }
       filters={[{ id: "origin", label: "Origine", allLabel: "Toutes les origines", options: origins }]}
       search={{ label: "les skills" }}
       selectedId={selected}
@@ -266,8 +295,30 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   );
 
   const row = rows?.find((candidate) => candidate.id === selected);
-  const card = useCard(row?.skill.dir);
+  const card = useCard(row?.skill.dir || undefined);
   const shown = card && card.dir === row?.skill.dir ? card : undefined;
+
+  const offerSections = (row: SkillRow): DetailSection[] => [
+    {
+      id: "about",
+      title: "Skill",
+      fields: [
+        { id: "description", label: "Description", value: row.description },
+        { id: "origin", label: "Origine", value: row.origin },
+        { id: "package", label: "Paquet APM", value: row.offer?.plugin.install ?? "" },
+        { id: "arrival", label: "À l’activation", value: "Installé par APM après son scan de sécurité, puis activé" },
+      ],
+    },
+    {
+      id: "package",
+      title: "Skills du paquet",
+      summary: String(row.offer?.plugin.skills.length ?? 0),
+      content: shortList(
+        "Skills du paquet",
+        (row.offer?.plugin.skills ?? []).map((skill) => ({ id: skill, title: skill })),
+      ),
+    },
+  ];
 
   const sections = (row: SkillRow): DetailSection[] => [
     {
@@ -319,8 +370,8 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         status: SKILL_STATUS[row.status],
         actions: [...skillActions(row, true), ...apmActions(row, apm)],
       }}
-      sections={sections(row)}
-      isLoading={!shown}
+      sections={row.offer ? offerSections(row) : sections(row)}
+      isLoading={!row.offer && !shown}
     />
   ) : (
     <Drawer

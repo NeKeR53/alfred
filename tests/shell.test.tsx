@@ -112,7 +112,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(second);
   expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
-  expect(await screen.findByText("Rien dans les marketplaces")).toBeVisible();
+  expect(await screen.findByText("Aucun marketplace")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Comptes et clés" }));
   expect(await screen.findByRole("heading", { name: "Comptes et clés" })).toBeVisible();
 

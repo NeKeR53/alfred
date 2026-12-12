@@ -29,8 +29,9 @@ import { ModuleExportDialog } from "../../space/ModuleDataDialog";
 import { errorMessage } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
-import { countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
-import { ShareLinkDialog } from "./dialogs";
+import { type CatalogEntry, countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
+import { availableRowId, catalogHeader, catalogSections, IN_SPACE, InstallFlow, inSpace } from "./available";
+import { AddMarketplaceDialog, ShareLinkDialog } from "./dialogs";
 import { ModuleSettingsDialog } from "./ModuleSettings";
 import { openModules, useModulesPage } from "./open";
 import { installedSummary } from "./summary";
@@ -51,6 +52,8 @@ interface Row {
   version: string;
   status: string;
   share: string | null;
+  /** Module disponible dans un marketplace, pas installé. */
+  available?: CatalogEntry;
   [key: string]: unknown;
 }
 
@@ -109,6 +112,8 @@ function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (
   return () => useShell.getState().setView({ kind: "section", id: section.id });
 }
 
+const NO_ENTRIES: CatalogEntry[] = [];
+
 export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const overview = useModules((state) => state.overview);
   const updates = useModules((state) => state.updates);
@@ -123,7 +128,19 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const selected = useModulesPage((state) => state.installed);
+  // Le catalogue ne compte ici que s’il propose un module à installer : sinon son arrivée ne redessine rien.
+  const catalog = useModules((state) =>
+    state.catalog?.some((entry) => !entry.module.installed && !entry.module.own) ? state.catalog : undefined,
+  );
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [installing, setInstalling] = useState<CatalogEntry | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  // Les modules disponibles viennent du catalogue des marketplaces, lu à la première ouverture ; un marketplace
+  // injoignable n’ajoute rien, et les modules installés restent affichés.
+  useEffect(() => {
+    if (useModules.getState().catalog === undefined) void useModules.getState().loadCatalog();
+  }, []);
 
   const chosen = overview?.find((module) => module.module === selected);
   const summary = modules.find((module) => module.id === selected);
@@ -131,20 +148,39 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     if (selected) void useModules.getState().loadFolders(selected);
   }, [selected]);
 
+  // Sans module disponible, la même liste vide : l’arrivée du catalogue ne redessine pas les lignes.
+  const available = useMemo(() => {
+    const found = (catalog ?? []).filter((entry) => !entry.module.installed && !entry.module.own);
+    return found.length ? found : NO_ENTRIES;
+  }, [catalog]);
   const rows: Row[] | undefined = useMemo(
     () =>
-      overview?.map((module) => ({
-        id: module.module,
-        name: module.name,
-        origin: originLabel(module),
-        version: module.version,
-        status: module.status.label,
-        share: shareLabel(module),
-      })),
-    [overview],
+      overview && [
+        ...overview.map((module) => ({
+          id: module.module,
+          name: module.name,
+          origin: originLabel(module),
+          version: module.version,
+          status: module.status.label,
+          share: shareLabel(module),
+        })),
+        ...available.map((entry) => ({
+          id: availableRowId(entry),
+          name: entry.module.name || entry.module.id,
+          origin: `Marketplace ${entry.marketplace.name}`,
+          version: entry.module.version ?? "",
+          status: inSpace(entry) ?? "Disponible",
+          share: null,
+          available: entry,
+        })),
+      ],
+    [overview, available],
   );
   const statuses: StatusMap = useMemo(
-    () => Object.fromEntries((overview ?? []).map((module) => [module.status.label, module.status])),
+    () => ({
+      ...IN_SPACE,
+      ...Object.fromEntries((overview ?? []).map((module) => [module.status.label, module.status])),
+    }),
     [overview],
   );
   const distinct = (values: Array<string | null | undefined>) =>
@@ -281,6 +317,19 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       selectedId={selected}
       onSelect={(row) => select(row?.id ?? null)}
       rowActions={(row) => {
+        const entry = row.available;
+        if (entry)
+          return [
+            {
+              id: "install",
+              label: "Installer…",
+              icon: <Download {...icon} />,
+              disabledReason:
+                entry.module.blocked ??
+                (entry.module.conflict || entry.module.error ? "Ne peut pas s’installer : voir sa fiche." : undefined),
+              onPress: () => setInstalling(entry),
+            },
+          ];
         const module = overview?.find((candidate) => candidate.module === row.id);
         return module
           ? menuActions(
@@ -291,11 +340,11 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       }}
       actions={[
         {
-          id: "import",
-          label: "Importer un module",
+          id: "add-marketplace",
+          label: "Ajouter un marketplace de modules…",
           icon: <Plus {...icon} />,
           primary: true,
-          onPress: () => openModules({ tab: "catalog" }),
+          onPress: () => setAdding(true),
         },
         {
           id: "check",
@@ -317,8 +366,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           : []),
       ]}
       empty={{
-        title: "Aucun module installé",
-        description: "Importez un module du catalogue, ou demandez-en un à l’agent.",
+        title: "Aucun module",
+        description: "Ajoutez un marketplace de modules pour en installer, ou demandez-en un à l’agent.",
       }}
       isLoading={loading && rows !== undefined}
       hasError={error !== undefined}
@@ -748,9 +797,12 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     </>
   );
 
+  const offered = chosen ? undefined : rows?.find((row) => row.id === selected)?.available;
   const detail = (
     <>
-      {chosen ? (
+      {offered ? (
+        <Drawer header={catalogHeader(offered, setInstalling)} sections={catalogSections(offered)} />
+      ) : chosen ? (
         <Drawer
           header={header(chosen)}
           sections={sections(chosen, summary)}
@@ -767,6 +819,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         />
       )}
       {dialogs}
+      {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
+      {adding ? <AddMarketplaceDialog onClose={() => setAdding(false)} /> : null}
     </>
   );
   return { main, detail };

@@ -6,15 +6,17 @@ import { pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../modules/api";
 import { openModules } from "../modules/page/open";
+import type { SkillOffer } from "./offers";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
 
-export type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé";
+export type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé" | "Disponible";
 
 export const SKILL_STATUS = {
   Actif: { label: "Actif", tone: "success" },
   Inactif: { label: "Inactif", tone: "neutral" },
   "Sur le poste": { label: "Sur le poste", tone: "info" },
   Importé: { label: "Importé", tone: "neutral" },
+  Disponible: { label: "Disponible", tone: "info" },
 } as const;
 
 export interface SkillRow {
@@ -28,6 +30,8 @@ export interface SkillRow {
   local: boolean;
   /** Skill de l’espace actif : la valeur de l’interrupteur. */
   active: boolean;
+  /** Skill disponible dans un marketplace de skills, pas encore installé. */
+  offer?: SkillOffer;
   [key: string]: unknown;
 }
 
