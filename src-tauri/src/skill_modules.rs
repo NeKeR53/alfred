@@ -90,10 +90,9 @@ impl SkillNeed {
 }
 
 /// Dossier d’un skill de l’espace, s’il existe (un `SKILL.md`, vrai fichier).
+/// Un skill de `skills/` passe avant un skill APM du même nom (`.alfred/apm/.agents/skills/`).
 pub fn skill_dir(root: &Path, name: &str) -> Option<PathBuf> {
-    let dir = root.join(SKILLS_DIR).join(name);
-    let file = dir.join("SKILL.md");
-    (valid_id(name) && fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file())).then_some(dir)
+    crate::skills::space_skill_dir(root, name).or_else(|| crate::skills_apm::skill_dir(root, name))
 }
 
 /// Chemin relatif sûr dans le dossier du skill : ni absolu, ni `..`.

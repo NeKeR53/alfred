@@ -35,6 +35,8 @@ tauri-plugin-window-state = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Manifeste et verrou d’APM (apm.yml, apm.lock.yaml) : lus et retouchés par Alfred (skills APM).
+serde_yaml_ng = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net", "fs"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }

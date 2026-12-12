@@ -27,6 +27,12 @@ export interface Skill {
   inSpace: boolean;
   /** Skill de l’espace : les modules qui s’appuient sur lui. */
   modules?: string[];
+  /** Skill de l’espace posé par APM : « APM ». */
+  source?: string;
+  /** Skill APM : le paquet APM qui l’a apporté (owner/dépôt). */
+  package?: string;
+  /** Skill APM : le marketplace de skills d’où il vient. */
+  marketplace?: string;
 }
 
 export interface SkillsList {

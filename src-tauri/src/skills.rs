@@ -61,6 +61,13 @@ pub struct Skill {
     /// Skill de l’espace : les modules qui s’appuient sur lui (`skill` de leur `module.json`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<String>,
+    /// Skill de l’espace venu d’APM : « APM », et le paquet qui l’a posé (`.alfred/apm/`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marketplace: Option<String>,
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -73,6 +80,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let command = command.to_string();
         let home = crate::dispatch::home_dir();
         let created = command == "skills.createModule";
+        let state2 = state.clone();
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
             match command.as_str() {
                 "skills.list" => Ok((
@@ -88,7 +96,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     Ok((Value::Null, true))
                 }
                 "skills.remove" => {
-                    remove(&space, &arg::<String>(&args, "name")?)?;
+                    remove(&state2, &space, &arg::<String>(&args, "name")?)?;
                     Ok((Value::Null, true))
                 }
                 "skills.createModule" => {
@@ -137,28 +145,62 @@ fn describe(dir: &Path, file: &Path) -> Skill {
         folder: None,
         in_space: false,
         modules: Vec::new(),
+        source: None,
+        package: None,
+        marketplace: None,
     }
 }
 
-/// Skills de l’espace (`skills/<nom>/SKILL.md`), avec leur activation, par ordre de nom.
-pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
-    let active: HashSet<String> = space.manifest()?.active_skills.into_iter().collect();
-    let mut modules = crate::skill_modules::modules_by_skill(space);
-    let Ok(entries) = fs::read_dir(space.root.join(SKILLS_DIR)) else { return Ok(Vec::new()) };
-    let mut skills: Vec<Skill> = entries
+/// Dossier d’un skill de `skills/`, s’il existe (un `SKILL.md`, vrai fichier).
+pub fn space_skill_dir(root: &Path, name: &str) -> Option<PathBuf> {
+    let dir = root.join(SKILLS_DIR).join(name);
+    (valid_id(name) && skill_file(&dir).is_some()).then_some(dir)
+}
+
+fn skill_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
+    entries
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter(|entry| entry.file_name().to_str().is_some_and(valid_id))
-        .filter_map(|entry| {
-            let dir = entry.path();
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Skills de l’espace (`skills/<nom>/SKILL.md`), puis ceux posés par APM (`.alfred/apm/.agents/skills/`) dont le nom
+/// n’est pas déjà pris, avec leur activation, par ordre de nom.
+pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
+    let active: HashSet<String> = space.manifest()?.active_skills.into_iter().collect();
+    let mut modules = crate::skill_modules::modules_by_skill(space);
+    let mut skills: Vec<Skill> = skill_dirs(&space.root.join(SKILLS_DIR))
+        .into_iter()
+        .filter_map(|dir| {
             let file = skill_file(&dir)?;
-            let mut skill = describe(&dir, &file);
-            skill.active = active.contains(&skill.name);
-            skill.modules = modules.remove(&skill.name).unwrap_or_default();
-            Some(skill)
+            Some(describe(&dir, &file))
         })
         .take(MAX_LISTED)
         .collect();
+    let taken: HashSet<String> = skills.iter().map(|skill| skill.name.clone()).collect();
+    let apm_dirs = skill_dirs(&crate::skills_apm::skills_root(&space.root));
+    if !apm_dirs.is_empty() {
+        let packages = crate::skills_apm::packages(&crate::skills_apm::project_dir(space)).unwrap_or_default();
+        for dir in apm_dirs.into_iter().take(MAX_LISTED.saturating_sub(skills.len())) {
+            let Some(file) = skill_file(&dir) else { continue };
+            let mut skill = describe(&dir, &file);
+            if taken.contains(&skill.name) {
+                continue;
+            }
+            let package = packages.iter().find(|package| package.skills.contains(&skill.name));
+            skill.source = Some("APM".into());
+            skill.package = package.map(|package| package.key.clone());
+            skill.marketplace = package.and_then(|package| package.marketplace.clone());
+            skills.push(skill);
+        }
+    }
+    for skill in &mut skills {
+        skill.active = active.contains(&skill.name);
+        skill.modules = modules.remove(&skill.name).unwrap_or_default();
+    }
     skills.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(skills)
 }
@@ -346,11 +388,8 @@ pub fn import(space: &Space, from: &Path) -> AppResult<Skill> {
 }
 
 fn existing(space: &Space, name: &str) -> AppResult<PathBuf> {
-    let dir = space.root.join(SKILLS_DIR).join(name);
-    if !valid_id(name) || skill_file(&dir).is_none() {
-        return Err(AppError::new(format!("Le skill « {name} » n’est pas dans l’espace de travail.")));
-    }
-    Ok(dir)
+    crate::skill_modules::skill_dir(&space.root, name)
+        .ok_or_else(|| AppError::new(format!("Le skill « {name} » n’est pas dans l’espace de travail.")))
 }
 
 /// Active ou désactive un skill de l’espace.
@@ -370,8 +409,9 @@ pub fn set_active(space: &Space, name: &str, active: bool) -> AppResult<()> {
     space.write_manifest(&manifest)
 }
 
-/// Retire un skill de l’espace : son dossier part à la corbeille du système, d’où il se récupère.
-pub fn remove(space: &Space, name: &str) -> AppResult<()> {
+/// Retire un skill de l’espace : son dossier part à la corbeille du système, d’où il se récupère. Un skill APM se
+/// retire par APM (`skills_apm::remove`).
+pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
     let dir = existing(space, name)?;
     // Un module s’appuie sur lui : le retirer casserait ses fonctions.
     let modules = crate::skill_modules::modules_of(space, name);
@@ -381,8 +421,12 @@ pub fn remove(space: &Space, name: &str) -> AppResult<()> {
             modules.join(" », « ")
         )));
     }
-    trash::delete(&dir)
-        .map_err(|error| AppError::new(format!("Le skill « {name} » n’a pas pu aller à la corbeille : {error}")))?;
+    if space_skill_dir(&space.root, name).is_some() {
+        trash::delete(&dir)
+            .map_err(|error| AppError::new(format!("Le skill « {name} » n’a pas pu aller à la corbeille : {error}")))?;
+    } else {
+        crate::skills_apm::remove(state, space, name)?;
+    }
     let mut manifest = space.manifest()?;
     if manifest.active_skills.iter().any(|skill| skill == name) {
         manifest.active_skills.retain(|skill| skill != name);

@@ -1,12 +1,15 @@
 /**
  * Onglet Marketplaces de la page Plugins (l’ancien Catalogue) : les modules des marketplaces branchés, filtrables par
  * marketplace, et la même fiche qu’un module installé, en lecture seule, avec « Importer ». Les marketplaces
- * s’ajoutent et se retirent dans les actions de l’onglet.
+ * s’ajoutent et se retirent dans les actions de l’onglet. Les marketplaces de skills d’APM y sont listés aussi : on y
+ * ajoute des skills (« Ajouter des skills… ») et on les retire.
  */
 import { Download, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
 import { notify } from "../../../shell/notifications";
+import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
+import { type ApmMarketplace, apmApi, startApm, useApm } from "../../skills/apm";
 import { errorMessage } from "../api";
 import { InstallDialog } from "../dialogs";
 import { type CatalogEntry, moduleActions, useModules } from "../store";
@@ -52,6 +55,16 @@ function cadence(schedule: { everyMinutes?: number; everySeconds?: number; at?: 
   return "à la demande";
 }
 
+/** Les marketplaces de skills d’APM, en une phrase après celle des modules. */
+function skillMarketsText(markets: ApmMarketplace[] | undefined): string {
+  if (!markets?.length) return "";
+  const names = markets.map((market) => {
+    const count = market.plugins.reduce((total, plugin) => total + plugin.skills.length, 0);
+    return `${market.name} (${count} ${count > 1 ? "skills" : "skill"})`;
+  });
+  return ` Marketplaces de skills (APM) : ${names.join(", ")}.`;
+}
+
 export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
@@ -62,6 +75,15 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const active = useModulesPage((state) => state.tab === "catalog");
   const [installing, setInstalling] = useState<CatalogEntry | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addingSkills, setAddingSkills] = useState(false);
+  const apmInstalled = useApm((state) => state.status?.installed);
+  const skillMarkets = useApm((state) => state.marketplaces);
+
+  useEffect(() => startApm(), []);
+  // Les marketplaces de skills se lisent dans le cache d’APM, à la première ouverture de l’onglet.
+  useEffect(() => {
+    if (active && apmInstalled && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
+  }, [active, apmInstalled, skillMarkets]);
 
   // Le catalogue se lit à la première ouverture de l’onglet ; il suit ensuite les relectures du store.
   useEffect(() => {
@@ -93,7 +115,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const main = (
     <ListPage<Row>
       title="Marketplaces"
-      description={
+      description={`${
         marketplaces?.length
           ? `Les modules des marketplaces branchés : ${marketplaces.map((marketplace) => marketplace.name).join(", ")}.${
               unreachable.length
@@ -101,7 +123,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
                 : ""
             }`
           : "Branchez un marketplace pour voir ses modules."
-      }
+      }${skillMarketsText(skillMarkets)}`}
       storageId="modules/catalogue"
       rows={rows}
       columns={columns}
@@ -119,6 +141,24 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
           isDisabled: checking,
           onPress: () => useModules.getState().check(),
         },
+        {
+          id: "skills",
+          label: "Ajouter des skills…",
+          onPress: () => setAddingSkills(true),
+        },
+        ...(skillMarkets ?? []).map(
+          (market): Action => ({
+            id: `remove-skills:${market.name}`,
+            label: `Retirer le marketplace de skills ${market.name}…`,
+            danger: true,
+            confirm: {
+              title: `Retirer le marketplace de skills ${market.name} ?`,
+              message: "Ses skills déjà installés restent dans l’espace de travail.",
+              confirmLabel: "Retirer",
+            },
+            onPress: () => apmApi.removeMarketplace(market.name).catch(failed("Retrait impossible")),
+          }),
+        ),
         ...(marketplaces ?? []).map(
           (marketplace): Action => ({
             id: `remove:${marketplace.id}`,
@@ -317,6 +357,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         />
       ) : null}
       {adding ? <AddMarketplaceDialog onClose={() => setAdding(false)} /> : null}
+      {addingSkills ? <AddSkillsDialog onClose={() => setAddingSkills(false)} /> : null}
     </>
   );
   return { main, detail };

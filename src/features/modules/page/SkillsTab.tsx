@@ -7,10 +7,13 @@
  * changement) ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
  * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
  */
-import { Blocks, Download, FolderInput, Power, Trash2 } from "lucide-react";
+import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
+import { notify } from "../../../shell/notifications";
+import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
+import { type ApmStatus, type ApmUpdate, apmApi, keptUpdate, pendingUpdate, startApm, useApm } from "../../skills/apm";
 import {
   chooseAndImportSkill,
   createSkillModule,
@@ -79,7 +82,10 @@ export function skillActions(row: SkillRow, withRemove: boolean): Action[] {
               : undefined,
             confirm: {
               title: `Retirer ${skill.name} de l’espace de travail ?`,
-              message: "Son dossier part à la corbeille du système, d’où vous pouvez le récupérer.",
+              message:
+                skill.source === "APM"
+                  ? "APM le désinstalle. Vous pourrez le réinstaller depuis « Ajouter des skills »."
+                  : "Son dossier part à la corbeille du système, d’où vous pouvez le récupérer.",
               confirmLabel: "Retirer",
             },
             onPress: () => removeSkill(skill),
@@ -110,6 +116,58 @@ function moduleAction(skill: SkillRow["skill"]): Action {
       };
 }
 
+/** Ce qui change dans une mise à jour APM, en mots. */
+function updateText(update: ApmUpdate): string {
+  const parts = [`${update.from.slice(0, 7)} → ${update.to.slice(0, 7)}`];
+  if (update.functions.length) parts.push(`fonctions nouvelles ou changées : ${update.functions.join(", ")}`);
+  if (update.scripts.length) parts.push(`scripts changés : ${update.scripts.join(", ")}`);
+  return parts.join(" ; ");
+}
+
+const failed = (title: string) => (error: unknown) =>
+  notify({ title, description: errorMessage(error), tone: "error" });
+
+/** Actions APM d’un skill : accepter une mise à jour qui touche ses fonctions, revenir à la version d’avant. */
+function apmActions(row: SkillRow, status: ApmStatus | undefined): Action[] {
+  if (row.skill.source !== "APM") return [];
+  const pending = pendingUpdate(status, row.name);
+  return [
+    ...(pending
+      ? [
+          {
+            id: "apm-update",
+            label: "Mettre à jour",
+            icon: <RefreshCw {...icon} />,
+            confirm: {
+              title: `Mettre à jour ${pending.package} ?`,
+              message: `Cette version ajoute ou change des fonctions que l’agent pourra lancer (${updateText(pending)}).`,
+              confirmLabel: "Mettre à jour",
+            },
+            onPress: () =>
+              apmApi
+                .acceptUpdate(pending.package)
+                .then(
+                  () => notify({ title: `${pending.package} mis à jour`, tone: "success" }),
+                  failed("Mise à jour impossible"),
+                ),
+          } satisfies Action,
+        ]
+      : []),
+    {
+      id: "apm-rollback",
+      label: "Revenir à la version d’avant",
+      icon: <Undo2 {...icon} />,
+      onPress: () =>
+        apmApi
+          .rollback()
+          .then(
+            () => notify({ title: "Skills APM revenus à la version d’avant", tone: "success" }),
+            failed("Retour impossible"),
+          ),
+    },
+  ];
+}
+
 /** SKILL.md et fichiers du skill choisi, lus à part ; l’ancienne fiche reste jusqu’à la nouvelle. */
 function useCard(dir: string | undefined) {
   const [card, setCard] = useState<{ dir: string; value?: SkillCard; error?: string }>();
@@ -132,8 +190,12 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const failure = useSkills((state) => state.failure);
   const updatedAt = useSkills((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.skills);
+  const apm = useApm((state) => state.status);
+  const checking = useApm((state) => state.checking);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => startSkills(), []);
+  useEffect(() => startApm(), []);
 
   const rows = list ? skillRows(list) : undefined;
   const columns: ListPageColumn<SkillRow>[] = [
@@ -168,16 +230,34 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       rowActions={(row) => skillActions(row, false).filter((action) => action.id === "import")}
       actions={[
         {
+          id: "add",
+          label: "Ajouter des skills…",
+          icon: <PackagePlus {...icon} />,
+          primary: true,
+          onPress: () => setAdding(true),
+        },
+        {
           id: "import",
           label: "Importer un skill…",
           icon: <FolderInput {...icon} />,
-          primary: true,
           onPress: () => chooseAndImportSkill(),
         },
+        ...(apm?.installed
+          ? [
+              {
+                id: "apm-check",
+                label: checking ? "Vérification des mises à jour…" : "Vérifier les mises à jour des skills APM",
+                icon: <RefreshCw {...icon} />,
+                isDisabled: checking,
+                onPress: () => apmApi.checkUpdates().catch(failed("Vérification impossible")),
+              } satisfies Action,
+            ]
+          : []),
       ]}
       empty={{
         title: "Aucun skill",
-        description: "Importez le dossier d’un skill (avec son SKILL.md) pour que l’agent puisse s’en servir.",
+        description:
+          "Ajoutez des skills depuis un marketplace ou un dépôt, ou importez le dossier d’un skill (avec son SKILL.md).",
       }}
       hasError={failure !== undefined}
       onRetry={() => useSkills.getState().load()}
@@ -197,6 +277,12 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         { id: "description", label: "Description", value: row.description },
         { id: "origin", label: "Origine", value: row.origin },
         ...(row.local ? [] : [{ id: "module", label: "Module", value: row.skill.modules?.join(", ") || "Aucun" }]),
+        ...(row.skill.source === "APM"
+          ? [
+              { id: "package", label: "Paquet APM", value: row.skill.package ?? "" },
+              { id: "update", label: "Mise à jour", value: apmUpdateValue(row.name, apm) },
+            ]
+          : []),
         { id: "path", label: "SKILL.md", value: row.skill.path },
       ],
     },
@@ -231,7 +317,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         title: row.name,
         subtitle: row.origin,
         status: SKILL_STATUS[row.status],
-        actions: skillActions(row, true),
+        actions: [...skillActions(row, true), ...apmActions(row, apm)],
       }}
       sections={sections(row)}
       isLoading={!shown}
@@ -243,5 +329,23 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       emptyMessage="Sélectionnez un skill pour voir sa fiche."
     />
   );
-  return { main, detail };
+  return {
+    main: (
+      <>
+        {main}
+        {adding ? <AddSkillsDialog onClose={() => setAdding(false)} /> : null}
+      </>
+    ),
+    detail,
+  };
+}
+
+/** État de mise à jour d’un skill APM, pour sa fiche. */
+function apmUpdateValue(name: string, status: ApmStatus | undefined): string {
+  const pending = pendingUpdate(status, name);
+  if (pending) return `En attente de votre accord : ${updateText(pending)}.`;
+  const kept = keptUpdate(status, name);
+  if (kept) return `Gardé tel quel : des fichiers ont changé sur place (${kept.modified.join(", ")}).`;
+  if (!status?.updates.checkedAt) return "Pas encore vérifiée";
+  return `À jour (vérifié le ${new Date(status.updates.checkedAt * 1000).toLocaleDateString("fr-FR")})`;
 }
