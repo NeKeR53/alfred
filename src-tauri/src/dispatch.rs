@@ -202,7 +202,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         // Photo de l’espace au début d’un tour de l’agent : un arbre git, sans commit ni index de l’utilisateur.
         "space.turnStart" => {
             let space = state.space()?;
-            Ok(match crate::space_snapshots::take(&space.root) {
+            Ok(match crate::blocking::run(|| crate::space_snapshots::take(&space.root)) {
                 Ok(Some(tree)) => json!({ "tree": tree }),
                 Ok(None) => json!({ "tree": null, "reason": crate::space_snapshots::NO_GIT }),
                 Err(error) => json!({ "tree": null, "reason": format!("Ce tour ne pourra pas être annulé : {}", error.message) }),
@@ -212,20 +212,26 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         "space.turnEnd" => {
             let space = state.space()?;
             let before: String = arg(&args, "before")?;
-            let after = crate::space_snapshots::take(&space.root)?
-                .ok_or_else(|| AppError::new(crate::space_snapshots::NO_GIT))?;
-            let changes = crate::space_snapshots::changes(&space.root, &before, &after)?;
-            let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
-            Ok(json!({ "tree": after, "files": files, "lines": lines }))
+            // Deux passes de git : hors des fils d’exécution.
+            crate::blocking::run(|| {
+                let after = crate::space_snapshots::take(&space.root)?
+                    .ok_or_else(|| AppError::new(crate::space_snapshots::NO_GIT))?;
+                let changes = crate::space_snapshots::changes(&space.root, &before, &after)?;
+                let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
+                Ok(json!({ "tree": after, "files": files, "lines": lines }))
+            })
         }
         "space.undoTurn" => {
             let space = state.space()?;
-            let (before, after) = match opt_arg::<String>(&args, "commit")? {
-                // Tour enregistré par un commit, du temps où Alfred commitait : il se défait sans nouveau commit.
-                Some(commit) => crate::space_snapshots::commit_trees(&space.root, &commit)?,
-                None => (arg::<String>(&args, "before")?, arg::<String>(&args, "after")?),
-            };
-            let restored = crate::space_snapshots::undo(&space.root, &before, &after)?;
+            let commit = opt_arg::<String>(&args, "commit")?;
+            let restored = crate::blocking::run(|| -> AppResult<_> {
+                let (before, after) = match commit {
+                    // Tour enregistré par un commit, du temps où Alfred commitait : il se défait sans nouveau commit.
+                    Some(commit) => crate::space_snapshots::commit_trees(&space.root, &commit)?,
+                    None => (arg::<String>(&args, "before")?, arg::<String>(&args, "after")?),
+                };
+                crate::space_snapshots::undo(&space.root, &before, &after)
+            })?;
             state.emit("space:changed", Value::Null);
             Ok(json!({ "restored": restored }))
         }
@@ -233,12 +239,12 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let space = state.space()?;
             let limit: Option<usize> = opt_arg(&args, "limit")?;
             let path: Option<String> = opt_arg(&args, "path")?;
-            Ok(serde_json::to_value(git::log(&space.root, limit.unwrap_or(50), path.as_deref())?)?)
+            Ok(serde_json::to_value(crate::blocking::run(|| git::log(&space.root, limit.unwrap_or(50), path.as_deref()))?)?)
         }
         "space.commits" => {
             let space = state.space()?;
             let ids: Vec<String> = arg(&args, "ids")?;
-            Ok(serde_json::to_value(git::commits(&space.root, &ids)?)?)
+            Ok(serde_json::to_value(crate::blocking::run(|| git::commits(&space.root, &ids))?)?)
         }
         // Remet un fichier dans son contenu d’avant un commit de l’utilisateur, sans commit.
         "space.restoreFile" => {
