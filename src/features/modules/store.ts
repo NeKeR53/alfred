@@ -60,7 +60,8 @@ export interface ModuleOverview {
    * Skill sur lequel le module s’appuie, et ce qu’il faut en savoir : problème de `check`, ou skill de l’espace qui
    * n’est pas celui livré avec le module (gardé tel quel). Absent pour un module sans skill.
    */
-  skill?: { name: string; problems: string[] } | null;
+  /** Skill du module ; `source` : d’où vient la copie livrée avec un module installé (APM et sa version, ou l’espace de l’auteur). */
+  skill?: { name: string; problems: string[]; source?: string | null } | null;
   /** Le seul état montré dans la liste : le plus important. */
   status: { label: string; tone: StatusTone };
 }
@@ -107,6 +108,7 @@ const EVENTS = [
   "folders:granted",
   "folders:revoked",
   "events:lagged",
+  "updatePolicy:changed",
 ];
 export const BATCH_MS = 250;
 /** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
@@ -165,6 +167,7 @@ interface ModulesState {
  */
 export const moduleActions = {
   pin: (module: string, pinned: boolean) => marketplaceApi.pin(module, pinned),
+  rollback: (module: string) => marketplaceApi.rollback(module),
   detach: (module: string) => marketplaceApi.detach(module),
   allowEdits: (module: string) => marketplaceApi.allowEdits(module),
   uninstall: (module: string, deleteData: boolean) => marketplaceApi.uninstall(module, deleteData),

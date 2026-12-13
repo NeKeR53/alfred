@@ -28,7 +28,7 @@ export function openModuleSettings(module: string) {
   openModules({ module });
 }
 
-/** Ouvre le catalogue des modules à importer et les marketplaces branchés : onglet Marketplaces de la page Plugins. */
+/** Ouvre les marketplaces branchés (sources de modules et de skills) : onglet Marketplaces de la page Plugins. */
 export function openMarketplaces() {
   openModules({ tab: "catalog" });
 }

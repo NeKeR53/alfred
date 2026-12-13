@@ -26,11 +26,14 @@ import { openActivity } from "../../activity/open";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
 import { ModuleExportDialog } from "../../space/ModuleDataDialog";
+import { elementPolicyText, type UpdatePolicy, usePolicies } from "../../updates/policy";
+import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
-import { countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
-import { ShareLinkDialog } from "./dialogs";
+import { type CatalogEntry, countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
+import { availableRowId, catalogHeader, catalogSections, IN_SPACE, InstallFlow, inSpace } from "./available";
+import { AddMarketplaceDialog, ShareLinkDialog } from "./dialogs";
 import { ModuleSettingsDialog } from "./ModuleSettings";
 import { openModules, useModulesPage } from "./open";
 import { installedSummary } from "./summary";
@@ -51,6 +54,8 @@ interface Row {
   version: string;
   status: string;
   share: string | null;
+  /** Module disponible dans un marketplace, pas installé. */
+  available?: CatalogEntry;
   [key: string]: unknown;
 }
 
@@ -109,6 +114,23 @@ function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (
   return () => useShell.getState().setView({ kind: "section", id: section.id });
 }
 
+const NO_ENTRIES: CatalogEntry[] = [];
+
+/** Change la politique d’un module : effet immédiat dans la liste des mises à jour, retour si le cœur refuse. */
+async function setModulePolicy(module: string, next: UpdatePolicy | null) {
+  const patch = (own: UpdatePolicy | null | undefined) =>
+    useModules.setState((state) => ({
+      updates: state.updates.map((update) =>
+        update.module === module
+          ? { ...update, ownPolicy: own, policy: own ?? update.inheritedPolicy, pinned: own === "blocked" }
+          : update,
+      ),
+    }));
+  const before = useModules.getState().updates.find((update) => update.module === module)?.ownPolicy;
+  patch(next);
+  if (!(await usePolicies.getState().set({ scope: "module", id: module }, next))) patch(before);
+}
+
 export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const overview = useModules((state) => state.overview);
   const updates = useModules((state) => state.updates);
@@ -123,7 +145,80 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const selected = useModulesPage((state) => state.installed);
+  // Le catalogue ne compte ici que s’il propose un module à installer : sinon son arrivée ne redessine rien.
+  const catalog = useModules((state) =>
+    state.catalog?.some((entry) => !entry.module.installed && !entry.module.own) ? state.catalog : undefined,
+  );
   const [opened, setOpened] = useState<Opened | null>(null);
+
+  /**
+   * Politique de mise à jour d’un module importé : la sienne (figé = Bloquée), ou celle de son marketplace. Lue dans
+   * la réponse groupée des mises à jour ; un choix s’affiche tout de suite et revient si le cœur refuse.
+   */
+  const modulePolicyField = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    const inherited = update?.inheritedPolicy ?? "manual";
+    const own = update?.ownPolicy ?? undefined;
+    return policyField({
+      label: module.name,
+      value: elementPolicyText({ own, inherited, effective: own ?? inherited }),
+      selected: own,
+      inherited,
+      onChange: (next) => void setModulePolicy(module.module, next),
+    });
+  };
+
+  /** Ce que suit un module de marketplace : sa version exacte (Bloquée), ou sa version majeure. */
+  const rangeField = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    if (!update) return [];
+    const [major, minor] = update.current.split(".");
+    const line = major === "0" ? `0.${minor}` : major;
+    return [
+      {
+        id: "range",
+        label: "Suit",
+        value:
+          update.policy === "blocked"
+            ? `v${update.current} : cette version exacte`
+            : `Versions ${line}.x ; une nouvelle version majeure demande votre accord`,
+      },
+    ];
+  };
+
+  /** Une version plus récente que la politique n’applique pas : bloquée, ou en attente d’accord. */
+  const updateFields = (module: ModuleOverview) => {
+    const update = updates.find((candidate) => candidate.module === module.module);
+    if (!update?.available || update.blocked) return [];
+    if (update.pinned)
+      return [{ id: "held", label: "Mise à jour", value: `v${update.available} existe, non appliquée (bloquée)` }];
+    const others = update.approval?.filter((reason) => !reason.startsWith("nouvelle version majeure")) ?? [];
+    if (update.major)
+      return [
+        {
+          id: "approval",
+          label: "Mise à jour",
+          value: `v${update.available}, nouvelle version majeure : attend votre accord${others.length ? ` (${others.join(", ")})` : ""}`,
+        },
+      ];
+    if (update.policy === "auto" && update.approval?.length)
+      return [
+        {
+          id: "approval",
+          label: "Mise à jour",
+          value: `v${update.available} attend votre accord : ${update.approval.join(", ")}`,
+        },
+      ];
+    return [];
+  };
+  const [installing, setInstalling] = useState<CatalogEntry | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  // Les modules disponibles viennent du catalogue des marketplaces, lu à la première ouverture ; un marketplace
+  // injoignable n’ajoute rien, et les modules installés restent affichés.
+  useEffect(() => {
+    if (useModules.getState().catalog === undefined) void useModules.getState().loadCatalog();
+  }, []);
 
   const chosen = overview?.find((module) => module.module === selected);
   const summary = modules.find((module) => module.id === selected);
@@ -131,20 +226,39 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     if (selected) void useModules.getState().loadFolders(selected);
   }, [selected]);
 
+  // Sans module disponible, la même liste vide : l’arrivée du catalogue ne redessine pas les lignes.
+  const available = useMemo(() => {
+    const found = (catalog ?? []).filter((entry) => !entry.module.installed && !entry.module.own);
+    return found.length ? found : NO_ENTRIES;
+  }, [catalog]);
   const rows: Row[] | undefined = useMemo(
     () =>
-      overview?.map((module) => ({
-        id: module.module,
-        name: module.name,
-        origin: originLabel(module),
-        version: module.version,
-        status: module.status.label,
-        share: shareLabel(module),
-      })),
-    [overview],
+      overview && [
+        ...overview.map((module) => ({
+          id: module.module,
+          name: module.name,
+          origin: originLabel(module),
+          version: module.version,
+          status: module.status.label,
+          share: shareLabel(module),
+        })),
+        ...available.map((entry) => ({
+          id: availableRowId(entry),
+          name: entry.module.name || entry.module.id,
+          origin: `Marketplace ${entry.marketplace.name}`,
+          version: entry.module.version ?? "",
+          status: inSpace(entry) ?? "Disponible",
+          share: null,
+          available: entry,
+        })),
+      ],
+    [overview, available],
   );
   const statuses: StatusMap = useMemo(
-    () => Object.fromEntries((overview ?? []).map((module) => [module.status.label, module.status])),
+    () => ({
+      ...IN_SPACE,
+      ...Object.fromEntries((overview ?? []).map((module) => [module.status.label, module.status])),
+    }),
     [overview],
   );
   const distinct = (values: Array<string | null | undefined>) =>
@@ -204,12 +318,28 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       { id: "configure", label: "Configurer…", onPress: () => openOnboarding(module.module, "intro") },
       ...(imported
         ? [
-            {
-              id: "pin",
-              label: module.origin.pinned ? "Libérer de cette version" : "Figer sur cette version",
-              onPress: () =>
-                moduleActions.pin(module.module, !module.origin.pinned).catch(failed("Changement impossible")),
-            },
+            ...(updates.find((update) => update.module === module.module)?.rollback
+              ? [
+                  {
+                    id: "rollback",
+                    label: "Revenir à la version d’avant…",
+                    confirm: {
+                      title: `Remettre la version d’avant de ${module.name} ?`,
+                      message:
+                        "La version gardée à la dernière mise à jour revient, d’un seul tenant. En Automatique, le module passe en Manuelle pour ne pas repartir seul.",
+                      confirmLabel: "Revenir",
+                    },
+                    onPress: () =>
+                      moduleActions
+                        .rollback(module.module)
+                        .then(
+                          (result) =>
+                            notify({ title: `${module.name} revenu à la version ${result.to}`, tone: "success" }),
+                          failed("Retour impossible"),
+                        ),
+                  } satisfies Action,
+                ]
+              : []),
             {
               id: "detach",
               label: "Détacher…",
@@ -281,6 +411,19 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       selectedId={selected}
       onSelect={(row) => select(row?.id ?? null)}
       rowActions={(row) => {
+        const entry = row.available;
+        if (entry)
+          return [
+            {
+              id: "install",
+              label: "Installer…",
+              icon: <Download {...icon} />,
+              disabledReason:
+                entry.module.blocked ??
+                (entry.module.conflict || entry.module.error ? "Ne peut pas s’installer : voir sa fiche." : undefined),
+              onPress: () => setInstalling(entry),
+            },
+          ];
         const module = overview?.find((candidate) => candidate.module === row.id);
         return module
           ? menuActions(
@@ -291,11 +434,11 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       }}
       actions={[
         {
-          id: "import",
-          label: "Importer un module",
+          id: "add-marketplace",
+          label: "Ajouter un marketplace de modules…",
           icon: <Plus {...icon} />,
           primary: true,
-          onPress: () => openModules({ tab: "catalog" }),
+          onPress: () => setAdding(true),
         },
         {
           id: "check",
@@ -317,8 +460,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           : []),
       ]}
       empty={{
-        title: "Aucun module installé",
-        description: "Importez un module du catalogue, ou demandez-en un à l’agent.",
+        title: "Aucun module",
+        description: "Ajoutez un marketplace de modules pour en installer, ou demandez-en un à l’agent.",
       }}
       isLoading={loading && rows !== undefined}
       hasError={error !== undefined}
@@ -366,7 +509,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               onPress: () => openOnboarding(module.module, module.setup.ready ? "intro" : "resume"),
             },
           },
-          ...(module.update?.pinned ? [{ id: "pinned", label: "Version", value: "Figée sur cette version" }] : []),
+          ...(module.origin.kind === "marketplace" ? [modulePolicyField(module), ...rangeField(module)] : []),
+          ...updateFields(module),
           ...(module.update?.blocked
             ? [
                 {
@@ -555,6 +699,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               title: "Skill",
               fields: [
                 { id: "name", label: "Skill", value: module.skill.name },
+                ...(module.skill.source ? [{ id: "source", label: "Livré depuis", value: module.skill.source }] : []),
                 ...module.skill.problems.map((problem, index) => ({
                   id: `skill-problem-${index}`,
                   label: "À savoir",
@@ -748,9 +893,12 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     </>
   );
 
+  const offered = chosen ? undefined : rows?.find((row) => row.id === selected)?.available;
   const detail = (
     <>
-      {chosen ? (
+      {offered ? (
+        <Drawer header={catalogHeader(offered, setInstalling)} sections={catalogSections(offered)} />
+      ) : chosen ? (
         <Drawer
           header={header(chosen)}
           sections={sections(chosen, summary)}
@@ -767,6 +915,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         />
       )}
       {dialogs}
+      {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
+      {adding ? <AddMarketplaceDialog onClose={() => setAdding(false)} /> : null}
     </>
   );
   return { main, detail };

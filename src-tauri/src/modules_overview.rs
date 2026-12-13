@@ -142,6 +142,10 @@ fn status(module: &ModuleSummary, ready: bool, update: Option<&Value>) -> Value 
     if let Some(update) = update {
         if let Some(version) = update["available"].as_str() {
             if update["blocked"].is_null() && update["pinned"] != json!(true) {
+                // Une nouvelle version majeure attend toujours l’accord, même en Automatique.
+                if update["major"] == json!(true) {
+                    return json!({ "label": format!("Majeure {version}"), "tone": "warning" });
+                }
                 return json!({ "label": format!("Mise à jour {version}"), "tone": "info" });
             }
         }
@@ -232,6 +236,8 @@ mod tests {
         let shown = ModuleSummary { hidden: false, ..module.clone() };
         assert_eq!(status(&shown, false, Some(&available))["label"], json!("À configurer"));
         assert_eq!(status(&shown, true, Some(&available))["label"], json!("Mise à jour 2.0.0"));
+        let major = json!({ "available": "2.0.0", "blocked": null, "pinned": false, "major": true });
+        assert_eq!(status(&shown, true, Some(&major))["label"], json!("Majeure 2.0.0"));
         let pinned = json!({ "available": "2.0.0", "blocked": null, "pinned": true });
         assert_eq!(status(&shown, true, Some(&pinned))["label"], json!("Actif"), "figé : signalé dans la fiche");
     }

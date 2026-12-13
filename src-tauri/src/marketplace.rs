@@ -23,12 +23,13 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::module_lock::{self, Lock, SKIPPED};
 use crate::space::{self, ModuleManifest, Origin, Space, MODULE_FILE};
 use crate::state::AppState;
-use crate::{app_db, git, git_network, transpile};
+use crate::{app_db, git, git_network, transpile, update_policy};
 
 const SETTING: &str = "marketplaces";
 const CHANGELOG: &str = "CHANGELOG.md";
 
-const COMMANDS: [&str; 18] = [
+const COMMANDS: [&str; 19] = [
+    "marketplace.rollback",
     "marketplace.list",
     "marketplace.add",
     "marketplace.remove",
@@ -182,6 +183,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "marketplace.pin" => pin(state, &arg::<String>(args, "module")?, arg(args, "pinned")?),
         "marketplace.detach" => detach(state, &arg::<String>(args, "module")?),
         "marketplace.allowEdits" => allow_edits(state, &arg::<String>(args, "module")?),
+        "marketplace.rollback" => rollback(state, &arg::<String>(args, "module")?),
         "marketplace.uninstall" => uninstall(state, &arg::<String>(args, "module")?, arg(args, "deleteData")?),
         "marketplace.publish" => publish(
             state,
@@ -1186,6 +1188,8 @@ fn describe(manifest: &ModuleManifest) -> Value {
             "id": function.id, "description": function.description, "tool": function.tool, "effect": function.effect,
         })).collect::<Vec<_>>(),
         "requires": manifest.requires,
+        // Skill sur lequel le module s’appuie, livré avec lui (`skills/<nom>/` à l’import).
+        "skill": manifest.skill,
         "clients": manifest.clients,
         "webhooks": manifest.webhooks,
         "schedules": manifest.schedules,
@@ -1819,6 +1823,7 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
     // Sans espace ouvert, il n’y a simplement rien à mettre à jour.
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let marketplaces = load(state)?;
+    let own_policies = update_policy::read_space(&space);
     let mut entries = Vec::new();
     for module_id in space.module_ids() {
         let Ok(manifest) = space.module(&module_id) else { continue };
@@ -1841,7 +1846,17 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
             "blocked": null,
             "locallyModified": locally_modified(&space, &module_id, &origin),
             "edited": origin.edited,
+            "policy": null,
+            "approval": [],
+            "major": false,
+            "rollback": previous_dir(&space, &module_id).join(MODULE_FILE).is_file(),
         });
+        let marketplace_id = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, &origin.marketplace)).map(|marketplace| marketplace.id.clone());
+        entry["policy"] = json!(update_policy::of_module(&space, &module_id, origin.pinned, marketplace_id.as_deref()));
+        // Pour la fiche : sa politique propre (figé = bloquée), et celle de son marketplace qu’il reprend sinon.
+        let own = if origin.pinned { Some(update_policy::Policy::Blocked) } else { own_policies.modules.get(&module_id).copied() };
+        entry["ownPolicy"] = json!(own);
+        entry["inheritedPolicy"] = json!(update_policy::of_marketplace(&space, "modules", marketplace_id.as_deref()));
         match source_of(state, &marketplaces, &module_id, &origin) {
             Source::Unplugged => entry["sourceMissing"] = json!(true),
             Source::Withdrawn(marketplace) => {
@@ -1858,11 +1873,16 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
                     match broken_message(Some(&space), &module_id, &available.version, &broken) {
                         Some(message) => entry["blocked"] = json!(message),
                         None => match dependency_plan(Some(&space), &clone, &marketplace, &available) {
-                            Ok(steps) => entry["dependencies"] = json!(steps),
+                            Ok(steps) => {
+                                entry["approval"] =
+                                    json!(approval_reasons(&space.module_dir(&module_id), &manifest, &dir, &available, &steps));
+                                entry["dependencies"] = json!(steps);
+                            }
                             Err(error) => entry["blocked"] = json!(error.message),
                         },
                     }
                     entry["available"] = json!(available.version);
+                    entry["major"] = json!(is_major_step(&available.version, &current));
                     entry["notes"] = json!(notes_since(&dir, Some(&current)));
                     entry["changes"] = changes(&manifest, &available);
                 }
@@ -1933,7 +1953,9 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
     let hide: Vec<String> = steps.iter().filter(|step| step.action == "install").map(|step| step.module.clone()).collect();
     let mut versions: Vec<(String, String)> = steps.iter().map(|step| (step.module.clone(), step.version.clone())).collect();
     versions.push((module_id.to_string(), available.version.clone()));
-    replace_modules(
+    // La version installée est gardée à part : « Revenir à la version d’avant » la remet.
+    let kept = keep_previous(space, module_id, &origin)?;
+    let replaced = replace_modules(
         state,
         space,
         &placements,
@@ -1946,7 +1968,12 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
             }
         },
         &mut |_| {},
-    )?;
+    );
+    if let Err(error) = replaced {
+        let _ = remove_tree(&kept);
+        return Err(error);
+    }
+    promote_previous(space, module_id, &kept)?;
     let message = format!(
         "Mise à jour du module {} v{current} → v{}{}",
         display_name(&available),
@@ -2072,6 +2099,223 @@ fn pin(state: &AppState, module_id: &str, pinned: bool) -> AppResult<Value> {
     write_origin(&space, module_id, &origin)?;
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "pinned": pinned }))
+}
+
+/// Fige ou libère un module (politique « Bloquée »), sans toucher à son dossier ni commiter.
+pub(crate) fn set_pinned(state: &AppState, space: &Space, module_id: &str, pinned: bool) -> AppResult<()> {
+    let _clones = if HELD.with(|held| held.borrow().is_some()) { None } else { Some(hold()) };
+    let (_, mut origin) = installed_module(space, module_id)?;
+    if origin.pinned != pinned {
+        origin.pinned = pinned;
+        write_origin(space, module_id, &origin)?;
+        state.emit("space:changed", Value::Null);
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Version d’avant et mises à jour automatiques
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Version d’avant d’un module, gardée à la mise à jour (`.alfred/module-previous/<id>/`, hors git).
+fn previous_dir(space: &Space, module_id: &str) -> PathBuf {
+    space.local_dir().join("module-previous").join(module_id)
+}
+
+fn previous_origin_file(space: &Space, module_id: &str) -> PathBuf {
+    space.local_dir().join("module-previous").join(format!("{module_id}.origin.json"))
+}
+
+/// Copie le module installé à côté (`<id>.next`), avec son origine ; il devient la version d’avant si la mise à
+/// jour réussit.
+fn keep_previous(space: &Space, module_id: &str, origin: &Origin) -> AppResult<PathBuf> {
+    let next = space.local_dir().join("module-previous").join(format!("{module_id}.next"));
+    if next.exists() {
+        remove_tree(&next)?;
+    }
+    copy_tree(&space.module_dir(module_id), &next)?;
+    fs::write(next.join(".origin.json"), serde_json::to_string_pretty(origin)?)?;
+    Ok(next)
+}
+
+fn promote_previous(space: &Space, module_id: &str, kept: &Path) -> AppResult<()> {
+    let previous = previous_dir(space, module_id);
+    if previous.exists() {
+        remove_tree(&previous)?;
+    }
+    let origin_file = previous_origin_file(space, module_id);
+    fs::rename(kept.join(".origin.json"), &origin_file)?;
+    rename_dir(kept, &previous)
+}
+
+/// Remet la version d’avant d’un module, d’un seul tenant, et la note au journal. Un module en Automatique passe en
+/// Manuelle : la version écartée ne revient pas seule.
+fn rollback(state: &AppState, module_id: &str) -> AppResult<Value> {
+    let space = state.space()?;
+    let (manifest, current) = installed_module(&space, module_id)?;
+    let previous = previous_dir(&space, module_id);
+    let saved: Origin = fs::read_to_string(previous_origin_file(&space, module_id))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(|_| previous.join(MODULE_FILE).is_file())
+        .ok_or_else(|| AppError::new(format!("Aucune version d’avant de « {} » à remettre.", display_name(&manifest))))?;
+    let marketplace_id =
+        load(state)?.into_iter().find(|marketplace| same_url(&marketplace.url, &current.marketplace)).map(|marketplace| marketplace.id);
+    let policy = update_policy::of_module(&space, module_id, current.pinned, marketplace_id.as_deref());
+    let placements = [Placement { id: module_id.to_string(), source: previous.clone() }];
+    replace_modules(
+        state,
+        &space,
+        &placements,
+        &[],
+        |lock, fingerprints| {
+            let entry = lock.modules.entry(module_id.to_string()).or_default();
+            let fingerprint = fingerprints.get(module_id).cloned().unwrap_or_default();
+            entry.origin = Some(Origin { fingerprint, pinned: current.pinned, ..saved.clone() });
+        },
+        &mut |_| {},
+    )?;
+    let _ = remove_tree(&previous);
+    let _ = fs::remove_file(previous_origin_file(&space, module_id));
+    update_policy::hold_after_rollback(&space, "modules", module_id, policy)?;
+    let message = format!("Retour du module {} à la version d’avant : v{} → v{}", display_name(&manifest), current.version, saved.version);
+    journal(state, &space, module_id, &message);
+    state.emit("space:changed", Value::Null);
+    Ok(json!({ "module": module_id, "from": current.version, "to": saved.version }))
+}
+
+/// Ce qui demande l’accord avant une mise à jour automatique : une fonction ajoutée ou changée (déclaration, ou
+/// fichier sous `functions/`), un nouvel accès (client, outil, webhook, tâche planifiée), un module ajouté avec lui.
+fn approval_reasons(installed_dir: &Path, installed: &ModuleManifest, available_dir: &Path, available: &ModuleManifest, steps: &[DependencyStep]) -> Vec<String> {
+    let declarations = |manifest: &ModuleManifest| -> BTreeMap<String, Value> {
+        manifest.functions.iter().map(|function| (function.id.clone(), serde_json::to_value(function).unwrap_or(Value::Null))).collect()
+    };
+    let (before, after) = (declarations(installed), declarations(available));
+    let mut reasons: Vec<String> = after
+        .iter()
+        .filter(|(id, declaration)| before.get(*id) != Some(*declaration))
+        .map(|(id, _)| format!("fonction {id}"))
+        .collect();
+    let files = |dir: &Path| -> BTreeMap<String, Vec<u8>> {
+        let root = dir.join("functions");
+        list_files(&root).into_iter().filter_map(|relative| Some((relative.clone(), fs::read(root.join(&relative)).ok()?))).collect()
+    };
+    let (old_files, new_files) = (files(installed_dir), files(available_dir));
+    for (name, bytes) in &new_files {
+        if old_files.get(name) != Some(bytes) {
+            reasons.push(format!("functions/{name}"));
+        }
+    }
+    let known = accesses(installed);
+    for access in accesses(available) {
+        if !known.iter().any(|existing| existing.kind == access.kind && existing.id == access.id) {
+            reasons.push(access.label);
+        }
+    }
+    for step in steps.iter().filter(|step| step.action == "install") {
+        reasons.push(format!("module ajouté : {}", step.name));
+    }
+    reasons.sort();
+    reasons.dedup();
+    // Une nouvelle version majeure (version sémantique de `module.json`) attend toujours l’accord, même sans
+    // fonction changée : elle peut casser ce qui s’appuie sur le module.
+    if is_major_step(&available.version, &installed.version) {
+        reasons.insert(0, format!("nouvelle version majeure {}", available.version));
+    }
+    reasons
+}
+
+/// `candidate` passe à une version majeure plus haute que `current` (2.0.0 après 1.4.2 ; 0.5.0 après 0.4.2, comme `^`).
+fn is_major_step(candidate: &str, current: &str) -> bool {
+    let compatibility = |version: [u64; 3]| if version[0] == 0 { (0, version[1]) } else { (version[0], 0) };
+    matches!((parse_version(candidate), parse_version(current)), (Some(candidate), Some(current)) if compatibility(candidate) > compatibility(current))
+}
+
+const AUTO_FILE: &str = "module-updates.json";
+
+fn read_auto(space: &Space) -> Value {
+    fs::read_to_string(space.local_dir().join(AUTO_FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0)
+}
+
+/// Vérifie les marketplaces (un injoignable garde son erreur, les autres sont lus), puis applique les mises à jour
+/// des modules en Automatique : sans fonction nouvelle ni changée, sans modification sur place. Le reste attend :
+/// l’accord (`waiting`), ou la main de l’utilisateur. Chaque mise à jour appliquée est au journal, et sa version
+/// d’avant est gardée. Hors du fil asynchrone : prend les verrous des opérations.
+pub(crate) fn auto_update(state: &AppState) -> AppResult<Value> {
+    let _operations = OPERATIONS.blocking_lock();
+    let space = state.space()?;
+    refresh(state, None)?;
+    let guard = hold();
+    HELD.with(|held| *held.borrow_mut() = Some(guard));
+    let _release = FreeClones;
+    let (mut applied, mut waiting, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    for entry in updates(state)?.as_array().cloned().unwrap_or_default() {
+        let (Some(module), Some(version)) = (entry["module"].as_str(), entry["available"].as_str()) else { continue };
+        let modified = entry["locallyModified"] == json!(true) || entry["edited"] == json!(true);
+        if entry["policy"] != json!(update_policy::Policy::Auto) || !entry["blocked"].is_null() || modified {
+            continue;
+        }
+        let brief = json!({ "module": module, "name": entry["name"], "from": entry["current"], "to": version });
+        if entry["approval"].as_array().is_some_and(|reasons| !reasons.is_empty()) {
+            let mut item = brief;
+            item["approval"] = entry["approval"].clone();
+            waiting.push(item);
+            continue;
+        }
+        let wanted = Wanted { replace: false, version: Some(version.to_string()), fetch: false };
+        match update_one(state, &space, module, &wanted) {
+            Ok(result) => applied.push(result),
+            Err(error) => {
+                journal(state, &space, module, &format!("Mise à jour automatique impossible : {}", error.message));
+                failed.push(json!({ "module": module, "name": entry["name"], "message": error.message }));
+            }
+        }
+    }
+    for item in &waiting {
+        let module = item["module"].as_str().unwrap_or_default();
+        let known = read_auto(&space)["waiting"].as_array().is_some_and(|list| list.iter().any(|old| old["module"] == module && old["to"] == item["to"]));
+        if !known {
+            journal(state, &space, module, &format!("Mise à jour automatique en attente de votre accord : {}", item["approval"]));
+        }
+    }
+    let saved = json!({ "applied": applied, "waiting": waiting, "failed": failed, "checkedAt": now_seconds() });
+    fs::create_dir_all(space.local_dir())?;
+    fs::write(space.local_dir().join(AUTO_FILE), serde_json::to_string_pretty(&saved)?)?;
+    if !applied.is_empty() {
+        state.emit("space:changed", Value::Null);
+    }
+    Ok(saved)
+}
+
+/// À l’ouverture de l’espace, puis une fois par jour : les mises à jour automatiques des modules, en arrière-plan.
+pub fn auto_update_in_background(state: &Arc<AppState>, space: &Space) {
+    static WATCHED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let root = space.root.clone();
+    {
+        let mut watched = WATCHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if watched.contains(&root) {
+            return;
+        }
+        watched.push(root.clone());
+    }
+    let (state, space) = (state.clone(), space.clone());
+    std::thread::spawn(move || loop {
+        if state.space().ok().map(|open| open.root) != Some(root.clone()) {
+            WATCHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|watched| watched != &root);
+            return;
+        }
+        let due = read_auto(&space)["checkedAt"].as_u64().is_none_or(|at| now_seconds().saturating_sub(at) >= 86_400);
+        if due && update_policy::any_auto_module(&space) {
+            if let Err(error) = auto_update(&state) {
+                log::warn!("mises à jour automatiques des modules : {}", error.message);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    });
 }
 
 fn detach(state: &AppState, module_id: &str) -> AppResult<Value> {
@@ -2931,6 +3175,9 @@ mod tests {
         assert_eq!(fs::read_to_string(clone.join("bonjour/.skill/bonjour/scripts/saluer.py")).unwrap(), "print('v1')\n");
         assert!(clone.join("bonjour/.skill/bonjour/SKILL.md").is_file());
         assert!(!author_space.module_dir("bonjour").join(".skill").exists(), "le module local ne change pas");
+        let source: Value = serde_json::from_str(&fs::read_to_string(clone.join("bonjour/.skill/source.json")).unwrap()).unwrap();
+        assert_eq!(source["origin"], "space", "{source}");
+        assert!(source["commit"].as_str().is_some_and(|commit| commit.len() >= 7), "{source}");
 
         // Poste B, sans ce skill : il est posé avec le module, inactif, sans avertissement.
         let (reader, reader_space) = desk(root.path(), "lecteur");
@@ -2940,6 +3187,16 @@ mod tests {
         assert_eq!(reader_space.module("bonjour").unwrap().functions[0].id, "saluer");
         assert_eq!(skill_warning(&reader_space), None);
         assert!(crate::skill_modules::problems(&reader_space.module("bonjour").unwrap()).is_empty());
+        // Le catalogue dit le skill que livre le module, et la liste des skills, le module qui l’a livré.
+        let catalog = call(&reader, "marketplace.modules", json!({ "id": "marketplace" })).await.unwrap();
+        assert!(catalog.to_string().contains("\"skill\":\"bonjour\""), "{catalog}");
+        let listed = crate::skills::space_skills(&reader_space).unwrap();
+        assert_eq!(listed.iter().find(|skill| skill.name == "bonjour").unwrap().delivered_by.as_deref(), Some("bonjour"));
+        // La fiche du module dit d’où vient le skill, tel que l’auteur l’a publié ; `source.json` ne va pas dans skills/.
+        let overview = crate::modules_overview::overview(&reader).unwrap();
+        let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
+        assert!(row["skill"]["source"].as_str().unwrap().starts_with("Skill de l’espace de l’auteur, commit "), "{row}");
+        assert!(!reader_space.root.join("skills/bonjour/source.json").exists());
 
         // Poste C, avec son propre skill « bonjour » : gardé tel quel, et la fiche du module le dit.
         let (other, other_space) = desk(root.path(), "autre");
@@ -2952,6 +3209,8 @@ mod tests {
         assert!(!own.join("scripts").exists());
         let warning = skill_warning(&other_space).unwrap();
         assert!(warning.contains("gardé tel quel"), "{warning}");
+        let listed = crate::skills::space_skills(&other_space).unwrap();
+        assert_eq!(listed.iter().find(|skill| skill.name == "bonjour").unwrap().delivered_by, None, "le sien, pas celui du module");
         let overview = crate::modules_overview::overview(&other).unwrap();
         let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
         assert_eq!(row["skill"]["name"], "bonjour");
@@ -2980,6 +3239,60 @@ mod tests {
         fs::remove_dir_all(author_space.root.join("skills/bonjour")).unwrap();
         let refused = publish("1.3.0").await.unwrap_err();
         assert!(refused.message.contains("introuvable"), "{}", refused.message);
+    }
+
+    /// Le skill d’un module peut venir d’APM (lu dans `.alfred/apm/.agents/skills/`) : il part avec le module, et le
+    /// collègue reçoit exactement cette copie, avec son paquet, sa version et son commit. Un skill du poste ne part
+    /// pas : il s’importe d’abord dans l’espace.
+    #[tokio::test]
+    async fn a_module_carries_its_apm_skill_but_not_a_skill_of_the_desk() {
+        let root = tempfile::tempdir().unwrap();
+        let remote = bare_remote(root.path());
+        let (author, author_space) = desk(root.path(), "auteur");
+        skill_module(&author_space, "apm-v1");
+        // Le skill passe d’APM : skills/bonjour/ devient .alfred/apm/.agents/skills/bonjour/, noté au verrou d’APM.
+        let apm = author_space.local_dir().join("apm");
+        let apm_skill = apm.join(".agents/skills/bonjour");
+        fs::create_dir_all(apm_skill.parent().unwrap()).unwrap();
+        fs::rename(author_space.root.join("skills/bonjour"), &apm_skill).unwrap();
+        let lock = json!({ "lockfile_version": "4", "dependencies": [{
+            "repo_url": "acme/skills", "resolved_commit": "abcdef1234567890", "resolved_ref": "^1.2.0", "constraint": "^1.2.0",
+            "resolved_tag": "v1.2.0", "version": "1.2.0", "deployed_files": [".agents/skills/bonjour", ".agents/skills/bonjour/SKILL.md"],
+        }] });
+        fs::write(apm.join("apm.lock.yaml"), lock.to_string()).unwrap();
+        git::commit_all(&author_space.root, "Skill par APM").unwrap();
+        call(&author, "marketplace.add", json!({ "url": remote, "name": "Équipe" })).await.unwrap();
+        let publish = |version: &'static str| {
+            let author = author.clone();
+            async move {
+                call(&author, "marketplace.publish", json!({ "module": "bonjour", "marketplace": "equipe", "version": version, "notes": "" })).await
+            }
+        };
+        publish("1.0.0").await.unwrap();
+        let clone = clone_dir(&author, "equipe");
+        assert_eq!(fs::read_to_string(clone.join("bonjour/.skill/bonjour/scripts/saluer.py")).unwrap(), "print('apm-v1')\n");
+        let source: Value = serde_json::from_str(&fs::read_to_string(clone.join("bonjour/.skill/source.json")).unwrap()).unwrap();
+        assert_eq!((source["origin"].as_str(), source["version"].as_str(), source["tag"].as_str()), (Some("apm"), Some("1.2.0"), Some("v1.2.0")), "{source}");
+        assert_eq!(source["fingerprint"], json!(module_lock::dir_fingerprint(&apm_skill)));
+
+        // Le collègue reçoit cette copie exacte, et la fiche du module dit son origine.
+        let (reader, reader_space) = desk(root.path(), "lecteur");
+        call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();
+        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "bonjour" })).await.unwrap();
+        assert_eq!(skill_file(&reader_space), "print('apm-v1')\n");
+        assert_eq!(module_lock::dir_fingerprint(&reader_space.root.join("skills/bonjour")), module_lock::dir_fingerprint(&apm_skill));
+        assert_eq!(reader_space.module("bonjour").unwrap().functions[0].id, "saluer");
+        let overview = crate::modules_overview::overview(&reader).unwrap();
+        let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
+        assert_eq!(row["skill"]["source"], "APM · acme/skills 1.2.0, commit abcdef1", "{row}");
+
+        // Un skill du poste (dossier d’un harnais, ici celui du projet) : refusé, avec le moyen de le faire partir.
+        fs::remove_dir_all(&apm).unwrap();
+        let desk_skill = author_space.root.join(".claude/skills/bonjour");
+        fs::create_dir_all(&desk_skill).unwrap();
+        fs::write(desk_skill.join("SKILL.md"), "---\nname: bonjour\ndescription: Du poste.\n---\n").unwrap();
+        let refused = publish("1.1.0").await.unwrap_err();
+        assert!(refused.message.contains("sur le poste") && refused.message.contains("importez-le"), "{}", refused.message);
     }
 
     /// La pose du skill fait partie de l’opération tout ou rien : si elle échoue, le module n’est pas posé non plus
@@ -3881,6 +4194,107 @@ httpd.serve_forever()
         call(&reader, "marketplace.uninstall", json!({ "module": "crm", "deleteData": false })).await.unwrap();
         assert!(reader_space.manifest().unwrap().layout.overrides.is_empty());
     }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_update_policy_decides_what_applies_by_itself() {
+        let root = tempfile::tempdir().unwrap();
+        let remote = bare_remote(root.path());
+        let (author, author_space) = desk(root.path(), "auteur");
+        let page = author_space
+            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None }, None)
+            .unwrap();
+        fs::write(&page.file, PAGE).unwrap();
+        git::commit_all(&author_space.root, "CRM").unwrap();
+        call(&author, "marketplace.add", json!({ "url": remote, "name": "Équipe" })).await.unwrap();
+        let publish = |version: &str| {
+            let author = author.clone();
+            let args = json!({ "module": "crm", "marketplace": "equipe", "version": version, "notes": "" });
+            async move { call(&author, "marketplace.publish", args).await.unwrap() }
+        };
+        publish("1.0.0").await;
+        let (reader, space) = desk(root.path(), "lecteur");
+        call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();
+        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "crm" })).await.unwrap();
+        let auto = |state: &Arc<AppState>| {
+            let state = state.clone();
+            async move { tokio::task::spawn_blocking(move || auto_update(&state)).await.unwrap().unwrap() }
+        };
+        let version = || space.module("crm").unwrap().origin.unwrap().version;
+        let edit_page = |text: &str| {
+            fs::write(&page.file, PAGE.replace("</", &format!("{text}</"))).unwrap();
+            git::commit_all(&author_space.root, text).unwrap();
+        };
+
+        // Manuelle par défaut : la nouvelle version est signalée, rien ne s’applique seul.
+        edit_page("v1.1");
+        publish("1.1.0").await;
+        let manual = auto(&reader).await;
+        assert!(manual["applied"].as_array().unwrap().is_empty(), "{manual}");
+        assert_eq!(version(), "1.0.0");
+
+        // Le marketplace passe en Automatique : sans fonction changée, la mise à jour passe seule, au journal, et sa
+        // version d’avant est gardée.
+        crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "marketplace", "kind": "modules", "id": "marketplace", "policy": "auto" })).await.unwrap();
+        let applied = auto(&reader).await;
+        assert_eq!(applied["applied"][0]["to"], "1.1.0", "{applied}");
+        assert_eq!(version(), "1.1.0");
+        let journal = {
+            let db = reader.app_db.lock().unwrap();
+            app_db::read_journal(&db, &space.root.to_string_lossy(), Some("module"), 10).unwrap()
+        };
+        assert!(format!("{journal:?}").contains("v1.0.0 → v1.1.0"), "{journal:?}");
+
+        // Une fonction ajoutée : même en Automatique, la mise à jour attend l’accord.
+        let mut manifest = author_space.module("crm").unwrap();
+        manifest.functions.push(FunctionDecl { id: "compter".into(), description: "Compte".into(), ..FunctionDecl::default() });
+        author_space.write_module(&manifest).unwrap();
+        fs::create_dir_all(author_space.module_dir("crm").join("functions")).unwrap();
+        fs::write(author_space.function_file("crm", "compter"), "export default async function compter() {\n  return 3;\n}\n").unwrap();
+        git::commit_all(&author_space.root, "Fonction").unwrap();
+        publish("1.2.0").await;
+        let waiting = auto(&reader).await;
+        assert!(waiting["applied"].as_array().unwrap().is_empty(), "{waiting}");
+        assert_eq!(waiting["waiting"][0]["module"], "crm");
+        assert!(waiting["waiting"][0]["approval"].to_string().contains("compter"), "{waiting}");
+        assert_eq!(version(), "1.1.0");
+        let updates = call(&reader, "marketplace.updates", json!({})).await.unwrap();
+        assert_eq!(updates[0]["policy"], "auto");
+        assert_eq!(updates[0]["rollback"], true);
+
+        // Retour à la version d’avant : 1.0.0 revient ; le module passe en Manuelle pour ne pas repartir seul.
+        call(&reader, "marketplace.rollback", json!({ "module": "crm" })).await.unwrap();
+        assert_eq!(version(), "1.0.0");
+        assert!(!locally_modified(&space, "crm", &space.module("crm").unwrap().origin.unwrap()));
+        let policies = crate::dispatch::dispatch(reader.clone(), "updatePolicy.get", json!({})).await.unwrap();
+        assert_eq!(policies["modules"]["crm"], "manual", "{policies}");
+
+        // Bloquée : le module est figé, rien ne s’applique, même avec un marketplace en Automatique.
+        crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "module", "id": "crm", "policy": "blocked" })).await.unwrap();
+        assert!(space.module("crm").unwrap().origin.unwrap().pinned);
+        let blocked = auto(&reader).await;
+        assert!(blocked["applied"].as_array().unwrap().is_empty() && blocked["waiting"].as_array().unwrap().is_empty(), "{blocked}");
+        assert_eq!(version(), "1.0.0");
+
+        // Une nouvelle version majeure (version de module.json) : même en Automatique, elle attend l’accord.
+        crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "module", "id": "crm", "policy": "auto" })).await.unwrap();
+        edit_page("v2");
+        publish("2.0.0").await;
+        let major = auto(&reader).await;
+        assert!(major["applied"].as_array().unwrap().is_empty(), "{major}");
+        assert_eq!(major["waiting"][0]["approval"][0], "nouvelle version majeure 2.0.0", "{major}");
+        let listed = call(&reader, "marketplace.updates", json!({})).await.unwrap();
+        assert_eq!((listed[0]["available"].as_str(), listed[0]["major"].as_bool()), (Some("2.0.0"), Some(true)));
+        assert!(is_major_step("0.5.0", "0.4.2") && !is_major_step("1.9.0", "1.0.0"), "comme une plage ^");
+
+        // Un marketplace injoignable : la vérification ne casse rien, le module installé reste listé.
+        crate::dispatch::dispatch(reader.clone(), "updatePolicy.set", json!({ "scope": "module", "id": "crm", "policy": null })).await.unwrap();
+        fs::rename(&remote, root.path().join("parti.git")).unwrap();
+        let unreachable = auto(&reader).await;
+        assert!(unreachable["applied"].as_array().unwrap().is_empty(), "{unreachable}");
+        let listed = call(&reader, "marketplace.updates", json!({})).await.unwrap();
+        assert_eq!(listed[0]["module"], "crm");
+        assert!(load(&reader).unwrap()[0].error.is_some());
+    }
+
     /// Une dépendance suit les versions mineures et correctifs de son marketplace, jamais une nouvelle majeure tant
     /// qu’un module de l’espace de travail demande l’ancienne ; le module publié reste celui de son auteur.
     #[tokio::test]

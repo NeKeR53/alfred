@@ -60,10 +60,10 @@ export function useModulesFrame(): ModulesFrame {
   const open = useModulesDetail((state) => shown && state.open);
   return {
     views: [
-      { id: "catalog", label: "Marketplaces" },
       { id: "installed", label: count === undefined ? "Modules" : `Modules (${count})` },
       { id: "skills", label: skills === undefined ? "Skills" : `Skills (${skills})` },
       { id: "accounts", label: "Comptes et clés" },
+      { id: "catalog", label: "Marketplaces" },
     ],
     activeView: tab,
     onViewChange: (id) => {

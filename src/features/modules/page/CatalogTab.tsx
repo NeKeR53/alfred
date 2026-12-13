@@ -1,363 +1,270 @@
 /**
- * Onglet Marketplaces de la page Plugins (l’ancien Catalogue) : les modules des marketplaces branchés, filtrables par
- * marketplace, et la même fiche qu’un module installé, en lecture seule, avec « Importer ». Les marketplaces
- * s’ajoutent et se retirent dans les actions de l’onglet. Les marketplaces de skills d’APM y sont listés aussi : on y
- * ajoute des skills (« Ajouter des skills… ») et on les retire.
+ * Onglet Marketplaces de la page Plugins, le dernier : les marketplaces eux-mêmes, une ligne chacun, qu’ils proposent
+ * des modules (dépôt git d’Alfred) ou des skills (marketplace de skills d’APM). Rien d’autre : les modules
+ * disponibles sont dans Modules, les skills disponibles dans Skills. On y ajoute un marketplace (choix du type,
+ * parcours guidé existant), on les synchronise, on en retire un.
+ *
+ * Chemin de chargement : les marketplaces de modules viennent du store des modules (lecture locale), leurs nombres de
+ * modules du catalogue (lu à la première ouverture) ; ceux de skills du cache d’APM. Chaque source s’affiche dès
+ * qu’elle arrive ; un marketplace injoignable garde sa ligne, avec son erreur.
  */
-import { Download, SquareArrowOutUpRight } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { RefreshCw, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
-import { type ApmMarketplace, apmApi, startApm, useApm } from "../../skills/apm";
+import { apmApi, startApm, useApm } from "../../skills/apm";
+import { marketplacePolicy, POLICY_HINTS, POLICY_LABELS, startPolicies, usePolicies } from "../../updates/policy";
+import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
-import { InstallDialog } from "../dialogs";
-import { type CatalogEntry, moduleActions, useModules } from "../store";
+import { useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
-import { catalogSummary } from "./summary";
 
 const icon = { size: 16, "aria-hidden": true } as const;
+
+type Kind = "Modules" | "Skills";
 
 interface Row {
   id: string;
   name: string;
-  source: string;
-  version: string;
-  inSpace: string | null;
+  type: Kind;
+  address: string;
+  count: number | null;
+  synced: string | null;
+  state: string;
+  error: string | null;
+  items: string[];
   [key: string]: unknown;
 }
 
-const IN_SPACE: StatusMap = {
-  Installé: { label: "Installé", tone: "success" },
-  "Mise à jour": { label: "Mise à jour", tone: "info" },
-  "Développé ici": { label: "Développé ici", tone: "neutral" },
-  "Même nom déjà là": { label: "Même nom déjà là", tone: "warning" },
-  Illisible: { label: "Illisible", tone: "danger" },
+const STATES: StatusMap = {
+  Branché: { label: "Branché", tone: "success" },
+  Injoignable: { label: "Injoignable", tone: "danger" },
 };
 
-/** Où en est ce module du catalogue dans l’espace de travail. */
-function inSpace(entry: CatalogEntry): string | null {
-  const { module } = entry;
-  if (module.error) return "Illisible";
-  if (module.own) return "Développé ici";
-  if (module.installed) return module.version && module.installed !== module.version ? "Mise à jour" : "Installé";
-  if (module.conflict) return "Même nom déjà là";
-  return null;
+/** Dernière synchronisation, en date courte ; « Injoignable » en échec ; vide quand le marketplace ne la dit pas (APM). */
+function syncText(row: Row): string {
+  if (row.error) return "Injoignable";
+  return row.synced ? new Date(row.synced).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
 }
 
-/** Cadence d’une planification déclarée, en mots. */
-function cadence(schedule: { everyMinutes?: number; everySeconds?: number; at?: string }): string {
-  if (schedule.everyMinutes) return `toutes les ${schedule.everyMinutes} min`;
-  if (schedule.everySeconds) return `toutes les ${schedule.everySeconds} s`;
-  if (schedule.at) return `chaque jour à ${schedule.at}`;
-  return "à la demande";
+const kindOf = (row: Row) => (row.type === "Modules" ? "modules" : "skills");
+/** Identifiant du marketplace dans la ligne `modules:<id>` ou `skills:<nom>`. */
+const marketId = (row: Row) => row.id.slice(row.id.indexOf(":") + 1);
+
+const failed = (title: string) => (failure: unknown) =>
+  notify({ title, description: errorMessage(failure), tone: "error" });
+
+/** Relit les deux sortes de marketplaces sur le réseau : mises à jour des modules, catalogues d’APM. */
+function synchronize() {
+  void useModules.getState().check();
+  if (useApm.getState().status?.installed) void useApm.getState().loadMarketplaces(true);
 }
 
-/** Les marketplaces de skills d’APM, en une phrase après celle des modules. */
-function skillMarketsText(markets: ApmMarketplace[] | undefined): string {
-  if (!markets?.length) return "";
-  const names = markets.map((market) => {
-    const count = market.plugins.reduce((total, plugin) => total + plugin.skills.length, 0);
-    return `${market.name} (${count} ${count > 1 ? "skills" : "skill"})`;
-  });
-  return ` Marketplaces de skills (APM) : ${names.join(", ")}.`;
+function removeAction(row: Row): Action {
+  const skills = row.type === "Skills";
+  return {
+    id: "remove",
+    label: "Retirer…",
+    icon: <Trash2 {...icon} />,
+    danger: true,
+    confirm: {
+      title: `Retirer le marketplace ${row.name} ?`,
+      message: skills
+        ? "Ses skills déjà installés restent dans l’espace de travail."
+        : "Ses modules déjà importés restent dans l’espace de travail, mais ne reçoivent plus ses mises à jour.",
+      confirmLabel: "Retirer",
+    },
+    onPress: () =>
+      (skills
+        ? apmApi.removeMarketplace(row.name)
+        : useModules.getState().removeMarketplace(row.id.slice("modules:".length))
+      ).catch(failed("Retrait impossible")),
+  };
 }
 
 export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
   const checking = useModules((state) => state.checking);
-  const error = useModules((state) => state.failures.catalog ?? state.failures.marketplaces);
+  const error = useModules((state) => state.failures.marketplaces);
   const updatedAt = useModules((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.catalog);
-  const active = useModulesPage((state) => state.tab === "catalog");
-  const [installing, setInstalling] = useState<CatalogEntry | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [addingSkills, setAddingSkills] = useState(false);
   const apmInstalled = useApm((state) => state.status?.installed);
   const skillMarkets = useApm((state) => state.marketplaces);
+  const [adding, setAdding] = useState<Kind | null>(null);
 
+  const policies = usePolicies((state) => state.policies);
   useEffect(() => startApm(), []);
-  // Les marketplaces de skills se lisent dans le cache d’APM, à la première ouverture de l’onglet.
+  useEffect(() => startPolicies(), []);
   useEffect(() => {
-    if (active && apmInstalled && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
-  }, [active, apmInstalled, skillMarkets]);
-
-  // Le catalogue se lit à la première ouverture de l’onglet ; il suit ensuite les relectures du store.
+    if (apmInstalled && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
+  }, [apmInstalled, skillMarkets]);
+  // Le nombre de modules de chaque marketplace vient du catalogue, lu une fois puis suivi par le store.
   useEffect(() => {
-    if (active && catalog === undefined) void useModules.getState().loadCatalog();
-  }, [active, catalog]);
+    if (catalog === undefined) void useModules.getState().loadCatalog();
+  }, [catalog]);
 
-  const rows: Row[] | undefined = useMemo(
-    () =>
-      catalog?.map((entry) => ({
-        id: entry.key,
-        name: entry.module.name || entry.module.id,
-        source: entry.marketplace.name,
-        version: entry.module.version ?? "",
-        inSpace: inSpace(entry),
-      })),
-    [catalog],
-  );
+  const rows: Row[] | undefined =
+    marketplaces === undefined && skillMarkets === undefined
+      ? undefined
+      : [
+          ...(marketplaces ?? []).map((market): Row => {
+            const modules = catalog?.filter((entry) => entry.marketplace.id === market.id);
+            return {
+              id: `modules:${market.id}`,
+              name: market.name,
+              type: "Modules",
+              address: market.url,
+              count: modules ? modules.length : null,
+              synced: market.lastChecked,
+              state: market.error ? "Injoignable" : "Branché",
+              error: market.error ?? null,
+              items: (modules ?? []).map((entry) => entry.module.name || entry.module.id),
+            };
+          }),
+          ...(skillMarkets ?? []).map((market): Row => {
+            const skills = market.plugins.flatMap((plugin) => plugin.skills);
+            return {
+              id: `skills:${market.name}`,
+              name: market.name,
+              type: "Skills",
+              address: market.url ?? "",
+              count: skills.length,
+              synced: null,
+              state: market.error ? "Injoignable" : "Branché",
+              error: market.error ?? null,
+              items: skills,
+            };
+          }),
+        ];
+
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: "Nom" },
-    { id: "source", label: "Marketplace" },
-    { id: "version", label: "Version", type: "number", sortable: false },
-    { id: "inSpace", label: "Dans l’espace", type: "status", statuses: IN_SPACE },
+    { id: "type", label: "Type" },
+    { id: "address", label: "Adresse" },
+    { id: "count", label: "Éléments", type: "number" },
+    {
+      id: "synced",
+      label: "Dernière synchro",
+      value: syncText,
+    },
   ];
-  const sources = (marketplaces ?? []).map((marketplace) => ({ id: marketplace.name, label: marketplace.name }));
-  const unreachable = (marketplaces ?? []).filter((marketplace) => marketplace.error);
-  const failed = (title: string) => (failure: unknown) =>
-    notify({ title, description: errorMessage(failure), tone: "error" });
 
   const main = (
     <ListPage<Row>
       title="Marketplaces"
-      description={`${
-        marketplaces?.length
-          ? `Les modules des marketplaces branchés : ${marketplaces.map((marketplace) => marketplace.name).join(", ")}.${
-              unreachable.length
-                ? ` Injoignable : ${unreachable.map((marketplace) => marketplace.name).join(", ")}.`
-                : ""
-            }`
-          : "Branchez un marketplace pour voir ses modules."
-      }${skillMarketsText(skillMarkets)}`}
-      storageId="modules/catalogue"
+      description="Les sources de modules et de skills. Leurs modules sont dans Modules, leurs skills dans Skills."
+      storageId="plugins/marketplaces"
       rows={rows}
       columns={columns}
-      itemName={{ one: "module", other: "modules" }}
-      summary={rows ? catalogSummary(rows.map((row) => row.inSpace)) : undefined}
-      filters={[{ id: "source", label: "Marketplace", allLabel: "Tous les marketplaces", options: sources }]}
-      search={{ label: "les modules des marketplaces" }}
+      itemName={{ one: "marketplace", other: "marketplaces" }}
+      search={{ label: "les marketplaces" }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ catalog: row?.id ?? null })}
+      rowActions={(row) => [removeAction(row)]}
       actions={[
-        { id: "add", label: "Ajouter un marketplace…", primary: !marketplaces?.length, onPress: () => setAdding(true) },
         {
-          id: "check",
-          label: checking ? "Vérification des mises à jour…" : "Vérifier les mises à jour",
+          id: "add-modules",
+          label: "Ajouter un marketplace de modules…",
+          primary: !rows?.length,
+          onPress: () => setAdding("Modules"),
+        },
+        { id: "add-skills", label: "Ajouter un marketplace de skills…", onPress: () => setAdding("Skills") },
+        {
+          id: "sync",
+          label: checking ? "Synchronisation…" : "Synchroniser",
           isDisabled: checking,
-          onPress: () => useModules.getState().check(),
+          onPress: synchronize,
         },
-        {
-          id: "skills",
-          label: "Ajouter des skills…",
-          onPress: () => setAddingSkills(true),
-        },
-        ...(skillMarkets ?? []).map(
-          (market): Action => ({
-            id: `remove-skills:${market.name}`,
-            label: `Retirer le marketplace de skills ${market.name}…`,
-            danger: true,
-            confirm: {
-              title: `Retirer le marketplace de skills ${market.name} ?`,
-              message: "Ses skills déjà installés restent dans l’espace de travail.",
-              confirmLabel: "Retirer",
-            },
-            onPress: () => apmApi.removeMarketplace(market.name).catch(failed("Retrait impossible")),
-          }),
-        ),
-        ...(marketplaces ?? []).map(
-          (marketplace): Action => ({
-            id: `remove:${marketplace.id}`,
-            label: `Retirer le marketplace ${marketplace.name}…`,
-            danger: true,
-            confirm: {
-              title: `Retirer le marketplace ${marketplace.name} ?`,
-              message:
-                "Ses modules déjà importés restent dans l’espace de travail, mais ne reçoivent plus ses mises à jour.",
-              confirmLabel: "Retirer",
-            },
-            onPress: () => useModules.getState().removeMarketplace(marketplace.id).catch(failed("Retrait impossible")),
-          }),
-        ),
       ]}
       empty={{
-        title: "Aucun module dans le catalogue",
-        description: "Branchez un marketplace pour voir ses modules.",
+        title: "Aucun marketplace",
+        description: "Ajoutez un marketplace de modules (un dépôt git) ou de skills (APM).",
       }}
       hasError={error !== undefined}
-      onRetry={() => useModules.getState().loadCatalog()}
+      onRetry={() => useModules.getState().reload()}
       updatedAt={updatedAt}
     />
   );
 
-  const entry = catalog?.find((candidate) => candidate.key === selected);
-  const sections = ({ module }: CatalogEntry): DetailSection[] => [
+  const row = rows?.find((candidate) => candidate.id === selected);
+  const policyOf = (row: Row) => marketplacePolicy(policies, kindOf(row), marketId(row));
+  const sections = (row: Row): DetailSection[] => [
     {
-      id: "configuration",
-      title: "Configuration",
+      id: "about",
+      title: "Marketplace",
       fields: [
-        { id: "description", label: "Description", value: module.description },
-        {
-          id: "setup",
-          label: "Parcours",
-          value: module.clients?.length
-            ? `${module.clients.length} ${module.clients.length > 1 ? "comptes demandés" : "compte demandé"} après l’import`
-            : "Rien à configurer",
-        },
-        ...(module.blocked ? [{ id: "blocked", label: "Import", value: module.blocked }] : []),
-        ...(module.error ? [{ id: "error", label: "Manifeste", value: module.error }] : []),
+        { id: "type", label: "Type", value: row.type === "Modules" ? "Modules (dépôt git d’Alfred)" : "Skills (APM)" },
+        { id: "address", label: "Adresse", value: row.address },
+        { id: "synced", label: "Dernière synchro", value: syncText(row), hideEmpty: true },
+        ...(row.error ? [{ id: "error", label: "Erreur", value: row.error }] : []),
       ],
     },
     {
-      id: "pages",
-      title: "Pages",
-      summary: module.pages?.length ? String(module.pages.length) : undefined,
-      empty: "Aucune page",
-      content: shortList(
-        "Pages",
-        (module.pages ?? []).map((page) => ({
-          id: page.id,
-          title: page.title,
-          subtitle: page.description || undefined,
-        })),
-      ),
+      id: "updates",
+      title: "Mises à jour",
+      fields: [
+        policyField({
+          label: row.name,
+          value: `${POLICY_LABELS[policyOf(row)]}, pour ses ${row.type === "Modules" ? "modules" : "skills"}`,
+          selected: policyOf(row),
+          onChange: (policy) =>
+            void usePolicies
+              .getState()
+              .set({ scope: "marketplace", kind: kindOf(row), id: marketId(row) }, policy === "manual" ? null : policy),
+        }),
+      ],
+      content: `${POLICY_HINTS[policyOf(row)]} Un ${row.type === "Modules" ? "module" : "skill"} peut avoir sa propre politique, dans sa fiche. Un élément modifié sur place n’est jamais écrasé.`,
     },
     {
-      id: "accounts",
-      title: "Comptes",
-      empty: "Aucun compte",
-      content: shortList(
-        "Comptes",
-        (module.clients ?? []).map((client) => ({
-          id: client.id,
-          title: client.label || client.id,
-          subtitle: client.optional ? "Facultatif, demandé après l’import" : "Demandé après l’import",
-        })),
-      ),
-    },
-    {
-      id: "functions",
-      title: "Fonctions",
-      summary: module.functions?.length ? String(module.functions.length) : undefined,
-      empty: "Aucune fonction",
+      id: "items",
+      title: row.type,
+      summary: row.count === null ? undefined : String(row.count),
+      empty: row.count === null ? "Lecture…" : row.type === "Modules" ? "Aucun module" : "Aucun skill",
       defaultCollapsed: true,
       content: shortList(
-        "Fonctions",
-        (module.functions ?? []).map((fn) => ({ id: fn.id, title: fn.id, subtitle: fn.description || undefined })),
+        row.type,
+        row.items.map((item) => ({ id: item, title: item })),
       ),
     },
-    {
-      id: "automations",
-      title: "Automatisations",
-      empty: "Aucune automatisation",
-      content: shortList("Automatisations", [
-        ...(module.schedules ?? []).map((schedule) => ({
-          id: `schedule:${schedule.id}`,
-          title: schedule.description || schedule.id,
-          subtitle: cadence(schedule),
-        })),
-        ...(module.webhooks ?? []).map((webhook) => ({
-          id: `webhook:${webhook.id}`,
-          title: webhook.description || webhook.id,
-          subtitle: "Webhook",
-        })),
-      ]),
-    },
-    { id: "share", title: "Partage en équipe", empty: "Se règle après l’import" },
-    {
-      id: "dependencies",
-      title: "Dépendances",
-      fields: [
-        {
-          id: "requires",
-          label: "Requiert",
-          value: [
-            ...(module.requires ?? []).map(
-              (requirement) => `${requirement.module}${requirement.minVersion ? ` v${requirement.minVersion}+` : ""}`,
-            ),
-            ...(module.extends ? [`données de ${module.extends}`] : []),
-          ].join(", "),
-        },
-        {
-          id: "installs",
-          label: "Importe aussi",
-          value: (module.dependencies ?? []).map((step) => `${step.name} v${step.version}`).join(", "),
-          hideEmpty: true,
-        },
-      ],
-    },
-    { id: "data", title: "Données", empty: "Se crée à l’import" },
   ];
-
-  const header = (entry: CatalogEntry) => {
-    const state = inSpace(entry);
-    const installed = Boolean(entry.module.installed);
-    const reason = entry.module.error
-      ? "Son manifeste est illisible."
-      : entry.module.own
-        ? "Ce module est développé dans cet espace de travail."
-        : installed
-          ? "Déjà installé."
-          : entry.module.conflict
-            ? "Un module du même nom est déjà dans l’espace de travail."
-            : (entry.module.blocked ?? undefined);
-    return {
-      title: entry.module.name || entry.module.id,
-      subtitle: `Marketplace ${entry.marketplace.name}${entry.module.version ? ` · version ${entry.module.version}` : ""}`,
-      status: state ? IN_SPACE[state] : { label: "Disponible", tone: "neutral" as const },
-      actions: [
-        {
-          id: "import",
-          label: "Importer",
-          icon: <Download {...icon} />,
-          primary: true,
-          disabledReason: reason,
-          onPress: () => setInstalling(entry),
-        },
-        ...(installed
-          ? [
-              {
-                id: "open",
-                label: "Ouvrir sa fiche dans Modules",
-                icon: <SquareArrowOutUpRight {...icon} />,
-                onPress: () => openModules({ module: entry.module.id }),
-              },
-            ]
-          : []),
-        {
-          id: "copy",
-          label: "Copier l’adresse du marketplace",
-          kind: "copy" as const,
-          copyValue: entry.marketplace.url,
-        },
-      ],
-    };
-  };
 
   const detail = (
     <>
-      {entry ? (
-        <Drawer header={header(entry)} sections={sections(entry)} />
+      {row ? (
+        <Drawer
+          header={{
+            title: row.name,
+            subtitle: row.type === "Modules" ? "Marketplace de modules" : "Marketplace de skills",
+            status: STATES[row.state],
+            actions: [
+              {
+                id: "open",
+                label: row.type === "Modules" ? "Voir ses modules" : "Voir ses skills",
+                primary: true,
+                onPress: () => openModules({ tab: row.type === "Modules" ? "installed" : "skills" }),
+              },
+              { id: "sync", label: "Synchroniser", icon: <RefreshCw {...icon} />, onPress: synchronize },
+              ...(row.address
+                ? [{ id: "copy", label: "Copier l’adresse", kind: "copy" as const, copyValue: row.address }]
+                : []),
+              removeAction(row),
+            ],
+          }}
+          sections={sections(row)}
+        />
       ) : (
         <Drawer
-          isNotFound={Boolean(selected) && catalog !== undefined}
-          isLoading={Boolean(selected) && catalog === undefined}
-          emptyMessage="Sélectionnez un module pour voir sa fiche."
+          isNotFound={Boolean(selected) && rows !== undefined}
+          isLoading={Boolean(selected) && rows === undefined}
+          emptyMessage="Sélectionnez un marketplace pour voir sa fiche."
         />
       )}
-      {installing ? (
-        <InstallDialog
-          module={installing.module}
-          marketplace={installing.marketplace}
-          onClose={() => setInstalling(null)}
-          onConfirm={async () => {
-            await moduleActions.install(installing.marketplace.id, installing.module.id, installing.module.version);
-            setInstalling(null);
-            notify({
-              title: `${installing.module.name} importé`,
-              description: "Sa fiche est dans Modules.",
-              tone: "success",
-              action: { label: "Ouvrir la fiche", run: () => openModules({ module: installing.module.id }) },
-            });
-          }}
-        />
-      ) : null}
-      {adding ? <AddMarketplaceDialog onClose={() => setAdding(false)} /> : null}
-      {addingSkills ? <AddSkillsDialog onClose={() => setAddingSkills(false)} /> : null}
+      {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
+      {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
     </>
   );
   return { main, detail };

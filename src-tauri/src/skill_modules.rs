@@ -326,6 +326,13 @@ fn bundled(module_dir: &Path) -> Option<(String, PathBuf)> {
     dir.join("SKILL.md").is_file().then_some((name, dir))
 }
 
+/// Le skill qu’un module a livré à l’import (sa copie `.skill/<nom>/`), s’il est celui de l’espace. Un skill de ce
+/// nom gardé tel quel (déjà là, ou changé depuis) n’est pas livré par le module (`bundle_warning`).
+pub fn delivered(space: &Space, module: &str) -> Option<String> {
+    let (name, _) = bundled(&space.module_dir(module))?;
+    bundle_warning(space, module).is_none().then_some(name)
+}
+
 /// Copie un skill, sans liens symboliques ni fichiers système.
 pub fn copy_skill(from: &Path, to: &Path) -> AppResult<()> {
     fs::create_dir_all(to)?;
@@ -355,11 +362,75 @@ pub fn bundle(space_root: &Path, published: &Path) -> AppResult<()> {
     }
     let Some(name) = skill_in(published) else { return Ok(()) };
     let dir = skill_dir(space_root, &name).ok_or_else(|| {
-        AppError::new(format!(
-            "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui."
-        ))
+        // Un skill du poste n’est pas dans l’espace : il s’importe d’abord, et c’est cette copie qui part.
+        let on_desk = crate::composer::skill_roots(space_root, &crate::dispatch::home_dir())
+            .iter()
+            .any(|root| root.join(&name).join("SKILL.md").is_file());
+        AppError::new(if on_desk {
+            format!(
+                "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace."
+            )
+        } else {
+            format!("Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.")
+        })
     })?;
-    copy_skill(&dir, &old.join(&name))
+    copy_skill(&dir, &old.join(&name))?;
+    fs::write(old.join(SOURCE_FILE), serde_json::to_string_pretty(&skill_source(space_root, &name, &dir))?)?;
+    Ok(())
+}
+
+/// Fichier, dans `.skill/`, qui dit d’où vient la copie publiée du skill : à côté de `<nom>/`, pour ne pas partir
+/// dans `skills/<nom>/` à l’installation.
+pub const SOURCE_FILE: &str = "source.json";
+
+/// D’où vient le skill qui part avec le module : un skill APM (son paquet, son tag, sa version, son commit) ou un
+/// skill de l’espace (le dernier commit de l’espace qui l’a changé, s’il est commité). L’empreinte du contenu dit
+/// la version exacte dans les deux cas.
+fn skill_source(space_root: &Path, name: &str, dir: &Path) -> Value {
+    let mut source = serde_json::json!({ "skill": name, "fingerprint": crate::module_lock::dir_fingerprint(dir) });
+    if crate::skills::space_skill_dir(space_root, name).is_none() {
+        let project = space_root.join(crate::space::LOCAL_DIR).join("apm");
+        let package = crate::skills_apm::packages(&project)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|package| package.skills.iter().any(|skill| skill == name));
+        source["origin"] = "apm".into();
+        if let Some(package) = package {
+            source["package"] = package.key.into();
+            source["commit"] = package.commit.into();
+            source["version"] = serde_json::json!(package.version);
+            source["tag"] = serde_json::json!(package.tag);
+            source["marketplace"] = serde_json::json!(package.marketplace);
+        }
+    } else {
+        source["origin"] = "space".into();
+        let path = format!("{}/{name}", crate::skills::SKILLS_DIR);
+        let commit = crate::git::log(space_root, 1, Some(&path)).ok().and_then(|commits| commits.into_iter().next());
+        source["commit"] = serde_json::json!(commit.map(|commit| commit.id));
+    }
+    source
+}
+
+/// Ce que dit la copie livrée avec un module installé sur l’origine de son skill (`.skill/source.json`).
+pub fn delivered_source(module_dir: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(module_dir.join(BUNDLE_DIR).join(SOURCE_FILE)).ok()?).ok()
+}
+
+/// Origine du skill livré, en une ligne pour la fiche du module.
+fn source_text(source: &Value) -> Option<String> {
+    let short = |commit: &str| commit.chars().take(7).collect::<String>();
+    match source["origin"].as_str()? {
+        "apm" => {
+            let package = source["package"].as_str().unwrap_or("APM");
+            let version = source["version"].as_str().map(|version| format!(" {version}")).unwrap_or_default();
+            let commit = source["commit"].as_str().map(|commit| format!(", commit {}", short(commit))).unwrap_or_default();
+            Some(format!("APM · {package}{version}{commit}"))
+        }
+        _ => Some(match source["commit"].as_str() {
+            Some(commit) => format!("Skill de l’espace de l’auteur, commit {}", short(commit)),
+            None => "Skill de l’espace de l’auteur, non commité".to_string(),
+        }),
+    }
 }
 
 /// Installation ou mise à jour : le skill livré avec `staged` (copie du module prête à prendre sa place) et où le
@@ -398,7 +469,9 @@ pub fn overview(space: &Space, module: &str) -> Value {
     let Some(name) = module_skill(space, module) else { return Value::Null };
     let mut problems = space.module(module).map(|manifest| problems(&manifest)).unwrap_or_default();
     problems.extend(bundle_warning(space, module));
-    serde_json::json!({ "name": name, "problems": problems })
+    // Module installé : d’où vient le skill qu’il a livré, tel que l’auteur l’a publié.
+    let source = delivered_source(&space.module_dir(module)).and_then(|source| source_text(&source));
+    serde_json::json!({ "name": name, "problems": problems, "source": source })
 }
 
 #[cfg(test)]

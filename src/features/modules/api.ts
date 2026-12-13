@@ -1,6 +1,7 @@
 /** Commandes `marketplace.*` du backend (voir `src-tauri/src/marketplace.rs`) et leurs modèles. */
 import { invoke } from "../../lib/native";
 import type { ClientNeed, Requirement } from "../../lib/types";
+import type { UpdatePolicy } from "../updates/policy";
 
 export interface Marketplace {
   id: string;
@@ -65,6 +66,17 @@ export interface ModuleUpdate {
   locallyModified: boolean;
   /** L’utilisateur a accepté de le modifier sur place. */
   edited: boolean;
+  /** Politique de mise à jour qui s’applique (la sienne, sinon celle de son marketplace). */
+  policy?: UpdatePolicy;
+  /** Sa politique propre (figé : « blocked »), ou `null` : il reprend celle de son marketplace. */
+  ownPolicy?: UpdatePolicy | null;
+  inheritedPolicy?: UpdatePolicy;
+  /** Ce qui demande l’accord avant une mise à jour automatique (fonction ajoutée ou changée, nouvel accès). */
+  approval?: string[];
+  /** Une version d’avant est gardée : « Revenir à la version d’avant ». */
+  rollback?: boolean;
+  /** La version disponible change de version majeure (2.0.0 après 1.4.2) : l’accord est toujours demandé. */
+  major?: boolean;
 }
 
 export interface CatalogModule {
@@ -92,6 +104,8 @@ export interface CatalogModule {
   extends?: string | null;
   /** Modules dont celui-ci utilise les fonctions et les clients. */
   requires?: Requirement[];
+  /** Skill sur lequel le module s’appuie, livré avec lui à l’import (`skills/<nom>/`). */
+  skill?: string | null;
   /** Dépendances que l’installation pose ou met à jour, depuis le même marketplace. */
   dependencies?: DependencyStep[];
   /** Ce qui empêche l’installation (dépendance introuvable, trop ancienne…). */
@@ -196,6 +210,8 @@ export const marketplaceApi = {
   updateAll: (modules: Array<{ module: string; version: string }>) =>
     invoke<UpdateAllResult>("marketplace.updateAll", { modules }),
   pin: (module: string, pinned: boolean) => invoke("marketplace.pin", { module, pinned }),
+  rollback: (module: string) =>
+    invoke<{ module: string; from: string; to: string }>("marketplace.rollback", { module }),
   detach: (module: string) => invoke("marketplace.detach", { module }),
   allowEdits: (module: string) => invoke("marketplace.allowEdits", { module }),
   uninstall: (module: string, deleteData: boolean) => invoke("marketplace.uninstall", { module, deleteData }),
