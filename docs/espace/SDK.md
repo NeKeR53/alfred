@@ -765,7 +765,7 @@ return (
 
 ## 7. IA
 
-`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide`, la recherche par le sens, l’OCR et la voix suivent eux le réglage « Modèles d’IA » des Réglages : sur l’ordinateur, sur le service IA fourni avec Alfred, ou sur le service de l’utilisateur (voir `docs/capacites-ia.md`).
+`ai.oneShot` et `ai.startAgent` utilisent le modèle que l’utilisateur a réglé pour le module (réglages du module, rubrique « Modèles d’IA »), sinon celui réglé pour les pages dans Réglages → Agent, section « Dans les pages » (harnais, modèle et raisonnement) ; par défaut, « Comme l’agent », celui des conversations. Si ce harnais n’est plus installé, ou si `ai.oneShot` n’obtient pas de réponse de ce modèle, Alfred se sert de celui de l’agent et le note au journal des appels IA (`read_journal`), qui dit pour chaque appel quel harnais et quel modèle ont répondu. `ai.decide`, la recherche par le sens, l’OCR et la voix suivent eux le réglage « Modèles d’IA » des Réglages : sur l’ordinateur, sur le service IA fourni avec Alfred, ou sur le service de l’utilisateur (voir `docs/capacites-ia.md`).
 
 ### `ai.oneShot` : une réponse structurée
 
@@ -805,6 +805,14 @@ export function analyser(ticket: { titre: string; description: string }) {
 ```
 
 `capability` : `embeddings`, `transcription`, `speech`, `diarization`, `ocr`, `vision`, `llm` ou `decisions`. La configuration du module montre une étape par capacité qui ne tourne pas encore : télécharger le modèle local, ou choisir un service. Quand le service IA d’Alfred la couvre, l’étape n’apparaît pas. Tant qu’une capacité requise manque, `documents.ocr` ou `ai.decide` rejettent avec `detail.code = "ai-setup"` : propose alors à l’utilisateur d’ouvrir la configuration du module. `default: { baseUrl, model, auth: "none" }` propose le service de l’éditeur (un proxy sans clé), utilisé en dernier recours ; une clé dans `module.json` (`auth: "publisher-key"`) se lit par toute personne qui installe le module. `recommended: { mode: "remote", baseUrl, model, auth: "none" }` (ou `{ mode: "local", model? }`) recommande un modèle : il passe avant le réglage de la fonctionnalité, et l’utilisateur peut le remplacer dans Réglages → Modèles d’IA. `check` rejette une recommandation mal formée. Voir docs/capacites-ia.md.
+
+### `confidentiality` de `module.json` : un module aux données secrètes
+
+```json
+"confidentiality": "secret"
+```
+
+Les données du module ne passent alors que par des modèles estampillés secrets par l’utilisateur (Réglages → Modèles d’IA, « Modèles secrets ») ou par le modèle local. La règle voyage avec le module partagé, et le cœur la tient partout : une capacité de `ai` écarte les services publics (sinon `detail.code = "ai-secret"`) ; `ai.oneShot`, `ai.startAgent` et les pages agent refusent un harnais ou un modèle public ; un agent sur un modèle public, même celui de l’utilisateur, n’appelle aucune fonction du module et ne lit ni sa base ni ses états ; la recherche par le sens n’envoie pas ses lignes à une API publique. Sur `ai-secret`, propose à l’utilisateur d’ouvrir les réglages du module pour choisir un modèle secret. `public` (par défaut) : aucune contrainte. Voir docs/capacites-ia.md.
 
 ### `ai.watch` : relancer un agent sur un événement
 

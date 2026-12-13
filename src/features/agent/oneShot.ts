@@ -8,9 +8,13 @@
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { secretRefused } from "../aiModels/secret";
 import { createSession } from "./harness/native";
 import type { HarnessEvent, HarnessSession, Provider } from "./harness/types";
-import { modelSummary, type PageModel, resolvePageModel, sameModel } from "./pageModel";
+import { moduleOf, moduleRule } from "./moduleModel";
+import { modelSummary, moduleModelOf, type PageModel, resolvePageModel, sameModel } from "./pageModel";
+import { useAgentPreferences } from "./panel/agentPreferences";
+import { useAgents } from "./store";
 
 export interface OneShotRequest {
   instruction: string;
@@ -52,6 +56,7 @@ async function turn(
   schema: Record<string, unknown> | undefined,
   text: string,
   timeoutMs = TIMEOUT_MS,
+  module?: string,
 ): Promise<{ answer: string; structured: unknown }> {
   let answer = "";
   let structured: unknown;
@@ -76,6 +81,8 @@ async function turn(
       ...common,
       provider,
       oneShot: true,
+      // Le cœur vérifie qu’un module secret n’est appelé que sur un modèle secret.
+      ...(module ? { module } : {}),
       ...(schema ? { outputSchema: schema } : {}),
       onStructuredResult: (value) => {
         structured = value;
@@ -103,8 +110,9 @@ async function ask(
   cwd: string,
   request: OneShotRequest,
   text: string,
+  module: string,
 ) {
-  const { answer, structured } = await turn(provider, model, effort, cwd, request.schema, text);
+  const { answer, structured } = await turn(provider, model, effort, cwd, request.schema, text, TIMEOUT_MS, module);
   return structured !== undefined ? structured : extractJson(answer);
 }
 
@@ -131,12 +139,17 @@ export async function complete(
 }
 
 /** Réponse validée du modèle donné, avec au plus une relance sur les écarts. */
-async function structuredAnswer(selection: PageModel, cwd: string, request: OneShotRequest): Promise<unknown> {
+async function structuredAnswer(
+  selection: PageModel,
+  cwd: string,
+  request: OneShotRequest,
+  module: string,
+): Promise<unknown> {
   const { provider, model, effort } = selection;
   // Une réponse sans JSON lisible est un écart comme un autre : elle a droit à la même relance.
   const attempt = async (text: string): Promise<{ value: unknown; errors: string[] }> => {
     try {
-      const answer = await ask(provider, model, effort, cwd, request, text);
+      const answer = await ask(provider, model, effort, cwd, request, text, module);
       return { value: answer, errors: validateSchema(answer, request.schema) };
     } catch (error) {
       if (error instanceof Error && /JSON lisible/.test(error.message))
@@ -153,12 +166,16 @@ async function structuredAnswer(selection: PageModel, cwd: string, request: OneS
   return value;
 }
 
-export async function oneShot(request: OneShotRequest, caller: string): Promise<unknown> {
+export async function oneShot(request: OneShotRequest, caller: string, module = moduleOf(caller)): Promise<unknown> {
   if (typeof request.instruction !== "string" || !request.instruction.trim())
     throw new AlfredError({ message: "L’appel unique demande une consigne (`instruction`)." });
   if (!request.schema || typeof request.schema !== "object")
     throw new AlfredError({ message: "L’appel unique demande le schéma JSON de la réponse (`schema`)." });
-  const { page, agent } = await resolvePageModel();
+  // Lit les réglages au besoin ; le modèle des pages sert quand rien n’est réglé pour le module.
+  const { agent } = await resolvePageModel();
+  // Le modèle réglé pour le module de l’appelant, sinon celui des pages ; un module secret n’a que des modèles secrets.
+  const rule = await moduleRule(module);
+  const page = moduleModelOf(useAgents.getState().defaults, useAgentPreferences.getState().values.pageModel, rule);
   let used: PageModel = page;
   let fallback = page.fallback;
   const cwd = useShell.getState().snapshot?.path ?? "";
@@ -179,17 +196,21 @@ export async function oneShot(request: OneShotRequest, caller: string): Promise<
       },
     }).catch(() => undefined);
   try {
+    // Refusé avant tout lancement ; le cœur le refuserait aussi. Le refus est inscrit au journal.
+    if (rule.allow && !rule.allow(page))
+      throw secretRefused(module, `${modelSummary(page)} n’est pas un modèle secret.`);
     let value: unknown;
     try {
-      value = await structuredAnswer(page, cwd, request);
+      value = await structuredAnswer(page, cwd, request, module);
     } catch (error) {
       // Le modèle réglé pour les pages ne répond pas (CLI en échec, délai dépassé) : celui de l’agent prend le relais.
       // Une réponse hors schéma n’est pas un silence : elle ne change pas de modèle.
       const silent = !(error instanceof Error && error.message === SCHEMA_ERROR);
-      if (!silent || page.fallback || sameModel(page, agent)) throw error;
+      // Un module secret ne se rabat que sur un modèle secret.
+      if (!silent || page.fallback || sameModel(page, agent) || (rule.allow && !rule.allow(agent))) throw error;
       fallback = `${modelSummary(page)}, réglé pour les pages, n’a pas répondu (${error instanceof Error ? error.message : String(error)}) : ${modelSummary(agent)}, celui de l’agent, a pris le relais`;
       used = agent;
-      value = await structuredAnswer(agent, cwd, request);
+      value = await structuredAnswer(agent, cwd, request, module);
     }
     void record(true, `Appel unique via ${modelSummary(used)}`);
     return value;

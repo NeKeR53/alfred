@@ -245,6 +245,9 @@ pub struct ServiceConfig {
     pub models: BTreeMap<String, String>,
     /// Voix de la synthèse, s’il la propose.
     pub voice: String,
+    /// Service de confiance (dans l’entreprise, sans fuite des données) : tous ses modèles comptent comme secrets
+    /// (`ai_secret`), et servent aux modules secrets.
+    pub secret: bool,
 }
 
 impl std::fmt::Debug for ServiceConfig {
@@ -256,6 +259,7 @@ impl std::fmt::Debug for ServiceConfig {
             .field("key", &self.key.as_ref().map(|_| "•••"))
             .field("auth", &self.auth)
             .field("models", &self.models)
+            .field("secret", &self.secret)
             .finish()
     }
 }
@@ -290,6 +294,7 @@ impl ServiceConfig {
             auth: get("ALFRED_AI_SERVICE_AUTH").unwrap_or_default(),
             models,
             voice: get("ALFRED_AI_SERVICE_VOICE").unwrap_or_default(),
+            secret: get("ALFRED_AI_SERVICE_SECRET").is_some_and(|value| matches!(value.as_str(), "1" | "true" | "oui")),
         })
     }
 }
@@ -681,42 +686,54 @@ fn need_of(state: &AppState, module: &str, capability: Capability) -> Option<cra
 /// module (`default`). Une recommandation inutilisable (clé absente, adresse invalide, modèle local absent) passe
 /// à la suite. Rien d’utilisable : `None`.
 fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> AppResult<(Option<Provider>, &'static str)> {
+    // Module secret : un fournisseur public est écarté à chaque niveau, comme s’il n’était pas réglé (`ai_secret`).
+    let secret = module != MEMORY_SCOPE && crate::ai_secret::module_secret(state, module);
+    let accept = |provider: &Provider| !secret || crate::ai_secret::provider_secret(state, provider);
+    let found = |provider: Option<Provider>, via: &'static str| provider.filter(|provider| accept(provider)).map(|provider| (Some(provider), via));
     let scope = Scope::Module(module.to_string(), capability);
     let need = need_of(state, module, capability);
     let chosen = read_stored(state, &scope)?;
     match chosen.mode() {
         "local" => return Ok((Some(Provider::Local), "module")),
         "remote" => {
-            if let Some(remote) = user_remote(&scope, &chosen)?.and_then(usable) {
-                return Ok((Some(Provider::Remote(remote)), "module"));
+            if let Some(decided) = found(user_remote(&scope, &chosen)?.and_then(usable).map(Provider::Remote), "module") {
+                return Ok(decided);
             }
         }
         "publisher" => {
-            if let Some(remote) = need.as_ref().and_then(publisher) {
-                return Ok((Some(Provider::Remote(remote)), "publisher"));
+            if let Some(decided) = found(need.as_ref().and_then(publisher).map(Provider::Remote), "publisher") {
+                return Ok(decided);
             }
         }
         _ => {}
     }
     if chosen.mode() != "capability" {
-        if let Some(remote) = need.as_ref().and_then(recommended_remote) {
-            return Ok((Some(Provider::Remote(remote)), "recommended"));
+        if let Some(decided) = found(need.as_ref().and_then(recommended_remote).map(Provider::Remote), "recommended") {
+            return Ok(decided);
         }
         let local_recommended = need.as_ref().and_then(|need| need.recommended.as_ref()).is_some_and(|recommended| recommended.mode == "local");
         if local_recommended && local_ready(state, capability) {
             return Ok((Some(Provider::Local), "recommended"));
         }
     }
-    if let (Some(provider), via) = decide_global(state, capability)? {
-        return Ok((Some(provider), via));
+    let (general, via) = decide_global(state, capability)?;
+    if let Some(decided) = found(general, via) {
+        return Ok(decided);
     }
     if local_ready(state, capability) {
         return Ok((Some(Provider::Local), "local"));
     }
-    if let Some(remote) = need.as_ref().and_then(publisher) {
-        return Ok((Some(Provider::Remote(remote)), "publisher"));
+    if let Some(decided) = found(need.as_ref().and_then(publisher).map(Provider::Remote), "publisher") {
+        return Ok(decided);
     }
-    Ok((None, "none"))
+    Ok((None, if secret { "secret" } else { "none" }))
+}
+
+/// Les estampilles « secret » ont changé : les fournisseurs déjà résolus sont relus, l’index du sens se revoit.
+pub fn secrets_changed(state: &AppState) {
+    clear_cache(state);
+    crate::module_semantic::provider_changed();
+    state.emit("ai:providers", Value::Null);
 }
 
 /// Le module déclare-t-il cette capacité (`ai` de son `module.json`) ?
@@ -728,6 +745,10 @@ pub fn declares(state: &AppState, module: &str, capability: Capability) -> bool 
 pub fn resolve_for_module_blocking(state: &AppState, module: &str, capability: Capability) -> AppResult<Provider> {
     match decide_for_module(state, module, capability)? {
         (Some(provider), _) => Ok(provider),
+        (None, "secret") => Err(crate::ai_secret::refused(
+            module,
+            &format!("{} n’a aucun modèle secret pour lui (local, ou API estampillée secrète).", capability.label()),
+        )),
         (None, _) => Err(setup_needed(module, capability)),
     }
 }
@@ -778,6 +799,7 @@ pub async fn resolve_for_module(state: &Arc<AppState>, capability: Capability, m
 /// Les étapes « IA » de la configuration d’un module (`setup.rs`) : une par capacité déclarée, avec ce qui la
 /// fait tourner, ou ce qui manque. À appeler hors d’un fil asynchrone.
 pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -> Vec<Value> {
+    let secret = manifest.id != MEMORY_SCOPE && crate::ai_secret::module_secret(state, &manifest.id);
     manifest
         .ai
         .iter()
@@ -814,6 +836,9 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 "optional": !need.required,
                 "state": if provider.is_some() { "ready" } else { "missing" },
                 "via": via,
+                // Module secret : seuls les modèles secrets servent ; `providerSecret` dit si celui qui sert l’est.
+                "secret": secret,
+                "providerSecret": provider.as_ref().map(|provider| crate::ai_secret::provider_secret(state, provider)),
                 "provider": provider.as_ref().map(Provider::kind),
                 "model": model_of(provider.as_ref()),
                 "host": provider.as_ref().and_then(Provider::remote).map(RemoteProvider::host),
@@ -823,6 +848,7 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 "publisher": need.default.as_ref().map(|default| json!({ "host": crate::model_files::host(&default.base_url), "model": default.model })),
                 "recommended": recommended,
                 "general": {
+                    "secret": general.as_ref().map(|provider| crate::ai_secret::provider_secret(state, provider)),
                     "provider": general.as_ref().map(Provider::kind),
                     "host": general.as_ref().and_then(Provider::remote).map(RemoteProvider::host),
                     "model": model_of(general.as_ref()),
@@ -861,6 +887,9 @@ pub fn module_warnings(manifest: &crate::space::ModuleManifest) -> Vec<String> {
 /// Erreurs de `ai` dans `module.json`, pour `check` : capacité inconnue, recommandation mal formée.
 pub fn manifest_problems(manifest: &crate::space::ModuleManifest) -> Vec<String> {
     let mut problems = Vec::new();
+    if !matches!(manifest.confidentiality.trim(), "" | "public" | "secret") {
+        problems.push(format!("`confidentiality` « {} » inconnu : « public » (par défaut) ou « secret ».", manifest.confidentiality));
+    }
     for need in &manifest.ai {
         if let Err(error) = Capability::parse(&need.capability) {
             problems.push(format!("`ai[].capability` : {}", error.message));
@@ -925,6 +954,8 @@ async fn module_providers(state: &Arc<AppState>) -> AppResult<Value> {
                 json!({
                     "module": manifest.id,
                     "name": if manifest.name.is_empty() { manifest.id.clone() } else { manifest.name.clone() },
+                    "secret": manifest.id != MEMORY_SCOPE && crate::ai_secret::module_secret(&state, &manifest.id),
+                    "declaredSecret": crate::ai_secret::declared_secret(manifest),
                     "steps": module_steps(&state, manifest),
                     "warnings": module_warnings(manifest),
                 })

@@ -306,7 +306,10 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
     let space = state.space()?;
     let snapshot = space.snapshot()?;
     let scope = crate::agent_tools::scope_of(state, conversation);
-    let functions = callable(&snapshot.functions, scope.as_ref());
+    // Un agent sur un modèle public ne voit rien des modules secrets (`ai_secret`).
+    let hidden = crate::ai_secret::hidden_modules(state, conversation);
+    let mut functions = callable(&snapshot.functions, scope.as_ref());
+    functions.retain(|function| !hidden.contains(&function.module));
     let shared = crate::states::agent_overview(&space);
     let states: Vec<&Value> = shared["states"]
         .as_array()
@@ -314,7 +317,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
         .flatten()
         .filter(|declared| {
             let provider = declared["provider"].as_str().unwrap_or_default();
-            scope.as_ref().is_none_or(|scope| scope.module == provider && !scope.only)
+            !hidden.contains(provider) && scope.as_ref().is_none_or(|scope| scope.module == provider && !scope.only)
         })
         .collect();
     let write_note = |function: &ResolvedFunction| match (function.effect == Some(Effect::Read), scope.is_some()) {
@@ -659,6 +662,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
             function.reference
         )));
     }
+    crate::ai_secret::guard_reference(state, &run.conversation, &function.reference)?;
     let write = !allowed(function, run.scope.as_ref());
     if write && run.scope.is_some() {
         return Err(AppError::new(format!(
@@ -801,6 +805,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     if run.scope.as_ref().is_some_and(|scope| scope.module != provider || scope.only) {
         return Err(AppError::new(format!("L’état « {name} » est hors du module de cette conversation.")));
     }
+    crate::ai_secret::guard_module(state, &run.conversation, provider)?;
     count(&run, format!("état {name}"))?;
     let subject = crate::permissions::Subject {
         kind: "function".into(),

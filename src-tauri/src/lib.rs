@@ -1,6 +1,7 @@
 mod agent_cli;
 mod ai_local;
 mod ai_providers;
+mod ai_secret;
 mod agent_setup;
 mod agent_workspace;
 mod agents;

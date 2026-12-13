@@ -4,12 +4,14 @@
  * d’exemple. C’est l’éditeur de l’ancienne rubrique Modules, dans `SettingsPage` (modale `xl`) : la fiche du panneau
  * de détail montre l’état, ces réglages se modifient ici.
  */
-import { Boxes } from "lucide-react";
+import { Boxes, Cpu } from "lucide-react";
 import { useState } from "react";
 import { Modal, SettingsPage, type SettingsSection } from "socle-ui";
 import type { ModuleSummary } from "../../../lib/types";
 import { isModuleHidden } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
+import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
+import { useModuleAiSection } from "../../aiModels/secretSettings";
 import { accountEditorHeading } from "../../clients/AccountEditor";
 import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
@@ -64,6 +66,9 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
 
 function Content({ module }: { module: string }) {
   const sections = useModuleSettingsSections(module);
+  // Modèles d’IA du module : ses données secrètes ou non, et le modèle de ses agents (mêmes menus que Réglages → Agent).
+  const ai = useModuleAiSection(module, useAgentChoiceRow());
+  const [selected, setSelected] = useState("module");
   return (
     <SettingsPage
       groups={[
@@ -71,10 +76,18 @@ function Content({ module }: { module: string }) {
           id: "module",
           categories: [
             { id: "module", label: "Comptes et pages", icon: <Boxes size={16} aria-hidden="true" />, sections },
+            {
+              id: "ai",
+              label: "Modèles d’IA",
+              icon: <Cpu size={16} aria-hidden="true" />,
+              keywords: ["secret", "modèle", "agent", "harnais"],
+              sections: [ai],
+            },
           ],
         },
       ]}
-      selectedId="module"
+      selectedId={selected}
+      onSelectionChange={setSelected}
     />
   );
 }
