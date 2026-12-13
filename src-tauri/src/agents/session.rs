@@ -101,6 +101,9 @@ pub struct StartOptions {
     /// Interface qui ouvre la session (un identifiant par chargement de la page) : les tâches déléguées partent chez
     /// celle qui tient la coordinatrice (`delegation::claim`).
     pub owner: Option<String>,
+    /// Module pour lequel la coquille ouvre la session (appel unique d’une page, `ai.oneShot`) : s’il est secret, le
+    /// harnais et le modèle doivent l’être (`ai_secret`). Le module d’une conversation, lui, se lit dans son périmètre.
+    pub module: Option<String>,
     /// Scripts des skills actifs sans module (chemins absolus), lus au lancement : l’agent les lance sans carte
     /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
@@ -457,6 +460,15 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let mut options: StartOptions = serde_json::from_value(args.clone())
         .map_err(|error| AppError::new(format!("Options d’agent invalides : {error}")))?;
     options.validate()?;
+    // Module secret : ni la conversation qu’il a lancée, ni son appel unique ne s’ouvrent sur un modèle public.
+    // Le périmètre compte aussi les fonctions d’autres modules accordées à la conversation.
+    let scope = options.conversation.as_deref().and_then(|conversation| crate::agent_tools::scope_of(state, conversation));
+    let granted = scope.iter().flat_map(|scope| {
+        std::iter::once(scope.module.clone())
+            .chain(scope.functions.iter().filter_map(|reference| reference.split_once('/').map(|(module, _)| module.to_string())))
+    });
+    let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
+    crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));

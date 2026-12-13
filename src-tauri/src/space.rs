@@ -157,6 +157,10 @@ pub struct ModuleManifest {
     /// (`ai_providers`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ai: Vec<AiNeed>,
+    /// `secret` : les données du module ne passent que par des modèles d’IA estampillés secrets (`ai_secret`), quel
+    /// que soit le poste qui l’installe. Vide ou `public` : aucune contrainte.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub confidentiality: String,
 }
 
 /// Une capacité d’IA dont un module a besoin (`ai` de `module.json`).

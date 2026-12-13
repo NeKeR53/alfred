@@ -61,28 +61,42 @@ export function declaredModel(options: { provider?: unknown; model?: unknown; ef
   };
 }
 
+/** Ce qu’un module impose au choix : le modèle réglé pour lui, et, s’il est secret, les seuls modèles permis. */
+export interface ModuleRule {
+  choice?: ModelChoice | null;
+  /** Module secret : seul un modèle secret passe. Absent : tout passe. */
+  allow?: (choice: ModelChoice) => boolean;
+}
+
 /**
- * Modèle d’une page agent : le choix de l’utilisateur pour cette page, sinon celui du module, sinon « Dans les
- * pages ». Un harnais absent cède la place au suivant, avec l’explication. Tant que les harnais ne sont pas connus,
- * le choix est pris tel quel : rien n’attend leur réponse.
+ * Modèle d’une page agent : le choix de l’utilisateur pour cette page, sinon celui qu’il a réglé pour le module,
+ * sinon celui que prévoit le module, sinon « Dans les pages ». Un harnais absent cède la place au suivant, avec
+ * l’explication ; pour un module secret, un modèle public aussi. Tant que les harnais ne sont pas connus, le choix
+ * est pris tel quel : rien n’attend leur réponse.
  */
 export function pageAgentModelOf(
   defaults: AgentDefaults,
   setting: ModelChoice | null | undefined,
   saved: ModelChoice | null | undefined,
   declared: ModelChoice | null | undefined,
+  rule: ModuleRule = {},
 ): PageModel {
   const installed = installedOf(useHarnesses.getState().probes);
   let absent: string | undefined;
   for (const [choice, reason] of [
     [saved, "choisi pour cette page"],
+    [rule.choice, "réglé pour ce module"],
     [declared, "prévu par la page"],
   ] as const) {
     if (!choice) continue;
+    // Le module qui ne nomme qu’un harnais prend le modèle réglé pour lui ; « Par défaut » choisi reste le défaut.
+    const model =
+      choice === declared && !choice.model ? { ...(defaults.models[choice.provider] ?? {}), ...choice } : choice;
+    if (rule.allow && !rule.allow(model)) {
+      absent ??= `${modelSummary(model)}, ${reason}, n’est pas un modèle secret`;
+      continue;
+    }
     if (!installed || installed.includes(choice.provider)) {
-      // Le module qui ne nomme qu’un harnais prend le modèle réglé pour lui ; « Par défaut » choisi reste le défaut.
-      const model =
-        choice === declared && !choice.model ? { ...(defaults.models[choice.provider] ?? {}), ...choice } : choice;
       return {
         ...model,
         ...(absent ? { fallback: `${absent} : ${PROVIDER_LABEL[choice.provider]} le remplace` } : {}),
@@ -98,6 +112,18 @@ export function pageAgentModelOf(
       ? `${absent} : ${PROVIDER_LABEL[page.provider]} le remplace`
       : `${absent}, et aucun autre harnais non plus`,
   };
+}
+
+/**
+ * Modèle des appels d’un module (`ai.oneShot`, `ai.startAgent`) : celui réglé pour le module, sinon celui des pages.
+ * Le module secret n’a que des modèles secrets : sinon, l’appel est refusé ici, avant le cœur qui le refuserait aussi.
+ */
+export function moduleModelOf(
+  defaults: AgentDefaults,
+  setting: ModelChoice | null | undefined,
+  rule: ModuleRule,
+): PageModel {
+  return pageAgentModelOf(defaults, setting, undefined, undefined, rule);
 }
 
 /** Lit les réglages au besoin, puis rend le modèle des pages et celui de l’agent (le repli). */

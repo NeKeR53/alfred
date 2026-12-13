@@ -162,6 +162,7 @@ function modelPart({
   inherit,
   onChange,
   onChooseShown,
+  allow,
 }: {
   value: ModelChoice | null;
   providers: readonly Provider[];
@@ -170,8 +171,14 @@ function modelPart({
   shownModels: ShownModels;
   inherit?: string;
   onChange: (next: ModelChoice | null) => unknown;
-  onChooseShown: () => void;
+  onChooseShown?: () => void;
+  /** Module secret : un modèle qui n’est pas secret reste visible, inactif, avec sa raison. */
+  allow?: (choice: ModelChoice) => boolean;
 }): SettingSelectPart {
+  const refused = (provider: Provider, model?: string) =>
+    allow && !allow({ provider, ...(model ? { model } : {}) })
+      ? { isDisabled: true, disabledReason: "Pas un modèle secret : estampillez-le dans Réglages → Modèles d’IA." }
+      : {};
   // Un harnais choisi puis désinstallé reste affiché : le réglage n’est pas perdu en silence.
   const listed = value && !providers.includes(value.provider) ? [...providers, value.provider] : providers;
   const sections: SettingMenuSection[] = listed.map((provider) => {
@@ -181,12 +188,12 @@ function modelPart({
     return {
       title: providers.includes(provider) ? PROVIDER_LABEL[provider] : `${PROVIDER_LABEL[provider]} (non installé)`,
       options: [
-        { id: keyOf(provider), label: "Modèle par défaut" },
+        { id: keyOf(provider), label: "Modèle par défaut", ...refused(provider) },
         // Un modèle choisi absent de la liste (renommé, liste en erreur) reste coché.
         ...(selected && !shown.some((model) => model.id === selected)
-          ? [{ id: keyOf(provider, selected), label: selected }]
+          ? [{ id: keyOf(provider, selected), label: selected, ...refused(provider, selected) }]
           : []),
-        ...shown.map((model) => ({ id: keyOf(provider, model.id), label: model.name })),
+        ...shown.map((model) => ({ id: keyOf(provider, model.id), label: model.name, ...refused(provider, model.id) })),
         ...(error ? [{ id: `${provider}#erreur`, label: "Liste des modèles", disabledReason: error }] : []),
       ],
     };
@@ -196,7 +203,7 @@ function modelPart({
     label: "Modèle",
     value: value ? keyOf(value.provider, value.model) : SAME,
     options: inherit ? [{ options: [{ id: SAME, label: inherit }] }, ...sections] : sections,
-    footerAction: { label: "Choisir les modèles affichés…", onPress: onChooseShown },
+    ...(onChooseShown ? { footerAction: { label: "Choisir les modèles affichés…", onPress: onChooseShown } } : {}),
     onChange: (key) => {
       if (key === SAME) return onChange(null);
       const next = parseKey(key);
@@ -332,15 +339,97 @@ function ButtonsFor({
 }
 
 /** Rubrique « Agent » des Réglages : harnais, choix par défaut, autonomie, éditeur, conversations archivées. */
+/**
+ * Modèles des harnais installés, lus pour un écran : une liste par harnais, relue à la demande. Les harnais sont
+ * vérifiés au démarrage d’Alfred ; tant que la première vérification n’est pas finie, tous sont proposés.
+ */
+export function useHarnessCatalog() {
+  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const installed = useInstalledProviders();
+  const [models, setModels] = useState<Partial<Record<Provider, Loadable<HarnessModel[]>>>>({});
+  const loadModels = useCallback(
+    (provider: Provider) => {
+      // Une relecture garde la liste affichée jusqu’à la nouvelle.
+      setModels((current) =>
+        current[provider]?.status === "ready" ? current : { ...current, [provider]: { status: "loading" } },
+      );
+      listModels(provider, cwd).then(
+        (value) => setModels((current) => ({ ...current, [provider]: { status: "ready", value } })),
+        (error) =>
+          setModels((current) => ({ ...current, [provider]: { status: "error", message: errorMessage(error) } })),
+      );
+    },
+    [cwd],
+  );
+  const installedKey = (installed ?? []).join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `installedKey` résume la liste des harnais installés.
+  useEffect(() => {
+    for (const provider of installed ?? []) loadModels(provider);
+  }, [loadModels, installedKey]);
+  const catalog = (provider: Provider) => {
+    const loaded = models[provider];
+    return loaded?.status === "ready" ? loaded.value : [];
+  };
+  const errorOf = (provider: Provider) => {
+    const loaded = models[provider];
+    return loaded?.status === "error"
+      ? `Liste des modèles indisponible : ${loaded.message} Vérifiez que le CLI est installé et connecté.`
+      : undefined;
+  };
+  return { installed, providers: installed ?? ALL_PROVIDERS, loadModels, catalog, errorOf };
+}
+
+/** Ligne `selects` d’un choix de modèle : harnais et modèle, puis effort. */
+export type ChoiceRow = (
+  id: string,
+  label: string,
+  description: string,
+  value: ModelChoice | null,
+  onChange: (next: ModelChoice | null) => unknown,
+  inherit?: string,
+  allow?: (choice: ModelChoice) => boolean,
+) => Setting;
+
+function choiceRowOf(
+  harness: ReturnType<typeof useHarnessCatalog>,
+  shownModels: ShownModels,
+  onChooseShown?: (value: ModelChoice | null) => () => void,
+): ChoiceRow {
+  return (id, label, description, value, onChange, inherit, allow) => ({
+    id,
+    type: "selects",
+    label,
+    description,
+    selects: [
+      modelPart({
+        value,
+        providers: harness.providers,
+        catalog: harness.catalog,
+        errorOf: harness.errorOf,
+        shownModels,
+        inherit,
+        onChange,
+        onChooseShown: onChooseShown?.(value),
+        allow,
+      }),
+      effortPart(value, harness.catalog, onChange),
+    ],
+  });
+}
+
+/** Le choix de modèle des réglages des agents, pour un autre écran (les réglages d’un module). */
+export function useAgentChoiceRow(): ChoiceRow {
+  const harness = useHarnessCatalog();
+  const preferences = usePreferences();
+  return choiceRowOf(harness, preferences.shownModels);
+}
+
 export function useAgentSections(): SettingsSection[] {
   const defaults = useAgents((state) => state.defaults);
   const ready = useAgents((state) => state.ready);
-  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
   const probes = useHarnesses((state) => state.probes);
-  const installed = useInstalledProviders();
-  /** Harnais proposés dans les choix : les installés ; tous tant que la première vérification n’est pas finie. */
-  const PROVIDERS = installed ?? ALL_PROVIDERS;
-  const [models, setModels] = useState<Partial<Record<Provider, Loadable<HarnessModel[]>>>>({});
+  const harness = useHarnessCatalog();
+  const { installed, loadModels, catalog } = harness;
   const preferences = usePreferences();
   const savePreference = useAgentPreferences((state) => state.save);
   const preferencesStatus = useAgentPreferences((state) => state.status);
@@ -358,28 +447,6 @@ export function useAgentSections(): SettingsSection[] {
         .catch(() => {});
   }, [ready]);
 
-  const loadModels = useCallback(
-    (provider: Provider) => {
-      // Une relecture garde la liste affichée jusqu’à la nouvelle.
-      setModels((current) =>
-        current[provider]?.status === "ready" ? current : { ...current, [provider]: { status: "loading" } },
-      );
-      listModels(provider, cwd).then(
-        (value) => setModels((current) => ({ ...current, [provider]: { status: "ready", value } })),
-        (error) =>
-          setModels((current) => ({ ...current, [provider]: { status: "error", message: errorMessage(error) } })),
-      );
-    },
-    [cwd],
-  );
-
-  // Les harnais sont vérifiés au démarrage d’Alfred ; les modèles se lisent pour ceux qui sont installés.
-  const installedKey = (installed ?? []).join(",");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `installedKey` résume la liste des harnais installés.
-  useEffect(() => {
-    for (const provider of installed ?? []) loadModels(provider);
-  }, [loadModels, installedKey]);
-
   /** Réglage immédiat : un échec remet la valeur précédente et le signale. */
   const save = async (next: AgentDefaults) => {
     const previous = useAgents.getState().defaults;
@@ -389,17 +456,6 @@ export function useAgentSections(): SettingsSection[] {
       useAgents.setState({ defaults: previous });
       throw error;
     }
-  };
-
-  const catalog = (provider: Provider) => {
-    const loaded = models[provider];
-    return loaded?.status === "ready" ? loaded.value : [];
-  };
-  const errorOf = (provider: Provider) => {
-    const loaded = models[provider];
-    return loaded?.status === "error"
-      ? `Liste des modèles indisponible : ${loaded.message} Vérifiez que le CLI est installé et connecté.`
-      : undefined;
   };
 
   const checking = ALL_PROVIDERS.some((provider) => probes[provider]?.status === "loading");
@@ -445,32 +501,7 @@ export function useAgentSections(): SettingsSection[] {
     });
   };
   const chooseShown = (value: ModelChoice | null) => () => setChoosing(value?.provider ?? defaults.provider);
-  const choiceRow = (
-    id: string,
-    label: string,
-    description: string,
-    value: ModelChoice | null,
-    onChange: (next: ModelChoice | null) => unknown,
-    inherit?: string,
-  ): Setting => ({
-    id,
-    type: "selects",
-    label,
-    description,
-    selects: [
-      modelPart({
-        value,
-        providers: PROVIDERS,
-        catalog,
-        errorOf,
-        shownModels: preferences.shownModels,
-        inherit,
-        onChange,
-        onChooseShown: chooseShown(value),
-      }),
-      effortPart(value, catalog, onChange),
-    ],
-  });
+  const choiceRow = choiceRowOf(harness, preferences.shownModels, chooseShown);
   const preference = (key: "titling" | "pageModel") => (value: ModelChoice | null) => savePreference(key, value);
   const textEditor = preferences.textEditor?.command ?? "";
   const editorOn = Boolean(textEditor) || editorWanted;

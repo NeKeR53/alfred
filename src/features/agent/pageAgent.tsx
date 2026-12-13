@@ -11,10 +11,12 @@ import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
+import { secretRefused } from "../aiModels/secret";
 import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
 import { Composer } from "./Composer";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
+import { moduleRule } from "./moduleModel";
 import { oneShot } from "./oneShot";
 import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
@@ -38,16 +40,19 @@ async function startAgent(identity: FrameIdentity, options: Record<string, unkno
   const started = performance.now();
   // Le modèle réglé pour les pages (Réglages → Agent, « Dans les pages »), sinon celui de l’agent.
   const declared = declaredModel(options);
-  const { page: pageModel } = await resolvePageModel();
-  // Le harnais demandé par le module, s’il est installé ; il ne change rien au périmètre ni à l’accord.
-  const model = declared
-    ? pageAgentModelOf(
-        useAgents.getState().defaults,
-        useAgentPreferences.getState().values.pageModel,
-        undefined,
-        declared,
-      )
-    : pageModel;
+  await resolvePageModel();
+  // Le modèle réglé pour le module, sinon le harnais qu’il demande s’il est installé, sinon celui des pages ; il ne
+  // change rien au périmètre ni à l’accord. Un module secret n’a que des modèles secrets (le cœur le vérifie aussi).
+  const rule = await moduleRule(identity.module);
+  const model = pageAgentModelOf(
+    useAgents.getState().defaults,
+    useAgentPreferences.getState().values.pageModel,
+    undefined,
+    declared,
+    rule,
+  );
+  if (rule.allow && !rule.allow(model))
+    throw secretRefused(identity.module, `${modelSummary(model)} n’est pas un modèle secret.`);
   const record = (ok: boolean, summary: string, conversation?: string) =>
     invoke("journal.record", {
       kind: "agent",
@@ -223,7 +228,7 @@ export function bindPageAi() {
     return null;
   };
   frameServices.oneShot = (identity, request) =>
-    oneShot(request as unknown as Parameters<typeof oneShot>[0], identity.reference);
+    oneShot(request as unknown as Parameters<typeof oneShot>[0], identity.reference, identity.module);
 }
 
 /** Conversation d’agent dans le panneau de droite d’une page. */

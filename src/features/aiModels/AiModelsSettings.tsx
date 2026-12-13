@@ -29,6 +29,7 @@ import {
   describeDefault,
   describeRecommended,
 } from "./configure";
+import { useSecretModelsSection } from "./secretSettings";
 
 /** Les fonctionnalités, dans l’ordre de la page, avec leur nom simple. */
 const FEATURES: { capability: string; label: string }[] = [
@@ -45,6 +46,7 @@ const FEATURES: { capability: string; label: string }[] = [
 /** Ce qui annonce un changement d’un modèle ou d’un réglage. */
 const EVENTS = [
   "ai:providers",
+  "ai:secret",
   "ai:local",
   "semantic:changed",
   "ocr:changed",
@@ -116,7 +118,9 @@ function describeStep(step: AiSetupStep): string {
         : "Sur cet ordinateur"
       : step.provider
         ? `${step.model} chez ${step.host}`
-        : "Rien d’utilisable : à configurer";
+        : step.via === "secret"
+          ? "Module secret : aucun modèle secret pour cette fonctionnalité"
+          : "Rien d’utilisable : à configurer";
   const why: Record<AiSetupStep["via"], string> = {
     module: "votre choix pour ce module",
     recommended: "recommandé par le module",
@@ -125,12 +129,14 @@ function describeStep(step: AiSetupStep): string {
     service: "réglage par défaut",
     local: "modèle installé",
     publisher: "service par défaut du module",
+    secret: "local, ou API estampillée secrète",
     none: "",
   };
   const reason = why[step.via] ? ` · ${why[step.via]}` : "";
   const proposed = describeRecommended(step);
   const note = proposed && step.via !== "recommended" ? ` Le module propose ${proposed}.` : "";
-  return `${what}${reason}.${note}`;
+  const secret = step.secret && step.provider ? " Module secret : seuls les modèles secrets servent." : "";
+  return `${what}${reason}.${note}${secret}`;
 }
 
 /**
@@ -150,6 +156,7 @@ export function useAiModelsSections(): SettingsSection[] {
   const [errors, setErrors] = useState<{ providers?: string; locals?: string; modules?: string }>({});
   const source = useModelSource();
   const openForm = useOpenForm();
+  const secretSection = useSecretModelsSection();
 
   const loadProviders = useCallback(async () => {
     try {
@@ -328,7 +335,7 @@ export function useAiModelsSections(): SettingsSection[] {
       (step): Setting => ({
         id: `module-${module.module}-${step.capability}`,
         type: "item",
-        label: `${module.name} · ${step.label}`,
+        label: `${module.name}${step.secret ? " (secret)" : ""} · ${step.label}`,
         description: describeStep(step),
         tags: [
           step.state === "ready"
@@ -451,5 +458,5 @@ export function useAiModelsSections(): SettingsSection[] {
     ) : undefined,
   };
 
-  return [defaultSection, featureSection, moduleSection, downloadSection];
+  return [defaultSection, featureSection, secretSection, moduleSection, downloadSection];
 }

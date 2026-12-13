@@ -20,6 +20,7 @@ import { useArchiveConversation } from "./AgentPage";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import { type Autonomy, useInstalledProviders } from "./harness";
 import type { ConversationHeader } from "./model";
+import { useModuleRule } from "./moduleModel";
 import { usePageChoice } from "./pageChoices";
 import { ownedBy, pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
 import { declaredModel, pageAgentModelOf, sameModel } from "./pageModel";
@@ -85,6 +86,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const preferences = useAgentPreferences((state) => state.status);
   const saved = usePageChoice(reference);
   const installed = useInstalledProviders();
+  const rule = useModuleRule(page.module);
   const git = useWorkspaceGit(shown ? conversation : undefined);
   const rename = useRenameConversation(conversation);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
@@ -124,9 +126,9 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     } catch (error) {
       wrong = errorText(error);
     }
-    const model = pageAgentModelOf(defaults, pageModel, saved, declared);
+    const model = pageAgentModelOf(defaults, pageModel, saved, declared, rule);
     return wrong ? { ...model, fallback: wrong } : model;
-  }, [defaults, pageModel, saved, decl, installed]);
+  }, [defaults, pageModel, saved, decl, installed, rule]);
 
   /** L’utilisateur choisit le dossier dans le sélecteur du système : c’est son accord, sous le nom qu’attend la page. */
   const grantFolder = async () => {

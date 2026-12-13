@@ -14,6 +14,7 @@ import { useArchiveConversation } from "./AgentPage";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import type { Autonomy } from "./harness";
 import { type ConversationHeader, MAX_TITLE_LENGTH } from "./model";
+import { moduleRule } from "./moduleModel";
 import { loadPageChoice } from "./pageChoices";
 import { pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
 import { declaredModel, pageAgentModelOf } from "./pageModel";
@@ -66,6 +67,7 @@ export async function createPageConversation(identity: FrameIdentity, params: Re
     useAgentPreferences.getState().values.pageModel,
     saved,
     declared,
+    await moduleRule(identity.module),
   );
   const suggestions = Array.isArray(spec.suggestions) ? spec.suggestions.map(String).slice(0, 4) : [];
   const conversation = useAgents.getState().create({

@@ -812,15 +812,24 @@ fn from_blob(bytes: &[u8]) -> Vec<f32> {
 
 /// Calcule les vecteurs en attente de l’espace, par lots ; rend le nombre de lignes traitées.
 pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppResult<usize> {
+    index_pending_except(space, model, limit, &std::collections::BTreeSet::new())
+}
+
+/// Comme [`index_pending`], sans les lignes des modules `excluded` : un module secret ne part pas vers une API
+/// d’embeddings publique (`ai_secret`). Ses lignes restent en attente, jusqu’à un modèle secret.
+pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, excluded: &std::collections::BTreeSet<String>) -> AppResult<usize> {
     let db = crate::space_db::open(space)?;
     ensure_tables(&db)?;
     match_model(&db, model.model())?;
     let mut done = 0;
     while done < limit {
         let batch: Vec<(String, String, i64)> = {
-            let mut statement = db.prepare("SELECT module, idx, row_id FROM _alfred_vector_queue LIMIT ?1")?;
+            let excluded_json = serde_json::to_string(excluded)?;
+            let mut statement = db.prepare(
+                "SELECT module, idx, row_id FROM _alfred_vector_queue WHERE module NOT IN (SELECT value FROM json_each(?2)) LIMIT ?1",
+            )?;
             let rows = statement
-                .query_map([BATCH as i64], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .query_map(params![BATCH as i64, excluded_json], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .filter_map(Result::ok)
                 .collect();
             rows
@@ -961,7 +970,7 @@ pub fn start(state: Arc<AppState>) {
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<usize> {
                 match embedder(&worker)? {
-                    Some(model) => index_pending(&space, model.as_ref(), 512),
+                    Some(model) => index_pending_except(&space, model.as_ref(), 512, &excluded(&worker)?),
                     None => Ok(0),
                 }
             })
@@ -976,6 +985,15 @@ pub fn start(state: Arc<AppState>) {
             }
         }
     });
+}
+
+/// Modules dont les lignes ne partent pas vers le fournisseur des vecteurs : les modules secrets, quand il est public.
+fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet<String>> {
+    let provider = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?;
+    if crate::ai_secret::provider_secret(state, &provider) {
+        return Ok(Default::default());
+    }
+    Ok(crate::ai_secret::secret_modules(state))
 }
 
 fn missing_model() -> AppError {
@@ -1003,6 +1021,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     return Ok(value);
                 }
                 let text: String = arg(&args, "text")?;
+                if excluded(&state)?.contains(&subject.module) {
+                    return Err(crate::ai_secret::refused(&subject.module, "la recherche par le sens passe par une API publique."));
+                }
                 let limit: Option<usize> = opt_arg(&args, "limit")?;
                 let model = embedder(&state)?.ok_or_else(missing_model)?;
                 search(&space, &subject.module, &index, &text, limit.unwrap_or(10), model.as_ref())

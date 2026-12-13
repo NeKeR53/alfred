@@ -19,6 +19,8 @@ import type {
 /** Options d’une session ; un appel unique n’a ni outil, ni demande d’accord, ni trace dans l’historique du CLI. */
 export interface NativeSessionOptions extends SessionOptions {
   oneShot?: boolean;
+  /** Module pour lequel s’ouvre un appel unique : s’il est secret, le cœur exige un modèle secret. */
+  module?: string;
   /** Schéma JSON qui contraint la réponse d’un appel unique. */
   outputSchema?: unknown;
   /** Reçoit le résultat structuré d’un appel unique. */
@@ -137,6 +139,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     ...(options.title ? { title: options.title } : {}),
     autonomy,
     ...(options.oneShot ? { oneShot: true } : {}),
+    ...(options.module ? { module: options.module } : {}),
     ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
   });
   const handle = opened.handle;

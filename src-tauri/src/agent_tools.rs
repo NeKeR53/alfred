@@ -1441,6 +1441,46 @@ fn client_problems(listed: Value, used: &std::collections::HashSet<String>, full
 /// Fonction proposée comme outil : celles que l’utilisateur offre aux agents et, pour une conversation lancée par un
 /// module, seulement celles de ce module ou celles que la page a demandées et que l’utilisateur a accordées.
 pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
+    // Un agent sur un modèle public n’atteint aucun module secret (`ai_secret`) : ni par ses arguments, ni dans ce
+    // qu’un outil rend de toute l’espace (journal, journaux des pages).
+    let hidden = crate::ai_secret::hidden_modules(state, conversation);
+    if let Some(module) = secret_target(&hidden, args) {
+        return Err(crate::ai_secret::refused(&module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données."));
+    }
+    let result = call_tool_in_space(state, conversation, name, args).await?;
+    Ok(if hidden.is_empty() { result } else { without_hidden(&hidden, result) })
+}
+
+/// Module secret que visent les arguments d’un outil (`module`, ou « module/… » dans `page`, `reference`,
+/// `function`, `event`, `state`).
+fn secret_target(hidden: &std::collections::BTreeSet<String>, args: &Value) -> Option<String> {
+    if hidden.is_empty() {
+        return None;
+    }
+    ["module", "page", "reference", "function", "event", "state", "name"].into_iter().find_map(|field| {
+        let text = args.get(field)?.as_str()?;
+        let module = if field == "module" { text } else { text.split_once('/')?.0 };
+        hidden.contains(module).then(|| module.to_string())
+    })
+}
+
+/// Retire d’un résultat en liste (`entries`, ou un tableau) les lignes d’un module secret.
+fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value) -> Value {
+    let secret = |entry: &Value| {
+        ["module", "page", "subject", "reference"].into_iter().any(|field| {
+            entry.get(field).and_then(Value::as_str).is_some_and(|text| hidden.contains(text.split('/').next().unwrap_or(text)))
+        })
+    };
+    if let Some(list) = result.as_array_mut() {
+        list.retain(|entry| !secret(entry));
+    }
+    if let Some(list) = result.get_mut("entries").and_then(Value::as_array_mut) {
+        list.retain(|entry| !secret(entry));
+    }
+    result
+}
+
+async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     if let Some(result) = crate::agents::delegation::call(state, conversation, name, args) {
         return result;

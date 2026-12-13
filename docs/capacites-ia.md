@@ -178,6 +178,42 @@ Une recommandation inutilisable (sans adresse, sans modèle, local absent) passe
 envoyées. » `check` signale une recommandation mal formée comme une erreur (mode inconnu, adresse ou modèle absent
 en `remote`, `publisher-key` sans clé), et la clé de l’éditeur comme un avertissement.
 
+## Modèles secrets
+
+Dans l’entreprise, certains modèles sont **publics** (les données partent chez un tiers) et d’autres **secrets** (sur
+cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/src/ai_secret.rs`.
+
+- **Estampille** : Réglages → Modèles d’IA, section « Modèles secrets ». Un agent (harnais et modèle, ou tous ses
+  modèles) ou une API (hôte et modèle, ou tous ses modèles). Réglage `ai.secret.models` =
+  `{ remote: [{ host, model }], harness: [{ provider, model }] }`, `model: "*"` pour tous. Tout le reste est public.
+  Le modèle local est toujours secret. Un harnais lancé sur son modèle par défaut n’est secret que si tous ses modèles
+  le sont : le CLI peut changer ce défaut. Le service IA d’Alfred se déclare secret au déploiement (`"secret": true`
+  dans `ai-service.json`, ou `ALFRED_AI_SERVICE_SECRET=1`).
+- **Module secret** : `"confidentiality": "secret"` dans `module.json`, qui voyage avec le module partagé.
+  L’utilisateur peut aussi rendre secret un module chez lui (`ai.secret.module.<module>`, réglages du module,
+  rubrique « Modèles d’IA »), jamais retirer le secret qu’un module déclare.
+- **Modèle par module** : les réglages du module (rubrique « Modèles d’IA ») règlent le harnais, le modèle et
+  l’effort de ses pages agent et de ses appels (`ai.oneShot`, `ai.startAgent`), préférence `agents.module.<module>`,
+  en place de « Pages et fonctions ». Ordre d’une page agent : le choix pour la page, puis celui du module, puis
+  celui prévu par la page, puis « Pages et fonctions ». Pour un module secret, les modèles publics sont inactifs dans
+  le menu.
+
+**La règle est tenue par le cœur**, jamais par l’interface seule :
+
+1. capacités : `decide_for_module` écarte à chaque niveau un fournisseur public, comme s’il n’était pas réglé ; rien
+   de secret : `AppError` avec `detail.code = "ai-secret"` (`via: "secret"` dans les étapes) ;
+2. agents : `agents.start` vérifie le harnais et le modèle pour le module de l’appel unique (`module`, passé par la
+   coquille) et pour le périmètre de la conversation (son module et les modules des fonctions accordées) ;
+3. outils des agents : un agent dont la session ne tourne pas sur un modèle secret (ou sans session vivante)
+   n’appelle aucune fonction d’un module secret (`alfred call`, Code Mode), ne lit ni ses états ni sa base
+   (`db_query`), ne le voit pas dans `alfred api`, et le journal et les journaux des pages qu’il lit en sont filtrés ;
+4. recherche par le sens : les lignes d’un module secret restent en attente tant que les vecteurs passent par une API
+   publique, et sa recherche est refusée (le texte cherché partirait).
+
+Non couvert : un agent qui a le dossier de l’espace pour cwd lit les fichiers avec les outils de son harnais, hors
+d’Alfred (la base `.alfred-local/data.sqlite` comprise). Les pages agent n’ouvrent que leur dossier de travail ;
+l’agent de l’utilisateur, lui, ouvre l’espace.
+
 ## Livrer Alfred avec le service IA de l’entreprise
 
 L’entreprise expose ses API d’IA (transcription, OCR, locuteurs, vision, LLM…) sur un service compatible OpenAI. Alfred
@@ -269,6 +305,7 @@ d’authentification (`service_auth`) est prête pour un autre mode (compte de l
 | `ai.setModuleProvider` | Choix pour un module : `{ module, capability, mode: "auto" \| "capability" \| "local" \| "remote" \| "publisher", remote, key }`. Rend ses étapes. |
 | `ai.testProvider` | Essai : `GET /models`, sinon un petit appel de la capacité. Valeurs de l’écran essayées avant l’enregistrement. |
 | `ai.listModels` | Les modèles d’une API (`GET {adresse}/models`), triés pour la capacité : `{ ok, models, filtered }`, ou `{ ok: false, reason: "unlisted" \| "failed", message }`. `unlisted` : saisie libre du modèle. |
+| `ai.secret.list`, `ai.secret.setModel`, `ai.secret.setModule` | Modèles secrets : la liste (modèles estampillés, modules et leur secret, service d’Alfred) ; estampiller ou retirer un modèle (`{ kind: "harness", provider, model, secret }` ou `{ kind: "remote", baseUrl \| host, model, secret }`, `model` vide ou `*` : tous) ; rendre secret un module (`{ module, secret }`, refusé pour retirer un secret déclaré). |
 | `ai.localModels` | Le modèle local de chaque capacité, sous une seule forme : `options` (taille, téléchargé, conseillé), `current`, `wanted`, `downloading`, `error`, `removable`. |
 | `ai.useLocalModel`, `ai.downloadLocalModel`, `ai.removeLocalModel` | Choisir le modèle local d’une capacité (`{ capability, model, path? }`), le télécharger, le supprimer. Un modèle choisi absent reste `wanted` jusqu’à la fin du téléchargement. |
 

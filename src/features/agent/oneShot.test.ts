@@ -3,6 +3,7 @@ import type { Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
 import { answerTurn, type FakeSession, fakeAgents } from "./harness/fakeNative.test-helper";
 import { useHarnesses } from "./harness/installed";
+import { useModuleModels } from "./moduleModel";
 import { complete, oneShot } from "./oneShot";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { useAgents } from "./store";
@@ -270,5 +271,42 @@ describe("appel texte (nommage des conversations)", () => {
     });
     expect(sentText(spawned[0])).toBe("Donne un titre");
     expect(spawned[0].closed).toBe(true);
+  });
+});
+
+describe("appel unique · module secret", () => {
+  /** Le cœur : le module `rh` est secret ; `stamped` liste les modèles d’agent estampillés secrets. */
+  const secretCore = (stamped: { provider: string; model: string }[], moduleChoice: unknown = null) =>
+    native.invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
+      if (command === "ai.secret.list")
+        return {
+          models: { harness: stamped, remote: [] },
+          modules: [{ module: "rh", name: "RH", declared: true, secret: true }],
+          service: null,
+        };
+      if (command === "settings.getMany")
+        return Object.fromEntries(
+          (args.keys as string[]).map((key) => [key, key === "agents.module.rh" ? moduleChoice : null]),
+        );
+      return null;
+    });
+
+  it("refuse un modèle public sans rien lancer, et le dit au journal", async () => {
+    secretCore([]);
+    const spawned = fakeSpawn([{ structured: { titre: "x", priorite: "basse" } }]);
+    const failure = await oneShot(request, "rh/dossiers", "rh").catch((error: unknown) => error);
+
+    expect(spawned).toHaveLength(0);
+    expect(failure).toMatchObject({ detail: { code: "ai-secret", module: "rh" } });
+    expect(journal()).toEqual([expect.objectContaining({ ok: false, subject: "rh/dossiers" })]);
+  });
+
+  it("prend le modèle secret réglé pour le module, et nomme le module au cœur", async () => {
+    useModuleModels.setState({ values: {} });
+    secretCore([{ provider: "opencode", model: "ollama/qwen3" }], { provider: "opencode", model: "ollama/qwen3" });
+    const spawned = fakeSpawn([{ structured: { titre: "Dossier", priorite: "basse" } }]);
+    await expect(oneShot(request, "rh/dossiers", "rh")).resolves.toEqual({ titre: "Dossier", priorite: "basse" });
+
+    expect(spawned[0].args).toMatchObject({ provider: "opencode", model: "ollama/qwen3", module: "rh", oneShot: true });
   });
 });

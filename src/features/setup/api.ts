@@ -46,7 +46,11 @@ export interface AiSetupStep {
    * module), `capability` (le réglage de la fonctionnalité), `default` (le réglage par défaut), `service` (le
    * service IA d’Alfred), `local` (le modèle installé), `publisher` (le service par défaut du module), `none`.
    */
-  via: "module" | "recommended" | "capability" | "default" | "service" | "local" | "publisher" | "none";
+  via: "module" | "recommended" | "capability" | "default" | "service" | "local" | "publisher" | "secret" | "none";
+  /** Module secret : seuls les modèles secrets servent ; `via: "secret"` quand aucun ne convient. */
+  secret?: boolean;
+  /** Le fournisseur qui sert est-il secret ? */
+  providerSecret?: boolean | null;
   provider: "local" | "remote" | "managed" | null;
   model: string | null;
   host: string | null;
