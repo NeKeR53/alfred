@@ -47,10 +47,17 @@ function mountedComponents(root: Fiber) {
 }
 
 let rendered = 0;
+let commits = 0;
+/** Rendus de l’étape en cours, par composant : le rapport d’un dépassement dit qui rend trop. */
+let byComponent = new Map<string, number>();
+const reports: Record<string, { commits: number; composants: Record<string, number> }> = {};
 let lastRoot: Fiber | undefined;
 const stop = onReactCommit((root) => {
   lastRoot = root.current as Fiber;
-  rendered += collectRenderedComponents(lastRoot).length;
+  const components = collectRenderedComponents(lastRoot);
+  rendered += components.length;
+  commits += 1;
+  for (const { name } of components) byComponent.set(name, (byComponent.get(name) ?? 0) + 1);
 });
 
 const settled = (ms = 400) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -58,9 +65,13 @@ const settled = (ms = 400) => act(() => new Promise<void>((resolve) => setTimeou
 /** Mesure une étape : de l’action jusqu’au calme. */
 async function step(name: string, action: () => Promise<unknown>) {
   rendered = 0;
+  commits = 0;
+  byComponent = new Map();
   await action();
   await settled();
   measured[name] = { montés: lastRoot ? mountedComponents(lastRoot) : 0, rendus: rendered };
+  const top = [...byComponent].sort((a, b) => b[1] - a[1]).slice(0, 40);
+  reports[name] = { commits, composants: Object.fromEntries(top) };
 }
 
 afterAll(() => {
@@ -144,5 +155,14 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
       ...(rendus > budget.rendus ? [`${name} : ${rendus} rendus (au plus ${budget.rendus})`] : []),
     ];
   });
+  // Un dépassement montre, pour chaque étape en cause, le nombre de commits de React et les composants qui rendent
+  // le plus : la cause se lit dans la sortie du test (CI comprise), sans relancer.
+  const failing = Object.fromEntries(
+    Object.keys(measured)
+      .filter((name) => over.some((line) => line.startsWith(`${name} :`)))
+      .map((name) => [name, reports[name]]),
+  );
+  if (over.length) console.error(`Rendus par composant, étapes en dépassement :\n${JSON.stringify(failing, null, 2)}`);
+  if (process.env.RENDER_BUDGETS_REPORT) writeFileSync(process.env.RENDER_BUDGETS_REPORT, JSON.stringify(reports, null, 2));
   expect(over, JSON.stringify(measured, null, 2)).toEqual([]);
 });
