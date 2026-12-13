@@ -1,8 +1,10 @@
 //! Skills APM : Alfred télécharge des skills par APM (Agent Package Manager de Microsoft, `apm-cli`), depuis un
 //! marketplace de skills APM ou l’adresse d’un dépôt.
 //!
-//! - APM est installé par uv dans les données d’Alfred (`<données>/apm/`), jamais pour tout le poste ; sa maison
-//!   (`APM_HOME` : marketplaces branchés, caches) y est aussi.
+//! - APM est installé par uv dans les données d’Alfred (`<données>/apm/`), jamais pour tout le poste : seul l’outil
+//!   est partagé entre les espaces. Sa maison (`APM_HOME` : marketplaces branchés, leurs catalogues, caches) est à
+//!   chaque espace, dans `.alfred/apm-home/` : chaque espace a ses marketplaces de skills (APM n’en déclare pas dans
+//!   `apm.yml` côté consommateur ; son bloc `marketplace:` sert à publier).
 //! - Chaque espace a son projet APM dans `.alfred/apm/` (`apm.yml`, `apm.lock.yaml`, cible `agent-skills`) : les
 //!   skills arrivent dans `.alfred/apm/.agents/skills/<nom>/`, et Alfred les lit là, sans copie. Un skill APM suit les
 //!   règles des skills de l’espace : inactif à l’arrivée, module au-dessus, noyau. Un skill de `skills/` du même nom
@@ -67,8 +69,25 @@ fn tool_root(state: &AppState) -> PathBuf {
     state.data_dir.join("apm")
 }
 
+/// Maison d’APM hors de tout espace (sa version, son installation) : rien n’y est branché.
 fn apm_home(state: &AppState) -> PathBuf {
     tool_root(state).join("home")
+}
+
+const SPACE_HOME: &str = "apm-home";
+
+/// Maison d’APM d’un espace : ses marketplaces de skills et leurs catalogues.
+pub fn space_home(space: &Space) -> PathBuf {
+    space.local_dir().join(SPACE_HOME)
+}
+
+/// Maison d’APM pour une commande lancée dans `cwd` : celle de l’espace dont `cwd` est un dossier local (le projet
+/// APM, un projet à part, ou `.alfred/` lui-même), sinon celle d’Alfred.
+fn home_for(state: &AppState, cwd: &Path) -> PathBuf {
+    cwd.ancestors()
+        .find(|dir| dir.file_name().is_some_and(|name| name == crate::space::LOCAL_DIR))
+        .map(|local| local.join(SPACE_HOME))
+        .unwrap_or_else(|| apm_home(state))
 }
 
 /// Programme `apm` et ses premiers arguments. Les tests le remplacent par un faux (`testing::fake`).
@@ -110,7 +129,8 @@ fn plain(text: &str) -> String {
 /// Lance APM dans `cwd`, sans console ni question, avec sa maison et les jetons du coffre.
 fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
     let (bin, prefix) = program(state).ok_or_else(|| AppError::new("APM n’est pas installé : « Installer APM » d’abord."))?;
-    fs::create_dir_all(apm_home(state))?;
+    let home = home_for(state, cwd);
+    fs::create_dir_all(&home)?;
     let mut command = Command::new(&bin);
     command
         .args(&prefix)
@@ -119,7 +139,7 @@ fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("APM_HOME", apm_home(state))
+        .env("APM_HOME", &home)
         .env("APM_NON_INTERACTIVE", "1")
         .env("APM_NO_SCRIPTS", "1")
         .env("NO_COLOR", "1")
@@ -479,23 +499,23 @@ fn set_ref(manifest: &Path, key: &str, reference: Option<&str>) -> AppResult<boo
 }
 
 /// Politique d’un paquet : la plus stricte de celles de ses skills.
-fn package_policy(state: &AppState, space: &Space, package: &Package) -> crate::update_policy::Policy {
+fn package_policy(space: &Space, package: &Package) -> crate::update_policy::Policy {
     package
         .skills
         .iter()
-        .map(|skill| crate::update_policy::of_skill(state, space, skill, package.marketplace.as_deref()))
+        .map(|skill| crate::update_policy::of_skill(space, skill, package.marketplace.as_deref()))
         .min()
-        .unwrap_or_else(|| crate::update_policy::of_marketplace(state, "skills", package.marketplace.as_deref()))
+        .unwrap_or_else(|| crate::update_policy::of_marketplace(space, "skills", package.marketplace.as_deref()))
 }
 
 /// Réécrit la référence de chaque paquet versionné selon sa politique (après un changement de politique). Le
 /// verrou ne bouge pas : la version installée reste ; seule la plage suivie change.
-pub fn retarget(state: &AppState, space: &Space) -> AppResult<()> {
+pub fn retarget(space: &Space) -> AppResult<()> {
     let _work = exclusive();
     let project = project_dir(space);
     for package in packages(&project)? {
         // Comparée à apm.yml, pas au verrou : une plage réécrite n’y apparaît qu’à la prochaine installation.
-        if let Some(reference) = wanted_ref(&package, package_policy(state, space, &package)) {
+        if let Some(reference) = wanted_ref(&package, package_policy(space, &package)) {
             set_ref(&project.join("apm.yml"), &package.key, Some(&reference))?;
         }
     }
@@ -546,7 +566,7 @@ fn pin_to_latest_tag(state: &AppState, space: &Space, key: &str) -> AppResult<()
         restore();
         return Ok(());
     };
-    let reference = wanted_ref(&package, package_policy(state, space, &package)).unwrap_or_default();
+    let reference = wanted_ref(&package, package_policy(space, &package)).unwrap_or_default();
     set_ref(&manifest, key, Some(&reference))?;
     let pinned = run(state, &project, &["install", "--no-frozen"])?;
     if !pinned.ok {
@@ -683,11 +703,11 @@ fn drop_skill(manifest: &Path, key: &str, name: &str) -> AppResult<()> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Marketplaces de skills branchés, avec leur catalogue (lu dans le cache d’APM ; rafraîchi s’il manque).
-fn marketplaces(state: &AppState, refresh: bool) -> AppResult<Value> {
+fn marketplaces(state: &AppState, space: &Space, refresh: bool) -> AppResult<Value> {
     if program(state).is_none() {
         return Ok(json!({ "installed": false, "marketplaces": [] }));
     }
-    let home = apm_home(state);
+    let home = space_home(space);
     let registered: Value = fs::read_to_string(home.join("marketplaces.json"))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -699,7 +719,7 @@ fn marketplaces(state: &AppState, refresh: bool) -> AppResult<Value> {
         let mut error = None;
         if catalog.is_none() || refresh {
             // `browse` relit le catalogue et remplit le cache d’APM.
-            match run(state, &state.data_dir, &["marketplace", "browse", name]) {
+            match run(state, &space.local_dir(), &["marketplace", "browse", name]) {
                 Ok(result) if result.ok => catalog = cached_catalog(&home, name),
                 Ok(result) => error = Some(failure("Catalogue injoignable", &result).message),
                 Err(failed) => error = Some(failed.message),
@@ -751,25 +771,26 @@ fn cached_catalog(home: &Path, name: &str) -> Option<Value> {
     })
 }
 
-fn add_marketplace(state: &AppState, source: &str) -> AppResult<Value> {
+fn add_marketplace(state: &AppState, space: &Space, source: &str) -> AppResult<Value> {
     let source = checked_source(source)?;
-    let result = run(state, &state.data_dir, &["marketplace", "add", &source, "--yes"])?;
+    fs::create_dir_all(space.local_dir())?;
+    let result = run(state, &space.local_dir(), &["marketplace", "add", &source, "--yes"])?;
     if !result.ok {
         return Err(failure(&format!("Marketplace « {source} » impossible à ajouter"), &result));
     }
     crate::functions::journal(state, "skills", &format!("apm/marketplace/{source}"), true, None, "Marketplace de skills ajouté", None);
-    marketplaces(state, false)
+    marketplaces(state, space, false)
 }
 
-fn remove_marketplace(state: &AppState, name: &str) -> AppResult<Value> {
+fn remove_marketplace(state: &AppState, space: &Space, name: &str) -> AppResult<Value> {
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || name.is_empty() {
         return Err(AppError::new("Nom de marketplace invalide."));
     }
-    let result = run(state, &state.data_dir, &["marketplace", "remove", name, "--yes"])?;
+    let result = run(state, &space.local_dir(), &["marketplace", "remove", name, "--yes"])?;
     if !result.ok {
         return Err(failure(&format!("Marketplace « {name} » impossible à retirer"), &result));
     }
-    marketplaces(state, false)
+    marketplaces(state, space, false)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1091,7 +1112,7 @@ fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
     // Un skill en Automatique passe en Manuelle : la version écartée ne revient pas à la vérification suivante.
     for package in packages(&project)? {
         for skill in &package.skills {
-            let policy = crate::update_policy::of_skill(state, space, skill, package.marketplace.as_deref());
+            let policy = crate::update_policy::of_skill(space, skill, package.marketplace.as_deref());
             crate::update_policy::hold_after_rollback(space, "skills", skill, policy)?;
         }
     }
@@ -1129,9 +1150,9 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
         let policy = update
             .skills
             .iter()
-            .map(|skill| crate::update_policy::of_skill(state, space, skill, marketplace.as_deref()))
+            .map(|skill| crate::update_policy::of_skill(space, skill, marketplace.as_deref()))
             .min()
-            .unwrap_or_else(|| crate::update_policy::of_marketplace(state, "skills", marketplace.as_deref()));
+            .unwrap_or_else(|| crate::update_policy::of_marketplace(space, "skills", marketplace.as_deref()));
         update.policy = Some(policy);
         if !update.modified.is_empty() {
             kept.push(update);
@@ -1273,10 +1294,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 "skillsApm.status" => Ok((status(state, &space), false)),
                 "skillsApm.setup" => Ok((setup(state)?, false)),
                 "skillsApm.marketplaces" => {
-                    Ok((marketplaces(state, opt_arg::<bool>(&args, "refresh")?.unwrap_or(false))?, false))
+                    Ok((marketplaces(state, &space, opt_arg::<bool>(&args, "refresh")?.unwrap_or(false))?, false))
                 }
-                "skillsApm.addMarketplace" => Ok((add_marketplace(state, &arg::<String>(&args, "source")?)?, false)),
-                "skillsApm.removeMarketplace" => Ok((remove_marketplace(state, &arg::<String>(&args, "name")?)?, false)),
+                "skillsApm.addMarketplace" => Ok((add_marketplace(state, &space, &arg::<String>(&args, "source")?)?, false)),
+                "skillsApm.removeMarketplace" => Ok((remove_marketplace(state, &space, &arg::<String>(&args, "name")?)?, false)),
                 "skillsApm.install" => {
                     let skills = opt_arg::<Vec<String>>(&args, "skills")?.unwrap_or_default();
                     Ok((install(state, &space, &arg::<String>(&args, "source")?, &skills)?, true))
@@ -1766,6 +1787,42 @@ mod tests {
         // Le verrou dit « version: 9.9.9 » (celle du paquet) : ce n’est pas une version suivie.
         assert_eq!((package.version, package.reference), (None, None));
         assert!(!std::fs::read_to_string(project_dir(&space).join("apm.yml")).unwrap().contains("ref"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn marketplaces_policies_and_skills_belong_to_one_space() {
+        let Some((state, dir, remote)) = setup() else { return };
+        let first = state.space().unwrap();
+        std::fs::create_dir_all(remote.join("anthropics/catalogue")).unwrap();
+        std::fs::write(
+            remote.join("anthropics/catalogue/marketplace.json"),
+            json!({ "name": "docs", "plugins": [{ "name": "pdf", "repo": "anthropics/skills", "skills": ["./skills/pdf"] }] }).to_string(),
+        )
+        .unwrap();
+        publish(&remote, "anthropics/skills", "s1", &[("pdf", &[("SKILL.md", SKILL)])]);
+        invoke(&state, "skillsApm.addMarketplace", json!({ "source": "anthropics/catalogue" })).await.unwrap();
+        invoke(&state, "updatePolicy.set", json!({ "scope": "marketplace", "kind": "skills", "id": "docs", "policy": "auto" })).await.unwrap();
+        invoke(&state, "skillsApm.install", json!({ "source": "pdf@docs" })).await.unwrap();
+        // Le marketplace est branché dans la maison d’APM de l’espace, pas dans celle d’Alfred.
+        assert!(space_home(&first).join("marketplaces.json").is_file());
+        assert!(!apm_home(&state).join("marketplaces.json").exists());
+
+        // Un autre espace : aucun marketplace, aucune politique, aucun skill APM.
+        let second = Space::open_or_create(&dir.path().join("autre"), Some("Autre")).unwrap();
+        state.set_space(Some(second.clone()));
+        let listed = invoke(&state, "skillsApm.marketplaces", json!({})).await.unwrap();
+        assert_eq!(listed["marketplaces"], json!([]), "{listed}");
+        let policies = invoke(&state, "updatePolicy.get", json!({})).await.unwrap();
+        assert_eq!(policies["marketplaces"], json!({}), "{policies}");
+        assert_eq!(crate::update_policy::of_marketplace(&second, "skills", Some("docs")), crate::update_policy::Policy::Manual);
+        assert!(skill_dir(&second.root, "pdf").is_none());
+
+        // De retour dans le premier : tout y est encore.
+        state.set_space(Some(first.clone()));
+        let listed = invoke(&state, "skillsApm.marketplaces", json!({})).await.unwrap();
+        assert_eq!(listed["marketplaces"][0]["name"], "docs", "{listed}");
+        assert_eq!(crate::update_policy::of_marketplace(&first, "skills", Some("docs")), crate::update_policy::Policy::Auto);
+        assert!(skill_dir(&first.root, "pdf").is_some());
     }
 
     #[test]

@@ -1852,11 +1852,11 @@ pub(crate) fn updates(state: &AppState) -> AppResult<Value> {
             "rollback": previous_dir(&space, &module_id).join(MODULE_FILE).is_file(),
         });
         let marketplace_id = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, &origin.marketplace)).map(|marketplace| marketplace.id.clone());
-        entry["policy"] = json!(update_policy::of_module(state, &space, &module_id, origin.pinned, marketplace_id.as_deref()));
+        entry["policy"] = json!(update_policy::of_module(&space, &module_id, origin.pinned, marketplace_id.as_deref()));
         // Pour la fiche : sa politique propre (figé = bloquée), et celle de son marketplace qu’il reprend sinon.
         let own = if origin.pinned { Some(update_policy::Policy::Blocked) } else { own_policies.modules.get(&module_id).copied() };
         entry["ownPolicy"] = json!(own);
-        entry["inheritedPolicy"] = json!(update_policy::of_marketplace(state, "modules", marketplace_id.as_deref()));
+        entry["inheritedPolicy"] = json!(update_policy::of_marketplace(&space, "modules", marketplace_id.as_deref()));
         match source_of(state, &marketplaces, &module_id, &origin) {
             Source::Unplugged => entry["sourceMissing"] = json!(true),
             Source::Withdrawn(marketplace) => {
@@ -2161,7 +2161,7 @@ fn rollback(state: &AppState, module_id: &str) -> AppResult<Value> {
         .ok_or_else(|| AppError::new(format!("Aucune version d’avant de « {} » à remettre.", display_name(&manifest))))?;
     let marketplace_id =
         load(state)?.into_iter().find(|marketplace| same_url(&marketplace.url, &current.marketplace)).map(|marketplace| marketplace.id);
-    let policy = update_policy::of_module(state, &space, module_id, current.pinned, marketplace_id.as_deref());
+    let policy = update_policy::of_module(&space, module_id, current.pinned, marketplace_id.as_deref());
     let placements = [Placement { id: module_id.to_string(), source: previous.clone() }];
     replace_modules(
         state,
@@ -2309,7 +2309,7 @@ pub fn auto_update_in_background(state: &Arc<AppState>, space: &Space) {
             return;
         }
         let due = read_auto(&space)["checkedAt"].as_u64().is_none_or(|at| now_seconds().saturating_sub(at) >= 86_400);
-        if due && update_policy::any_auto_module(&state, &space) {
+        if due && update_policy::any_auto_module(&space) {
             if let Err(error) = auto_update(&state) {
                 log::warn!("mises à jour automatiques des modules : {}", error.message);
             }

@@ -139,14 +139,24 @@ export const apmApi = {
 let users = 0;
 let stop: (() => void) | undefined;
 
-/** Lit l’état d’APM (une fois, quel que soit le nombre d’écrans) et le relit à chaque changement des skills. */
+/**
+ * Lit l’état d’APM (une fois, quel que soit le nombre d’écrans) et le relit à chaque changement des skills. Les
+ * marketplaces de skills sont à chaque espace : un autre espace ouvert relit les siens (l’ancienne liste reste
+ * affichée jusqu’à la réponse).
+ */
 export function startApm(): () => void {
   users += 1;
   if (users === 1) {
     const reload = () => void useApm.getState().loadStatus();
-    const unlisten = onNativeEvent("skills:changed", reload);
+    const switched = () => {
+      reload();
+      if (useApm.getState().marketplaces !== undefined) void useApm.getState().loadMarketplaces();
+    };
+    const unlisten = [onNativeEvent("skills:changed", reload), onNativeEvent("space:switched", switched)];
     reload();
-    stop = unlisten;
+    stop = () => {
+      for (const off of unlisten) off();
+    };
   }
   return () => {
     users -= 1;

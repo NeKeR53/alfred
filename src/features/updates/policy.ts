@@ -1,11 +1,11 @@
 /**
  * Politique de mise à jour des modules et des skills APM (`update_policy.rs`) : « Bloquée », « Manuelle » ou
  * « Automatique ». Chaque marketplace a la sienne, valeur par défaut de ses éléments ; un module ou un skill peut
- * avoir la sienne. Sans réglage : Manuelle. Même en Automatique, une fonction ajoutée ou changée attend l’accord, et
+ * avoir la sienne. Tout est réglé par espace. Sans réglage : Manuelle. Même en Automatique, une fonction ajoutée ou changée attend l’accord, et
  * un élément modifié sur place n’est jamais écrasé.
  *
  * Chemin de chargement : une lecture locale (`updatePolicy.get`), une fois quel que soit le nombre d’écrans, puis à
- * l’événement `updatePolicy:changed` ; la dernière valeur reste affichée. Un changement s’affiche tout de suite et
+ * l’événement `updatePolicy:changed` ou à l’ouverture d’un autre espace ; la dernière valeur reste affichée. Un changement s’affiche tout de suite et
  * revient en arrière, avec un message, si le cœur refuse.
  */
 import { create } from "zustand";
@@ -129,9 +129,11 @@ export function startPolicies(): () => void {
   users += 1;
   if (users === 1) {
     const reload = () => void usePolicies.getState().load();
-    const unlisten = onNativeEvent("updatePolicy:changed", reload);
+    const unlisten = [onNativeEvent("updatePolicy:changed", reload), onNativeEvent("space:switched", reload)];
     reload();
-    stop = unlisten;
+    stop = () => {
+      for (const off of unlisten) off();
+    };
   }
   return () => {
     users -= 1;
