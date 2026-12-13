@@ -163,6 +163,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
       .map((name) => [name, reports[name]]),
   );
   if (over.length) console.error(`Rendus par composant, étapes en dépassement :\n${JSON.stringify(failing, null, 2)}`);
-  if (process.env.RENDER_BUDGETS_REPORT) writeFileSync(process.env.RENDER_BUDGETS_REPORT, JSON.stringify(reports, null, 2));
+  if (process.env.RENDER_BUDGETS_REPORT)
+    writeFileSync(process.env.RENDER_BUDGETS_REPORT, JSON.stringify(reports, null, 2));
   expect(over, JSON.stringify(measured, null, 2)).toEqual([]);
 });
