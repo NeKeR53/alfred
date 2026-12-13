@@ -3175,6 +3175,9 @@ mod tests {
         assert_eq!(fs::read_to_string(clone.join("bonjour/.skill/bonjour/scripts/saluer.py")).unwrap(), "print('v1')\n");
         assert!(clone.join("bonjour/.skill/bonjour/SKILL.md").is_file());
         assert!(!author_space.module_dir("bonjour").join(".skill").exists(), "le module local ne change pas");
+        let source: Value = serde_json::from_str(&fs::read_to_string(clone.join("bonjour/.skill/source.json")).unwrap()).unwrap();
+        assert_eq!(source["origin"], "space", "{source}");
+        assert!(source["commit"].as_str().is_some_and(|commit| commit.len() >= 7), "{source}");
 
         // Poste B, sans ce skill : il est posé avec le module, inactif, sans avertissement.
         let (reader, reader_space) = desk(root.path(), "lecteur");
@@ -3189,6 +3192,11 @@ mod tests {
         assert!(catalog.to_string().contains("\"skill\":\"bonjour\""), "{catalog}");
         let listed = crate::skills::space_skills(&reader_space).unwrap();
         assert_eq!(listed.iter().find(|skill| skill.name == "bonjour").unwrap().delivered_by.as_deref(), Some("bonjour"));
+        // La fiche du module dit d’où vient le skill, tel que l’auteur l’a publié ; `source.json` ne va pas dans skills/.
+        let overview = crate::modules_overview::overview(&reader).unwrap();
+        let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
+        assert!(row["skill"]["source"].as_str().unwrap().starts_with("Skill de l’espace de l’auteur, commit "), "{row}");
+        assert!(!reader_space.root.join("skills/bonjour/source.json").exists());
 
         // Poste C, avec son propre skill « bonjour » : gardé tel quel, et la fiche du module le dit.
         let (other, other_space) = desk(root.path(), "autre");
@@ -3231,6 +3239,60 @@ mod tests {
         fs::remove_dir_all(author_space.root.join("skills/bonjour")).unwrap();
         let refused = publish("1.3.0").await.unwrap_err();
         assert!(refused.message.contains("introuvable"), "{}", refused.message);
+    }
+
+    /// Le skill d’un module peut venir d’APM (lu dans `.alfred/apm/.agents/skills/`) : il part avec le module, et le
+    /// collègue reçoit exactement cette copie, avec son paquet, sa version et son commit. Un skill du poste ne part
+    /// pas : il s’importe d’abord dans l’espace.
+    #[tokio::test]
+    async fn a_module_carries_its_apm_skill_but_not_a_skill_of_the_desk() {
+        let root = tempfile::tempdir().unwrap();
+        let remote = bare_remote(root.path());
+        let (author, author_space) = desk(root.path(), "auteur");
+        skill_module(&author_space, "apm-v1");
+        // Le skill passe d’APM : skills/bonjour/ devient .alfred/apm/.agents/skills/bonjour/, noté au verrou d’APM.
+        let apm = author_space.local_dir().join("apm");
+        let apm_skill = apm.join(".agents/skills/bonjour");
+        fs::create_dir_all(apm_skill.parent().unwrap()).unwrap();
+        fs::rename(author_space.root.join("skills/bonjour"), &apm_skill).unwrap();
+        let lock = json!({ "lockfile_version": "4", "dependencies": [{
+            "repo_url": "acme/skills", "resolved_commit": "abcdef1234567890", "resolved_ref": "^1.2.0", "constraint": "^1.2.0",
+            "resolved_tag": "v1.2.0", "version": "1.2.0", "deployed_files": [".agents/skills/bonjour", ".agents/skills/bonjour/SKILL.md"],
+        }] });
+        fs::write(apm.join("apm.lock.yaml"), lock.to_string()).unwrap();
+        git::commit_all(&author_space.root, "Skill par APM").unwrap();
+        call(&author, "marketplace.add", json!({ "url": remote, "name": "Équipe" })).await.unwrap();
+        let publish = |version: &'static str| {
+            let author = author.clone();
+            async move {
+                call(&author, "marketplace.publish", json!({ "module": "bonjour", "marketplace": "equipe", "version": version, "notes": "" })).await
+            }
+        };
+        publish("1.0.0").await.unwrap();
+        let clone = clone_dir(&author, "equipe");
+        assert_eq!(fs::read_to_string(clone.join("bonjour/.skill/bonjour/scripts/saluer.py")).unwrap(), "print('apm-v1')\n");
+        let source: Value = serde_json::from_str(&fs::read_to_string(clone.join("bonjour/.skill/source.json")).unwrap()).unwrap();
+        assert_eq!((source["origin"].as_str(), source["version"].as_str(), source["tag"].as_str()), (Some("apm"), Some("1.2.0"), Some("v1.2.0")), "{source}");
+        assert_eq!(source["fingerprint"], json!(module_lock::dir_fingerprint(&apm_skill)));
+
+        // Le collègue reçoit cette copie exacte, et la fiche du module dit son origine.
+        let (reader, reader_space) = desk(root.path(), "lecteur");
+        call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();
+        call(&reader, "marketplace.install", json!({ "marketplace": "marketplace", "module": "bonjour" })).await.unwrap();
+        assert_eq!(skill_file(&reader_space), "print('apm-v1')\n");
+        assert_eq!(module_lock::dir_fingerprint(&reader_space.root.join("skills/bonjour")), module_lock::dir_fingerprint(&apm_skill));
+        assert_eq!(reader_space.module("bonjour").unwrap().functions[0].id, "saluer");
+        let overview = crate::modules_overview::overview(&reader).unwrap();
+        let row = overview["modules"].as_array().unwrap().iter().find(|row| row["module"] == "bonjour").unwrap().clone();
+        assert_eq!(row["skill"]["source"], "APM · acme/skills 1.2.0, commit abcdef1", "{row}");
+
+        // Un skill du poste (dossier d’un harnais, ici celui du projet) : refusé, avec le moyen de le faire partir.
+        fs::remove_dir_all(&apm).unwrap();
+        let desk_skill = author_space.root.join(".claude/skills/bonjour");
+        fs::create_dir_all(&desk_skill).unwrap();
+        fs::write(desk_skill.join("SKILL.md"), "---\nname: bonjour\ndescription: Du poste.\n---\n").unwrap();
+        let refused = publish("1.1.0").await.unwrap_err();
+        assert!(refused.message.contains("sur le poste") && refused.message.contains("importez-le"), "{}", refused.message);
     }
 
     /// La pose du skill fait partie de l’opération tout ou rien : si elle échoue, le module n’est pas posé non plus

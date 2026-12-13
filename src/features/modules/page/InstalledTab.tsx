@@ -699,6 +699,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               title: "Skill",
               fields: [
                 { id: "name", label: "Skill", value: module.skill.name },
+                ...(module.skill.source ? [{ id: "source", label: "Livré depuis", value: module.skill.source }] : []),
                 ...module.skill.problems.map((problem, index) => ({
                   id: `skill-problem-${index}`,
                   label: "À savoir",
