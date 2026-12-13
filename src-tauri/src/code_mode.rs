@@ -39,8 +39,8 @@ const MAX_LOG_LINES: usize = 300;
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "api",
-        "alfred api [module | module/fonction]",
-        "Types TypeScript des fonctions et des états partagés, pour `alfred run`. Sans valeur : une ligne par fonction. Avec un module : ses déclarations. Avec une fonction : son détail (entrée, sortie, description).",
+        "alfred api [module | module/fonction | --cherche \"mots\"]",
+        "Types TypeScript des fonctions et des états partagés, pour `alfred run`. Sans valeur : une ligne par fonction, ou une ligne par module au-delà de 150 fonctions. `--cherche \"factures en retard\"` : les 15 fonctions les plus proches, tous modules confondus. Avec un module : ses déclarations. Avec une fonction : son détail (entrée, sortie, description).",
     ),
     (
         "run",
@@ -301,8 +301,167 @@ fn signature(function: &ResolvedFunction, scope: Option<&AgentScope>, docs: bool
     format!("{}({input}): Promise<{}>", ident(&function.id), ts_type(&function.output, docs))
 }
 
+/// Au-delà de ce nombre de fonctions, `alfred api` sans valeur liste les modules, pas chaque fonction : une ligne par
+/// fonction reste dans le contexte de toute la conversation (2 000 fonctions : environ 300 000 caractères).
+pub const FULL_LIST_MAX: usize = 150;
+/// Fonctions rendues au plus par `alfred api --cherche`.
+pub const SEARCH_RESULTS: usize = 15;
+/// Longueur maximale d’une ligne de liste.
+const LINE_MAX: usize = 220;
+
 fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<Value> {
-    let (positional, _) = options(argv, &[])?;
+    api_with(state, conversation, argv, FULL_LIST_MAX)
+}
+
+/// Mention d’une fonction qui écrit : accordée par la page, ou par l’utilisateur.
+fn write_note(function: &ResolvedFunction, scope: Option<&AgentScope>) -> &'static str {
+    match (function.effect == Some(Effect::Read), scope.is_some()) {
+        (true, _) => "",
+        (false, true) => " (écriture offerte par la page)",
+        (false, false) => " (écriture : l’utilisateur l’accorde par une carte)",
+    }
+}
+
+fn clipped(line: String) -> String {
+    if line.chars().count() > LINE_MAX { line.chars().take(LINE_MAX - 1).collect::<String>() + "…" } else { line }
+}
+
+/// Première phrase d’une description, sans point final.
+fn first_sentence(text: &str) -> &str {
+    text.split(". ").next().unwrap_or_default().trim().trim_end_matches('.')
+}
+
+/// Une ligne par fonction : son appel, ses types d’entrée et de sortie, sa première phrase.
+fn function_line(function: &ResolvedFunction, scope: Option<&AgentScope>) -> String {
+    clipped(format!(
+        "api.{}.{}  {}{}",
+        ident(&function.module),
+        signature(function, scope, false),
+        first_sentence(&function.description),
+        write_note(function, scope)
+    ))
+}
+
+/// Une ligne par module qui a des fonctions appelables : son nom, sa description, combien de fonctions et d’états.
+fn module_lines(functions: &[&ResolvedFunction], modules: &[crate::space::ModuleSummary], states: &[&Value]) -> Vec<String> {
+    let mut counts: std::collections::BTreeMap<&str, (usize, usize)> = std::collections::BTreeMap::new();
+    for function in functions {
+        let entry = counts.entry(function.module.as_str()).or_default();
+        entry.0 += 1;
+        if function.effect != Some(Effect::Read) {
+            entry.1 += 1;
+        }
+    }
+    let plural = |count: usize| if count > 1 { "s" } else { "" };
+    counts
+        .into_iter()
+        .map(|(module, (total, writes))| {
+            let summary = modules.iter().find(|known| known.id == module);
+            let name = summary.map(|known| known.name.as_str()).filter(|name| !name.is_empty()).unwrap_or(module);
+            let description = summary.map(|known| first_sentence(&known.description)).unwrap_or_default();
+            let own_states = states.iter().filter(|declared| declared["provider"] == module).count();
+            let mut detail = format!("{total} fonction{}", plural(total));
+            if writes > 0 {
+                detail.push_str(&format!(", dont {writes} écriture{}", plural(writes)));
+            }
+            if own_states > 0 {
+                detail.push_str(&format!(" ; {own_states} état{} partagé{}", plural(own_states), plural(own_states)));
+            }
+            let text = if description.is_empty() { format!("{name} ({detail})") } else { format!("{name} : {description} ({detail})") };
+            clipped(format!("api.{}  {text}", ident(module)))
+        })
+        .collect()
+}
+
+/// Mots d’un texte pour la recherche : en minuscules, sans accents, coupés aux tirets, à la ponctuation et aux
+/// majuscules d’un nom (`listerJobs`), sans les petits mots.
+fn search_words(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "le", "la", "les", "un", "une", "des", "du", "de", "et", "ou", "en", "au", "aux", "pour", "par", "sur", "dans",
+        "avec", "qui", "que", "est", "son", "sa", "ses", "ce", "cet", "cette", "the", "of", "to", "and", "for", "in",
+        "on", "with", "an",
+    ];
+    let mut folded = String::new();
+    let mut previous_lower = false;
+    for character in text.chars() {
+        if character.is_uppercase() && previous_lower {
+            folded.push(' ');
+        }
+        previous_lower = character.is_lowercase();
+        for lower in character.to_lowercase() {
+            let plain = match lower {
+                'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => "a",
+                'ç' => "c",
+                'é' | 'è' | 'ê' | 'ë' => "e",
+                'î' | 'ï' | 'í' | 'ì' => "i",
+                'ô' | 'ö' | 'ó' | 'ò' | 'õ' => "o",
+                'ù' | 'û' | 'ü' | 'ú' => "u",
+                'ÿ' => "y",
+                'œ' => "oe",
+                'æ' => "ae",
+                other if other.is_alphanumeric() => {
+                    folded.push(other);
+                    continue;
+                }
+                _ => " ",
+            };
+            folded.push_str(plain);
+        }
+    }
+    folded.split_whitespace().filter(|word| word.chars().count() > 1 && !STOP.contains(word)).map(str::to_string).collect()
+}
+
+/// Deux mots se valent s’ils sont égaux, ou s’ils ont les cinq mêmes premières lettres (« factures » et « facture »,
+/// « retards » et « retard »).
+fn word_match(query: &str, word: &str) -> f32 {
+    if query == word {
+        return 1.0;
+    }
+    let stem = |text: &str| text.chars().take(5).collect::<String>();
+    if query.chars().count() >= 4 && word.chars().count() >= 4 && stem(query) == stem(word) { 0.7 } else { 0.0 }
+}
+
+/// Fonctions les plus proches d’une recherche : d’abord celles qui ont le plus de mots de la recherche, puis le plus
+/// fort score (un mot du nom de la fonction pèse 3, du module 2, de la description 1).
+fn search<'a>(
+    functions: &[&'a ResolvedFunction],
+    modules: &[crate::space::ModuleSummary],
+    query: &str,
+    limit: usize,
+) -> Vec<&'a ResolvedFunction> {
+    let wanted = search_words(query);
+    let mut scored: Vec<(usize, f32, &'a ResolvedFunction)> = functions
+        .iter()
+        .filter_map(|function| {
+            let module_name = modules.iter().find(|known| known.id == function.module).map(|known| known.name.as_str()).unwrap_or_default();
+            let fields: [(Vec<String>, f32); 3] = [
+                (search_words(&function.id), 3.0),
+                (search_words(&format!("{} {module_name}", function.module)), 2.0),
+                (search_words(&function.description), 1.0),
+            ];
+            let mut found = 0;
+            let mut score = 0.0;
+            for query_word in &wanted {
+                let best = fields
+                    .iter()
+                    .map(|(words, weight)| words.iter().map(|word| word_match(query_word, word)).fold(0.0, f32::max) * weight)
+                    .fold(0.0, f32::max);
+                if best > 0.0 {
+                    found += 1;
+                    score += best;
+                }
+            }
+            (found > 0).then_some((found, score, *function))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then_with(|| a.2.reference.cmp(&b.2.reference)));
+    scored.into_iter().take(limit).map(|(_, _, function)| function).collect()
+}
+
+/// `alfred api`, avec le seuil au-delà duquel la liste sans valeur donne les modules (paramètre pour les tests).
+fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max: usize) -> AppResult<Value> {
+    let (positional, named) = options(argv, &["cherche", "search"])?;
+    let query = named.get("cherche").or(named.get("search")).and_then(Value::as_str).map(|text| text.trim().to_string());
     let space = state.space()?;
     let snapshot = space.snapshot()?;
     let scope = crate::agent_tools::scope_of(state, conversation);
@@ -317,12 +476,38 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
             scope.as_ref().is_none_or(|scope| scope.module == provider && !scope.only)
         })
         .collect();
-    let write_note = |function: &ResolvedFunction| match (function.effect == Some(Effect::Read), scope.is_some()) {
-        (true, _) => "",
-        (false, true) => " (écriture offerte par la page)",
-        (false, false) => " (écriture : l’utilisateur l’accorde par une carte)",
-    };
+    if let Some(query) = query {
+        if !positional.is_empty() {
+            return Err(AppError::new("Donne soit un module, soit `--cherche \"…\"`, pas les deux."));
+        }
+        if search_words(&query).is_empty() {
+            return Err(AppError::new("Dis ce que tu cherches : `alfred api --cherche \"factures en retard\"`."));
+        }
+        let found = search(&functions, &snapshot.modules, &query, SEARCH_RESULTS);
+        if found.is_empty() {
+            return Ok(Value::String(format!(
+                "Aucune fonction ne correspond à « {query} ». Essaie d’autres mots, ou `alfred api` pour la liste des modules."
+            )));
+        }
+        let mut lines = vec![format!("Fonctions proches de « {query} » ({} sur {}), les plus proches d’abord :", found.len(), functions.len())];
+        lines.extend(found.iter().map(|function| function_line(function, scope.as_ref())));
+        lines.push(String::new());
+        lines.push("Types exacts : `alfred api <module>` ou `alfred api <module>/<fonction>`. Puis un seul `alfred run` qui enchaîne les appels.".to_string());
+        return Ok(Value::String(lines.join("\n")));
+    }
     match positional.first() {
+        None if functions.len() > full_max => {
+            let module_count = functions.iter().map(|function| function.module.as_str()).collect::<std::collections::BTreeSet<_>>().len();
+            let mut lines = vec![
+                format!("{} fonctions dans {module_count} modules : trop pour les lister. Trouve celles qu’il te faut :", functions.len()),
+                "  alfred api --cherche \"factures en retard\"   les fonctions les plus proches, tous modules confondus".to_string(),
+                "  alfred api <module>                         les types de ses fonctions et de ses états".to_string(),
+                "Puis un seul `alfred run` qui enchaîne les appels (`alfred guide lire`).".to_string(),
+                String::new(),
+            ];
+            lines.extend(module_lines(&functions, &snapshot.modules, &states));
+            Ok(Value::String(lines.join("\n")))
+        }
         None => {
             let mut lines = vec![
                 "Code Mode. Enchaîne toutes les lectures dans un seul `alfred run` :".to_string(),
@@ -334,19 +519,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
                 "Types détaillés d’un module : `alfred api <module>`. Puis un seul `alfred run` qui enchaîne les appels (`alfred guide lire`).".to_string(),
                 String::new(),
             ];
-            for function in &functions {
-                let mut line = format!(
-                    "api.{}.{}  {}{}",
-                    ident(&function.module),
-                    signature(function, scope.as_ref(), false),
-                    function.description.split(". ").next().unwrap_or_default().trim_end_matches('.'),
-                    write_note(function)
-                );
-                if line.chars().count() > 220 {
-                    line = line.chars().take(219).collect::<String>() + "…";
-                }
-                lines.push(line);
-            }
+            lines.extend(functions.iter().map(|function| function_line(function, scope.as_ref())));
             if functions.is_empty() {
                 lines.push("Aucune fonction dans cet espace.".to_string());
             }
@@ -382,7 +555,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
                     "    {}{};{}",
                     doc(Some(&candidate.description)),
                     signature(candidate, scope.as_ref(), true),
-                    write_note(candidate)
+                    write_note(candidate, scope.as_ref())
                 ));
             }
             lines.push("  };".to_string());
@@ -942,5 +1115,59 @@ mod tests {
         assert!(wrap("import x from 'y';\nreturn 1;").unwrap_err().message.contains("Pas d’import"));
         let broken = wrap("return (;").unwrap_err();
         assert_eq!(broken.message, "Le code ne se compile pas.");
+    }
+
+    /// Beaucoup de fonctions : `alfred api` liste les modules, et `--cherche` rend les plus proches, tous modules
+    /// confondus.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn many_functions_list_modules_and_search_finds_them() {
+        use crate::space::{FunctionDecl, ModuleManifest, Space};
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let modules = [
+            ("factures", "Factures", "Factures des clients. Suivi des paiements.", [("lister-retards", "Factures dont l’échéance est passée."), ("total-du-mois", "Montant facturé ce mois.")]),
+            ("jenkins", "Jenkins", "Intégration continue.", [("lister-jobs", "Jobs et leur état."), ("relancer-job", "Relance un job.")]),
+        ];
+        for (module, name, description, functions) in modules {
+            let mut manifest = ModuleManifest { id: module.into(), name: name.into(), description: description.into(), ..Default::default() };
+            for (id, text) in functions {
+                let effect = if id.starts_with("relancer") { Effect::Write } else { Effect::Read };
+                manifest.functions.push(FunctionDecl { id: id.into(), description: text.into(), effect: Some(effect), ..Default::default() });
+            }
+            space.write_module(&manifest).unwrap();
+            std::fs::create_dir_all(space.module_dir(module).join("functions")).unwrap();
+            for (id, _) in functions {
+                std::fs::write(space.module_dir(module).join(format!("functions/{id}.ts")), "export default async () => ({});\n").unwrap();
+            }
+        }
+        state.set_space(Some(space));
+        let text = |argv: &[&str], max: usize| {
+            let argv: Vec<String> = argv.iter().map(|value| value.to_string()).collect();
+            api_with(&state, "c1", &argv, max).unwrap().as_str().unwrap().to_string()
+        };
+
+        let full = text(&[], FULL_LIST_MAX);
+        assert!(full.contains("api.factures.listerRetards(") && full.contains("api.jenkins.relancerJob("), "{full}");
+
+        let overview = text(&[], 3);
+        assert!(overview.contains("4 fonctions dans 2 modules"), "{overview}");
+        assert!(overview.contains("api.factures  Factures : Factures des clients (2 fonctions)"), "{overview}");
+        assert!(overview.contains("api.jenkins  Jenkins : Intégration continue (2 fonctions, dont 1 écriture)"), "{overview}");
+        assert!(!overview.contains("listerRetards"), "la liste des modules ne donne aucune fonction : {overview}");
+
+        let found = text(&["--cherche", "facture en retard"], 3);
+        assert!(found.lines().nth(1).unwrap_or_default().starts_with("api.factures.listerRetards("), "{found}");
+        assert!(!found.contains("jenkins"), "{found}");
+        assert!(text(&["--cherche", "météo"], 3).starts_with("Aucune fonction"));
+        let both: Vec<String> = ["jenkins", "--cherche", "job"].iter().map(|value| value.to_string()).collect();
+        assert!(api_with(&state, "c1", &both, 3).is_err(), "un module ou une recherche, pas les deux");
+    }
+
+    #[test]
+    fn search_words_fold_accents_and_split_names() {
+        assert_eq!(search_words("listerRetards de l’Échéance"), ["lister", "retards", "echeance"]);
+        assert_eq!(search_words("total-du-mois"), ["total", "mois"]);
+        assert!(word_match("facture", "factures") > 0.0 && word_match("job", "jobs") == 0.0);
     }
 }
