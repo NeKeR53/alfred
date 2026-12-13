@@ -1410,6 +1410,15 @@ fn limit(normal: Duration) -> Duration {
     }
 }
 
+/// Délai de connexion : 10 s, ou 1 s pendant les tests, toujours sous `limit` de la requête la plus courte.
+fn connect_limit() -> Duration {
+    if cfg!(test) {
+        Duration::from_secs(1)
+    } else {
+        Duration::from_secs(10)
+    }
+}
+
 const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 const EMBED_TIMEOUT: Duration = Duration::from_secs(60);
 const AUDIO_TIMEOUT: Duration = Duration::from_secs(180);
@@ -1423,7 +1432,10 @@ fn http() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .user_agent(format!("alfred/{}", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(limit(Duration::from_secs(10)))
+            // Le délai de connexion reste plus court que celui de toute requête : une connexion qui n’aboutit pas
+            // (sous Windows, un port fermé n’est refusé qu’après plusieurs essais, vers 2 s) finit en échec de
+            // connexion, « injoignable », et non en délai de requête dépassé, « ne répond pas ».
+            .connect_timeout(connect_limit())
             .build()
             .unwrap_or_default()
     })
