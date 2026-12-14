@@ -233,6 +233,18 @@ pub fn agent_skills(root: &Path, manifest: &ModuleManifest) -> Vec<(String, Path
     found
 }
 
+/// Scripts des skills d’une page que son agent lance sans demande, comme ceux d’un skill classique : tous ceux de
+/// leurs dossiers, sauf les fichiers des fonctions du module, qui passent par Alfred (comptes, accords, journal).
+pub fn agent_skill_scripts(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
+    let functions: Vec<&PathBuf> = manifest.skill_link.iter().flat_map(|link| link.files.values()).collect();
+    agent_skills(root, manifest)
+        .iter()
+        .flat_map(|(_, dir)| crate::skills::scripts_of(dir))
+        .filter(|script| !functions.contains(&script))
+        .map(|script| script.to_string_lossy().to_string())
+        .collect()
+}
+
 fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     let Some(name) = manifest.skill.clone() else { return };
     let mut link = SkillLink::default();

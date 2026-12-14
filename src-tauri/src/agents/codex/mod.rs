@@ -81,6 +81,21 @@ fn turn_end(params: &Value) -> (Option<String>, Option<String>) {
 /// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
 /// des droits sur les dossiers avant chaque démarrage et rend Codex très lent ; le mode espace de travail le garde,
 /// car c’est lui qui borne l’agent à son dossier.
+/// Conversation de page en « Accord à chaque action », avec des dossiers accordés à son module : elle y écrit sans
+/// demande, dans le bac à sable de Codex, et nulle part ailleurs (ni le dossier du module, ni `/tmp`). Une demande de
+/// sortir du bac à sable reste une carte, sauf la CLI `alfred`. Sous Windows, le mode garde sa politique habituelle.
+fn page_policy(options: &StartOptions, windows: bool) -> Option<(Value, Value, Value)> {
+    if options.one_shot || windows || options.autonomy != Autonomy::Strict || options.work_dirs.is_empty() {
+        return None;
+    }
+    Some((
+        json!("on-request"),
+        json!("workspace-write"),
+        json!({ "type": "workspaceWrite", "writableRoots": options.work_dirs, "networkAccess": false,
+                "excludeSlashTmp": true, "excludeTmpdirEnvVar": true }),
+    ))
+}
+
 pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, windows: bool) -> (Value, Value, Value) {
     let read_only_policy = || (json!("never"), json!("read-only"), json!({ "type": "readOnly" }));
     let full = || (json!("never"), json!("danger-full-access"), json!({ "type": "dangerFullAccess" }));
@@ -547,7 +562,8 @@ impl Inner {
     }
 
     fn policy(&self) -> (Value, Value, Value) {
-        policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows))
+        page_policy(&self.options, cfg!(windows))
+            .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)))
     }
 
     fn close_approvals(&self, rpc: &Rpc, decision: Option<&str>) {
@@ -1142,6 +1158,23 @@ mod tests {
         let page = StartOptions { without_space_guide: true, ..StartOptions::default() };
         assert_eq!(session_config(&page)["project_doc_max_bytes"], 0);
         assert_eq!(session_config(&StartOptions::default()), json!({}));
+    }
+
+    /// Page en « Accord à chaque action » avec un dossier accordé : écriture sans demande dans ce dossier seul.
+    #[test]
+    fn a_page_writes_in_its_folders_only() {
+        let page = StartOptions {
+            autonomy: Autonomy::Strict,
+            cwd: "/espace/modules/rapports".into(),
+            work_dirs: vec!["/Users/a/Rapports".into()],
+            ..StartOptions::default()
+        };
+        let (approval, sandbox, turn) = page_policy(&page, false).unwrap();
+        assert_eq!((approval, sandbox), (json!("on-request"), json!("workspace-write")));
+        assert_eq!(turn["writableRoots"], json!(["/Users/a/Rapports"]));
+        assert!(page_policy(&page, true).is_none());
+        assert!(page_policy(&StartOptions { work_dirs: Vec::new(), ..page.clone() }, false).is_none());
+        assert!(page_policy(&StartOptions { autonomy: Autonomy::Auto, ..page }, false).is_none());
     }
 
     /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.

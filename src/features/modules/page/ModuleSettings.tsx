@@ -8,8 +8,10 @@
 import { useEffect, useState } from "react";
 import type { Setting, SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
+import { pickFolder } from "../../../lib/native";
 import type { ModuleSummary } from "../../../lib/types";
 import { isModuleHidden } from "../../../shell/navigationLayout";
+import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
 import { useModuleFeaturesSection } from "../../aiModels/AiModelsSettings";
@@ -19,8 +21,9 @@ import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
+import { errorMessage } from "../api";
 import { useModuleContentSections } from "../ModuleContents";
-import { useModules } from "../store";
+import { moduleActions, useModules } from "../store";
 import { openModules } from "./open";
 
 const NO_MODULES: ModuleSummary[] = [];
@@ -83,6 +86,52 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
   return useModuleContent(moduleId).sections;
 }
 
+/**
+ * Dossiers de l’ordinateur accordés au module (`folders.rs`, gardés dans la base d’Alfred, hors de l’espace) : l’agent
+ * de ses pages y lit et y écrit sans demande, et nulle part ailleurs. L’utilisateur les choisit dans le sélecteur du
+ * système ; un dossier retiré vaut dès la conversation suivante.
+ */
+function useModuleFoldersSection(moduleId: string): SettingsSection {
+  const t = useT();
+  const m = t.modules.settings;
+  const folders = useModules((state) => state.folders[moduleId]);
+  const failure = useModules((state) => state.failures.folders);
+  useEffect(() => {
+    void useModules.getState().loadFolders(moduleId);
+  }, [moduleId]);
+  const failed = (title: string) => (error: unknown) =>
+    notify({ title, description: errorMessage(error), tone: "error" });
+  const add = async () => {
+    const path = await pickFolder(m.foldersPick);
+    if (!path) return;
+    await moduleActions
+      .grantFolder(moduleId, path)
+      .then(() => useModules.getState().loadFolders(moduleId))
+      .catch(failed(m.folderNotAdded));
+  };
+  return {
+    id: "folders",
+    title: m.foldersTitle,
+    description: failure && !folders ? failure : m.foldersHint,
+    actions: [{ id: "add", label: m.addFolder, onPress: () => void add() }],
+    isLoading: folders === undefined && !failure,
+    emptyMessage: m.noFolder,
+    settings: (folders ?? []).map((folder) => ({
+      id: `folder:${folder.id}`,
+      type: "item" as const,
+      label: folder.label,
+      code: folder.path,
+      actions: [
+        {
+          id: "remove",
+          label: m.removeFolder,
+          onPress: () => void moduleActions.revokeFolder(moduleId, folder.id).catch(failed(m.folderNotRemoved)),
+        },
+      ],
+    })),
+  };
+}
+
 /** Son skill (et d’où il vient), puis sa mise en route et sa fiche dans Plugins. */
 function useModuleSetupSection(moduleId: string): SettingsSection {
   const t = useT();
@@ -142,9 +191,10 @@ export function useModulePageSections(moduleId: string): SettingsSection[] {
   const ai = useModuleAiSection(moduleId, useAgentChoiceRow());
   const features = useModuleFeaturesSection(moduleId);
   const setup = useModuleSetupSection(moduleId);
+  const folders = useModuleFoldersSection(moduleId);
   const content = useModuleContent(moduleId);
   if (content.editing) return content.sections;
   // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
   const hasFeatures = (features.settings?.length ?? 0) > 0 || Boolean(features.content) || features.isLoading;
-  return [ai, ...(hasFeatures ? [features] : []), ...content.sections, setup];
+  return [ai, ...(hasFeatures ? [features] : []), ...content.sections, folders, setup];
 }

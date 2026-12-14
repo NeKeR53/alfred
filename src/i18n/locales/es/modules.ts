@@ -34,6 +34,15 @@ export const modules: typeof reference = {
     cardHint: "Versión, actualizaciones, publicación, uso compartido y retirada del módulo.",
     openCard: "Abrir la ficha",
     groupTitle: "Módulos",
+    foldersTitle: "Carpetas del ordenador",
+    foldersHint:
+      "El agente de las páginas de este módulo lee y escribe en estas carpetas sin preguntarle, y en ningún otro sitio.",
+    addFolder: "Añadir una carpeta",
+    foldersPick: "Carpeta para este módulo",
+    noFolder: "Ninguna carpeta. El agente de la página solo escribe en su carpeta de trabajo, con su permiso.",
+    removeFolder: "Quitar",
+    folderNotAdded: "Carpeta no añadida",
+    folderNotRemoved: "Carpeta no quitada",
   },
   tabs: {
     modules: (count: number | undefined) => (count === undefined ? "Módulos" : `Módulos (${count})`),

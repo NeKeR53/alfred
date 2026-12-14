@@ -861,6 +861,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "folders.list" => Some(arg::<String>(args, "module").and_then(|module| list(state, &module)).map(|folders| json!(folders))),
         // Réglages › Accès : les dossiers de tous les modules de l’espace ouvert.
         "folders.listAll" => Some(list_all(state).map(|folders| json!(folders))),
+        // Fiche du module : l’utilisateur choisit un dossier dans le sélecteur du système ; c’est son accord.
+        "folders.grant" => Some((|| {
+            let module: String = arg(args, "module")?;
+            let path: String = arg(args, "path")?;
+            grant(state, &module, Path::new(&path), None, "user").map(|folder| json!(folder))
+        })()),
         "folders.revoke" => Some((|| {
             let module: String = arg(args, "module")?;
             revoke(state, &module, &arg::<String>(args, "folder")?)?;

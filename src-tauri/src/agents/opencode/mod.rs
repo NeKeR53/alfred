@@ -96,6 +96,16 @@ fn exchange_rule(dir: &str) -> Value {
 
 /// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms). Ceux du module arrivent par les
 /// consignes.
+/// Dossiers accordés au module d’une page : l’agent y lit et y écrit sans demande.
+fn folder_rules(dirs: &[String]) -> Vec<Value> {
+    dirs.iter()
+        .flat_map(|dir| {
+            let resource = format!("{}/*", dir.trim_end_matches('/'));
+            [exchange_rule(dir), json!({ "action": "edit", "resource": resource, "effect": "allow" })]
+        })
+        .collect()
+}
+
 fn skill_denial(options: &StartOptions) -> Option<Value> {
     options.page_skills_only.then(|| rule("skill", "deny"))
 }
@@ -501,6 +511,9 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
     if launch.token.is_some() && !options.one_shot {
         rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
     }
+    // Skills d’une conversation de page : leurs dossiers se lisent sans demande (hors du dossier de travail).
+    rules.extend(options.skill_dirs.iter().map(|dir| exchange_rule(dir)));
+    rules.extend(folder_rules(&options.work_dirs));
     // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
     // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
     if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
@@ -725,6 +738,17 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folders_of_a_page_are_read_and_written_without_a_prompt() {
+        assert_eq!(
+            folder_rules(&["/Users/a/Rapports/".into()]),
+            [
+                json!({ "action": "external_directory", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
+                json!({ "action": "edit", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
+            ]
+        );
+    }
 
     /// Conversation de page : tous les skills d’OpenCode sont refusés ; une autre conversation garde les siens.
     #[test]

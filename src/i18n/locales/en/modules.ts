@@ -35,6 +35,15 @@ export const modules: typeof reference = {
     cardHint: "Version, updates, publishing, sharing and removal of the module.",
     openCard: "Open the card",
     groupTitle: "Modules",
+    foldersTitle: "Folders on this computer",
+    foldersHint:
+      "The agent of this module’s pages reads and writes in these folders without asking you, and nowhere else.",
+    addFolder: "Add a folder",
+    foldersPick: "Folder for this module",
+    noFolder: "No folder. The page agent writes only in its working folder, with your approval.",
+    removeFolder: "Remove",
+    folderNotAdded: "Folder not added",
+    folderNotRemoved: "Folder not removed",
   },
   tabs: {
     modules: (count: number | undefined) => (count === undefined ? "Modules" : `Modules (${count})`),
