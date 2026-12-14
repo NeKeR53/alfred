@@ -226,6 +226,8 @@ export interface Snapshot {
   accent: string | null;
   sections: ResolvedSection[];
   settingsPages: ResolvedPage[];
+  /** Vues de conversation des modules (`placement: { kind: "conversation" }`), ouvertes par l’agent. */
+  conversationViews?: ResolvedPage[];
   modules: ModuleSummary[];
   functions: ResolvedFunction[];
   bindings: Record<string, string>;
@@ -271,7 +273,11 @@ export interface Layout {
   overrides?: Record<string, Override>;
 }
 
-export type Placement = { kind: "tab"; section: string } | { kind: "panel"; page: string } | { kind: "settings" };
+export type Placement =
+  | { kind: "tab"; section: string }
+  | { kind: "panel"; page: string }
+  | { kind: "settings" }
+  | { kind: "conversation" };
 
 export type PlaceTarget =
   | { kind: "menu"; label: string; icon?: string; color?: string }

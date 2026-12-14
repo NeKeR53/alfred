@@ -511,6 +511,8 @@ export const es: AlfredMessages = {
       skills: "Skills",
       accounts: "Cuentas y claves",
       marketplaces: "Marketplaces",
+      catalog: "Catálogo",
+      activity: "Actividad",
       space: "General",
       appearance: "Apariencia y menú",
       agents: "Agente",
@@ -567,6 +569,16 @@ export const es: AlfredMessages = {
       ],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    activity: {
+      description: "Lo que funciona para usted y lo que necesita un gesto.",
+      summary: (fail: number, run: number, ok: number) =>
+        [fail ? `${fail} con error` : "", run ? `${run} en curso` : "", `${ok} en orden`].filter(Boolean).join(" · "),
+      attention: "Para revisar",
+      attentionEmpty: "Nada que revisar.",
+      automatic: "Lo que funciona solo",
+      automaticEmpty: "Aún no hay nada que funcione solo.",
+      readFailed: "La actividad no se pudo leer por completo",
+    },
     todo: {
       description: "Lo que falta para que todo funcione.",
       empty: "Todo está listo.",

@@ -18,6 +18,7 @@ import { inTauri, pickFolder } from "../../lib/native";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { errorMessage } from "../aiModels/api";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { useVoice } from "../voice/store";
@@ -41,6 +42,7 @@ import {
   trimComposerReferences,
 } from "./lib/composerReferences";
 import type { Conversation, UserMessage } from "./model";
+import { applyModuleAgent } from "./moduleAgent";
 import { rememberPageChoice } from "./pageChoices";
 import { AgentChoice } from "./panel/AgentChoice";
 import { ChoicePicker } from "./panel/ChoicePicker";
@@ -84,6 +86,9 @@ function ConversationOptions({
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
     <ChatOptions label={c.settings} start={status}>
+      {conversation.origin ? null : (
+        <ModuleChoice conversation={conversation} disabled={locked || responding || started} />
+      )}
       <AgentChoice
         value={{ provider: conversation.provider, model: conversation.model, effort: conversation.effort }}
         cwd={conversation.cwd || spaceDir}
@@ -121,6 +126,46 @@ function ConversationOptions({
         }}
       />
     </ChatOptions>
+  );
+}
+
+/**
+ * Module de la conversation Alfred, avant le premier message : l’agent travaille alors avec ses skills, ses fonctions
+ * et ses vues (`Conversation.module`). Fixé une fois la conversation lancée.
+ */
+function ModuleChoice({ conversation, disabled }: { conversation: Conversation; disabled: boolean }) {
+  const t = useT();
+  const update = useAgents((state) => state.update);
+  const modules = useShell((state) => state.snapshot?.modules);
+  const choices = useMemo(
+    () => [
+      { value: "", label: t.agent.views.noModule },
+      ...(modules ?? [])
+        .filter((module) => !module.hidden || module.id === conversation.module)
+        .map((module) => ({ value: module.id, label: module.name || module.id })),
+    ],
+    [modules, conversation.module, t],
+  );
+  if (!conversation.module && choices.length < 2) return null;
+  return (
+    <ChoicePicker
+      name={t.agent.views.module}
+      value={conversation.module ?? ""}
+      choices={choices}
+      placeholder={conversation.module ?? t.agent.views.noModule}
+      disabled={disabled}
+      onChange={(value) => {
+        update(conversation.id, { module: value || undefined });
+        if (value)
+          applyModuleAgent(conversation.id, value).catch((error) =>
+            notify({
+              title: messages().modules.moduleAgent.notApplied,
+              description: errorMessage(error),
+              tone: "error",
+            }),
+          );
+      }}
+    />
   );
 }
 

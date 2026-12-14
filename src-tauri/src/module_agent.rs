@@ -171,6 +171,37 @@ pub fn apply(
 }
 
 /// `moduleAgent.status` : ce que le module impose, et l’autorisation que l’utilisateur a acceptée.
+fn autonomy_id(autonomy: Autonomy) -> &'static str {
+    match autonomy {
+        Autonomy::Strict => "strict",
+        Autonomy::Workspace => "workspace",
+        Autonomy::Ask => "ask",
+        Autonomy::Auto => "auto",
+    }
+}
+
+/// Réglages d’une conversation liée à un module, après ce qu’il impose : rendus par `agentModules.bind` pour que
+/// l’interface montre ce que la session prendra. Une autorisation plus large sans accord n’est pas prise : elle revient
+/// dans `awaiting`, et le choix de l’utilisateur reste. Sans harnais demandé, rien à résoudre.
+pub fn resolve(state: &AppState, module: &str, args: &Value) -> AppResult<Value> {
+    let Some(mut provider) = crate::error::opt_arg::<Provider>(args, "provider")? else { return Ok(Value::Null) };
+    let mut model: Option<String> = crate::error::opt_arg(args, "model")?;
+    let mut effort: Option<String> = crate::error::opt_arg(args, "effort")?;
+    let mut autonomy: Autonomy = crate::error::opt_arg(args, "autonomy")?.unwrap_or_default();
+    let requested = autonomy;
+    apply(state, module, &mut provider, &mut model, &mut effort, &mut autonomy)?;
+    let wanted = state.space()?.module(module).ok().and_then(|manifest| manifest.agent.autonomy);
+    let awaiting =
+        wanted.filter(|wanted| parse(wanted).is_some_and(|forced| forced != autonomy && rank(forced) > rank(requested)));
+    Ok(json!({
+        "provider": provider.id(),
+        "model": model,
+        "effort": effort,
+        "autonomy": autonomy_id(autonomy),
+        "awaiting": awaiting,
+    }))
+}
+
 fn status(state: &AppState, args: &Value) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
     let manifest = state.space()?.module(&module)?;
@@ -325,5 +356,32 @@ mod tests {
         };
         let found = problems(&manifest);
         assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    /// `agentModules.bind` rend les réglages que la session prendra : un élargissement sans accord attend.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn binding_a_conversation_applies_the_module_agent_and_waits_for_consent() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let menu = crate::space::PlaceTarget::Menu { label: "Large".into(), icon: None, color: None };
+        let page = state.space().unwrap().place_page("Large", None, "", &menu, None).unwrap();
+        let mut manifest = state.space().unwrap().module(&page.module).unwrap();
+        manifest.agent = ModuleAgent {
+            autonomy: Some("ask".into()),
+            provider: Some("codex".into()),
+            model: Some("gpt-5".into()),
+            ..Default::default()
+        };
+        state.space().unwrap().write_module(&manifest).unwrap();
+        let args = json!({ "conversation": "c1", "module": page.module, "provider": "claude", "model": "opus", "autonomy": "strict" });
+        let bound = crate::clients::testing::invoke(&state, "agentModules.bind", args.clone()).await.unwrap();
+        let agent = &bound["agent"];
+        assert_eq!(agent["provider"], json!("codex"), "{bound}");
+        assert_eq!(agent["model"], json!("gpt-5"), "{bound}");
+        assert_eq!(agent["autonomy"], json!("strict"), "sans accord, l’élargissement n’est pas pris : {bound}");
+        assert_eq!(agent["awaiting"], json!("ask"), "{bound}");
+        set_consent(&state, &page.module, Some("ask")).unwrap();
+        let bound = crate::clients::testing::invoke(&state, "agentModules.bind", args).await.unwrap();
+        assert_eq!(bound["agent"]["autonomy"], json!("ask"), "{bound}");
+        assert_eq!(bound["agent"]["awaiting"], Value::Null, "{bound}");
     }
 }

@@ -523,6 +523,8 @@ export const fr = {
       skills: "Skills",
       accounts: "Comptes et clés",
       marketplaces: "Marketplaces",
+      catalog: "Catalogue",
+      activity: "Activité",
       space: "Général",
       appearance: "Apparence et menu",
       agents: "Agent",
@@ -579,6 +581,16 @@ export const fr = {
       ],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    activity: {
+      description: "Ce qui tourne pour vous, et ce qui demande un geste.",
+      summary: (fail: number, run: number, ok: number) =>
+        [fail ? `${fail} en échec` : "", run ? `${run} en cours` : "", `${ok} en ordre`].filter(Boolean).join(" · "),
+      attention: "À regarder",
+      attentionEmpty: "Rien à regarder.",
+      automatic: "Ce qui tourne seul",
+      automaticEmpty: "Rien ne tourne seul pour l’instant.",
+      readFailed: "L’activité n’a pas pu être lue entièrement",
+    },
     todo: {
       description: "Ce qui manque pour que tout marche.",
       empty: "Tout est prêt.",

@@ -127,6 +127,15 @@ export const agent: typeof reference = {
     agentConversation: (model: string) => `Agent-Unterhaltung über ${model}`,
     agentConversationFailed: (model: string, error: string) => `Agent-Unterhaltung über ${model}: ${error}`,
   },
+  views: {
+    fromView: (title: string) => `Aus der Ansicht „${title}“`,
+    fromViewDetail: (title: string, view: string) =>
+      `Nachricht, gesendet durch eine Aktion der Ansicht „${title}“ (${view}), im Namen des Benutzers.`,
+    missing: (title: string) => `Die Ansicht „${title}“ ist nicht mehr im Arbeitsbereich`,
+    missingDescription: "Das Modul, das sie bereitstellte, wurde entfernt oder deklariert sie nicht mehr.",
+    module: "Modul",
+    noModule: "Kein Modul",
+  },
   modulePage: {
     folderOf: (title: string) => `Ordner für „${title}“`,
     folderNotGranted: "Ordner nicht freigegeben",
@@ -352,10 +361,10 @@ export const agent: typeof reference = {
     done: (done: number, total: number) => `${done} von ${total}`,
   },
   pdf: {
-    unavailable: "PDF-Vorschau nicht verfügbar",
-    notRead: "Das PDF konnte nicht gelesen werden.",
+    unavailable: "Vorschau nicht verfügbar",
+    notRead: "Das Dokument konnte nicht gelesen werden.",
     fileNotRead: "Die Datei konnte nicht gelesen werden.",
-    reading: "PDF wird gelesen…",
+    reading: "Dokument wird gelesen…",
   },
   files: {
     attachedImages: "Angehängte Bilder",

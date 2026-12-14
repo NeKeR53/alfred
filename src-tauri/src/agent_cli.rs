@@ -392,6 +392,10 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     if name == "theme" && positional.len() == 2 && !flags.contains_key("name") && !args.contains_key("name") {
         flags.insert("name".into(), Value::String(positional.pop().unwrap_or_default()));
     }
+    // `alfred view open presentations/apercu` : la valeur après l’action est la vue.
+    if name == "view" && positional.len() == 2 && !flags.contains_key("view") && !args.contains_key("view") {
+        flags.insert("view".into(), Value::String(positional.pop().unwrap_or_default()));
+    }
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
             "Trop d’arguments sans nom pour `{name}` ({}). Usage : {}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.",
@@ -436,8 +440,8 @@ fn summary(description: &str, limit: usize) -> String {
 fn short_help(state: &AppState, conversation: &str) -> String {
     let mut lines = vec![
         "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
-        "Par où commencer : `alfred guide <intention>` donne les étapes et les commandes exactes de ta tâche ; `alfred guide` liste les intentions.".to_string(),
-        "Lire des données : `alfred api` (les fonctions, ou les modules quand il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` qui enchaîne les appels.".to_string(),
+        "D’abord : `alfred guide <intention>` donne les étapes et les commandes exactes ; `alfred guide` liste les intentions.".to_string(),
+        "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string(),
         String::new(),
     ];
     for tool in crate::agent_tools::tools(state, conversation) {

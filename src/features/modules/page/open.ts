@@ -50,9 +50,19 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
     ...(options.entry && tab !== "mine" && tab !== "installed" ? { [tab]: options.entry } : {}),
   }));
   const shell = useShell.getState();
-  // Depuis les Réglages, une liste y reste : la même est dans leur groupe Plugins (rubrique `plugins:<onglet>`).
-  if (shell.view.kind === "settings" && !options.module) {
-    shell.setActiveTab(SETTINGS_SECTION, `plugins:${tab === "mine" ? "installed" : tab}`);
+  // Les Réglages n’ont que le Catalogue et la page d’usage de chaque module ; le reste est la création, sur la page
+  // Plugins, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
+  const creator = shell.profile === "creator";
+  if (tab === "catalog" && (shell.view.kind === "settings" || !creator)) {
+    if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
+    shell.setActiveTab(SETTINGS_SECTION, "plugins:catalog");
+    return;
+  }
+  if (!creator) {
+    if (options.module) {
+      if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
+      shell.setActiveTab(SETTINGS_SECTION, `module:${options.module}`);
+    }
     return;
   }
   shell.setView({ kind: "modules" });

@@ -101,6 +101,7 @@ export const modules = {
     readOnly: "Ce module vient d’un marketplace : son agent se règle chez son auteur.",
     notSaved: "Agent du module non enregistré",
     notRead: "Accord du module non lu",
+    notApplied: "Agent du module non appliqué",
   },
   summary: {
     toConfigure: (count: number) => `${count} à configurer`,

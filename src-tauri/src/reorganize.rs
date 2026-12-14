@@ -249,7 +249,7 @@ fn rewrite_manifest(
         match &mut page.placement {
             Placement::Tab { section } => swap(section),
             Placement::Panel { page } => swap(page),
-            Placement::Settings => {}
+            Placement::Settings | Placement::Conversation => {}
         }
         page.uses.functions.iter_mut().for_each(&mut swap);
         if let Some(agent) = &mut page.agent {

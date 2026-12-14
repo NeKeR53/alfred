@@ -657,6 +657,9 @@ pub enum Placement {
     Panel { page: String },
     /// Onglet des Réglages.
     Settings,
+    /// Vue de conversation : un panneau que l’agent ouvre à droite d’une conversation Alfred (`alfred view open`),
+    /// jamais placé dans le menu (`conversation_views.rs`).
+    Conversation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -886,6 +889,8 @@ pub struct Snapshot {
     pub accent: Option<String>,
     pub sections: Vec<ResolvedSection>,
     pub settings_pages: Vec<ResolvedPage>,
+    /// Vues de conversation des modules (`placement: { kind: "conversation" }`), ouvertes par l’agent.
+    pub conversation_views: Vec<ResolvedPage>,
     pub modules: Vec<ModuleSummary>,
     pub functions: Vec<ResolvedFunction>,
     pub bindings: BTreeMap<String, String>,
@@ -1073,6 +1078,8 @@ pub enum PlaceTarget {
     Tab { section: String },
     Panel { page: String },
     Settings,
+    /// Vue de conversation du module `module` de `place_page` : ouverte par l’agent à droite d’une conversation.
+    Conversation,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1458,6 +1465,12 @@ impl Space {
                     }
                 };
                 (module, Placement::Settings)
+            }
+            PlaceTarget::Conversation => {
+                let id = module_hint.ok_or_else(|| {
+                    AppError::new("Une vue de conversation appartient à un module : indique `module`.")
+                })?;
+                (self.writable_module(id)?, Placement::Conversation)
             }
         };
 
@@ -2008,6 +2021,7 @@ impl Space {
         }
 
         let mut settings_pages = Vec::new();
+        let mut conversation_views = Vec::new();
         for (page, placement) in &pages {
             match placement {
                 Placement::Tab { section } => match sections.iter_mut().find(|candidate| &candidate.id == section) {
@@ -2018,6 +2032,7 @@ impl Space {
                     }),
                 },
                 Placement::Settings => settings_pages.push(page.clone()),
+                Placement::Conversation => conversation_views.push(page.clone()),
                 Placement::Panel { .. } => {}
             }
         }
@@ -2125,6 +2140,7 @@ impl Space {
             accent: manifest.accent,
             sections,
             settings_pages,
+            conversation_views,
             modules: summaries(&modules, &module_hidden, |id| code_fingerprint(&self.module_dir(id))),
             functions,
             bindings: manifest.bindings,

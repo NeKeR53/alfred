@@ -127,6 +127,15 @@ export const agent: typeof reference = {
     agentConversation: (model: string) => `Conversazione d’agente tramite ${model}`,
     agentConversationFailed: (model: string, error: string) => `Conversazione d’agente tramite ${model}: ${error}`,
   },
+  views: {
+    fromView: (title: string) => `Dalla vista «${title}»`,
+    fromViewDetail: (title: string, view: string) =>
+      `Messaggio inviato da un’azione della vista «${title}» (${view}), a nome dell’utente.`,
+    missing: (title: string) => `La vista «${title}» non è più nello spazio`,
+    missingDescription: "Il modulo che la forniva è stato rimosso o non la dichiara più.",
+    module: "Modulo",
+    noModule: "Nessun modulo",
+  },
   modulePage: {
     folderOf: (title: string) => `Cartella di «${title}»`,
     folderNotGranted: "Cartella non concessa",
@@ -351,10 +360,10 @@ export const agent: typeof reference = {
     done: (done: number, total: number) => `${done} su ${total}`,
   },
   pdf: {
-    unavailable: "Anteprima PDF non disponibile",
-    notRead: "Non è stato possibile leggere il PDF.",
+    unavailable: "Anteprima non disponibile",
+    notRead: "Non è stato possibile leggere il documento.",
     fileNotRead: "Non è stato possibile leggere il file.",
-    reading: "Lettura del PDF…",
+    reading: "Lettura del documento…",
   },
   files: {
     attachedImages: "Immagini allegate",

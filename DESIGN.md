@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 2.17.0
+### Catalogue de socle-ui 2.19.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -405,7 +405,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `DatePicker` | Composant | `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention. `DateRangePicker` saisit une période : du 3 au 24 novembre. | `docs/alfred/socle/specs/DatePicker.md` |
 | `DescriptionList` | Composant | Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale. | `docs/alfred/socle/specs/DescriptionList.md` |
 | `DiffView` | Composant | Différences entre deux versions d'un texte (code, Markdown, configuration), ou lecture d'un diff unifié (`git diff`, `diff -u`). `DiffStat` montre seul les compteurs « +12 −3 » (D-290). | `docs/alfred/socle/specs/DiffView.md` |
-| `DocumentViewer` | Composant | Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js) ou image (D-310). | `docs/alfred/socle/specs/DocumentViewer.md` |
+| `DocumentViewer` | Composant | Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image (D-310), document Word (.docx), présentation PowerPoint (.pptx) ou classeur (.xlsx, .ods), dessinés par le moteur `socle-ui/office` (D-645). | `docs/alfred/socle/specs/DocumentViewer.md` |
 | `DragHandle` | Composant | Poignée qui déplace un élément dans une vue que l'app dessine : une carte d'un tableau en colonnes, une ligne d'une liste ordonnée par l'app. On la glisse à la souris ou au doigt, ou on la saisit au clavier. Socle ne déplace rien : l'app suit le pointeur, choisit la place et enregistre ; la poignée porte l'apparence, le clavier et les annonces (D-492). | `docs/alfred/socle/specs/DragHandle.md` |
 | `DropdownMenu` | Composant | Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ». Il s'ouvre aussi au clic droit sur une zone (menu contextuel), au point du clic (D-327). | `docs/alfred/socle/specs/DropdownMenu.md` |
 | `EmptyState` | Composant | Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément. | `docs/alfred/socle/specs/EmptyState.md` |

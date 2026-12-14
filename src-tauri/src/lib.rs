@@ -57,6 +57,7 @@ mod module_search;
 mod module_semantic;
 mod modules_overview;
 mod agent_pages;
+mod conversation_views;
 mod agent_tools;
 mod menu;
 mod menu_sections;

@@ -29,7 +29,7 @@ import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
 import { ModuleCreationContent } from "./ModuleCreation";
-import { useModulesPage } from "./open";
+import { openModules, useModulesPage } from "./open";
 
 /**
  * Les réglages d’un module vivent dans Réglages, groupe « Modules », une page par module : son modèle d’IA, les
@@ -341,24 +341,24 @@ const plugin = (module: string, name: string) =>
     status: { label: "Actif", tone: "success" },
   }) as unknown as ModuleOverview;
 
-it("les listes de Plugins sont dans les Réglages : une rubrique pleine par liste, avec sa fiche", async () => {
-  const user = userEvent.setup();
-  useModules.setState({
-    overview: [plugin("reunions", "Réunions"), plugin("crm", "CRM")],
-  });
-  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:installed" } });
+it("groupe Modules des Réglages : le Catalogue, l’Activité, puis une page par module ; rien de la création", async () => {
+  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
-  expect(within(nav).getByText("Plugins")).toBeInTheDocument();
+  const labels = [...nav.querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
+  expect(labels.slice(labels.indexOf("Catalogue"))).toEqual(["Catalogue", "Activité", "CRM", "Réunions"]);
   for (const label of ["Modules installés", "Skills", "Comptes et clés", "Marketplaces"])
-    expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
-  // La liste de la page Plugins, sur toute la rubrique ; l’onglet suit la rubrique.
-  const region = await screen.findByRole("region", { name: "Modules installés" });
-  expect(useModulesPage.getState().tab).toBe("installed");
-  await user.click(await within(region).findByText("CRM"));
-  // Un clic ouvre la page de création du module, dans la page Plugins : elle n’a pas sa place dans les Réglages.
-  await waitFor(() => expect(useModulesPage.getState().opened).toBe("crm"));
-  expect(useShell.getState().view).toEqual({ kind: "modules" });
+    expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
+  // Le Catalogue : la liste des marketplaces, sur toute la rubrique.
+  expect(await screen.findByRole("region", { name: "Catalogue" })).toBeInTheDocument();
+  expect(useModulesPage.getState().tab).toBe("catalog");
+});
+
+it("profil utilisateur : un module s’ouvre sur sa page des Réglages, jamais sur Plugins", () => {
+  useShell.setState({ profile: "user", view: { kind: "agent" } });
+  openModules({ module: "crm" });
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:crm");
 });
 
 it("l’autorisation de l’agent du module : imposée plus large, elle attend l’accord, puis se montre grisée", async () => {

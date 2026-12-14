@@ -939,6 +939,17 @@ Conversations par document : une page qui ouvre des documents (notes, contrats, 
 
 Alfred pose la vue au-dessus du cadre : la page ne la dessine pas, ne lit pas la saisie, ne donne aucun accord. Une page ne voit que ses conversations. `ai.sendToAgent` et `ai.watch` refusent ces conversations : l’utilisateur seul y parle. `onOpen` de `AgentConversation` reçoit l’autre conversation à montrer : née de « Repartir d’ici » ou de « Nouvelle conversation » (même agent, même document), ou reprise dans « Conversations de la page », l’historique rangé par document que la vue offre toujours ; `onOpenDocument` reçoit alors le document à rouvrir. Huit emplacements par page au plus. Pas depuis une fonction.
 
+### Vues de conversation : `useConversationView`, `conversation.send`
+
+```ts
+useConversationView<T>(): { conversation: string | null; data: T | null | undefined };
+conversation.send(text: string): Promise<void>; // vue de conversation, sur un geste de l’utilisateur
+```
+
+Une page placée `{ "kind": "conversation" }` est une **vue de conversation** : pas d’entrée du menu, pas d’onglet. L’agent l’ouvre à droite d’une conversation d’Alfred, avec des données que le module définit : `alfred view open <module>/<vue> --data '{"fichier": "f_…"}'` (100 Ko au plus ; passe un identifiant de fichier, pas son contenu). La vue est un cadre isolé comme un panneau : elle se dessine dans un `Drawer`, lit `data` avec `useConversationView()` (à jour à chaque nouvel envoi de l’agent) et `usePageContext().conversation` (`{ id }`). Elle est enregistrée avec la conversation et revient quand l’utilisateur la rouvre ; il la ferme et la rouvre lui-même avec le bouton du panneau.
+
+Ses actions font un geste local (`files.open`, `files.export`), appellent une fonction du module (`functions.call`), ou parlent à l’agent : `conversation.send(text)` envoie `text` au nom de l’utilisateur, comme s’il l’avait tapé, marqué « Depuis la vue … » ; refusé hors d’une vue de conversation. Une conversation liée à un module (choisi sous la saisie) n’ouvre que les vues de ce module. Marche à suivre et exemple complet (PowerPoint) : `alfred guide vue`.
+
 ### `voice` : lire à voix haute et dicter
 
 ```ts
@@ -1336,7 +1347,7 @@ useFileDrop(options: { accept?: string[]; onFiles: (files: FileInfo[]) => void; 
 
 Alfred range les fichiers du module hors de l’espace versionné (`.alfred/files/<module>/`), les copie avec les sauvegardes et les supprime avec le module. Chaque module ne voit que les siens. 50 Mo par fichier ; `mime` se déduit de l’extension du nom. Garde l’`id` dans une table du module pour relier le fichier à une ligne (une facture, un ticket). `files.open` montre dans le Finder, au lieu de l’ouvrir, un fichier qui s’exécuterait (script, application).
 
-Pour afficher un fichier du module (PDF, image), `DocumentViewer` de `socle-ui` reçoit ses octets : `const { info, data } = await files.read(id)`, puis `<DocumentViewer label={info.name} data={Uint8Array.from(atob(data), (c) => c.charCodeAt(0))} name={info.name} type={info.mime} loadPdf={loadPdf} onDownload={() => files.export(id)} />` (`loadPdf` de `@alfred/sdk` ; DESIGN.md, section 8). Un texte Markdown s’affiche avec `Markdown` de `socle-ui/markdown`.
+Pour afficher un fichier du module (PDF, image, document Word, présentation PowerPoint, classeur .xlsx ou .ods), `DocumentViewer` de `socle-ui` reçoit ses octets : `const { info, data } = await files.read(id)`, puis `<DocumentViewer label={info.name} data={Uint8Array.from(atob(data), (c) => c.charCodeAt(0))} name={info.name} type={info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(id)} />` (`loadPdf` et `loadOffice` de `@alfred/sdk` ; DESIGN.md, section 8). Un texte Markdown s’affiche avec `Markdown` de `socle-ui/markdown`.
 
 ```tsx
 import { db, files, shell } from "@alfred/sdk";

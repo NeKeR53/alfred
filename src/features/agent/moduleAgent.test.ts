@@ -15,7 +15,13 @@ vi.mock("../../lib/native", async (importOriginal) => ({
 }));
 
 import { useShell } from "../../shell/store";
-import { moduleAgentDefaults, resolveModuleAgent, setImposedAgent, useModuleAgentConsents } from "./moduleAgent";
+import {
+  applyModuleAgent,
+  moduleAgentDefaults,
+  resolveModuleAgent,
+  setImposedAgent,
+  useModuleAgentConsents,
+} from "./moduleAgent";
 import { useModuleModels } from "./moduleModel";
 import { useAgents } from "./store";
 
@@ -150,4 +156,19 @@ it("le créateur impose l’agent : effet immédiat, retour si le cœur refuse",
   native.invoke.mockRejectedValueOnce(new Error("refusé"));
   await expect(setImposedAgent("pptx", {})).rejects.toThrow("refusé");
   expect(useShell.getState().snapshot?.modules[0]?.agent).toEqual({ autonomy: "ask", provider: "claude" });
+});
+
+it("choisir un module dans la saisie donne à la conversation l’agent de ce module", async () => {
+  snapshotWith({ provider: "codex", model: "gpt-5", effort: "high", autonomy: "strict" });
+  useAgents.setState({ loaded: {}, headers: [], runtime: {}, activeId: null, ready: true, follow: {} });
+  const id = useAgents.getState().create({ provider: "claude", model: "sonnet", autonomy: "ask" }).id;
+  useAgents.getState().update(id, { module: "pptx", sessionId: "ancienne" });
+  await applyModuleAgent(id, "pptx");
+  const conversation = useAgents.getState().loaded[id]!;
+  expect(conversation).toMatchObject({ provider: "codex", model: "gpt-5", effort: "high", autonomy: "strict" });
+  expect(conversation.sessionId).toBeUndefined();
+  // Un module changé pendant la lecture garde son propre choix.
+  useAgents.getState().update(id, { module: undefined, provider: "claude", model: "sonnet", autonomy: "ask" });
+  await applyModuleAgent(id, "pptx");
+  expect(useAgents.getState().loaded[id]).toMatchObject({ provider: "claude", autonomy: "ask" });
 });

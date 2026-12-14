@@ -127,6 +127,15 @@ export const agent = {
     agentConversation: (model: string) => `Conversation d’agent via ${model}`,
     agentConversationFailed: (model: string, error: string) => `Conversation d’agent via ${model} : ${error}`,
   },
+  views: {
+    fromView: (title: string) => `Depuis la vue « ${title} »`,
+    fromViewDetail: (title: string, view: string) =>
+      `Message envoyé par une action de la vue « ${title} » (${view}), au nom de l’utilisateur.`,
+    missing: (title: string) => `La vue « ${title} » n’est plus dans l’espace`,
+    missingDescription: "Le module qui la fournissait a été retiré ou ne la déclare plus.",
+    module: "Module",
+    noModule: "Sans module",
+  },
   modulePage: {
     folderOf: (title: string) => `Dossier de « ${title} »`,
     folderNotGranted: "Dossier non accordé",
@@ -351,10 +360,10 @@ export const agent = {
     done: (done: number, total: number) => `${done} sur ${total}`,
   },
   pdf: {
-    unavailable: "Aperçu PDF indisponible",
-    notRead: "Le PDF n’a pas pu être lu.",
+    unavailable: "Aperçu indisponible",
+    notRead: "Le document n’a pas pu être lu.",
     fileNotRead: "Le fichier n’a pas pu être lu.",
-    reading: "Lecture du PDF…",
+    reading: "Lecture du document…",
   },
   files: {
     attachedImages: "Images jointes",

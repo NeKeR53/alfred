@@ -29,7 +29,7 @@ const GUIDES: [(&str, &str); 8] = [
 /// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
 /// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
 /// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
-pub const MARCHES: [(&str, &str); 14] = [
+pub const MARCHES: [(&str, &str); 15] = [
     ("page", include_str!("../../docs/espace/marches/page.md")),
     ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
     ("deboguer", include_str!("../../docs/espace/marches/deboguer.md")),
@@ -44,13 +44,14 @@ pub const MARCHES: [(&str, &str); 14] = [
     ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),
     ("module-skill", include_str!("../../docs/espace/marches/module-skill.md")),
     ("theme", include_str!("../../docs/espace/marches/theme.md")),
+    ("vue", include_str!("../../docs/espace/marches/vue.md")),
 ];
 
 /// Repère d’AGENTS.md remplacé, à l’écriture dans l’espace, par l’index des marches à suivre.
 const MARCHES_INDEX: &str = "<!-- MARCHES -->";
 
 /// Autres mots qui désignent une intention, pour `alfred guide <mots de la demande>`.
-const ALIASES: [(&str, &str); 14] = [
+const ALIASES: [(&str, &str); 15] = [
     ("page", "nouvelle ecran onglet panneau liste tableau bord vue"),
     ("reglages", "reglage settings parametres preference preferences"),
     ("deboguer", "debug bug erreur marche plante vide fausse logs journal console echoue"),
@@ -65,6 +66,7 @@ const ALIASES: [(&str, &str); 14] = [
     ("supprimer", "suppression effacer enlever masquer"),
     ("module-skill", "skill skills securite compte comptes coffre"),
     ("theme", "themes couleur couleurs apparence palette sombre nuit arrondi arrondis police polices look"),
+    ("vue", "vues apercu visualisation conversation droite powerpoint presentation"),
 ];
 
 fn title(text: &str) -> &str {

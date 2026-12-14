@@ -36,7 +36,7 @@ pub(crate) fn reaches(scope: Option<&AgentScope>, reference: &str) -> bool {
 /// Outil de construction ou de lecture permis à une conversation de ce périmètre : une page agent n’a que son plan et
 /// ses fonctions.
 fn scoped_tool(scope: &AgentScope, name: &str) -> bool {
-    if scope.only { name == "plan" } else { SCOPED_TOOLS.contains(&name) }
+    if scope.only { name == "plan" || name == "view" } else { SCOPED_TOOLS.contains(&name) }
 }
 
 /// Outils qu’une conversation lancée par un module peut utiliser : rien qui change la structure de l’espace ni qui
@@ -47,7 +47,7 @@ const IMAGE_KEY: &str = crate::agent_cli::IMAGE_KEY;
 /// Une page agent n’a ni cadre ni TSX : rien à capturer.
 const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la page Agent, il n’y a rien à capturer. `alfred verify` contrôle sa déclaration.";
 
-const SCOPED_TOOLS: [&str; 6] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan"];
+const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -482,7 +482,7 @@ fn unknown_page(snapshot: &Snapshot, reference: &str) -> AppError {
 
 pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let placement = json!({
-        "description": "Emplacement, choisi d’après docs/alfred/PLACEMENT.md (lu avant). Un nouveau domaine de travail est une nouvelle entrée du menu de gauche (`menu`) : c’est le choix par défaut. `tab` seulement si l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures ») ; `panel` pour les propriétés de l’élément sélectionné dans une page ; `settings` pour une préférence du module. Si deux emplacements conviennent, demander à l’utilisateur avec une recommandation, sans inventer. Omis : nouvelle entrée du menu au nom de la page.",
+        "description": "Emplacement, choisi d’après docs/alfred/PLACEMENT.md (lu avant). Un nouveau domaine de travail est une nouvelle entrée du menu de gauche (`menu`) : c’est le choix par défaut. `tab` seulement si l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures ») ; `panel` pour les propriétés de l’élément sélectionné dans une page ; `settings` pour une préférence du module ; `conversation` (avec `module`) pour une vue métier que l’agent ouvre à droite d’une conversation (`alfred guide vue`). Si deux emplacements conviennent, demander à l’utilisateur avec une recommandation, sans inventer. Omis : nouvelle entrée du menu au nom de la page.",
         "oneOf": [
             { "type": "object", "required": ["kind", "label"], "properties": {
                 "kind": { "const": "menu" }, "label": { "type": "string", "description": "Nom de la nouvelle entrée du menu de gauche." },
@@ -493,6 +493,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             { "type": "object", "required": ["kind", "page"], "properties": {
                 "kind": { "const": "panel" }, "page": { "type": "string", "description": "Page hôte du panneau de droite, « module/page »." } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "settings" } } },
+            { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "conversation" } } },
         ],
     });
     let mut list = vec![
@@ -1020,6 +1021,17 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             &["action"],
         ),
         tool(
+            "view",
+            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre le panneau et lui passe `data`, gardées avec la conversation ; rouvrir la même vue met ses données à jour), `close`. Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
+            json!({
+                "action": { "enum": ["list", "open", "close"] },
+                "view": { "type": "string", "description": "`open` : vue, « module/vue » (voir `list`)." },
+                "data": { "type": "object", "description": "`open` : données de la vue, que le module définit (ex. `{ \"file\": \"deck.pptx\", \"slide\": 3 }`) ; 100 Ko au plus." },
+                "title": { "type": "string", "description": "`open` : titre du panneau ; par défaut celui de la vue." },
+            }),
+            &["action"],
+        ),
+        tool(
             "memory_search",
             "Cherche dans la mémoire de l’utilisateur : ce qu’il a fait dans l’application (réunions, comptes rendus, documents lus, notes), si la mémoire est activée. Mots-clés et sens à la fois. Sans `query`, liste les fichiers filtrés, du plus récent au plus ancien. Commence par `memory_read` sans chemin (l’index `MEMOIRE.md`) pour une vue d’ensemble.",
             json!({
@@ -1527,7 +1539,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                     return Err(out_of_scope());
                 }
             }
-            "wait_for_event" | "cancel_wait" | "plan" => {}
+            "wait_for_event" | "cancel_wait" | "plan" | "view" => {}
             _ => return Err(out_of_scope()),
         }
     }
@@ -1547,6 +1559,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     };
     match name {
         "theme" => crate::user_themes::agent_tool(state, args).await,
+        "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
         "memory_note" => crate::memory::note(state, crate::memory::AGENT_SOURCE, "agent", args),
@@ -3518,7 +3531,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["cancel_wait", "check", "db_query", "db_schema", "plan", "wait_for_event"]
+            ["cancel_wait", "check", "db_query", "db_schema", "plan", "view", "wait_for_event"]
         );
 
         let (failed, text) =

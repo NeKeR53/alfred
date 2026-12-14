@@ -99,6 +99,7 @@ export const modules: typeof reference = {
     readOnly: "Este módulo viene de un marketplace: su agente lo ajusta su autor.",
     notSaved: "Agente del módulo no guardado",
     notRead: "Consentimiento del módulo no leído",
+    notApplied: "Agente del módulo no aplicado",
   },
   summary: {
     toConfigure: (count: number) => `${count} por configurar`,

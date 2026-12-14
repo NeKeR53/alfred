@@ -79,7 +79,7 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 }
 ```
 
-- `placement` : `tab` (`section` : section du même module, ou `module/section`), `panel` (`page` : toujours `module/page`), `settings`.
+- `placement` : `tab` (`section` : section du même module, ou `module/section`), `panel` (`page` : toujours `module/page`), `settings`, `conversation` (vue que l’agent ouvre à droite d’une conversation d’Alfred : `alfred guide vue`).
 - `pages[].perInstance` (facultatif) : besoin client (`clients[].id`, ou `dépendance/besoin`) dont la page montre un compte ; `sections[].perInstance` le donne à toutes les pages de la section. Voir « Des pages qui montrent un compte ».
 - `sections[].instancesAs` (facultatif, ancienne forme) : ne sert qu’à reprendre le menu d’un espace d’avant. Voir « Ancienne forme ».
 - `uses` informe l’utilisateur ; il n’accorde rien. L’accès est demandé à l’utilisateur au premier usage.

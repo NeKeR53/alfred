@@ -108,6 +108,8 @@ export interface NewConversation {
   autonomy?: Autonomy;
   title?: string;
   origin?: Conversation["origin"];
+  /** Module avec lequel l’utilisateur travaille (`Conversation.module`). */
+  module?: string;
 }
 
 export interface SendOptions {
@@ -274,9 +276,14 @@ const newId = (): string => crypto.randomUUID();
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function signature(conversation: Conversation) {
-  return [conversation.provider, conversation.model, conversation.effort, conversation.autonomy, conversation.cwd].join(
-    "|",
-  );
+  return [
+    conversation.provider,
+    conversation.model,
+    conversation.effort,
+    conversation.autonomy,
+    conversation.cwd,
+    conversation.module ?? "",
+  ].join("|");
 }
 
 /** Commande `alfred plan …` (même derrière `sh -lc`, `powershell -Command`, un chemin complet) ou outil `alfred_plan`. */
@@ -1131,6 +1138,27 @@ export const useAgents = create<AgentState>((set, get) => {
         patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
       conversation = { ...conversation, ...next };
       wanted = signature(conversation);
+    } else if (conversation.module && !conversation.origin) {
+      // Conversation Alfred liée à un module : le cœur écrit son périmètre (skills, fonctions, vues du module) et
+      // rend ses consignes, avant chaque session. Un module retiré de l’espace refuse la session.
+      // Il rend aussi les réglages que la session prendra après ce qu’impose le module (harnais, modèle, effort ;
+      // autorisation plus large seulement avec l’accord de l’utilisateur) : la conversation les montre.
+      const bound = await invoke<{ instructions: string; agent?: BoundAgent | null }>("agentModules.bind", {
+        conversation: conversation.id,
+        module: conversation.module,
+        provider: conversation.provider,
+        model: conversation.model,
+        effort: conversation.effort,
+        autonomy: conversation.autonomy,
+      });
+      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
+      pageInstructions = bound.instructions;
+      const next = bound.agent ? boundChanges(conversation, bound.agent) : null;
+      if (next) {
+        patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
+        conversation = { ...conversation, ...next };
+        wanted = signature(conversation);
+      }
     } else if (conversation.origin) {
       // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
       // fonctions à la place des consignes de construction (et le harnais ne charge pas le guide de l’espace).
@@ -1497,6 +1525,7 @@ export const useAgents = create<AgentState>((set, get) => {
         unread: false,
         started: false,
         ...(options.origin ? { origin: options.origin } : {}),
+        ...(options.module ? { module: options.module } : {}),
         turns: [],
       };
       set((state) => ({
@@ -1953,4 +1982,26 @@ async function endSnapshot(turn: Turn): Promise<Partial<Turn>> {
   } catch (error) {
     return { snapshot: undefined, undoUnavailable: messages().agent.store.cannotUndo(message(error)) };
   }
+}
+
+/** Réglages rendus par `agentModules.bind`. */
+interface BoundAgent {
+  provider: Provider;
+  model?: string | null;
+  effort?: string | null;
+  autonomy: Autonomy;
+}
+
+/** Ce qui change dans la conversation pour suivre ce qu’impose son module ; rien : `null`. */
+export function boundChanges(conversation: Conversation, agent: BoundAgent): Partial<Conversation> | null {
+  const next: Partial<Conversation> = {};
+  if (agent.provider !== conversation.provider) {
+    next.provider = agent.provider;
+    // Un autre harnais ne reprend pas la session : la suivante rejoue l’historique.
+    next.sessionId = undefined;
+  }
+  if ((agent.model ?? undefined) !== conversation.model) next.model = agent.model ?? undefined;
+  if ((agent.effort ?? undefined) !== conversation.effort) next.effort = agent.effort ?? undefined;
+  if (agent.autonomy !== conversation.autonomy) next.autonomy = agent.autonomy;
+  return Object.keys(next).length ? next : null;
 }

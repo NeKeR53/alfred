@@ -9,6 +9,7 @@ import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
+import { ConversationViewPanel } from "./ConversationViewPanel";
 import { setCoordinator } from "./delegation";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
@@ -44,6 +45,14 @@ export function useArchiveConversation() {
  * la liste des conversations en plus.
  */
 export function ConversationTracking({ withList = true }: { withList?: boolean } = {}) {
+  const view = useAgents((state) => (state.activeId ? state.loaded[state.activeId]?.view : undefined));
+  const activeId = useAgents((state) => state.activeId);
+  // Fenêtre principale : la vue de module ouverte par l’agent prend le panneau (`alfred view open`).
+  if (!withList && view && activeId) return <ConversationViewPanel conversation={activeId} view={view} />;
+  return <ConversationDetails withList={withList} />;
+}
+
+function ConversationDetails({ withList }: { withList: boolean }) {
   const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));

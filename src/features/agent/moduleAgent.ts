@@ -142,3 +142,21 @@ export async function moduleAgentDefaults(module: string): Promise<ModuleAgentDe
     consented,
   });
 }
+
+/**
+ * Choisir un module (puce « Module » de la saisie) donne à la conversation le harnais, le modèle, l’effort et
+ * l’autorisation de son agent (`moduleAgentDefaults`). Un module changé entre-temps l’emporte.
+ */
+export async function applyModuleAgent(id: string, module: string): Promise<void> {
+  const agent = await moduleAgentDefaults(module);
+  const { loaded, update } = useAgents.getState();
+  const current = loaded[id];
+  if (current?.module !== module) return;
+  update(id, {
+    provider: agent.provider,
+    model: agent.model,
+    effort: agent.effort,
+    autonomy: agent.autonomy,
+    ...(agent.provider !== current.provider ? { sessionId: undefined } : {}),
+  });
+}

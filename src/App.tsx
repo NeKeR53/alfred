@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
+import { useAgentDetailOpen } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
@@ -16,7 +17,6 @@ import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
 import { useNewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
-import { usePageConversationZones } from "./shell/pageConversationZones";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
 import { usePerformanceMonitor } from "./shell/performance/PerformanceMonitorHost";
 import { ShellServices } from "./shell/services";
@@ -67,8 +67,8 @@ export function App() {
   const updates = useModuleUpdates();
   const agentSummary = useAgentSummary();
   const agentZone = useAgentZone();
-  const pageConversations = usePageConversationZones();
   const agentTitle = useAgentTitle();
+  const agentDetailOpen = useAgentDetailOpen();
   const t = useT();
   const tabs = useMemo(
     () =>
@@ -131,9 +131,9 @@ export function App() {
         agentTitle={agentTitle}
         agentActions={<AgentTopBarActions />}
         agentDetail={<ConversationTracking withList={false} />}
+        agentDetailOpen={agentDetailOpen}
         agentSummary={agentSummary}
         agentZone={agentZone}
-        pageConversations={pageConversations}
         agentAvailable={agentAvailable}
         settingsTabs={tabs}
         renderAgentPanel={(conversation, close) => <AgentPanel conversationId={conversation} onClose={close} />}

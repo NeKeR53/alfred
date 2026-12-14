@@ -26,6 +26,7 @@ L’utilisateur, les outils d’Alfred et Socle ne disent pas toujours la même 
 | **Section du menu** : un titre repliable, créé par l’usage, avec des entrées dessous | « le projet Atlas dans le menu » | `menu.addSection` | `Sidebar.Section` (D-002, D-045) |
 | **Contenu** : le gabarit de la page | « la page » | le fichier de la page | zone `main` |
 | **Panneau de droite** : la vue détail de l’élément sélectionné (sa fiche, une source citée, un aperçu) | « le détail », « le panneau » | `{ "kind": "panel" }` | zone `detail`, `Drawer` (D-018) |
+| **Vue de conversation** : un aperçu que l’agent ouvre à droite d’une conversation d’Alfred (la présentation en cours, un devis) | « l’aperçu à côté de la conversation » | `{ "kind": "conversation" }`, `alfred view open` | zone `detail` de la page Agent, `Drawer` |
 | **Fenêtre** : une modale sur la page | « une fenêtre », « un formulaire » | `useOpenForm`, `useConfirm`, `Modal` | `Modal` (D-124, D-197) |
 | **Fenêtre à part** : une page seule, dans sa fenêtre du système | « à côté », « dans une autre fenêtre » | `shell.openWindow` | — |
 | **Réglages** : les préférences du module | « les paramètres » | `{ "kind": "settings" }` | Réglages (D-015) |
