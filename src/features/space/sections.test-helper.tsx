@@ -6,10 +6,15 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { SettingsPage, type SettingsSection } from "socle-ui";
 
-export function renderSections(useSections: () => SettingsSection[], label = "Rubrique") {
+/**
+ * Par défaut, les sections « avancées » sont rendues dépliées, comme les autres : chaque test vise le comportement
+ * d’une section, pas le repli « Avancé » de SettingsPage. `{ fold: true }` garde le repli, pour le vérifier.
+ */
+export function renderSections(useSections: () => SettingsSection[], label = "Rubrique", { fold = false } = {}) {
   // biome-ignore lint/correctness/noComponentHookFactories: hôte de test, créé une fois par rendu pour le crochet donné.
   function Host() {
-    const sections = useSections();
+    const all = useSections();
+    const sections = fold ? all : all.map((section) => ({ ...section, advanced: false }));
     return (
       <SettingsPage
         groups={[{ id: "test", categories: [{ id: "test", label, icon: <span />, sections }] }]}

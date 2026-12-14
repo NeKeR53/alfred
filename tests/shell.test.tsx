@@ -152,7 +152,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(within(nav()).getByRole("button", { name: "Général" }));
   expect(await within(settings).findByRole("heading", { name: "Espaces de travail" })).toBeVisible();
   const expected: Record<string, string> = {
-    Agent: "Agents installés",
+    Agent: "Autonomie",
     Général: "Historique",
     "Apparence et menu": "Pages des Réglages",
     Accès: "Accès accordés",
