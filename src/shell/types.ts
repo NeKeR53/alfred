@@ -30,6 +30,8 @@ export interface BuiltInTab {
   useSections?: () => SettingsSection[];
   /** Repli : contenu libre de la rubrique, en une seule section. */
   render?: () => ReactNode;
+  /** Rubrique pleine (socle-ui, D-644) : une liste et sa fiche sur toute la rubrique, à la place des sections. */
+  content?: () => ReactNode;
   /** Mots de plus pour la recherche des Réglages (D-202). */
   keywords?: string[];
   /** Réglages : icône de l’entrée dans la navigation, 16 px. */
