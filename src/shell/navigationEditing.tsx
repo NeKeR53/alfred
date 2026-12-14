@@ -3,7 +3,7 @@
  * `space.updateLayout` (sans commit), retour en arrière si le backend refuse ; menus contextuels et dialogues de la coquille.
  */
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useState } from "react";
 import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
 import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
@@ -49,7 +49,7 @@ export function NavigationAnnouncer() {
   const { text, key } = useAnnouncements();
   return (
     <VisuallyHidden as="div" live>
-      <span key={key}>{text}</span>
+      <Fragment key={key}>{text}</Fragment>
     </VisuallyHidden>
   );
 }

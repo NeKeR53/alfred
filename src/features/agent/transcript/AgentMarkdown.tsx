@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
-import { ImageThumbnail } from "socle-ui";
+import { ImageThumbnail, Text } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { mermaidRenderer } from "socle-ui/mermaid";
 import { useT } from "../../../i18n";
@@ -34,7 +34,9 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
       return url ? (
         <ImageThumbnail src={url} alt={alt || t.agent.files.image} />
       ) : (
-        <span>{alt || t.agent.files.imageUnavailable}</span>
+        <Text as="span" tone="muted">
+          {alt || t.agent.files.imageUnavailable}
+        </Text>
       );
     },
     [loadImage, t],

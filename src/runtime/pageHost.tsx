@@ -145,11 +145,11 @@ function Failure({ title, error }: { title: string; error: unknown }) {
     <Stack fill justify="center" gap={12} padding={24}>
       <EmptyState title={title} description="Je peux corriger cette page : l’erreur m’a été transmise." />
       <Stack width="reading">
-        <div data-alfred-withheld="true">
+        <Stack data-test="alfred-withheld">
           <Code block label="Erreur de la page">
             {text}
           </Code>
-        </div>
+        </Stack>
       </Stack>
     </Stack>
   );

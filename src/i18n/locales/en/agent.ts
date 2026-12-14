@@ -256,6 +256,7 @@ export const agent: typeof reference = {
   },
   git: {
     partial: "Some repositories are unavailable or the list is limited; these figures are partial.",
+    partialShort: "partial",
     changedFiles: (count: number) => `${count} ${plural(count, "file", "files")} changed`,
     files: (count: number) => `${count} ${plural(count, "file", "files")}`,
     byAgent: "Made by the agent",

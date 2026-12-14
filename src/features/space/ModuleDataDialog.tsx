@@ -127,7 +127,7 @@ export function ModuleExportDialog({
             onChange={(id) => setModule(id ?? "")}
           />
         ) : null}
-        <div>
+        <Stack gap="none">
           {modules.length > 1 ? null : <PropertyRow label="Module" value={name} />}
           <PropertyRow label="Contenu" value="Ses tables et ses fichiers" />
           <PropertyRow label="Format" value="Un fichier .json" />
@@ -139,7 +139,7 @@ export function ModuleExportDialog({
                 : "Vous choisissez l’emplacement à l’étape suivante"
             }
           />
-        </div>
+        </Stack>
         {error ? (
           <Alert announce tone="danger" title="L’export a échoué">
             {error}

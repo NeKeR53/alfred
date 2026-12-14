@@ -3,7 +3,16 @@
  * Partagée par la page Agent et par les pages agent des modules.
  */
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import { type Action, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
+import {
+  type Action,
+  Alert,
+  ChatPage,
+  ChatTranscript,
+  InlineEdit,
+  Skeleton,
+  SkeletonGroup,
+  Stack as SocleStack,
+} from "socle-ui";
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
@@ -84,7 +93,7 @@ export function AgentChat({
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
-    <span data-agent-title="">
+    <SocleStack as="span" data-test="agent-title">
       <InlineEdit
         key={conversation?.id}
         label={t.agent.conversationName}
@@ -98,7 +107,7 @@ export function AgentChat({
           if (conversation && next.trim() && next.trim() !== conversation.title) void rename(conversation.id, next);
         }}
       />
-    </span>
+    </SocleStack>
   );
   const toolbar = (
     <Row gap="sm">

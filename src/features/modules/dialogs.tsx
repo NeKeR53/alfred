@@ -11,6 +11,7 @@ import {
   ProgressBar,
   RadioButtonGroup,
   Select,
+  Stack as SocleStack,
   type StatusTone,
   TextArea,
   TextInput,
@@ -51,7 +52,7 @@ function DependencySteps({ steps }: { steps: DependencyStep[] }) {
   const t = useT();
   if (steps.length === 0) return null;
   return (
-    <section aria-label={t.modules.dialogs.dependencies}>
+    <SocleStack as="section" aria-label={t.modules.dialogs.dependencies}>
       <Stack gap="xs">
         <Text weight="strong">{t.modules.dialogs.dependencies}</Text>
         <Bullets
@@ -65,7 +66,7 @@ function DependencySteps({ steps }: { steps: DependencyStep[] }) {
           }))}
         />
       </Stack>
-    </section>
+    </SocleStack>
   );
 }
 
@@ -158,12 +159,12 @@ export function UpdateDialog({
             <AccessList accesses={changes.newAccesses} />
           </Alert>
         ) : null}
-        <section aria-label={t.modules.dialogs.notes}>
+        <SocleStack as="section" aria-label={t.modules.dialogs.notes}>
           <Stack gap="xs">
             <Text weight="strong">{t.modules.dialogs.notes}</Text>
             {update.notes ? <Code block>{update.notes}</Code> : <Text>{t.modules.dialogs.noNotes}</Text>}
           </Stack>
-        </section>
+        </SocleStack>
         <Facts title={t.modules.dialogs.pagesAdded} items={changes.pagesAdded} count />
         <Facts title={t.modules.dialogs.pagesRemoved} items={changes.pagesRemoved} count />
         <Facts title={t.modules.dialogs.functionsAdded} items={changes.functionsAdded} count />
@@ -282,7 +283,7 @@ export function InstallDialog({
         {module.description ? <Text>{module.description}</Text> : null}
         {module.skill ? <Text>{t.modules.dialogs.withSkill(module.skill)}</Text> : null}
         <DependencySteps steps={module.dependencies ?? []} />
-        <section aria-label={t.modules.dialogs.accesses}>
+        <SocleStack as="section" aria-label={t.modules.dialogs.accesses}>
           <Stack gap="xs">
             <Text weight="strong">{t.modules.dialogs.accesses}</Text>
             {accesses.length > 0 ? (
@@ -296,7 +297,7 @@ export function InstallDialog({
               <Text>{t.modules.dialogs.noAccess}</Text>
             )}
           </Stack>
-        </section>
+        </SocleStack>
         <Facts title={t.modules.contents.pages} items={(module.pages ?? []).map((page) => page.title)} count />
         <Facts
           title={t.modules.contents.functions}
@@ -472,14 +473,14 @@ export function PublishDialog({
           }}
         />
         {info?.changedFiles && info.changedFiles.length > 0 ? (
-          <section aria-label={t.modules.dialogs.changedFiles}>
+          <SocleStack as="section" aria-label={t.modules.dialogs.changedFiles}>
             <Stack gap="xs">
               <Text weight="strong">
                 {t.modules.dialogs.changedSince(info.published ?? info.local, info.changedFiles.length)}
               </Text>
               <ChangedFiles files={info.changedFiles} label={t.modules.dialogs.changedFiles} />
             </Stack>
-          </section>
+          </SocleStack>
         ) : info?.publishedHere && !info.modified ? (
           <Text tone="muted">{t.modules.dialogs.noChange}</Text>
         ) : info && !info.publishedHere ? (
@@ -646,7 +647,7 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
           </Alert>
         ) : null}
         {plan && total > 0 ? (
-          <section aria-label={t.modules.dialogs.toUpdate}>
+          <SocleStack as="section" aria-label={t.modules.dialogs.toUpdate}>
             <Stack gap="xs">
               <Text weight="strong">{`${t.modules.dialogs.toUpdate} · ${total}`}</Text>
               <Text size="meta" tone="muted">
@@ -679,10 +680,10 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
                 }))}
               />
             </Stack>
-          </section>
+          </SocleStack>
         ) : null}
         {plan && plan.kept.length > 0 ? (
-          <section aria-label={t.modules.dialogs.kept}>
+          <SocleStack as="section" aria-label={t.modules.dialogs.kept}>
             <Stack gap="xs">
               <Text weight="strong">{`${t.modules.dialogs.kept} · ${plan.kept.length}`}</Text>
               <Text size="meta" tone="muted">
@@ -708,10 +709,10 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
                 }))}
               />
             </Stack>
-          </section>
+          </SocleStack>
         ) : null}
         {plan && plan.blocked.length > 0 ? (
-          <section aria-label={t.modules.dialogs.blocked}>
+          <SocleStack as="section" aria-label={t.modules.dialogs.blocked}>
             <Stack gap="xs">
               <Text weight="strong">{`${t.modules.dialogs.blocked} · ${plan.blocked.length}`}</Text>
               <Bullets
@@ -730,7 +731,7 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
                 }))}
               />
             </Stack>
-          </section>
+          </SocleStack>
         ) : null}
         {plan && plan.pinned.length > 0 ? (
           <Facts

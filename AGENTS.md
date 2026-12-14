@@ -63,3 +63,9 @@ performance ». Il exporte un rapport JSON.
 
 - Aucune feuille, aucune classe ni aucun style en ligne d'Alfred. Tout besoin visuel passe par un composant, un
   pattern ou un token de socle-ui. S'il manque : « Hors design », puis `/design propose`.
+- Ni balise HTML brute en JSX (`div`, `span`, `section`… : `Stack` et `Text` de socle-ui, avec `as`, `role`,
+  `aria-label`, `data-test`), ni style posé sur le DOM, ni librairie de style, ni couleur en dur. Seul `form` reste,
+  pour l'envoi par Entrée.
+- `tests/noHouseCss.test.ts` relit `src/` et `index.html` et échoue au premier écart. Ses exceptions (moteur de
+  capture, sonde de contraste, accent hexadécimal) disent chacune pourquoi le socle ne peut pas les porter ; n'en
+  ajouter aucune sans demande au socle.

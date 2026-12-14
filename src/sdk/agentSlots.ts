@@ -3,7 +3,8 @@
  * de la page Agent), au-dessus du cadre. Le code de la page ne dessine rien dessus, ne lit pas la saisie, ne donne
  * aucun accord. Il suit seulement la place : taille, partie visible, et ce qui la recouvre (menu, modale de la page).
  */
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, type RefObject, useEffect, useRef, useState } from "react";
+import { Stack } from "socle-ui";
 import { emitToShell, onShellEvent, request } from "./index";
 
 /** Agent d’une conversation : figé à sa création. Mêmes champs que `agent` d’une page dans `module.json`. */
@@ -320,15 +321,28 @@ function useSlot(kind: "conversation" | "list", params: Record<string, unknown>)
 /** `fill` : toute la place du conteneur (pleine page). `normal` : 560 px, 70 % de la fenêtre au plus. */
 export type SlotHeight = "fill" | "normal";
 
-const boxStyle = (height: SlotHeight) =>
-  ({
-    position: "relative",
-    width: "100%",
-    minWidth: 0,
-    height: height === "fill" ? "100%" : "min(560px, 70vh)",
-    minHeight: height === "fill" ? 0 : 320,
-    flex: height === "fill" ? "1 1 auto" : "none",
-  }) as const;
+/**
+ * Emplacement de la conversation : un `Stack` de socle-ui, sans style d’Alfred. `fill` prend la place restante ;
+ * `normal` a la hauteur de 70 % de la fenêtre, entre 320 et 560 px, recalculée quand la fenêtre change de taille.
+ */
+function normalHeight() {
+  return Math.round(Math.max(320, Math.min(560, window.innerHeight * 0.7)));
+}
+
+function useSlotBox(height: SlotHeight, element: RefObject<HTMLDivElement | null>, name: string) {
+  const [px, setPx] = useState(normalHeight);
+  useEffect(() => {
+    if (height === "fill") return;
+    const resize = () => setPx(normalHeight());
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [height]);
+  return createElement(Stack, {
+    rootRef: element,
+    "data-test": name,
+    ...(height === "fill" ? { fill: true } : { height: px }),
+  });
+}
 
 /** Spécification vide : une conversation donnée par son identifiant n’en crée aucune. */
 const NO_AGENT: AgentSpec = { instruction: "" };
@@ -404,7 +418,7 @@ export function AgentConversation({
       }),
     [slot],
   );
-  return createElement("div", { ref: element, style: boxStyle(height), "data-alfred-agent": "conversation" });
+  return useSlotBox(height, element, "alfred-agent-conversation");
 }
 
 /**
@@ -445,5 +459,5 @@ export function AgentConversationList({
       }),
     [slot],
   );
-  return createElement("div", { ref: element, style: boxStyle(height), "data-alfred-agent": "list" });
+  return useSlotBox(height, element, "alfred-agent-list");
 }

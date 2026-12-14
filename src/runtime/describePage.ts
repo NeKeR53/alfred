@@ -313,7 +313,7 @@ function describeCell(cell: Element): string {
 function walk(element: Element, depth: number, out: string[]) {
   if (depth > MAX_DEPTH || isHidden(element)) return;
   // Détail d’une erreur, écrit par la page : Alfred ne le transmet pas à l’agent (voir frameErrors).
-  if (element.getAttribute("data-alfred-withheld") === "true") {
+  if (element.getAttribute("data-test") === "alfred-withheld") {
     out.push(
       `${"  ".repeat(depth)}text "(détail de l’erreur non transmis : lire le code à l’emplacement donné par runtimeError)"`,
     );

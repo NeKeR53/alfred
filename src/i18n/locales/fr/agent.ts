@@ -259,6 +259,7 @@ export const agent = {
   },
   git: {
     partial: "Certains dépôts sont indisponibles ou la liste est limitée ; ces chiffres sont partiels.",
+    partialShort: "partiel",
     changedFiles: (count: number) => `${count} ${plural(count, "fichier modifié", "fichiers modifiés")}`,
     files: (count: number) => `${count} ${plural(count, "fichier", "fichiers")}`,
     byAgent: "Faites par l’agent",

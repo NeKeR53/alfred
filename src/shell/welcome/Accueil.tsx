@@ -137,7 +137,7 @@ function ReadyStep() {
           value={
             snapshot ? (
               <Stack gap="xs">
-                <span>{t.welcome.quoted(snapshot.name)}</span>
+                <Text>{t.welcome.quoted(snapshot.name)}</Text>
                 <Code>{snapshot.path}</Code>
               </Stack>
             ) : (

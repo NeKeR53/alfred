@@ -30,7 +30,6 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
   const on = inExampleMode(snapshot, module.id);
   const without = functions.filter((fn) => !fn.examples);
   return (
-    <div data-part="examples">
       <Stack gap="sm">
         <Toggle
           isSelected={on}
@@ -61,6 +60,5 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
           </Text>
         ) : null}
       </Stack>
-    </div>
   );
 }

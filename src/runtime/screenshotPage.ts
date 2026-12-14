@@ -25,6 +25,8 @@ export interface ScreenshotOptions {
    * d’un écran Retina est floue une fois affichée en plein écran.
    */
   scale?: number;
+  /** Éléments laissés hors de l’image (l’infobulle du bouton qui lance la capture). */
+  omit?: (element: Element) => boolean;
 }
 
 const MAX_HEIGHT = 6000;
@@ -124,13 +126,14 @@ function pixels(source: HTMLImageElement | HTMLCanvasElement): string | null {
 interface CloneState {
   pseudoRules: string[];
   sequence: number;
+  omit?: (element: Element) => boolean;
 }
 
 function cloneTree(node: Node, parent: CSSStyleDeclaration | null, state: CloneState): Node | null {
   if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? "");
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
   const element = node as Element;
-  if (SKIPPED.has(element.tagName.toUpperCase()) || element === probeHost) return null;
+  if (SKIPPED.has(element.tagName.toUpperCase()) || element === probeHost || state.omit?.(element)) return null;
   const computed = getComputedStyle(element);
   if (computed.display === "none") return null;
 
@@ -219,7 +222,7 @@ export async function screenshotPage(options: ScreenshotOptions = {}): Promise<P
   const pixelWidth = Math.round(width * scale);
   const pixelHeight = Math.round(height * scale);
 
-  const state: CloneState = { pseudoRules: [], sequence: 0 };
+  const state: CloneState = { pseudoRules: [], sequence: 0, omit: options.omit };
   const body = document.body ? cloneTree(document.body, getComputedStyle(root), state) : null;
   const page = document.createElementNS(XHTML, "div");
   page.setAttribute(

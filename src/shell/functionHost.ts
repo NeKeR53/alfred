@@ -58,7 +58,7 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
-  frame.style.display = "none";
+  frame.hidden = true;
   // Le cadre ne reçoit son adresse qu’avec la clé de son module : sans elle, il ne charge aucune fonction.
   const keyed = frameKey(module).then((key) => {
     frame.src = `${frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ module, key, theme, v: String(revision) })}`;
@@ -424,7 +424,7 @@ export function runAgentCode(request: { run: string; key: string; input: unknown
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
-  frame.style.display = "none";
+  frame.hidden = true;
   frame.src = `${frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ code: request.key, theme })}`;
   const post = (message: FrameMessage) => frame.contentWindow?.postMessage(message, "*");
   return new Promise<AgentCodeResult>((resolve) => {

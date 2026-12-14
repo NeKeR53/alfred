@@ -52,19 +52,10 @@ export async function screenshotApp(): Promise<AppScreenshot> {
   // À la densité de l’écran : une capture à 1 pixel par pixel CSS est floue sur un Retina.
   const scale = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   // L’infobulle du bouton qui lance la capture n’a rien à faire sur l’image.
-  const hide = document.createElement("style");
-  hide.textContent = '[role="tooltip"] { display: none !important; }';
-  document.head.appendChild(hide);
-  let shell: Awaited<ReturnType<typeof drawDocument>>;
-  let pages: (Awaited<ReturnType<typeof screenshotFrameElement>> | null)[];
-  try {
-    [shell, ...pages] = await Promise.all([
-      drawDocument({ scale }),
-      ...frames.map(({ frame }) => screenshotFrameElement(frame, undefined, scale).catch(() => null)),
-    ]);
-  } finally {
-    hide.remove();
-  }
+  const [shell, ...pages] = await Promise.all([
+    drawDocument({ scale, omit: (element) => element.getAttribute("role") === "tooltip" }),
+    ...frames.map(({ frame }) => screenshotFrameElement(frame, undefined, scale).catch(() => null)),
+  ]);
   const canvas = document.createElement("canvas");
   canvas.width = shell.width;
   canvas.height = shell.height;

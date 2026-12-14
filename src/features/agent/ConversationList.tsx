@@ -1,6 +1,16 @@
 import { Archive, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
+import {
+  type Action,
+  type DetailSection,
+  DiffStat,
+  Drawer,
+  PropertyRow,
+  Stack,
+  Text,
+  type TreeNode,
+  TreeView,
+} from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { invoke } from "../../lib/native";
@@ -115,10 +125,15 @@ export function GitSummaryPill({ git }: { git: GitChanges }) {
   const { count, additions, deletions, incomplete } = gitTotals(git);
   if (!count) return null;
   return (
-    <span role="status" title={incomplete ? t.agent.git.partial : undefined}>
-      {t.agent.git.changedFiles(count)}{" "}
+    <Stack as="span" direction="row" gap={4} align="baseline" role="status">
+      {t.agent.git.changedFiles(count)}
       {additions !== undefined && deletions !== undefined ? <DiffStat added={additions} removed={deletions} /> : null}
-    </span>
+      {incomplete ? (
+        <Text as="span" tone="muted">
+          {t.agent.git.partialShort}
+        </Text>
+      ) : null}
+    </Stack>
   );
 }
 

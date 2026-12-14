@@ -1,4 +1,4 @@
-import { Accordion, Button, Card } from "socle-ui";
+import { Accordion, Button, Card, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../../i18n";
 import { Row, Stack, Text } from "../../../kit";
 import { conversationFileName, conversationFilePath, hasDocumentPreview } from "../lib/conversationFileKinds";
@@ -52,12 +52,12 @@ export function ConversationFiles({ files, label }: { files: readonly string[]; 
   const shown = [...new Set(files)];
   if (!shown.length) return null;
   return (
-    <section aria-label={label}>
+    <SocleStack as="section" aria-label={label}>
       <Stack gap="sm">
         {shown.map((reference) => (
           <ConversationFile key={reference} reference={reference} />
         ))}
       </Stack>
-    </section>
+    </SocleStack>
   );
 }

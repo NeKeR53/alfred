@@ -256,7 +256,7 @@ export default function DashboardTab() {
         title={module.name}
         meta={
           <Row gap="sm">
-            <span>{d.meta(module.version, where)}</span>
+            <Text as="span">{d.meta(module.version, where)}</Text>
             {state.gaps.map((gap) => (
               <Badge key={gap.id} tone={gap.tone}>
                 {gap.label}

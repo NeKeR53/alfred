@@ -377,7 +377,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
     }
   };
   return (
-    <section aria-label={t.agent.transcript.changesLabel}>
+    <Stack as="section" aria-label={t.agent.transcript.changesLabel}>
       <Card
         title={
           files.length
@@ -427,7 +427,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
           </Button>
         ) : null}
       </Card>
-    </section>
+    </Stack>
   );
 }
 

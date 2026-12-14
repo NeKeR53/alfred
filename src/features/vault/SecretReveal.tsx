@@ -5,7 +5,7 @@
  */
 import { Copy, Eye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, Code, Modal } from "socle-ui";
+import { Button, Code, Modal, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
@@ -154,9 +154,9 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
           </Text>
         ) : null}
         {error ? (
-          <div role="alert">
+          <SocleStack role="alert">
             <Text tone="danger">{error}</Text>
-          </div>
+          </SocleStack>
         ) : null}
       </Stack>
     </Modal>

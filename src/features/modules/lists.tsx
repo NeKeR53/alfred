@@ -2,7 +2,7 @@
  * Listes simples des modales et des fiches de modules : `BulletList` et `DescriptionList` de socle-ui (D-577).
  */
 import type { ReactNode } from "react";
-import { Accordion, BulletList, DescriptionList } from "socle-ui";
+import { Accordion, BulletList, DescriptionList, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 
@@ -25,13 +25,13 @@ export function Facts({ title, items, count = false }: { title: string; items: s
   const rest = items.slice(shown.length);
   const bullets = (list: string[]) => <Bullets items={list.map((item) => ({ key: item, content: item }))} />;
   return (
-    <section aria-label={title}>
+    <SocleStack as="section" aria-label={title}>
       <Stack gap="xs">
         <Text weight="strong">{count ? `${title} · ${items.length}` : title}</Text>
         {bullets(shown)}
         {rest.length > 0 ? <Accordion title={t.modules.lists.more(rest.length)}>{bullets(rest)}</Accordion> : null}
       </Stack>
-    </section>
+    </SocleStack>
   );
 }
 

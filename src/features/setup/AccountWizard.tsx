@@ -9,7 +9,7 @@
  */
 import { ExternalLink } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Button, Checkbox, RadioButtonGroup, TextInput } from "socle-ui";
+import { Button, Checkbox, RadioButtonGroup, Stack as SocleStack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
@@ -491,20 +491,18 @@ export function AccountWizard({
         {phase === "browser" ? <Text tone="muted">{t.browserOpened}</Text> : null}
         {phase === "testing" ? <Text tone="muted">{t.checkingConnection}</Text> : null}
         {failure ? (
-          <div role="alert">
+          <SocleStack role="alert">
             <Text tone="danger">
               {failureText(failure.reason, method?.type, hostOf(effectiveUrl), failure.message)}
             </Text>
-          </div>
+          </SocleStack>
         ) : null}
-        <Row justify="between">
+        <Row justify={onBack ? "between" : "end"}>
           {onBack ? (
             <Button isDisabled={phase === "saving" || phase === "testing"} onPress={onBack}>
               {t.back}
             </Button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <Button
             type="submit"
             variant="primary"

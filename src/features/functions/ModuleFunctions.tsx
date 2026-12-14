@@ -209,7 +209,7 @@ export function VerifyDialog({
       <SocleStack gap={24}>
         <SocleStack gap={12}>
           <Text>{writes.length > 0 ? t.verifyIntroWrites(cases.length) : t.verifyIntro(cases.length)}</Text>
-          <div aria-live="polite">
+          <SocleStack role="status">
             <ProgressBar
               label={t.verifyProgress}
               value={done.length}
@@ -223,7 +223,7 @@ export function VerifyDialog({
                     : t.declared(cases.length)
               }
             />
-          </div>
+          </SocleStack>
         </SocleStack>
         {reads.length > 0 ? (
           <Part title={t.reads} hint={t.readsHint}>

@@ -662,7 +662,7 @@ function EntryRows({
     .filter(Boolean)
     .join(" ");
   return (
-    <section aria-label={t.modules.userPages.page(section.label)}>
+    <SocleStack as="section" aria-label={t.modules.userPages.page(section.label)}>
       <PageLine
         title={
           <SocleStack as="span" direction="row" gap={4}>
@@ -782,6 +782,6 @@ function EntryRows({
           )}
         />
       )}
-    </section>
+    </SocleStack>
   );
 }
