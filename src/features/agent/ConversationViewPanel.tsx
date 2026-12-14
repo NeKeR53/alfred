@@ -1,6 +1,6 @@
 /**
- * Panneau de droite de la page Agent quand l’agent a ouvert une vue de module (`alfred view open`) : le cadre de la
- * vue, un panneau isolé comme celui d’une page, dont l’hôte est la conversation. Ses données arrivent comme sélection.
+ * Onglet d’un élément dans le panneau de droite de la page Agent (`alfred view open`) : le cadre de sa vue, un panneau
+ * isolé comme celui d’une page, dont l’hôte est l’élément de la conversation. Ses données arrivent comme sélection.
  */
 import { useLayoutEffect } from "react";
 import { EmptyState } from "socle-ui";
@@ -18,8 +18,8 @@ export function ConversationViewPanel({ conversation, view }: { conversation: st
   );
   // Avant que le cadre ne demande son contexte : il reçoit tout de suite les données enregistrées.
   useLayoutEffect(() => {
-    publishSelection(viewHost(conversation), view.data ?? null);
-  }, [conversation, view.data]);
+    publishSelection(viewHost(conversation, view.key), view.data ?? null);
+  }, [conversation, view.key, view.data]);
   if (!page)
     return (
       <EmptyState
@@ -30,10 +30,10 @@ export function ConversationViewPanel({ conversation, view }: { conversation: st
     );
   return (
     <PageFrame
-      key={`${conversation}:${page.reference}`}
+      key={`${conversation}:${view.key}:${page.reference}`}
       page={page}
       kind="panel"
-      host={viewHost(conversation)}
+      host={viewHost(conversation, view.key)}
       conversation={conversation}
     />
   );

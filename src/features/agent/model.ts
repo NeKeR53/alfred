@@ -128,18 +128,21 @@ export function pageDocumentOf(value: unknown): PageDocument | undefined {
 }
 
 /**
- * Vue d’un module ouverte à droite de la conversation par l’agent (`alfred view open`) : la vue (`module/vue`), son
- * titre, et les données que l’agent lui passe. Enregistrée avec la conversation : elle revient quand on la rouvre.
+ * Élément qu’un module montre à droite de la conversation, ouvert par l’agent (`alfred view open`) : un onglet du
+ * panneau. Sa clé le nomme (par défaut la vue) ; la vue (`module/vue`) le dessine avec les données que l’agent lui
+ * passe. Enregistré avec la conversation : il revient quand on la rouvre.
  */
 export interface ConversationView {
+  key: string;
   view: string;
   title: string;
   data: unknown;
   /** Date de la dernière ouverture ou mise à jour par l’agent. */
   at: number;
-  /** Fermée par l’utilisateur : gardée, mais le panneau ne se rouvre qu’à la prochaine demande de l’agent. */
-  closed?: boolean;
 }
+
+/** Onglet « Détails » du panneau de droite : le suivi de la conversation (modifications, plan, tâches). */
+export const DETAILS_TAB = "details";
 
 export interface Conversation {
   id: string;
@@ -182,8 +185,12 @@ export interface Conversation {
    * (`agentModules.bind`). Absent : Alfred, sans module.
    */
   module?: string;
-  /** Vue de module ouverte à droite de la conversation (`alfred view open`). */
-  view?: ConversationView;
+  /** Éléments que les modules montrent à droite de la conversation, dans l’ordre d’ouverture (`alfred view open`). */
+  views?: ConversationView[];
+  /** Onglet affiché du panneau de droite : la clé d’un élément, ou `DETAILS_TAB`. */
+  tab?: string;
+  /** Panneau des éléments fermé par l’utilisateur : il se rouvre à la prochaine demande de l’agent. */
+  viewsHidden?: boolean;
   /** Conversation coordinatrice : elle confie des tâches à d’autres agents (outils de délégation). */
   coordinator?: boolean;
   /** Coordinatrice dont cette conversation est la tâche déléguée, et la clé de cette tâche. */
@@ -564,13 +571,32 @@ function validTurn(value: unknown): boolean {
 /** Historique ou conversation enregistrée illisible : son message se montre tel quel. */
 export class InvalidConversationError extends Error {}
 
+/**
+ * Conversation enregistrée avec une seule vue (`view`, avant les onglets) : elle devient le premier élément de `views`,
+ * sous la clé de sa vue.
+ */
+export function withViews<T extends ConversationHeader>(conversation: T): T {
+  const old = (conversation as T & { view?: Omit<ConversationView, "key"> & { closed?: boolean } }).view;
+  if (!old || !isObject(old)) return conversation;
+  const { view: _view, ...rest } = conversation as T & { view?: unknown };
+  if (rest.views || !isString(old.view)) return rest as T;
+  const item: ConversationView = {
+    key: old.view,
+    view: old.view,
+    title: isString(old.title) ? old.title : old.view,
+    data: old.data ?? null,
+    at: typeof old.at === "number" ? old.at : 0,
+  };
+  return { ...rest, views: [item], tab: item.key, ...(old.closed ? { viewsHidden: true } : {}) } as T;
+}
+
 /** Liste des en-têtes relue au chargement : une seule entrée invalide refuse tout, comme l’historique de OneApp. */
 export function validateHeaders(value: unknown): ConversationHeader[] {
   if (!Array.isArray(value) || !value.every(validHeader))
     throw new InvalidConversationError(messages().agent.invalidHistory);
   const ids = new Set(value.map((header) => (header as ConversationHeader).id));
   if (ids.size !== value.length) throw new InvalidConversationError(messages().agent.invalidHistory);
-  return value as ConversationHeader[];
+  return (value as ConversationHeader[]).map(withViews);
 }
 
 const PLAN_STATUSES = new Set(["pending", "inProgress", "completed"]);
@@ -589,7 +615,7 @@ export function validateConversation(value: unknown): Conversation {
   const turns = (value as { turns: unknown[] }).turns;
   if (!turns.every(validTurn) || new Set(turns.map((turn) => (turn as Turn).id)).size !== turns.length)
     throw new InvalidConversationError(messages().agent.invalidConversation);
-  const conversation = value as Conversation;
+  const conversation = withViews(value as Conversation);
   if (conversation.plan !== undefined && !validPlan(conversation.plan)) {
     const { plan: _plan, ...rest } = conversation;
     return rest;

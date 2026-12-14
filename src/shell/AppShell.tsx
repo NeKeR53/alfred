@@ -49,7 +49,7 @@ import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from
 import { accountName } from "./accountName";
 import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
-import { detailOpen, detailZone } from "./DetailZone";
+import { type DetailTabs, detailOpen, detailZone } from "./DetailZone";
 import { setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
 import { NamedIcon, SectionIcon } from "./icons";
@@ -643,6 +643,7 @@ export function AppShell({
   agentActions,
   agentDetail,
   agentDetailOpen,
+  agentDetailTabs,
   agentZone,
   settingsTabs,
   renderAgentPanel,
@@ -661,6 +662,8 @@ export function AppShell({
   agentDetail?: ReactNode;
   /** Ouverture du panneau de détail de la page Agent, quand une vue de module la pilote ; absente, l’état mémorisé. */
   agentDetailOpen?: { isDetailOpen?: boolean; onDetailOpenChange?: (isOpen: boolean) => void };
+  /** Onglets en tête du panneau de la page Agent : « Détails », puis les éléments ouverts par l’agent ; absents, aucun. */
+  agentDetailTabs?: DetailTabs;
   /**
    * Faux quand aucun agent (Claude Code, Codex, OpenCode) n’est installé : la page Agent laisse la place à la
    * première section, ou à un mot qui dit quoi installer. `null` pendant la vérification : l’entrée Agent reste cachée
@@ -1061,6 +1064,7 @@ export function AppShell({
                 ? undefined
                 : frame.detail,
           ...detailOpen(onSection ? frame : onModules ? modulesFrame : onAgent ? agentDetailOpen : undefined),
+          ...(onAgent && agentDetailTabs ? { tabs: agentDetailTabs } : {}),
           children: (
             <>
               {onAgent ? agentPage : null}

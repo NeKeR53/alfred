@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
-import { useAgentDetailOpen } from "./features/agent/conversationViews";
+import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
@@ -69,6 +69,7 @@ export function App() {
   const agentZone = useAgentZone();
   const agentTitle = useAgentTitle();
   const agentDetailOpen = useAgentDetailOpen();
+  const agentDetailTabs = useAgentDetailTabs();
   const t = useT();
   const tabs = useMemo(
     () =>
@@ -132,6 +133,7 @@ export function App() {
         agentActions={<AgentTopBarActions />}
         agentDetail={<ConversationTracking withList={false} />}
         agentDetailOpen={agentDetailOpen}
+        agentDetailTabs={agentDetailTabs}
         agentSummary={agentSummary}
         agentZone={agentZone}
         agentAvailable={agentAvailable}

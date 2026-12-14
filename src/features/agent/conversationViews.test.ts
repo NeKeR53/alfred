@@ -1,9 +1,21 @@
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { selectionOf } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
-import { answerViewRequest, sendFromView, setViewOpen, viewHost } from "./conversationViews";
+import {
+  answerViewRequest,
+  closeViewTab,
+  MAX_VIEWS,
+  selectViewTab,
+  sendFromView,
+  setViewOpen,
+  shownView,
+  useAgentDetailTabs,
+  viewHost,
+} from "./conversationViews";
 import { createSession, type HarnessSession, type SessionOptions } from "./harness";
+import { DETAILS_TAB, validateConversation, validateHeaders } from "./model";
 import { resetAgentEngine, useAgents } from "./store";
 
 const native = vi.hoisted(() => {
@@ -108,40 +120,124 @@ describe("conversation Alfred liée à un module", () => {
 });
 
 describe("vue de conversation", () => {
-  it("s’ouvre avec ses données, se met à jour, se ferme et se rouvre, enregistrée avec la conversation", async () => {
+  const open = (id: string, title: string, data?: unknown, key?: string) =>
+    answerViewRequest({
+      action: "open",
+      conversation: id,
+      view: "presentations/apercu",
+      title,
+      ...(data === undefined ? {} : { data }),
+      ...(key ? { key } : {}),
+    });
+
+  it("s’ouvre avec ses données dans son onglet, se met à jour par sa clé, enregistrée avec la conversation", async () => {
     const id = start("presentations");
-    await answerViewRequest({
-      action: "open",
-      conversation: id,
-      view: "presentations/apercu",
-      title: "Aperçu",
-      data: { fichier: "f_1" },
-    });
-    expect(conversation(id).view).toMatchObject({
-      view: "presentations/apercu",
-      title: "Aperçu",
-      data: { fichier: "f_1" },
-    });
-    expect(selectionOf(viewHost(id))).toEqual({ fichier: "f_1" });
+    await open(id, "Aperçu", { fichier: "f_1" });
+    // Sans clé, la clé est la vue.
+    expect(conversation(id).views).toMatchObject([
+      { key: "presentations/apercu", view: "presentations/apercu", title: "Aperçu", data: { fichier: "f_1" } },
+    ]);
+    expect(conversation(id).tab).toBe("presentations/apercu");
+    expect(selectionOf(viewHost(id, "presentations/apercu"))).toEqual({ fichier: "f_1" });
 
-    await answerViewRequest({
-      action: "open",
-      conversation: id,
-      view: "presentations/apercu",
-      title: "Bilan T4",
-      data: { fichier: "f_2" },
-    });
-    expect(selectionOf(viewHost(id))).toEqual({ fichier: "f_2" });
-    expect(conversation(id).view?.title).toBe("Bilan T4");
+    await open(id, "Bilan T4", { fichier: "f_2" });
+    expect(conversation(id).views).toHaveLength(1);
+    expect(conversation(id).views?.[0]?.title).toBe("Bilan T4");
+    expect(selectionOf(viewHost(id, "presentations/apercu"))).toEqual({ fichier: "f_2" });
+  });
 
+  it("ouvre un onglet par élément, dans l’ordre, et rend actif celui que l’agent envoie", async () => {
+    const id = start("presentations");
+    await open(id, "Bilan", { fichier: "f_1" }, "bilan");
+    await open(id, "Devis 12", { fichier: "f_2" }, "devis-12");
+    expect(conversation(id).views?.map((view) => view.key)).toEqual(["bilan", "devis-12"]);
+    expect(shownView(conversation(id))?.key).toBe("devis-12");
+    expect(selectionOf(viewHost(id, "bilan"))).toEqual({ fichier: "f_1" });
+
+    // L’utilisateur passe sur « Détails » : son choix est gardé avec la conversation.
+    selectViewTab(id, DETAILS_TAB);
+    expect(conversation(id).tab).toBe(DETAILS_TAB);
+    expect(shownView(conversation(id))).toBeUndefined();
+    selectViewTab(id, "bilan");
+    expect(shownView(conversation(id))?.key).toBe("bilan");
+    // Une mise à jour par l’agent remet son onglet devant, à sa place.
+    selectViewTab(id, DETAILS_TAB);
+    await open(id, "Devis 12 (v2)", { fichier: "f_3" }, "devis-12");
+    expect(conversation(id).views?.map((view) => view.key)).toEqual(["bilan", "devis-12"]);
+    expect(conversation(id).tab).toBe("devis-12");
+  });
+
+  it("ferme un onglet par l’utilisateur ou par l’agent, et les retire tous sans clé", async () => {
+    const id = start("presentations");
+    await open(id, "Bilan", {}, "bilan");
+    await open(id, "Devis", {}, "devis");
+    closeViewTab(id, "devis");
+    expect(conversation(id).views?.map((view) => view.key)).toEqual(["bilan"]);
+    // L’onglet affiché est parti : le panneau revient au dernier élément, ou à « Détails » sans élément.
+    expect(shownView(conversation(id))?.key).toBe("bilan");
+    await open(id, "Devis", {}, "devis");
+    await answerViewRequest({ action: "close", conversation: id, key: "bilan" });
+    expect(conversation(id).views?.map((view) => view.key)).toEqual(["devis"]);
     await answerViewRequest({ action: "close", conversation: id });
-    expect(conversation(id).view?.closed).toBe(true);
-    setViewOpen(id, true);
-    expect(conversation(id).view?.closed).toBe(false);
-    // Un nouvel envoi de l’agent la rouvre.
+    expect(conversation(id).views).toBeUndefined();
+    expect(shownView(conversation(id))).toBeUndefined();
+  });
+
+  it("garde au plus ses onglets : le plus ancien part", async () => {
+    const id = start("presentations");
+    for (let index = 0; index <= MAX_VIEWS; index += 1) await open(id, `Élément ${index}`, {}, `e${index}`);
+    expect(conversation(id).views).toHaveLength(MAX_VIEWS);
+    expect(conversation(id).views?.[0]?.key).toBe("e1");
+  });
+
+  it("se ferme et se rouvre ; un nouvel envoi de l’agent rouvre le panneau", async () => {
+    const id = start("presentations");
+    await open(id, "Aperçu");
     setViewOpen(id, false);
-    await answerViewRequest({ action: "open", conversation: id, view: "presentations/apercu", title: "Aperçu" });
-    expect(conversation(id).view?.closed).toBeUndefined();
+    expect(conversation(id).viewsHidden).toBe(true);
+    setViewOpen(id, true);
+    expect(conversation(id).viewsHidden).toBeUndefined();
+    setViewOpen(id, false);
+    await open(id, "Aperçu");
+    expect(conversation(id).viewsHidden).toBeUndefined();
+  });
+
+  it("convertit une conversation enregistrée avec une seule vue", () => {
+    const saved = {
+      ...conversation(start()),
+      view: { view: "presentations/apercu", title: "Aperçu", data: { fichier: "f" }, at: 5, closed: true },
+    };
+    const item = {
+      key: "presentations/apercu",
+      view: "presentations/apercu",
+      title: "Aperçu",
+      data: { fichier: "f" },
+      at: 5,
+    };
+    const read = validateConversation(saved);
+    expect(read.views).toEqual([item]);
+    expect(read.tab).toBe("presentations/apercu");
+    expect(read.viewsHidden).toBe(true);
+    expect("view" in read).toBe(false);
+    const { turns: _turns, ...header } = saved;
+    expect(validateHeaders([header])[0]?.views).toEqual([item]);
+  });
+
+  it("ne met des onglets en tête du panneau qu’avec un élément : « Détails » d’abord, puis les éléments", async () => {
+    const id = start("presentations");
+    await act(() => useAgents.getState().open(id));
+    const { result } = renderHook(() => useAgentDetailTabs());
+    expect(result.current).toBeUndefined();
+    await act(() => open(id, "Bilan", {}, "bilan"));
+    expect(result.current?.tabs).toEqual([
+      { id: DETAILS_TAB, label: "Détails" },
+      { id: "bilan", label: "Bilan", closable: true },
+    ]);
+    expect(result.current?.selectedTab).toBe("bilan");
+    act(() => result.current?.onTabChange(DETAILS_TAB));
+    expect(result.current?.selectedTab).toBe(DETAILS_TAB);
+    act(() => result.current?.onTabClose("bilan"));
+    expect(result.current).toBeUndefined();
   });
 
   it("refuse une conversation inconnue", async () => {
@@ -153,12 +249,19 @@ describe("vue de conversation", () => {
   it("envoie à l’agent, au nom de l’utilisateur, le message d’une action de la vue, marqué", async () => {
     const id = start("presentations");
     await answerViewRequest({ action: "open", conversation: id, view: "presentations/apercu", title: "Aperçu" });
+    await answerViewRequest({
+      action: "open",
+      conversation: id,
+      view: "presentations/apercu",
+      title: "Devis",
+      key: "d",
+    });
     await sendFromView(
       {
         kind: "panel",
         module: "presentations",
         reference: "presentations/apercu",
-        host: viewHost(id),
+        host: viewHost(id, "presentations/apercu"),
         conversation: id,
       },
       "Refais la diapositive 3",

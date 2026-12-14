@@ -130,6 +130,7 @@ export const agent = {
     agentConversationFailed: (model: string, error: string) => `Conversation d’agent via ${model} : ${error}`,
   },
   views: {
+    details: "Détails",
     fromView: (title: string) => `Depuis la vue « ${title} »`,
     fromViewDetail: (title: string, view: string) =>
       `Message envoyé par une action de la vue « ${title} » (${view}), au nom de l’utilisateur.`,

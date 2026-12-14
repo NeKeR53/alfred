@@ -12,8 +12,16 @@
  * coquille (budgets de rendu).
  */
 import type { ReactNode } from "react";
-import { Workspace } from "socle-ui";
+import { type TabItem, Workspace } from "socle-ui";
 import { messages } from "../i18n";
+
+/** Onglets en tête du panneau (`Workspace.Zone`, D-598) : la page rend le contenu de l’onglet choisi. */
+export interface DetailTabs {
+  tabs: TabItem[];
+  selectedTab: string;
+  onTabChange: (tab: string) => void;
+  onTabClose?: (tab: string) => void;
+}
 
 export interface DetailZoneProps {
   /** La page affichée (sa référence, ou `agent`, `modules`…) : clé de mémoire de son panneau. */
@@ -23,11 +31,13 @@ export interface DetailZoneProps {
   /** Ouverture demandée par la page ; absente, l’état mémorisé. */
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
+  /** Onglets en tête du panneau ; absents, le panneau n’a pas d’en-tête. */
+  tabs?: DetailTabs;
   /** Le contenu de la page, au centre. */
   children: ReactNode;
 }
 
-export function detailZone({ id, detail, isOpen, onOpenChange, children }: DetailZoneProps) {
+export function detailZone({ id, detail, isOpen, onOpenChange, tabs, children }: DetailZoneProps) {
   const text = messages().shell.page;
   return (
     <Workspace id={`alfred-page:${id}`}>
@@ -38,7 +48,15 @@ export function detailZone({ id, detail, isOpen, onOpenChange, children }: Detai
         <Workspace.Zone
           placement="right"
           label={text.rightPanel}
-          header={false}
+          header={Boolean(tabs)}
+          {...(tabs
+            ? {
+                tabs: tabs.tabs,
+                selectedTab: tabs.selectedTab,
+                onTabChange: tabs.onTabChange,
+                ...(tabs.onTabClose ? { onTabClose: tabs.onTabClose } : {}),
+              }
+            : {})}
           defaultSize={400}
           {...(isOpen !== undefined ? { isOpen } : {})}
           {...(onOpenChange ? { onOpenChange } : {})}

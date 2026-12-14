@@ -130,6 +130,7 @@ export const agent: typeof reference = {
     agentConversationFailed: (model: string, error: string) => `Conversazione d’agente tramite ${model}: ${error}`,
   },
   views: {
+    details: "Dettagli",
     fromView: (title: string) => `Dalla vista «${title}»`,
     fromViewDetail: (title: string, view: string) =>
       `Messaggio inviato da un’azione della vista «${title}» (${view}), a nome dell’utente.`,
