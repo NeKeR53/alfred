@@ -1,3 +1,27 @@
+import { access } from "./es/access";
+import { activity } from "./es/activity";
+import { agent } from "./es/agent";
+import { agentSettings } from "./es/agentSettings";
+import { aiModels } from "./es/aiModels";
+import { automations } from "./es/automations";
+import { clients } from "./es/clients";
+import { functions } from "./es/functions";
+import { jobs } from "./es/jobs";
+import { journal } from "./es/journal";
+import { memory } from "./es/memory";
+import { modules } from "./es/modules";
+import { navigationSettings } from "./es/navigationSettings";
+import { performance } from "./es/performance";
+import { schedules } from "./es/schedules";
+import { scripts } from "./es/scripts";
+import { setup } from "./es/setup";
+import { skills } from "./es/skills";
+import { states } from "./es/states";
+import { teamSync } from "./es/teamSync";
+import { updates } from "./es/updates";
+import { vault } from "./es/vault";
+import { voice } from "./es/voice";
+import { webhooks } from "./es/webhooks";
 import type { AlfredMessages } from "./fr";
 
 /** Textos de Alfred en español. Mismas claves y argumentos que `fr.ts`, la referencia. */
@@ -548,4 +572,30 @@ export const es: AlfredMessages = {
     openDescription: "La carpeta de un espacio de trabajo existente. La abro enseguida, con sus módulos y sus páginas.",
     browse: "Examinar…",
   },
+
+  // Rubriques dans leur propre fichier (dossier de la langue) : une par écran.
+  navigationSettings,
+  agentSettings,
+  aiModels,
+  memory,
+  voice,
+  access,
+  agent,
+  activity,
+  automations,
+  jobs,
+  schedules,
+  webhooks,
+  states,
+  journal,
+  modules,
+  clients,
+  skills,
+  functions,
+  vault,
+  teamSync,
+  updates,
+  setup,
+  scripts,
+  performance,
 };

@@ -1,4 +1,28 @@
 import type { AlfredMessages } from "./fr";
+import { access } from "./it/access";
+import { activity } from "./it/activity";
+import { agent } from "./it/agent";
+import { agentSettings } from "./it/agentSettings";
+import { aiModels } from "./it/aiModels";
+import { automations } from "./it/automations";
+import { clients } from "./it/clients";
+import { functions } from "./it/functions";
+import { jobs } from "./it/jobs";
+import { journal } from "./it/journal";
+import { memory } from "./it/memory";
+import { modules } from "./it/modules";
+import { navigationSettings } from "./it/navigationSettings";
+import { performance } from "./it/performance";
+import { schedules } from "./it/schedules";
+import { scripts } from "./it/scripts";
+import { setup } from "./it/setup";
+import { skills } from "./it/skills";
+import { states } from "./it/states";
+import { teamSync } from "./it/teamSync";
+import { updates } from "./it/updates";
+import { vault } from "./it/vault";
+import { voice } from "./it/voice";
+import { webhooks } from "./it/webhooks";
 
 /** Testi di Alfred in italiano. Stesse chiavi e stessi argomenti di `fr.ts`, il riferimento. */
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
@@ -551,4 +575,30 @@ export const it: AlfredMessages = {
       "La cartella di uno spazio di lavoro esistente. La apro subito, con i suoi moduli e le sue pagine.",
     browse: "Sfoglia…",
   },
+
+  // Rubriques dans leur propre fichier (dossier de la langue) : une par écran.
+  navigationSettings,
+  agentSettings,
+  aiModels,
+  memory,
+  voice,
+  access,
+  agent,
+  activity,
+  automations,
+  jobs,
+  schedules,
+  webhooks,
+  states,
+  journal,
+  modules,
+  clients,
+  skills,
+  functions,
+  vault,
+  teamSync,
+  updates,
+  setup,
+  scripts,
+  performance,
 };

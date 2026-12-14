@@ -3,6 +3,32 @@
  * mêmes arguments (vérifié par `src/i18n/locales.test.ts`). Un libellé nouveau s’ajoute ici, puis dans chaque langue.
  * Les pluriels sont écrits dans les fonctions ; `locale` est l’étiquette BCP 47 des dates et des nombres.
  */
+
+import { access } from "./fr/access";
+import { activity } from "./fr/activity";
+import { agent } from "./fr/agent";
+import { agentSettings } from "./fr/agentSettings";
+import { aiModels } from "./fr/aiModels";
+import { automations } from "./fr/automations";
+import { clients } from "./fr/clients";
+import { functions } from "./fr/functions";
+import { jobs } from "./fr/jobs";
+import { journal } from "./fr/journal";
+import { memory } from "./fr/memory";
+import { modules } from "./fr/modules";
+import { navigationSettings } from "./fr/navigationSettings";
+import { performance } from "./fr/performance";
+import { schedules } from "./fr/schedules";
+import { scripts } from "./fr/scripts";
+import { setup } from "./fr/setup";
+import { skills } from "./fr/skills";
+import { states } from "./fr/states";
+import { teamSync } from "./fr/teamSync";
+import { updates } from "./fr/updates";
+import { vault } from "./fr/vault";
+import { voice } from "./fr/voice";
+import { webhooks } from "./fr/webhooks";
+
 const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
 
 export const fr = {
@@ -556,6 +582,32 @@ export const fr = {
     openDescription: "Le dossier d’un espace de travail existant. Je l’ouvre aussitôt, avec ses modules et ses pages.",
     browse: "Parcourir…",
   },
+
+  // Rubriques dans leur propre fichier (dossier de la langue) : une par écran.
+  navigationSettings,
+  agentSettings,
+  aiModels,
+  memory,
+  voice,
+  access,
+  agent,
+  activity,
+  automations,
+  jobs,
+  schedules,
+  webhooks,
+  states,
+  journal,
+  modules,
+  clients,
+  skills,
+  functions,
+  vault,
+  teamSync,
+  updates,
+  setup,
+  scripts,
+  performance,
 };
 
 export type AlfredMessages = typeof fr;

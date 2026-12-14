@@ -1,3 +1,27 @@
+import { access } from "./de/access";
+import { activity } from "./de/activity";
+import { agent } from "./de/agent";
+import { agentSettings } from "./de/agentSettings";
+import { aiModels } from "./de/aiModels";
+import { automations } from "./de/automations";
+import { clients } from "./de/clients";
+import { functions } from "./de/functions";
+import { jobs } from "./de/jobs";
+import { journal } from "./de/journal";
+import { memory } from "./de/memory";
+import { modules } from "./de/modules";
+import { navigationSettings } from "./de/navigationSettings";
+import { performance } from "./de/performance";
+import { schedules } from "./de/schedules";
+import { scripts } from "./de/scripts";
+import { setup } from "./de/setup";
+import { skills } from "./de/skills";
+import { states } from "./de/states";
+import { teamSync } from "./de/teamSync";
+import { updates } from "./de/updates";
+import { vault } from "./de/vault";
+import { voice } from "./de/voice";
+import { webhooks } from "./de/webhooks";
 import type { AlfredMessages } from "./fr";
 
 /** Alfreds Beschriftungen auf Deutsch. Dieselben Schlüssel und Argumente wie `fr.ts`, die Referenz. */
@@ -558,4 +582,30 @@ export const de: AlfredMessages = {
       "Der Ordner eines bestehenden Arbeitsbereichs. Ich öffne ihn sofort, mit seinen Modulen und Seiten.",
     browse: "Durchsuchen…",
   },
+
+  // Rubriques dans leur propre fichier (dossier de la langue) : une par écran.
+  navigationSettings,
+  agentSettings,
+  aiModels,
+  memory,
+  voice,
+  access,
+  agent,
+  activity,
+  automations,
+  jobs,
+  schedules,
+  webhooks,
+  states,
+  journal,
+  modules,
+  clients,
+  skills,
+  functions,
+  vault,
+  teamSync,
+  updates,
+  setup,
+  scripts,
+  performance,
 };
