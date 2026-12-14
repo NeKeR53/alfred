@@ -9,6 +9,30 @@ export const automations: typeof reference = {
   actionFunction: (name: string) => `función ${name}`,
   actionSteps: (count: number, functions: string) => `${count} pasos: ${functions}`,
   actionScript: (name: string) => `script ${name}`,
+  actionPageAgent: (page: string, existing: boolean, minutes: number) =>
+    `agente de la página ${page}${existing ? " en una conversación existente" : ""}, ${minutes} min como máximo`,
+  validationInPage: (page: string, what: string) => `con el agente de la página ${page}, ${what}`,
+  notSecretModel: (model: string) => `${model} no es un modelo secreto.`,
+  pageDocument: "Documento de la página",
+  pageDocumentText: (title: string, id: string) =>
+    `Esta conversación trata del documento «${title}» de la página (identificador: ${id}).`,
+  agentOf: "Qué agente",
+  spaceAgentOption: "El agente de Alfred",
+  spaceAgentDescription: "Llama a las funciones del espacio y escribe en la carpeta de la automatización.",
+  pageAgentOption: "El agente de una página",
+  pageAgentDescription:
+    "El de la página elegida, configurado como ella: su modelo, sus funciones, su carpeta y las skills de su módulo.",
+  page: "Página",
+  pageSelectDescription:
+    "Las páginas que tienen un agente. Una página que coloca sus propias conversaciones aparece tras abrirla por primera vez.",
+  noAgentPage: "Ninguna página con agente en el espacio.",
+  document: "Documento",
+  noDocument: "Ningún documento",
+  documentDescription:
+    "Los documentos de la página que ya tienen una conversación. Cada ejecución trata de él y se guarda con él en la página.",
+  newPageConversationDescription: "Cada ejecución abre una conversación de la página, que aparece en su lista.",
+  targetPageDescription:
+    "Una conversación de esta página, en modo «Solo en su carpeta». Cambiar de conversación vuelve a dejar la automatización pendiente de validación.",
   actionAgent: (existing: boolean, minutes: number) =>
     `agente${existing ? " en una conversación existente" : ""}, ${minutes} min como máximo`,
 
@@ -70,8 +94,7 @@ export const automations: typeof reference = {
   scriptDescription:
     "Una función que encadena las demás con su propia lógica (Python o TypeScript). Su código forma parte de su aprobación.",
   agentOption: "Agente",
-  agentDescription:
-    "Una conversación con el agente, sin supervisión: llama a las funciones del espacio de trabajo, nada más.",
+  agentDescription: "Una conversación sin supervisión, con el agente de Alfred o el de una página.",
   step: (index: number) => `Paso ${index}`,
   function: "Función",
   noFunction: "Ninguna función en el espacio de trabajo: pida una al agente.",

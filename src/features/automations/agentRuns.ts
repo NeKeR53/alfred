@@ -7,13 +7,33 @@
  *   crée.
  * - Conversation existante, choisie par l’utilisateur (`existing`) : le message s’y ajoute, marqué « Depuis
  *   l’automatisation … ». Si l’agent y travaille, il attend son tour dans la file, sans couper le travail en cours.
- *   Le périmètre A-15 n’est posé que pendant le tour de l’automatisation (`automations.agentScope`).
+ *   Le périmètre A-15 n’est posé que pendant le tour de l’automatisation (`automations.agentScope`), sauf pour une
+ *   conversation de page, qui garde l’agent de sa page.
+ * - Agent d’une page (`page`) : une conversation neuve de la page, comme celles qu’elle crée elle-même. Le cœur a figé
+ *   l’agent de la page ; elle prend le modèle de la page (choix gardé pour la page, modèle réglé pour le module,
+ *   modèle prévu par la page, puis « Dans les pages »), et un module secret n’a qu’un modèle secret. Son accord, son
+ *   dossier, ses fonctions et ses skills sont ceux de la page à chaque session (`agentPages.authorize`).
  */
 import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { lastAssistantText } from "../agent/model";
+import { type Conversation, lastAssistantText } from "../agent/model";
+import { moduleOf, moduleRule } from "../agent/moduleModel";
+import { loadPageChoice } from "../agent/pageChoices";
+import { declaredModel, modelSummary, pageAgentModelOf } from "../agent/pageModel";
+import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents, waitForTurn } from "../agent/store";
+import { secretRefused } from "../aiModels/secret";
+
+/** Page dont l’agent tient une conversation neuve d’automatisation. */
+export interface AgentRunPage {
+  /** `module/page`. */
+  reference: string;
+  title: string;
+  /** Harnais, modèle et effort prévus par la page (valeurs absentes : `null`). */
+  declared?: { provider?: string | null; model?: string | null; effort?: string | null };
+  document?: { id: string; title: string } | null;
+}
 
 export interface AgentRunRequest {
   requestId: string;
@@ -25,6 +45,10 @@ export interface AgentRunRequest {
   /** Conversation existante choisie par l’utilisateur, et son titre. */
   existing?: boolean;
   title?: string;
+  /** Conversation existante d’une page : elle garde l’agent et le périmètre de sa page. */
+  pageAgent?: boolean;
+  /** Conversation neuve avec l’agent de cette page. */
+  page?: AgentRunPage;
   text: string;
   context: unknown;
   maxMinutes: number;
@@ -80,7 +104,7 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
   const scope = (on: boolean) =>
     invoke("automations.agentScope", { conversation: id, automation: request.automation, on }).catch(() => undefined);
   const stop = useAgents.subscribe((state) => {
-    if (!scoped && state.loaded[id]?.turns.at(-1)?.id === messageId) {
+    if (!scoped && !request.pageAgent && state.loaded[id]?.turns.at(-1)?.id === messageId) {
       scoped = true;
       void scope(true);
     }
@@ -123,23 +147,15 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
   }
 }
 
-/** Lance la conversation demandée et rend son issue ; `wait` permet aux tests d’abréger la durée maximale. */
-export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sleep): Promise<AgentRunAnswer> {
-  if (request.existing) return runInExisting(request, wait);
-  const store = useAgents.getState();
-  const conversation = store.create({
-    id: request.conversation,
-    title: messages().automations.conversationTitle(request.name),
-    cwd: request.cwd,
-    // Seulement dans son dossier : ailleurs, le harnais refuse sans demander (personne ne regarde).
-    autonomy: "workspace",
-    origin: {
-      reference: `automation:${request.automation}`,
-      title: messages().automations.conversationOrigin(request.name),
-    },
-  });
+/** Envoie la consigne dans une conversation neuve, attend la fin du tour, et la coupe à la durée maximale. */
+async function runNew(
+  conversation: Conversation,
+  request: AgentRunRequest,
+  wait: Wait,
+  contexts = triggerContext(request.context),
+): Promise<AgentRunAnswer> {
   const done = waitForTurn(conversation.id);
-  await store.send(conversation.id, { text: request.text, attachments: [], contexts: triggerContext(request.context) });
+  await useAgents.getState().send(conversation.id, { text: request.text, attachments: [], contexts });
   const limit = wait(request.maxMinutes * 60_000).then(() => "timeout" as const);
   const outcome = await Promise.race([done, limit]);
   if (outcome === "timeout") {
@@ -156,6 +172,86 @@ export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sle
     text: lastAssistantText(outcome),
     ...(outcome.error ? { error: outcome.error } : {}),
   };
+}
+
+/** Sans les valeurs `null` envoyées par le cœur : un harnais absent n’est pas un harnais faux. */
+function declaredOf(declared: AgentRunPage["declared"]) {
+  return declaredModel(
+    Object.fromEntries(Object.entries(declared ?? {}).filter(([, value]) => value !== null && value !== undefined)),
+  );
+}
+
+/** Conversation neuve de la page, avec le modèle que la page aurait pris pour elle. */
+async function runPageAgent(request: AgentRunRequest, page: AgentRunPage, wait: Wait): Promise<AgentRunAnswer> {
+  const fail = (error: unknown): AgentRunAnswer => ({
+    conversation: request.conversation,
+    status: "error",
+    text: "",
+    error: error instanceof Error ? error.message : String(error),
+  });
+  let model: ReturnType<typeof pageAgentModelOf>;
+  try {
+    if (!useAgents.getState().ready) await useAgents.getState().load();
+    const preferences = useAgentPreferences.getState();
+    if (preferences.status !== "ready") await preferences.load();
+    const module = moduleOf(page.reference);
+    const rule = await moduleRule(module);
+    model = pageAgentModelOf(
+      useAgents.getState().defaults,
+      useAgentPreferences.getState().values.pageModel,
+      await loadPageChoice(page.reference),
+      declaredOf(page.declared),
+      rule,
+    );
+    // Module secret : aucun modèle secret disponible, le passage est refusé avant d’ouvrir quoi que ce soit.
+    if (rule.allow && !rule.allow(model))
+      throw secretRefused(module, messages().automations.notSecretModel(modelSummary(model)));
+  } catch (error) {
+    return fail(error);
+  }
+  const document = page.document ?? undefined;
+  const conversation = useAgents.getState().create({
+    id: request.conversation,
+    title: messages().automations.conversationTitle(request.name),
+    provider: model.provider,
+    model: model.model,
+    effort: model.effort,
+    cwd: "",
+    // Seulement dans son dossier : ailleurs, le harnais refuse sans demander (personne ne regarde).
+    autonomy: "workspace",
+    origin: { reference: page.reference, title: page.title, agent: true, ...(document ? { document } : {}) },
+  });
+  const contexts = [
+    ...(document
+      ? [
+          {
+            id: crypto.randomUUID(),
+            title: messages().automations.pageDocument,
+            text: messages().automations.pageDocumentText(document.title, document.id),
+          },
+        ]
+      : []),
+    ...triggerContext(request.context),
+  ];
+  return runNew(conversation, request, wait, contexts);
+}
+
+/** Lance la conversation demandée et rend son issue ; `wait` permet aux tests d’abréger la durée maximale. */
+export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sleep): Promise<AgentRunAnswer> {
+  if (request.existing) return runInExisting(request, wait);
+  if (request.page) return runPageAgent(request, request.page, wait);
+  const conversation = useAgents.getState().create({
+    id: request.conversation,
+    title: messages().automations.conversationTitle(request.name),
+    cwd: request.cwd,
+    // Seulement dans son dossier : ailleurs, le harnais refuse sans demander (personne ne regarde).
+    autonomy: "workspace",
+    origin: {
+      reference: `automation:${request.automation}`,
+      title: messages().automations.conversationOrigin(request.name),
+    },
+  });
+  return runNew(conversation, request, wait);
 }
 
 /**

@@ -9,6 +9,30 @@ export const automations: typeof reference = {
   actionFunction: (name: string) => `function ${name}`,
   actionSteps: (count: number, functions: string) => `${count} steps: ${functions}`,
   actionScript: (name: string) => `script ${name}`,
+  actionPageAgent: (page: string, existing: boolean, minutes: number) =>
+    `agent of the ${page} page${existing ? " in an existing conversation" : ""}, ${minutes} min max`,
+  validationInPage: (page: string, what: string) => `with the agent of the ${page} page, ${what}`,
+  notSecretModel: (model: string) => `${model} is not a secret model.`,
+  pageDocument: "Page document",
+  pageDocumentText: (title: string, id: string) =>
+    `This conversation is about the page's document “${title}” (identifier: ${id}).`,
+  agentOf: "Which agent",
+  spaceAgentOption: "Alfred's agent",
+  spaceAgentDescription: "It calls the space's functions and writes in the automation's folder.",
+  pageAgentOption: "A page's agent",
+  pageAgentDescription:
+    "The chosen page's agent, set up like the page: its model, its functions, its folder and its module's skills.",
+  page: "Page",
+  pageSelectDescription:
+    "Pages that have an agent. A page that places its own conversations appears after it is first opened.",
+  noAgentPage: "No page with an agent in the space.",
+  document: "Document",
+  noDocument: "No document",
+  documentDescription:
+    "The page's documents that already have a conversation. Each run is about it and is filed with it in the page.",
+  newPageConversationDescription: "Each run opens a conversation of the page, found in its list.",
+  targetPageDescription:
+    "A conversation of this page, in “Only in its folder” mode. Changing the conversation puts the automation back up for approval.",
   actionAgent: (existing: boolean, minutes: number) =>
     `agent${existing ? " in an existing conversation" : ""}, ${minutes} min at most`,
 
@@ -69,7 +93,7 @@ export const automations: typeof reference = {
   scriptDescription:
     "A function that chains the others with its own logic (Python or TypeScript). Its code is part of your approval.",
   agentOption: "Agent",
-  agentDescription: "An unattended conversation with the agent: it calls the workspace’s functions, nothing else.",
+  agentDescription: "An unattended conversation, with Alfred's agent or a page's agent.",
   step: (index: number) => `Step ${index}`,
   function: "Function",
   noFunction: "No function in the workspace: ask the agent for one.",

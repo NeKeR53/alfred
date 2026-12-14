@@ -19,6 +19,7 @@ import {
 import { messages, useT } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import { errorMessage } from "../vault/api";
 import {
   type AutomationAction,
@@ -121,11 +122,42 @@ export function AutomationForm({
   const [conversation, setConversation] = useState<string | null>(
     action?.kind === "agent" ? (action.conversation ?? null) : null,
   );
+  // Agent d’une page : la page, et le document d’une conversation neuve.
+  const [agentOf, setAgentOf] = useState<"space" | "page">(action?.kind === "agent" && action.page ? "page" : "space");
+  const [pageRef, setPageRef] = useState<string | null>(
+    action?.kind === "agent" ? (action.page?.reference ?? null) : null,
+  );
+  const [documentId, setDocumentId] = useState<string>(
+    action?.kind === "agent" ? (action.page?.document?.id ?? NONE) : NONE,
+  );
   const [conversations, setConversations] = useState<ConversationChoice[]>();
   useEffect(() => {
-    if (actionKind !== "agent" || target !== "existing" || conversations) return;
+    if (actionKind !== "agent" || (target !== "existing" && agentOf !== "page") || conversations) return;
     listConversations().then(setConversations, () => setConversations([]));
-  }, [actionKind, target, conversations]);
+  }, [actionKind, target, agentOf, conversations]);
+  const snapshot = useShell((state) => state.snapshot);
+  // Pages avec un agent : celles qui le déclarent dans module.json, et celles qui ont déjà placé une conversation.
+  const agentPages = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const section of snapshot?.sections ?? [])
+      for (const page of section.pages) if (page.agent) titles.set(page.reference, page.title);
+    for (const choice of conversations ?? [])
+      if (choice.origin?.agent && !titles.has(choice.origin.reference))
+        titles.set(choice.origin.reference, choice.origin.title);
+    if (pageRef && !titles.has(pageRef)) titles.set(pageRef, pageRef);
+    return [...titles].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [snapshot, conversations, pageRef]);
+  // Documents de la page qui ont une conversation, le plus récent d’abord (la liste vient triée du cœur).
+  const pageDocuments = useMemo(() => {
+    const found = new Map<string, string>();
+    for (const choice of conversations ?? [])
+      if (choice.origin?.agent && choice.origin.reference === pageRef && choice.origin.document)
+        if (!found.has(choice.origin.document.id)) found.set(choice.origin.document.id, choice.origin.document.title);
+    const saved = action?.kind === "agent" ? action.page?.document : undefined;
+    if (saved && saved.id === documentId && !found.has(saved.id)) found.set(saved.id, saved.title ?? saved.id);
+    return [...found].map(([id, label]) => ({ id, label }));
+  }, [conversations, pageRef, action, documentId]);
+  const chosenDocument = pageDocuments.find((document) => document.id === documentId);
   const [kind, setKind] = useState<AutomationTrigger["kind"]>(initial?.trigger.kind ?? "cron");
   const [cron, setCron] = useState(initial?.trigger.kind === "cron" ? initial.trigger.cron : "0 8 * * 1-5");
   // Déclencheur « un état change » : l’état suivi et ses paramètres (A-19).
@@ -185,11 +217,22 @@ export function AutomationForm({
     if (actionKind === "script") return script ? { kind: "script", function: script } : undefined;
     if (!instruction.trim() || !minutes) return undefined;
     if (target === "existing" && !conversation) return undefined;
+    if (agentOf === "page" && !pageRef) return undefined;
     return {
       kind: "agent",
       instruction: instruction.trim(),
       maxMinutes: minutes,
       ...(target === "existing" && conversation ? { conversation } : {}),
+      ...(agentOf === "page" && pageRef
+        ? {
+            page: {
+              reference: pageRef,
+              ...(target === "new" && chosenDocument
+                ? { document: { id: chosenDocument.id, title: chosenDocument.label } }
+                : {}),
+            },
+          }
+        : {}),
     };
   })();
 
@@ -397,6 +440,37 @@ export function AutomationForm({
       ) : null}
       {actionKind === "agent" ? (
         <>
+          <RadioButtonGroup
+            label={t.agentOf}
+            isRequired
+            value={agentOf}
+            onChange={(value) => {
+              setAgentOf(value === "page" ? "page" : "space");
+              setConversation(null);
+            }}
+          >
+            <RadioButtonGroup.Option value="space" description={t.spaceAgentDescription}>
+              {t.spaceAgentOption}
+            </RadioButtonGroup.Option>
+            <RadioButtonGroup.Option value="page" description={t.pageAgentDescription}>
+              {t.pageAgentOption}
+            </RadioButtonGroup.Option>
+          </RadioButtonGroup>
+          {agentOf === "page" ? (
+            <Select
+              label={t.page}
+              isRequired
+              placeholder={conversations ? t.choose : t.loading}
+              options={agentPages}
+              value={pageRef}
+              onChange={(id) => {
+                setPageRef(id);
+                setDocumentId(NONE);
+                setConversation(null);
+              }}
+              description={conversations && agentPages.length === 0 ? t.noAgentPage : t.pageSelectDescription}
+            />
+          ) : null}
           <TextArea
             label={t.instruction}
             isRequired
@@ -422,20 +496,36 @@ export function AutomationForm({
             value={target}
             onChange={(value) => setTarget(value === "existing" ? "existing" : "new")}
           >
-            <RadioButtonGroup.Option value="new" description={t.newConversationDescription}>
+            <RadioButtonGroup.Option
+              value="new"
+              description={agentOf === "page" ? t.newPageConversationDescription : t.newConversationDescription}
+            >
               {t.newConversationOption}
             </RadioButtonGroup.Option>
             <RadioButtonGroup.Option value="existing" description={t.existingConversationDescription}>
               {t.existingConversationOption}
             </RadioButtonGroup.Option>
           </RadioButtonGroup>
-          {target === "existing" ? (
+          {agentOf === "page" && target === "new" && pageRef ? (
+            <Select
+              label={t.document}
+              options={[{ id: NONE, label: t.noDocument }, ...pageDocuments]}
+              value={chosenDocument ? documentId : NONE}
+              onChange={(id) => setDocumentId(id ?? NONE)}
+              description={t.documentDescription}
+            />
+          ) : null}
+          {target === "existing" && (agentOf === "space" || pageRef) ? (
             <Select
               label={t.targetConversation}
               isRequired
               placeholder={conversations ? t.choose : t.loading}
               options={(conversations ?? [])
                 .filter((choice) => !choice.archived || choice.id === conversation)
+                .filter(
+                  (choice) =>
+                    agentOf === "space" || (choice.origin?.agent === true && choice.origin.reference === pageRef),
+                )
                 .map((choice) => ({
                   id: choice.id,
                   label: choice.autonomy === "workspace" ? choice.title : t.notOnlyFolder(choice.title),
@@ -443,7 +533,7 @@ export function AutomationForm({
                 }))}
               value={conversation}
               onChange={setConversation}
-              description={t.targetDescription}
+              description={agentOf === "page" ? t.targetPageDescription : t.targetDescription}
             />
           ) : null}
         </>

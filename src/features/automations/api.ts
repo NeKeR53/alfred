@@ -1,5 +1,6 @@
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
+import { useShell } from "../../shell/store";
 
 /** Déclencheur d’une automatisation (voir docs/automatisations.md). */
 export type AutomationTrigger =
@@ -44,6 +45,11 @@ export type AutomationAction =
       maxMinutes: number;
       /** Conversation existante qui reçoit chaque passage ; absente : une conversation neuve à chaque passage. */
       conversation?: string;
+      /**
+       * Agent d’une page (`module/page`) : il tourne réglé comme la page. Avec `conversation`, une conversation de
+       * cette page ; sinon une conversation neuve de la page, sur `document` s’il est donné.
+       */
+      page?: { reference: string; document?: { id: string; title?: string } };
     };
 
 /** Conversation de l’espace qu’une automatisation peut viser. */
@@ -52,6 +58,8 @@ export interface ConversationChoice {
   title: string;
   archived?: boolean;
   autonomy?: string;
+  /** Page qui tient la conversation (`agent` : avec l’agent de la page), et son document. */
+  origin?: { reference: string; title: string; agent?: boolean; document?: { id: string; title: string } };
 }
 
 export const listConversations = () => invoke<ConversationChoice[]>("conversations.list");
@@ -143,6 +151,15 @@ export function actionLabel(action: AutomationAction): string {
     case "script":
       return t.actionScript(action.function);
     case "agent":
-      return t.actionAgent(Boolean(action.conversation), action.maxMinutes);
+      return action.page
+        ? t.actionPageAgent(pageTitleOf(action.page.reference), Boolean(action.conversation), action.maxMinutes)
+        : t.actionAgent(Boolean(action.conversation), action.maxMinutes);
   }
+}
+
+/** Titre d’une page de l’espace ouvert (« module/page ») ; inconnue : sa référence. */
+export function pageTitleOf(reference: string): string {
+  const snapshot = useShell.getState().snapshot;
+  const pages = snapshot?.sections.flatMap((section) => section.pages) ?? [];
+  return pages.find((page) => page.reference === reference)?.title ?? reference;
 }

@@ -371,6 +371,68 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }))
 }
 
+/// Agent d’une page qu’une automatisation appelle : la page déclarée dans `module.json` (`agent`), ou une page qui
+/// place des conversations (`agents.create` du SDK), dont l’agent est celui de sa dernière conversation. Rend le titre
+/// de la page, son harnais, son modèle et son effort prévus, et l’agent à figer pour une conversation neuve (`None` :
+/// la déclaration de `module.json`, relue à chaque session).
+pub struct AutomationPage {
+    pub title: String,
+    pub declared: Value,
+    spec: Option<(String, String, String)>,
+}
+
+pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str) -> AppResult<AutomationPage> {
+    let reference = reference.split('@').next().unwrap_or_default();
+    let unknown = || AppError::new(format!("La page « {reference} » n’est pas dans l’espace : choisissez une page de la liste."));
+    let (module, id) = reference.split_once('/').ok_or_else(unknown)?;
+    let manifest = space.module(module).map_err(|_| unknown())?;
+    let mut page = manifest.pages.iter().find(|decl| decl.id == id).cloned().ok_or_else(unknown)?;
+    let model = |decl: &AgentPageDecl| json!({ "provider": decl.provider, "model": decl.model, "effort": decl.effort });
+    if let Some(decl) = page.agent.clone() {
+        if let Some(problem) = problems(&manifest, &page, &|owner, name| function_exists(space, owner, name)).into_iter().next() {
+            return Err(AppError::new(format!("L’agent de la page « {} » est à corriger : {problem}", page.title)));
+        }
+        return Ok(AutomationPage { title: page.title.clone(), declared: model(&decl), spec: None });
+    }
+    let text: Option<String> = db
+        .query_row(
+            "SELECT spec FROM agent_page_specs WHERE space = ?1 AND module = ?2 AND page = ?3 ORDER BY rowid DESC LIMIT 1",
+            [&space_key(space), module, reference],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(text) = text else {
+        return Err(AppError::new(format!(
+            "La page « {} » n’a pas d’agent : ouvrez-la une fois pour que son agent soit connu, ou choisissez une autre page.",
+            page.title
+        )));
+    };
+    let decl: AgentPageDecl =
+        serde_json::from_str(&text).map_err(|error| AppError::new(format!("Agent de page illisible : {error}")))?;
+    page.placement = Placement::Tab { section: String::new() };
+    page.per_instance = None;
+    page.agent = Some(decl.clone());
+    if let Some(problem) = problems(&manifest, &page, &|owner, name| function_exists(space, owner, name)).into_iter().next() {
+        return Err(AppError::new(format!("L’agent de la page « {} » est à corriger : {problem}", page.title)));
+    }
+    Ok(AutomationPage {
+        title: page.title.clone(),
+        declared: model(&decl),
+        spec: Some((module.to_string(), reference.to_string(), text)),
+    })
+}
+
+/// Fige pour une conversation neuve d’automatisation l’agent de sa page, comme `agents.create` le fait pour la page.
+pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
+    if let Some((module, reference, spec)) = &page.spec {
+        db.execute(
+            "INSERT OR REPLACE INTO agent_page_specs (conversation, space, module, page, spec) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![conversation, space_key(space), module, reference, spec],
+        )?;
+    }
+    Ok(())
+}
+
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
         "frame.agents.define" => Some(define(state, args)),
