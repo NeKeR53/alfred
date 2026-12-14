@@ -1,5 +1,6 @@
 /**
- * Onglet Skills de la page Plugins (recette « Liste et fiche ») : tous les skills, une ligne chacun : ceux de l’espace
+ * Onglet Dépendances de la page Plugins (recette « Liste et fiche ») : APM (sa version, dans la description), puis
+ * tous les skills, une ligne chacun, qu’un module les apporte ou non ; chacun se retire depuis sa ligne : ceux de l’espace
  * (dont ceux livrés par un module ou posés par APM), ceux que les harnais trouvent sur le poste, et ceux disponibles
  * dans les marketplaces de skills ajoutés. L’interrupteur « Actif » active un skill de l’espace, installe puis active
  * un skill disponible, et reste grisé pour un skill du poste (à importer d’abord). Désactiver ne désinstalle pas ;
@@ -17,7 +18,7 @@ import { Markdown } from "socle-ui/markdown";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
-import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
+import { AddSkillsDialog, apmLine } from "../../skills/AddSkillsDialog";
 import {
   type ApmStatus,
   type ApmUpdate,
@@ -38,7 +39,6 @@ import {
   SKILL_STATUS,
   type SkillRow,
   skillRows,
-  skillsSummary,
   toggleSkill,
 } from "../../skills/model";
 import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
@@ -290,20 +290,19 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
 
   const main = (
     <ListPage<SkillRow>
-      title={s.title}
-      description={s.description}
+      title={t.modules.creator.dependencies}
+      description={apm ? (apm.installed ? apmLine(apm) : t.modules.creator.noApm) : undefined}
       storageId="plugins/skills"
       rows={rows}
       columns={columns}
       itemName={s.itemName}
-      summary={
-        list ? [...skillsSummary(list), offers.length ? s.available(offers.length) : ""].filter(Boolean) : undefined
-      }
       filters={[{ id: "origin", label: s.origin, allLabel: s.allOrigins, options: origins }]}
       search={{ label: s.search }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ skills: row?.id ?? null })}
-      rowActions={(row) => skillActions(t, row, false).filter((action) => action.id === "import")}
+      rowActions={(row) =>
+        skillActions(t, row, true).filter((action) => action.id === "import" || action.id === "remove")
+      }
       actions={[
         {
           id: "add",

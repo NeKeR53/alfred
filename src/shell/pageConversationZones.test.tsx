@@ -148,17 +148,43 @@ describe("sections des conversations de page", () => {
     expect(ids("activity")).toEqual(["a", "b"]);
   });
 
-  it("range les conversations sous un nœud par document, les autres à part", () => {
+  it("un seul niveau : le document en gris plutôt qu’un nœud", () => {
     const page = pageConversationSections(headers, () => "idle", fixture()).find(
       (section) => section.reference === "docs/editeur",
     ) as ReturnType<typeof pageConversationSections>[number];
-    expect(page.rows.map((row) => [row.label, row.document, row.children?.map((child) => child.id)])).toEqual([
-      ["Contrat", "d1", ["e2", "e1"]],
-      ["Titre e3", undefined, undefined],
-      ["Devis", "d2", ["e4"]],
+    expect(page.rows.map((row) => [row.id, row.meta, row.children])).toEqual([
+      ["e2", "Contrat", undefined],
+      ["e3", undefined, undefined],
+      ["e1", "Contrat", undefined],
+      ["e4", "Devis", undefined],
     ]);
     // Renommer et Archiver, sans fenêtre.
     expect(page.rows[1].actions?.map((action) => action.id)).toEqual(["rename", "archive"]);
+  });
+
+  it("cas signalé : section, agent puis sous-agent deviennent la section et ses conversations sur un niveau", () => {
+    // Page « Présentation », document « Présentation », coordinatrice et son délégué.
+    const presentation = {
+      reference: "docs/editeur",
+      title: "Présentation",
+      agent: true,
+      document: { id: "presentation", title: "Présentation" },
+    };
+    const snapshot = fixture();
+    snapshot.sections[0].pages[0] = page("docs", "editeur", "Présentation");
+    const [section] = pageConversationSections(
+      [
+        conv("p1", 1, { origin: presentation, title: "Plan des diapositives", coordinator: true }),
+        conv("p2", 2, { parent: "p1", taskKey: "t1", title: "Recherche · délégué" }),
+      ],
+      () => "idle",
+      snapshot,
+    );
+    expect(section.title).toBe("Présentation");
+    expect(section.rows.map((row) => [row.id, row.label, row.meta, row.children])).toEqual([
+      ["p1", "Plan des diapositives", undefined, undefined],
+      ["p2", "Recherche", "Délégué de Plan des diapositives", undefined],
+    ]);
   });
 
   it("garde le titre de l’origine quand la page n’est plus dans l’espace", () => {
@@ -202,14 +228,15 @@ describe("dans le menu de gauche", () => {
     expect(titles).not.toContain("Vide");
   });
 
-  it("un clic sur une conversation ou sur son document l’ouvre", async () => {
+  it("un clic sur une conversation l’ouvre ; aucune ligne de document", async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();
     shell(zones(onOpen));
     await user.click(await screen.findByRole("row", { name: /^Titre e1/ }));
     expect(onOpen).toHaveBeenLastCalledWith("e1");
-    await user.click(screen.getByRole("row", { name: /^Devis/ }));
+    await user.click(screen.getByRole("row", { name: /^Titre e4/ }));
     expect(onOpen).toHaveBeenLastCalledWith("e4");
+    expect(screen.queryByRole("row", { name: /^Devis/ })).toBeNull();
   });
 
   it("« Archiver » au survol archive la conversation de page", async () => {

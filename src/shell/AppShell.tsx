@@ -500,7 +500,7 @@ const navId = {
   agent: "agent",
   modules: "modules",
   conversation: (id: string) => `agent:${id}`,
-  /** Conversation d’une page, ou nœud d’un document de page (`documentRowId`). */
+  /** Conversation d’une page. */
   pageConversation: (id: string) => `pconv:${id}`,
   activity: "activity",
 };
@@ -759,14 +759,7 @@ export function AppShell({
       agentZone?.onOpen(id.slice("agent:".length));
       return setView({ kind: "agent" });
     }
-    if (id.startsWith("pconv:")) {
-      const rowId = id.slice("pconv:".length);
-      // Le nœud d’un document ouvre sa conversation la plus en vue.
-      const row = pageConversations?.sections
-        .flatMap((section) => section.rows)
-        .find((candidate) => candidate.id === rowId && candidate.document !== undefined);
-      return pageConversations?.onOpen(row?.children?.[0]?.id ?? rowId);
-    }
+    if (id.startsWith("pconv:")) return pageConversations?.onOpen(id.slice("pconv:".length));
     if (id.startsWith("section:")) {
       const sectionId = id.slice("section:".length);
       const section = sections.find((candidate) => candidate.id === sectionId);

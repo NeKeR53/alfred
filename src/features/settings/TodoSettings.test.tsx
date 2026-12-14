@@ -75,7 +75,7 @@ it("liste les modules à terminer, les mises à jour et les partages en échec, 
   expect(useOnboarding.getState()).toMatchObject({ module: "jira", start: "resume" });
   await pressRowAction(user, "Mettre à jour GitLab", "Voir");
   expect(useShell.getState().view).toEqual({ kind: "modules" });
-  expect(useModulesPage.getState().installed).toBe("gitlab");
+  expect(useModulesPage.getState().opened).toBe("gitlab");
 });
 
 it("rien à faire : « Tout est prêt. »", () => {

@@ -9,7 +9,7 @@ import { notify } from "../../../shell/notifications";
 import { InstallDialog } from "../dialogs";
 import { type CatalogEntry, moduleActions } from "../store";
 import { shortList } from "./InstalledTab";
-import { openModules, useModulesPage } from "./open";
+import { openModules } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -208,7 +208,6 @@ export function InstallFlow({ entry, onClose }: { entry: CatalogEntry; onClose: 
       onConfirm={async () => {
         await moduleActions.install(entry.marketplace.id, entry.module.id, entry.module.version);
         onClose();
-        useModulesPage.setState({ installed: entry.module.id });
         notify({
           title: t.modules.catalog.installed(entry.module.name),
           description: t.modules.catalog.installedHint,

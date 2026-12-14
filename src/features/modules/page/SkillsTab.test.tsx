@@ -88,7 +88,7 @@ beforeEach(() => {
 it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fiche avec le SKILL.md", async () => {
   const user = userEvent.setup();
   renderTab();
-  const grid = await screen.findByRole("grid", { name: /Skills/ });
+  const grid = await screen.findByRole("grid", { name: /Dépendances/ });
   const space = within(grid).getByRole("row", { name: /pptx-maison/ });
   expect(space).toHaveTextContent("Espace de travail");
   expect(within(space).getByRole("switch", { name: "Activer pptx-maison" })).toBeChecked();
@@ -114,7 +114,7 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
 it("bascule un skill par l’interrupteur de sa ligne, sans ouvrir la fiche, et revient si le cœur refuse", async () => {
   const user = userEvent.setup();
   renderTab();
-  const grid = await screen.findByRole("grid", { name: /Skills/ });
+  const grid = await screen.findByRole("grid", { name: /Dépendances/ });
   const toggle = within(grid).getByRole("switch", { name: "Activer pptx-maison" });
   let refuse!: (error: Error) => void;
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
@@ -151,7 +151,7 @@ it("crée un module pour un skill depuis sa fiche, puis ouvre la fiche du module
   await waitFor(() =>
     expect(calls.find((call) => call.command === "skills.createModule")?.args).toEqual({ name: "pptx-maison" }),
   );
-  await waitFor(() => expect(useModulesPage.getState()).toMatchObject({ tab: "installed", installed: "pptx-maison" }));
+  await waitFor(() => expect(useModulesPage.getState()).toMatchObject({ opened: "pptx-maison" }));
 });
 
 it("propose d’ouvrir le module d’un skill qui en a déjà un, et refuse de retirer ce skill", async () => {
@@ -170,7 +170,7 @@ it("s’affiche tout de suite quand la lecture des skills ne répond jamais", as
   list = "hang";
   renderTab();
   // Le titre, la description et l’action d’import sont là ; la liste attend en squelettes.
-  expect(await screen.findByRole("heading", { name: "Skills" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Dépendances" })).toBeInTheDocument();
   expect(screen.queryByRole("row", { name: /pptx-maison/ })).toBeNull();
 });
 

@@ -336,10 +336,9 @@ describe("réorganisation de la navigation", () => {
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
     expect(await screen.findByText("Module CRM partagé désactivé")).toBeInTheDocument();
     await pressRowAction(userEvent.setup(), "Clients", "Ouvrir la fiche du module CRM partagé");
-    // La fiche s’ouvre dans les Réglages, rubrique Modules installés du groupe Plugins.
-    expect(useShell.getState().view).toEqual({ kind: "settings" });
-    expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:installed");
-    expect(useModulesPage.getState().installed).toBe("crm");
+    // Le module s’ouvre sur sa page de création, dans la page Plugins.
+    expect(useShell.getState().view).toEqual({ kind: "modules" });
+    expect(useModulesPage.getState().opened).toBe("crm");
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
   });
 
@@ -419,7 +418,7 @@ describe("sections par instance", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     // La fiche du module Mail s’ouvre dans la page Modules.
     expect(useShell.getState().view).toEqual({ kind: "modules" });
-    expect(useModulesPage.getState().installed).toBe("mail");
+    expect(useModulesPage.getState().opened).toBe("mail");
   });
 
   it("sans compte, montre les pages communes d’une section et fait attendre seulement ses pages par compte", () => {
