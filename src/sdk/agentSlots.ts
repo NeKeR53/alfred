@@ -24,6 +24,18 @@ export interface AgentSpec {
   suggestions?: string[];
 }
 
+/**
+ * Document de la page sur lequel porte une conversation : un identifiant propre à la page (chemin, clé de ligne) et
+ * le titre montré dans la liste des conversations. La conversation est enregistrée avec lui : la page retrouve les
+ * conversations d’un document, et la liste rend le document avec la conversation ouverte.
+ */
+export interface ConversationDocument {
+  /** 200 caractères au plus. */
+  id: string;
+  /** Absent : l’identifiant. */
+  title?: string;
+}
+
 /** Conversation de la page, sans son texte ni son titre : la page ne lit pas ce que l’utilisateur écrit. */
 export interface PageConversation {
   id: string;
@@ -32,16 +44,21 @@ export interface PageConversation {
   started: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Document donné à la création. */
+  document?: { id: string; title: string };
 }
 
 export const agents = {
-  /** Crée une conversation vide. L’utilisateur accorde l’agent à son premier message, jamais avant. */
-  create(spec: AgentSpec): Promise<{ id: string }> {
-    return request("agents.create", { spec });
+  /**
+   * Crée une conversation vide. L’utilisateur accorde l’agent à son premier message, jamais avant. `document` : la
+   * conversation porte sur ce document de la page, et reste liée à lui.
+   */
+  create(spec: AgentSpec, options: { document?: ConversationDocument } = {}): Promise<{ id: string }> {
+    return request("agents.create", { spec, ...(options.document ? { document: options.document } : {}) });
   },
-  /** Conversations de cette page (et de son panneau), la plus récente d’abord. */
-  list(): Promise<PageConversation[]> {
-    return request("agents.list");
+  /** Conversations de cette page (et de son panneau), la plus récente d’abord ; `document` : celles de ce document. */
+  list(options: { document?: string } = {}): Promise<PageConversation[]> {
+    return request("agents.list", options.document === undefined ? {} : { document: options.document });
   },
   /** Ouvre une conversation de cette page dans la page Agent. */
   open(id: string): Promise<void> {
@@ -72,6 +89,91 @@ export function useAgentConversations(): { data?: PageConversation[]; error?: st
     };
   }, []);
   return state;
+}
+
+/**
+ * Conversation du document ouvert dans la page. Changer de document change de conversation : celle du document
+ * utilisée en dernier, sinon une nouvelle, créée vide (rien n’est accordé avant le premier message). Revenir au
+ * document rend sa conversation. `start` en commence une autre pour ce document ; `open` en reprend une ancienne,
+ * même d’un autre document (celui que rend `AgentConversationList`) : elle s’ouvre quand la page passe à ce document.
+ * `document` absent : rien n’est ouvert.
+ */
+export function useDocumentConversation(
+  document: ConversationDocument | undefined,
+  spec: AgentSpec,
+): {
+  /** Conversation à montrer dans `AgentConversation` ; `undefined` tant qu’elle n’est pas prête. */
+  conversation?: string;
+  /** Conversations du document, la plus récente d’abord. */
+  conversations?: PageConversation[];
+  start: () => Promise<void>;
+  open: (id: string, document?: string) => void;
+  error?: string;
+} {
+  const id = document?.id;
+  const [state, setState] = useState<{
+    document?: string;
+    conversation?: string;
+    conversations?: PageConversation[];
+    error?: string;
+  }>({});
+  const latest = useRef({ document, spec });
+  latest.current = { document, spec };
+  // Conversation choisie pour un document, peut-être avant que la page l’ouvre.
+  const chosen = useRef<{ document: string; conversation: string } | undefined>(undefined);
+  const create = async () => {
+    const current = latest.current;
+    if (!current.document) return undefined;
+    return (await agents.create(current.spec, { document: current.document })).id;
+  };
+  useEffect(() => {
+    if (id === undefined) return;
+    let active = true;
+    const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const read = () =>
+      agents.list({ document: id }).then(
+        (conversations) => active && setState((known) => (known.document === id ? { ...known, conversations } : known)),
+        (error: unknown) => active && setState((known) => ({ ...known, error: message(error) })),
+      );
+    setState({ document: id });
+    // La plus récente du document (un brouillon vide compris), sinon une nouvelle.
+    agents
+      .list({ document: id })
+      .then(async (conversations) => {
+        const wanted = chosen.current?.document === id ? chosen.current.conversation : undefined;
+        const conversation =
+          (wanted && conversations.some((item) => item.id === wanted) ? wanted : conversations[0]?.id) ??
+          (await create());
+        if (!active) return;
+        // Une conversation créée est relue par `onChange`.
+        setState({ document: id, conversation, conversations });
+      })
+      .catch((error: unknown) => active && setState({ document: id, error: message(error) }));
+    const stop = agents.onChange(() => void read());
+    return () => {
+      active = false;
+      stop();
+    };
+    // biome-ignore lint/correctness/useExhaustiveDependencies: seul le document choisit la conversation.
+  }, [id]);
+  const shown = state.document === id ? state : {};
+  return {
+    conversation: shown.conversation,
+    conversations: shown.conversations,
+    error: shown.error,
+    start: async () => {
+      // La conversation montrée est encore vide : c’est déjà une nouvelle conversation.
+      if (shown.conversations?.some((item) => item.id === shown.conversation && !item.started)) return;
+      const conversation = await create();
+      if (conversation) setState((known) => (known.document === id ? { ...known, conversation } : known));
+    },
+    open: (conversation: string, document?: string) => {
+      const target = document ?? id;
+      if (target === undefined) return;
+      chosen.current = { document: target, conversation };
+      setState((known) => (known.document === target ? { ...known, conversation } : known));
+    },
+  };
 }
 
 interface Rect {
@@ -228,54 +330,110 @@ const boxStyle = (height: SlotHeight) =>
     flex: height === "fill" ? "1 1 auto" : "none",
   }) as const;
 
-/** Conversation d’agent : la vue de la page Agent, posée par Alfred à la place de cet élément. */
+/** Spécification vide : une conversation donnée par son identifiant n’en crée aucune. */
+const NO_AGENT: AgentSpec = { instruction: "" };
+
+/**
+ * Conversation d’agent : la vue de la page Agent, posée par Alfred à la place de cet élément.
+ *
+ * Deux façons de s’en servir :
+ * - `conversation` : la page choisit la conversation montrée (`agents.create`, `agents.list`).
+ * - `agent` et `document` : Alfred tient la conversation du document ouvert. Changer de document change de
+ *   conversation, y revenir rend la sienne ; chacune est enregistrée avec son document. La vue a d’elle-même
+ *   « Nouvelle conversation » et « Conversations de la page » (l’historique, rangé par document) ; reprendre une
+ *   conversation d’un autre document appelle `onOpenDocument`, pour que la page rouvre ce document.
+ */
 export function AgentConversation({
   conversation,
+  agent,
+  document,
   height = "normal",
   onOpen,
+  onOpenDocument,
 }: {
   /** Identifiant rendu par `agents.create` ou `agents.list`. */
-  conversation: string;
+  conversation?: string;
+  /** Agent des conversations tenues par Alfred (avec `document`). */
+  agent?: AgentSpec;
+  /** Document ouvert dans la page : sa conversation est montrée. */
+  document?: ConversationDocument;
   height?: SlotHeight;
   /** L’utilisateur a repris la conversation d’un message (« Repartir d’ici ») : la nouvelle est à montrer. */
   onOpen?: (id: string) => void;
+  /** L’utilisateur a repris, dans l’historique, une conversation d’un autre document : la page ouvre ce document. */
+  onOpenDocument?: (id: string) => void;
 }) {
-  const { element } = useSlot("conversation", { conversation, height });
-  const latest = useRef(onOpen);
-  latest.current = onOpen;
+  const managed = conversation === undefined && agent !== undefined;
+  const held = useDocumentConversation(managed ? document : undefined, agent ?? NO_AGENT);
+  const shown = managed ? (held.conversation ?? "") : (conversation ?? "");
+  const { element, slot } = useSlot("conversation", {
+    conversation: shown,
+    height,
+    ...(managed ? { managed: true } : {}),
+  });
+  const latest = useRef({ onOpen, onOpenDocument, held, managed, document: document?.id });
+  latest.current = { onOpen, onOpenDocument, held, managed, document: document?.id };
   useEffect(
     () =>
       onShellEvent("agentForked", (payload) => {
         const { from, to } = (payload ?? {}) as { from?: string; to?: string };
-        if (from === conversation && to) latest.current?.(to);
+        if (from !== shown || !to) return;
+        if (latest.current.managed) latest.current.held.open(to);
+        latest.current.onOpen?.(to);
       }),
-    [conversation],
+    [shown],
+  );
+  useEffect(
+    () =>
+      onShellEvent("agentSlotAction", (payload) => {
+        const action = (payload ?? {}) as { slot?: string; open?: string; document?: string; create?: boolean };
+        const current = latest.current;
+        if (action.slot !== slot || !current.managed) return;
+        if (action.create) void current.held.start();
+        if (action.open) {
+          current.held.open(action.open, action.document);
+          if (action.document && action.document !== current.document) current.onOpenDocument?.(action.document);
+        }
+      }),
+    [slot],
   );
   return createElement("div", { ref: element, style: boxStyle(height), "data-alfred-agent": "conversation" });
 }
 
-/** Liste des conversations de la page : ouvrir, renommer, archiver, et « Nouvelle conversation » avec `onCreate`. */
+/**
+ * Liste des conversations de la page : ouvrir, renommer, archiver, et « Nouvelle conversation » avec `onCreate`.
+ * Sans `document`, toutes les conversations, rangées sous leur document ; ouvrir une conversation rend aussi son
+ * document, pour que la page le rouvre avec elle. Avec `document`, seulement celles de ce document.
+ */
 export function AgentConversationList({
   selected,
   height = "normal",
+  document,
   onOpen,
   onCreate,
 }: {
   selected?: string;
   height?: SlotHeight;
-  onOpen: (id: string) => void;
+  /** Identifiant du document dont montrer les conversations. */
+  document?: string;
+  onOpen: (id: string, document?: string) => void;
   /** Crée une conversation (`agents.create`) ; absent, pas d’action « Nouvelle conversation ». */
   onCreate?: () => void;
 }) {
-  const { element, slot } = useSlot("list", { selected, height, canCreate: Boolean(onCreate) });
+  const { element, slot } = useSlot("list", {
+    selected,
+    height,
+    canCreate: Boolean(onCreate),
+    ...(document === undefined ? {} : { document }),
+  });
   const latest = useRef({ onOpen, onCreate });
   latest.current = { onOpen, onCreate };
   useEffect(
     () =>
       onShellEvent("agentSlotAction", (payload) => {
-        const action = (payload ?? {}) as { slot?: string; open?: string; create?: boolean };
+        const action = (payload ?? {}) as { slot?: string; open?: string; document?: string; create?: boolean };
         if (action.slot !== slot) return;
-        if (action.open) latest.current.onOpen(action.open);
+        if (action.open) latest.current.onOpen(action.open, action.document);
         if (action.create) latest.current.onCreate?.();
       }),
     [slot],

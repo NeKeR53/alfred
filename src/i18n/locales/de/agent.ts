@@ -9,6 +9,7 @@ export const agent: typeof reference = {
   conversations: "Unterhaltungen",
   newConversation: "Neue Unterhaltung",
   showMoreConversations: "Mehr Unterhaltungen anzeigen",
+  conversationCount: (count: number) => `${count} ${plural(count, "Unterhaltung", "Unterhaltungen")}`,
   conversationOf: (title: string) => `Unterhaltung mit ${title}`,
   conversationName: "Name der Unterhaltung",
   conversationsNotLoaded: "Unterhaltungen nicht geladen",

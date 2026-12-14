@@ -1,4 +1,4 @@
-import { Archive } from "lucide-react";
+import { Archive, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
 import { messages, useT } from "../../i18n";
@@ -233,6 +233,70 @@ export function conversationMeta(node: ConversationNode, now: number) {
   return state === "idle" ? lastActivity(node.header.updatedAt, now) : CONVERSATION_STATE_LABEL[state];
 }
 
+/** Groupe d’une conversation dans la liste : le document d’une page. */
+export interface ConversationGroup {
+  id: string;
+  label: string;
+}
+
+const GROUP_PREFIX = "groupe:";
+
+/**
+ * Conversations rangées par groupe (`groupOf`) : un nœud par groupe, déplié tant que l’utilisateur ne l’a pas replié.
+ * Sans `groupOf`, ou sans aucune conversation groupée, l’arbre reste tel quel.
+ */
+function useGroups(
+  t: ReturnType<typeof useT>,
+  tree: readonly ConversationNode[],
+  groupOf: ((header: ConversationHeader) => ConversationGroup | undefined) | undefined,
+  expansion: { expandedIds: string[]; onExpandedChange: (ids: string[]) => void },
+) {
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const groups = new Map<string, { group: ConversationGroup; members: ConversationNode[] }>();
+  const order: Array<{ group: string } | { node: ConversationNode }> = [];
+  for (const node of tree) {
+    const group = groupOf?.(node.header);
+    if (!group) {
+      order.push({ node });
+      continue;
+    }
+    const key = `${GROUP_PREFIX}${group.id}`;
+    const known = groups.get(key);
+    if (known) known.members.push(node);
+    else {
+      groups.set(key, { group, members: [node] });
+      order.push({ group: key });
+    }
+  }
+  const groupIds = [...groups.keys()];
+  return {
+    nodes: (toNode: (node: ConversationNode) => TreeNode): TreeNode[] =>
+      order.map((entry) => {
+        if ("node" in entry) return toNode(entry.node);
+        const { group, members } = groups.get(entry.group) as { group: ConversationGroup; members: ConversationNode[] };
+        return {
+          id: entry.group,
+          label: group.label,
+          icon: <FileText size={16} />,
+          meta: t.agent.conversationCount(members.length),
+          children: members.map(toNode),
+        };
+      }),
+    /** Conversation à ouvrir pour un nœud : la sienne, ou la plus récente du groupe. */
+    conversationOf: (id: string) => (groups.has(id) ? groups.get(id)?.members[0]?.header.id : id),
+    expandedIds: [...groupIds.filter((id) => !folded.has(id)), ...expansion.expandedIds],
+    onExpandedChange: (ids: string[]) => {
+      const next = new Set(folded);
+      for (const id of groupIds) {
+        if (ids.includes(id)) next.delete(id);
+        else next.add(id);
+      }
+      setFolded(next);
+      expansion.onExpandedChange(ids.filter((id) => !groups.has(id)));
+    },
+  };
+}
+
 /**
  * Dépliage des coordinatrices du suivi, comme dans le menu de gauche : dépliée tant qu’un délégué travaille ou attend
  * une réponse, ou que le délégué ouvert est le sien ; un clic sur le chevron l’emporte, et reste retenu.
@@ -273,6 +337,7 @@ export function ConversationList({
   onShowMore,
   orderKey = "agent-suivi",
   withList = true,
+  groupOf,
 }: {
   conversations: readonly ConversationHeader[];
   /** Toutes les conversations, archivées comprises : un délégué dont la coordinatrice est archivée la nomme. */
@@ -298,6 +363,11 @@ export function ConversationList({
    * de la conversation ouverte. Vrai dans la fenêtre Agent détachée, qui n'a pas de sidebar.
    */
   withList?: boolean;
+  /**
+   * Range les conversations sous un nœud par groupe (le document d’une page) : le groupe le plus récent d’abord, une
+   * conversation sans groupe à sa place. Un clic sur le groupe ouvre sa conversation la plus récente.
+   */
+  groupOf?: (header: ConversationHeader) => ConversationGroup | undefined;
 }) {
   // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
   useShowsPlanInPanel(active?.id);
@@ -347,6 +417,7 @@ export function ConversationList({
   const working = sorted.filter(({ id }) => states.get(id) === "working");
   const tree = conversationTree(sorted, (header) => states.get(header.id) ?? "idle", known);
   const expansion = useDelegatesExpansion(tree, activeId);
+  const grouped = useGroups(t, tree, groupOf, expansion);
   const byId = new Map(sorted.map((header) => [header.id, header]));
   const treeNode = (node: ConversationNode): TreeNode => ({
     id: node.header.id,
@@ -368,15 +439,16 @@ export function ConversationList({
       content: (
         <TreeView
           aria-label={t.agent.conversations}
-          nodes={tree.map(treeNode)}
+          nodes={grouped.nodes(treeNode)}
           selectionMode="single"
           selectedIds={activeId ? [activeId] : []}
           onSelectionChange={(ids) => {
-            const [id] = ids;
+            const [picked] = ids;
+            const id = picked && grouped.conversationOf(picked);
             if (id && id !== activeId) void (onOpen ?? open)(id);
           }}
-          expandedIds={expansion.expandedIds}
-          onExpandedChange={expansion.onExpandedChange}
+          expandedIds={grouped.expandedIds}
+          onExpandedChange={grouped.onExpandedChange}
           actions={(node) => {
             const header = byId.get(node.id);
             return onArchive && header
