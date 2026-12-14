@@ -427,13 +427,14 @@ impl Rpc {
 async fn connect(
     program: &Path,
     cwd: &str,
+    config: Vec<String>,
     env: Vec<(&'static str, String)>,
     on_message: impl Fn(&Arc<Rpc>, Value) + Send + Sync + 'static,
     on_exit: impl FnOnce(Option<String>) + Send + 'static,
 ) -> AppResult<Arc<Rpc>> {
     let rpc = Arc::new(Rpc { process: Mutex::new(None), next: AtomicI64::new(0), pending: Mutex::new(HashMap::new()) });
     let mut command = command(program, Some(cwd));
-    command.arg("app-server");
+    command.arg("app-server").args(config);
     command.envs(env);
     let (reader, exiting) = (Arc::downgrade(&rpc), Arc::downgrade(&rpc));
     let process = LineProcess::spawn(
@@ -811,6 +812,16 @@ fn session_config(options: &StartOptions) -> Value {
     json!({})
 }
 
+/// Réglages de `codex app-server` pour une conversation de page : aucun skill de Codex n’est montré au modèle (ni la
+/// liste des skills personnels, de plugins ou du projet, ni les skills livrés avec Codex). Ceux du module arrivent par
+/// les consignes. Passés au lancement (`-c`) : la configuration d’un fil ne touche pas à la liste des skills.
+fn process_config(options: &StartOptions) -> Vec<String> {
+    if !options.page_skills_only {
+        return Vec::new();
+    }
+    ["skills.include_instructions=false", "skills.bundled.enabled=false"].iter().flat_map(|value| ["-c".to_string(), value.to_string()]).collect()
+}
+
 impl Codex {
     pub async fn start(launch: Launch) -> AppResult<Arc<Self>> {
         launch.sink.emit(HarnessEvent::status(SessionStatus::Connecting));
@@ -820,6 +831,7 @@ impl Codex {
         let rpc = connect(
             &launch.program,
             &launch.options.cwd,
+            process_config(&launch.options),
             launch
                 .token
                 .as_deref()
@@ -1019,7 +1031,7 @@ impl Codex {
 
 /// Lance un `codex app-server` de service, sans outils, le temps d’une lecture.
 async fn utility<T>(program: &Path, cwd: &str, work: impl AsyncFnOnce(&Rpc) -> AppResult<T>) -> AppResult<T> {
-    let rpc = connect(program, cwd, Vec::new(), |_, _| {}, |_| {}).await?;
+    let rpc = connect(program, cwd, Vec::new(), Vec::new(), |_, _| {}, |_| {}).await?;
     let result = work(&rpc).await;
     rpc.terminate();
     result
@@ -1130,6 +1142,17 @@ mod tests {
         let page = StartOptions { without_space_guide: true, ..StartOptions::default() };
         assert_eq!(session_config(&page)["project_doc_max_bytes"], 0);
         assert_eq!(session_config(&StartOptions::default()), json!({}));
+    }
+
+    /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.
+    #[test]
+    fn a_page_conversation_sees_no_codex_skill() {
+        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        assert_eq!(
+            process_config(&page),
+            ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
+        );
+        assert!(process_config(&StartOptions::default()).is_empty());
     }
 
     /// Séquence réelle de `codex app-server` 0.169 (2026-11-30) : le modèle par défaut est refusé pour le compte.

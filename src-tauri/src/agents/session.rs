@@ -113,6 +113,11 @@ pub struct StartOptions {
     /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
     #[serde(skip)]
     pub without_space_guide: bool,
+    /// Conversation lancée par une page (elle a un périmètre) : seuls les skills de son module lui sont donnés, par
+    /// ses consignes. Le harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et la liste des
+    /// skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
+    #[serde(skip)]
+    pub page_skills_only: bool,
 }
 
 impl StartOptions {
@@ -153,8 +158,8 @@ impl StartOptions {
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
     fn add_skills(&mut self) {
-        // Une page bâtie sur un skill s’en tient à lui : pas la liste des autres.
-        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.without_space_guide) else {
+        // Une conversation de page s’en tient aux skills de son module : pas la liste de ceux de l’espace.
+        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.page_skills_only) else {
             return;
         };
         self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
@@ -477,7 +482,8 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     });
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
-    options.without_space_guide = !options.one_shot && scope.as_ref().is_some_and(|scope| skill_based(state, &scope.module));
+    options.page_skills_only = !options.one_shot && scope.is_some();
+    options.without_space_guide = options.page_skills_only && scope.as_ref().is_some_and(|scope| skill_based(state, &scope.module));
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
@@ -532,10 +538,10 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     Ok(json!({ "handle": handle, "sessionId": session_id }))
 }
 
-/// Le module est bâti sur un skill présent dans l’espace.
+/// Le module a au moins un skill présent dans l’espace (`skill`, `skills`).
 fn skill_based(state: &AppState, module: &str) -> bool {
-    state.space().ok().and_then(|space| space.module(module).ok()).is_some_and(|manifest| {
-        manifest.skill.is_some() && manifest.skill_link.is_some_and(|link| !link.dir.as_os_str().is_empty())
+    state.space().ok().is_some_and(|space| {
+        space.module(module).is_ok_and(|manifest| !crate::skill_modules::agent_skills(&space.root, &manifest).is_empty())
     })
 }
 
@@ -848,6 +854,16 @@ mod tests {
         }
         assert!(skill_based(&state, "meteo"));
         assert!(!skill_based(&state, "absent") && !skill_based(&state, "nu") && !skill_based(&state, "rien"));
+        // Un module qui ne fait que lire un skill (`skills`) le donne aussi à ses pages.
+        let reader = crate::space::ModuleManifest {
+            id: "lecteur".into(),
+            name: "lecteur".into(),
+            version: "0.1.0".into(),
+            skills: vec!["meteo".into()],
+            ..Default::default()
+        };
+        space.write_module(&reader).unwrap();
+        assert!(skill_based(&state, "lecteur"));
     }
 }
 

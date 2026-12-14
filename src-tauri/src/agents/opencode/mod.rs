@@ -32,7 +32,7 @@ use server::{unavailable, Server};
 use tokio::sync::{watch, Mutex};
 
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
-use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink};
+use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use crate::error::{AppError, AppResult};
 
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
@@ -92,6 +92,12 @@ fn settings_error(message: &str) -> AppError {
 /// Lecture et écriture permises dans le dossier d’échange de la conversation.
 fn exchange_rule(dir: &str) -> Value {
     json!({ "action": "external_directory", "resource": format!("{}/*", dir.trim_end_matches('/')), "effect": "allow" })
+}
+
+/// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms). Ceux du module arrivent par les
+/// consignes.
+fn skill_denial(options: &StartOptions) -> Option<Value> {
+    options.page_skills_only.then(|| rule("skill", "deny"))
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -182,6 +188,10 @@ impl OpenCode {
         if options.without_space_guide {
             // OpenCode cherche AGENTS.md et CLAUDE.md du dossier vers ses parents, sauf sans configuration de projet.
             env.push(("OPENCODE_DISABLE_PROJECT_CONFIG", "1".to_string()));
+        }
+        if options.page_skills_only {
+            // Les skills de ~/.claude/skills ne se chargent pas ; les autres sont refusés par la règle `skill`.
+            env.push(("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "1".to_string()));
         }
         let server = Server::start(&launch.program, &options.cwd, env).await?;
         let opened = open_session(&server, &launch).await;
@@ -498,6 +508,8 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
+    // Dernière règle : rien ne la rouvre.
+    rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
@@ -713,6 +725,14 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Conversation de page : tous les skills d’OpenCode sont refusés ; une autre conversation garde les siens.
+    #[test]
+    fn a_page_conversation_denies_every_opencode_skill() {
+        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
+        assert_eq!(skill_denial(&StartOptions::default()), None);
+    }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.
     async fn session_get(status: u16, payload: Value) -> AppResult<Value> {

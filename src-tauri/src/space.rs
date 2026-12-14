@@ -100,6 +100,10 @@ pub struct ModuleManifest {
     /// module à la lecture (`skill_modules`). Un module ne s’appuie que sur un skill.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    /// Autres skills de l’espace que l’agent des pages du module peut suivre (`skills/<nom>/SKILL.md`), sans leurs
+    /// fonctions. L’agent d’une page ne voit que `skill` et ces skills-là (`skill_modules::agent_skills`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
     /// Ce que le skill a ajouté en mémoire ; jamais écrit.
     #[serde(skip)]
     pub skill_link: Option<crate::skill_modules::SkillLink>,

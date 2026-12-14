@@ -63,6 +63,9 @@ pub(super) struct ClaudeOptions {
     pub skill_commands: Vec<String>,
     /// Ne charge pas les CLAUDE.md du dossier et de ses parents (guide de l’espace) : `--setting-sources user`.
     pub without_project: bool,
+    /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
+    /// `Skill` refusé. Les skills permis arrivent par les consignes.
+    pub without_skills: bool,
 }
 
 /// Mode d’autorisation de Claude Code pour une autonomie.
@@ -134,6 +137,9 @@ pub(super) fn claude_arguments(
         // Les CLAUDE.md du projet (celui de l’espace importe AGENTS.md) ne se chargent qu’avec la source `project` ;
         // les réglages de l’utilisateur restent.
         args.extend(["--setting-sources".to_string(), "user".to_string()]);
+    }
+    if options.without_skills {
+        args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
     }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
@@ -815,6 +821,7 @@ impl Claude {
             sandbox: options.autonomy == Autonomy::Workspace,
             skill_commands: crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
             without_project: options.without_space_guide,
+            without_skills: options.page_skills_only,
         };
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
@@ -1036,6 +1043,16 @@ mod tests {
         let without = claude_arguments(&ClaudeOptions { without_project: true, ..ClaudeOptions::default() }, None, None).unwrap();
         assert_eq!(sources(without).as_deref(), Some("user"));
         assert_eq!(sources(claude_arguments(&ClaudeOptions::default(), None, None).unwrap()), None);
+    }
+
+    /// Conversation de page : aucun skill ni commande de Claude Code, et l’outil `Skill` refusé.
+    #[test]
+    fn a_page_conversation_sees_no_claude_skill() {
+        let args = claude_arguments(&ClaudeOptions { without_skills: true, ..ClaudeOptions::default() }, None, None).unwrap();
+        assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{args:?}");
+        let free = claude_arguments(&ClaudeOptions::default(), None, None).unwrap();
+        assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }
 
     #[test]

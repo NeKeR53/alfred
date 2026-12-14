@@ -127,6 +127,8 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 
 `"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Un tel module n’a souvent aucune page ; des pages peuvent venir ensuite.
 
+`"skills": ["<nom>", …]` donne en plus d’autres skills de l’espace à l’agent des pages du module, sans leurs fonctions. L’agent d’une page ne voit que ces skills-là : `skill`, puis ceux de `skills`. Ni les autres skills de l’espace, ni ceux du poste ou des plugins de son harnais. Alfred lui donne leurs `SKILL.md` dans ses consignes. Un module sans skill n’en donne aucun à ses pages. `check` signale un skill de `skills` absent.
+
 Ce que le skill expose est décrit dans `skills/<nom>/alfred.skill.json`, facultatif :
 
 ```json
