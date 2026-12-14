@@ -1336,7 +1336,7 @@ useFileDrop(options: { accept?: string[]; onFiles: (files: FileInfo[]) => void; 
 
 Alfred range les fichiers du module hors de l’espace versionné (`.alfred/files/<module>/`), les copie avec les sauvegardes et les supprime avec le module. Chaque module ne voit que les siens. 50 Mo par fichier ; `mime` se déduit de l’extension du nom. Garde l’`id` dans une table du module pour relier le fichier à une ligne (une facture, un ticket). `files.open` montre dans le Finder, au lieu de l’ouvrir, un fichier qui s’exécuterait (script, application).
 
-Pour afficher un fichier du module (PDF, image), `DocumentViewer` de `socle-ui` reçoit ses octets : `const { info, data } = await files.read(id)`, puis `<DocumentViewer label={info.name} data={Uint8Array.from(atob(data), (c) => c.charCodeAt(0))} name={info.name} type={info.mime} loadPdf={loadPdf} onDownload={() => files.export(id)} />` (`loadPdf` de `@alfred/sdk` ; DESIGN.md, section 8). Un texte Markdown s’affiche avec `Markdown` de `socle-ui/markdown`.
+Pour afficher un fichier du module (PDF, image, document Word, présentation PowerPoint, classeur .xlsx ou .ods), `DocumentViewer` de `socle-ui` reçoit ses octets : `const { info, data } = await files.read(id)`, puis `<DocumentViewer label={info.name} data={Uint8Array.from(atob(data), (c) => c.charCodeAt(0))} name={info.name} type={info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(id)} />` (`loadPdf` et `loadOffice` de `@alfred/sdk` ; DESIGN.md, section 8). Un texte Markdown s’affiche avec `Markdown` de `socle-ui/markdown`.
 
 ```tsx
 import { db, files, shell } from "@alfred/sdk";

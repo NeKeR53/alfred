@@ -3193,7 +3193,7 @@ export function usePageState<T>(key: string, initial: T | (() => T)): [T, Dispat
   return [value, setValue];
 }
 
-export { loadPdf, loadTerminal } from "./engines";
+export { loadOffice, loadPdf, loadTerminal } from "./engines";
 
 // --- Conversations d’agent placées dans une page -----------------------------------------------------------------
 

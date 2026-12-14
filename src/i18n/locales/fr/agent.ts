@@ -351,10 +351,10 @@ export const agent = {
     done: (done: number, total: number) => `${done} sur ${total}`,
   },
   pdf: {
-    unavailable: "Aperçu PDF indisponible",
-    notRead: "Le PDF n’a pas pu être lu.",
+    unavailable: "Aperçu indisponible",
+    notRead: "Le document n’a pas pu être lu.",
     fileNotRead: "Le fichier n’a pas pu être lu.",
-    reading: "Lecture du PDF…",
+    reading: "Lecture du document…",
   },
   files: {
     attachedImages: "Images jointes",

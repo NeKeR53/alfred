@@ -13,18 +13,27 @@ async function loadPdf() {
   return pdfjs;
 }
 
+/** Charge le moteur Office de Socle (Word, PowerPoint, classeurs), à la demande, dans un morceau à part. */
+function loadOffice() {
+  return import("socle-ui/office");
+}
+
 /**
- * Aperçu d’un PDF, repris de `PdfPreview` de OneApp : le document est lu localement, puis montré par le
- * `DocumentViewer` de Socle (pdf.js). L’aperçu ne dépend donc pas de la visionneuse PDF de WebView2, que l’entreprise
- * peut désactiver. `source` change dès que le document change ; il est alors relu.
+ * Aperçu d’un document (PDF, Word, PowerPoint, classeur), repris de `PdfPreview` de OneApp : le document est lu
+ * localement, puis montré par le `DocumentViewer` de Socle (pdf.js, ou son moteur Office). L’aperçu ne dépend donc ni
+ * de la visionneuse PDF de WebView2, que l’entreprise peut désactiver, ni d’Office. `source` change dès que le
+ * document change ; il est alors relu.
  */
-export function PdfPreview({
+export function DocumentPreview({
   label,
+  name,
   source,
   generate,
 }: {
   /** Nom accessible de l’aperçu, par exemple « Aperçu du PDF de la SRS ». */
   label: string;
+  /** Nom du fichier : son extension choisit le format (`rapport.docx`). */
+  name: string;
   /** Empreinte du contenu rendu (par exemple son JSON) : un changement relance la génération. */
   source: string;
   generate: () => Promise<Uint8Array>;
@@ -66,7 +75,7 @@ export function PdfPreview({
         <Skeleton shape="rect" height={360} />
       </SkeletonGroup>
     );
-  return <DocumentViewer label={label} data={state.bytes} name="apercu.pdf" type="application/pdf" loadPdf={loadPdf} />;
+  return <DocumentViewer label={label} data={state.bytes} name={name} loadPdf={loadPdf} loadOffice={loadOffice} />;
 }
 
 /** Fonction stable qui appelle toujours la dernière version reçue. */
