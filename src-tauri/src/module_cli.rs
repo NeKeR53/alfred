@@ -194,6 +194,8 @@ pub struct CliStatus {
     /// `ok`, `missing` (introuvable), `outdated` (trop vieux), `unknownVersion` (version illisible).
     pub state: &'static str,
     pub install: Option<String>,
+    /// Commandes d’installation de chaque système, telles que déclarées (création du module).
+    pub installs: BTreeMap<String, String>,
     pub allow: Vec<String>,
     /// L’outil vient du skill du module.
     pub from_skill: bool,
@@ -253,6 +255,7 @@ pub fn statuses(state: &AppState, space: &Space, manifest: &ModuleManifest) -> V
                 expected: decl.version.clone(),
                 state,
                 install: decl.install.get(system()).cloned(),
+                installs: decl.install.clone(),
                 allow: decl.allow.clone(),
                 from_skill: from_skill(name),
             }
@@ -420,6 +423,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             .await,
         ),
+        // Création du module : ajoute, remplace (`decl`) ou retire (`decl: null`) un outil de `cli` dans module.json.
+        "cli.declare" => Some(declare(state, args)),
         // Réglages du module : le programme choisi par l’utilisateur (sélecteur du système), ou `null` pour l’oublier.
         "cli.choose" => Some((|| {
             let module: String = arg(args, "module")?;
@@ -440,6 +445,45 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         })()),
         _ => None,
     }
+}
+
+/// Écrit la déclaration d’un outil dans `module.json` (création du module). Un outil du skill ne s’y change pas.
+fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
+    let module: String = arg(args, "module")?;
+    let name: String = arg(args, "name")?;
+    let decl: Option<CliDecl> = match args.get("decl") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            serde_json::from_value(value.clone()).map_err(|error| AppError::new(format!("`decl` invalide : {error}")))?,
+        ),
+    };
+    let space = state.space()?;
+    let mut manifest = space.module(&module)?;
+    if manifest.read_only() {
+        return Err(AppError::new(format!(
+            "Le module « {} » vient d’un marketplace : ses outils se règlent chez son auteur.",
+            manifest.name
+        )));
+    }
+    if manifest.skill_link.as_ref().is_some_and(|link| link.cli.contains(&name)) {
+        return Err(AppError::new(format!("L’outil « {name} » vient du skill du module : il se change dans son alfred.skill.json.")));
+    }
+    match decl {
+        Some(mut decl) => {
+            decl.allow.retain(|first| !first.trim().is_empty());
+            decl.install.retain(|_, command| !command.trim().is_empty());
+            if let Some(problem) = declaration_problems("module.json", &name, &decl).into_iter().next() {
+                return Err(AppError::new(problem));
+            }
+            manifest.cli.insert(name, decl);
+        }
+        None => {
+            manifest.cli.remove(&name);
+        }
+    }
+    space.write_module(&manifest)?;
+    state.emit("space:changed", Value::Null);
+    Ok(Value::Null)
 }
 
 /// Préfixes de commande que l’agent d’une conversation liée au module lance sans demande : `gws gmail`, ou `gws`
@@ -654,6 +698,23 @@ mod tests {
         space.write_module(&read).unwrap();
         let written: Value = serde_json::from_str(&std::fs::read_to_string(space.module_dir("courrier").join("module.json")).unwrap()).unwrap();
         assert_eq!(written["cli"], json!({ "gh": {} }));
+    }
+
+    #[test]
+    fn the_creator_declares_a_tool_in_module_json_but_not_one_of_the_skill() {
+        let (state, _dir) = test_state();
+        module_with(&state, json!({}));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let invoke = |args: Value| runtime.block_on(crate::dispatch::dispatch(state.clone(), "cli.declare", args));
+        let decl = json!({ "version": ">=0.4", "install": { "mac": "brew install gws", "windows": "" }, "allow": ["gmail", ""] });
+        invoke(json!({ "module": "courrier", "name": "gws", "decl": decl })).unwrap();
+        let space = state.space().unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(space.module_dir("courrier").join("module.json")).unwrap()).unwrap();
+        assert_eq!(written["cli"], json!({ "gws": { "version": ">=0.4", "install": { "mac": "brew install gws" }, "allow": ["gmail"] } }));
+        assert!(invoke(json!({ "module": "courrier", "name": "gws", "decl": { "command": "/bin/sh" } })).unwrap_err().message.contains("nom de programme"));
+        assert!(invoke(json!({ "module": "courrier", "name": "Pas Bon", "decl": {} })).is_err());
+        invoke(json!({ "module": "courrier", "name": "gws", "decl": null })).unwrap();
+        assert!(space.module("courrier").unwrap().cli.is_empty());
     }
 
     #[test]

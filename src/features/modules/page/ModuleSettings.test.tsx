@@ -372,7 +372,9 @@ it("outils en ligne de commande du module : état, version, commande d’install
   const heading = await screen.findByRole("heading", { name: "Outils en ligne de commande" });
   const section = heading.closest("section") as HTMLElement;
   expect(await within(section).findByText("Introuvable")).toBeInTheDocument();
-  expect(within(section).getByText("Introuvable. Installation : brew install gws")).toBeInTheDocument();
+  expect(
+    within(section).getByText("Introuvable. Installation : brew install gws · Déclaré par le skill"),
+  ).toBeInTheDocument();
   expect(within(section).getByText("Trop ancien")).toBeInTheDocument();
   expect(within(section).getByText("2.1.0 (attendu >=2.5)")).toBeInTheDocument();
   // La commande d’installation se copie ; Alfred ne la lance pas.
@@ -384,7 +386,7 @@ it("outils en ligne de commande du module : état, version, commande d’install
     name: "gws",
     path: "/Users/a/bin/gws",
   });
-  expect(await within(section).findByText("/Users/a/bin/gws")).toBeInTheDocument();
+  expect(await within(section).findByText("/Users/a/bin/gws · Déclaré par le skill")).toBeInTheDocument();
   expect(within(section).getByText("Installé")).toBeInTheDocument();
   await pressRowAction(user, "gws", "Revenir au programme trouvé");
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", { module: "reunions", name: "gws", path: null });
