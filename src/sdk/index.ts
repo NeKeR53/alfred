@@ -838,6 +838,21 @@ export interface MeetingEvent {
   } | null;
 }
 
+/** Une voix connue (nommée avec « mémoriser »). */
+export interface KnownVoice {
+  id: string;
+  name: string;
+  /** Nombre de fois où la voix a été nommée ; le dernier nommage fait foi. */
+  samples: number;
+  /** Dernier changement de son empreinte (ISO 8601). */
+  updatedAt: string;
+  /** Réunion d’où vient l’empreinte, et son titre (`null` si la réunion est supprimée ou inconnue). */
+  sourceMeeting: string | null;
+  sourceTitle: string | null;
+  /** Un extrait de la voix est gardé : `knownVoiceSample` le rend. */
+  hasSample: boolean;
+}
+
 /** Quelques secondes de la voix d’un locuteur : PCM 16 bits mono en base64, à `sampleRate` Hz. */
 export interface VoiceSample {
   startMs: number;
@@ -967,12 +982,27 @@ export const meetings = {
   voiceSample(id: string, speaker: number): Promise<VoiceSample> {
     return request("meetings.voiceSample", { id, speaker });
   },
-  /** Voix connues. */
-  voices(): Promise<{ id: string; name: string; samples: number }[]> {
+  /** Voix connues, par nom. */
+  voices(): Promise<KnownVoice[]> {
     return request("meetings.voices");
   },
-  forgetVoice(voice: string): Promise<{ id: string; name: string; samples: number }[]> {
+  /** Oublie une voix connue et son extrait (irréversible) ; rend les voix restantes. */
+  forgetVoice(voice: string): Promise<KnownVoice[]> {
     return request("meetings.forgetVoice", { voice });
+  },
+  /**
+   * L’extrait gardé d’une voix connue (pris là où elle a été nommée en dernier, il survit à la suppression de la
+   * réunion), à jouer avec `playVoiceSample`. `startMs` vaut 0 et `endMs` sa durée. Erreur si `hasSample` est faux.
+   */
+  knownVoiceSample(voice: string): Promise<VoiceSample> {
+    return request("meetings.knownVoiceSample", { voice });
+  },
+  /**
+   * Renomme une voix connue, et ses locuteurs dans toutes les réunions ; rend les voix. Un nom déjà pris par une
+   * autre voix est refusé (les deux voix ne fusionnent pas).
+   */
+  renameVoice(voice: string, name: string): Promise<KnownVoice[]> {
+    return request("meetings.renameVoice", { voice, name });
   },
   /** Enregistre le compte rendu (rédigé par exemple avec `ai.oneShot` sur `get(id).transcript`). */
   setSummary(id: string, summary: NonNullable<MeetingDetail["summary"]>): Promise<MeetingDetail> {

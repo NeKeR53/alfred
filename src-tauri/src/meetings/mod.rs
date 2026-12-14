@@ -559,6 +559,7 @@ fn refresh_named_voices(state: &AppState, db: &rusqlite::Connection, id: &str, s
         voice.embedding = embedding;
         voice.source_speaker = Some(speaker.speaker);
         store::save_voice(db, &voice)?;
+        keep_voice_clip(state, db, &voice.id, id, speaker.speaker, false)?;
     }
     Ok(())
 }
@@ -1162,6 +1163,7 @@ fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: 
         };
         store::save_voice(&db, &voice)?;
         store::set_speaker(&db, id, speaker, Some(name), Some(&voice.id))?;
+        keep_voice_clip(state, &db, &voice.id, id, speaker, true)?;
     } else {
         store::set_speaker(&db, id, speaker, Some(name), None)?;
     }
@@ -1177,9 +1179,14 @@ const VOICE_SAMPLE_MS: u64 = 6_000;
 /// passage (un passage coupé aux changements de locuteur n’a qu’une voix). PCM 16 bits, 16 kHz, mono, en base64 : la
 /// page le joue avec l’API Web Audio.
 fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
-    use base64::Engine as _;
     valid_id(id)?;
-    let longest = store::segments(&*db(state)?, id)?
+    let (from, to, bytes) = speaker_clip(state, &*db(state)?, id, speaker)?;
+    Ok(sample_value(from, to, &bytes))
+}
+
+/// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus.
+fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64) -> AppResult<(u64, u64, Vec<u8>)> {
+    let longest = store::segments(db, id)?
         .iter()
         .filter(|segment| segment["speaker"].as_i64() == Some(speaker))
         .map(|segment| (segment["startMs"].as_u64().unwrap_or(0), segment["endMs"].as_u64().unwrap_or(0)))
@@ -1190,18 +1197,105 @@ fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     let rate = SAMPLE_RATE / 1000;
     let samples = audio_file::read_range(&audio_path(state, id), from * rate, (from + length) * rate).map_err(AppError::new)?;
     let bytes: Vec<u8> = samples.iter().flat_map(|sample| audio_file::to_i16(*sample).to_le_bytes()).collect();
-    Ok(json!({
-        "startMs": from,
-        "endMs": from + length,
-        "sampleRate": SAMPLE_RATE,
-        "pcm": base64::engine::general_purpose::STANDARD.encode(bytes),
-    }))
+    Ok((from, from + length, bytes))
 }
 
-fn voices(state: &AppState) -> AppResult<Value> {
+/// Un extrait tel que la page le joue (`playVoiceSample`).
+fn sample_value(from: u64, to: u64, bytes: &[u8]) -> Value {
+    use base64::Engine as _;
+    json!({
+        "startMs": from,
+        "endMs": to,
+        "sampleRate": SAMPLE_RATE,
+        "pcm": base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
+/// L’extrait gardé d’une voix connue : `<données d’Alfred>/meeting-voices/<voix>.pcm` (PCM 16 bits, 16 kHz, mono). Il
+/// survit à la suppression de la réunion d’où il vient ; oublier la voix le supprime.
+fn voice_clip_path(state: &AppState, voice: &str) -> AppResult<PathBuf> {
+    if voice.is_empty() || !voice.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(AppError::new("Identifiant de voix invalide."));
+    }
+    Ok(state.data_dir.join("meeting-voices").join(format!("{voice}.pcm")))
+}
+
+/// Garde l’extrait du locuteur d’où vient l’empreinte d’une voix, écrit à côté puis renommé. Sans extrait possible
+/// (aucun passage transcrit), l’ancien est retiré quand la voix change de source : il serait celui d’une autre prise.
+fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice: &str, id: &str, speaker: i64, new_source: bool) -> AppResult<()> {
+    let path = voice_clip_path(state, voice)?;
+    match speaker_clip(state, db, id, speaker) {
+        Ok((_, _, bytes)) => {
+            let dir = path.parent().expect("dossier des voix");
+            std::fs::create_dir_all(dir).map_err(|e| AppError::new(format!("Dossier des voix non créé : {e}")))?;
+            let temporary = path.with_extension("pcm.tmp");
+            std::fs::write(&temporary, &bytes).and_then(|()| std::fs::rename(&temporary, &path)).map_err(|e| AppError::new(format!("Extrait de voix non écrit : {e}")))?;
+        }
+        Err(error) => {
+            log::warn!("Réunion {id} : extrait de la voix {voice} non gardé ({})", error.message);
+            if new_source {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// L’extrait gardé d’une voix connue, à jouer avec `playVoiceSample` (début et fin : 0 et sa durée).
+fn known_voice_sample(state: &AppState, voice: &str) -> AppResult<Value> {
+    let path = voice_clip_path(state, voice)?;
+    let bytes = std::fs::read(&path).map_err(|_| AppError::new("Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un."))?;
+    let duration = bytes.len() as u64 / 2 * 1000 / SAMPLE_RATE;
+    Ok(sample_value(0, duration, &bytes))
+}
+
+/// Renomme une voix connue, et les locuteurs qui la portent dans toutes les réunions. Un nom déjà pris par une autre
+/// voix est refusé : deux voix ne fusionnent jamais sans le dire.
+fn rename_voice(state: &AppState, voice: &str, name: &str) -> AppResult<Value> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::new("Donnez un nom à cette voix."));
+    }
     let db = db(state)?;
     let voices = store::voices(&db)?;
-    Ok(json!(voices.iter().map(|voice| json!({ "id": voice.id, "name": voice.name, "samples": voice.samples })).collect::<Vec<_>>()))
+    if !voices.iter().any(|v| v.id == voice) {
+        return Err(AppError::new("Cette voix n’est plus connue."));
+    }
+    if voices.iter().any(|v| v.id != voice && v.name.to_lowercase() == name.to_lowercase()) {
+        return Err(AppError::new(format!("« {name} » est déjà le nom d’une autre voix connue : choisissez un autre nom, ou oubliez l’autre voix.")));
+    }
+    store::rename_voice(&db, voice, name)?;
+    drop(db);
+    live::emit(state, CHANGED, json!({ "voices": true }));
+    voices_list(state)
+}
+
+/// Oublie une voix connue et son extrait.
+fn forget_known_voice(state: &AppState, voice: &str) -> AppResult<Value> {
+    let path = voice_clip_path(state, voice)?;
+    store::forget_voice(&*db(state)?, voice)?;
+    let _ = std::fs::remove_file(path);
+    live::emit(state, CHANGED, json!({ "voices": true }));
+    voices_list(state)
+}
+
+/// Les voix connues : nom, nombre de nommages, date, réunion d’où vient l’empreinte (titre `null` si elle est
+/// supprimée) et présence d’un extrait à écouter.
+fn voices(state: &AppState) -> AppResult<Value> {
+    voices_list(state)
+}
+
+fn voices_list(state: &AppState) -> AppResult<Value> {
+    let list = store::voice_list(&*db(state)?)?;
+    Ok(Value::Array(
+        list.into_iter()
+            .map(|mut voice| {
+                let has = voice["id"].as_str().and_then(|id| voice_clip_path(state, id).ok()).is_some_and(|path| path.is_file());
+                voice["hasSample"] = json!(has);
+                voice
+            })
+            .collect(),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1457,13 +1551,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Err(error), _) | (_, Err(error)) => Err(error),
         },
         "meetings.voices.forget" => match arg::<String>(&args, "voice") {
-            Ok(voice) => blocking(state, move |state| {
-                store::forget_voice(&*db(state)?, &voice)?;
-                live::emit(state, CHANGED, json!({ "voices": true }));
-                voices(state)
-            })
-            .await,
+            Ok(voice) => blocking(state, move |state| forget_known_voice(state, &voice)).await,
             Err(error) => Err(error),
+        },
+        "meetings.voices.sample" => match arg::<String>(&args, "voice") {
+            Ok(voice) => blocking(state, move |state| known_voice_sample(state, &voice)).await,
+            Err(error) => Err(error),
+        },
+        "meetings.voices.rename" => match (arg::<String>(&args, "voice"), arg::<String>(&args, "name")) {
+            (Ok(voice), Ok(name)) => blocking(state, move |state| rename_voice(state, &voice, &name)).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
         },
         "meetings.summary.set" => match (arg::<String>(&args, "id"), arg::<Value>(&args, "summary")) {
             (Ok(id), Ok(summary)) => blocking(state, move |state| {
@@ -1489,10 +1586,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
-const READS: [&str; 8] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "recording"];
+const READS: [&str; 9] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "knownVoiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
-const WRITES: [&str; 18] = [
-    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "setSummary", "export",
+const WRITES: [&str; 19] = [
+    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "renameVoice", "setSummary", "export",
     "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
 ];
 
@@ -1547,6 +1644,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "models" | "settings" => call("meetings.models", json!({})).await,
         "voices" => call("meetings.voices.list", json!({})).await,
         "voiceSample" => call("meetings.voice.sample", pick(&["id", "speaker"])).await,
+        "knownVoiceSample" => call("meetings.voices.sample", pick(&["voice"])).await,
         "recording" => call("meetings.recording", json!({})).await,
         "transcript" => call("meetings.transcript", pick(&["id"])).await,
         "start" => call("meetings.record.start", pick(&["title", "participants", "people"])).await,
@@ -1587,6 +1685,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "setParticipants" => call("meetings.participants.set", pick(&["id", "count"])).await,
         "setPeople" => call("meetings.people.set", pick(&["id", "people"])).await,
         "forgetVoice" => call("meetings.voices.forget", pick(&["voice"])).await,
+        "renameVoice" => call("meetings.voices.rename", pick(&["voice", "name"])).await,
         "saveSettings" => call("meetings.settings.set", pick(&["settings"])).await,
         "downloadModel" => call("meetings.model.download", pick(&["level"])).await,
         "downloadDiarization" => call("meetings.diarization.download", json!({})).await,

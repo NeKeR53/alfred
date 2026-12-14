@@ -660,3 +660,58 @@ fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     assert_eq!(crate::voice::load_config(&state).unwrap().whisper_level.as_deref(), Some("parakeet-ultra"));
     assert_eq!(crate::ai_local::read_wanted(&state, Capability::Transcription), None);
 }
+
+/// Une voix nommée garde un extrait de sa réunion source : il survit à la suppression de la réunion, se réécoute
+/// depuis les voix connues, et part avec la voix oubliée. Renommer une voix renomme ses locuteurs partout ; un nom
+/// déjà pris par une autre voix est refusé.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_voice_keeps_a_clip_and_can_be_renamed_or_forgotten() {
+    let (_dir, state) = state();
+    let id = "20261213-100000-aaaaaa";
+    let other = "20261213-110000-bbbbbb";
+    meeting_with_a_long_passage(&state, id);
+    meeting_with_a_long_passage(&state, other);
+    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let diarization = Diarization {
+        turns: vec![turn(0.0, 4.0, 0), turn(4.0, 24.0, 1), turn(24.0, 30.0, 0)],
+        embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
+    };
+    for meeting in [id, other] {
+        apply_diarization(&state, meeting, &diarization, Names::Fresh, true).unwrap();
+    }
+    name_speaker(&state, id, 1, "Marie", true).unwrap();
+    name_speaker(&state, id, 0, "Paul", true).unwrap();
+    // Dans l’autre réunion, Marie est reconnue par sa voix.
+    apply_diarization(&state, other, &diarization, Names::Fresh, true).unwrap();
+    assert_eq!(get(&state, other).unwrap()["speakers"][1]["name"], "Marie");
+    let list = voices(&state).unwrap();
+    let marie = list.as_array().unwrap().iter().find(|v| v["name"] == "Marie").unwrap().clone();
+    let voice = marie["id"].as_str().unwrap().to_string();
+    assert_eq!((marie["sourceMeeting"].as_str(), marie["sourceTitle"].as_str(), marie["hasSample"].as_bool()), (Some(id), Some("Point"), Some(true)));
+    assert!(marie["updatedAt"].is_string());
+    // L’extrait : 6 s au milieu de son passage de 4 à 24 s, PCM 16 bits.
+    let sample = known_voice_sample(&state, &voice).unwrap();
+    assert_eq!((sample["startMs"].as_u64(), sample["endMs"].as_u64(), sample["sampleRate"].as_u64()), (Some(0), Some(6_000), Some(16_000)));
+    assert_eq!(sample["pcm"], voice_sample(&state, id, 1).unwrap()["pcm"]);
+    // La réunion source supprimée : l’extrait reste, la source n’a plus de titre.
+    store::delete(&mut db(&state).unwrap(), id).unwrap();
+    assert!(known_voice_sample(&state, &voice).is_ok());
+    let marie = voices(&state).unwrap().as_array().unwrap().iter().find(|v| v["id"] == voice.as_str()).unwrap().clone();
+    assert_eq!((marie["sourceTitle"].clone(), marie["hasSample"].as_bool()), (Value::Null, Some(true)));
+    // Renommer : la voix et ses locuteurs, dans toutes les réunions.
+    rename_voice(&state, &voice, "  Marie Curie ").unwrap();
+    assert_eq!(get(&state, other).unwrap()["speakers"][1]["name"], "Marie Curie");
+    assert_eq!(store::voices(&db(&state).unwrap()).unwrap().iter().filter(|v| v.name == "Marie Curie").count(), 1);
+    // Un nom déjà pris (même casse différente) est refusé, sans rien changer.
+    let refused = rename_voice(&state, &voice, "paul").unwrap_err();
+    assert!(refused.message.contains("déjà le nom d’une autre voix"), "{}", refused.message);
+    assert!(rename_voice(&state, &voice, "  ").is_err());
+    assert_eq!(get(&state, other).unwrap()["speakers"][1]["name"], "Marie Curie");
+    // Oublier : plus de voix, plus d’extrait.
+    let after = forget_known_voice(&state, &voice).unwrap();
+    assert!(after.as_array().unwrap().iter().all(|v| v["id"] != voice.as_str()));
+    assert!(!voice_clip_path(&state, &voice).unwrap().exists());
+    assert!(known_voice_sample(&state, &voice).unwrap_err().message.starts_with("Pas d’extrait"));
+    // Un identifiant qui sortirait du dossier est refusé.
+    assert!(known_voice_sample(&state, "../alfred").is_err());
+}

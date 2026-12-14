@@ -451,6 +451,35 @@ pub fn save_voice(db: &Connection, voice: &Voice) -> AppResult<()> {
     Ok(())
 }
 
+/// Les voix connues pour la page : `id`, `name`, `samples`, `updatedAt`, `sourceMeeting`, `sourceTitle` (titre de la
+/// réunion d’où vient l’empreinte, `null` si elle est supprimée ou inconnue).
+pub fn voice_list(db: &Connection) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare(
+        "SELECT v.id, v.name, v.samples, v.updated_at, v.source_meeting, m.title FROM meeting_voices v
+         LEFT JOIN meetings m ON m.id = v.source_meeting ORDER BY v.name COLLATE NOCASE",
+    )?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "name": row.get::<_, String>(1)?,
+                "samples": row.get::<_, i64>(2)?,
+                "updatedAt": row.get::<_, String>(3)?,
+                "sourceMeeting": row.get::<_, Option<String>>(4)?,
+                "sourceTitle": row.get::<_, Option<String>>(5)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Renomme une voix et les locuteurs qui la portent, dans toutes les réunions.
+pub fn rename_voice(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
+    db.execute("UPDATE meeting_voices SET name = ?2 WHERE id = ?1", params![voice, name])?;
+    db.execute("UPDATE meeting_speakers SET name = ?2 WHERE voice = ?1", params![voice, name])?;
+    Ok(())
+}
+
 /// Oublie une voix : elle n’est plus reconnue, et les locuteurs qui la portaient gardent leur nom sans lien.
 pub fn forget_voice(db: &Connection, id: &str) -> AppResult<()> {
     db.execute("DELETE FROM meeting_voices WHERE id = ?1", params![id])?;

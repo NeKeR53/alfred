@@ -1361,5 +1361,12 @@
   "certificats de git": "certificados de Git",
   "magasin de certificats de Windows": "almacén de certificados de Windows",
   "racines du système exportées par Alfred": "raíces del sistema exportadas por Alfred",
-  "réglage git de l’utilisateur": "ajuste de Git del usuario"
+  "réglage git de l’utilisateur": "ajuste de Git del usuario",
+  "« {name} » est déjà le nom d’une autre voix connue : choisissez un autre nom, ou oubliez l’autre voix.": "«{name}» ya es el nombre de otra voz conocida: elija otro nombre u olvide la otra voz.",
+  "Cette voix n’est plus connue.": "Esta voz ya no es conocida.",
+  "Donnez un nom à cette voix.": "Dé un nombre a esta voz.",
+  "Dossier des voix non créé : {e}": "Carpeta de voces no creada: {e}",
+  "Extrait de voix non écrit : {e}": "Fragmento de voz no escrito: {e}",
+  "Identifiant de voix invalide.": "Identificador de voz no válido.",
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "No hay fragmento de esta voz: vuelva a nombrar a esta persona en una reunión para guardar uno."
 }
