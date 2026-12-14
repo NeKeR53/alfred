@@ -1,4 +1,87 @@
 import type { functions as reference } from "../fr/functions";
 
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
 /** Libellés de la rubrique `functions` en allemand. Mêmes clés et arguments que `../fr/functions.ts`. */
-export const functions: typeof reference = {};
+export const functions: typeof reference = {
+  testStates: {
+    none: "Ohne Test",
+    toVerify: "Zu prüfen",
+    failed: "Fehlgeschlagen",
+    partial: "Schreibvorgänge zu prüfen",
+    passed: "Geprüft",
+  },
+  tags: {
+    toValidate: "Zu genehmigen",
+    write: "Schreiben",
+    missing: "Noch nicht geschrieben",
+    noInterpreter: "Interpreter fehlt",
+    noCompile: "Kompiliert nicht",
+  },
+  accepted: (id: string) => `Funktion „${id}“ akzeptiert`,
+  acceptFailed: "Die Zustimmung wurde nicht gespeichert",
+  errorLine: (line: number) => `Zeile ${line}`,
+  errorColumn: (column: number) => `, Spalte ${column}`,
+  errorAt: (place: string, message: string) => `${place}: ${message}`,
+  noDescription: "Keine Beschreibung.",
+  missingHint: "Im Modul deklariert, aber ihre Datei existiert noch nicht: Bitten Sie den Agenten, sie zu schreiben.",
+  keptHint:
+    "Vom Agenten behaltenes Skript: Es läuft erst nach Ihrer Zustimmung. Jede Änderung erfordert eine neue Genehmigung.",
+  accept: "Akzeptieren",
+  try: "Ausprobieren…",
+  remove: "Funktion löschen…",
+  removeTitle: (id: string) => `Die Funktion „${id}“ löschen?`,
+  removeMessage:
+    "Ihre Datei und ihre Deklaration werden aus dem Modul entfernt; die Seiten, die sie aufrufen, schlagen fehl. Das Löschen wird im Verlauf des Arbeitsbereichs gespeichert und kann dort rückgängig gemacht werden.",
+  delete: "Löschen",
+  removeFailed: "Die Funktion wurde nicht gelöscht",
+  jsonInvalid: (error: string) => `Geben Sie eine gültige JSON-Eingabe ein (${error}).`,
+  tryTitle: (id: string) => `„${id}“ ausprobieren`,
+  close: "Schließen",
+  run: "Ausführen",
+  realCall:
+    "Der Aufruf ist echt: Die Funktion läuft mit ihren Clients und ihrer Datenbank, und die Ausführung wird protokolliert.",
+  input: "Eingabe (JSON)",
+  inputPrefilled: "Vorausgefüllt nach dem Eingabeschema der Funktion.",
+  inputUndescribed: "Die Funktion beschreibt ihre Eingabe nicht.",
+  running: "Wird ausgeführt…",
+  output: "Ausgabe",
+  noOutput: "(keine Ausgabe)",
+  runFailed: "Ausführung fehlgeschlagen",
+  error: "Fehler",
+  blockedMissing: "Funktion noch nicht geschrieben.",
+  blockedBroken: "Die Funktion kompiliert nicht.",
+  badges: {
+    running: "Läuft",
+    passed: "Bestanden",
+    failed: "Fehlgeschlagen",
+    skipped: "Übersprungen",
+    waiting: "Wartend",
+  },
+  outputReceived: "Erhaltene Ausgabe",
+  launchWritesTitle: (count: number) => `${count} ${plural(count, "Schreibtest", "Schreibtests")} starten?`,
+  launchWritesMessage:
+    "Diese Tests ändern den Dienst wirklich (Erstellung, Kommentar, Statusänderung…), auf den von Ihnen angegebenen Zielen. Sie laufen nur einmal, jetzt.",
+  launch: "Starten",
+  verifyTitle: (module: string) => `Die Funktionen von ${module} prüfen`,
+  launchWrites: "Schreibvorgänge starten",
+  progress: (passed: number, failed: number) => `Prüfung läuft: ${passed} bestanden, ${failed} fehlgeschlagen.`,
+  result: (passed: number, failed: number, total: number) =>
+    `${passed} bestanden, ${failed} fehlgeschlagen, von ${total} ${plural(total, "Test", "Tests")}.`,
+  declared: (count: number) => `${count} ${plural(count, "Test", "Tests")} deklariert.`,
+  readTests: "Lesetests",
+  reads: "Lesevorgänge",
+  writeTests: "Schreibtests",
+  writes: "Schreibvorgänge",
+  writesWarning:
+    "Diese Tests ändern den Dienst: Sie laufen nur mit Ihrer Zustimmung. Geben Sie für jeden ein Testziel an (ein Wegwerf-Ticket oder eine Wegwerf-Nachricht).",
+  targetFor: (target: string, test: string) => `${target} für „${test}“`,
+  noTestDeclared: "kein Test deklariert",
+  verified: (count: number) => `${count} geprüft`,
+  failing: (count: number) => `${count} fehlgeschlagen`,
+  toVerify: (count: number) => `${count} zu prüfen`,
+  withoutTest: (count: number) => `${count} ohne Test`,
+  readCount: (count: number) => `${count} lesend`,
+  writeCount: (count: number) => `${count} schreibend`,
+  verify: (group: string) => `Prüfen: ${group}`,
+};

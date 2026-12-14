@@ -1,4 +1,56 @@
 import type { vault as reference } from "../fr/vault";
 
 /** Libellés de la rubrique `vault` en anglais. Mêmes clés et arguments que `../fr/vault.ts`. */
-export const vault: typeof reference = {};
+export const vault: typeof reference = {
+  kinds: {
+    token: "Token or API key",
+    basic: "Username and password",
+    oauth2: "OAuth 2, user sign-in",
+    clientCredentials: "OAuth 2, application credentials",
+  },
+  unreadable: "The vault could not be read",
+  fields: {
+    clientId: "Client ID",
+    clientIdMissing: "Enter the client ID.",
+    value: "Value",
+    valueMissing: "Enter the value.",
+    username: "Username",
+    usernameMissing: "Enter the username.",
+    password: "Password",
+    passwordMissing: "Enter the password.",
+    clientSecretOptional: "Client secret (optional)",
+    clientSecret: "Client secret",
+    clientSecretMissing: "Enter the client secret.",
+  },
+  labelMissing: "Enter a label.",
+  idInvalid: "Enter an ID in lowercase letters, digits and hyphens (64 characters at most).",
+  saved: "Password or key saved",
+  added: "Password or key added",
+  notSaved: "The password or key was not saved",
+  notAdded: "The password or key was not added",
+  editTitle: (label: string) => `Edit “${label}”`,
+  newTitle: "New password or key",
+  cancel: "Cancel",
+  save: "Save",
+  create: "Create",
+  label: "Label",
+  id: "ID",
+  idFixed: "Services refer to it by this ID: it cannot be changed.",
+  idHint: "Services refer to it by this ID. Lowercase letters, digits and hyphens.",
+  type: "Type",
+  keepSecret: "Leave empty to keep the saved value.",
+  secretHint: "Stored in this computer’s keychain; Alfred never shows it.",
+  reveal: {
+    secretValue: "the secret value",
+    named: (label: string) => `“${label}”`,
+    title: (name: string) => `Show ${name}?`,
+    origin: (instance: string, client: string) => `, read from the ${instance} account of ${client}`,
+    message: (from: string, name: string, origin: string) =>
+      `${from} wants to show you ${name}${origin}. The page does not see it: it only appears here.`,
+    copy: "Copy",
+    show: "Show",
+    close: "Close",
+    value: "Value",
+    copied: "Copied to the clipboard.",
+  },
+};

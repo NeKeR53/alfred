@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type SettingTag, useConfirm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { onNativeEvent, openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -28,14 +29,24 @@ import {
   validateClient,
 } from "./api";
 
+type StatusTone = "success" | "pending" | "danger";
+
+/** État avec son libellé dans la langue en cours. */
+const status = (id: ClientItem["status"], tone: StatusTone) => ({
+  tone,
+  get label() {
+    return messages().clients.status[id];
+  },
+});
+
 /** États d’un service ou d’un compte, en mots simples. */
-export const STATUS: Record<ClientItem["status"], { label: string; tone: "success" | "pending" | "danger" }> = {
-  ready: { label: "Prêt", tone: "success" },
-  toValidate: { label: "À approuver", tone: "pending" },
-  noInstance: { label: "Aucun compte", tone: "pending" },
-  missingSecret: { label: "Mot de passe ou clé manquant", tone: "pending" },
-  toConnect: { label: "À connecter", tone: "pending" },
-  invalid: { label: "Mal configuré", tone: "danger" },
+export const STATUS: Record<ClientItem["status"], { readonly label: string; tone: StatusTone }> = {
+  ready: status("ready", "success"),
+  toValidate: status("toValidate", "pending"),
+  noInstance: status("noInstance", "pending"),
+  missingSecret: status("missingSecret", "pending"),
+  toConnect: status("toConnect", "pending"),
+  invalid: status("invalid", "danger"),
 };
 
 /** Changement annoncé par le backend : retour d’une connexion OAuth, ou simple modification d’un client. */
@@ -74,6 +85,7 @@ export function useClients() {
   const connectingRef = useRef<string | undefined>(undefined);
   const overviewRef = useRef<ClientsOverview | undefined>(undefined);
   const confirm = useConfirm();
+  const t = useT().clients;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,9 +111,10 @@ export function useClients() {
           overviewRef.current?.clients.find((client) => client.id === change.client)?.label ?? change.client;
         connectingRef.current = undefined;
         setConnecting(undefined);
-        if (change.connected) notify({ title: `${label} est connecté`, tone: "success" });
+        const text = messages().clients;
+        if (change.connected) notify({ title: text.connected(label ?? ""), tone: "success" });
         else if (change.error)
-          notify({ title: `La connexion de ${label} a échoué`, description: change.error, tone: "error" });
+          notify({ title: text.connectFailed(label ?? ""), description: change.error, tone: "error" });
       }
       void load();
     });
@@ -123,12 +136,12 @@ export function useClients() {
       const result = await testClient(target.client.id, target.instance?.id);
       setTests((current) => ({ ...current, [key]: result }));
       notify({
-        title: result.ok ? `${label} : le service répond` : `${label} : le test a échoué`,
-        description: `${result.message} ${result.durationMs} ms.`,
+        title: result.ok ? t.testOk(label) : t.testFailed(label),
+        description: t.duration(result.message, result.durationMs),
         tone: result.ok ? "success" : "error",
       });
     } catch (failure) {
-      notify({ title: `${label} : le test a échoué`, description: errorMessage(failure), tone: "error" });
+      notify({ title: t.testFailed(label), description: errorMessage(failure), tone: "error" });
     } finally {
       setTesting(undefined);
     }
@@ -145,7 +158,7 @@ export function useClients() {
       connectingRef.current = undefined;
       setConnecting(undefined);
       notify({
-        title: `La connexion de ${targetLabel(target)} n’a pas pu démarrer`,
+        title: t.connectNotStarted(targetLabel(target)),
         description: errorMessage(failure),
         tone: "error",
       });
@@ -156,10 +169,10 @@ export function useClients() {
     const label = targetLabel(target);
     try {
       await disconnectClient(target.client.id, target.instance?.id);
-      notify({ title: `${label} est déconnecté`, tone: "success" });
+      notify({ title: t.disconnected(label), tone: "success" });
       await load();
     } catch (failure) {
-      notify({ title: `${label} n’a pas été déconnecté`, description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notDisconnected(label), description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -167,26 +180,24 @@ export function useClients() {
     const validation = client.validation;
     if (!validation) return;
     const shown = (change: { field: string }, value: string | null) =>
-      value === null ? "aucune valeur" : change.field === "authType" ? authTypeLabel(value) : value;
+      value === null ? t.noValue : change.field === "authType" ? authTypeLabel(value) : value;
     // L’utilisateur approuve des valeurs qu’il a sous les yeux : ce sont elles qui décident où part le secret.
     const confirmed = await confirm({
-      title: `Approuver le service « ${client.label} » ?`,
+      title: t.approveTitle(client.label),
       message: (
         <Stack gap="md">
-          <Text tone="muted">
-            {validation.everValidated
-              ? "Ce service a été modifié hors des Réglages. Une fois approuvé, Alfred enverra son mot de passe ou sa clé selon ces nouvelles valeurs."
-              : "Ce service a été créé hors des Réglages. Une fois approuvé, Alfred enverra son mot de passe ou sa clé aux adresses ci-dessous."}
-          </Text>
+          <Text tone="muted">{validation.everValidated ? t.approveModified : t.approveCreated}</Text>
           <KeyValues
             items={validation.changes.map((change) => ({
               label: change.instanceLabel ? `${change.instanceLabel} · ${change.label}` : change.label,
               value: validation.everValidated ? (
                 <Stack gap="none">
                   <Text size="meta" tone="muted">
-                    Avant : {shown(change, change.before)}
+                    {t.before} {shown(change, change.before)}
                   </Text>
-                  <Text weight="medium">Maintenant : {shown(change, change.after)}</Text>
+                  <Text weight="medium">
+                    {t.now} {shown(change, change.after)}
+                  </Text>
                 </Stack>
               ) : (
                 shown(change, change.after)
@@ -195,53 +206,48 @@ export function useClients() {
           />
         </Stack>
       ),
-      confirmLabel: "Approuver",
+      confirmLabel: t.approve,
     });
     if (!confirmed) return;
     try {
       await validateClient(client);
-      notify({ title: `${client.label} est approuvé`, tone: "success" });
+      notify({ title: t.approved(client.label), tone: "success" });
     } catch (failure) {
-      notify({ title: `${client.label} n’a pas été approuvé`, description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notApproved(client.label), description: errorMessage(failure), tone: "error" });
     }
     await load();
   };
 
   const remove = async (client: ClientItem) => {
     const confirmed = await confirm({
-      title: `Supprimer le service « ${client.label} » ?`,
-      message:
-        client.usedBy.length > 0
-          ? "Les modules qui l’utilisent devront être reliés à un autre service. Le mot de passe ou la clé est conservé."
-          : "Les pages qui l’appellent ne pourront plus joindre ce service. Le mot de passe ou la clé est conservé.",
-      confirmLabel: "Supprimer",
+      title: t.removeTitle(client.label),
+      message: client.usedBy.length > 0 ? t.removeUsed : t.removeUnused,
+      confirmLabel: t.remove,
       tone: "danger",
     });
     if (!confirmed) return;
     try {
       await deleteClient(client.id);
-      notify({ title: "Service supprimé", tone: "success" });
+      notify({ title: t.removed, tone: "success" });
       await load();
     } catch (failure) {
-      notify({ title: "Le service n’a pas été supprimé", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notRemoved, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const removeInstance = async (client: ClientItem, instance: ClientInstanceItem) => {
     const confirmed = await confirm({
-      title: `Supprimer le compte « ${instance.label} » de ${client.label} ?`,
-      message: instance.default
-        ? "C’est le compte par défaut : les pages qui ne nomment pas de compte utiliseront le suivant. Le mot de passe ou la clé est conservé."
-        : "Les pages qui le nomment ne pourront plus le joindre. Le mot de passe ou la clé est conservé.",
-      confirmLabel: "Supprimer",
+      title: t.removeAccountTitle(instance.label, client.label),
+      message: instance.default ? t.removeDefault : t.removeOther,
+      confirmLabel: t.remove,
       tone: "danger",
     });
     if (!confirmed) return;
     try {
       await deleteInstance(client.id, instance.id);
-      notify({ title: "Compte supprimé", tone: "success" });
+      notify({ title: t.accountRemoved, tone: "success" });
     } catch (failure) {
-      notify({ title: "Le compte n’a pas été supprimé", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.accountNotRemoved, description: errorMessage(failure), tone: "error" });
     }
     await load();
   };
@@ -249,9 +255,9 @@ export function useClients() {
   const makeDefault = async (client: ClientItem, instance: ClientInstanceItem) => {
     try {
       await makeDefaultInstance(client.id, instance.id);
-      notify({ title: `${instance.label} est le compte par défaut de ${client.label}`, tone: "success" });
+      notify({ title: t.defaultChanged(instance.label, client.label), tone: "success" });
     } catch (failure) {
-      notify({ title: "Le compte par défaut n’a pas changé", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.defaultNotChanged, description: errorMessage(failure), tone: "error" });
     }
     await load();
   };
@@ -261,7 +267,7 @@ export function useClients() {
       await bindNeed(need.key, client || null);
       await load();
     } catch (failure) {
-      notify({ title: "Le service n’a pas été relié", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notBound, description: errorMessage(failure), tone: "error" });
       // La liste est relue : le choix affiché revient à ce qui est réellement enregistré.
       await load();
     }
@@ -278,13 +284,10 @@ export function useClients() {
     const tested = tests[key];
     const lines: string[] = [];
     if (item.problem) lines.push(item.problem);
-    if (item.status === "toValidate")
-      lines.push(
-        `${item.validation?.everValidated ? "Modifié" : "Créé"} hors des Réglages : rien n’est envoyé avant votre accord.`,
-      );
-    if (connecting === key) lines.push("En attente du navigateur…");
-    if (testing === key) lines.push("Test en cours…");
-    if (tested) lines.push(`Dernier test : ${tested.status ?? "sans réponse"} · ${tested.durationMs} ms`);
+    if (item.status === "toValidate") lines.push(item.validation?.everValidated ? t.modifiedOutside : t.createdOutside);
+    if (connecting === key) lines.push(t.waitingBrowser);
+    if (testing === key) lines.push(t.testing);
+    if (tested) lines.push(t.lastTest(String(tested.status ?? t.noResponse), tested.durationMs));
     return lines;
   };
 

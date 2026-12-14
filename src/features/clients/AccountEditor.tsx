@@ -9,6 +9,7 @@
  */
 import { type FormEvent, useEffect, useState } from "react";
 import { Accordion, Alert, Button, Checkbox, Select, TextArea, TextInput } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { notify } from "../../shell/notifications";
 import { errorMessage, listVault, saveVaultEntry, type VaultEntry, type VaultKind } from "../vault/api";
@@ -31,9 +32,7 @@ const LOCAL_URL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/[^\s?#]*)
 export function urlError(value: string, missing: string): string | undefined {
   const text = value.trim();
   if (!text) return missing;
-  return SECURE_URL.test(text) || LOCAL_URL.test(text)
-    ? undefined
-    : "Saisissez une adresse en https://, sans paramètres ni ancre (ex. https://acme.atlassian.net).";
+  return SECURE_URL.test(text) || LOCAL_URL.test(text) ? undefined : messages().clients.urlInvalid;
 }
 
 /** Ce que l’utilisateur saisit, selon la façon de se connecter. */
@@ -44,40 +43,29 @@ interface Fields {
 }
 
 function fieldsOf(type: AuthType | undefined): Fields {
+  const t = messages().clients.fields;
   switch (type) {
     case "bearer":
-      return { secret: { name: "value", label: "Jeton d’accès", required: true, missing: "Saisissez le jeton." } };
+      return { secret: { name: "value", label: t.token, required: true, missing: t.tokenMissing } };
     case "apiKey":
-      return { secret: { name: "value", label: "Clé d’API", required: true, missing: "Saisissez la clé." } };
+      return { secret: { name: "value", label: t.apiKey, required: true, missing: t.apiKeyMissing } };
     case "basic":
     case "session":
       return {
-        login: { name: "username", label: "Identifiant", missing: "Saisissez votre identifiant." },
-        secret: { name: "password", label: "Mot de passe", required: true, missing: "Saisissez le mot de passe." },
+        login: { name: "username", label: t.login, missing: t.loginMissing },
+        secret: { name: "password", label: t.password, required: true, missing: t.passwordMissing },
       };
     case "secretUrl":
-      return {
-        secret: {
-          name: "value",
-          label: "Adresse secrète (avec son jeton)",
-          required: true,
-          missing: "Collez l’adresse secrète.",
-        },
-      };
+      return { secret: { name: "value", label: t.secretUrl, required: true, missing: t.secretUrlMissing } };
     case "oauth2":
       return {
-        login: { name: "clientId", label: "Identifiant client", missing: "Saisissez l’identifiant client." },
-        secret: { name: "clientSecret", label: "Secret client (facultatif)", required: false, missing: "" },
+        login: { name: "clientId", label: t.clientId, missing: t.clientIdMissing },
+        secret: { name: "clientSecret", label: t.clientSecretOptional, required: false, missing: "" },
       };
     case "clientCredentials":
       return {
-        login: { name: "clientId", label: "Identifiant client", missing: "Saisissez l’identifiant client." },
-        secret: {
-          name: "clientSecret",
-          label: "Secret client",
-          required: true,
-          missing: "Saisissez le secret client.",
-        },
+        login: { name: "clientId", label: t.clientId, missing: t.clientIdMissing },
+        secret: { name: "clientSecret", label: t.clientSecret, required: true, missing: t.clientSecretMissing },
       };
     default:
       return {};
@@ -103,7 +91,8 @@ function accountName(client: ClientItem, login: string, url: string): string {
   } catch {
     // Adresse illisible : le nom par défaut suffit.
   }
-  return client.instances.length === 0 ? "Compte principal" : `Compte ${client.instances.length + 1}`;
+  const t = messages().clients;
+  return client.instances.length === 0 ? t.mainAccount : t.nthAccount(client.instances.length + 1);
 }
 
 /** Ce qu’un service à une seule adresse enregistre, repris de sa vue. */
@@ -128,7 +117,7 @@ function parseHeaders(text: string): { headers: Record<string, string>; error?: 
     const at = line.indexOf(":");
     const name = at > 0 ? line.slice(0, at).trim() : "";
     if (!name || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
-      return { headers, error: `Ligne « ${line} » : écrivez « Nom: valeur ».` };
+      return { headers, error: messages().clients.headerLine(line) };
     }
     headers[name] = line.slice(at + 1).trim();
   }
@@ -153,9 +142,10 @@ export function accountEditorHeading(
   initial: ClientInstanceItem | undefined,
 ): { title: string; description: string } {
   const adding = !client.simple && !initial;
+  const t = messages().clients;
   return {
-    title: adding ? `Ajouter un compte ${client.label}` : `Votre compte ${client.label}`,
-    description: "Vos identifiants restent sur cet ordinateur, dans le coffre.",
+    title: adding ? t.addAccountTitle(client.label) : t.yourAccountTitle(client.label),
+    description: t.editorDescription,
   };
 }
 
@@ -181,6 +171,7 @@ export function AccountEditor({
   /** `created` : le compte est nouveau ; `saved`, le service tel qu’il est maintenant. */
   onSaved: (result: { saved: ClientItem; instance: string; created: boolean }) => void;
 }) {
+  const t = useT();
   const simple = client.simple;
   const editing = simple ? client.instances[0] : initial;
   const [method, setMethod] = useState(editing?.method ?? client.methods[0]?.id ?? "");
@@ -209,7 +200,7 @@ export function AccountEditor({
       // Coffre non lu : on ne sait pas si un secret est enregistré ; le formulaire ne dit pas qu’il n’y en a pas.
       .catch((failure: unknown) =>
         notify({
-          title: "Le coffre n’a pas pu être lu",
+          title: messages().vault.unreadable,
           description: failure instanceof Error ? failure.message : String(failure),
           tone: "error",
           dedupeKey: "coffre:lecture",
@@ -230,13 +221,7 @@ export function AccountEditor({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next: Errors = {
-      url: !askUrl
-        ? undefined
-        : url.trim()
-          ? urlError(url, "")
-          : client.baseUrl
-            ? undefined
-            : "Saisissez l’adresse de votre compte.",
+      url: !askUrl ? undefined : url.trim() ? urlError(url, "") : client.baseUrl ? undefined : t.clients.urlMissing,
       login: fields.login && !login.trim() ? fields.login.missing : undefined,
       secret: fields.secret?.required && !secret && !keepsSecret ? fields.secret.missing : undefined,
       headers: parseHeaders(headers).error,
@@ -273,10 +258,13 @@ export function AccountEditor({
       const values = paramValues(declaredParams, params);
       if (values) instance.params = values;
       const saved = await saveInstance(client.id, instance, !simple && !initial);
-      notify({ title: editing && (simple || initial) ? "Compte enregistré" : "Compte ajouté", tone: "success" });
+      notify({
+        title: editing && (simple || initial) ? t.clients.accountSaved : t.clients.accountAdded,
+        tone: "success",
+      });
       onSaved({ saved, instance: instance.id, created: !simple && !initial });
     } catch (failure) {
-      notify({ title: "Le compte n’a pas été enregistré", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.clients.accountNotSaved, description: errorMessage(failure), tone: "error" });
       setPending(false);
     }
   };
@@ -290,11 +278,11 @@ export function AccountEditor({
         {help ? <Text tone="muted">{help}</Text> : null}
         {askUrl ? (
           <TextInput
-            label="Adresse de votre compte"
+            label={t.clients.address}
             isRequired={!client.baseUrl}
-            description={client.baseUrl ? `Laissez vide pour ${client.baseUrl}.` : "L’adresse où vous vous connectez."}
+            description={client.baseUrl ? t.clients.leaveEmptyFor(client.baseUrl) : t.clients.addressHint}
             error={errors.url}
-            placeholder={client.baseUrl || "Ex. https://acme.atlassian.net"}
+            placeholder={client.baseUrl || t.clients.addressPlaceholder}
             autoComplete="off"
             value={url}
             onChange={(value) => {
@@ -305,7 +293,7 @@ export function AccountEditor({
         ) : null}
         {!simple && client.methods.length > 1 ? (
           <Select
-            label="Connexion"
+            label={t.clients.connection}
             value={method}
             options={client.methods.map((known) => ({ id: known.id, label: methodLabel(known) }))}
             onChange={(id) => {
@@ -344,7 +332,7 @@ export function AccountEditor({
             type="password"
             label={fields.secret.label}
             isRequired={fields.secret.required && !keepsSecret}
-            description={keepsSecret ? "Laissez vide pour garder celui enregistré." : undefined}
+            description={keepsSecret ? t.clients.keepSecret : undefined}
             error={errors.secret}
             autoComplete="off"
             value={secret}
@@ -354,16 +342,12 @@ export function AccountEditor({
             }}
           />
         ) : null}
-        {type === "oauth2" && redirectUri ? (
-          <Alert tone="info">
-            {`Adresse de retour à donner au service : ${redirectUri}. Vous vous connecterez ensuite dans votre navigateur.`}
-          </Alert>
-        ) : null}
-        <Accordion title="Options avancées" defaultExpanded={Boolean(errors.headers || insecureTls || headers)}>
+        {type === "oauth2" && redirectUri ? <Alert tone="info">{t.clients.redirect(redirectUri)}</Alert> : null}
+        <Accordion title={t.clients.advanced} defaultExpanded={Boolean(errors.headers || insecureTls || headers)}>
           <Stack gap="md">
             <TextArea
-              label="En-têtes en plus"
-              description="Un par ligne, « Nom: valeur ». Ajoutés à chaque appel de ce compte."
+              label={t.clients.headers}
+              description={t.clients.headersHint}
               error={errors.headers}
               minRows={3}
               placeholder="X-Tenant: acme"
@@ -375,21 +359,20 @@ export function AccountEditor({
             />
             <Stack gap="xs">
               <Checkbox isSelected={insecureTls} onChange={setInsecureTls}>
-                Accepter un certificat non vérifié
+                {t.clients.insecure}
               </Checkbox>
               <Text size="meta" tone="muted">
-                Pour un serveur interne dont le certificat n’est pas reconnu (auto-signé). La connexion reste chiffrée,
-                mais l’identité du serveur n’est plus vérifiée.
+                {t.clients.insecureHint}
               </Text>
             </Stack>
           </Stack>
         </Accordion>
         <Row gap="sm" justify="end">
           <Button onPress={onCancel} isDisabled={pending}>
-            {created ? "Terminer" : "Annuler"}
+            {created ? t.clients.finish : t.clients.cancel}
           </Button>
           <Button type="submit" variant="primary" isPending={pending}>
-            {adding ? "Ajouter" : "Enregistrer"}
+            {adding ? t.clients.add : t.clients.save}
           </Button>
         </Row>
       </Stack>

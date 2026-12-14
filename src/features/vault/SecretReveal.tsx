@@ -6,6 +6,7 @@
 import { Copy, Eye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, Code, Modal } from "socle-ui";
+import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import { errorMessage } from "./api";
@@ -66,6 +67,7 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const shown = useRef(false);
+  const t = useT().vault.reveal;
 
   useEffect(() => {
     void invoke<{ client: string; instance: string }>("secrets.describe", {
@@ -102,7 +104,7 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
     }
   };
 
-  const name = request.label ? `« ${request.label} »` : "la valeur secrète";
+  const name = request.label ? t.named(request.label) : t.secretValue;
   const close = () => {
     // La valeur n’est gardée nulle part une fois la boîte fermée.
     setValue(null);
@@ -111,14 +113,14 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
   return (
     <Modal
       isOpen
-      title={`Afficher ${name} ?`}
+      title={t.title(name)}
       onOpenChange={(open) => {
         if (!open) close();
       }}
       footer={
         <>
           <Button icon={<Copy size={16} aria-hidden="true" />} isDisabled={Boolean(error)} onPress={() => void copy()}>
-            Copier
+            {t.copy}
           </Button>
           {value === null ? (
             <Button
@@ -127,30 +129,28 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
               isDisabled={Boolean(error)}
               onPress={() => void show()}
             >
-              Afficher
+              {t.show}
             </Button>
           ) : (
             <Button variant="primary" onPress={close}>
-              Fermer
+              {t.close}
             </Button>
           )}
         </>
       }
     >
       <Stack gap="md">
-        <Text>
-          {`${request.from} veut vous montrer ${name}${origin ? `, lue sur le compte ${origin.instance} de ${origin.client}` : ""}. La page ne la voit pas : elle ne s’affiche qu’ici.`}
-        </Text>
+        <Text>{t.message(request.from, name, origin ? t.origin(origin.instance, origin.client) : "")}</Text>
         {value !== null ? (
-          <output aria-label={request.label ?? "Valeur"}>
-            <Code block label={request.label ?? "Valeur"}>
+          <output aria-label={request.label ?? t.value}>
+            <Code block label={request.label ?? t.value}>
               {value}
             </Code>
           </output>
         ) : null}
         {copied ? (
           <Text size="meta" tone="success">
-            Copiée dans le presse-papiers.
+            {t.copied}
           </Text>
         ) : null}
         {error ? (

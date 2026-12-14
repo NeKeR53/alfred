@@ -4,6 +4,7 @@
  */
 import { CheckCircle2, FlaskConical, KeyRound, LogIn, Plus } from "lucide-react";
 import type { Action, SettingsSection } from "socle-ui";
+import { messages } from "../../i18n";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../vault/api";
 import type { ClientConfig, ClientInstanceItem, ClientItem, ClientNeedItem } from "./api";
@@ -18,13 +19,10 @@ export function serviceNeedsAttention(client: ClientItem | undefined): boolean {
   return !client.simple && client.instances.some((instance) => instance.status !== "ready");
 }
 
-/** Message quand le module ne dit pas comment se connecter : c’est à l’agent de le compléter, pas à l’utilisateur. */
-export const UNDESCRIBED =
-  "Le module ne dit pas encore comment se connecter à ce service. Demandez à Alfred de le compléter.";
-
 /** Nom d’un compte dans la liste : celui d’un service à un seul compte n’en a pas besoin. */
 export function accountTitle(client: ClientItem, instance: ClientInstanceItem): string {
-  if (client.simple) return instance.authType === "none" ? "Connexion" : "Votre compte";
+  if (client.simple)
+    return instance.authType === "none" ? messages().clients.connection : messages().clients.yourAccount;
   return instance.label;
 }
 
@@ -57,8 +55,10 @@ export function serviceSection({
   describeInstance,
   purpose,
 }: ServiceSectionOptions): SettingsSection {
+  // `t.undescribed` : le module ne dit pas comment se connecter ; c’est à l’agent de le compléter, pas à l’utilisateur.
   const { statusTag, statusDetails, validate, removeInstance, makeDefault, test, connect, disconnect, testing } =
     controller;
+  const t = messages().clients;
   const label = client?.label ?? need.label;
   const id = `service:${need.key}`;
 
@@ -73,7 +73,7 @@ export function serviceSection({
       const saved = await createFromTemplate(template, need, controller);
       if (templateNeedsAccount(template)) onEdit({ kind: "account", client: saved, help });
     } catch (failure) {
-      notify({ title: `${need.label} n’a pas pu être ajouté`, description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notAdded(need.label), description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -86,7 +86,7 @@ export function serviceSection({
         ? [
             {
               id: "add",
-              label: templateNeedsAccount(template) ? `Ajouter votre compte ${need.label}` : `Activer ${need.label}`,
+              label: templateNeedsAccount(template) ? t.addYourAccount(need.label) : t.enable(need.label),
               primary: true,
               onPress: addAccount,
             },
@@ -97,8 +97,8 @@ export function serviceSection({
           type: "item",
           id: "missing",
           label: need.label,
-          description: template ? (help ?? "Ajoutez votre compte pour que le module s’y connecte.") : UNDESCRIBED,
-          tags: [{ label: "À configurer", tone: "pending" }],
+          description: template ? (help ?? t.addAccountHint) : t.undescribed,
+          tags: [{ label: t.toConfigure, tone: "pending" }],
         },
       ],
     };
@@ -108,8 +108,8 @@ export function serviceSection({
   const count = client.simple
     ? undefined
     : client.instances.length === 0
-      ? "Aucun compte"
-      : `${client.instances.length} compte${client.instances.length > 1 ? "s" : ""}`;
+      ? t.noAccount
+      : t.accounts(client.instances.length);
 
   return {
     id,
@@ -120,7 +120,7 @@ export function serviceSection({
       : [
           {
             id: "add",
-            label: `Ajouter un compte à ${label}`,
+            label: t.addAccountTo(label),
             // Sans compte, l’action principale ; ensuite, un bouton-icône de la section.
             primary: client.instances.length === 0,
             icon: client.instances.length === 0 ? undefined : <Plus {...icon16} />,
@@ -131,7 +131,7 @@ export function serviceSection({
     // Les comptes se comparent : leurs états se lisent en colonne (D-456).
     statusColumn: true,
     emptyMessage:
-      client.status === "invalid" && client.instances.length === 0 ? (client.problem ?? UNDESCRIBED) : undefined,
+      client.status === "invalid" && client.instances.length === 0 ? (client.problem ?? t.undescribed) : undefined,
     settings: client.instances.map((instance) => {
       const name = client.simple ? label : `${label} — ${instance.label}`;
       const key = client.simple ? client.id : targetKey(client.id, instance.id);
@@ -141,49 +141,49 @@ export function serviceSection({
       if (instance.status === "toValidate")
         actions.push({
           id: "approve",
-          label: `Approuver ${name}`,
+          label: t.approveTarget(name),
           icon: <CheckCircle2 {...icon16} />,
           onPress: () => validate(client),
         });
       if (instance.status === "missingSecret")
         actions.push({
           id: "secret",
-          label: `Saisir les identifiants de ${name}`,
+          label: t.enterCredentials(name),
           icon: <KeyRound {...icon16} />,
           onPress: () => onEdit({ kind: "account", client, instance, help }),
         });
       if (instance.authType === "oauth2" && instance.status === "toConnect")
         actions.push({
           id: "connect",
-          label: `Se connecter à ${name}`,
+          label: t.connectTo(name),
           icon: <LogIn {...icon16} />,
           onPress: () => connect(target),
         });
       actions.push({
         id: "test",
-        label: `Tester ${name}`,
+        label: t.testTarget(name),
         icon: <FlaskConical {...icon16} />,
         isDisabled: blocked(instance) || testing !== undefined,
         onPress: () => test(target),
       });
       if (instance.authType === "oauth2" && instance.connected)
-        actions.push({ id: "disconnect", label: "Se déconnecter", onPress: () => disconnect(target) });
+        actions.push({ id: "disconnect", label: t.disconnect, onPress: () => disconnect(target) });
       if (!client.simple && !instance.default)
-        actions.push({ id: "default", label: "Utiliser par défaut", onPress: () => makeDefault(client, instance) });
+        actions.push({ id: "default", label: t.makeDefault, onPress: () => makeDefault(client, instance) });
       if (!(instance.authType === "none" && (client.simple || Boolean(client.baseUrl))))
         actions.push({
           id: "edit",
-          label: "Modifier le compte…",
+          label: t.editAccount,
           onPress: () => onEdit({ kind: "account", client, instance, help }),
         });
       if (!client.simple)
-        actions.push({ id: "remove", label: "Supprimer le compte…", onPress: () => removeInstance(client, instance) });
+        actions.push({ id: "remove", label: t.removeAccount, onPress: () => removeInstance(client, instance) });
       return {
         type: "item" as const,
         id: instance.id,
         label: accountTitle(client, instance),
         description:
-          [page, instance.status === "ready" && !page ? "Prêt" : null, ...statusDetails(instance, key)]
+          [page, instance.status === "ready" && !page ? t.ready : null, ...statusDetails(instance, key)]
             .filter(Boolean)
             .join(" · ") || undefined,
         tags: instance.status === "ready" ? undefined : [statusTag(instance)],

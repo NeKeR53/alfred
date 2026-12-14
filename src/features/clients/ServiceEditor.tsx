@@ -1,5 +1,6 @@
 /** Formulaire d’un compte, ouvert depuis la fiche d’un module ou son parcours de configuration. */
 
+import { messages } from "../../i18n";
 import { notify } from "../../shell/notifications";
 import { userPages } from "../modules/menuApi";
 import { errorMessage } from "../vault/api";
@@ -47,7 +48,7 @@ export function ServiceEditor({
             .configure(assign.tab, { accounts: { ...assign.accounts, [assign.need]: id } })
             .catch((failure: unknown) =>
               notify({
-                title: "Le compte n’a pas été choisi pour la page",
+                title: messages().clients.notAssigned,
                 description: errorMessage(failure),
                 tone: "error",
               }),

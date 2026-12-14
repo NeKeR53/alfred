@@ -1,4 +1,5 @@
 /** Commandes `vault.*` du backend (voir `src-tauri/src/vault.rs`). Aucune ne renvoie de valeur secrète. */
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 export type VaultKind = "token" | "basic" | "oauth2" | "clientCredentials";
@@ -18,12 +19,15 @@ export interface VaultEntry {
   problem?: string;
 }
 
-export const VAULT_KINDS: ReadonlyArray<{ kind: VaultKind; label: string }> = [
-  { kind: "token", label: "Jeton ou clé d’API" },
-  { kind: "basic", label: "Identifiant et mot de passe" },
-  { kind: "oauth2", label: "OAuth 2, connexion de l’utilisateur" },
-  { kind: "clientCredentials", label: "OAuth 2, identifiants d’application" },
-];
+/** Types d’entrées du coffre ; le libellé suit la langue en cours. */
+export const VAULT_KINDS: ReadonlyArray<{ kind: VaultKind; readonly label: string }> = (
+  ["token", "basic", "oauth2", "clientCredentials"] as const
+).map((kind) => ({
+  kind,
+  get label() {
+    return messages().vault.kinds[kind];
+  },
+}));
 
 export function vaultKindLabel(kind: VaultKind): string {
   return VAULT_KINDS.find((item) => item.kind === kind)?.label ?? kind;

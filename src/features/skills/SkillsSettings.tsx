@@ -10,6 +10,7 @@
 import { Download, ExternalLink, FolderInput } from "lucide-react";
 import { useEffect } from "react";
 import { Badge, type SettingsSection, Table } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import { openModules } from "../modules/page/open";
 import {
   chooseAndImportSkill,
@@ -25,14 +26,14 @@ import { startSkills, useSkills } from "./store";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
-const COLUMNS = [
-  { id: "name", label: "Nom" },
-  { id: "active", label: "Actif", width: 90 },
+const columnsOf = (t: AlfredMessages["skills"]) => [
+  { id: "name", label: t.columns.name },
+  { id: "active", label: t.columns.active, width: 90 },
 ];
-const LOCAL_COLUMNS = [
-  { id: "name", label: "Nom" },
-  { id: "origin", label: "Origine", width: 220 },
-  { id: "status", label: "État", width: 140 },
+const localColumnsOf = (t: AlfredMessages["skills"]) => [
+  { id: "name", label: t.columns.name },
+  { id: "origin", label: t.columns.origin, width: 220 },
+  { id: "status", label: t.columns.status, width: 140 },
 ];
 
 function cell(row: SkillRow, column: string) {
@@ -46,10 +47,10 @@ function cell(row: SkillRow, column: string) {
 const description = (row: SkillRow) => row.description || undefined;
 
 /** Interrupteur de la colonne « Actif » : effet immédiat, retour et notification si le cœur refuse. */
-const activeSwitch = (row: SkillRow, column: string) =>
+const activeSwitch = (t: AlfredMessages["skills"]) => (row: SkillRow, column: string) =>
   column === "active"
     ? {
-        label: `Activer ${row.name}`,
+        label: t.activate(row.name),
         isSelected: row.active,
         onChange: (next: boolean) => toggleSkill(row.skill, next),
       }
@@ -58,6 +59,7 @@ const activeSwitch = (row: SkillRow, column: string) =>
 export function useSkillsSections(): SettingsSection[] {
   const list = useSkills((state) => state.list);
   const failure = useSkills((state) => state.failure);
+  const t = useT().skills;
 
   useEffect(() => startSkills(), []);
 
@@ -68,52 +70,48 @@ export function useSkillsSections(): SettingsSection[] {
   return [
     {
       id: "skills",
-      title: "Skills",
-      description:
-        "Les skills actifs de l’espace sont donnés à l’agent : il lit leur SKILL.md quand une demande s’y prête.",
+      title: t.title,
+      description: t.description,
       isLoading: list === undefined && !failed,
       actions: [
         {
           id: "import",
-          label: "Importer un skill…",
+          label: t.importSkill,
           icon: <FolderInput {...icon} />,
           onPress: () => chooseAndImportSkill(),
         },
         {
           id: "plugins",
-          label: "Ouvrir dans Plugins",
+          label: t.openInPlugins,
           icon: <ExternalLink {...icon} />,
           onPress: () => openModules({ tab: "skills" }),
         },
       ],
-      emptyMessage: failed
-        ? `Les skills n’ont pas pu être lus : ${failure}`
-        : "Aucun skill dans l’espace de travail. Importez-en un, ou un skill du poste ci-dessous.",
+      emptyMessage: failed ? t.unreadable(failure) : t.emptySpace,
       content: space.length ? (
         <Table<SkillRow>
-          label="Skills de l’espace de travail"
-          columns={COLUMNS}
+          label={t.spaceTable}
+          columns={columnsOf(t)}
           rows={space}
           selectionMode="none"
           renderCell={cell}
           rowDescription={description}
           rowDescriptionPlacement="inline"
           onAction={(id) => openSkill(String(id).replace(/^space:/, ""))}
-          cellSwitch={activeSwitch}
+          cellSwitch={activeSwitch(t)}
         />
       ) : undefined,
     },
     {
       id: "local-skills",
-      title: "Skills du poste",
-      description:
-        "Ceux que Claude Code, Codex ou OpenCode trouvent déjà sur cet ordinateur. Importez-les pour les gérer ici.",
+      title: t.localTitle,
+      description: t.localDescription,
       isLoading: list === undefined && !failed,
-      emptyMessage: failed ? "Illisibles pour l’instant." : "Aucun skill trouvé sur ce poste.",
+      emptyMessage: failed ? t.localUnreadable : t.localEmpty,
       content: local.length ? (
         <Table<SkillRow>
-          label="Skills du poste"
-          columns={LOCAL_COLUMNS}
+          label={t.localTitle}
+          columns={localColumnsOf(t)}
           rows={local}
           selectionMode="none"
           renderCell={cell}
@@ -125,7 +123,7 @@ export function useSkillsSections(): SettingsSection[] {
               : [
                   {
                     icon: <Download {...icon} />,
-                    label: "Importer",
+                    label: t.import,
                     onPress: () => void importLocalSkill(row.skill),
                   },
                 ]

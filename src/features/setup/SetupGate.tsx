@@ -8,6 +8,7 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, EmptyState } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row } from "../../kit";
 import type { Snapshot, Uses } from "../../lib/types";
 import { setExampleMode, useExampleMode } from "../../shell/examples";
@@ -18,23 +19,20 @@ import type { SetupStep, SetupStepState } from "./api";
 import { openOnboarding } from "./Onboarding";
 import { stepsOfPage, useModuleSetup } from "./useModuleSetup";
 
-/** Ce qu’il reste à faire pour un compte, à l’impératif (seul) et à l’infinitif (dans une liste). */
-const TODO: Record<Exclude<SetupStepState, "ready">, { alone: string; listed: string; after?: string }> = {
-  missing: { alone: "ajoutez", listed: "ajouter" },
-  incomplete: { alone: "connectez", listed: "connecter" },
-  untested: { alone: "testez", listed: "tester" },
-  failed: { alone: "vérifiez", listed: "vérifier", after: "dont la connexion a échoué" },
-};
+/** Ce qu’il reste à faire pour un compte (`setup.gate.alone` à l’impératif, `setup.gate.listed` dans une liste). */
+type Todo = Exclude<SetupStepState, "ready">;
+const todoOf = (step: SetupStep) => step.state as Todo;
 
 /** « votre compte Jira », et le module qui s’en sert quand c’est une dépendance de celui de la page. */
 function account(step: SetupStep, module: string): string {
-  const owner = step.module !== module ? `, utilisé par le module ${step.moduleName}` : "";
-  const after = TODO[step.state as keyof typeof TODO].after;
-  return `votre compte ${step.label}${owner}${after ? `, ${after}` : ""}`;
+  const t = messages().setup.gate;
+  const owner = step.module !== module ? t.usedBy(step.moduleName) : "";
+  const after = todoOf(step) === "failed" ? t.failedAfter : "";
+  return `${t.yourAccount(step.label)}${owner}${after}`;
 }
 
 /** « A », « A et B », « A, B et C ». */
-function joined(items: string[], last = " et "): string {
+function joined(items: string[], last = messages().setup.and): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")}${last}${items.at(-1)}`;
 }
 
@@ -44,16 +42,13 @@ function joined(items: string[], last = " et "): string {
  * attendent la même chose sont regroupés sous un seul verbe.
  */
 export function pageNeeds(steps: SetupStep[], module: string): string {
-  const todo = (step: SetupStep) => TODO[step.state as keyof typeof TODO];
+  const t = messages().setup;
   const [only] = steps;
-  if (steps.length === 1 && only) return `Pour l’afficher, ${todo(only).alone} ${account(only, module)}.`;
-  const groups = new Map<string, string[]>();
-  for (const step of steps) {
-    const verb = todo(step).listed;
-    groups.set(verb, [...(groups.get(verb) ?? []), account(step, module)]);
-  }
-  const items = [...groups].map(([verb, accounts]) => `à ${verb} ${joined(accounts)}`);
-  return `Pour l’afficher, il reste ${joined(items, groups.size > 1 && steps.length > groups.size ? ", et " : " et ")}.`;
+  if (steps.length === 1 && only) return t.gate.one(t.gate.alone[todoOf(only)](account(only, module)));
+  const groups = new Map<Todo, string[]>();
+  for (const step of steps) groups.set(todoOf(step), [...(groups.get(todoOf(step)) ?? []), account(step, module)]);
+  const items = [...groups].map(([todo, accounts]) => t.gate.listed[todo](joined(accounts)));
+  return t.gate.many(joined(items, groups.size > 1 && steps.length > groups.size ? t.andComma : t.and));
 }
 
 /**
@@ -149,6 +144,7 @@ export function SetupGate({
   const { modules, of, load } = useModuleSetup();
   const examples = useExampleMode(module);
   const [entering, setEntering] = useState(false);
+  const t = useT().setup.gate;
   const setup = of(module);
   const left = examples
     ? []
@@ -185,18 +181,18 @@ export function SetupGate({
   if (left.length === 0) return <>{children}</>;
   const size = compact ? "compact" : "default";
   if (checking) {
-    return <EmptyState size={size} title={`Je vérifie la connexion à ${joined(left.map((step) => step.label))}…`} />;
+    return <EmptyState size={size} title={t.checking(joined(left.map((step) => step.label)))} />;
   }
   return (
     <EmptyState
       size={size}
-      title={left.length === 1 ? "Il manque un compte à cette page" : "Il manque des comptes à cette page"}
+      title={left.length === 1 ? t.missingOne : t.missingMany}
       description={pageNeeds(left, module)}
       action={
         <Row gap="sm" wrap justify="end">
           {/* Le parcours s’ouvre directement sur le premier compte qui manque à cette page, pas sur la présentation. */}
           <Button variant="primary" onPress={() => openOnboarding(module, "resume", left[0]?.key)}>
-            Configurer
+            {t.configure}
           </Button>
           <Button
             isPending={entering}
@@ -205,7 +201,7 @@ export function SetupGate({
               setExampleMode(module, true)
                 .catch((error: unknown) =>
                   notify({
-                    title: "Les données d’exemple n’ont pas pu être affichées",
+                    title: t.examplesFailed,
                     description: error instanceof Error ? error.message : String(error),
                     tone: "error",
                   }),
@@ -213,7 +209,7 @@ export function SetupGate({
                 .finally(() => setEntering(false));
             }}
           >
-            Voir avec des données d’exemple
+            {t.seeExamples}
           </Button>
         </Row>
       }

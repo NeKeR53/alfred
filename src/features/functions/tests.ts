@@ -1,5 +1,6 @@
 /** Tests des fonctions : état gardé par Alfred et lancement d’un test (voir `function_tests.rs`). */
 import { useCallback, useEffect, useState } from "react";
+import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FunctionEffect } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -74,13 +75,20 @@ export function useFunctionTests(module: string) {
   return { tests, reload: load };
 }
 
-export const TEST_STATE_LABELS: Record<
-  FunctionTestState,
-  { label: string; tone: "neutral" | "pending" | "success" | "warning" | "danger" }
-> = {
-  none: { label: "Sans test", tone: "neutral" },
-  toVerify: { label: "À vérifier", tone: "pending" },
-  failed: { label: "En échec", tone: "danger" },
-  partial: { label: "Écritures à vérifier", tone: "pending" },
-  passed: { label: "Vérifiée", tone: "success" },
+type TestStateTone = "neutral" | "pending" | "success" | "warning" | "danger";
+
+/** État avec son libellé dans la langue en cours. */
+const testState = (id: FunctionTestState, tone: TestStateTone) => ({
+  tone,
+  get label() {
+    return messages().functions.testStates[id];
+  },
+});
+
+export const TEST_STATE_LABELS: Record<FunctionTestState, { readonly label: string; tone: TestStateTone }> = {
+  none: testState("none", "neutral"),
+  toVerify: testState("toVerify", "pending"),
+  failed: testState("failed", "danger"),
+  partial: testState("partial", "pending"),
+  passed: testState("passed", "success"),
 };

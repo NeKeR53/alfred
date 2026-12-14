@@ -10,6 +10,7 @@
 import { Download, ExternalLink, KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Alert, Button, List, Modal, SearchInput, SegmentedControl, Select, Spinner, TextInput } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import { errorMessage } from "../modules/api";
@@ -38,34 +39,30 @@ interface Offer {
 }
 
 export function installedOutcome(source: string, result: ApmInstalled): Outcome {
-  if (!result.skills.length)
-    return { tone: "warning", title: "Rien de nouveau", text: `${source} est déjà installé dans l’espace de travail.` };
+  const t = messages().skills;
+  if (!result.skills.length) return { tone: "warning", title: t.nothingNew, text: t.alreadyInstalled(source) };
   const names = result.skills.join(", ");
-  const hidden = result.hidden.length
-    ? ` ${result.hidden.join(", ")} : un skill de ce nom est déjà dans skills/, c’est lui qui compte.`
-    : "";
+  const hidden = result.hidden.length ? t.hidden(result.hidden.join(", ")) : "";
   return {
     tone: "success",
-    title: `${names} ${result.skills.length > 1 ? "installés" : "installé"}`,
-    text: `Le scan de sécurité d’APM n’a rien trouvé. ${result.skills.length > 1 ? "Ils sont inactifs : activez-les" : "Il est inactif : activez-le"} pour que l’agent s’en serve.${hidden}`,
+    title: t.installed(names, result.skills.length),
+    text: t.installedText(result.skills.length, hidden),
     skill: result.skills[0],
   };
 }
 
 export function failedOutcome(error: unknown): Outcome {
   const detail = (error as { detail?: { scan?: boolean } } | undefined)?.detail;
+  const t = messages().skills;
   return detail?.scan
-    ? {
-        tone: "danger",
-        title: "Refusé par le scan de sécurité",
-        text: `APM a trouvé des caractères cachés dans ce skill : rien n’a été installé. ${errorMessage(error)}`,
-      }
-    : { tone: "danger", title: "Installation impossible", text: errorMessage(error) };
+    ? { tone: "danger", title: t.scanRefused, text: t.scanRefusedText(errorMessage(error)) }
+    : { tone: "danger", title: t.installFailed, text: errorMessage(error) };
 }
 
 /** Jeton d’un dépôt privé : testé auprès de l’hébergeur, puis rangé dans le coffre et donné à APM. */
 function TokenFields({ busy }: { busy: boolean }) {
   const tokens = useApm((state) => state.status?.tokens);
+  const t = useT().skills;
   const [host, setHost] = useState<ApmHost>("github");
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
@@ -77,7 +74,7 @@ function TokenFields({ busy }: { busy: boolean }) {
     try {
       await apmApi.setToken(host, token.trim());
       setToken("");
-      setResult({ ok: true, text: `Jeton ${current?.label ?? ""} testé et enregistré dans le coffre.` });
+      setResult({ ok: true, text: t.tokenSaved(current?.label ?? "") });
       void useApm.getState().loadStatus();
     } catch (error) {
       setResult({ ok: false, text: errorMessage(error) });
@@ -87,33 +84,24 @@ function TokenFields({ busy }: { busy: boolean }) {
   };
   return (
     <Stack gap="sm">
-      <Text tone="muted">
-        Dépôt privé : APM a besoin d’un jeton en lecture. Alfred le teste, le range dans le coffre et le donne à APM
-        sans l’écrire ailleurs.
-      </Text>
+      <Text tone="muted">{t.privateRepo}</Text>
       <Select
-        label="Hébergeur"
+        label={t.host}
         isRequired
         value={host}
         onChange={(id) => id && setHost(id as ApmHost)}
         options={(["github", "gitlab", "ado"] as const).map((id) => ({
           id,
-          label: `${tokens?.[id].label ?? id}${tokens?.[id].saved ? " · jeton enregistré" : ""}`,
+          label: `${tokens?.[id].label ?? id}${tokens?.[id].saved ? t.tokenStored : ""}`,
         }))}
       />
       <TextInput
-        label="Jeton"
+        label={t.token}
         type="password"
         value={token}
         onChange={setToken}
         autoComplete="off"
-        description={
-          host === "github"
-            ? "Jeton à grain fin, accès en lecture au contenu du dépôt."
-            : host === "gitlab"
-              ? "Portée read_repository."
-              : "Portée Code (lecture)."
-        }
+        description={t.tokenHints[host]}
       />
       <Row gap="sm" wrap>
         <Button
@@ -122,14 +110,14 @@ function TokenFields({ busy }: { busy: boolean }) {
           isPending={saving}
           isDisabled={busy || !token.trim()}
         >
-          Tester et enregistrer
+          {t.testAndSave}
         </Button>
         <Button
           icon={<ExternalLink {...icon} />}
           isDisabled={!current}
           onPress={() => current && void openExternal(current.createUrl)}
         >
-          Créer mon jeton
+          {t.createToken}
         </Button>
       </Row>
       {result ? (
@@ -155,6 +143,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<string>();
   const [outcome, setOutcome] = useState<Outcome>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const t = useT().skills;
 
   useEffect(() => startApm(), []);
   useEffect(() => {
@@ -193,7 +182,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     run("setup", async () => {
       await apmApi.setup();
       await useApm.getState().loadStatus();
-      return { tone: "success", title: "APM est installé", text: "Choisissez maintenant d’où viennent les skills." };
+      return { tone: "success", title: t.apmInstalled, text: t.apmInstalledText };
     });
   const install = (source: string, names: string[]) =>
     run(`install:${source}:${names.join(",")}`, async () =>
@@ -240,28 +229,20 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   let body: React.ReactNode;
   if (status === undefined) {
     body = failure ? (
-      <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void useApm.getState().loadStatus() }}>
+      <Alert tone="danger" action={{ label: t.retry, onPress: () => void useApm.getState().loadStatus() }}>
         {failure}
       </Alert>
     ) : (
       <Row gap="sm">
-        <Spinner size="sm" label="Lecture d’APM" />
-        <Text tone="muted">Lecture d’APM…</Text>
+        <Spinner size="sm" label={t.readingApm} />
+        <Text tone="muted">{t.readingApmText}</Text>
       </Row>
     );
   } else if (!status.installed) {
     body = (
       <Stack gap="md">
-        <Text>
-          Alfred télécharge les skills avec APM (Agent Package Manager, de Microsoft). APM s’installe dans les données
-          d’Alfred, pas pour tout l’ordinateur.
-        </Text>
-        {status.uv ? null : (
-          <Alert tone="warning">
-            APM s’installe avec uv, introuvable sur cet ordinateur. Installez uv (brew install uv sur Mac), puis
-            réessayez.
-          </Alert>
-        )}
+        <Text>{t.apmIntro}</Text>
+        {status.uv ? null : <Alert tone="warning">{t.uvMissing}</Alert>}
         <Row gap="sm">
           <Button
             variant="primary"
@@ -270,7 +251,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
             isPending={busy === "setup"}
             isDisabled={!status.uv}
           >
-            Installer APM
+            {t.installApm}
           </Button>
         </Row>
       </Stack>
@@ -279,12 +260,12 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     body = (
       <Stack gap="md">
         <SegmentedControl
-          label="Source des skills"
+          label={t.source}
           value={mode}
           onChange={(value) => setMode(value as Mode)}
           options={[
-            { value: "marketplace", label: "Marketplace de skills" },
-            { value: "repo", label: "Adresse d’un dépôt" },
+            { value: "marketplace", label: t.sourceMarketplace },
+            { value: "repo", label: t.sourceRepo },
           ]}
         />
         {mode === "marketplace" ? (
@@ -294,23 +275,23 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
                 <Alert tone="danger">{marketsFailure}</Alert>
               ) : (
                 <Row gap="sm">
-                  <Spinner size="sm" label="Lecture des marketplaces" />
-                  <Text tone="muted">Lecture des marketplaces…</Text>
+                  <Spinner size="sm" label={t.readingMarketplaces} />
+                  <Text tone="muted">{t.readingMarketplacesText}</Text>
                 </Row>
               )
             ) : marketplaces.length ? (
               <>
                 <Select
-                  label="Marketplace"
+                  label={t.marketplace}
                   isRequired
                   value={chosen?.name ?? null}
                   onChange={(id) => setMarket(id)}
                   options={marketplaces.map((candidate) => ({ id: candidate.name, label: candidate.name }))}
                 />
                 {chosen?.error ? <Alert tone="warning">{chosen.error}</Alert> : null}
-                <SearchInput label="les skills du marketplace" onChange={({ text }) => setSearch(text)} />
+                <SearchInput label={t.search} onChange={({ text }) => setSearch(text)} />
                 <List
-                  label={`Skills de ${chosen?.name ?? "ce marketplace"}`}
+                  label={t.skillsOf(chosen?.name ?? t.thisMarketplace)}
                   selectionMode="multiple"
                   items={offers}
                   selectedKeys={picked}
@@ -325,25 +306,22 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
                     isPending={busy === "install:picked"}
                     isDisabled={!picked.size}
                   >
-                    {picked.size ? `Installer ${picked.size} ${picked.size > 1 ? "skills" : "skill"}` : "Installer"}
+                    {picked.size ? t.installCount(picked.size) : t.install}
                   </Button>
-                  {picked.size ? null : <Text tone="muted">Cochez les skills à installer.</Text>}
+                  {picked.size ? null : <Text tone="muted">{t.checkSkills}</Text>}
                 </Row>
               </>
             ) : (
-              <Text tone="muted">
-                Aucun marketplace de skills. Un marketplace est un dépôt git avec un fichier marketplace.json ; par
-                exemple anthropics/skills, les skills d’Anthropic.
-              </Text>
+              <Text tone="muted">{t.noMarketplace}</Text>
             )}
             <form onSubmit={addMarket}>
               <Stack gap="sm">
                 <TextInput
-                  label="Ajouter un marketplace de skills"
+                  label={t.addMarketplace}
                   value={newMarket}
                   onChange={setNewMarket}
                   placeholder="anthropics/skills"
-                  description="owner/dépôt sur GitHub, ou l’adresse https du dépôt."
+                  description={t.addMarketplaceHint}
                   autoComplete="off"
                 />
                 <Button
@@ -352,7 +330,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
                   isPending={busy === "market"}
                   isDisabled={!newMarket.trim()}
                 >
-                  Ajouter
+                  {t.add}
                 </Button>
               </Stack>
             </form>
@@ -361,20 +339,20 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
           <form onSubmit={installRepo}>
             <Stack gap="md">
               <TextInput
-                label="Adresse du dépôt"
+                label={t.repo}
                 value={repo}
                 onChange={setRepo}
                 placeholder="anthropics/skills"
-                description="owner/dépôt, owner/dépôt/chemin/du/skill, l’adresse https du dépôt, ou plugin@marketplace."
+                description={t.repoHint}
                 autoComplete="off"
                 isRequired
               />
               <TextInput
-                label="Skills à prendre"
+                label={t.skillsToTake}
                 value={skills}
                 onChange={setSkills}
                 placeholder="pdf, docx"
-                description="Leurs noms, séparés par des virgules. Vide : tous les skills du dépôt."
+                description={t.skillsToTakeHint}
                 autoComplete="off"
               />
               <Row gap="sm">
@@ -385,7 +363,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
                   isPending={busy?.startsWith("install:")}
                   isDisabled={!repo.trim()}
                 >
-                  Installer
+                  {t.install}
                 </Button>
               </Row>
             </Stack>
@@ -400,8 +378,8 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     <Modal
       isOpen
       size="lg"
-      title="Ajouter des skills"
-      description="Des skills téléchargés par APM, depuis un marketplace ou un dépôt git. Ils arrivent inactifs."
+      title={t.addTitle}
+      description={t.addDescription}
       isBusy={busy !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -416,7 +394,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
             action={
               outcome.skill
                 ? {
-                    label: "Ouvrir la fiche",
+                    label: t.openCard,
                     onPress: () => {
                       const skill = outcome.skill;
                       onClose();

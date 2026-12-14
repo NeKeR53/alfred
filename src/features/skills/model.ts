@@ -2,6 +2,7 @@
  * Ce que les écrans des skills partagent : états, lignes, actions (activer, importer, retirer). Réglages → Agent →
  * Skills et Plugins → Skills en sont deux vues ; chaque élément tient sur une ligne.
  */
+import { type AlfredMessages, messages } from "../../i18n";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../modules/api";
@@ -9,14 +10,24 @@ import { openModules } from "../modules/page/open";
 import type { SkillOffer } from "./offers";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
 
+/** État d’un skill : une clé stable, en français ; son libellé suit la langue en cours (`SKILL_STATUS`). */
 export type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé" | "Disponible";
 
+type SkillTone = "success" | "neutral" | "info";
+
+const skillStatus = <Tone extends SkillTone>(id: keyof AlfredMessages["skills"]["statuses"], tone: Tone) => ({
+  tone,
+  get label() {
+    return messages().skills.statuses[id];
+  },
+});
+
 export const SKILL_STATUS = {
-  Actif: { label: "Actif", tone: "success" },
-  Inactif: { label: "Inactif", tone: "neutral" },
-  "Sur le poste": { label: "Sur le poste", tone: "info" },
-  Importé: { label: "Importé", tone: "neutral" },
-  Disponible: { label: "Disponible", tone: "info" },
+  Actif: skillStatus("active", "success"),
+  Inactif: skillStatus("inactive", "neutral"),
+  "Sur le poste": skillStatus("local", "info"),
+  Importé: skillStatus("imported", "neutral"),
+  Disponible: skillStatus("available", "info"),
 } as const;
 
 export interface SkillRow {
@@ -38,17 +49,18 @@ export interface SkillRow {
 export const spaceRowId = (name: string) => `space:${name}`;
 
 function row(skill: Skill, local: boolean): SkillRow {
+  const t = messages().skills;
   return {
     id: local ? `local:${skill.dir}` : spaceRowId(skill.name),
     name: skill.name,
     description: skill.description ?? "",
     origin: local
-      ? `${skill.origin ?? "Poste"} · ${skill.folder ?? ""}`
+      ? `${skill.origin ?? t.originLocal} · ${skill.folder ?? ""}`
       : skill.source === "APM"
         ? `APM · ${skill.marketplace ?? skill.package ?? ""}`
         : skill.deliveredBy
-          ? `Module ${skill.deliveredBy}`
-          : "Espace de travail",
+          ? t.originModule(skill.deliveredBy)
+          : t.originSpace,
     status: local ? (skill.inSpace ? "Importé" : "Sur le poste") : skill.active ? "Actif" : "Inactif",
     skill,
     local,
@@ -73,10 +85,8 @@ export function localRows(list: SkillsList): SkillRow[] {
 export function skillsSummary(list: SkillsList): string[] {
   const active = list.space.filter((skill) => skill.active).length;
   const available = list.local.filter((skill) => !skill.inSpace).length;
-  return [
-    active ? `${active} ${active > 1 ? "actifs" : "actif"}` : "",
-    available ? `${available} sur le poste` : "",
-  ].filter(Boolean);
+  const t = messages().skills;
+  return [active ? t.summaryActive(active) : "", available ? t.summaryLocal(available) : ""].filter(Boolean);
 }
 
 /**
@@ -89,7 +99,7 @@ export function toggleSkill(skill: Skill, next = !skill.active): Promise<void> {
     .setActive(skill.name, next)
     .catch((error) => {
       notify({
-        title: next ? `${skill.name} n’a pas été activé` : `${skill.name} n’a pas été désactivé`,
+        title: next ? messages().skills.notActivated(skill.name) : messages().skills.notDeactivated(skill.name),
         description: errorMessage(error),
         tone: "error",
       });
@@ -102,22 +112,23 @@ export function openSkill(name: string) {
 }
 
 async function importFrom(path: string) {
+  const t = messages().skills;
   try {
     const skill = await skillsApi.import(path);
     notify({
-      title: `${skill.name} importé`,
-      description: "Il est inactif : activez-le pour que l’agent s’en serve.",
+      title: t.imported(skill.name),
+      description: t.importedHint,
       tone: "success",
-      action: { label: "Ouvrir la fiche", run: () => openSkill(skill.name) },
+      action: { label: t.openCard, run: () => openSkill(skill.name) },
     });
   } catch (error) {
-    notify({ title: "Import impossible", description: errorMessage(error), tone: "error" });
+    notify({ title: t.importFailed, description: errorMessage(error), tone: "error" });
   }
 }
 
 /** « Importer un skill… » : choix d’un dossier qui contient un SKILL.md, puis copie dans l’espace. */
 export async function chooseAndImportSkill() {
-  const path = await pickFolder("Choisir le dossier d’un skill (avec son SKILL.md)");
+  const path = await pickFolder(messages().skills.pickFolder);
   if (path) await importFrom(path);
 }
 
@@ -128,15 +139,16 @@ export function importLocalSkill(skill: Skill) {
 
 /** Retire un skill de l’espace : son dossier part à la corbeille ; un skill APM est retiré par APM. */
 export async function removeSkill(skill: Skill) {
+  const t = messages().skills;
   try {
     await skillsApi.remove(skill.name);
     notify({
-      title: `${skill.name} retiré`,
-      description: skill.source === "APM" ? "APM l’a désinstallé." : "Son dossier est dans la corbeille.",
+      title: t.removed(skill.name),
+      description: skill.source === "APM" ? t.removedApm : t.removedTrash,
       tone: "success",
     });
   } catch (error) {
-    notify({ title: "Retrait impossible", description: errorMessage(error), tone: "error" });
+    notify({ title: t.removeFailed, description: errorMessage(error), tone: "error" });
   }
 }
 
@@ -145,15 +157,16 @@ export async function removeSkill(skill: Skill) {
  * le journal d’Alfred. Sa fiche s’ouvre ensuite dans Plugins → Modules, pour la configuration.
  */
 export async function createSkillModule(skill: Skill) {
+  const t = messages().skills;
   try {
     const { module } = await skillsApi.createModule(skill.name);
     notify({
-      title: `Module ${module} créé`,
-      description: `Il s’appuie sur le skill ${skill.name}. Ajoutez-y les comptes demandés.`,
+      title: t.moduleCreated(module),
+      description: t.moduleCreatedHint(skill.name),
       tone: "success",
     });
     openModules({ module });
   } catch (error) {
-    notify({ title: "Module non créé", description: errorMessage(error), tone: "error" });
+    notify({ title: t.moduleNotCreated, description: errorMessage(error), tone: "error" });
   }
 }

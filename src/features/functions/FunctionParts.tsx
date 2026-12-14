@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Button, Code, type ItemSetting, Modal, type SettingTag, TextArea } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { FunctionRuntime, ResolvedFunction } from "../../lib/types";
@@ -73,14 +74,14 @@ function isScript(fn: ResolvedFunction): boolean {
 
 /** Étiquettes d’une fonction : seulement ce qui mérite l’attention (langage d’un script, écriture, tests, état). */
 function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined): SettingTag[] {
+  const t = messages().functions.tags;
   const tags: SettingTag[] = [];
-  if (fn.kept === "toValidate") tags.push({ label: "À valider", tone: "warning" });
+  if (fn.kept === "toValidate") tags.push({ label: t.toValidate, tone: "warning" });
   if (isScript(fn)) tags.push({ label: RUNTIME_LABELS[fn.runtime], tone: "neutral" });
-  if (fn.effect !== "read") tags.push({ label: "Écriture", tone: "neutral" });
+  if (fn.effect !== "read") tags.push({ label: t.write, tone: "neutral" });
   const state = stateOf(fn);
-  if (state === "missing") tags.push({ label: "Pas encore écrite", tone: "pending" });
-  else if (state === "broken")
-    tags.push({ label: isScript(fn) ? "Interpréteur absent" : "Ne compile pas", tone: "danger" });
+  if (state === "missing") tags.push({ label: t.missing, tone: "pending" });
+  else if (state === "broken") tags.push({ label: isScript(fn) ? t.noInterpreter : t.noCompile, tone: "danger" });
   else if (tests && tests.state !== "none" && tests.state !== "passed") tags.push(TEST_STATE_LABELS[tests.state]);
   return tags;
 }
@@ -90,9 +91,9 @@ async function acceptKept(fn: ResolvedFunction) {
   try {
     await invoke("functions.acceptKept", { reference: fn.reference });
     await useShell.getState().refresh();
-    notify({ title: `Fonction « ${fn.id} » acceptée`, tone: "success" });
+    notify({ title: messages().functions.accepted(fn.id), tone: "success" });
   } catch (failure) {
-    notify({ title: "L’accord n’a pas été enregistré", description: errorMessage(failure), tone: "error" });
+    notify({ title: messages().functions.acceptFailed, description: errorMessage(failure), tone: "error" });
   }
 }
 
@@ -108,22 +109,20 @@ export function functionRow(
     onRemove,
   }: { readOnly: boolean; tests?: FunctionTests; onTry: () => void; onRemove: () => Promise<void> },
 ): ItemSetting {
-  const errors = fn.errors.map(
-    (error) =>
-      `${error.line ? `Ligne ${error.line}${error.column ? `, colonne ${error.column}` : ""} : ` : ""}${error.message}`,
+  const t = messages().functions;
+  const errors = fn.errors.map((error) =>
+    error.line
+      ? t.errorAt(`${t.errorLine(error.line)}${error.column ? t.errorColumn(error.column) : ""}`, error.message)
+      : error.message,
   );
   return {
     type: "item",
     id: fn.reference,
     label: fn.id,
     description: [
-      fn.description || "Aucune description.",
-      fn.missing
-        ? "Déclarée dans le module, mais son fichier n’existe pas encore : demandez à l’agent de l’écrire."
-        : null,
-      fn.kept === "toValidate"
-        ? "Script gardé par l’agent : il ne tourne qu’après votre accord. Toute modification le remet à valider."
-        : null,
+      fn.description || t.noDescription,
+      fn.missing ? t.missingHint : null,
+      fn.kept === "toValidate" ? t.keptHint : null,
       ...errors,
     ]
       .filter(Boolean)
@@ -131,19 +130,18 @@ export function functionRow(
     tags: tagsOf(fn, tests),
     actions: [
       ...(fn.kept === "toValidate"
-        ? [{ id: "accept", label: "Accepter", isDisabled: stateOf(fn) !== "ready", onPress: () => void acceptKept(fn) }]
+        ? [{ id: "accept", label: t.accept, isDisabled: stateOf(fn) !== "ready", onPress: () => void acceptKept(fn) }]
         : []),
-      { id: "try", label: "Essayer…", isDisabled: stateOf(fn) !== "ready", onPress: onTry },
+      { id: "try", label: t.try, isDisabled: stateOf(fn) !== "ready", onPress: onTry },
       {
         id: "remove",
-        label: "Supprimer la fonction…",
+        label: t.remove,
         isDisabled: readOnly,
         danger: true,
         confirm: {
-          title: `Supprimer la fonction « ${fn.id} » ?`,
-          message:
-            "Son fichier et sa déclaration sont retirés du module ; les pages qui l’appellent échoueront. La suppression est enregistrée dans l’historique de l’espace et peut y être annulée.",
-          confirmLabel: "Supprimer",
+          title: t.removeTitle(fn.id),
+          message: t.removeMessage,
+          confirmLabel: t.delete,
         },
         onPress: onRemove,
       },
@@ -156,6 +154,7 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
   const [inputError, setInputError] = useState<string>();
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{ ok: true; output: unknown } | { ok: false; message: string }>();
+  const t = useT().functions;
   const formId = `essai-${fn.reference.replace(/[^a-z0-9]/gi, "-")}`;
 
   const run = async (event: FormEvent<HTMLFormElement>) => {
@@ -164,7 +163,7 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
     try {
       parsed = input.trim() === "" ? {} : JSON.parse(input);
     } catch (failure) {
-      setInputError(`Saisissez une entrée en JSON valide (${errorMessage(failure)}).`);
+      setInputError(t.jsonInvalid(errorMessage(failure)));
       return;
     }
     setInputError(undefined);
@@ -184,7 +183,7 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
     <Modal
       isOpen
       size="lg"
-      title={`Essayer « ${fn.id} »`}
+      title={t.tryTitle(fn.id)}
       isBusy={running}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -192,26 +191,20 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
       footer={
         <>
           <Button onPress={onClose} isDisabled={running}>
-            Fermer
+            {t.close}
           </Button>
           <Button type="submit" form={formId} variant="primary" isPending={running}>
-            Exécuter
+            {t.run}
           </Button>
         </>
       }
     >
       <form id={formId} noValidate onSubmit={run}>
         <Stack gap="md">
-          <Text tone="muted">
-            L’appel est réel : la fonction s’exécute avec ses clients et sa base, et l’exécution s’inscrit au journal.
-          </Text>
+          <Text tone="muted">{t.realCall}</Text>
           <TextArea
-            label="Entrée (JSON)"
-            description={
-              fn.input
-                ? "Préremplie d’après le schéma d’entrée de la fonction."
-                : "La fonction ne décrit pas son entrée."
-            }
+            label={t.input}
+            description={fn.input ? t.inputPrefilled : t.inputUndescribed}
             error={inputError}
             minRows={8}
             value={input}
@@ -221,20 +214,20 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
             }}
           />
           {running ? (
-            <Text tone="muted">Exécution en cours…</Text>
+            <Text tone="muted">{t.running}</Text>
           ) : result?.ok ? (
             <Stack gap="xs">
-              <Text weight="medium">Sortie</Text>
-              <Code block label="Sortie">
-                {result.output === undefined ? "(aucune sortie)" : JSON.stringify(result.output, null, 2)}
+              <Text weight="medium">{t.output}</Text>
+              <Code block label={t.output}>
+                {result.output === undefined ? t.noOutput : JSON.stringify(result.output, null, 2)}
               </Code>
             </Stack>
           ) : result ? (
             <Stack gap="xs">
               <Text tone="danger" weight="strong">
-                Échec de l’exécution
+                {t.runFailed}
               </Text>
-              <Code block label="Erreur">
+              <Code block label={t.error}>
                 {result.message}
               </Code>
             </Stack>

@@ -5,6 +5,7 @@
  * secrètes.
  */
 import { TextInput } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import type { ClientParamDef } from "./api";
 
 /** Paramètre à saisir : sans valeur par défaut ni caractère facultatif. */
@@ -17,7 +18,8 @@ export function paramErrors(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const param of params ?? []) {
-    if (paramRequired(param) && !values[param.id]?.trim()) errors[param.id] = `Saisissez ${paramName(param)}.`;
+    if (paramRequired(param) && !values[param.id]?.trim())
+      errors[param.id] = messages().clients.paramMissing(paramName(param));
   }
   return errors;
 }
@@ -35,7 +37,7 @@ export function paramValues(
   return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
-const paramName = (param: ClientParamDef) => (param.label ? `« ${param.label} »` : `« ${param.id} »`);
+const paramName = (param: ClientParamDef) => messages().clients.paramName(param.label || param.id);
 
 export function ParamFields({
   params,
@@ -50,14 +52,15 @@ export function ParamFields({
   disabled?: boolean;
   onChange: (id: string, value: string) => void;
 }) {
+  const t = useT().clients;
   if (!params?.length) return null;
   return (
     <>
       {params.map((param) => {
         const hint = [
           param.help,
-          param.example ? `Par exemple ${param.example}.` : undefined,
-          param.default ? `Laissez vide pour ${param.default}.` : param.optional ? "Facultatif." : undefined,
+          param.example ? t.paramExample(param.example) : undefined,
+          param.default ? t.leaveEmptyFor(param.default) : param.optional ? t.optional : undefined,
         ]
           .filter(Boolean)
           .join(" ");

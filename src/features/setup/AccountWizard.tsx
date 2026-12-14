@@ -10,6 +10,7 @@
 import { ExternalLink } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, Checkbox, RadioButtonGroup, TextInput } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
@@ -45,42 +46,33 @@ const VAULT_KIND: Partial<Record<AuthType, VaultKind>> = {
 
 /** Ce que l’utilisateur saisit selon la façon de se connecter. */
 function fieldsOf(method: ClientMethod | undefined) {
+  const t = messages().setup.wizard.fields;
   switch (method?.type) {
     case "bearer":
-      return { secret: { name: "value", label: "Collez votre jeton ici", missing: "Collez le jeton." } };
+      return { secret: { name: "value", label: t.token, missing: t.tokenMissing } };
     case "apiKey":
-      return { secret: { name: "value", label: "Collez votre clé ici", missing: "Collez la clé." } };
+      return { secret: { name: "value", label: t.key, missing: t.keyMissing } };
     case "basic":
       return {
-        login: { name: "username", label: "Identifiant", missing: "Saisissez votre identifiant." },
-        secret: { name: "password", label: "Mot de passe ou jeton", missing: "Saisissez le mot de passe ou le jeton." },
+        login: { name: "username", label: t.login, missing: t.loginMissing },
+        secret: { name: "password", label: t.passwordOrToken, missing: t.passwordOrTokenMissing },
       };
     case "session":
       // Alfred se connecte lui-même et garde le jeton obtenu au trousseau.
       return {
-        login: { name: "username", label: "Identifiant", missing: "Saisissez votre identifiant." },
-        secret: { name: "password", label: "Mot de passe", missing: "Saisissez le mot de passe." },
+        login: { name: "username", label: t.login, missing: t.loginMissing },
+        secret: { name: "password", label: t.password, missing: t.passwordMissing },
       };
     case "secretUrl":
-      return {
-        secret: {
-          name: "value",
-          label: "Collez l’adresse secrète ici",
-          missing: "Collez l’adresse secrète, en entier.",
-        },
-      };
+      return { secret: { name: "value", label: t.secretUrl, missing: t.secretUrlMissing } };
     case "clientCredentials":
       return {
-        login: { name: "clientId", label: "Identifiant de l’application", missing: "Saisissez l’identifiant." },
-        secret: { name: "clientSecret", label: "Secret de l’application", missing: "Saisissez le secret." },
+        login: { name: "clientId", label: t.appId, missing: t.appIdMissing },
+        secret: { name: "clientSecret", label: t.appSecret, missing: t.appSecretMissing },
       };
     case "oauth2":
       // L’application du module est connue : rien à saisir, la connexion se fait dans le navigateur.
-      return method.clientId
-        ? {}
-        : {
-            login: { name: "clientId", label: "Identifiant de l’application", missing: "Saisissez l’identifiant." },
-          };
+      return method.clientId ? {} : { login: { name: "clientId", label: t.appId, missing: t.appIdMissing } };
     default:
       return {};
   }
@@ -93,26 +85,24 @@ export function failureText(
   host: string,
   message: string,
 ) {
-  const where = host || "cette adresse";
+  const t = messages().setup.wizard;
+  const where = host || t.thisAddress;
   switch (reason) {
     case "unreachable":
-      return `Je n’arrive pas à joindre ${where}. Vérifiez l’adresse, et que vous êtes bien connecté au réseau de l’entreprise (VPN).`;
+      return t.unreachable(where);
     case "certificate":
-      return `Le certificat de ${where} n’est pas reconnu, ce qui arrive souvent avec un serveur d’entreprise. Si c’est bien le vôtre, cochez « Faire confiance à ce serveur », puis réessayez.`;
+      return t.certificate(where);
     case "refused":
-      if (type === "basic" || type === "session")
-        return "L’identifiant ou le mot de passe a été refusé. Vérifiez-les, puis réessayez.";
-      if (type === "secretUrl")
-        return "L’adresse a été refusée. Copiez-la à nouveau en entier depuis le service, ou créez-en une nouvelle.";
-      if (type === "none" || !type)
-        return "Ce serveur demande un compte : choisissez une autre façon de vous connecter.";
-      return "Le jeton a été refusé. Vérifiez que vous l’avez copié en entier, ou créez-en un nouveau.";
+      if (type === "basic" || type === "session") return t.refusedLogin;
+      if (type === "secretUrl") return t.refusedUrl;
+      if (type === "none" || !type) return t.refusedNone;
+      return t.refusedToken;
     case "forbidden":
-      return "Le compte est bien reconnu, mais il n’a pas les droits nécessaires. Donnez-lui au moins le droit de lecture, ou demandez l’accès à la personne qui gère ce serveur.";
+      return t.forbidden;
     case "notFound":
-      return "Cette adresse répond, mais ce n’est pas celle attendue. Vérifiez-la, jusqu’à la fin (par exemple /api).";
+      return t.notFound;
     default:
-      return `La connexion n’a pas marché. ${message}`;
+      return t.other(message);
   }
 }
 
@@ -162,6 +152,7 @@ export function AccountWizard({
   onBack?: () => void;
 }) {
   const formId = useId();
+  const t = useT().setup.wizard;
   const [owner, need] = plan.key.split("/") as [string, string];
   const template = templateOf(modules, owner, need) as Partial<ClientConfig> | undefined;
   const simple = known ? known.simple : !template?.methods?.length;
@@ -180,7 +171,7 @@ export function AccountWizard({
   const count = known?.instances.length ?? 0;
 
   const [name, setName] = useState(
-    editing?.label ?? (count === 0 ? `Mon ${plan.label}` : `${plan.label} ${count + 1}`),
+    editing?.label ?? (count === 0 ? t.firstName(plan.label) : t.nthName(plan.label, count + 1)),
   );
   const [methodId, setMethodId] = useState(editing?.method ?? methods[0]?.id ?? "");
   const [url, setUrl] = useState(editing?.url ?? "");
@@ -220,7 +211,7 @@ export function AccountWizard({
       })
       .catch((failure: unknown) =>
         notify({
-          title: "Le coffre n’a pas pu être lu",
+          title: messages().vault.unreadable,
           description: failure instanceof Error ? failure.message : String(failure),
           tone: "error",
           dedupeKey: "coffre:lecture",
@@ -280,8 +271,8 @@ export function AccountWizard({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const next: Record<string, string | undefined> = {
-      name: !simple && !name.trim() ? "Donnez un nom à ce compte." : undefined,
-      url: askUrl ? (url.trim() ? urlError(url, "") : fixedUrl ? undefined : "Saisissez l’adresse.") : undefined,
+      name: !simple && !name.trim() ? t.nameMissing : undefined,
+      url: askUrl ? (url.trim() ? urlError(url, "") : fixedUrl ? undefined : t.addressMissing) : undefined,
       login: fields.login && !login.trim() ? fields.login.missing : undefined,
       secret: fields.secret && !secret && !keepsSecret ? fields.secret.missing : undefined,
     };
@@ -293,7 +284,7 @@ export function AccountWizard({
     try {
       let client = saved.current?.client ?? known;
       if (!client) {
-        if (!template) throw new Error("Le module ne dit pas comment se connecter à ce compte.");
+        if (!template) throw new Error(t.noTemplate);
         client = await createFromTemplate(template, { key: plan.key, id: need, label: plan.label }, services);
       }
       const label = name.trim() || plan.label;
@@ -360,13 +351,13 @@ export function AccountWizard({
   const certificate = failure?.reason === "certificate" || address.reason === "certificate" || trust;
 
   return (
-    <form id={formId} noValidate onSubmit={submit} aria-label={`Connecter un compte ${plan.label}`}>
+    <form id={formId} noValidate onSubmit={submit} aria-label={t.formLabel(plan.label)}>
       <Stack gap="md">
         {!simple ? (
           <TextInput
-            label="Nom du compte"
+            label={t.name}
             isRequired
-            description="Pour le reconnaître dans le menu."
+            description={t.nameHint}
             error={errors.name}
             autoComplete="off"
             isDisabled={busy}
@@ -376,7 +367,7 @@ export function AccountWizard({
         ) : null}
         {methods.length > 1 ? (
           <RadioButtonGroup
-            label="Comment vous connectez-vous ?"
+            label={t.how}
             isDisabled={busy}
             value={method?.id ?? null}
             onChange={(id) => {
@@ -396,15 +387,9 @@ export function AccountWizard({
         ) : null}
         {askUrl ? (
           <TextInput
-            label="Adresse"
+            label={t.address}
             isRequired={!fixedUrl}
-            description={
-              example
-                ? `Par exemple ${example}`
-                : fixedUrl
-                  ? `Laissez vide pour ${fixedUrl}.`
-                  : "L’adresse où vous vous connectez d’habitude."
-            }
+            description={example ? t.example(example) : fixedUrl ? t.leaveEmptyFor(fixedUrl) : t.addressHint}
             error={errors.url}
             placeholder={example ?? fixedUrl ?? "https://"}
             autoComplete="off"
@@ -420,11 +405,11 @@ export function AccountWizard({
         ) : null}
         {address.state === "checking" ? (
           <Text size="meta" tone="muted">
-            Je vérifie l’adresse…
+            {t.checkingAddress}
           </Text>
         ) : address.state === "ok" ? (
           <Text size="meta" tone="success">
-            L’adresse répond.
+            {t.addressOk}
           </Text>
         ) : address.state === "failed" ? (
           <Text size="meta" tone="danger">
@@ -440,7 +425,7 @@ export function AccountWizard({
               if (address.state === "failed") void checkAddress(url, checked);
             }}
           >
-            Faire confiance à ce serveur
+            {t.trust}
           </Checkbox>
         ) : null}
         <ParamFields
@@ -465,11 +450,11 @@ export function AccountWizard({
               isDisabled={!tokenLink || busy}
               onPress={() => tokenLink && void openExternal(tokenLink)}
             >
-              Créer mon jeton
+              {t.createToken}
             </Button>
             {!tokenLink ? (
               <Text size="meta" tone="muted">
-                Saisissez d’abord l’adresse.
+                {t.addressFirst}
               </Text>
             ) : null}
           </Row>
@@ -490,11 +475,7 @@ export function AccountWizard({
             type="password"
             label={fields.secret.label}
             isRequired={!keepsSecret}
-            description={
-              keepsSecret
-                ? "Laissez vide pour garder celui enregistré. Il reste sur cet ordinateur."
-                : "Il reste sur cet ordinateur, dans le coffre."
-            }
+            description={keepsSecret ? t.keepStored : t.staysHere}
             error={errors.secret}
             autoComplete="off"
             isDisabled={busy}
@@ -504,13 +485,11 @@ export function AccountWizard({
         ) : null}
         {browser && !method?.clientId && services.overview?.redirectUri ? (
           <Text size="meta" tone="muted">
-            {`Adresse de retour à donner au service : ${services.overview.redirectUri}`}
+            {t.redirect(services.overview.redirectUri)}
           </Text>
         ) : null}
-        {phase === "browser" ? (
-          <Text tone="muted">Une page s’est ouverte dans votre navigateur : connectez-vous, puis revenez ici.</Text>
-        ) : null}
-        {phase === "testing" ? <Text tone="muted">Je vérifie la connexion…</Text> : null}
+        {phase === "browser" ? <Text tone="muted">{t.browserOpened}</Text> : null}
+        {phase === "testing" ? <Text tone="muted">{t.checkingConnection}</Text> : null}
         {failure ? (
           <div role="alert">
             <Text tone="danger">
@@ -521,7 +500,7 @@ export function AccountWizard({
         <Row justify="between">
           {onBack ? (
             <Button isDisabled={phase === "saving" || phase === "testing"} onPress={onBack}>
-              Retour
+              {t.back}
             </Button>
           ) : (
             <span />
@@ -532,7 +511,7 @@ export function AccountWizard({
             isPending={phase === "saving" || phase === "testing"}
             isDisabled={phase === "browser"}
           >
-            {browser ? `Se connecter avec ${plan.label}` : failure ? "Réessayer" : "Connecter"}
+            {browser ? t.signInWith(plan.label) : failure ? t.retry : t.connect}
           </Button>
         </Row>
       </Stack>

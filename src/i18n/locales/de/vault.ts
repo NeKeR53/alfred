@@ -1,4 +1,56 @@
 import type { vault as reference } from "../fr/vault";
 
 /** Libellés de la rubrique `vault` en allemand. Mêmes clés et arguments que `../fr/vault.ts`. */
-export const vault: typeof reference = {};
+export const vault: typeof reference = {
+  kinds: {
+    token: "Token oder API-Schlüssel",
+    basic: "Benutzername und Passwort",
+    oauth2: "OAuth 2, Anmeldung des Benutzers",
+    clientCredentials: "OAuth 2, Anwendungszugangsdaten",
+  },
+  unreadable: "Der Tresor konnte nicht gelesen werden",
+  fields: {
+    clientId: "Client-ID",
+    clientIdMissing: "Geben Sie die Client-ID ein.",
+    value: "Wert",
+    valueMissing: "Geben Sie den Wert ein.",
+    username: "Anmeldename",
+    usernameMissing: "Geben Sie den Anmeldenamen ein.",
+    password: "Passwort",
+    passwordMissing: "Geben Sie das Passwort ein.",
+    clientSecretOptional: "Client-Secret (optional)",
+    clientSecret: "Client-Secret",
+    clientSecretMissing: "Geben Sie das Client-Secret ein.",
+  },
+  labelMissing: "Geben Sie eine Bezeichnung ein.",
+  idInvalid: "Geben Sie eine Kennung aus Kleinbuchstaben, Ziffern und Bindestrichen ein (höchstens 64 Zeichen).",
+  saved: "Passwort oder Schlüssel gespeichert",
+  added: "Passwort oder Schlüssel hinzugefügt",
+  notSaved: "Das Passwort oder der Schlüssel wurde nicht gespeichert",
+  notAdded: "Das Passwort oder der Schlüssel wurde nicht hinzugefügt",
+  editTitle: (label: string) => `„${label}“ bearbeiten`,
+  newTitle: "Neues Passwort oder neuer Schlüssel",
+  cancel: "Abbrechen",
+  save: "Speichern",
+  create: "Erstellen",
+  label: "Bezeichnung",
+  id: "Kennung",
+  idFixed: "Die Dienste verweisen über diese Kennung darauf: Sie lässt sich nicht ändern.",
+  idHint: "Die Dienste verweisen über diese Kennung darauf. Kleinbuchstaben, Ziffern und Bindestriche.",
+  type: "Typ",
+  keepSecret: "Leer lassen, um den gespeicherten Wert zu behalten.",
+  secretHint: "Im Schlüsselbund dieses Computers abgelegt; Alfred zeigt ihn nie an.",
+  reveal: {
+    secretValue: "den geheimen Wert",
+    named: (label: string) => `„${label}“`,
+    title: (name: string) => `${name} anzeigen?`,
+    origin: (instance: string, client: string) => `, gelesen aus dem Konto ${instance} von ${client}`,
+    message: (from: string, name: string, origin: string) =>
+      `${from} möchte Ihnen ${name} zeigen${origin}. Die Seite sieht ihn nicht: Er wird nur hier angezeigt.`,
+    copy: "Kopieren",
+    show: "Anzeigen",
+    close: "Schließen",
+    value: "Wert",
+    copied: "In die Zwischenablage kopiert.",
+  },
+};

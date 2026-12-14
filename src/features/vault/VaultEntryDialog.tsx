@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Button, Modal, Select, TextInput } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import { Stack } from "../../kit";
 import { notify } from "../../shell/notifications";
 import {
@@ -19,23 +20,25 @@ interface KindFields {
   secret: { name: string; label: string; required: boolean; missing: string };
 }
 
-const CLIENT_ID = { name: "clientId", label: "Identifiant client", missing: "Saisissez l’identifiant client." };
-
-const FIELDS: Record<VaultKind, KindFields> = {
-  token: { secret: { name: "value", label: "Valeur", required: true, missing: "Saisissez la valeur." } },
-  basic: {
-    meta: { name: "username", label: "Identifiant de connexion", missing: "Saisissez l’identifiant de connexion." },
-    secret: { name: "password", label: "Mot de passe", required: true, missing: "Saisissez le mot de passe." },
-  },
-  oauth2: {
-    meta: CLIENT_ID,
-    secret: { name: "clientSecret", label: "Secret client (facultatif)", required: false, missing: "" },
-  },
-  clientCredentials: {
-    meta: CLIENT_ID,
-    secret: { name: "clientSecret", label: "Secret client", required: true, missing: "Saisissez le secret client." },
-  },
-};
+/** Champs de chaque type d’entrée, avec leurs libellés dans la langue en cours. */
+function fieldsOf(t: AlfredMessages["vault"]["fields"]): Record<VaultKind, KindFields> {
+  const clientId = { name: "clientId", label: t.clientId, missing: t.clientIdMissing };
+  return {
+    token: { secret: { name: "value", label: t.value, required: true, missing: t.valueMissing } },
+    basic: {
+      meta: { name: "username", label: t.username, missing: t.usernameMissing },
+      secret: { name: "password", label: t.password, required: true, missing: t.passwordMissing },
+    },
+    oauth2: {
+      meta: clientId,
+      secret: { name: "clientSecret", label: t.clientSecretOptional, required: false, missing: "" },
+    },
+    clientCredentials: {
+      meta: clientId,
+      secret: { name: "clientSecret", label: t.clientSecret, required: true, missing: t.clientSecretMissing },
+    },
+  };
+}
 
 type Errors = Partial<Record<"label" | "id" | "meta" | "secret", string>>;
 
@@ -59,13 +62,14 @@ export function VaultEntryDialog({
   onClose: () => void;
   onSaved: (entry: VaultEntry) => void;
 }) {
+  const t = useT().vault;
   const formId = "coffre-entree";
   const [label, setLabel] = useState(entry?.label ?? suggested?.label ?? "");
   const [id, setId] = useState(entry?.id ?? suggested?.id ?? "");
   // Tant que l’identifiant n’a pas été saisi à la main, il suit le libellé.
   const [idEdited, setIdEdited] = useState(Boolean(entry || suggested?.id));
   const [kind, setKind] = useState<VaultKind>(entry?.kind ?? fixedKind ?? "token");
-  const fields = FIELDS[kind];
+  const fields = fieldsOf(t.fields)[kind];
   const [meta, setMeta] = useState(fields.meta ? (entry?.meta[fields.meta.name] ?? "") : "");
   const [secret, setSecret] = useState("");
   const [errors, setErrors] = useState<Errors>({});
@@ -77,10 +81,8 @@ export function VaultEntryDialog({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next: Errors = {
-      label: label.trim() ? undefined : "Saisissez un libellé.",
-      id: ID_PATTERN.test(resolvedId)
-        ? undefined
-        : "Saisissez un identifiant en minuscules, chiffres et tirets (64 caractères au plus).",
+      label: label.trim() ? undefined : t.labelMissing,
+      id: ID_PATTERN.test(resolvedId) ? undefined : t.idInvalid,
       meta: !fields.meta || meta.trim() ? undefined : fields.meta.missing,
       secret: !fields.secret.required || secret || keepsSecret ? undefined : fields.secret.missing,
     };
@@ -95,14 +97,12 @@ export function VaultEntryDialog({
         meta: fields.meta ? { [fields.meta.name]: meta.trim() } : {},
         secrets: secret ? { [fields.secret.name]: secret } : {},
       });
-      notify({ title: entry ? "Mot de passe ou clé enregistré" : "Mot de passe ou clé ajouté", tone: "success" });
+      notify({ title: entry ? t.saved : t.added, tone: "success" });
       onSaved(saved);
       onClose();
     } catch (error) {
       notify({
-        title: entry
-          ? "Le mot de passe ou la clé n’a pas été enregistré"
-          : "Le mot de passe ou la clé n’a pas été ajouté",
+        title: entry ? t.notSaved : t.notAdded,
         description: errorMessage(error),
         tone: "error",
       });
@@ -113,7 +113,7 @@ export function VaultEntryDialog({
   return (
     <Modal
       isOpen
-      title={entry ? `Modifier « ${entry.label} »` : "Nouveau mot de passe ou clé"}
+      title={entry ? t.editTitle(entry.label) : t.newTitle}
       // Pas de fermeture pendant l’écriture au trousseau : le résultat doit rester visible.
       isBusy={pending}
       onOpenChange={(open) => {
@@ -122,10 +122,10 @@ export function VaultEntryDialog({
       footer={
         <>
           <Button onPress={onClose} isDisabled={pending}>
-            Annuler
+            {t.cancel}
           </Button>
           <Button type="submit" form={formId} variant="primary" isPending={pending}>
-            {entry ? "Enregistrer" : "Créer"}
+            {entry ? t.save : t.create}
           </Button>
         </>
       }
@@ -133,7 +133,7 @@ export function VaultEntryDialog({
       <form id={formId} noValidate onSubmit={submit}>
         <Stack gap="md">
           <TextInput
-            label="Libellé"
+            label={t.label}
             isRequired
             autoComplete="off"
             error={errors.label}
@@ -144,15 +144,11 @@ export function VaultEntryDialog({
             }}
           />
           <TextInput
-            label="Identifiant"
+            label={t.id}
             isRequired
             isDisabled={Boolean(entry)}
             autoComplete="off"
-            description={
-              entry
-                ? "Les services le désignent par cet identifiant : il ne se modifie pas."
-                : "Les services le désignent par cet identifiant. Minuscules, chiffres et tirets."
-            }
+            description={entry ? t.idFixed : t.idHint}
             error={errors.id}
             value={resolvedId}
             onChange={(value) => {
@@ -162,7 +158,7 @@ export function VaultEntryDialog({
             }}
           />
           <Select
-            label="Type"
+            label={t.type}
             isDisabled={Boolean(entry || fixedKind)}
             value={kind}
             options={VAULT_KINDS.map((item) => ({ id: item.kind, label: vaultKindLabel(item.kind) }))}
@@ -192,11 +188,7 @@ export function VaultEntryDialog({
             label={fields.secret.label}
             isRequired={fields.secret.required && !keepsSecret}
             autoComplete="new-password"
-            description={
-              keepsSecret
-                ? "Laisser vide pour conserver la valeur enregistrée."
-                : "Rangé dans le trousseau de ce poste ; Alfred ne l’affiche jamais."
-            }
+            description={keepsSecret ? t.keepSecret : t.secretHint}
             error={errors.secret}
             value={secret}
             onChange={(value) => {

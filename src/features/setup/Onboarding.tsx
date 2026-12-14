@@ -5,6 +5,7 @@
  */
 import { useEffect } from "react";
 import { create } from "zustand";
+import { useT } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { useClients } from "../clients/useClients";
@@ -57,6 +58,7 @@ function OnboardingPanel({ module, start, step }: { module: string; start: "intr
   const snapshot = useShell((state) => state.snapshot);
   const services = useClients();
   const setups = useModuleSetup({ listen: false });
+  const t = useT().setup;
   const reload = setups.load;
   // Relu avec les comptes et l’espace de travail : ce sont eux qui font avancer la configuration.
   useEffect(() => {
@@ -66,7 +68,7 @@ function OnboardingPanel({ module, start, step }: { module: string; start: "intr
 
   return (
     <SetupFlow
-      title={`Configurer ${name}`}
+      title={t.configure(name)}
       setup={setups.of(module)}
       modules={modules}
       services={services}

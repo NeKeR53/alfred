@@ -1,4 +1,56 @@
 import type { vault as reference } from "../fr/vault";
 
 /** Libellés de la rubrique `vault` en italien. Mêmes clés et arguments que `../fr/vault.ts`. */
-export const vault: typeof reference = {};
+export const vault: typeof reference = {
+  kinds: {
+    token: "Token o chiave API",
+    basic: "Nome utente e password",
+    oauth2: "OAuth 2, accesso dell’utente",
+    clientCredentials: "OAuth 2, credenziali dell’applicazione",
+  },
+  unreadable: "Non è stato possibile leggere la cassaforte",
+  fields: {
+    clientId: "ID client",
+    clientIdMissing: "Inserisci l’ID client.",
+    value: "Valore",
+    valueMissing: "Inserisci il valore.",
+    username: "Nome utente",
+    usernameMissing: "Inserisci il nome utente.",
+    password: "Password",
+    passwordMissing: "Inserisci la password.",
+    clientSecretOptional: "Segreto client (facoltativo)",
+    clientSecret: "Segreto client",
+    clientSecretMissing: "Inserisci il segreto client.",
+  },
+  labelMissing: "Inserisci un’etichetta.",
+  idInvalid: "Inserisci un identificativo in minuscole, cifre e trattini (al massimo 64 caratteri).",
+  saved: "Password o chiave salvata",
+  added: "Password o chiave aggiunta",
+  notSaved: "La password o la chiave non è stata salvata",
+  notAdded: "La password o la chiave non è stata aggiunta",
+  editTitle: (label: string) => `Modifica «${label}»`,
+  newTitle: "Nuova password o chiave",
+  cancel: "Annulla",
+  save: "Salva",
+  create: "Crea",
+  label: "Etichetta",
+  id: "Identificativo",
+  idFixed: "I servizi la indicano con questo identificativo: non si può modificare.",
+  idHint: "I servizi la indicano con questo identificativo. Minuscole, cifre e trattini.",
+  type: "Tipo",
+  keepSecret: "Lascia vuoto per mantenere il valore salvato.",
+  secretHint: "Conservato nel portachiavi di questo computer; Alfred non lo mostra mai.",
+  reveal: {
+    secretValue: "il valore segreto",
+    named: (label: string) => `«${label}»`,
+    title: (name: string) => `Mostrare ${name}?`,
+    origin: (instance: string, client: string) => `, letto dall’account ${instance} di ${client}`,
+    message: (from: string, name: string, origin: string) =>
+      `${from} vuole mostrarti ${name}${origin}. La pagina non lo vede: si mostra solo qui.`,
+    copy: "Copia",
+    show: "Mostra",
+    close: "Chiudi",
+    value: "Valore",
+    copied: "Copiato negli appunti.",
+  },
+};

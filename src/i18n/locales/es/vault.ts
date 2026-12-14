@@ -1,4 +1,56 @@
 import type { vault as reference } from "../fr/vault";
 
 /** Libellés de la rubrique `vault` en espagnol. Mêmes clés et arguments que `../fr/vault.ts`. */
-export const vault: typeof reference = {};
+export const vault: typeof reference = {
+  kinds: {
+    token: "Token o clave de API",
+    basic: "Usuario y contraseña",
+    oauth2: "OAuth 2, inicio de sesión del usuario",
+    clientCredentials: "OAuth 2, credenciales de aplicación",
+  },
+  unreadable: "No se ha podido leer la bóveda",
+  fields: {
+    clientId: "ID de cliente",
+    clientIdMissing: "Introduzca el ID de cliente.",
+    value: "Valor",
+    valueMissing: "Introduzca el valor.",
+    username: "Usuario de conexión",
+    usernameMissing: "Introduzca el usuario de conexión.",
+    password: "Contraseña",
+    passwordMissing: "Introduzca la contraseña.",
+    clientSecretOptional: "Secreto de cliente (opcional)",
+    clientSecret: "Secreto de cliente",
+    clientSecretMissing: "Introduzca el secreto de cliente.",
+  },
+  labelMissing: "Introduzca una etiqueta.",
+  idInvalid: "Introduzca un identificador en minúsculas, cifras y guiones (64 caracteres como máximo).",
+  saved: "Contraseña o clave guardada",
+  added: "Contraseña o clave añadida",
+  notSaved: "La contraseña o la clave no se ha guardado",
+  notAdded: "La contraseña o la clave no se ha añadido",
+  editTitle: (label: string) => `Modificar «${label}»`,
+  newTitle: "Nueva contraseña o clave",
+  cancel: "Cancelar",
+  save: "Guardar",
+  create: "Crear",
+  label: "Etiqueta",
+  id: "Identificador",
+  idFixed: "Los servicios la designan con este identificador: no se puede modificar.",
+  idHint: "Los servicios la designan con este identificador. Minúsculas, cifras y guiones.",
+  type: "Tipo",
+  keepSecret: "Déjelo vacío para conservar el valor guardado.",
+  secretHint: "Guardado en el llavero de este equipo; Alfred nunca lo muestra.",
+  reveal: {
+    secretValue: "el valor secreto",
+    named: (label: string) => `«${label}»`,
+    title: (name: string) => `¿Mostrar ${name}?`,
+    origin: (instance: string, client: string) => `, leído en la cuenta ${instance} de ${client}`,
+    message: (from: string, name: string, origin: string) =>
+      `${from} quiere mostrarle ${name}${origin}. La página no lo ve: solo se muestra aquí.`,
+    copy: "Copiar",
+    show: "Mostrar",
+    close: "Cerrar",
+    value: "Valor",
+    copied: "Copiado en el portapapeles.",
+  },
+};

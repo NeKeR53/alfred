@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import { Alert, Button, PageSection, useOpenForm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { notify } from "../../shell/notifications";
 import { downloadLocalModel, readLocalModels, setModuleProvider } from "../aiModels/api";
@@ -16,23 +17,22 @@ import type { AiSetupStep } from "./api";
 
 /** Ce qui fait tourner la fonctionnalité, en une phrase. */
 export function describeAiStep(step: AiSetupStep): string {
-  const here = step.model ? `${step.model}, sur cet ordinateur,` : "Le modèle de cet ordinateur";
-  if (step.state !== "ready") return "Rien ne la fait tourner pour l’instant.";
+  const t = messages().setup.ai;
+  const here = step.model ? t.here(step.model) : t.hereDefault;
+  if (step.state !== "ready") return t.nothing;
   switch (step.via) {
     case "service":
-      return `${step.service ?? "Le service IA d’Alfred"} s’en charge (modèle ${step.model}).`;
+      return t.service(step.service ?? t.defaultService, String(step.model));
     case "recommended":
       return step.provider === "local"
-        ? `${here} s’en charge, comme le recommande le module.`
-        : `${step.model} chez ${step.host} s’en charge, comme le recommande le module.`;
+        ? t.recommendedLocal(here)
+        : t.recommendedRemote(String(step.model), String(step.host));
     case "publisher":
-      return `Le service de l’éditeur du module s’en charge (${step.host}, modèle ${step.model}).`;
+      return t.publisher(String(step.host), String(step.model));
     case "local":
-      return `${here} s’en charge.`;
+      return t.local(here);
     default:
-      return step.provider === "local"
-        ? `${here} s’en charge.`
-        : `Votre API s’en charge (${step.host}, modèle ${step.model}).`;
+      return step.provider === "local" ? t.local(here) : t.api(String(step.host), String(step.model));
   }
 }
 
@@ -48,13 +48,14 @@ export function AiNeedStep({
 }) {
   const openForm = useOpenForm();
   const [busy, setBusy] = useState<string>();
+  const t = useT().setup.ai;
 
   const run = async (id: string, work: () => Promise<unknown>) => {
     setBusy(id);
     try {
       await work();
     } catch (failure) {
-      notify({ title: "Le choix n’a pas été enregistré", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notSaved, description: errorMessage(failure), tone: "error" });
     } finally {
       setBusy(undefined);
     }
@@ -69,7 +70,7 @@ export function AiNeedStep({
       .then((models) => models.find((model) => model.capability === step.capability))
       .catch((failure: unknown) => {
         notify({
-          title: "Les modèles de cet ordinateur n’ont pas pu être lus",
+          title: t.localUnreadable,
           description: errorMessage(failure),
           tone: "warning",
         });
@@ -86,43 +87,38 @@ export function AiNeedStep({
     run("local", async () => {
       const local = await localModels();
       const model = local?.wanted ?? local?.current ?? local?.options.find((option) => option.recommended)?.id;
-      if (!model) throw new Error("Pas de modèle sur cet ordinateur pour cette fonctionnalité.");
+      if (!model) throw new Error(t.noLocalModel);
       await setModuleProvider({ module: step.module, capability: step.capability, mode: "local" });
       await downloadLocalModel(step.capability, model);
-      notify({ title: "Téléchargement lancé", description: "Il continue en arrière-plan.", tone: "info" });
+      notify({ title: t.downloadStarted, description: t.downloadHint, tone: "info" });
       onChanged();
     });
 
   const recommended = describeRecommended(step);
   return (
-    <PageSection
-      title={step.label}
-      description={step.help || `${moduleName} a besoin de ce modèle d’IA pour travailler à votre place.`}
-    >
+    <PageSection title={step.label} description={step.help || t.needHint(moduleName)}>
       <Stack gap="md">
         {step.recommended?.mode === "remote" && step.via === "recommended" ? (
-          <Alert tone="info" title="Modèle recommandé par l’éditeur">
-            {`Ce module utilise ${recommended}, recommandé par son éditeur : vos données y sont envoyées. Vous pouvez le remplacer par un modèle de cet ordinateur ou par votre API.`}
+          <Alert tone="info" title={t.recommendedTitle}>
+            {t.recommendedText(recommended ?? "")}
           </Alert>
         ) : step.state === "ready" ? (
-          <Alert tone="success" title="Prêt">
+          <Alert tone="success" title={t.ready}>
             {describeAiStep(step)}
           </Alert>
         ) : (
           <Text tone="muted">
-            {recommended && step.recommended && !step.recommended.usable
-              ? `Le module recommande ${recommended}, mais il manque de quoi l’utiliser. Choisissez où le faire tourner.`
-              : "Choisissez où le faire tourner. Vous retrouverez ce choix dans Réglages, Modèles d’IA."}
+            {recommended && step.recommended && !step.recommended.usable ? t.missingWhat(recommended) : t.chooseWhere}
           </Text>
         )}
         <Row gap="sm" wrap>
           {step.localInstallable && !step.localReady && step.state !== "ready" ? (
             <Button isPending={busy === "local"} onPress={() => void downloadLocal()}>
-              Télécharger le modèle sur cet ordinateur
+              {t.downloadLocal}
             </Button>
           ) : null}
           <Button isPending={busy === "configure"} onPress={() => void configure()}>
-            {step.state === "ready" ? "Changer…" : "Configurer…"}
+            {step.state === "ready" ? t.change : t.configure}
           </Button>
         </Row>
       </Stack>

@@ -30,6 +30,7 @@ import {
   RadioButtonGroup,
   useConfirm,
 } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import type { ModuleSummary, Snapshot } from "../../lib/types";
 import { SectionIcon } from "../../shell/icons";
@@ -71,26 +72,10 @@ const pageStep = (entry: string) => `page:${entry}`;
 const accountStep = (key: string) => `compte:${key}`;
 const aiStep = (key: string) => `ia:${key}`;
 
-/** Ce que dit la carte d’un compte, selon son état. */
-const CARD_STATE: Record<AccountState, { label: string; tone: "success" | "pending" | "danger" }> = {
-  ready: { label: "Connecté", tone: "success" },
-  untested: { label: "À vérifier", tone: "pending" },
-  failed: { label: "La vérification a échoué", tone: "danger" },
-  approve: { label: "À autoriser", tone: "pending" },
-  secret: { label: "Mot de passe manquant", tone: "pending" },
-  connect: { label: "À reconnecter", tone: "pending" },
-  invalid: { label: "À corriger", tone: "danger" },
-};
-
 /** Compte choisi qui n’est pas prêt : ce qu’il lui manque, et le geste qui le termine (comme un nouveau clic). */
-const PENDING_ACTION: Partial<Record<AccountState, { text: string; action: string }>> = {
-  untested: { text: "Ce compte n’a pas encore été vérifié.", action: "Vérifier" },
-  failed: { text: "La vérification de ce compte a échoué.", action: "Vérifier" },
-  approve: { text: "Ce compte attend votre accord avant de servir.", action: "Autoriser" },
-  secret: { text: "Il manque le mot de passe de ce compte.", action: "Compléter" },
-  connect: { text: "Ce compte doit être reconnecté.", action: "Reconnecter" },
-  invalid: { text: "Ce compte est à corriger.", action: "Compléter" },
-};
+function pendingAction(t: AlfredMessages["setup"]["flow"], state: AccountState) {
+  return state === "ready" ? undefined : { text: t.pending[state], action: t.pendingActions[state] };
+}
 
 const hostOf = (url: string | null | undefined) => {
   try {
@@ -220,6 +205,7 @@ export function SetupFlow({
   /** Pages pour lesquelles « Vous avez un autre compte ? » a déjà été posé. */
   const asked = useRef(new Set<string>());
   const confirm = useConfirm();
+  const t = useT().setup.flow;
 
   const flow = useMemo(
     () => (setup && snapshot ? flowSteps(setup, snapshot, overview) : undefined),
@@ -252,7 +238,7 @@ export function SetupFlow({
 
   // Les comptes illisibles n’empêchent pas de présenter le module ni de choisir ses pages.
   if (!setup || !snapshot || !flow || !current || (overview === undefined && !services.error))
-    return frame(<ProgressBar label="Chargement de la configuration" />);
+    return frame(<ProgressBar label={t.loading} />);
 
   const { ids, plans, orphans, models } = flow;
   // Une page retirée entre-temps : on reprend à l’étape suivante qui existe encore.
@@ -315,7 +301,7 @@ export function SetupFlow({
     });
     if (firstAccount && template && first.title === template.title)
       await userPages.configure(first.reference, { label: firstAccount.instance.label });
-    notify({ title: `Onglet « ${option.instance.label} » ajouté à « ${page.entry.label} »`, tone: "success" });
+    notify({ title: t.tabAdded(option.instance.label, page.entry.label), tone: "success" });
   }
 
   /** Après le premier compte d’une page, une seule fois : « Vous avez un autre compte … ? ». */
@@ -338,9 +324,9 @@ export function SetupFlow({
     try {
       if (state === "approve") {
         const accepted = await confirm({
-          title: `Autoriser Alfred à utiliser le compte « ${option.instance.label || option.client.label} » ?`,
-          message: `Ce compte a été préparé sans vous. Alfred enverra ses identifiants à ${hostOf(option.instance.effectiveUrl) || "son adresse"}, et à elle seule.`,
-          confirmLabel: "Autoriser",
+          title: t.approveTitle(option.instance.label || option.client.label),
+          message: t.approveMessage(hostOf(option.instance.effectiveUrl) || t.itsAddress),
+          confirmLabel: t.authorize,
         });
         if (!accepted) return;
         await validateClient(option.client);
@@ -361,37 +347,34 @@ export function SetupFlow({
         else afterAccount(page, need);
       }
     } catch (failure) {
-      notify({ title: "Le compte n’a pas été choisi", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.notChosen, description: errorMessage(failure), tone: "error" });
     }
   }
 
   /** Sous le titre de la modale : où l’on en est. */
-  const description =
-    shown === INTRO
-      ? "Quelques minutes suffisent. Vous pouvez vous arrêter et reprendre plus tard."
-      : `Étape ${index + 1} sur ${ids.length}`;
+  const description = shown === INTRO ? t.introDescription : t.stepOf(index + 1, ids.length);
 
   const stepper = (
     <ProgressIndicator
-      label={`Étapes de la configuration de ${setup.name}`}
+      label={t.steps(setup.name)}
       steps={ids.map((id) => {
-        if (id === INTRO) return { id, title: "Présentation" };
-        if (id === PAGES) return { id, title: "Vos pages" };
-        if (id === DONE) return { id, title: "Terminé" };
+        if (id === INTRO) return { id, title: t.stepIntro };
+        if (id === PAGES) return { id, title: t.stepPages };
+        if (id === DONE) return { id, title: t.stepDone };
         const page = plans.find((candidate) => pageStep(candidate.entry.id) === id);
         if (page)
           return {
             id,
             title: page.entry.label,
-            description: pageDone(page, snapshot, overview) ? "Prête" : "Compte à choisir",
+            description: pageDone(page, snapshot, overview) ? t.pageReady : t.accountToChoose,
           };
         const ai = models.find((candidate) => aiStep(candidate.key) === id);
-        if (ai) return { id, title: ai.label, description: ai.state === "ready" ? "Prêt" : "Modèle à choisir" };
+        if (ai) return { id, title: ai.label, description: ai.state === "ready" ? t.ready : t.modelToChoose };
         const lone = orphans.find((candidate) => accountStep(candidate.key) === id);
         return {
           id,
-          title: `Compte ${lone?.label ?? ""}`,
-          description: lone?.state === "ready" ? "Prêt" : "À connecter",
+          title: t.account(lone?.label ?? ""),
+          description: lone?.state === "ready" ? t.ready : t.toConnect,
         };
       })}
       current={shown}
@@ -420,12 +403,12 @@ export function SetupFlow({
         (state === "failed" && option.instance.lastTest
           ? { reason: reasonOf(option.instance.lastTest.message), message: option.instance.lastTest.message }
           : undefined);
-      const badge = checking === key ? "Je vérifie…" : CARD_STATE[state].label;
+      const badge = checking === key ? t.checking : t.cardStates[state];
       const name =
-        option.instance.label || (option.client.simple ? `Votre compte ${option.client.label}` : option.instance.id);
+        option.instance.label || (option.client.simple ? t.yourAccount(option.client.label) : option.instance.id);
       const detail = [
         hostOf(option.instance.effectiveUrl),
-        option.shared ? `déjà utilisé par ${option.client.label}` : "",
+        option.shared ? t.alreadyUsedBy(option.client.label) : "",
         badge,
       ]
         .filter(Boolean)
@@ -434,11 +417,11 @@ export function SetupFlow({
     });
     const selectedKey = selected ? keyOf(selected) : null;
     const chosen = rows.find((row) => row.key === selectedKey);
-    const pending = chosen && !chosen.failure && checking !== chosen.key ? PENDING_ACTION[chosen.state] : undefined;
+    const pending = chosen && !chosen.failure && checking !== chosen.key ? pendingAction(t, chosen.state) : undefined;
     return (
       <Stack gap="sm">
         <RadioButtonGroup
-          label={`Compte ${need.label}`}
+          label={t.account(need.label)}
           hideLabel={!several}
           isRequired={!need.optional}
           value={selectedKey}
@@ -462,7 +445,7 @@ export function SetupFlow({
               tone="danger"
               title={row.name}
               action={{
-                label: "Modifier ce compte",
+                label: t.editAccount,
                 onPress: () => setSub({ view: "wizard", need: need.key, editing: row.option }),
               }}
             >
@@ -487,10 +470,10 @@ export function SetupFlow({
           <Button
             icon={<Plus size={16} aria-hidden="true" />}
             isDisabled={checking !== undefined}
-            aria-label={several ? `Connecter un nouveau compte ${need.label}` : undefined}
+            aria-label={several ? t.connectNewNamed(need.label) : undefined}
             onPress={onNew}
           >
-            Connecter un nouveau compte
+            {t.connectNew}
           </Button>
         </Row>
       </Stack>
@@ -527,7 +510,7 @@ export function SetupFlow({
       }}
       onConnected={() => {
         sticky.current = undefined;
-        notify({ title: `Compte ${need.label} connecté`, tone: "success" });
+        notify({ title: t.connected(need.label), tone: "success" });
         if (page && !mode.extra) afterAccount(page, need);
         else if (page && mode.extra) setSub({ view: "another", need: need.key });
         else setSub({ view: "choose" });
@@ -539,12 +522,12 @@ export function SetupFlow({
   const intro = (
     <PageSection title={setup.name}>
       <Stack>
-        <Text>{setup.welcome || setup.description || `${setup.name} ajoute ses pages à votre menu.`}</Text>
+        <Text>{setup.welcome || setup.description || t.addsPages(setup.name)}</Text>
         {flow.pages ? (
           <>
-            <Text tone="muted">Vous aurez ces pages dans le menu de gauche :</Text>
+            <Text tone="muted">{t.pagesInMenu}</Text>
             <List
-              label="Aperçu des pages"
+              label={t.pagesPreview}
               selectionMode="none"
               leading="icon"
               items={sectionChoices(snapshot, setup.module).map(({ section, templates }) => ({
@@ -563,7 +546,7 @@ export function SetupFlow({
   const pagesStep = drafts ? (
     <PagesChoice drafts={drafts} onChange={setDrafts} disabled={applying} />
   ) : (
-    <ProgressBar label="Chargement des pages" />
+    <ProgressBar label={t.loadingPages} />
   );
 
   /** Enregistre les cartes au menu : retraits, noms, ajouts, chacun comme depuis la fiche du module. */
@@ -583,7 +566,7 @@ export function SetupFlow({
         go(after.ids[at + 1] ?? DONE);
       }
     } catch (failure) {
-      notify({ title: "Vos pages n’ont pas été enregistrées", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.pagesNotSaved, description: errorMessage(failure), tone: "error" });
     } finally {
       setApplying(false);
     }
@@ -601,12 +584,8 @@ export function SetupFlow({
             : undefined;
         return (
           <PageSection
-            title={sub.editing ? `Votre compte ${need.label}` : `Connecter un compte ${need.label}`}
-            description={
-              sub.extra
-                ? `Il aura son propre onglet dans « ${page.entry.label} ».`
-                : `Pour la page « ${page.entry.label} ».`
-            }
+            title={sub.editing ? t.yourAccount(need.label) : t.connectAccount(need.label)}
+            description={sub.extra ? t.ownTab(page.entry.label) : t.forPage(page.entry.label)}
           >
             {wizard(page, need, sub, back)}
           </PageSection>
@@ -617,14 +596,9 @@ export function SetupFlow({
       const need = page.needs.find((item) => item.key === sub.need);
       if (need && sub.view === "another")
         return (
-          <PageSection
-            title={`Vous avez un autre compte ${need.label} ?`}
-            description={`Chaque compte peut avoir son onglet dans « ${page.entry.label} » : par exemple Prod et Recette, côte à côte.`}
-          >
+          <PageSection title={t.another(need.label)} description={t.anotherHint(page.entry.label)}>
             <Row>
-              <Button onPress={() => setSub({ view: "extra", need: need.key })}>
-                Ajouter un onglet pour un autre compte
-              </Button>
+              <Button onPress={() => setSub({ view: "extra", need: need.key })}>{t.addTab}</Button>
             </Row>
           </PageSection>
         );
@@ -638,10 +612,7 @@ export function SetupFlow({
           return wizardScreen(page, need);
         }
         return (
-          <PageSection
-            title={`Quel autre compte ${need.label} ?`}
-            description={`Il aura son propre onglet dans « ${page.entry.label} ».`}
-          >
+          <PageSection title={t.whichOther(need.label)} description={t.ownTab(page.entry.label)}>
             {cards(
               need,
               list,
@@ -666,12 +637,8 @@ export function SetupFlow({
     );
     return (
       <PageSection
-        title={
-          several || !only
-            ? `À quels comptes se connecter pour « ${page.entry.label} » ?`
-            : `À quel compte ${only.label} se connecter pour « ${page.entry.label} » ?`
-        }
-        description="Choisissez un compte déjà connecté, ou connectez-en un nouveau."
+        title={several || !only ? t.whichAccounts(page.entry.label) : t.whichAccount(only.label, page.entry.label)}
+        description={t.chooseHint}
       >
         <Stack gap="lg">
           {page.needs.map((need) => {
@@ -691,7 +658,7 @@ export function SetupFlow({
           })}
           {others.length > 0 ? (
             <Text size="meta" tone="muted">
-              Autres onglets de cette page : {others.map((tab) => tab.title).join(", ")}.
+              {t.otherTabs(others.map((tab) => tab.title).join(", "))}
             </Text>
           ) : null}
         </Stack>
@@ -703,10 +670,8 @@ export function SetupFlow({
     const extra = sub.view === "extra";
     return (
       <PageSection
-        title={extra ? `Connecter un autre compte ${need.label}` : `Connecter votre compte ${need.label}`}
-        description={
-          extra ? `Il aura son propre onglet dans « ${page.entry.label} ».` : `Pour la page « ${page.entry.label} ».`
-        }
+        title={extra ? t.connectAnother(need.label) : t.connectYours(need.label)}
+        description={extra ? t.ownTab(page.entry.label) : t.forPage(page.entry.label)}
       >
         {wizard(
           page,
@@ -732,10 +697,10 @@ export function SetupFlow({
     const list = options(key);
     const stuck = `${shown}|${key}|`;
     if (list.length === 0) sticky.current = stuck;
-    const purpose = `${setup.name} s’en sert pour travailler à votre place.`;
+    const purpose = t.purpose(setup.name);
     if (sub.view === "wizard" || sticky.current === stuck)
       return (
-        <PageSection title={`Connecter votre compte ${label}`} description={purpose}>
+        <PageSection title={t.connectYours(label)} description={purpose}>
           {wizard(
             undefined,
             need,
@@ -745,7 +710,7 @@ export function SetupFlow({
         </PageSection>
       );
     return (
-      <PageSection title={`Quel compte ${label} utiliser ?`} description={purpose}>
+      <PageSection title={t.whichToUse(label)} description={purpose}>
         {cards(
           need,
           list,
@@ -761,24 +726,20 @@ export function SetupFlow({
   const open = plans.filter((candidate) => !pageDone(candidate, snapshot, overview));
   const done = (
     <PageSection
-      title={open.length === 0 ? "C’est prêt" : "Presque prêt"}
-      description={
-        entries.length === 0
-          ? `${setup.name} n’a ajouté aucune page à votre menu.`
-          : "Voici votre menu, avec ses nouvelles pages :"
-      }
+      title={open.length === 0 ? t.allReady : t.almostReady}
+      description={entries.length === 0 ? t.noPageAdded(setup.name) : t.menuHere}
     >
       <Stack>
         {open.length > 0 ? (
-          <Alert tone="warning" title="Il reste un compte à choisir">
-            Pour{" "}
+          <Alert tone="warning" title={t.oneLeft}>
+            {t.leftBefore}
             {open.map((candidate, position) => (
               <Fragment key={candidate.entry.id}>
                 {position > 0 ? ", " : ""}
                 <Link onPress={() => go(pageStep(candidate.entry.id))}>{candidate.entry.label}</Link>
               </Fragment>
             ))}
-            . Ces pages vous le rappelleront.
+            {t.leftAfter}
           </Alert>
         ) : null}
         {entries.length > 0 ? (
@@ -795,33 +756,33 @@ export function SetupFlow({
   if (shown === INTRO) {
     action = (
       <Button variant="primary" onPress={next}>
-        Commencer
+        {t.start}
       </Button>
     );
   } else if (shown === PAGES) {
     const chosen = drafts?.filter((draft) => draft.checked).length ?? 0;
     action = (
       <Button variant="primary" isPending={applying} onPress={() => void applyPages()}>
-        {chosen === 0 ? "Continuer sans page" : "Continuer"}
+        {chosen === 0 ? t.continueWithout : t.continue}
       </Button>
     );
   } else if (shown === DONE) {
     action = firstEntry ? (
       <>
-        <Button onPress={onClose}>Fermer</Button>
+        <Button onPress={onClose}>{t.close}</Button>
         <Button variant="primary" onPress={() => onOpenSection(firstEntry.id)}>
-          {`Ouvrir « ${firstEntry.label} »`}
+          {t.open(firstEntry.label)}
         </Button>
       </>
     ) : (
       <Button variant="primary" onPress={onClose}>
-        Terminer
+        {t.finish}
       </Button>
     );
   } else if (plan && sub.view === "another") {
     action = (
       <Button variant="primary" onPress={next}>
-        Non, c’est tout
+        {t.thatsAll}
       </Button>
     );
   } else if ((plan || orphan) && sub.view !== "choose") {
@@ -848,7 +809,7 @@ export function SetupFlow({
           } else next();
         }}
       >
-        {ready ? "Continuer" : "Passer pour l’instant"}
+        {ready ? t.continue : t.skip}
       </Button>
     );
   }
@@ -872,10 +833,10 @@ export function SetupFlow({
     </Stack>,
     <>
       <Button variant="subtle" onPress={onClose}>
-        Terminer plus tard
+        {t.later}
       </Button>
       {action !== null && index > 0 && !(plan && sub.view !== "choose") ? (
-        <Button onPress={previous}>Précédent</Button>
+        <Button onPress={previous}>{t.previous}</Button>
       ) : null}
       {action}
     </>,
@@ -899,6 +860,7 @@ function PagesChoice({
   disabled: boolean;
 }) {
   const [renaming, setRenaming] = useState<string>();
+  const t = useT().setup.flow;
   const update = (key: string, change: Partial<PageDraft>) =>
     onChange(drafts.map((draft) => (draft.key === key ? { ...draft, ...change } : draft)));
   /** Une page de plus pour le même modèle, cochée, avec un nom libre (« Jira 2 »). */
@@ -925,12 +887,9 @@ function PagesChoice({
   const kept = drafts.filter((draft) => draft.checked);
   return (
     <Stack gap="lg">
-      <PageSection
-        title="Quelles pages voulez-vous ?"
-        description="Elles iront dans le menu de gauche. Vous pourrez en changer plus tard."
-      >
+      <PageSection title={t.pagesQuestion} description={t.pagesQuestionHint}>
         <CheckboxGroup
-          label="Pages proposées"
+          label={t.proposed}
           hideLabel
           isDisabled={disabled}
           value={kept.map((draft) => draft.key)}
@@ -939,7 +898,7 @@ function PagesChoice({
           {drafts.map((draft) => {
             const description = [
               draft.templates[0]?.description,
-              draft.templates.length > 1 ? `Onglets : ${draft.templates.map((item) => item.title).join(", ")}` : "",
+              draft.templates.length > 1 ? t.tabs(draft.templates.map((item) => item.title).join(", ")) : "",
             ]
               .filter(Boolean)
               .join(" · ");
@@ -952,12 +911,12 @@ function PagesChoice({
         </CheckboxGroup>
       </PageSection>
       {kept.length > 0 ? (
-        <PageSection title="Noms dans le menu" description="Renommez une page, ou ajoutez-en une autre du même modèle.">
+        <PageSection title={t.names} description={t.namesHint}>
           <Stack gap="sm">
             {kept.map((draft) => (
               <Row key={draft.key} wrap>
                 <InlineEdit
-                  label={`Nom de la page ${draft.section.label}`}
+                  label={t.pageName(draft.section.label)}
                   value={draft.label}
                   isRequired
                   isDisabled={disabled}
@@ -969,20 +928,20 @@ function PagesChoice({
                   size="sm"
                   variant="subtle"
                   isDisabled={disabled}
-                  aria-label={`Renommer la page ${draft.label}`}
+                  aria-label={t.renamePage(draft.label)}
                   onPress={() => setRenaming(draft.key)}
                 >
-                  Renommer
+                  {t.rename}
                 </Button>
                 {kept.filter((other) => other.section.id === draft.section.id).at(-1)?.key === draft.key ? (
                   <Button
                     size="sm"
                     icon={<Plus size={14} aria-hidden="true" />}
                     isDisabled={disabled}
-                    aria-label={`Une autre page « ${draft.section.label} »`}
+                    aria-label={t.anotherPage(draft.section.label)}
                     onPress={() => addCopy(draft)}
                   >
-                    Une autre
+                    {t.anotherShort}
                   </Button>
                 ) : null}
               </Row>
@@ -996,10 +955,11 @@ function PagesChoice({
 
 /** Le menu de gauche tel qu’il sera, les pages du module marquées « Nouveau », avec leurs onglets. */
 function MenuPreview({ snapshot, highlighted }: { snapshot: Snapshot; highlighted: Set<string> }) {
+  const t = useT().setup.flow;
   const visible = snapshot.sections.filter((section) => !section.hidden || highlighted.has(section.id));
   return (
     <List
-      label="Aperçu du menu"
+      label={t.menuPreview}
       selectionMode="none"
       leading="icon"
       items={visible.map((section) => {
@@ -1008,7 +968,7 @@ function MenuPreview({ snapshot, highlighted }: { snapshot: Snapshot; highlighte
           id: section.id,
           title: section.label,
           subtitle: mine && section.pages.length > 1 ? section.pages.map((page) => page.title).join(", ") : undefined,
-          status: mine ? { label: "Nouveau", tone: "info" as const } : undefined,
+          status: mine ? { label: t.new, tone: "info" as const } : undefined,
           visual: sectionVisual(section, 16),
         };
       })}

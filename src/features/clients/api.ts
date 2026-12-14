@@ -1,4 +1,5 @@
 /** Commandes `clients.*` du backend (voir `src-tauri/src/clients.rs`) et leurs modèles. */
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import type { VaultKind } from "../vault/api";
 
@@ -197,16 +198,24 @@ export interface ProbeResult {
   message: string;
 }
 
-export const AUTH_TYPES: ReadonlyArray<{ type: AuthType; label: string; vaultKind?: VaultKind }> = [
-  { type: "none", label: "Aucune" },
-  { type: "bearer", label: "Jeton d’accès", vaultKind: "token" },
-  { type: "apiKey", label: "Clé d’API", vaultKind: "token" },
-  { type: "basic", label: "Identifiant et mot de passe", vaultKind: "basic" },
-  { type: "oauth2", label: "Connexion par le navigateur (OAuth)", vaultKind: "oauth2" },
-  { type: "clientCredentials", label: "Identifiants d’application (OAuth)", vaultKind: "clientCredentials" },
-  { type: "session", label: "Identifiant et mot de passe (session)", vaultKind: "basic" },
-  { type: "secretUrl", label: "Adresse secrète", vaultKind: "token" },
-];
+/** Types d’authentification et l’entrée du coffre de chacun ; le libellé suit la langue en cours. */
+export const AUTH_TYPES: ReadonlyArray<{ type: AuthType; readonly label: string; vaultKind?: VaultKind }> = (
+  [
+    { type: "none" },
+    { type: "bearer", vaultKind: "token" },
+    { type: "apiKey", vaultKind: "token" },
+    { type: "basic", vaultKind: "basic" },
+    { type: "oauth2", vaultKind: "oauth2" },
+    { type: "clientCredentials", vaultKind: "clientCredentials" },
+    { type: "session", vaultKind: "basic" },
+    { type: "secretUrl", vaultKind: "token" },
+  ] as const
+).map((item: { type: AuthType; vaultKind?: VaultKind }) => ({
+  ...item,
+  get label() {
+    return messages().clients.authTypes[item.type];
+  },
+}));
 
 export function authTypeLabel(type: string): string {
   return AUTH_TYPES.find((item) => item.type === type)?.label ?? type;

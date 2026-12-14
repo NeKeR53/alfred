@@ -17,6 +17,7 @@ import {
   TextInput,
   useConfirm,
 } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
@@ -27,10 +28,6 @@ import { type FunctionTests, functionTestsApi, type TestResult } from "./tests";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function plural(count: number, singular: string, pluralForm = `${singular}s`) {
-  return `${count} ${count > 1 ? pluralForm : singular}`;
 }
 
 /** Un test de la checklist : la fonction, le test, et ce qu’il faut pour le lancer. */
@@ -47,6 +44,7 @@ interface Case {
 type Live = { status: "running" } | (TestResult & { status: TestResult["status"] });
 
 function casesOf(functions: ResolvedFunction[]): Case[] {
+  const t = messages().functions;
   return functions.flatMap((fn) =>
     (fn.tests ?? []).map((test, index) => {
       const name = test.name.trim() || `#${index + 1}`;
@@ -57,29 +55,25 @@ function casesOf(functions: ResolvedFunction[]): Case[] {
         name,
         read: fn.effect === "read",
         target: test.target ?? null,
-        blocked:
-          state === "missing"
-            ? "Fonction pas encore écrite."
-            : state === "broken"
-              ? "La fonction ne compile pas."
-              : undefined,
+        blocked: state === "missing" ? t.blockedMissing : state === "broken" ? t.blockedBroken : undefined,
       };
     }),
   );
 }
 
 function ResultLine({ item, live, children }: { item: Case; live: Live | undefined; children?: ReactNode }) {
+  const t = useT().functions;
   const badge =
     live?.status === "running" ? (
-      <Badge tone="pending">En cours</Badge>
+      <Badge tone="pending">{t.badges.running}</Badge>
     ) : live?.status === "passed" ? (
-      <Badge tone="success">Réussi</Badge>
+      <Badge tone="success">{t.badges.passed}</Badge>
     ) : live?.status === "failed" ? (
-      <Badge tone="danger">Échec</Badge>
+      <Badge tone="danger">{t.badges.failed}</Badge>
     ) : live?.status === "skipped" || item.blocked ? (
-      <Badge>Passé</Badge>
+      <Badge>{t.badges.skipped}</Badge>
     ) : (
-      <Badge>En attente</Badge>
+      <Badge>{t.badges.waiting}</Badge>
     );
   const note = item.blocked ?? (live && live.status !== "running" && live.status !== "passed" ? live.message : "");
   return (
@@ -99,8 +93,8 @@ function ResultLine({ item, live, children }: { item: Case; live: Live | undefin
         </Text>
       ) : null}
       {live && live.status === "failed" && live.output ? (
-        <Accordion title="Sortie reçue">
-          <Code block label="Sortie reçue">
+        <Accordion title={t.outputReceived}>
+          <Code block label={t.outputReceived}>
             {live.output}
           </Code>
         </Accordion>
@@ -131,6 +125,7 @@ function VerifyDialog({
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [writesStarted, setWritesStarted] = useState(false);
   const confirm = useConfirm();
+  const t = useT().functions;
   const cancelled = useRef(false);
 
   const runAll = async (items: Case[], approved: boolean) => {
@@ -167,10 +162,9 @@ function VerifyDialog({
   const missingTarget = writes.some((item) => !item.blocked && item.target && !targets[item.key]?.trim());
   const launchWrites = async () => {
     const confirmed = await confirm({
-      title: `Lancer ${plural(writes.length, "test")} d’écriture ?`,
-      message:
-        "Ces tests modifient vraiment le service (création, commentaire, changement d’état…), sur les cibles que vous avez indiquées. Ils ne se lancent qu’une fois, maintenant.",
-      confirmLabel: "Lancer",
+      title: t.launchWritesTitle(writes.length),
+      message: t.launchWritesMessage,
+      confirmLabel: t.launch,
     });
     if (!confirmed) return;
     setWritesStarted(true);
@@ -190,7 +184,7 @@ function VerifyDialog({
     <Modal
       isOpen
       size="lg"
-      title={`Vérifier les fonctions de ${module.name}`}
+      title={t.verifyTitle(module.name)}
       isBusy={running}
       onOpenChange={(open) => {
         if (!open) close();
@@ -198,11 +192,11 @@ function VerifyDialog({
       footer={
         <>
           <Button isDisabled={running} onPress={close}>
-            Fermer
+            {t.close}
           </Button>
           {writes.length > 0 && !writesStarted ? (
             <Button variant="primary" isDisabled={running || missingTarget} onPress={() => void launchWrites()}>
-              Lancer les écritures
+              {t.launchWrites}
             </Button>
           ) : null}
         </>
@@ -212,15 +206,15 @@ function VerifyDialog({
         <div aria-live="polite">
           <Text tone="muted">
             {running
-              ? `Vérification en cours : ${passed} réussi${passed > 1 ? "s" : ""}, ${failed} en échec.`
+              ? t.progress(passed, failed)
               : done.length > 0
-                ? `${passed} réussi${passed > 1 ? "s" : ""}, ${failed} en échec, sur ${plural(cases.length, "test")}.`
-                : `${plural(cases.length, "test")} déclaré${cases.length > 1 ? "s" : ""}.`}
+                ? t.result(passed, failed, cases.length)
+                : t.declared(cases.length)}
           </Text>
         </div>
         {reads.length > 0 ? (
-          <section aria-label="Tests de lecture">
-            <Text weight="medium">Lectures</Text>
+          <section aria-label={t.readTests}>
+            <Text weight="medium">{t.reads}</Text>
             <SocleStack as="ul" divided>
               {reads.map((item) => (
                 <ResultLine key={item.key} item={item} live={live[item.key]} />
@@ -229,21 +223,16 @@ function VerifyDialog({
           </section>
         ) : null}
         {writes.length > 0 ? (
-          <section aria-label="Tests d’écriture">
+          <section aria-label={t.writeTests}>
             <Stack gap="sm">
-              <Text weight="medium">Écritures</Text>
-              {writesStarted ? null : (
-                <Alert tone="warning">
-                  Ces tests modifient le service : ils ne se lancent qu’avec votre accord. Indiquez pour chacun une
-                  cible de test (un ticket ou un message jetable).
-                </Alert>
-              )}
+              <Text weight="medium">{t.writes}</Text>
+              {writesStarted ? null : <Alert tone="warning">{t.writesWarning}</Alert>}
               <SocleStack as="ul" divided>
                 {writes.map((item) => (
                   <ResultLine key={item.key} item={item} live={live[item.key]}>
                     {item.target && !writesStarted && !item.blocked ? (
                       <TextInput
-                        label={`${item.target.label} pour « ${item.name} »`}
+                        label={t.targetFor(item.target.label, item.name)}
                         isRequired
                         description={item.target.label}
                         placeholder={item.target.hint || item.target.label}
@@ -265,15 +254,16 @@ function VerifyDialog({
 /** État des tests d’un groupe de fonctions, en mots : « 3 vérifiées, 4 à vérifier ». */
 function summaryOf(functions: ResolvedFunction[], tests: FunctionTests[] | undefined) {
   if (!tests) return null;
+  const t = messages().functions;
   const mine = functions.map((fn) => tests.find((item) => item.function === fn.reference));
   const withTests = mine.filter((item): item is FunctionTests => item !== undefined && item.state !== "none");
-  if (withTests.length === 0) return "aucun test déclaré";
+  if (withTests.length === 0) return t.noTestDeclared;
   const count = (state: FunctionTests["state"]) => withTests.filter((item) => item.state === state).length;
   return [
-    count("passed") ? `${count("passed")} vérifiée${count("passed") > 1 ? "s" : ""}` : null,
-    count("failed") ? `${count("failed")} en échec` : null,
-    count("toVerify") + count("partial") ? `${count("toVerify") + count("partial")} à vérifier` : null,
-    functions.length - withTests.length ? `${functions.length - withTests.length} sans test` : null,
+    count("passed") ? t.verified(count("passed")) : null,
+    count("failed") ? t.failing(count("failed")) : null,
+    count("toVerify") + count("partial") ? t.toVerify(count("toVerify") + count("partial")) : null,
+    functions.length - withTests.length ? t.withoutTest(functions.length - withTests.length) : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -298,6 +288,7 @@ export function useFunctionSections(
 ): SettingsSection[] {
   const [trying, setTrying] = useState<ResolvedFunction>();
   const [verifying, setVerifying] = useState<FunctionGroupSpec>();
+  const t = useT().functions;
   const shown = groups.filter((group) => group.functions.length > 0);
   if (!module || shown.length === 0) return [];
 
@@ -307,7 +298,7 @@ export function useFunctionSections(
       await invoke("functions.remove", { reference: fn.reference });
       await useShell.getState().refresh();
     } catch (failure) {
-      notify({ title: "La fonction n’a pas été supprimée", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.removeFailed, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -328,8 +319,8 @@ export function useFunctionSections(
       id: `functions:${group.key}`,
       title: `${label} (${functions.length})`,
       description: [
-        reads ? `${reads} en lecture` : null,
-        functions.length - reads ? `${functions.length - reads} en écriture` : null,
+        reads ? t.readCount(reads) : null,
+        functions.length - reads ? t.writeCount(functions.length - reads) : null,
         summaryOf(functions, tests),
       ]
         .filter(Boolean)
@@ -339,7 +330,7 @@ export function useFunctionSections(
           ? [
               {
                 id: "verify",
-                label: `Vérifier : ${label}`,
+                label: t.verify(label),
                 icon: <ShieldCheck size={16} aria-hidden="true" />,
                 onPress: () => setVerifying(group),
               },

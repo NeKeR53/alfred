@@ -6,6 +6,7 @@
  * Chemin de chargement : les catalogues viennent du cache d’APM (`useApm`), sans retenir la liste des skills de
  * l’espace ; un marketplace injoignable n’ajoute rien, et les skills de l’espace restent affichés.
  */
+import { messages } from "../../i18n";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../modules/api";
 import { useModulesPage } from "../modules/page/open";
@@ -65,18 +66,19 @@ export function offerRow(offer: SkillOffer): SkillRow {
  * cours » jusque-là. Le résultat se dit en notification ; la fiche suit le skill installé.
  */
 export async function installAndActivate(offer: SkillOffer): Promise<void> {
+  const t = messages().skills;
   let installed: string[];
   try {
     installed = (await apmApi.install(offer.plugin.install, [offer.skill])).skills;
   } catch (error) {
     const outcome = failedOutcome(error);
-    notify({ title: outcome.title, description: `${outcome.text} ${offer.skill} reste inactif.`, tone: "error" });
+    notify({ title: outcome.title, description: t.remainsInactive(outcome.text, offer.skill), tone: "error" });
     return;
   }
   if (!installed.includes(offer.skill)) {
     notify({
-      title: `${offer.skill} n’a pas été installé`,
-      description: `APM n’a pas posé ce skill depuis ${offer.plugin.install}.`,
+      title: t.notInstalled(offer.skill),
+      description: t.notInstalledHint(offer.plugin.install),
       tone: "error",
     });
     return;
@@ -88,13 +90,13 @@ export async function installAndActivate(offer: SkillOffer): Promise<void> {
   try {
     await useSkills.getState().setActive(offer.skill, true);
     notify({
-      title: `${offer.skill} installé et actif`,
-      description: "Le scan de sécurité d’APM n’a rien trouvé. L’agent peut s’en servir.",
+      title: t.installedActive(offer.skill),
+      description: t.installedActiveHint,
       tone: "success",
     });
   } catch (error) {
     notify({
-      title: `${offer.skill} installé, mais pas activé`,
+      title: t.installedNotActive(offer.skill),
       description: errorMessage(error),
       tone: "warning",
     });
