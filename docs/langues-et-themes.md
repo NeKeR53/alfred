@@ -1,0 +1,103 @@
+# Langues et thèmes
+
+Alfred suit socle-ui (2.12.0 et plus) : même liste de langues, mêmes thèmes. La doc de socle-ui est dans
+`node_modules/socle-ui/ai/docs/themes-et-langues.md` (dépôt app-design : `design-system/docs/themes-et-langues.md`).
+
+## Ce que l’utilisateur règle
+
+Réglages › Apparence et menu › Apparence :
+
+| Réglage | Clé de préférence (`settings.set`) | Portée |
+| --- | --- | --- |
+| Langue | `appearance.locale` (`fr`, `en`, `es`, `it`, `de`) | tous les espaces |
+| Mode (clair, sombre, système) | `appearance.theme` | tous les espaces |
+| Thème | `appearance.socleTheme` (nom du thème) | tous les espaces |
+| Taille du texte | `appearance.textScale` (0,9 à 1,3) | tous les espaces |
+| Densité, couleur d’accent | `alfred.json` de l’espace (`space.updateLayout`) | l’espace ouvert |
+
+La couleur d’accent de l’espace passe avant celle du thème.
+
+Le code :
+
+- `src/shell/appearance.ts` : le store. Il lit les préférences au démarrage, garde une copie dans `localStorage`
+  (`alfred.appearance`) pour le premier affichage et prévient les autres fenêtres.
+- `src/main.tsx` : la racine passe `theme`, `locale` et `textScale` au `SocleProvider`.
+- `src/shell/PageFrame.tsx` et `src/runtime/pageHost.tsx` : les pages des modules reçoivent les mêmes valeurs, dans
+  l’adresse du cadre puis par l’événement `context`. Une page lit la langue dans `context.locale` (SDK).
+- `src/features/space/AppearanceSettings.tsx` et `ThemeEditorModal.tsx` : l’écran des réglages et l’éditeur.
+- `src-tauri/src/user_themes.rs` : les thèmes de l’utilisateur sur le disque.
+
+## Ajouter un libellé
+
+1. Écrire le texte dans `src/i18n/locales/fr.ts`, dans la rubrique de l’écran (ou en créer une).
+   - Un texte avec une valeur est une fonction : `deleteTitle: (name: string) => \`Supprimer « ${name} » ?\``.
+   - Un pluriel s’écrit dans la fonction, selon la règle de la langue (`plural(count, "jour", "jours")`).
+2. L’employer :
+   - dans un composant : `const t = useT();` puis `t.rubrique.cle` ;
+   - hors d’un composant (store, notification) : `messages().rubrique.cle`.
+3. Dates et nombres : `src/i18n/format.ts` (`formatDate`, `formatNumber`, `formatList`, `localDateTime`…). Jamais
+   `"fr-FR"` en dur.
+4. Ajouter la même clé, avec les mêmes arguments, dans `en.ts`, `es.ts`, `it.ts` et `de.ts`.
+   `src/i18n/locales.test.ts` échoue tant qu’une langue n’a pas exactement les clés et les arguments du français.
+
+Si une langue n’a pas encore une clé, l’écran montre le texte français. Le test oblige quand même à la traduire avant
+de fusionner.
+
+## Ajouter une langue
+
+Une langue d’Alfred est d’abord une langue de socle-ui : les composants (calendrier, tableaux, sélecteurs) ont leurs
+propres libellés.
+
+1. Dans socle-ui : ajouter la langue à `SOCLE_LOCALES` et ses libellés (voir sa doc), publier une version.
+2. Dans Alfred : monter `SOCLE_UI_REF` (`.github/workflows/ci.yml`), puis `node scripts/socle-fetch.mjs && pnpm install`.
+3. Copier `src/i18n/locales/en.ts` en `src/i18n/locales/<code>.ts`. Renommer la constante. Mettre l’étiquette
+   BCP 47 dans `locale` (par exemple `pt-PT`). Traduire chaque texte, en adaptant les fonctions de pluriel.
+4. L’inscrire dans `src/i18n/locales/index.ts` (`ALFRED_LOCALES`).
+5. `npx vitest run src/i18n` : le test vérifie que chaque langue de socle-ui est inscrite et complète.
+
+La langue apparaît alors dans Réglages › Apparence et dans la palette de commandes (« Langue : … »). Son nom vient de
+socle-ui (`SOCLE_LOCALES[].label`).
+
+## Ajouter un thème
+
+### Un thème à soi (sans code)
+
+Réglages › Apparence et menu › Thèmes › Créer un thème. L’éditeur part du thème en cours, montre un aperçu clair et
+sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichier JSON dans le dossier des thèmes
+(`<données d’Alfred>/themes/<nom>.json`). « Afficher le dossier des thèmes » l’ouvre.
+
+- Partager un thème : Exporter, puis Importer sur l’autre poste. Ou copier le fichier dans le dossier.
+- Un fichier modifié à la main est relu à l’ouverture des réglages. Les valeurs invalides sont ignorées et signalées
+  (« valeurs ignorées »).
+- Un thème de l’utilisateur ne peut pas porter le nom d’un thème prêt.
+
+### Un thème prêt pour tout le monde
+
+Les thèmes prêts viennent de socle-ui (`SOCLE_THEMES`). Pour en ajouter un : l’ajouter dans socle-ui, publier, monter
+`SOCLE_UI_REF`. Puis donner son nom traduit dans `appearance.themeNames` de chaque langue d’Alfred : `locales.test.ts`
+oblige les cinq langues à avoir les mêmes clés. Sans nom traduit, Alfred affiche le libellé de socle-ui.
+
+## Ce qui reste en français
+
+Voir la section « Écrans pas encore traduits » ci-dessous. Ils montrent le français dans toutes les langues tant que
+leurs textes ne sont pas passés par `useT()`.
+
+### Écrans traduits
+
+- Coquille : menu de gauche, barre du haut, pages et sections, conversations, état « aucun agent », fenêtres de page.
+- Palette de commandes, raccourcis clavier.
+- Réglages : fenêtre et onglets, Général (espaces de travail, historique des réglages, sauvegardes), Apparence et
+  thèmes, Raccourcis.
+- Accueil et premier lancement (les cinq étapes et l’écran « Quel espace ouvrir ? »).
+- Dates et nombres de toute l’application : ils suivent la langue choisie.
+
+### Écrans pas encore traduits
+
+- Réglages : Menu (ordre et sections), Agent, Modèles d’IA, Mémoire, Voix, Accès.
+- Panneau de l’agent : fil, saisie, tâches, choix du harnais, conversations archivées.
+- Activité (Suivi, Historique), automatisations, tâches de fond, relevés planifiés, webhooks, états.
+- Modules : marketplace, catalogue, compétences, clients et leurs instances, configuration d’un module, mises à jour,
+  partage d’équipe, coffre des secrets.
+- Moniteur de performance.
+- Textes venant du cœur Rust : les messages d’erreur (`AppError`, environ 1 200 textes) restent en français. Les
+  notifications système prennent leur titre côté JavaScript.

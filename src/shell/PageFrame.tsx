@@ -5,6 +5,7 @@ import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage, parseFrameShortcut } from "../sdk/protocol";
 import { AgentSlots, useAgentSlots } from "./agentSlots";
+import { appearanceQuery, useAppearanceStore } from "./appearance";
 import { useExampleMode } from "./examples";
 import { type DropFrameHandle, registerDropFrame } from "./fileDrop";
 import {
@@ -161,7 +162,7 @@ export function PageFrame({
   }, [capture, identity]);
 
   // Le thème de départ évite un éclair clair/sombre ; les changements suivants passent par un message.
-  const initialTheme = useRef({ theme, accent });
+  const initialTheme = useRef({ theme, accent, ...appearanceQuery() });
   // Clé du module de la page : sans elle, le cadre ne charge aucun code (et jamais celui d’un autre module).
   const [key, setKey] = useState<{ module: string; key: string }>();
   const [attempt, setAttempt] = useState(0);
@@ -202,6 +203,10 @@ export function PageFrame({
       theme: initialTheme.current.theme,
     });
     if (initialTheme.current.accent) query.set("accent", initialTheme.current.accent);
+    // Langue, taille du texte et thème prêt dès le premier rendu du cadre ; un thème de l’utilisateur suit par le contexte.
+    query.set("locale", initialTheme.current.locale);
+    query.set("textScale", String(initialTheme.current.textScale));
+    if (initialTheme.current.socleTheme) query.set("socleTheme", initialTheme.current.socleTheme);
     // Entrer dans les données d’exemple ou en sortir recharge la page : elle relit tout dans le nouveau mode.
     if (examples) query.set("examples", "1");
     // Une capture dessine ses actions dans sa propre barre : la barre du haut n’est pas sur l’image.
@@ -344,6 +349,10 @@ export function PageFrame({
       if (changed === identity.host) pushContext();
     });
     const entryPage = identity.host ?? identity.reference;
+    const stopAppearance = useAppearanceStore.subscribe((state, previous) => {
+      if (state.theme !== previous.theme || state.locale !== previous.locale || state.textScale !== previous.textScale)
+        pushContext();
+    });
     const stopTheme = useShell.subscribe((state, previous) => {
       if (
         state.theme !== previous.theme ||
@@ -442,6 +451,7 @@ export function PageFrame({
       stopFolders();
       stopSelection();
       stopTheme();
+      stopAppearance();
       stopEntryActions();
     };
   }, [identity, identityKey, capture, kind, token, post, receiveSlot]);

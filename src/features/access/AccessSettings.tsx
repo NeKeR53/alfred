@@ -5,6 +5,7 @@
  */
 import { FolderX, ShieldOff } from "lucide-react";
 import { Alert, EmptyState, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
+import { localDateTime } from "../../i18n/format";
 import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -14,7 +15,7 @@ import { describeResource, describeSubject, type Grant, LoadingRows, useList } f
 
 const icon = (Icon: typeof FolderX) => <Icon size={16} aria-hidden="true" />;
 
-const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
+const dateFormat = localDateTime({ dateStyle: "medium" });
 
 function formatDate(iso: string): string {
   const date = new Date(iso);

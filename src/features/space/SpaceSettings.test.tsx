@@ -193,7 +193,10 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   await user.click(await screen.findByRole("option", { name: "Sombre" }));
   expect(useShell.getState().theme).toBe("dark");
   expect(lastCall("settings.set")).toEqual({ key: "appearance.theme", value: "dark" });
-  expect(screen.getByText(/Le reste du thème .* est fixé/)).toBeInTheDocument();
+  // La phrase « Le reste du thème est fixé » a laissé la place au choix du thème, de la langue et de la taille.
+  expect(
+    screen.getByText(/La langue, le thème et la taille du texte valent pour tous vos espaces/),
+  ).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /Couleur d’accent/ }));
   await user.click(await screen.findByRole("option", { name: "Bleu-vert" }));

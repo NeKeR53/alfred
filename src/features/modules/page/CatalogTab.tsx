@@ -11,6 +11,7 @@
 import { RefreshCw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
+import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { apmApi, startApm, useApm } from "../../skills/apm";
@@ -47,7 +48,9 @@ const STATES: StatusMap = {
 /** Dernière synchronisation, en date courte ; « Injoignable » en échec ; vide quand le marketplace ne la dit pas (APM). */
 function syncText(row: Row): string {
   if (row.error) return "Injoignable";
-  return row.synced ? new Date(row.synced).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
+  return row.synced
+    ? new Date(row.synced).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "short" })
+    : "";
 }
 
 const kindOf = (row: Row) => (row.type === "Modules" ? "modules" : "skills");

@@ -26,19 +26,20 @@ import {
   Stack,
   type TabItem,
 } from "socle-ui";
-import { ACTIVITY_VIEWS, type ActivityTab, useActivityView } from "../features/activity/open";
+import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
-import { openModules, PLUGINS_LABEL } from "../features/modules/page/open";
+import { openModules } from "../features/modules/page/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
+import { messages, useT } from "../i18n";
 import { inTauri, openPageWindow } from "../lib/native";
 import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from "../lib/types";
 import { accountName } from "./accountName";
 import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
 import { DetailZone, detailOpen } from "./DetailZone";
-import { EXAMPLE_HINT, setExampleMode, useExampleMode } from "./examples";
+import { setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
 import { NamedIcon, SectionIcon } from "./icons";
 import { emptyKept, type KeptState, keepPage } from "./keptPages";
@@ -105,11 +106,12 @@ function SpacePage({
   shown?: boolean;
   renderAgentPage?: AgentPageRenderer;
 }) {
+  const t = useT();
   if (page.agent) {
     const [error] = page.errors;
-    if (error) return <EmptyState title="Page à corriger" description={error.message} />;
+    if (error) return <EmptyState title={t.shell.pageToFix} description={error.message} />;
     // Jamais en panneau : `agent_pages.rs` refuse cette place.
-    if (!renderAgentPage || kind === "panel") return <EmptyState title="Page agent" size="compact" />;
+    if (!renderAgentPage || kind === "panel") return <EmptyState title={t.shell.agentPage} size="compact" />;
     return (
       <SetupGate module={page.module} uses={page.uses}>
         {renderAgentPage.main(page, shown)}
@@ -119,8 +121,8 @@ function SpacePage({
   if (page.missing) {
     return (
       <EmptyState
-        title="Page en cours de création"
-        description="Je n’ai pas encore écrit le contenu de cette page."
+        title={t.shell.pageInProgress}
+        description={t.shell.pageNotWritten}
         size={kind === "panel" ? "compact" : "default"}
       />
     );
@@ -147,12 +149,12 @@ export function useHasSelection(page: string | undefined): boolean {
 
 /** Compteur lu par un lecteur d’écran : « 3 nouveautés ». */
 export function countLabel(count: number) {
-  return `${count} nouveauté${count > 1 ? "s" : ""}`;
+  return messages().shell.countLabel(count);
 }
 
 const windowError = (error: unknown) =>
   notify({
-    title: "La fenêtre n’a pas pu s’ouvrir",
+    title: messages().shell.windowNotOpened,
     description: error instanceof Error ? error.message : String(error),
     tone: "error",
   });
@@ -170,7 +172,7 @@ function LucideIcon({ name }: { name: string }) {
 export function frameActions(reference: string, list: readonly TopBarActionDescriptor[] | undefined): Action[] {
   return (list ?? []).map((action) => ({
     id: `frame:${action.id}`,
-    label: action.group && action.selected ? `${action.label} (affichée)` : action.label,
+    label: action.group && action.selected ? messages().shell.viewShown(action.label) : action.label,
     icon: action.icon ? <LucideIcon name={action.icon} /> : undefined,
     primary: action.primary,
     ...(action.kind ? { kind: action.kind } : {}),
@@ -188,24 +190,25 @@ export function frameActions(reference: string, list: readonly TopBarActionDescr
  * dit dans le contenu, par un encart local). Hors de ce mode, rien.
  */
 export function ExampleNotice({ module }: { module: string }) {
+  const t = useT();
   const examples = useExampleMode(module);
   if (!examples || !module) return null;
   return (
     <Alert
-      title="Données d’exemple"
+      title={t.shell.exampleData}
       action={{
-        label: "Quitter les données d’exemple",
+        label: t.shell.leaveExamples,
         onPress: () =>
           void setExampleMode(module, false).catch((error: unknown) =>
             notify({
-              title: "Les données d’exemple n’ont pas pu être quittées",
+              title: t.shell.examplesNotLeft,
               description: error instanceof Error ? error.message : String(error),
               tone: "error",
             }),
           ),
       }}
     >
-      {EXAMPLE_HINT}.
+      {t.shell.exampleHint}.
     </Alert>
   );
 }
@@ -261,6 +264,7 @@ export function useSectionFrame({
   /** Actions de la coquille sur la page affichée (renommer, déplacer…), dans le « … » de la barre du haut. */
   pageActions?: (reference: string) => Action[];
 }): SectionFrame {
+  const t = useT();
   const activeTab = useShell((state) => state.activeTab[sectionId]);
   const activeViewKey = useShell((state) => state.activeView[sectionId]);
   const snapshot = useShell((state) => state.snapshot);
@@ -335,7 +339,7 @@ export function useSectionFrame({
     builtInTab.render?.()
   ) : waiting ? (
     <EmptyState
-      title="En attente d’un compte"
+      title={t.shell.waitingAccount}
       description={waiting}
       action={
         <Button
@@ -343,12 +347,12 @@ export function useSectionFrame({
           // Ouvre la fiche du module de la section, dans la page Modules : ses comptes s’y règlent.
           onPress={() => openModules({ module: sectionId.split("/")[0] ?? "" })}
         >
-          Ajouter un compte
+          {t.shell.addAccount}
         </Button>
       }
     />
   ) : page ? null : (
-    <EmptyState title="Section vide" description="Demandez-moi d’y créer une page." />
+    <EmptyState title={t.shell.emptySection} description={t.shell.emptySectionHint} />
   );
 
   const detail =
@@ -385,7 +389,7 @@ export function useSectionFrame({
         {detachable && inTauri && live && page ? (
           <IconButton
             icon={<AppWindow size={16} aria-hidden="true" />}
-            label="Ouvrir dans une nouvelle fenêtre"
+            label={t.shell.openInWindow}
             onPress={() => {
               // Un onglet ouvert sur un élément, ou une entrée de zone ouverte, suit la page dans sa fenêtre.
               const entry = useShell.getState().activeEntry[page.reference];
@@ -451,14 +455,14 @@ function agentCounts(summary: AgentSummary) {
  * chacun s’il y a lieu.
  */
 export function agentEntryLabel(summary: AgentSummary | undefined): string {
-  if (!summary) return "Agent";
+  const t = messages().shell;
+  if (!summary) return t.agent;
   const counts = agentCounts(summary);
-  const plural = counts.attention > 1 ? "s" : "";
   return [
-    "Agent",
-    counts.attention ? `${counts.attention} réponse${plural} attendue${plural}` : "",
-    counts.working ? "Activité en cours" : "",
-    counts.unread ? `${counts.unread} à consulter` : "",
+    t.agent,
+    counts.attention ? t.answersAwaited(counts.attention) : "",
+    counts.working ? t.activityRunning : "",
+    counts.unread ? t.toRead(counts.unread) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -526,7 +530,7 @@ function sectionItem(
       orderedEntries(zones[page.reference]).map((entry) =>
         zoneItem(navId.entry(page.reference, entry.id), entry, (action) => {
           if (action !== "rename") return runZoneAction(page.reference, entry, action);
-          rename(`Renommer « ${entry.label} »`, entry.label, (value) => {
+          rename(messages().shell.renameNamed(entry.label), entry.label, (value) => {
             const next = value.trim();
             if (next && next !== entry.label) runZoneAction(page.reference, entry, "rename", next);
           });
@@ -545,7 +549,7 @@ function sectionItem(
       actions={[
         {
           icon: <MoreHorizontal size={16} aria-hidden="true" />,
-          label: `Actions de la section ${section.label}`,
+          label: messages().shell.sectionActions(section.label),
           menu,
         },
       ]}
@@ -575,7 +579,7 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
           label: `${action.label} ${entry.label}`,
           onPress: () => {
             if (action.id !== "rename") return runZoneAction(key, entry, action.id);
-            rename(`Renommer « ${entry.label} »`, entry.label, (value) => {
+            rename(messages().shell.renameNamed(entry.label), entry.label, (value) => {
               const next = value.trim();
               if (next && next !== entry.label) runZoneAction(key, entry, "rename", next);
             });
@@ -637,6 +641,7 @@ export function AppShell({
   renderAgentPage?: AgentPageRenderer;
   renderPageTools?: PageToolsRenderer;
 }) {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const recent = useShell((state) => state.recentSpaces);
   const home = useShell((state) => state.info?.home);
@@ -671,7 +676,7 @@ export function AppShell({
     effective.kind === "section" ? sections.find((section) => section.id === effective.id) : undefined;
 
   const frame = useSectionFrame({
-    title: shownSection?.label ?? "Agent",
+    title: shownSection?.label ?? t.shell.agent,
     sectionId: shownSection?.id ?? "agent",
     pages: shownSection?.pages ?? [],
     waiting: shownSection?.waiting,
@@ -747,7 +752,7 @@ export function AppShell({
         id={navId.agent}
         icon={<Bot size={16} aria-hidden="true" />}
         hue={FIXED_HUES.agent}
-        label="Agent"
+        label={t.shell.agent}
         key={navId.agent}
         tabbar
         count={agentCount > 0 ? agentCount : undefined}
@@ -761,7 +766,7 @@ export function AppShell({
       id={navId.modules}
       icon={<Boxes size={16} aria-hidden="true" />}
       hue={FIXED_HUES.modules}
-      label={PLUGINS_LABEL}
+      label={t.shell.plugins}
       tabbar
     />
   );
@@ -772,14 +777,14 @@ export function AppShell({
       id={navId.activity}
       icon={<Activity size={16} aria-hidden="true" />}
       hue={FIXED_HUES.activity}
-      label="Activité"
+      label={t.shell.activity}
       tabbar
       count={activityAttention > 0 ? activityAttention : undefined}
     />
   );
 
   const renameConversation = (row: ZoneRow) =>
-    editor.rename(`Renommer « ${row.label} »`, row.label, (value) => {
+    editor.rename(t.shell.renameNamed(row.label), row.label, (value) => {
       const next = value.trim();
       if (next && next !== row.label) agentZone?.onAction(row.id, "rename", next);
     });
@@ -844,8 +849,8 @@ export function AppShell({
           onChange={(path) => void spaces.open(path, undefined, true)}
           actions={
             <>
-              <DropdownMenu.Item label="Ouvrir un autre dossier…" onAction={spaces.openOther} />
-              <DropdownMenu.Item label="Créer un espace de travail…" onAction={spaces.create} />
+              <DropdownMenu.Item label={t.shell.openOtherFolder} onAction={spaces.openOther} />
+              <DropdownMenu.Item label={t.shell.createSpace} onAction={spaces.create} />
             </>
           }
         />
@@ -867,7 +872,7 @@ export function AppShell({
       {agentAvailable === true && agentZone?.rows.length ? (
         <Sidebar.Section
           id="agent-conversations"
-          title="Conversations"
+          title={t.shell.conversations}
           limit={agentZone.visible}
           // « + » au survol du titre : nouvelle conversation, comme Ctrl+N (D-392).
           actions={
@@ -875,7 +880,7 @@ export function AppShell({
               ? [
                   {
                     icon: <Plus size={14} aria-hidden="true" />,
-                    label: "Nouvelle conversation",
+                    label: t.shell.newConversation,
                     onPress: agentZone.onNew,
                   },
                 ]
@@ -893,8 +898,8 @@ export function AppShell({
       agent
     ) : (
       <EmptyState
-        title="Aucun agent installé"
-        description="Alfred se construit en parlant à un agent. Installez Claude Code, Codex ou OpenCode sur ce poste et connectez-vous-y dans un terminal : il apparaîtra ici."
+        title={t.shell.noAgentTitle}
+        description={t.shell.noAgentDescription}
         action={
           <Button
             onPress={() => {
@@ -903,7 +908,7 @@ export function AppShell({
               shell.setActiveTab(SETTINGS_SECTION, "agents");
             }}
           >
-            Vérifier dans les Réglages
+            {t.shell.checkInSettings}
           </Button>
         }
       />
@@ -938,14 +943,14 @@ export function AppShell({
         pageHue={pageHue}
         pageTitle={
           onAgent
-            ? (agentAvailable && agentTitle) || "Agent"
+            ? (agentAvailable && agentTitle) || t.shell.agent
             : onModules
-              ? PLUGINS_LABEL
+              ? t.shell.plugins
               : onActivity
-                ? "Activité"
+                ? t.shell.activity
                 : frame.pageTitle
         }
-        views={onModules ? modulesFrame.views : onActivity ? ACTIVITY_VIEWS : onSection ? frame.views : undefined}
+        views={onModules ? modulesFrame.views : onActivity ? activityViews(t) : onSection ? frame.views : undefined}
         activeView={
           onModules ? modulesFrame.activeView : onActivity ? activityTab : onSection ? frame.activeView : undefined
         }

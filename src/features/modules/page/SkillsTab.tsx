@@ -14,6 +14,7 @@ import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, U
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
+import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import {
@@ -525,5 +526,5 @@ function apmUpdateValue(name: string, status: ApmStatus | undefined): string {
   const kept = keptUpdate(status, name);
   if (kept) return `Gardé tel quel : des fichiers ont changé sur place (${kept.modified.join(", ")}).`;
   if (!status?.updates.checkedAt) return "Pas encore vérifiée";
-  return `À jour (vérifié le ${new Date(status.updates.checkedAt * 1000).toLocaleDateString("fr-FR")})`;
+  return `À jour (vérifié le ${new Date(status.updates.checkedAt * 1000).toLocaleDateString(intlLocale())})`;
 }

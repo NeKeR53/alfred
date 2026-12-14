@@ -9,8 +9,9 @@ import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
 import { CommandPalette } from "./features/palette/CommandPalette";
-import { settingsTabs } from "./features/settings/tabs";
+import { buildSettingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
+import { useT } from "./i18n";
 import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
 import { NewConversationShortcut } from "./shell/newConversationShortcut";
@@ -66,12 +67,13 @@ export function App() {
   const agentSummary = useAgentSummary();
   const agentZone = useAgentZone();
   const agentTitle = useAgentTitle();
+  const t = useT();
   const tabs = useMemo(
     () =>
-      settingsTabs.map((tab) =>
-        tab.id === "modules" && updates > 0 ? { ...tab, label: `Modules (${updates})` } : tab,
+      buildSettingsTabs(t).map((tab) =>
+        tab.id === "modules" && updates > 0 ? { ...tab, label: t.settings.withUpdates(tab.label, updates) } : tab,
       ),
-    [updates],
+    [t, updates],
   );
 
   if (snapshot === undefined) return null;

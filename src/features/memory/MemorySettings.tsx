@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { intlLocale } from "../../i18n/format";
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -39,7 +40,7 @@ function when(value: string | null): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleString(intlLocale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 }
 
 function statusLine(overview: MemoryOverview): string {

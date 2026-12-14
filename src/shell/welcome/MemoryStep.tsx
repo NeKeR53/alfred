@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Code, PageSection, RadioButtonGroup, Separator } from "socle-ui";
 import { describeMemoryModel } from "../../features/memory/api";
 import { useEditMemoryModel, useMemory } from "../../features/memory/MemorySettings";
+import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../notifications";
@@ -18,6 +19,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function MemoryStep({ footer }: { footer: ReactNode }) {
+  const t = useT();
   const { overview, model, setModel, error, update } = useMemory();
   const editModel = useEditMemoryModel(model, setModel);
   const settings = overview?.settings;
@@ -32,7 +34,7 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
     try {
       for (const patch of patches) await update(patch);
     } catch (failure) {
-      notify({ title: "La mémoire n’a pas été réglée", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.welcome.memoryNotSet, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -52,7 +54,7 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
   };
 
   const chooseFolder = async () => {
-    const path = await pickFolder("Dossier de la mémoire");
+    const path = await pickFolder(t.welcome.memoryFolderPick);
     if (path) await apply([{ folder: path }]);
   };
 
@@ -60,31 +62,28 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
     <>
       <Stack gap="md">
         {error && !overview ? (
-          <Alert announce tone="danger" title="La mémoire n’a pas pu être lue">
+          <Alert announce tone="danger" title={t.welcome.memoryUnreadable}>
             {error}
           </Alert>
         ) : null}
         <RadioButtonGroup
-          label="Ce que je garde en mémoire"
+          label={t.welcome.memoryChoice}
           value={choice}
           isDisabled={!settings}
           onChange={(value) => value && choose(value as Choice)}
         >
-          <RadioButtonGroup.Option value="off" description="Rien n’est noté. Vous pourrez l’activer plus tard.">
-            Pas de mémoire
+          <RadioButtonGroup.Option value="off" description={t.welcome.memoryOffDescription}>
+            {t.welcome.memoryOff}
           </RadioButtonGroup.Option>
-          <RadioButtonGroup.Option
-            value="all"
-            description="Je note ce que font tous les modules : réunions, comptes rendus, documents."
-          >
-            Activée partout
+          <RadioButtonGroup.Option value="all" description={t.welcome.memoryAllDescription}>
+            {t.welcome.memoryAll}
           </RadioButtonGroup.Option>
-          <RadioButtonGroup.Option value="some" description="Seulement les modules que vous cochez.">
-            Seulement certains modules
+          <RadioButtonGroup.Option value="some" description={t.welcome.memorySomeDescription}>
+            {t.welcome.memorySome}
           </RadioButtonGroup.Option>
         </RadioButtonGroup>
         {choice === "some" ? (
-          <CheckboxGroup label="Modules à mémoriser" value={chosen} onChange={pick}>
+          <CheckboxGroup label={t.welcome.memoryModules} value={chosen} onChange={pick}>
             {sources.map((source) => (
               <Checkbox key={source.id} value={source.id}>
                 {source.name}
@@ -93,29 +92,26 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
           </CheckboxGroup>
         ) : null}
         <Text size="meta" tone="muted">
-          Vous pourrez exclure un module, mettre la mémoire en pause ou tout oublier dans Réglages › Mémoire.
+          {t.welcome.memoryLater}
         </Text>
         <Separator />
-        <PageSection title="Dossier" description="Des fichiers texte à vous, que vous pouvez lire et modifier.">
+        <PageSection title={t.welcome.memoryFolder} description={t.welcome.memoryFolderDescription}>
           <Stack gap="xs">
             <Code>{overview?.folder ?? "…"}</Code>
             <Row>
               <Button size="sm" isDisabled={!overview} onPress={() => void chooseFolder()}>
-                Changer de dossier…
+                {t.welcome.changeFolder}
               </Button>
             </Row>
           </Stack>
         </PageSection>
         <Separator />
-        <PageSection
-          title="Consolidation"
-          description="Une fois par jour, je range les journées passées : synthèses, décisions, actions et fiches."
-        >
+        <PageSection title={t.welcome.consolidation} description={t.welcome.consolidationDescription}>
           <Stack gap="xs">
             <Text>{describeMemoryModel(model)}</Text>
             <Row>
               <Button size="sm" onPress={() => void editModel()}>
-                Choisir le modèle de consolidation…
+                {t.welcome.chooseConsolidationModel}
               </Button>
             </Row>
           </Stack>

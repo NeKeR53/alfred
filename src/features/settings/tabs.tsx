@@ -1,4 +1,6 @@
 import { Bot, Brain, Cpu, FolderOpen, Keyboard, Mic, Palette, ShieldCheck } from "lucide-react";
+import { type AlfredMessages, useT } from "../../i18n";
+import { fr } from "../../i18n/locales/fr";
 import { useShortcutSections } from "../../shell/ShortcutSettings";
 import type { BuiltInTab } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
@@ -11,90 +13,72 @@ import { useVoiceSections } from "../voice/VoiceSettings";
 
 const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
 
-/** « Apparence et menu » : l’apparence de l’espace de travail, puis l’ordre du menu. */
+/** « Apparence et menu » : l’apparence (langue, thème, taille du texte…), les thèmes, puis l’ordre du menu. */
 function useAppearanceAndMenuSections() {
-  const appearance = useAppearanceSections().map((section) => ({ ...section, title: section.title ?? "Apparence" }));
+  const t = useT();
+  const appearance = useAppearanceSections().map((section) =>
+    section.id === "appearance" ? { ...section, title: section.title ?? t.appearance.title } : section,
+  );
   return [...appearance, ...useNavigationSections()];
 }
 
 /**
  * Rubriques des Réglages, dans l’ordre de la barre latérale : des préférences seules (refonte des Réglages, 2.1).
  * Général (les espaces de travail, les sauvegardes, l’historique ; les Réglages s’ouvrent dessus), Apparence et menu,
- * Agent, Modèles d’IA (tous les modèles, par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre
- * latérale. Les pages de l’espace de travail placées dans les Réglages suivent.
+ * Agent, Modèles d’IA (tous les modèles, par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis,
+ * puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre latérale. Les
+ * pages de l’espace de travail placées dans les Réglages suivent. Libellés et mots-clés dans la langue de l’interface.
  */
-export const settingsTabs: BuiltInTab[] = [
-  {
-    id: "space",
-    label: "Général",
-    group: "espace",
-    icon: icon(FolderOpen),
-    useSections: useSpaceSections,
-  },
-  {
-    id: "appearance",
-    label: "Apparence et menu",
-    group: "espace",
-    icon: icon(Palette),
-    useSections: useAppearanceAndMenuSections,
-    keywords: ["thème", "mode sombre", "densité", "accent", "ordre du menu", "sections", "onglets", "masquer"],
-  },
-  {
-    id: "agents",
-    label: "Agent",
-    group: "alfred",
-    icon: icon(Bot),
-    useSections: useAgentSections,
-  },
-  {
-    id: "ai-models",
-    label: "Modèles d’IA",
-    group: "alfred",
-    icon: icon(Cpu),
-    useSections: useAiModelsSections,
-    keywords: [
-      "modèle",
-      "IA",
-      "API",
-      "clé",
-      "fournisseur",
-      "embedding",
-      "OCR",
-      "vision",
-      "transcription",
-      "dictée",
-      "voix",
-      "local",
-      "télécharger",
-      "Hugging Face",
-      "source des modèles",
-    ],
-  },
-  {
-    id: "memory",
-    label: "Mémoire",
-    group: "alfred",
-    icon: icon(Brain),
-    useSections: useMemorySections,
-    keywords: ["mémoire", "journal", "souvenir", "consolidation", "synthèse", "oublier", "pause"],
-  },
-  { id: "voice", label: "Voix", group: "alfred", icon: icon(Mic), useSections: useVoiceSections },
-  {
-    id: "shortcuts",
-    label: "Raccourcis",
-    group: "alfred",
-    icon: icon(Keyboard),
-    useSections: useShortcutSections,
-    keywords: ["raccourci", "clavier", "touche", "dictée", "palette"],
-  },
-  {
-    id: "access",
-    label: "Accès",
-    group: "alfred",
-    icon: icon(ShieldCheck),
-    useSections: useAccessSections,
-    keywords: ["accès accordés", "autorisation", "permission", "dossiers du poste", "dossier"],
-  },
-];
+export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
+  const { tabs, keywords } = t.settings;
+  return [
+    { id: "space", label: tabs.space, group: "espace", icon: icon(FolderOpen), useSections: useSpaceSections },
+    {
+      id: "appearance",
+      label: tabs.appearance,
+      group: "espace",
+      icon: icon(Palette),
+      useSections: useAppearanceAndMenuSections,
+      keywords: keywords.appearance,
+    },
+    { id: "agents", label: tabs.agents, group: "alfred", icon: icon(Bot), useSections: useAgentSections },
+    {
+      id: "ai-models",
+      label: tabs.aiModels,
+      group: "alfred",
+      icon: icon(Cpu),
+      useSections: useAiModelsSections,
+      keywords: keywords.aiModels,
+    },
+    {
+      id: "memory",
+      label: tabs.memory,
+      group: "alfred",
+      icon: icon(Brain),
+      useSections: useMemorySections,
+      keywords: keywords.memory,
+    },
+    { id: "voice", label: tabs.voice, group: "alfred", icon: icon(Mic), useSections: useVoiceSections },
+    {
+      id: "shortcuts",
+      label: tabs.shortcuts,
+      group: "alfred",
+      icon: icon(Keyboard),
+      useSections: useShortcutSections,
+      keywords: keywords.shortcuts,
+    },
+    {
+      id: "access",
+      label: tabs.access,
+      group: "alfred",
+      icon: icon(ShieldCheck),
+      useSections: useAccessSections,
+      keywords: keywords.access,
+    },
+  ];
+}
+
+/** Rubriques en français, la langue de référence (tests, recherche hors d’un composant). */
+export const settingsTabs: BuiltInTab[] = buildSettingsTabs(fr);
 
 export { openMarketplaces, openModuleSettings, openSettings } from "./open";

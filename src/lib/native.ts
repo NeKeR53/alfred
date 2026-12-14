@@ -60,6 +60,7 @@ const beforeSpace = new Set([
   "settings.get",
   "settings.getMany",
   "settings.set",
+  "themes.list",
   "ui.waiting",
 ]);
 

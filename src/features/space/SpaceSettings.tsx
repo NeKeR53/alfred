@@ -7,7 +7,6 @@ import { ArrowRightLeft, FolderOpen, FolderSearch, History, House, Pencil, Undo2
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
-  type ColorScheme,
   EmptyState,
   Modal,
   type SettingsSection,
@@ -16,10 +15,11 @@ import {
   Table,
   type TableColumn,
   useConfirm,
-  useSocle,
 } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../i18n";
+import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { invoke, onNativeEvent } from "../../lib/native";
-import { type Commit, type ResolvedPage, SECTION_COLORS, type SectionColor, type Snapshot } from "../../lib/types";
+import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
@@ -36,24 +36,10 @@ export interface Grant {
   grantedAt: string;
 }
 
-export const ACCENT_LABEL: Record<SectionColor, string> = {
-  steel: "Acier",
-  blue: "Bleu",
-  violet: "Violet",
-  pink: "Rose",
-  red: "Rouge",
-  orange: "Orange",
-  green: "Vert",
-  teal: "Bleu-vert",
-};
-
 const icon = (Icon: typeof X) => <Icon size={16} aria-hidden="true" />;
 
-const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-
 function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date);
+  return formatWith(iso, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function errorMessage(error: unknown): string {
@@ -61,10 +47,10 @@ function errorMessage(error: unknown): string {
 }
 
 /** Nom du gestionnaire de fichiers du système, pour le libellé de l’action. */
-function fileManager(platform: string | undefined): string {
-  if (platform === "macos") return "le Finder";
-  if (platform === "windows") return "l’Explorateur";
-  return "le gestionnaire de fichiers";
+function fileManager(t: AlfredMessages, platform: string | undefined): string {
+  if (platform === "macos") return t.space.fileManager.macos;
+  if (platform === "windows") return t.space.fileManager.windows;
+  return t.space.fileManager.other;
 }
 
 function allPages(snapshot: Snapshot): ResolvedPage[] {
@@ -78,38 +64,40 @@ function moduleName(snapshot: Snapshot | null | undefined, id: string): string {
 
 /** Rend lisible le demandeur d’un accès : une page (ou son panneau) ou les fonctions d’un module. */
 export function describeSubject(subject: string, snapshot: Snapshot | null | undefined): string {
+  const t = messages().space;
   const [kind, ...rest] = subject.split(":");
   const reference = rest.join(":");
   const [module, item] = reference.split("/");
   if (kind === "page") {
     const page = snapshot ? allPages(snapshot).find((candidate) => candidate.reference === reference) : undefined;
-    return `Page « ${page?.title ?? item ?? reference} » (module ${moduleName(snapshot, module)})`;
+    return t.page(page?.title ?? item ?? reference, moduleName(snapshot, module));
   }
   if (kind === "function") {
-    if (!item || item === "*") return `Fonctions du module ${moduleName(snapshot, module)}`;
-    return `Fonction « ${item} » (module ${moduleName(snapshot, module)})`;
+    if (!item || item === "*") return t.moduleFunctions(moduleName(snapshot, module));
+    return t.moduleFunction(item, moduleName(snapshot, module));
   }
   return subject;
 }
 
 /** Rend lisible la ressource accordée : un client ou une fonction d’un autre module. */
 export function describeResource(resource: string, snapshot: Snapshot | null | undefined): string {
+  const t = messages().space;
   const [kind, ...rest] = resource.split(":");
   const reference = rest.join(":");
   if (kind === "client") {
     const client = snapshot?.modules
       .flatMap((module) => module.clients)
       .find((candidate) => candidate.id === reference);
-    return `Client « ${client?.label ?? reference} »`;
+    return t.client(client?.label ?? reference);
   }
   if (kind === "function") {
     const [module, item] = reference.split("/");
-    return `Fonction « ${item ?? reference} » (module ${moduleName(snapshot, module)})`;
+    return t.moduleFunction(item ?? reference, moduleName(snapshot, module));
   }
-  if (kind === "command") return `Programme « ${reference} »`;
+  if (kind === "command") return t.program(reference);
   if (kind === "event") {
     const [module, item] = reference.split("/");
-    return `Événement « ${item ?? reference} » (module ${moduleName(snapshot, module)})`;
+    return t.moduleEvent(item ?? reference, moduleName(snapshot, module));
   }
   return resource;
 }
@@ -177,12 +165,12 @@ export function useList<Item>(
   return { items, error, loading, reload: load };
 }
 
-const openedFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
-
 /** « Ouvert le 17 novembre 2026 à 21:58 » ; rien quand la date manque. */
-function openedLabel(iso: string): string | null {
+function openedLabel(t: AlfredMessages, iso: string): string | null {
   const date = new Date(iso);
-  return iso && !Number.isNaN(date.getTime()) ? `Ouvert le ${openedFormat.format(date)}` : null;
+  return iso && !Number.isNaN(date.getTime())
+    ? t.space.openedOn(formatWith(date, { dateStyle: "long", timeStyle: "short" }))
+    : null;
 }
 
 /** Squelette d’une section en cours de chargement. */
@@ -203,6 +191,7 @@ export function LoadingRows({ label, rows = 2 }: { label: string; rows?: number 
  * dossier ou créer un espace ; en bas, fermer l’espace pour revenir à l’accueil.
  */
 function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
+  const t = useT();
   const recent = useShell((state) => state.recentSpaces);
   const platform = useShell((state) => state.info?.platform);
   const closeSpace = useShell((state) => state.closeSpace);
@@ -213,7 +202,7 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
     try {
       await invoke("files.reveal", { path });
     } catch (failure) {
-      notify({ title: "Le dossier n’a pas pu être affiché", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.space.folderNotShown, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -221,33 +210,32 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
     try {
       await closeSpace();
     } catch (failure) {
-      notify({ title: "L’espace de travail n’a pas été fermé", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.space.notClosed, description: errorMessage(failure), tone: "error" });
     }
   };
 
   return {
     id: "spaces",
-    title: "Espaces de travail",
-    description:
-      "Chacun est un dossier qui garde ses modules, ses pages et son historique. Passez de l’un à l’autre, renommez-les, ou retirez ceux dont vous n’avez plus besoin.",
+    title: t.space.spacesTitle,
+    description: t.space.spacesDescription,
     actions: [
       {
         id: "create",
-        label: "Créer un espace de travail…",
+        label: t.space.create,
         primary: true,
         isDisabled: actions.busy,
         onPress: actions.create,
       },
       {
         id: "open-other",
-        label: "Ouvrir un autre dossier…",
+        label: t.space.openOther,
         icon: icon(FolderOpen),
         isDisabled: actions.busy,
         onPress: actions.openOther,
       },
       {
         id: "welcome",
-        label: "Revoir l’accueil",
+        label: t.space.replayWelcome,
         icon: icon(House),
         onPress: () => startWelcome(true),
       },
@@ -255,49 +243,47 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
     settings: [
       ...spaces.map((space) => {
         const current = space.path === snapshot?.path;
-        const opened = openedLabel(space.openedAt);
+        const opened = openedLabel(t, space.openedAt);
         return {
           id: `space:${space.path}`,
           type: "item" as const,
           label: space.name,
           description: opened && !current ? `${space.path} · ${opened}` : space.path,
-          tags: current ? [{ label: "Ouvert", tone: "success" as const }] : undefined,
+          tags: current ? [{ label: t.space.opened, tone: "success" as const }] : undefined,
           actions: [
             {
               id: "open",
-              label: "Ouvrir",
+              label: t.space.open,
               icon: icon(ArrowRightLeft),
               isHidden: current,
               isDisabled: actions.busy,
               onPress: () => actions.open(space.path, undefined, true),
             },
-            { id: "rename", label: "Renommer…", icon: icon(Pencil), onPress: () => actions.rename(space) },
+            { id: "rename", label: t.space.rename, icon: icon(Pencil), onPress: () => actions.rename(space) },
             {
               id: "reveal",
-              label: `Afficher dans ${fileManager(platform)}`,
+              label: t.space.revealIn(fileManager(t, platform)),
               icon: icon(FolderSearch),
               onPress: () => reveal(space.path),
             },
             // La confirmation, avec la case « corbeille », est celle de `remove`.
-            { id: "remove", label: "Supprimer…", isDisabled: actions.busy, onPress: () => actions.remove(space) },
+            { id: "remove", label: t.space.remove, isDisabled: actions.busy, onPress: () => actions.remove(space) },
           ],
         };
       }),
       {
         id: "close",
         type: "action",
-        label: "Fermer l’espace de travail",
-        description:
-          "Revenir à l’accueil d’Alfred. Rien n’est supprimé : l’espace de travail se rouvre depuis cette liste.",
+        label: t.space.close,
+        description: t.space.closeDescription,
         action: {
           id: "close",
-          label: "Fermer l’espace de travail",
+          label: t.space.close,
           isDisabled: actions.busy,
           confirm: {
-            title: `Fermer l’espace de travail « ${snapshot?.name ?? ""} » ?`,
-            message:
-              "Alfred revient à l’accueil pour ouvrir ou créer un autre espace de travail. Rien n’est supprimé : cet espace de travail se rouvre depuis l’accueil ou depuis cette liste.",
-            confirmLabel: "Fermer l’espace de travail",
+            title: t.space.closeTitle(snapshot?.name ?? ""),
+            message: t.space.closeMessage,
+            confirmLabel: t.space.close,
           },
           onPress: close,
         },
@@ -307,121 +293,26 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
   };
 }
 
-const THEMES: Array<{ id: ColorScheme; label: string }> = [
-  { id: "system", label: "Comme l’ordinateur" },
-  { id: "light", label: "Clair" },
-  { id: "dark", label: "Sombre" },
-];
-
-/**
- * Mode clair ou sombre, densité et couleur d’accent ; repris par l’accueil. Alfred garde le thème (`appearance.theme`,
- * transmis aux pages des modules) et Socle le reçoit aussi ; la densité est un choix de Socle, mémorisé par lui.
- */
-export function useAppearance() {
-  const snapshot = useShell((state) => state.snapshot);
-  const theme = useShell((state) => state.theme);
-  const followsSystem = useShell((state) => state.themeFollowsSystem);
-  const setTheme = useShell((state) => state.setTheme);
-  const socle = useSocle();
-  const scheme: ColorScheme = followsSystem ? "system" : theme;
-
-  const changeScheme = (next: string) => {
-    const chosen = (THEMES.find((candidate) => candidate.id === next)?.id ?? "system") as ColorScheme;
-    setTheme(chosen === "system" ? null : chosen);
-    socle.setColorScheme(chosen);
-  };
-
-  /** Un échec rejette la promesse : la ligne de réglage reprend l’ancienne valeur et le signale (D-204). */
-  const changeAccent = async (next: string) => {
-    const accent = next === "default" ? null : next;
-    await invoke("space.updateLayout", {
-      accent,
-      message: accent
-        ? `Couleur d’accent : ${ACCENT_LABEL[accent as SectionColor] ?? accent}`
-        : "Couleur d’accent par défaut",
-    });
-    await useShell.getState().refresh();
-  };
-
-  return {
-    scheme,
-    changeScheme,
-    density: socle.density,
-    changeDensity: (next: string) => socle.setDensity(next === "web" ? "web" : "desktop"),
-    accent: snapshot?.accent ?? "default",
-    changeAccent,
-    hasSpace: Boolean(snapshot),
-  };
-}
-
-export const THEME_OPTIONS = THEMES;
-export const DENSITY_OPTIONS = [
-  { id: "desktop", label: "Compacte" },
-  { id: "web", label: "Confortable" },
-];
-export const ACCENT_OPTIONS = [
-  { id: "default", label: "Par défaut" },
-  ...SECTION_COLORS.map((color) => ({ id: color, label: ACCENT_LABEL[color] })),
-];
-
-/** Rubrique « Apparence » : mode, densité, couleur d’accent. */
-export function useAppearanceSections(): SettingsSection[] {
-  const appearance = useAppearance();
-  return [
-    {
-      id: "appearance",
-      description:
-        "S’applique tout de suite. Le reste du thème (police, tailles, couleurs des états) est fixé pour que toutes les pages restent lisibles et cohérentes.",
-      settings: [
-        {
-          id: "theme",
-          type: "select",
-          label: "Mode",
-          description: "Clair, sombre, ou le même que votre ordinateur.",
-          value: appearance.scheme,
-          options: THEMES,
-          onChange: appearance.changeScheme,
-        },
-        {
-          id: "density",
-          type: "select",
-          label: "Densité",
-          description: "Compacte : des lignes plus serrées, comme une application de bureau.",
-          value: appearance.density,
-          options: DENSITY_OPTIONS,
-          onChange: appearance.changeDensity,
-        },
-        {
-          id: "accent",
-          type: "select",
-          label: "Couleur d’accent",
-          description: "Elle marque le focus, la sélection et le choix actif dans les pages de cet espace de travail.",
-          value: appearance.accent,
-          options: ACCENT_OPTIONS,
-          isDisabled: !appearance.hasSpace,
-          onChange: appearance.changeAccent,
-        },
-      ],
-    },
-  ];
-}
+export { accentLabel, useAppearance, useAppearanceSections } from "./AppearanceSettings";
 
 /** Dernières modifications montrées dans la rubrique ; le reste s’ouvre avec « Tout voir ». */
 const RECENT = 5;
 
-const count = (value: number) => new Intl.NumberFormat("fr-FR").format(value);
+const count = (value: number) => formatNumber(value);
 
-function commitDescription(commit: Commit) {
-  return `${formatDate(commit.date)} · ${count(commit.files.length)} fichier${commit.files.length > 1 ? "s" : ""}`;
+function commitDescription(t: AlfredMessages, commit: Commit) {
+  return `${formatDate(commit.date)} · ${t.space.files(count(commit.files.length), commit.files.length)}`;
 }
 
 type CommitRow = Commit & { when: string; files_: string };
 
-const HISTORY_COLUMNS: TableColumn[] = [
-  { id: "message", label: "Modification" },
-  { id: "when", label: "Date", width: 170 },
-  { id: "files_", label: "Fichiers", width: 90, align: "end" },
-];
+function historyColumns(t: AlfredMessages): TableColumn[] {
+  return [
+    { id: "message", label: t.space.historyColumns.message },
+    { id: "when", label: t.space.historyColumns.when, width: 170 },
+    { id: "files_", label: t.space.historyColumns.files, width: 90, align: "end" },
+  ];
+}
 
 /** Fichier des réglages de l’espace, tel que git le connaît. */
 const SETTINGS_FILE = "alfred.json";
@@ -431,6 +322,7 @@ const SETTINGS_FILE = "alfred.json";
  * y écrire. « Revenir à la version d’avant » remet le contenu d’avant un commit dans le fichier, sans commit.
  */
 function useHistorySection(snapshot: Snapshot | null): SettingsSection {
+  const t = useT();
   const history = useList<Commit>(
     "space.history",
     { limit: 50, path: SETTINGS_FILE },
@@ -442,19 +334,19 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
   const items = history.items ?? [];
 
   const confirmation = (commit: Commit) => ({
-    title: `Revenir aux réglages d’avant « ${commit.message} » ?`,
-    message: `${SETTINGS_FILE} reprend le contenu qu’il avait avant ce commit. Les réglages changés depuis sont remplacés. Rien n’est commité.`,
-    confirmLabel: "Revenir à cette version",
+    title: t.space.undoTitle(commit.message),
+    message: t.space.undoMessage(SETTINGS_FILE),
+    confirmLabel: t.space.undoConfirm,
   });
 
   const undo = async (commit: Commit) => {
     try {
       await invoke("space.restoreFile", { commit: commit.id, path: SETTINGS_FILE });
-      notify({ title: "Réglages d’avant remis", description: commit.message, tone: "success" });
+      notify({ title: t.space.undone, description: commit.message, tone: "success" });
       await history.reload();
       await useShell.getState().refresh();
     } catch (failure) {
-      notify({ title: "Les réglages d’avant n’ont pas été remis", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.space.notUndone, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -466,30 +358,30 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
 
   return {
     id: "history",
-    title: "Historique des réglages",
-    description: `Les commits de votre dépôt git qui ont modifié ${SETTINGS_FILE}. Alfred n’en crée pas : il lit seulement cet historique.`,
+    title: t.space.historyTitle,
+    description: t.space.historyDescription(SETTINGS_FILE),
     // « Tout voir » n’existe qu’au-delà des derniers commits : sans action, la barre d’actions n’est pas montée.
     actions:
       items.length > RECENT
         ? [
             {
               id: "all",
-              label: `Tout voir (${count(items.length)})`,
+              label: t.common.seeAll(count(items.length)),
               icon: icon(History),
               onPress: () => setAll(true),
             },
           ]
         : undefined,
-    emptyMessage: history.items && !history.error ? `Aucun commit ne touche encore ${SETTINGS_FILE}.` : undefined,
+    emptyMessage: history.items && !history.error ? t.space.historyEmpty(SETTINGS_FILE) : undefined,
     settings: items.slice(0, RECENT).map((commit) => ({
       id: commit.id,
       type: "item" as const,
       label: commit.message,
-      description: commitDescription(commit),
+      description: commitDescription(t, commit),
       actions: [
         {
           id: "undo",
-          label: "Revenir à la version d’avant",
+          label: t.space.undo,
           icon: icon(Undo2),
           confirm: confirmation(commit),
           onPress: () => undo(commit),
@@ -499,11 +391,11 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
     content: (
       <>
         {history.error ? (
-          <Alert announce tone="danger" title="L’historique n’a pas pu être lu">
+          <Alert announce tone="danger" title={t.space.historyError}>
             {history.error}
           </Alert>
         ) : history.items === undefined ? (
-          <LoadingRows label="Chargement de l’historique…" rows={3} />
+          <LoadingRows label={t.space.historyLoading} rows={3} />
         ) : null}
         {/* Fermée, la modale n’est pas montée (AGENTS.md, « Montage »). */}
         {all ? (
@@ -511,18 +403,18 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
             isOpen
             onOpenChange={setAll}
             size="lg"
-            title="Historique des réglages"
-            description={`Les commits qui ont modifié ${SETTINGS_FILE}, le plus récent d’abord. Revenir à une version d’avant ne crée pas de commit.`}
+            title={t.space.historyTitle}
+            description={t.space.historyModalDescription(SETTINGS_FILE)}
           >
             <Table
-              label="Historique des réglages"
-              columns={HISTORY_COLUMNS}
+              label={t.space.historyTitle}
+              columns={historyColumns(t)}
               rows={rows}
               density="compact"
               rowActions={(commit) => [
                 {
                   icon: icon(Undo2),
-                  label: `Revenir à la version d’avant « ${commit.message} »`,
+                  label: t.space.undoNamed(commit.message),
                   onPress: () =>
                     void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
                 },
@@ -542,6 +434,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
  * Sans espace ouvert, une seule section le dit ; les crochets tournent quand même, sans rien lire.
  */
 export function useSpaceSections(): SettingsSection[] {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const sections = [
     useSpacesSection(snapshot ?? null),
@@ -556,19 +449,14 @@ export function useSpaceSections(): SettingsSection[] {
         id: section.id,
         title: section.title,
         description: section.description,
-        content: <LoadingRows label={`Chargement : ${section.title}`} rows={2} />,
+        content: <LoadingRows label={t.space.loadingSection(section.title ?? "")} rows={2} />,
       }));
   }
   if (snapshot === null) {
     return [
       {
         id: "none",
-        content: (
-          <EmptyState
-            title="Aucun espace de travail ouvert"
-            description="Ouvrez ou créez un espace de travail depuis l’accueil d’Alfred."
-          />
-        ),
+        content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
       },
     ];
   }

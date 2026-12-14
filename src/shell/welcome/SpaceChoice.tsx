@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Button, RadioButtonGroup, TextInput, useConfirm } from "socle-ui";
 import { confirmLeaving } from "../../features/space/switchGuard";
+import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { inTauri, pickFolder } from "../../lib/native";
 import { useShell } from "../store";
@@ -12,9 +13,7 @@ const errorText = (failure: unknown) => (failure instanceof Error ? failure.mess
 /** Le message du backend parle d’un espace « déplacé ou supprimé » de la liste : ici, on ouvre un dossier choisi. */
 function openError(failure: unknown): string {
   const message = errorText(failure);
-  return message.includes("n’est plus un espace de travail")
-    ? "Ce dossier n’est pas un espace de travail Alfred. Choisissez le dossier qui contient alfred.json, ou créez un nouvel espace."
-    : message;
+  return message.includes("n’est plus un espace de travail") ? messages().welcome.notASpace : message;
 }
 
 function separatorOf(path: string | null | undefined) {
@@ -43,6 +42,7 @@ export function SpaceChoice({
   /** Une troisième carte, sélectionnée d’office (« Garder « taff » » quand l’accueil est relancé). */
   extraChoice?: { title: string; description: string; submitLabel: string; onSubmit: () => void };
 }) {
+  const t = useT();
   const home = useShell((state) => state.info?.home ?? null);
   const openSpace = useShell((state) => state.openSpace);
   const confirm = useConfirm();
@@ -95,12 +95,12 @@ export function SpaceChoice({
 
   const browse = async () => {
     if (mode === "create") {
-      const selected = await pickFolder("Choisir où créer l’espace de travail");
+      const selected = await pickFolder(t.welcome.pickCreateFolder);
       if (!selected) return;
       setCreatePath(name.trim() ? `${selected}${separatorOf(selected)}${name.trim()}` : selected);
       setPathEdited(true);
     } else {
-      const selected = await pickFolder("Choisir le dossier de l’espace de travail");
+      const selected = await pickFolder(t.welcome.pickOpenFolder);
       if (selected) setOpenPath(selected);
     }
     setError(null);
@@ -109,17 +109,17 @@ export function SpaceChoice({
   const primary = (
     <Button type="submit" form={formId} variant="primary" isPending={busy} isDisabled={!ready}>
       {mode === "keep"
-        ? (extraChoice?.submitLabel ?? "Continuer")
+        ? (extraChoice?.submitLabel ?? t.welcome.continue)
         : mode === "create"
-          ? "Créer l’espace"
-          : "Ouvrir l’espace"}
+          ? t.welcome.createSpace
+          : t.welcome.openSpace}
     </Button>
   );
 
   const browseButton = inTauri ? (
     <Row>
       <Button size="sm" onPress={() => void browse()}>
-        Parcourir…
+        {t.welcome.browse}
       </Button>
     </Row>
   ) : null;
@@ -127,7 +127,7 @@ export function SpaceChoice({
   return (
     <>
       <RadioButtonGroup
-        label="Votre espace de travail"
+        label={t.welcome.spaceChoice}
         hideLabel
         value={mode}
         onChange={(value) => select(value as SpaceMode | "keep")}
@@ -137,20 +137,20 @@ export function SpaceChoice({
             {extraChoice.title}
           </RadioButtonGroup.Option>
         ) : null}
-        <RadioButtonGroup.Option value="create" description="Pour commencer de zéro.">
-          Créer un nouvel espace
+        <RadioButtonGroup.Option value="create" description={t.welcome.createNewDescription}>
+          {t.welcome.createNew}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option value="open" description="Un dossier déjà créé avec Alfred.">
-          Ouvrir un espace existant
+        <RadioButtonGroup.Option value="open" description={t.welcome.openExistingDescription}>
+          {t.welcome.openExisting}
         </RadioButtonGroup.Option>
       </RadioButtonGroup>
       <form id={formId} noValidate onSubmit={(event) => void submit(event)}>
         {mode === "create" ? (
           <Stack gap="md">
             <TextInput
-              label="Nom de l’espace"
+              label={t.welcome.spaceName}
               isRequired
-              description="Par exemple « Travail » ou « Maison »."
+              description={t.welcome.spaceNameDescription}
               value={name}
               autoComplete="off"
               autoFocus
@@ -161,7 +161,7 @@ export function SpaceChoice({
             />
             <Stack gap="xs">
               <TextInput
-                label="Dossier"
+                label={t.welcome.folder}
                 isRequired
                 value={shownCreatePath}
                 error={error ?? undefined}
@@ -177,7 +177,7 @@ export function SpaceChoice({
         ) : mode === "open" ? (
           <Stack gap="xs">
             <TextInput
-              label="Dossier de l’espace"
+              label={t.welcome.spaceFolder}
               isRequired
               value={openPath}
               autoFocus

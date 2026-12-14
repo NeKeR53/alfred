@@ -1,6 +1,7 @@
 import { Archive } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
+import { intlLocale } from "../../i18n/format";
 import { invoke } from "../../lib/native";
 import type { Commit, FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -36,8 +37,8 @@ function rowState(state: ConversationState): ConversationState {
 export function lastActivity(at: number, now: number) {
   const date = new Date(at);
   return date.toDateString() === new Date(now).toDateString()
-    ? date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    ? date.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString(intlLocale(), { day: "numeric", month: "short" });
 }
 
 /** État Git d’un dépôt, lu par `agentWorkspace.gitSummary` (repris de `agent_local_git_summary` de OneApp). */

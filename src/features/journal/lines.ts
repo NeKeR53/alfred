@@ -4,6 +4,7 @@
  * détail technique suit en retrait. Lu par l’Historique de la page Activité (`LogViewer`).
  */
 import type { LogLine } from "socle-ui";
+import { localNumber } from "../../i18n/format";
 
 export interface JournalEntry {
   id: number;
@@ -60,7 +61,7 @@ const KIND_LABEL: Record<string, string> = {
   log: "Message",
 };
 
-const numberFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+const numberFormat = localNumber({ maximumFractionDigits: 1 });
 
 export function formatDuration(ms: number | null): string {
   if (ms === null || ms === undefined) return "—";

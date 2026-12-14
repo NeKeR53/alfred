@@ -17,6 +17,7 @@ import {
   pickSaveFile,
 } from "../lib/native";
 import type { AgentSlot } from "./agentSlots";
+import { useAppearanceStore } from "./appearance";
 import { isKnownPage } from "./badges";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
 import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from "./menuZones";
@@ -214,6 +215,7 @@ function notificationActions(identity: FrameIdentity, raw: unknown): Notificatio
 
 export function frameContext(identity: FrameIdentity) {
   const { theme, snapshot } = useShell.getState();
+  const appearance = useAppearanceStore.getState();
   const reference = declaredReference(identity);
   const [module, page] = reference.split("/");
   return {
@@ -226,6 +228,10 @@ export function frameContext(identity: FrameIdentity) {
     surface: snapshot?.settingsPages.some((page) => page.reference === identity.reference) ? "settings" : "section",
     theme,
     accent: snapshot?.accent ?? null,
+    // Thème, langue et taille du texte de l’utilisateur : le cadre les passe à son `SocleProvider` (pageHost.tsx).
+    locale: appearance.locale,
+    textScale: appearance.textScale,
+    socleTheme: appearance.theme ?? null,
     selection: identity.selection ? identity.selection.value : identity.host ? selectionOf(identity.host) : null,
     entry: entryOf(identity),
     params: paramsOf(identity),

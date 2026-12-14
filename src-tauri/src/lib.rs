@@ -92,6 +92,7 @@ mod skill_modules;
 mod skills;
 mod skills_apm;
 mod update_policy;
+mod user_themes;
 mod spaces;
 mod state;
 mod state_refresh;

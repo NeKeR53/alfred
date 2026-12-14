@@ -20,7 +20,9 @@ import { PROVIDER_LABEL } from "../../features/agent/harness/types";
 import { describeMemory } from "../../features/memory/api";
 import { useMemory } from "../../features/memory/MemorySettings";
 import { openOnboarding } from "../../features/setup/Onboarding";
-import { ACCENT_LABEL } from "../../features/space/SpaceSettings";
+import { accentLabel } from "../../features/space/AppearanceSettings";
+import { useT } from "../../i18n";
+import { formatList } from "../../i18n/format";
 import { Row, Stack, Text } from "../../kit";
 import { SETTINGS_SECTION } from "../navigationLayout";
 import { useShell } from "../store";
@@ -31,12 +33,7 @@ import { SpaceChoice } from "./SpaceChoice";
 import { closeWelcome, goToStep, useWelcome, WELCOME_STEPS, type WelcomeStep } from "./store";
 
 /** Les quatre étapes numérotées de l’accueil ; « Bonjour » et « C’est prêt » les encadrent. */
-const NUMBERED_STEPS = [
-  { id: "space", title: "Espace" },
-  { id: "modules", title: "Modules" },
-  { id: "memory", title: "Mémoire" },
-  { id: "basics", title: "Réglages" },
-] as const;
+const NUMBERED_STEPS = ["space", "modules", "memory", "basics"] as const;
 
 /** Écran centré, hors AppShell : le gabarit `OnboardingPage` de Socle (D-581). */
 function Frame({
@@ -52,18 +49,18 @@ function Frame({
   children: ReactNode;
   onClose?: () => void;
 }) {
-  const numbered = NUMBERED_STEPS.some((item) => item.id === step);
+  const t = useT();
+  const numbered = NUMBERED_STEPS.some((item) => item === step);
+  const steps = NUMBERED_STEPS.map((id) => ({ id, title: t.welcome.steps[id] }));
   return (
     <OnboardingPage
       title={title}
       intro={intro}
       progress={
-        numbered && step ? (
-          <ProgressIndicator label="Étapes de l’accueil" steps={NUMBERED_STEPS} current={step} />
-        ) : undefined
+        numbered && step ? <ProgressIndicator label={t.welcome.stepsLabel} steps={steps} current={step} /> : undefined
       }
       onClose={onClose}
-      closeLabel="Fermer l’accueil"
+      closeLabel={t.welcome.close}
     >
       {children}
     </OnboardingPage>
@@ -89,25 +86,24 @@ const next = (step: WelcomeStep) => WELCOME_STEPS[WELCOME_STEPS.indexOf(step) + 
 const previous = (step: WelcomeStep) => WELCOME_STEPS[WELCOME_STEPS.indexOf(step) - 1] ?? "hello";
 
 function BackButton({ step }: { step: WelcomeStep }) {
+  const t = useT();
   return (
     <Button variant="subtle" onPress={() => goToStep(previous(step))}>
-      Retour
+      {t.welcome.back}
     </Button>
   );
 }
 
 function LaterButton({ step }: { step: WelcomeStep }) {
+  const t = useT();
   return (
     <Button variant="subtle" onPress={() => goToStep(next(step))}>
-      Plus tard
+      {t.welcome.later}
     </Button>
   );
 }
 
-function listNames(names: string[]) {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
-}
+const listNames = formatList;
 
 /** « Ouvrir Alfred » : le parcours se ferme ; le premier module importé enchaîne sur sa configuration. */
 function finish() {
@@ -121,68 +117,66 @@ function finish() {
 }
 
 function ReadyStep() {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const theme = useShell((state) => (state.themeFollowsSystem ? "system" : state.theme));
   const imported = useWelcome((state) => state.imported);
   const probes = useHarnesses((state) => state.probes);
   const agents = harnessSummary(probes);
-  const themeLabel = theme === "system" ? "comme votre ordinateur" : theme === "dark" ? "sombre" : "clair";
-  const accent = snapshot?.accent ? ACCENT_LABEL[snapshot.accent as keyof typeof ACCENT_LABEL] : null;
+  const mode =
+    theme === "system" ? t.appearance.modeSystem : theme === "dark" ? t.appearance.modeDark : t.appearance.modeLight;
+  const accent = snapshot?.accent ? accentLabel(t, snapshot.accent) : null;
   const names = imported.map((module) => module.name);
   const memory = useMemory().overview;
 
   return (
-    <Frame title="C’est prêt" intro="Voici ce que nous avons mis en place. Tout se change ensuite dans les Réglages.">
+    <Frame title={t.welcome.readyTitle} intro={t.welcome.readyIntro}>
       <Stack gap="none">
         <PropertyRow
-          label="Espace"
+          label={t.welcome.readySpace}
           value={
             snapshot ? (
               <Stack gap="xs">
-                <span>« {snapshot.name} »</span>
+                <span>{t.welcome.quoted(snapshot.name)}</span>
                 <Code>{snapshot.path}</Code>
               </Stack>
             ) : (
-              "Aucun"
+              t.welcome.none
             )
           }
         />
         <PropertyRow
-          label="Modules"
-          value={
-            names.length === 0
-              ? "Aucun pour l’instant. Vous en trouverez dans Réglages › Marketplace."
-              : `${listNames(names)} ${names.length > 1 ? "sont importés" : "est importé"}.`
-          }
+          label={t.welcome.readyModules}
+          value={names.length === 0 ? t.welcome.noModules : t.welcome.modulesImported(listNames(names), names.length)}
         />
-        <PropertyRow label="Mémoire" value={memory ? describeMemory(memory) : "…"} />
+        <PropertyRow label={t.welcome.readyMemory} value={memory ? describeMemory(memory) : "…"} />
+        <PropertyRow label={t.welcome.readyAppearance} value={t.welcome.appearanceSummary(mode, accent)} />
         <PropertyRow
-          label="Apparence"
-          value={`Thème ${themeLabel}${accent ? `, accent ${accent.toLocaleLowerCase("fr")}` : ""}.`}
-        />
-        <PropertyRow
-          label="Agent"
+          label={t.welcome.readyAgent}
           value={
             agents.connected.length > 0
-              ? `${listNames(agents.connected.map((provider) => PROVIDER_LABEL[provider]))}, ${agents.connected.length > 1 ? "prêts" : "prêt"} à travailler.`
+              ? t.welcome.agentsReady(
+                  listNames(agents.connected.map((provider) => PROVIDER_LABEL[provider])),
+                  agents.connected.length,
+                )
               : agents.installed.length > 0
-                ? `${listNames(agents.installed.map((provider) => PROVIDER_LABEL[provider]))}, à connecter dans un terminal.`
-                : "Aucun pour l’instant. Je le détecterai dès qu’il sera installé."
+                ? t.welcome.agentsToConnect(listNames(agents.installed.map((provider) => PROVIDER_LABEL[provider])))
+                : t.welcome.noAgent
           }
         />
       </Stack>
       {names.length > 0 ? (
         <Text tone="muted">
           {names.length > 1
-            ? `En ouvrant Alfred, je vous guide pour configurer ${names[0]}. ${listNames(names.slice(1))} ${names.length > 2 ? "attendent" : "attend"} dans Réglages › Modules.`
-            : `En ouvrant Alfred, je vous guide pour configurer ${names[0]}.`}
+            ? t.welcome.guideOthers(names[0] ?? "", listNames(names.slice(1)), names.length - 1)
+            : t.welcome.guideFirst(names[0] ?? "")}
         </Text>
       ) : null}
       <Footer
         secondary={<BackButton step="ready" />}
         primary={
           <Button variant="primary" onPress={finish} autoFocus>
-            Ouvrir Alfred
+            {t.welcome.openAlfred}
           </Button>
         }
       />
@@ -192,6 +186,7 @@ function ReadyStep() {
 
 /** Le parcours complet, du premier démarrage ou relancé depuis les Réglages. */
 export function Accueil() {
+  const t = useT();
   const step = useWelcome((state) => state.step);
   const active = useWelcome((state) => state.active);
   const replay = useWelcome((state) => state.replay);
@@ -214,16 +209,12 @@ export function Accueil() {
 
   if (step === "hello") {
     return (
-      <Frame
-        title="Bonjour, je suis Alfred"
-        intro="Je vous aide à assembler votre propre application : des pages, des outils et des réglages, rangés dans un dossier à vous. Nous allons la préparer ensemble en quatre étapes."
-        onClose={onClose}
-      >
+      <Frame title={t.welcome.helloTitle} intro={t.welcome.helloIntro} onClose={onClose}>
         {startupError ? <Alert tone="danger">{startupError}</Alert> : null}
         <Footer
           primary={
             <Button variant="primary" onPress={() => goToStep("space")} autoFocus>
-              Commencer
+              {t.welcome.start}
             </Button>
           }
         />
@@ -233,20 +224,15 @@ export function Accueil() {
 
   if (step === "space") {
     return (
-      <Frame
-        title="Votre espace de travail"
-        intro="C’est le dossier où je range tout ce que nous mettons en place. Vous pourrez en avoir plusieurs."
-        step="space"
-        onClose={onClose}
-      >
+      <Frame title={t.welcome.spaceTitle} intro={t.welcome.spaceIntro} step="space" onClose={onClose}>
         <SpaceChoice
           onOpened={() => goToStep("modules")}
           extraChoice={
             snapshot
               ? {
-                  title: `Garder « ${snapshot.name} »`,
-                  description: "L’espace ouvert en ce moment.",
-                  submitLabel: "Continuer",
+                  title: t.welcome.keepSpace(snapshot.name),
+                  description: t.welcome.keepSpaceDescription,
+                  submitLabel: t.welcome.continue,
                   onSubmit: () => goToStep("modules"),
                 }
               : undefined
@@ -261,12 +247,7 @@ export function Accueil() {
 
   if (step === "modules") {
     return (
-      <Frame
-        title="Vos modules"
-        intro="Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’un marketplace, un dépôt git que votre équipe partage."
-        step="modules"
-        onClose={onClose}
-      >
+      <Frame title={t.welcome.modulesTitle} intro={t.welcome.modulesIntro} step="modules" onClose={onClose}>
         <ModulesStep
           onDone={() => goToStep("memory")}
           footer={(primary) => (
@@ -287,12 +268,7 @@ export function Accueil() {
 
   if (step === "memory") {
     return (
-      <Frame
-        title="Votre mémoire"
-        intro="Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord."
-        step="memory"
-        onClose={onClose}
-      >
+      <Frame title={t.welcome.memoryTitle} intro={t.welcome.memoryIntro} step="memory" onClose={onClose}>
         <MemoryStep
           footer={
             <Footer
@@ -304,7 +280,7 @@ export function Accueil() {
               }
               primary={
                 <Button variant="primary" onPress={() => goToStep("basics")}>
-                  Continuer
+                  {t.welcome.continue}
                 </Button>
               }
             />
@@ -316,12 +292,7 @@ export function Accueil() {
 
   if (step === "basics") {
     return (
-      <Frame
-        title="Quelques réglages"
-        intro="Chacun a déjà une valeur raisonnable : changez seulement ce qui vous importe."
-        step="basics"
-        onClose={onClose}
-      >
+      <Frame title={t.welcome.basicsTitle} intro={t.welcome.basicsIntro} step="basics" onClose={onClose}>
         <BasicsStep
           footer={
             <Footer
@@ -333,7 +304,7 @@ export function Accueil() {
               }
               primary={
                 <Button variant="primary" onPress={() => goToStep("ready")}>
-                  Continuer
+                  {t.welcome.continue}
                 </Button>
               }
             />
@@ -348,14 +319,12 @@ export function Accueil() {
 
 /** Le dernier espace vient d’être fermé : seulement créer ou ouvrir un espace, avec les récents à portée de clic. */
 export function ShortWelcome() {
+  const t = useT();
   const recent = useShell((state) => state.recentSpaces);
   const openSpace = useShell((state) => state.openSpace);
   const startupError = useShell((state) => state.startupError);
   return (
-    <Frame
-      title="Quel espace ouvrir ?"
-      intro="Aucun espace de travail n’est ouvert. Reprenez l’un des vôtres, ou créez-en un."
-    >
+    <Frame title={t.welcome.shortTitle} intro={t.welcome.shortIntro}>
       {startupError ? <Alert tone="danger">{startupError}</Alert> : null}
       <RecentList spaces={recent.slice(0, 5)} open={(path) => openSpace(path, undefined, { existing: true })} />
       <SpaceChoice footer={(primary) => <Footer primary={primary} />} />
@@ -371,6 +340,7 @@ function RecentList({
   spaces: Array<{ path: string; name: string }>;
   open: (path: string) => Promise<void>;
 }) {
+  const t = useT();
   const [failure, setFailure] = useState<{ name: string; message: string } | null>(null);
   if (spaces.length === 0) return null;
   const openSpace = async (path: string) => {
@@ -385,19 +355,19 @@ function RecentList({
   return (
     <Stack gap="sm">
       {failure ? (
-        <Alert tone="danger" title={`« ${failure.name} » ne s’est pas ouvert`} announce>
+        <Alert tone="danger" title={t.welcome.notOpened(failure.name)} announce>
           {failure.message}
         </Alert>
       ) : null}
       <List
-        label="Vos espaces récents"
+        label={t.welcome.recentSpaces}
         selectionMode="none"
         items={spaces.map((space) => ({ id: space.path, title: space.name, subtitle: space.path }))}
         onAction={(path) => void openSpace(path)}
         itemActions={(item) => [
           {
             icon: <FolderOpen size={16} aria-hidden="true" />,
-            label: `Ouvrir l’espace ${item.title}`,
+            label: t.welcome.openSpaceNamed(item.title),
             onPress: () => void openSpace(item.id),
           },
         ]}

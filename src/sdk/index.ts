@@ -2032,6 +2032,11 @@ export interface PageContext {
   /** Où la page est affichée : une section du menu, ou les Réglages (qui ont leur propre style de lignes). */
   surface: "section" | "settings";
   theme: "light" | "dark";
+  /**
+   * Langue de l’interface choisie par l’utilisateur (`fr`, `en`, `es`, `it`, `de`). Les composants de socle-ui la
+   * suivent d’eux-mêmes (libellés, dates, nombres) ; une page qui écrit ses propres textes peut la lire ici.
+   */
+  locale: string;
   /** Pour un panneau : la sélection publiée par la page hôte (`shell.publish`). */
   selection: unknown;
   /**

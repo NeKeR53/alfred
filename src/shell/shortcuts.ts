@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 import { matchesShortcut, type ShortcutKeys } from "socle-ui";
 import { create } from "zustand";
+import { messages } from "../i18n";
 import { invoke } from "../lib/native";
 import { useShell } from "./store";
 
@@ -25,21 +26,33 @@ export const SHORTCUTS = {
 export type ShortcutId = keyof typeof SHORTCUTS;
 export const SHORTCUT_IDS = Object.keys(SHORTCUTS) as ShortcutId[];
 
-/** Combinaisons fixes, que l’utilisateur ne peut pas prendre. */
-export const FIXED_SHORTCUTS: Record<string, string> = {
-  "Mod+F": "Rechercher dans la page",
-  F5: "Actualiser la page",
-  "Mod+C": "Copier",
-  "Mod+X": "Couper",
-  "Mod+V": "Coller",
-  "Mod+A": "Tout sélectionner",
-  "Mod+Z": "Annuler",
-  "Mod+Shift+Z": "Rétablir",
-  "Mod+Y": "Rétablir",
-  "Mod+Enter": "Envoyer le message",
-  "Mod+.": "Panneau de détail",
-  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Mod+${index + 1}`, "Vues ouvertes"])),
+/** Combinaisons fixes, que l’utilisateur ne peut pas prendre : la clé du libellé de chacune. */
+const FIXED_KEYS: Record<string, keyof ReturnType<typeof messages>["shortcuts"]["fixed"]> = {
+  "Mod+F": "find",
+  F5: "refresh",
+  "Mod+C": "copy",
+  "Mod+X": "cut",
+  "Mod+V": "paste",
+  "Mod+A": "selectAll",
+  "Mod+Z": "undo",
+  "Mod+Shift+Z": "redo",
+  "Mod+Y": "redo",
+  "Mod+Enter": "send",
+  "Mod+.": "detail",
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Mod+${index + 1}`, "views" as const])),
 };
+
+/** Libellé d’une combinaison fixe dans la langue de l’interface, ou `undefined`. */
+export function fixedShortcut(keys: string): string | undefined {
+  const key = FIXED_KEYS[keys];
+  return key ? messages().shortcuts.fixed[key] : undefined;
+}
+
+/** Nom et description d’un raccourci dans la langue de l’interface. */
+export function shortcutText(id: ShortcutId): { label: string; description: string | undefined } {
+  const { label, description } = messages().shortcuts.actions[id];
+  return { label, description: description || undefined };
+}
 
 type Custom = Partial<Record<ShortcutId, string | null>>;
 
@@ -97,7 +110,7 @@ export const useShortcutKeys = (id: ShortcutId): string | null => useShortcuts((
 /** L’action qui a déjà cette combinaison, autre que `id`. */
 export function shortcutOwner(keys: string, id: ShortcutId, custom: Custom): string | undefined {
   const other = SHORTCUT_IDS.find((known) => known !== id && shortcutOf(known, custom) === keys);
-  return other ? SHORTCUTS[other].label : FIXED_SHORTCUTS[keys];
+  return other ? shortcutText(other).label : fixedShortcut(keys);
 }
 
 export const isMac = () => {

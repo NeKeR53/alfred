@@ -100,6 +100,8 @@ export class FakeBackend {
   readonly unknown: string[] = [];
   readonly events: Array<{ name: string; payload: unknown }> = [];
   readonly settings = new Map<string, unknown>();
+  /** Thèmes de l’utilisateur, par nom de fichier (sans `.json`) : leur contenu JSON. */
+  readonly themes = new Map<string, string>();
   /** Compteurs des pages (`badge.set`), comme `badges.rs` : une entrée par page, toujours supérieure à zéro. */
   badges: Record<string, number> = {};
   /** Zones du menu (`menu.*`), comme `menu_zones.rs`, sans ses vérifications : une zone par page. */
@@ -519,6 +521,19 @@ export class FakeBackend {
       Object.fromEntries((args.keys as string[]).map((key) => [key, this.settings.get(key) ?? null])),
     "settings.set": (args) => {
       this.settings.set(String(args.key), args.value);
+      return null;
+    },
+    // Thèmes de l’utilisateur (`user_themes.rs`) : un fichier JSON par thème, gardé ici en mémoire.
+    "themes.list": () => ({
+      folder: "/Users/test/Library/Application Support/Alfred/themes",
+      themes: [...this.themes].map(([name, content]) => ({ file: `${name}.json`, content })),
+    }),
+    "themes.save": (args) => {
+      this.themes.set(String(args.name), String(args.content));
+      return null;
+    },
+    "themes.delete": (args) => {
+      this.themes.delete(String(args.name));
       return null;
     },
     "space.restore": () => (this.space && this.lastSpace ? this.#open() : null),

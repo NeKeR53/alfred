@@ -7,6 +7,7 @@
 import { Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, EmptyState, Modal, Table, type TableColumn, useConfirm } from "socle-ui";
+import { intlLocale } from "../../i18n/format";
 import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -19,7 +20,9 @@ export function pageFile(page: Pick<ResolvedPage, "module" | "id">): string {
 
 function when(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString(intlLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 const COLUMNS: TableColumn[] = [

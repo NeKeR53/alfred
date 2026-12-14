@@ -9,9 +9,11 @@ import {
   Activity,
   Bot,
   Gauge,
+  Languages,
   MessageSquare,
   MessageSquarePlus,
   Moon,
+  Palette,
   Play,
   ScrollText,
   Settings,
@@ -23,14 +25,18 @@ import {
   type CommandGroup,
   type CommandItem,
   Modal,
+  SOCLE_LOCALES,
+  SOCLE_THEMES,
   CommandPalette as SoclePalette,
   TextArea,
   useSocle,
 } from "socle-ui";
 import { create } from "zustand";
+import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ResolvedFunction } from "../../lib/types";
+import { useAppearanceStore } from "../../shell/appearance";
 import { NamedIcon, SectionIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
@@ -38,7 +44,8 @@ import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
 import { useAgents } from "../agent/store";
-import { openSettings, settingsTabs } from "../settings/tabs";
+import { buildSettingsTabs, openSettings } from "../settings/tabs";
+import { themeLabel } from "../space/AppearanceSettings";
 
 interface PaletteState {
   open: boolean;
@@ -96,26 +103,27 @@ function template(schema: unknown): string {
 }
 
 function summarize(result: unknown): string {
-  if (result === undefined || result === null) return "Aucun résultat renvoyé.";
+  if (result === undefined || result === null) return messages().palette.noResult;
   const text = typeof result === "string" ? result : JSON.stringify(result, null, 1);
   return text.length > 400 ? `${text.slice(0, 399)}…` : text;
 }
 
 async function runFunction(fn: ResolvedFunction, input: unknown) {
+  const t = messages().palette;
   try {
     const result = await invoke("functions.call", { function: fn.reference, input });
     notify({
       tone: "success",
-      title: `Fonction ${fn.reference} terminée`,
+      title: t.functionDone(fn.reference),
       description: summarize(result),
-      source: "Palette de commandes",
+      source: t.source,
     });
   } catch (error) {
     notify({
       tone: "error",
-      title: `La fonction ${fn.reference} a échoué`,
+      title: t.functionFailed(fn.reference),
       description: error instanceof Error ? error.message : String(error),
-      source: "Palette de commandes",
+      source: t.source,
     });
   }
 }
@@ -130,6 +138,7 @@ function FunctionInput({
   onBack: () => void;
   onRun: (input: unknown) => void;
 }) {
+  const t = useT();
   const formId = useId();
   const [text, setText] = useState(() => template(fn.input));
   const [error, setError] = useState<string>();
@@ -138,7 +147,7 @@ function FunctionInput({
     try {
       onRun(JSON.parse(text));
     } catch {
-      setError("JSON invalide : vérifier les guillemets, virgules et accolades.");
+      setError(t.palette.invalidJson);
     }
   };
   return (
@@ -154,9 +163,9 @@ function FunctionInput({
           }}
         >
           <TextArea
-            label={`Entrée de ${fn.reference}`}
+            label={t.palette.inputOf(fn.reference)}
             isRequired
-            description={`${fn.description ? `${fn.description} ` : ""}Champs requis : ${requiredInputs(fn.input).join(", ")}. Ctrl+Entrée pour lancer.`}
+            description={t.palette.inputHelp(fn.description ?? "", requiredInputs(fn.input).join(", "))}
             value={text}
             minRows={8}
             error={error}
@@ -167,9 +176,9 @@ function FunctionInput({
           />
         </div>
         <Row justify="end">
-          <Button onPress={onBack}>Retour</Button>
+          <Button onPress={onBack}>{t.palette.back}</Button>
           <Button variant="primary" type="submit" form={formId}>
-            Lancer
+            {t.palette.run}
           </Button>
         </Row>
       </Stack>
@@ -194,6 +203,7 @@ export function CommandPalette() {
 }
 
 function FunctionInputModal({ fn }: { fn: ResolvedFunction }) {
+  const t = useT();
   const setInputFor = usePalette((state) => state.setInputFor);
   const setOpen = usePalette((state) => state.setOpen);
   return (
@@ -202,7 +212,7 @@ function FunctionInputModal({ fn }: { fn: ResolvedFunction }) {
       onOpenChange={(next) => {
         if (!next) setInputFor(undefined);
       }}
-      title={`Lancer ${fn.reference}`}
+      title={t.palette.runTitle(fn.reference)}
     >
       <FunctionInput
         fn={fn}
@@ -220,6 +230,11 @@ function FunctionInputModal({ fn }: { fn: ResolvedFunction }) {
 }
 
 function OpenPalette() {
+  const t = useT();
+  const appearance = useAppearanceStore.getState;
+  const locale = useAppearanceStore((state) => state.locale);
+  const themeName = useAppearanceStore((state) => state.themeName);
+  const userThemes = useAppearanceStore((state) => state.userThemes);
   const setOpen = usePalette((state) => state.setOpen);
   const setInputFor = usePalette((state) => state.setInputFor);
   const snapshot = useShell((state) => state.snapshot);
@@ -245,25 +260,25 @@ function OpenPalette() {
   const icon16 = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
   const nextTheme = theme === "dark" ? "light" : "dark";
   const goTo: CommandItem[] = [
-    { id: "aller:agent", label: "Agent", icon: icon16(Bot), onAction: () => shell().setView({ kind: "agent" }) },
+    { id: "aller:agent", label: t.shell.agent, icon: icon16(Bot), onAction: () => shell().setView({ kind: "agent" }) },
     {
       id: "aller:activité",
-      label: "Activité",
-      description: "Automatisations, états, tâches de fond, partages",
+      label: t.shell.activity,
+      description: t.palette.activityDescription,
       icon: icon16(Activity),
       onAction: () => openActivity({ tab: "track" }),
     },
     {
       id: "aller:historique",
-      label: "Activité › Historique",
-      description: "Journal d’exécution",
+      label: t.palette.historyLabel,
+      description: t.palette.historyDescription,
       icon: icon16(ScrollText),
       onAction: () => openActivity({ tab: "history" }),
     },
     ...sections.map((section) => ({
       id: `aller:section:${section.id}`,
       label: section.label,
-      description: "Section",
+      description: t.palette.section,
       icon: <SectionIcon section={section} size={16} />,
       onAction: () => shell().setView({ kind: "section", id: section.id }),
     })),
@@ -278,29 +293,29 @@ function OpenPalette() {
           onAction: () => shell().openPage(page.reference),
         })),
     ),
-    ...settingsTabs.map((tab) => ({
+    ...buildSettingsTabs(t).map((tab) => ({
       id: `aller:réglages:${tab.id}`,
-      label: `Réglages › ${tab.label}`,
+      label: t.palette.settingsItem(tab.label),
       icon: icon16(Settings),
       onAction: () => openSettings(tab.id),
     })),
     ...settingsPages.map((page) => ({
       id: `aller:page:${page.reference}`,
-      label: `Réglages › ${page.title}`,
+      label: t.palette.settingsItem(page.title),
       icon: <NamedIcon name={page.icon} size={16} />,
       onAction: () => shell().openPage(page.reference),
     })),
   ];
   const groups: CommandGroup[] = [
-    { id: "aller", title: "Aller à", items: goTo },
+    { id: "aller", title: t.palette.goTo, items: goTo },
     {
       id: "fonctions",
-      title: "Lancer une fonction",
+      title: t.palette.runFunction,
       items: functions.map((fn) => ({
         id: `fonction:${fn.reference}`,
         label: fn.reference,
         ...(requiredInputs(fn.input).length > 0
-          ? { description: "Entrée requise" }
+          ? { description: t.palette.inputRequired }
           : fn.description
             ? { description: fn.description }
             : {}),
@@ -310,11 +325,11 @@ function OpenPalette() {
     },
     {
       id: "agent",
-      title: "Agent",
+      title: t.palette.agent,
       items: [
         {
           id: "agent:nouvelle",
-          label: "Nouvelle conversation",
+          label: t.palette.newConversation,
           icon: icon16(MessageSquarePlus),
           onAction: () => {
             const agents = useAgents.getState();
@@ -327,7 +342,7 @@ function OpenPalette() {
           id: `agent:conversation:${conversation.id}`,
           // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.
           label: conversationLabel(conversation),
-          description: delegateRole(conversation, headers) ?? "Conversation",
+          description: delegateRole(conversation, headers) ?? t.palette.conversation,
           icon: icon16(MessageSquare),
           onAction: () => {
             void useAgents.getState().open(conversation.id);
@@ -338,12 +353,12 @@ function OpenPalette() {
     },
     {
       id: "diagnostic",
-      title: "Diagnostic",
+      title: t.palette.diagnostic,
       items: [
         {
           id: "diagnostic:performance",
-          label: "Ouvrir le moniteur de performance",
-          description: "Mémoire, DOM, écouteurs, rendus par composant, temps de clic, carte graphique",
+          label: t.palette.performance,
+          description: t.palette.performanceDescription,
           icon: icon16(Gauge),
           onAction: () => usePalette.getState().setMonitor(true),
         },
@@ -351,17 +366,32 @@ function OpenPalette() {
     },
     {
       id: "apparence",
-      title: "Apparence",
+      title: t.palette.appearance,
       items: [
         {
           id: "apparence:theme",
-          label: theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre",
+          label: theme === "dark" ? t.palette.toLight : t.palette.toDark,
           icon: theme === "dark" ? icon16(Sun) : icon16(Moon),
           onAction: () => {
             shell().setTheme(nextTheme);
             socle.setColorScheme(nextTheme);
           },
         },
+        // Chaque langue, écrite dans sa langue : elle se trouve même dans une langue qu’on ne lit pas.
+        ...SOCLE_LOCALES.filter((entry) => entry.id !== locale).map((entry) => ({
+          id: `apparence:langue:${entry.id}`,
+          label: t.palette.language(entry.label),
+          icon: icon16(Languages),
+          onAction: () => void appearance().setLocale(entry.id),
+        })),
+        ...[...SOCLE_THEMES, ...(userThemes ?? []).flatMap((entry) => (entry.theme ? [entry.theme] : []))]
+          .filter((candidate) => candidate.name !== themeName)
+          .map((candidate) => ({
+            id: `apparence:thème:${candidate.name}`,
+            label: t.palette.theme(themeLabel(t, candidate)),
+            icon: icon16(Palette),
+            onAction: () => void appearance().setThemeName(candidate.name),
+          })),
       ],
     },
   ];
@@ -371,7 +401,7 @@ function OpenPalette() {
       isOpen
       onOpenChange={setOpen}
       groups={groups}
-      placeholder="Rechercher une page, une fonction ou une commande…"
+      placeholder={t.palette.placeholder}
       historyKey="alfred"
     />
   );

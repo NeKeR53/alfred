@@ -6,13 +6,14 @@
  */
 import { Activity } from "lucide-react";
 import type { SettingsSection } from "socle-ui";
+import { localDateTime } from "../../i18n/format";
 import { automationActions } from "../activity/actions";
 import { openActivity } from "../activity/open";
 import { badgeOf } from "./model";
 import { useAutomations } from "./store";
 
-const time = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const day = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const time = localDateTime({ hour: "2-digit", minute: "2-digit" });
+const day = localDateTime({ day: "numeric", month: "short" });
 
 /** « 14:42 » aujourd’hui, « 18 nov., 14:42 » avant. */
 export function when(iso: string): string {

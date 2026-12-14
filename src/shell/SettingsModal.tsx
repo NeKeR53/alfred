@@ -18,6 +18,7 @@ import {
   type SettingsSection,
   Stack,
 } from "socle-ui";
+import { messages, useT } from "../i18n";
 import type { ResolvedPage } from "../lib/types";
 import { SETTINGS_SECTION } from "./navigationLayout";
 import { PageFrame } from "./PageFrame";
@@ -69,9 +70,9 @@ function FillRemaining({ children }: { children: ReactNode }) {
 
 function spacePageContent(page: ResolvedPage) {
   return page.agent ? (
-    <EmptyState title="Page à corriger" description="Une page agent se place dans une section du menu." />
+    <EmptyState title={messages().shell.pageToFix} description={messages().shell.agentPageInSettings} />
   ) : page.missing ? (
-    <EmptyState title="Page en cours de création" description="Je n’ai pas encore écrit son contenu." />
+    <EmptyState title={messages().shell.pageInProgress} description={messages().shell.pageNotWrittenShort} />
   ) : (
     <FillRemaining>
       <PageFrame key={page.reference} page={page} kind="page" />
@@ -80,7 +81,7 @@ function spacePageContent(page: ResolvedPage) {
 }
 
 /** Groupes de la navigation : chaque rubrique sans ses sections ; celles de la rubrique ouverte sont ajoutées. */
-function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[]): SettingsGroup[] {
+function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[], spacePages: string): SettingsGroup[] {
   const groups: SettingsGroup[] = [];
   for (const tab of tabs) {
     const category: SettingsCategory = {
@@ -98,7 +99,7 @@ function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[]): SettingsGroup[]
   if (pages.length) {
     groups.push({
       id: SPACE_PAGES,
-      title: "Pages de l’espace de travail",
+      title: spacePages,
       categories: pages.map((page) => ({
         id: page.reference,
         label: page.title,
@@ -177,10 +178,14 @@ export function SettingsModal({
   pages: ResolvedPage[];
   onClose: () => void;
 }) {
+  const t = useT();
   const active = useShell((state) => state.activeTab[SETTINGS_SECTION]);
   const setActiveTab = useShell((state) => state.setActiveTab);
   const visiblePages = useMemo(() => pages.filter((page) => !page.hidden), [pages]);
-  const groups = useMemo(() => buildGroups(tabs, visiblePages), [tabs, visiblePages]);
+  const groups = useMemo(
+    () => buildGroups(tabs, visiblePages, t.shell.spacePages),
+    [tabs, visiblePages, t.shell.spacePages],
+  );
   const ids = groups.flatMap((group) => group.categories.map((category) => category.id));
   const selectedId = active && ids.includes(active) ? active : (ids[0] ?? "");
   const tab = tabs.find((candidate) => candidate.id === selectedId);
@@ -190,7 +195,7 @@ export function SettingsModal({
     <Modal
       isOpen
       size="xl"
-      title="Réglages"
+      title={t.settings.title}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

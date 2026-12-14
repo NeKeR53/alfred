@@ -1,6 +1,8 @@
 import { Download, FolderOpen, FolderX, MoreHorizontal, Upload, type X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../i18n";
+import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -24,33 +26,22 @@ interface BackupSettings {
   copyDir?: string;
 }
 
-const REASON_LABEL: Record<BackupInfo["reason"], string> = {
-  quotidienne: "Quotidienne",
-  migration: "Avant un changement de structure",
-  manuelle: "Manuelle",
-  restauration: "Avant une restauration",
-  import: "Avant un import",
-};
-
 const KEEP_CHOICES = [7, 14, 30, 60];
 
-const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-
 function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date);
+  return formatWith(iso, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} o`;
-  const units = ["Ko", "Mo", "Go"];
+  const [byte, ...units] = messages().backups.sizeUnits;
+  if (bytes < 1024) return `${bytes} ${byte}`;
   let value = bytes / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
-  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)} ${units[unit]}`;
+  return `${formatNumber(value, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
 function errorMessage(error: unknown): string {
@@ -65,17 +56,20 @@ const icon = (Icon: typeof X) => <Icon size={16} aria-hidden="true" />;
 
 type BackupRow = BackupInfo & { when: string; kind: string; weight: string };
 
-const COLUMNS: TableColumn[] = [
-  { id: "when", label: "Date", width: 170 },
-  { id: "kind", label: "Type" },
-  { id: "weight", label: "Taille", width: 90, align: "end" },
-];
+function columns(t: AlfredMessages): TableColumn[] {
+  return [
+    { id: "when", label: t.backups.columns.when, width: 170 },
+    { id: "kind", label: t.backups.columns.kind },
+    { id: "weight", label: t.backups.columns.weight, width: 90, align: "end" },
+  ];
+}
 
 /**
  * Sauvegardes des données des modules (base et fichiers, hors de l’historique git) : réglages, liste des copies,
  * restauration de tout l’espace de travail ou d’un module, export et import des données d’un module.
  */
 export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
+  const t = useT();
   const [backups, setBackups] = useLastKnown<BackupInfo[] | undefined>("sauvegardes/liste", undefined);
   const [settings, setSettings] = useLastKnown<BackupSettings | undefined>("sauvegardes/reglages", undefined);
   const [error, setError] = useState<string>();
@@ -122,12 +116,12 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
     try {
       await changeSettings(next);
     } catch (failure) {
-      notify({ title: "Le réglage n’a pas été changé", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.backups.notChanged, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const chooseCopyDir = async () => {
-    const dir = await pickFolder("Dossier où recopier les sauvegardes");
+    const dir = await pickFolder(t.backups.copyDirPick);
     if (dir) await changeOrReport({ copyDir: dir });
   };
 
@@ -135,41 +129,39 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
     try {
       const backup = await invoke<BackupInfo>("backups.create");
       notify({
-        title: "Sauvegarde faite",
-        description: backup.copyError ? `La copie dans le dossier choisi a échoué : ${backup.copyError}` : undefined,
+        title: t.backups.done,
+        description: backup.copyError ? t.backups.copyFailed(backup.copyError) : undefined,
         tone: backup.copyError ? "warning" : "success",
       });
       await load();
     } catch (failure) {
-      notify({ title: "La sauvegarde a échoué", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.backups.failed, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const restore = async (backup: BackupInfo, target?: string) => {
-    const what = target ? `les données du module « ${nameOf(target)} »` : "toutes les données des modules";
+    const what = target ? t.backups.moduleData(nameOf(target)) : t.backups.allData;
     const accepted = await confirm({
-      title: `Restaurer ${what} au ${formatDate(backup.createdAt)} ?`,
-      message: target
-        ? "Les tables et les fichiers de ce module reviennent à leur état de cette sauvegarde ; les autres modules ne changent pas. Alfred sauvegarde d’abord l’état actuel, que vous pourrez restaurer à son tour."
-        : "Les tables et les fichiers de tous les modules reviennent à leur état de cette sauvegarde. Alfred sauvegarde d’abord l’état actuel, que vous pourrez restaurer à son tour.",
-      confirmLabel: "Restaurer",
+      title: t.backups.restoreTitle(what, formatDate(backup.createdAt)),
+      message: target ? t.backups.restoreModuleMessage : t.backups.restoreAllMessage,
+      confirmLabel: t.backups.restore,
       tone: "danger",
     });
     if (!accepted) return;
     try {
       await invoke("backups.restore", { id: backup.id, ...(target ? { module: target } : {}) });
-      notify({ title: "Données restaurées", description: formatDate(backup.createdAt), tone: "success" });
+      notify({ title: t.backups.restored, description: formatDate(backup.createdAt), tone: "success" });
       await load();
     } catch (failure) {
-      notify({ title: "La restauration a échoué", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.backups.restoreFailed, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const remove = async (backup: BackupInfo) => {
     const accepted = await confirm({
-      title: `Supprimer la sauvegarde du ${formatDate(backup.createdAt)} ?`,
-      message: "Elle ne pourra plus être restaurée. Les copies déjà faites dans le dossier choisi restent.",
-      confirmLabel: "Supprimer",
+      title: t.backups.deleteTitle(formatDate(backup.createdAt)),
+      message: t.backups.deleteMessage,
+      confirmLabel: t.backups.delete,
       tone: "danger",
     });
     if (!accepted) return;
@@ -177,28 +169,27 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
       await invoke("backups.delete", { id: backup.id });
       await load();
     } catch (failure) {
-      notify({ title: "La sauvegarde n’a pas été supprimée", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.backups.notDeleted, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const importModule = async (module: string) => {
     setTransfer(undefined);
-    const path = await pickFile("Importer des données dans le module");
+    const path = await pickFile(t.backups.importPick);
     if (!path) return;
     const accepted = await confirm({
-      title: `Remplacer les données du module « ${nameOf(module)} » ?`,
-      message:
-        "Les lignes et les fichiers actuels du module sont remplacés par ceux du fichier. Alfred sauvegarde d’abord l’état actuel.",
-      confirmLabel: "Importer",
+      title: t.backups.importTitle(nameOf(module)),
+      message: t.backups.importMessage,
+      confirmLabel: t.backups.import,
       tone: "danger",
     });
     if (!accepted) return;
     try {
       await invoke("backups.importModule", { module, path });
-      notify({ title: "Données importées", description: nameOf(module), tone: "success" });
+      notify({ title: t.backups.imported, description: nameOf(module), tone: "success" });
       await useShell.getState().refresh();
     } catch (failure) {
-      notify({ title: "L’import a échoué", description: errorMessage(failure), tone: "error" });
+      notify({ title: t.backups.importFailed, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -206,43 +197,41 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
   const rows: BackupRow[] = (backups ?? []).map((backup) => ({
     ...backup,
     when: formatDate(backup.createdAt),
-    kind: backup.note ? `${REASON_LABEL[backup.reason]} (${backup.note})` : REASON_LABEL[backup.reason],
+    kind: backup.note ? `${t.backups.reasons[backup.reason]} (${backup.note})` : t.backups.reasons[backup.reason],
     weight: formatSize(backup.size),
   }));
 
   return {
     id: "backups",
-    title: "Sauvegardes",
-    description:
-      "Les données des modules (leurs tables et leurs fichiers) ne font pas partie de l’historique. Alfred les copie chaque jour et avant chaque changement de structure d’un module.",
+    title: t.backups.title,
+    description: t.backups.description,
     actions: [
-      { id: "create", label: "Sauvegarder maintenant", primary: true, onPress: backupNow },
-      { id: "reload", label: "Actualiser les sauvegardes", kind: "refresh", onPress: load },
+      { id: "create", label: t.backups.now, primary: true, onPress: backupNow },
+      { id: "reload", label: t.backups.reload, kind: "refresh", onPress: load },
     ],
     settings: [
       {
         id: "keep",
         type: "select",
-        label: "Copies quotidiennes gardées",
-        description: "Les plus anciennes sont supprimées au fur et à mesure.",
+        label: t.backups.keep,
+        description: t.backups.keepDescription,
         value: String(keep),
         isDisabled: !settings,
         width: "sm",
         options: [...new Set([...KEEP_CHOICES, keep])]
           .sort((a, b) => a - b)
-          .map((days) => ({ id: String(days), label: `${days} jours` })),
+          .map((days) => ({ id: String(days), label: t.backups.days(days) })),
         onChange: (value) => changeSettings({ keep: Number(value) }),
       },
       {
         id: "copy",
         type: "item",
-        label: "Copie dans un dossier",
-        description:
-          settings?.copyDir ?? "Recopiez chaque sauvegarde ailleurs : un disque externe, un dossier synchronisé.",
+        label: t.backups.copy,
+        description: settings?.copyDir ?? t.backups.copyDescription,
         actions: [
           {
             id: "choose",
-            label: settings?.copyDir ? "Changer de dossier…" : "Choisir un dossier…",
+            label: settings?.copyDir ? t.backups.changeFolder : t.backups.chooseFolder,
             icon: icon(FolderOpen),
             isHidden: !inTauri,
             isDisabled: !settings,
@@ -250,7 +239,7 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
           },
           {
             id: "stop",
-            label: "Ne plus recopier les sauvegardes",
+            label: t.backups.stopCopy,
             icon: icon(FolderX),
             isHidden: !settings?.copyDir,
             onPress: () => changeOrReport({ copyDir: "" }),
@@ -262,11 +251,21 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
             {
               id: "module-data",
               type: "item" as const,
-              label: "Données d’un module",
-              description: "Pour les passer dans un autre espace ou sur un autre ordinateur.",
+              label: t.backups.moduleDataTitle,
+              description: t.backups.moduleDataDescription,
               actions: [
-                { id: "export", label: "Exporter…", icon: icon(Download), onPress: () => setTransfer("export") },
-                { id: "import", label: "Importer…", icon: icon(Upload), onPress: () => setTransfer("import") },
+                {
+                  id: "export",
+                  label: t.backups.exportAction,
+                  icon: icon(Download),
+                  onPress: () => setTransfer("export"),
+                },
+                {
+                  id: "import",
+                  label: t.backups.importAction,
+                  icon: icon(Upload),
+                  onPress: () => setTransfer("import"),
+                },
               ],
             },
           ]
@@ -275,34 +274,34 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
     content: (
       <>
         {error ? (
-          <Alert announce tone="danger" title="Les sauvegardes n’ont pas pu être lues">
+          <Alert announce tone="danger" title={t.backups.unreadable}>
             {error}
           </Alert>
         ) : null}
         <Table
-          label="Sauvegardes de l’espace de travail"
-          columns={COLUMNS}
+          label={t.backups.table}
+          columns={columns(t)}
           rows={rows}
           density="compact"
           isLoading={loading && backups === undefined}
           rowActions={(backup) => [
             {
               icon: icon(MoreHorizontal),
-              label: `Actions de la sauvegarde du ${backup.when}`,
+              label: t.backups.rowActions(backup.when),
               menu: (
                 <>
-                  <DropdownMenu.Section title="Restaurer">
-                    <DropdownMenu.Item label="Toutes les données" onAction={() => void restore(backup)} />
+                  <DropdownMenu.Section title={t.backups.restoreSection}>
+                    <DropdownMenu.Item label={t.backups.everything} onAction={() => void restore(backup)} />
                     {backup.modules.map((saved) => (
                       <DropdownMenu.Item
                         key={saved.id}
-                        label={`Seulement « ${nameOf(saved.id)} »`}
+                        label={t.backups.only(nameOf(saved.id))}
                         onAction={() => void restore(backup, saved.id)}
                       />
                     ))}
                   </DropdownMenu.Section>
                   <DropdownMenu.Separator />
-                  <DropdownMenu.Item label="Supprimer la sauvegarde" danger onAction={() => void remove(backup)} />
+                  <DropdownMenu.Item label={t.backups.deleteBackup} danger onAction={() => void remove(backup)} />
                 </>
               ),
             },

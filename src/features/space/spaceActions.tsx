@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Button, Checkbox, Code, Modal, TextInput, useConfirm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
@@ -43,7 +44,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
       return true;
     } catch (failure) {
       notify({
-        title: "L’espace de travail n’a pas pu être ouvert",
+        title: messages().spaceActions.openFailed,
         description: errorMessage(failure),
         tone: "error",
       });
@@ -58,7 +59,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
       setDialog({ mode: "open" });
       return;
     }
-    const path = await pickFolder("Choisir le dossier de l’espace de travail");
+    const path = await pickFolder(messages().spaceActions.pickFolder);
     if (path) await open(path);
   };
 
@@ -68,10 +69,10 @@ export function useSpaceActions(onDialogClosed?: () => void) {
       const shell = useShell.getState();
       shell.renameRecent(space.path, result.name);
       if (shell.snapshot?.path === space.path) await shell.refresh();
-      notify({ title: "Espace de travail renommé", description: `« ${result.name} »`, tone: "success" });
+      notify({ title: messages().spaceActions.renamed, description: `« ${result.name} »`, tone: "success" });
       return true;
     } catch (failure) {
-      notify({ title: "L’espace de travail n’a pas été renommé", description: errorMessage(failure), tone: "error" });
+      notify({ title: messages().spaceActions.renameFailed, description: errorMessage(failure), tone: "error" });
       return false;
     }
   };
@@ -85,10 +86,11 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     const isOpen = space.path === shell.snapshot?.path;
     const others = shell.recentSpaces.filter((candidate) => candidate.path !== space.path);
     const choice = { trash: false };
+    const t = messages().spaceActions;
     const confirmed = await confirm({
-      title: `Supprimer l’espace de travail « ${space.name} » ?`,
+      title: t.deleteTitle(space.name),
       tone: "danger",
-      confirmLabel: "Supprimer",
+      confirmLabel: messages().common.delete,
       message: (
         <RemoveMessage
           space={space}
@@ -101,7 +103,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     });
     if (!confirmed) return;
     if (isOpen) {
-      if (!(await confirmLeaving(others[0]?.name ?? "l’accueil", confirm))) return;
+      if (!(await confirmLeaving(others[0]?.name ?? t.home, confirm))) return;
       setBusy(true);
       try {
         let opened = false;
@@ -117,7 +119,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
         if (!opened) await useShell.getState().closeSpace();
       } catch (failure) {
         notify({
-          title: "L’espace de travail n’a pas été supprimé",
+          title: t.deleteFailed,
           description: errorMessage(failure),
           tone: "error",
         });
@@ -129,8 +131,8 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     useShell.getState().forgetSpace(space.path);
     if (!choice.trash) {
       notify({
-        title: `« ${space.name} » est retiré de la liste`,
-        description: "Son dossier reste en place : vous pouvez le rouvrir avec « Ouvrir un autre dossier… ».",
+        title: t.forgotten(space.name),
+        description: t.forgottenDescription,
         tone: "success",
       });
       return;
@@ -138,14 +140,14 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     try {
       await invoke("spaces.trash", { path: space.path });
       notify({
-        title: `« ${space.name} » est à la corbeille`,
-        description: "Son dossier se récupère depuis la corbeille du système.",
+        title: t.trashed(space.name),
+        description: t.trashedDescription,
         tone: "success",
       });
     } catch (failure) {
       notify({
-        title: "Le dossier n’a pas été mis à la corbeille",
-        description: `${errorMessage(failure)} L’espace est retiré de la liste ; son dossier reste en place.`,
+        title: t.trashFailed,
+        description: t.trashFailedDescription(errorMessage(failure)),
         tone: "error",
       });
     }
@@ -191,17 +193,12 @@ function RemoveMessage({
   onTrashChange: (trash: boolean) => void;
 }) {
   const [trash, setTrash] = useState(false);
+  const t = useT().spaceActions;
   return (
     <Stack gap="sm">
       <Text>
-        {trash
-          ? "L’espace de travail est retiré de la liste et son dossier part à la corbeille du système, d’où il se récupère."
-          : "L’espace de travail est retiré de la liste d’Alfred. Son dossier reste en place : rien n’est effacé."}
-        {next === null
-          ? " C’est l’espace ouvert : Alfred revient à l’accueil."
-          : next
-            ? ` C’est l’espace ouvert : Alfred passe sur « ${next} ».`
-            : ""}
+        {trash ? t.removeTrash : t.removeKeep}
+        {next === null ? t.removeOpenHome : next ? t.removeOpenNext(next) : ""}
       </Text>
       <Checkbox
         isSelected={trash}
@@ -210,7 +207,7 @@ function RemoveMessage({
           onTrashChange(checked);
         }}
       >
-        Mettre aussi le dossier à la corbeille
+        {t.alsoTrash}
       </Checkbox>
       <Code>{space.path}</Code>
     </Stack>
@@ -222,12 +219,6 @@ function parentOf(path: string) {
   const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return index >= 0 ? path.slice(0, index + 1) : "";
 }
-
-const DIALOG_TEXT = {
-  create: { title: "Créer un espace de travail", submit: "Créer l’espace de travail", pending: "Ouverture…" },
-  open: { title: "Ouvrir un espace de travail", submit: "Ouvrir l’espace de travail", pending: "Ouverture…" },
-  rename: { title: "Renommer l’espace de travail", submit: "Renommer", pending: "Renommage…" },
-} as const;
 
 /**
  * Créer un espace (un nom, un dossier), en ouvrir un en écrivant son chemin quand le sélecteur de dossiers n’est pas
@@ -249,6 +240,8 @@ export function SpaceDialog({
   onClose: () => void;
 }) {
   const formId = useId();
+  const all = useT();
+  const t = all.spaceActions;
   const parent = parentOf(near);
   const [name, setName] = useState(initialName);
   const [nameError, setNameError] = useState<string>();
@@ -256,14 +249,14 @@ export function SpaceDialog({
   const [pathEdited, setPathEdited] = useState(mode === "open");
   const [busy, setBusy] = useState(false);
   const shownPath = pathEdited ? path : name.trim() ? `${parent}${name.trim()}` : "";
-  const text = DIALOG_TEXT[mode];
+  const text = t.dialog[mode];
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     if (mode === "rename") {
       if (!name.trim()) {
-        setNameError("Saisissez le nom de l’espace de travail.");
+        setNameError(t.nameRequired);
         return;
       }
       if (name.trim() === initialName) {
@@ -280,9 +273,7 @@ export function SpaceDialog({
   };
 
   const browse = async () => {
-    const selected = await pickFolder(
-      mode === "create" ? "Choisir où créer l’espace de travail" : "Choisir le dossier de l’espace de travail",
-    );
+    const selected = await pickFolder(mode === "create" ? t.pickParent : t.pickFolder);
     if (!selected) return;
     const separator = selected.includes("\\") ? "\\" : "/";
     setPath(mode === "create" && name.trim() ? `${selected}${separator}${name.trim()}` : selected);
@@ -301,7 +292,7 @@ export function SpaceDialog({
       footer={
         <>
           <Button isDisabled={busy} onPress={onClose}>
-            Annuler
+            {all.common.cancel}
           </Button>
           <Button
             variant="primary"
@@ -319,15 +310,13 @@ export function SpaceDialog({
         <Stack gap="md">
           {mode !== "open" ? (
             <TextInput
-              label="Nom"
+              label={t.name}
               isRequired
               value={name}
               autoComplete="off"
               autoFocus
               error={nameError}
-              description={
-                mode === "rename" ? "Le nom affiché dans le menu de gauche. Le dossier ne change pas." : undefined
-              }
+              description={mode === "rename" ? t.renameDescription : undefined}
               onChange={(value) => {
                 setName(value);
                 setNameError(undefined);
@@ -337,16 +326,12 @@ export function SpaceDialog({
           {mode !== "rename" ? (
             <Stack gap="xs">
               <TextInput
-                label="Dossier"
+                label={t.folder}
                 isRequired
                 value={shownPath}
                 autoComplete="off"
                 autoFocus={mode === "open"}
-                description={
-                  mode === "create"
-                    ? "Un dossier nouveau ou vide. Je l’ouvre aussitôt, avec ses modules et ses pages."
-                    : "Le dossier d’un espace de travail existant. Je l’ouvre aussitôt, avec ses modules et ses pages."
-                }
+                description={mode === "create" ? t.createDescription : t.openDescription}
                 onChange={(value) => {
                   setPath(value);
                   setPathEdited(true);
@@ -355,7 +340,7 @@ export function SpaceDialog({
               {inTauri ? (
                 <Row>
                   <Button size="sm" onPress={() => void browse()}>
-                    Parcourir…
+                    {t.browse}
                   </Button>
                 </Row>
               ) : null}

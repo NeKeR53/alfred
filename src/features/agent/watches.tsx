@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { Alert } from "socle-ui";
+import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -85,7 +86,7 @@ function useWatches(conversationId: string): AgentWatch[] {
 }
 
 const time = (ms: number) =>
-  new Date(ms).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(ms).toLocaleString(intlLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 /** « Relance à la fin de … · au plus tard … », au-dessus de la saisie : un `Alert` par relance, qu’on peut annuler. */
 export function WatchLines({ conversationId }: { conversationId: string }) {

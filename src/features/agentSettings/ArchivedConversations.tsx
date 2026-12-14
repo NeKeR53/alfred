@@ -7,6 +7,7 @@
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { List, SettingsPage, type SettingsSection, useConfirm } from "socle-ui";
+import { localDateTime } from "../../i18n/format";
 import { notify } from "../../shell/notifications";
 import { useComposerDrafts } from "../agent/drafts";
 import { PROVIDER_LABEL } from "../agent/harness";
@@ -14,7 +15,7 @@ import type { ConversationHeader } from "../agent/model";
 import { useAgents } from "../agent/store";
 
 /** « 4 nov. 2026, 09:12 », comme `formatDateTime` de OneApp. */
-const dateTime = new Intl.DateTimeFormat("fr-FR", {
+const dateTime = localDateTime({
   day: "numeric",
   month: "short",
   year: "numeric",

@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { Accordion, Badge, Button, Link, PageSection, Select, Separator } from "socle-ui";
 import { ALL_PROVIDERS, checkHarnesses, type Probe, useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL, type Provider } from "../../features/agent/harness/types";
+import { CUSTOM, useAppearance } from "../../features/space/AppearanceSettings";
 import { describeSource, useModelSource } from "../../features/space/ModelSourceSection";
-import { ACCENT_OPTIONS, THEME_OPTIONS, useAppearance } from "../../features/space/SpaceSettings";
+import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import { notify } from "../notifications";
@@ -13,11 +14,14 @@ export const AGENT_INSTALL_URL = "https://code.claude.com/docs/fr/setup";
 
 /** État d’un harnais en une étiquette, comme dans Réglages › Agent. */
 function HarnessBadge({ probe }: { probe: Probe | undefined }) {
-  if (!probe || probe.status === "loading") return <Badge tone="pending">Vérification…</Badge>;
-  if (probe.status === "error") return <Badge>État inconnu</Badge>;
-  if (!probe.value.installed) return <Badge>Non installé</Badge>;
-  if (probe.value.loggedIn === false) return <Badge tone="pending">Non connecté</Badge>;
-  return <Badge tone="success">{probe.value.loggedIn === true ? "Installé et connecté" : "Installé"}</Badge>;
+  const t = useT();
+  if (!probe || probe.status === "loading") return <Badge tone="pending">{t.welcome.checking}</Badge>;
+  if (probe.status === "error") return <Badge>{t.welcome.unknownState}</Badge>;
+  if (!probe.value.installed) return <Badge>{t.welcome.notInstalled}</Badge>;
+  if (probe.value.loggedIn === false) return <Badge tone="pending">{t.welcome.notConnected}</Badge>;
+  return (
+    <Badge tone="success">{probe.value.loggedIn === true ? t.welcome.installedConnected : t.welcome.installed}</Badge>
+  );
 }
 
 /** Harnais installés et connectés, d’après la dernière vérification. */
@@ -39,16 +43,17 @@ export function harnessSummary(probes: Partial<Record<Provider, Probe>>): {
 }
 
 function AgentSection() {
+  const t = useT();
   const probes = useHarnesses((state) => state.probes);
   const { checking, installed } = harnessSummary(probes);
   return (
     <PageSection
-      title="Agent"
-      description="Je m’appuie sur un agent de code installé sur cet ordinateur pour écrire vos pages."
+      title={t.welcome.agent}
+      description={t.welcome.agentDescription}
       actions={[
         {
           id: "verifier",
-          label: "Vérifier à nouveau",
+          label: t.welcome.checkAgain,
           primary: true,
           isDisabled: checking,
           onPress: () => void checkHarnesses(),
@@ -57,7 +62,7 @@ function AgentSection() {
     >
       {checking && installed.length === 0 ? (
         <Row justify="between">
-          <Text>Agents de code</Text>
+          <Text>{t.welcome.codeAgents}</Text>
           <HarnessBadge probe={undefined} />
         </Row>
       ) : installed.length > 0 ? (
@@ -73,7 +78,7 @@ function AgentSection() {
                 </Row>
                 {disconnected ? (
                   <Text size="meta" tone="muted">
-                    {`Connectez-vous à ${PROVIDER_LABEL[provider]} dans un terminal pour que je puisse l’utiliser.`}
+                    {t.welcome.connectIn(PROVIDER_LABEL[provider])}
                   </Text>
                 ) : null}
               </Stack>
@@ -82,10 +87,10 @@ function AgentSection() {
         </Stack>
       ) : (
         <Stack gap="xs">
-          <Text>Aucun agent n’est installé : Claude Code, Codex ou OpenCode.</Text>
+          <Text>{t.welcome.noAgentInstalled}</Text>
           <Text tone="muted">
-            Installez-en un puis connectez-vous dans un terminal ; je le détecterai tout seul.{" "}
-            <Link onPress={() => void openExternal(AGENT_INSTALL_URL)}>Comment l’installer</Link>
+            {t.welcome.installHint}{" "}
+            <Link onPress={() => void openExternal(AGENT_INSTALL_URL)}>{t.welcome.howToInstall}</Link>
           </Text>
         </Stack>
       )}
@@ -95,28 +100,29 @@ function AgentSection() {
 
 /** Mode clair ou sombre et couleur d’accent, comme dans Réglages › Apparence. */
 function AppearanceBlock() {
+  const t = useT();
   const appearance = useAppearance();
   return (
-    <PageSection title="Apparence" description="S’applique tout de suite.">
+    <PageSection title={t.welcome.appearance} description={t.welcome.appearanceDescription}>
       <Row gap="md" wrap>
         <Select
-          label="Mode"
+          label={t.appearance.mode}
           width="md"
           value={appearance.scheme}
-          options={THEME_OPTIONS}
+          options={appearance.schemeOptions}
           onChange={(id) => id && appearance.changeScheme(id)}
         />
         {appearance.hasSpace ? (
           <Select
-            label="Couleur d’accent"
+            label={t.appearance.accent}
             width="md"
             value={appearance.accent}
-            options={ACCENT_OPTIONS}
+            options={appearance.accentOptions.filter((option) => option.id !== CUSTOM)}
             onChange={(id) =>
               id &&
               void appearance.changeAccent(id).catch((failure) =>
                 notify({
-                  title: "La couleur d’accent n’a pas été changée",
+                  title: t.welcome.accentNotChanged,
                   description: failure instanceof Error ? failure.message : String(failure),
                   tone: "error",
                 }),
@@ -131,19 +137,15 @@ function AppearanceBlock() {
 
 /** Le miroir de l’entreprise pour les modèles locaux, replié : la source en une phrase et « Modifier… ». */
 function ModelSourceBlock() {
+  const t = useT();
   const { source, error, edit } = useModelSource();
   return (
     <Stack gap="sm">
-      <Text tone="muted">
-        Si votre entreprise ne laisse pas joindre Hugging Face, indiquez ici l’adresse de son miroir et, au besoin, un
-        jeton. Je l’utiliserai pour télécharger les modèles locaux.
-      </Text>
-      <Text>
-        {error ? `La source des modèles n’a pas pu être lue : ${error}` : source ? describeSource(source) : "…"}
-      </Text>
+      <Text tone="muted">{t.welcome.modelSourceHelp}</Text>
+      <Text>{error ? t.welcome.modelSourceError(error) : source ? describeSource(source) : "…"}</Text>
       <Row>
         <Button size="sm" isDisabled={!source} onPress={() => void edit()}>
-          Modifier la source des modèles…
+          {t.welcome.editModelSource}
         </Button>
       </Row>
     </Stack>
@@ -155,6 +157,7 @@ function ModelSourceBlock() {
  * par défaut et s’applique tout de suite ; rien ne se télécharge ni ne s’installe ici.
  */
 export function BasicsStep({ footer }: { footer: ReactNode }) {
+  const t = useT();
   return (
     <>
       <Stack gap="md">
@@ -162,13 +165,13 @@ export function BasicsStep({ footer }: { footer: ReactNode }) {
         <Separator />
         <AgentSection />
         <Separator />
-        <Accordion title="Réseau d’entreprise (facultatif)">
+        <Accordion title={t.welcome.companyNetwork}>
           <ModelSourceBlock />
         </Accordion>
         <Separator />
-        <PageSection title="Voix" description="Dicter vos demandes et m’entendre répondre.">
+        <PageSection title={t.welcome.voice} description={t.welcome.voiceDescription}>
           <Text size="meta" tone="muted">
-            Facultatif : vous l’activerez quand vous voudrez, dans Réglages › Voix. Rien n’est téléchargé maintenant.
+            {t.welcome.voiceLater}
           </Text>
         </PageSection>
       </Stack>

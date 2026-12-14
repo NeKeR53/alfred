@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 2.11.0
+### Catalogue de socle-ui 2.12.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -463,6 +463,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `VisuallyHidden` | Composant | Un texte pour les lecteurs d'écran seulement : une légende de groupe, une annonce de changement. | `docs/alfred/socle/specs/VisuallyHidden.md` |
 | `ActionBar` | Pattern | Une app décrit ses actions par des données (`Action`). `ActionBar` les dessine selon la zone où elle se trouve : bouton à texte, bouton-icône ou entrée du menu « … ». La page ne choisit aucun bouton. Les gabarits (ListPage, DetailPage, Drawer) s'appuient sur ce modèle. | `docs/alfred/socle/specs/ActionBar.md` |
 | `Drawer` | Pattern | Contenu du panneau de détail d'AppShell (D-018) : les propriétés et les réglages de l'élément sélectionné, rangés en sections. Il se place dans la zone droite d'un `Workspace`, seul ou dans un onglet (D-598), ou dans le slot `detail` d'AppShell. | `docs/alfred/socle/specs/Drawer.md` |
+| `ThemeEditor` | Pattern | Composer un thème d'utilisateur à partir d'un thème prêt (`SOCLE_THEMES`, D-633), avec un aperçu en direct. Se place dans une page de réglages (« Apparence ») ou une modale. L'app garde le thème, l'enregistre (`serializeTheme`) et l'applique (`SocleProvider theme`). | `docs/alfred/socle/specs/ThemeEditor.md` |
 | `Workspace` | Pattern | Composer une page en **zones** : un centre, une zone à droite, une zone en bas. Chaque zone a un en-tête facultatif (onglets ou titre à gauche, actions à droite) et un contenu libre. L'app, ou son IA, choisit ce qu'elle met où : la conversation au centre et l'aperçu d'un document à droite, des terminaux en bas, une liste au centre et le détail de l'élément choisi à droite. | `docs/alfred/socle/specs/Workspace.md` |
 | `ChatPage` | Gabarit | Gabarit d'une page de chat avec un agent, dans la zone `main` d'AppShell ou dans une fenêtre à part : barre d'outils, relevé (`ChatTranscript`), puis un pied aligné sur la colonne de 760 px du relevé (alertes, plan de l'agent, question de l'agent, saisie, options). Il porte la zone de dépôt de fichiers de toute la page (D-382). | `docs/alfred/socle/specs/ChatPage.md` |
 | `DetailPage` | Gabarit | Gabarit de la zone `main` d'AppShell pour un élément ouvert en entier : une demande, une facture, un document. Il montre le contenu principal de l'élément, en sections. | `docs/alfred/socle/specs/DetailPage.md` |

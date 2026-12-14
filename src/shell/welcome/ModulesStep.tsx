@@ -8,6 +8,8 @@ import {
   marketplaceApi,
 } from "../../features/modules/api";
 import { LoadingRows } from "../../features/space/SpaceSettings";
+import { type AlfredMessages, messages, useT } from "../../i18n";
+import { formatList } from "../../i18n/format";
 import { Stack, Text } from "../../kit";
 import { useShell } from "../store";
 import { useWelcome } from "./store";
@@ -23,43 +25,40 @@ interface Offer {
 const keyOf = (offer: Offer) => `${offer.marketplace.id}/${offer.module.id}`;
 
 /** Ce qui empêche d’importer ce module, ou `null`. */
-function unavailable(module: CatalogModule): string | null {
-  if (module.error) return "Illisible";
+function unavailable(t: AlfredMessages, module: CatalogModule): string | null {
+  if (module.error) return t.welcome.unreadable;
   if (module.installed || module.own) return null;
-  if (module.conflict) return "Un module du même nom est déjà là";
+  if (module.conflict) return t.welcome.conflict;
   if (module.blocked) return module.blocked;
   return null;
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
-
 /** Les accès d’un module en une ligne : les comptes par leur nom, le reste compté par genre. */
 export function accessSummary(module: CatalogModule): string | null {
+  const t = messages().welcome;
   const accesses = catalogAccesses(module);
   const of = (kind: string) => accesses.filter((access) => access.kind === kind);
   const parts = [
     of("client").length
-      ? `${of("client").length > 1 ? "comptes" : "compte"} ${listNames(of("client").map((access) => access.label))}`
+      ? t.accessAccounts(of("client").length, listNames(of("client").map((access) => access.label)))
       : null,
-    of("module").length ? `utilise ${listNames(of("module").map((access) => access.id))}` : null,
-    of("tables").length ? `lit les données de ${listNames(of("tables").map((access) => access.id))}` : null,
-    of("tool").length ? count(of("tool").length, "action pour l’agent", "actions pour l’agent") : null,
-    of("schedule").length ? count(of("schedule").length, "relevé planifié", "relevés planifiés") : null,
-    of("webhook").length ? count(of("webhook").length, "webhook", "webhooks") : null,
+    of("module").length ? t.accessUses(listNames(of("module").map((access) => access.id))) : null,
+    of("tables").length ? t.accessReads(listNames(of("tables").map((access) => access.id))) : null,
+    of("tool").length ? t.accessTools(of("tool").length) : null,
+    of("schedule").length ? t.accessSchedules(of("schedule").length) : null,
+    of("webhook").length ? t.accessWebhooks(of("webhook").length) : null,
   ].filter(Boolean);
-  return parts.length ? `Demande : ${parts.join(" · ")}` : null;
+  return parts.length ? t.accessAsks(parts.join(" · ")) : null;
 }
 
-function listNames(names: string[]) {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
-}
+const listNames = formatList;
 
 /**
  * Vos modules : brancher un marketplace (une adresse git), puis cocher les modules à importer. L’étape relit à chaque
  * fois les marketplaces branchés et leur catalogue ; elle se passe avec « Plus tard ».
  */
 export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) => ReactNode; onDone: () => void }) {
+  const t = useT();
   const [marketplaces, setMarketplaces] = useState<Marketplace[] | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -167,15 +166,11 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
 
   const primary = showForm ? (
     <Button type="submit" form={formId} variant="primary" isPending={busy} isDisabled={!url.trim()}>
-      Ajouter le marketplace
+      {t.welcome.addMarketplace}
     </Button>
   ) : (
     <Button type="submit" form={formId} variant="primary" isPending={busy} isDisabled={offers === null}>
-      {chosen.length === 0
-        ? "Continuer"
-        : chosen.length === 1
-          ? "Importer 1 module"
-          : `Importer ${chosen.length} modules`}
+      {chosen.length === 0 ? t.welcome.continue : t.welcome.importModules(chosen.length)}
     </Button>
   );
 
@@ -184,12 +179,12 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
   return (
     <>
       {marketplaces === null ? (
-        <LoadingRows label="Lecture des marketplaces" rows={3} />
+        <LoadingRows label={t.welcome.readingMarketplaces} rows={3} />
       ) : showForm ? (
         <form id={formId} noValidate onSubmit={(event) => void add(event)}>
           <Stack gap="sm">
             <TextInput
-              label="Adresse git du marketplace"
+              label={t.welcome.marketplaceUrl}
               isRequired
               value={url}
               autoFocus
@@ -197,9 +192,7 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
               placeholder={SUGGESTED_MARKETPLACE}
               error={addError ?? undefined}
               description={
-                url.trim() === SUGGESTED_MARKETPLACE
-                  ? "C’est une suggestion : le marketplace public d’Alfred. Mettez celle de votre équipe si vous en avez une."
-                  : "L’adresse du dépôt git où votre équipe partage ses modules."
+                url.trim() === SUGGESTED_MARKETPLACE ? t.welcome.marketplaceSuggested : t.welcome.marketplaceHelp
               }
               onChange={(value) => {
                 setUrl(value);
@@ -208,7 +201,7 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
             />
             {marketplaces.length > 0 ? (
               <Text size="meta">
-                <Link onPress={() => setAdding(false)}>Revenir aux modules</Link>
+                <Link onPress={() => setAdding(false)}>{t.welcome.backToModules}</Link>
               </Text>
             ) : null}
           </Stack>
@@ -217,34 +210,34 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
         <form id={formId} noValidate onSubmit={(event) => void importChosen(event)}>
           <Stack gap="md">
             <Text size="meta" tone="muted">
-              Branché : {marketplaces.map((marketplace) => marketplace.name).join(", ")} ·{" "}
+              {t.welcome.connected(marketplaces.map((marketplace) => marketplace.name).join(", "))}
               <Link
                 onPress={() => {
                   setAdding(true);
                   setUrl("");
                 }}
               >
-                Ajouter un autre marketplace
+                {t.welcome.addAnother}
               </Link>
             </Text>
             {readError ? (
               <Alert
                 tone="danger"
-                title="Le catalogue n’a pas pu être lu"
-                action={{ label: "Réessayer", onPress: () => void load() }}
+                title={t.welcome.catalogError}
+                action={{ label: t.common.retry, onPress: () => void load() }}
               >
                 {readError}
               </Alert>
             ) : null}
             {offers === null ? (
-              <LoadingRows label="Lecture du catalogue" rows={3} />
+              <LoadingRows label={t.welcome.readingCatalog} rows={3} />
             ) : offers.length === 0 && !readError ? (
               <Text size="meta" tone="muted">
-                Ce marketplace ne propose encore aucun module.
+                {t.welcome.emptyCatalog}
               </Text>
             ) : (
               <CheckboxGroup
-                label="Modules proposés"
+                label={t.welcome.offered}
                 hideLabel
                 isDisabled={busy}
                 value={[...present, ...selected]}
@@ -254,12 +247,12 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
                   const key = keyOf(offer);
                   const { module } = offer;
                   const already = Boolean(module.installed || module.own);
-                  const blocked = unavailable(module);
+                  const blocked = unavailable(t, module);
                   const details = [
-                    already ? "Déjà là" : blocked ? `Indisponible : ${blocked}` : null,
+                    already ? t.welcome.alreadyThere : blocked ? t.welcome.unavailable(blocked) : null,
                     module.description,
                     accessSummary(module),
-                    several ? `Depuis ${offer.marketplace.name}` : null,
+                    several ? t.welcome.from(offer.marketplace.name) : null,
                   ].filter(Boolean);
                   return (
                     <Checkbox
@@ -267,7 +260,7 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
                       value={key}
                       isDisabled={already || Boolean(blocked)}
                       description={details.join(" · ") || undefined}
-                      error={failures[key] ? `Import impossible : ${failures[key]}` : undefined}
+                      error={failures[key] ? t.welcome.importFailed(failures[key]) : undefined}
                     >
                       {module.name}
                     </Checkbox>
@@ -278,8 +271,8 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
             {chosen.length > 0 ? (
               <Text size="meta" tone="muted">
                 {chosen.length > 1
-                  ? `${listNames(chosen.map((offer) => offer.module.name))} arriveront en lecture seule et recevront les mises à jour du marketplace. Je vous guiderai ensuite pour les configurer.`
-                  : `${chosen[0].module.name} arrivera en lecture seule et recevra les mises à jour du marketplace. Je vous guiderai ensuite pour le configurer.`}
+                  ? t.welcome.readOnlyMany(listNames(chosen.map((offer) => offer.module.name)))
+                  : t.welcome.readOnlyOne(chosen[0]?.module.name ?? "")}
               </Text>
             ) : null}
           </Stack>

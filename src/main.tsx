@@ -7,20 +7,30 @@ import "socle-ui/base.css";
 import "socle-ui/styles.css";
 import { App } from "./App";
 import { accentColor } from "./runtime/accent";
+import { useAppearanceStore } from "./shell/appearance";
 import { bindDevtoolsShortcut } from "./shell/devtools";
 import { bindRefreshShortcut } from "./shell/refreshShortcut";
 import { rootErrorOptions } from "./shell/rootErrors";
 import { notifications, soclePlatform, socleStorageKey, useWindowControls, useWindowFullscreen } from "./shell/socle";
 import { useShell } from "./shell/store";
 
-/** Racine : `SocleProvider` reçoit l’accent de l’espace ouvert, comme le cadre de chaque page. */
+/**
+ * Racine : `SocleProvider` reçoit l’accent de l’espace ouvert, puis le thème, la langue et la taille du texte choisis
+ * par l’utilisateur, comme le cadre de chaque page. L’accent d’un espace passe avant celui du thème.
+ */
 function Root() {
   const accent = useShell((state) => accentColor(state.snapshot?.accent));
+  const theme = useAppearanceStore((state) => state.theme);
+  const locale = useAppearanceStore((state) => state.locale);
+  const textScale = useAppearanceStore((state) => state.textScale);
   const fullscreen = useWindowFullscreen();
   const windowControls = useWindowControls();
   return (
     <SocleProvider
       accent={accent}
+      {...(theme ? { theme } : {})}
+      locale={locale}
+      textScale={textScale}
       color="tinted"
       density="desktop"
       platform={soclePlatform()}
@@ -34,6 +44,8 @@ function Root() {
   );
 }
 
+// La dernière apparence connue est déjà à l’écran ; celle du cœur la remplace dès qu’elle arrive.
+void useAppearanceStore.getState().load();
 bindDevtoolsShortcut();
 bindRefreshShortcut();
 

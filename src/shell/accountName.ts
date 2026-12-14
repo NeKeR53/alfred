@@ -4,6 +4,8 @@
  * le dossier personnel que donne `app.info` (`/Users/alexandre`, `C:\Users\alexandre`). Première lettre en
  * majuscule ; « Vous » si le dossier est inconnu.
  */
+import { intlLocale } from "../i18n/format";
+
 export function accountName(home: string | null | undefined): string {
   const login = home
     ?.split(/[\\/]+/)
@@ -11,5 +13,5 @@ export function accountName(home: string | null | undefined): string {
     .pop()
     ?.trim();
   if (!login) return "Vous";
-  return login.charAt(0).toLocaleUpperCase("fr-FR") + login.slice(1);
+  return login.charAt(0).toLocaleUpperCase(intlLocale()) + login.slice(1);
 }

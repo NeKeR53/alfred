@@ -4,6 +4,7 @@
  * exécutions). Gardé le temps du lancement.
  */
 import { create } from "zustand";
+import type { AlfredMessages } from "../../i18n";
 import { useShell } from "../../shell/store";
 import type { JournalFilter } from "../journal/store";
 import type { TrackFilter } from "./track";
@@ -15,6 +16,14 @@ export const ACTIVITY_VIEWS: Array<{ id: ActivityTab; label: string; closable: f
   { id: "track", label: "Suivi", closable: false },
   { id: "history", label: "Historique", closable: false },
 ];
+
+/** Onglets de la page Activité, dans la langue de l’interface. */
+export function activityViews(t: AlfredMessages): Array<{ id: ActivityTab; label: string; closable: false }> {
+  return [
+    { id: "track", label: t.shell.activityTrack, closable: false },
+    { id: "history", label: t.shell.activityHistory, closable: false },
+  ];
+}
 
 interface ActivityView {
   tab: ActivityTab;

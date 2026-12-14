@@ -5,6 +5,7 @@
  * quand son état change (recette « Tableau de suivi »).
  */
 import type { StatusTone } from "socle-ui";
+import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
 import type { Automation } from "../automations/model";
 import { validationMessage } from "../automations/model";
@@ -220,9 +221,9 @@ export function filtered(items: Tracked[], filter: TrackFilter, module?: string)
   return items.filter((item) => (filter === "all" || item.status === filter) && (!module || item.module === module));
 }
 
-const relative = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
-const clock = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const dayClock = new Intl.DateTimeFormat("fr-FR", {
+const relative = localRelativeTime({ numeric: "auto" });
+const clock = localDateTime({ hour: "2-digit", minute: "2-digit" });
+const dayClock = localDateTime({
   day: "numeric",
   month: "short",
   hour: "2-digit",
@@ -255,6 +256,6 @@ export function whenLabel(item: Tracked, now = Date.now()): string {
 /** « 840 ms », « 1,2 s », « 4 min ». */
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
-  return `${(ms / 60_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} min`;
+  if (ms < 60_000) return `${(ms / 1000).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} s`;
+  return `${(ms / 60_000).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} min`;
 }

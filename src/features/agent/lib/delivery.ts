@@ -7,9 +7,11 @@
  * - `failed` : il n’a pas pu être remis au harnais ;
  * - `cancelled` : arrêté avant que l’agent ne réponde.
  */
+import { localDateTime } from "../../../i18n/format";
+
 export type Delivery = { startedAt: number; status: "sending" | "received" | "sent" | "failed" | "cancelled" };
 
-const dateTimeShort = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const dateTimeShort = localDateTime({ dateStyle: "short", timeStyle: "short" });
 
 export function formatDateTimeShort(value: number): string {
   return dateTimeShort.format(value);

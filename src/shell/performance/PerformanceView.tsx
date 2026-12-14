@@ -2,6 +2,7 @@ import socleNames from "virtual:socle-component-names";
 import { Download, Eraser, ScanSearch } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Card, Chart, Modal, Page, PageGrid, PageSection, SegmentedControl, Table } from "socle-ui";
+import { localDateTime, localNumber } from "../../i18n/format";
 import { notify } from "../notifications";
 import {
   type ComponentStats,
@@ -45,9 +46,9 @@ const eventLabels = {
   startup: "Démarrage de la fenêtre",
 } as const;
 
-const integer = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
-const decimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
-const clock = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const integer = localNumber({ maximumFractionDigits: 0 });
+const decimal = localNumber({ maximumFractionDigits: 1 });
+const clock = localDateTime({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const ms = (value: number) => `${integer.format(value)} ms`;
 const mb = (bytes: number) => `${decimal.format(bytes / 1_048_576)} Mo`;
 const viewName = (view?: string) => (view ? (viewLabels[view] ?? view.replace(/^section:/, "")) : "—");

@@ -23,12 +23,18 @@ import { createRoot } from "react-dom/client";
 import {
   type Action,
   Code,
+  clampTextScale,
   createNotifications,
   EmptyState,
+  findSocleTheme,
+  isSocleLocale,
   type Notifications,
   type NotifyOptions,
   type Platform,
+  parseTheme,
+  type SocleLocale,
   SocleProvider,
+  type SocleTheme,
   Stack,
   TopBarActionsProvider,
   useConfirm,
@@ -57,15 +63,52 @@ const moduleKey = params.get("key") ?? "";
 const pageId = params.get("page") ?? "";
 const base = new URL(".", import.meta.url).href.replace(/runtime\/$/, "");
 
-let accent: string | undefined = accentColor(params.get("accent"));
-const accentListeners = new Set<(accent: string | undefined) => void>();
+/**
+ * Apparence du cadre, passée à son `SocleProvider` : l’accent de l’espace, et le thème, la langue et la taille du
+ * texte de l’utilisateur. L’adresse donne la première ; le contexte de la coquille la tient ensuite à jour.
+ */
+interface Look {
+  accent?: string;
+  theme?: SocleTheme;
+  locale: SocleLocale;
+  textScale: number;
+}
 
-function applyTheme(context: Pick<PageContext, "theme"> & { accent?: string | null; surface?: string }) {
+const firstLocale = params.get("locale");
+const firstTheme = params.get("socleTheme");
+let look: Look = {
+  accent: accentColor(params.get("accent")),
+  theme: firstTheme ? findSocleTheme(firstTheme) : undefined,
+  locale: isSocleLocale(firstLocale) ? firstLocale : "fr",
+  textScale: clampTextScale(Number(params.get("textScale") ?? 1)),
+};
+const lookListeners = new Set<(look: Look) => void>();
+
+type ShellContext = Pick<PageContext, "theme"> & {
+  accent?: string | null;
+  surface?: string;
+  locale?: unknown;
+  textScale?: unknown;
+  socleTheme?: SocleTheme | null;
+};
+
+function applyTheme(context: ShellContext) {
   document.documentElement.dataset.theme = context.theme;
-  const next = accentColor(context.accent);
-  if (next !== accent) {
-    accent = next;
-    for (const listener of accentListeners) listener(next);
+  const next: Look = {
+    accent: accentColor(context.accent),
+    // Un thème venu de la coquille est relu comme un fichier importé : seules des valeurs sûres sont posées.
+    theme: context.socleTheme === undefined ? look.theme : (parseTheme(context.socleTheme).theme ?? undefined),
+    locale: isSocleLocale(context.locale) ? context.locale : look.locale,
+    textScale: typeof context.textScale === "number" ? clampTextScale(context.textScale) : look.textScale,
+  };
+  if (
+    next.accent !== look.accent ||
+    next.locale !== look.locale ||
+    next.textScale !== look.textScale ||
+    JSON.stringify(next.theme) !== JSON.stringify(look.theme)
+  ) {
+    look = next;
+    for (const listener of lookListeners) listener(next);
   }
   // Une page placée dans les Réglages prend leur style (titres de bloc, lignes, tableaux sans cadre).
   if (context.surface === "settings") document.documentElement.dataset.surface = "settings";
@@ -75,7 +118,7 @@ function applyTheme(context: Pick<PageContext, "theme"> & { accent?: string | nu
 }
 
 applyTheme({ theme: params.get("theme") === "dark" ? "dark" : "light", accent: params.get("accent") });
-onShellEvent("context", (payload) => applyTheme(payload as PageContext & { accent?: string | null }));
+onShellEvent("context", (payload) => applyTheme(payload as ShellContext));
 
 function describe(error: unknown): { message: string; diagnostics?: Diagnostic[]; stack?: string } {
   if (error && typeof error === "object") {
@@ -197,11 +240,11 @@ function TemplateActions({ children }: { children: ReactNode }) {
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  const [current, setCurrent] = useState(accent);
+  const [current, setCurrent] = useState(look);
   useEffect(() => {
-    accentListeners.add(setCurrent);
+    lookListeners.add(setCurrent);
     return () => {
-      accentListeners.delete(setCurrent);
+      lookListeners.delete(setCurrent);
     };
   }, []);
   return (
@@ -211,7 +254,10 @@ function Frame({ children }: { children: ReactNode }) {
       platform={platform()}
       storageKey={`alfred:${moduleId}:${pageId}`}
       notifications={notifications}
-      {...(current ? { accent: current } : {})}
+      locale={current.locale}
+      textScale={current.textScale}
+      {...(current.accent ? { accent: current.accent } : {})}
+      {...(current.theme ? { theme: current.theme } : {})}
     >
       <ConfirmBridge />
       {actionsInTopBar ? <TemplateActions>{children}</TemplateActions> : children}
@@ -450,7 +496,7 @@ window.addEventListener("error", (event) => {
 });
 window.addEventListener("unhandledrejection", (event) => report("runtime", event.reason));
 // Le contexte complet (accent compris) arrive dès que la coquille répond.
-void request<PageContext & { accent?: string | null }>("shell.context").then(applyTheme, () => undefined);
+void request<ShellContext>("shell.context").then(applyTheme, () => undefined);
 
 const root = document.getElementById("root");
 if (root)

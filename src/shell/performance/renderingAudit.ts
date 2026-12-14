@@ -4,6 +4,7 @@
  * un Mac. Rien n’y est une donnée métier : des comptes, des noms de polices et des noms de balises ou de classes.
  */
 
+import { localNumber } from "../../i18n/format";
 import { recordMonitorFailure } from "./performanceMonitor";
 
 /** Au-delà, l’analyse s’arrête : elle ne doit pas figer la fenêtre qu’elle mesure. */
@@ -23,7 +24,7 @@ export type RenderingCheck = {
 
 export type RenderingAudit = { scannedAt: number; durationMs: number; checks: RenderingCheck[] };
 
-const number = new Intl.NumberFormat("fr-FR");
+const number = localNumber();
 
 function describe(element: Element) {
   const className = typeof element.className === "string" ? element.className.trim().split(/\s+/)[0] : "";
