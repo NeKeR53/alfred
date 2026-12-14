@@ -8,13 +8,22 @@ export const alias = {
 };
 
 /**
- * socle-ui arrive par yalc : une nouvelle publication ne change pas toujours `pnpm-lock.yaml`, et Vite garderait
- * son ancienne copie pré-compilée. La signature de `yalc.lock` nomme le cache : chaque publication a le sien.
+ * socle-ui arrive par yalc ou par `scripts/socle-fetch.mjs` : une nouvelle version ne change pas toujours
+ * `pnpm-lock.yaml`, et Vite garderait son ancienne copie pré-compilée. La signature de `yalc.lock` nomme le cache ;
+ * sans yalc, le commit `SOCLE_UI_REF` de la CI, celui que `socle-fetch` installe. Chaque version a son cache.
  */
 function socleSignature(): string {
   try {
     const lock = JSON.parse(readFileSync(new URL("./yalc.lock", import.meta.url), "utf8"));
-    return String(lock.packages?.["socle-ui"]?.signature ?? "npm");
+    const signature = lock.packages?.["socle-ui"]?.signature;
+    if (signature) return String(signature);
+  } catch {
+    // Pas de yalc : socle-ui vient de socle-fetch.
+  }
+  try {
+    const ci = readFileSync(new URL("./.github/workflows/ci.yml", import.meta.url), "utf8");
+    const ref = ci.match(/^\s*SOCLE_UI_REF:\s*([0-9a-f]{40})/m)?.[1];
+    return ref ? `ref-${ref.slice(0, 12)}` : "npm";
   } catch {
     return "npm";
   }
