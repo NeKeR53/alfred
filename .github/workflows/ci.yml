@@ -15,7 +15,7 @@ env:
   # socle-ui est installé en local par yalc (`.yalc/` n'est pas dans le dépôt). La CI le reconstruit depuis
   # NeKeR53/app-design, à ce commit ; sur un autre poste, `node scripts/socle-fetch.mjs` fait de même.
   # À mettre à jour à chaque nouvelle version de socle-ui installée.
-  SOCLE_UI_REF: cf748513c5b45d87a60dee8164c784a1c4dcdade # socle-ui 2.17.0
+  SOCLE_UI_REF: ddf4e46c431c1086b893e5c3fa48c8925d9b8734 # socle-ui 2.18.1
 
 jobs:
   socle-ui:
