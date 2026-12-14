@@ -235,6 +235,8 @@ it("relancé depuis Réglages › Général : garder l’espace ouvert, puis rev
   await findShellNavigation();
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
+  // Les Réglages s’ouvrent sur « À faire » ; l’accueil se revoit depuis Général.
+  await user.click(within(settings).getByRole("button", { name: "Général" }));
   await user.click(await within(settings).findByRole("button", { name: "Revoir l’accueil" }));
 
   expect(screen.getByRole("heading", { name: "Bonjour, je suis Alfred" })).toBeVisible();

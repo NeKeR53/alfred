@@ -1,4 +1,4 @@
-import { Bot, Brain, Cpu, FolderOpen, Keyboard, Mic, Palette, ShieldCheck } from "lucide-react";
+import { Bot, Brain, Cpu, FolderOpen, Keyboard, ListTodo, Mic, Palette, ShieldCheck } from "lucide-react";
 import { type AlfredMessages, useT } from "../../i18n";
 import { fr } from "../../i18n/locales/fr";
 import { useShortcutSections } from "../../shell/ShortcutSettings";
@@ -10,6 +10,7 @@ import { useMemorySections } from "../memory/MemorySettings";
 import { useNavigationSections } from "../navigation/NavigationSettings";
 import { useAppearanceSections, useSpaceSections } from "../space/SpaceSettings";
 import { useVoiceSections } from "../voice/VoiceSettings";
+import { useTodoSections } from "./TodoSettings";
 
 const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
 
@@ -24,14 +25,16 @@ function useAppearanceAndMenuSections() {
 
 /**
  * Rubriques des Réglages, dans l’ordre de la barre latérale : des préférences seules (refonte des Réglages, 2.1).
- * Général (les espaces de travail, les sauvegardes, l’historique ; les Réglages s’ouvrent dessus), Apparence et menu,
- * Agent, Modèles d’IA (tous les modèles, par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis,
- * puis Accès (accès accordés et dossiers du poste). Modules et Activité ont leur page dans la barre latérale. Les
- * pages de l’espace de travail placées dans les Réglages suivent. Libellés et mots-clés dans la langue de l’interface.
+ * « À faire » d’abord (ce qui manque, chaque ligne avec son bouton ; les Réglages s’ouvrent dessus), puis Général
+ * (les espaces de travail, les sauvegardes, l’historique), Apparence et menu, Agent, Modèles d’IA (tous les modèles,
+ * par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers de
+ * l’ordinateur). Activité a sa page dans la barre latérale. Les pages de l’espace de travail placées dans les Réglages
+ * suivent. Libellés et mots-clés dans la langue de l’interface.
  */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
   const { tabs, keywords } = t.settings;
   return [
+    { id: "todo", label: tabs.todo, group: "espace", icon: icon(ListTodo), useSections: useTodoSections },
     { id: "space", label: tabs.space, group: "espace", icon: icon(FolderOpen), useSections: useSpaceSections },
     {
       id: "appearance",

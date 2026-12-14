@@ -8,7 +8,13 @@ import type { AgentSlot } from "../../shell/agentSlots";
 import type { FrameIdentity } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
 import { AgentPage } from "./AgentPage";
-import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
+import {
+  AgentSlotView,
+  createPageConversation,
+  listPageConversations,
+  openPageConversation,
+  startLike,
+} from "./agentSlot";
 import { useComposerDrafts } from "./drafts";
 import { useHarnesses } from "./harness";
 import type { Conversation } from "./model";
@@ -235,7 +241,7 @@ describe("conversation placée dans une page", () => {
     expect(within(placed.container).queryByRole("textbox", { name: "Nom de la conversation" })).toBeNull();
     const bar = useAgentPageBars.getState().bars["docs/accueil"];
     expect(bar?.title).toBe("Titre c1");
-    expect(bar?.actions.map((action) => action.id)).toEqual(["open", "archive", "rename"]);
+    expect(bar?.actions.map((action) => action.id)).toEqual(["new", "history", "open", "archive", "rename"]);
     placed.unmount();
     expect(useAgentPageBars.getState().bars["docs/accueil"]).toBeUndefined();
 
@@ -425,6 +431,35 @@ describe("conversations liées à un document de la page", () => {
     expect(screen.getByRole("row", { name: /Titre a2/ })).toBeInTheDocument();
     expect(screen.queryByRole("row", { name: /Titre b1/ })).toBeNull();
     expect(screen.queryByRole("row", { name: /Note A/ })).toBeNull();
+  });
+
+  it("nouvelle conversation sur le modèle d’une autre : même agent, même document, montrée à la page", async () => {
+    await act(() => useAgents.getState().load());
+    await act(() => useAgents.getState().ensureLoaded("a2"));
+    const id = await startLike("a2");
+    expect(native.invoke).toHaveBeenCalledWith("agentPages.inherit", { from: "a2", to: id });
+    expect(useAgents.getState().loaded[id]).toMatchObject({
+      started: false,
+      provider: "claude",
+      origin: { reference: "docs/accueil", agent: true, document: { id: "notes/a.md", title: "Note A" } },
+    });
+    expect(useShell.getState().forked).toEqual({ page: "docs/accueil", from: "a2", to: id });
+
+    // Le cœur refuse de reprendre l’agent : la conversation n’existe pas.
+    answers["agentPages.inherit"] = () => Promise.reject(new Error("Agent de page illisible"));
+    const before = useAgents.getState().headers.length;
+    await expect(startLike("a2")).rejects.toThrow("illisible");
+    expect(useAgents.getState().headers).toHaveLength(before);
+  });
+
+  it("la conversation est lue sans attendre la vérification du cœur, et n’est montrée qu’après", async () => {
+    let verify: (ids: string[]) => void = () => undefined;
+    answers["frame.agents.mine"] = () => new Promise<string[]>((resolve) => (verify = resolve));
+    const placed = render(view(slotOf("a2")));
+    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("conversations.get", { id: "a2" }));
+    expect(within(placed.container).queryByText("Question a2")).toBeNull();
+    act(() => verify(own));
+    await within(placed.container).findByText("Question a2");
   });
 
   it("tenue par Alfred : nouvelle conversation et historique de la page, d’où reprendre un autre document", async () => {

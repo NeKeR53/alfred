@@ -20,6 +20,42 @@ fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connect
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
+/// En-tête d’une conversation : elle sans ses tours, ce que la liste montre.
+fn header_of(conversation: &Value) -> String {
+    match conversation.as_object() {
+        Some(fields) => Value::Object(
+            fields.iter().filter(|(key, _)| key.as_str() != "turns").map(|(key, value)| (key.clone(), value.clone())).collect(),
+        )
+        .to_string(),
+        None => conversation.to_string(),
+    }
+}
+
+/// Enregistre une conversation et son en-tête.
+fn save(db: &rusqlite::Connection, id: &str, space: &str, text: &str, header: &str) -> AppResult<()> {
+    db.execute(
+        "INSERT INTO conversations (id, space, updated_at, data, header) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data, header = excluded.header",
+        params![id, space, app_db::now(), text, header],
+    )?;
+    Ok(())
+}
+
+/// En-têtes des conversations de l’espace, la plus récente d’abord. Ils sont lus seuls : avant, la liste relisait et
+/// découpait le texte entier de chaque conversation (jusqu’à 8 Mo chacune), et la base restait prise d’autant, ce qui
+/// faisait attendre l’ouverture d’une conversation de page. Une ligne sans en-tête (d’avant, ou écrite ailleurs) a le
+/// sien calculé une fois.
+fn list(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Value>> {
+    db.execute(
+        "UPDATE conversations SET header = json_remove(data, '$.turns') WHERE space = ?1 AND header IS NULL",
+        params![space],
+    )?;
+    let mut statement =
+        db.prepare("SELECT header FROM conversations WHERE space = ?1 AND header IS NOT NULL ORDER BY updated_at DESC")?;
+    let rows = statement.query_map(params![space], |row| row.get::<_, String>(0))?;
+    Ok(rows.filter_map(Result::ok).filter_map(|text| serde_json::from_str(&text).ok()).collect())
+}
+
 fn space_key(state: &AppState) -> AppResult<String> {
     Ok(state.space()?.root.to_string_lossy().to_string())
 }
@@ -224,15 +260,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     Some(match command {
         "conversations.list" => (|| {
             let space = space_key(state)?;
-            let db = db(state)?;
-            // La liste n’a pas besoin des tours : seul l’en-tête de chaque conversation est renvoyé.
-            let mut statement = db.prepare(
-                "SELECT json_remove(data, '$.turns') FROM conversations WHERE space = ?1 ORDER BY updated_at DESC",
-            )?;
-            let rows = statement.query_map(params![space], |row| row.get::<_, String>(0))?;
-            let list: Vec<Value> =
-                rows.filter_map(Result::ok).filter_map(|text| serde_json::from_str(&text).ok()).collect();
-            Ok(Value::Array(list))
+            Ok(Value::Array(list(&*db(state)?, &space)?))
         })(),
         "conversations.get" => (|| {
             let id: String = arg(args, "id")?;
@@ -258,12 +286,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 return Err(AppError::new("Cette conversation est trop volumineuse pour être enregistrée."));
             }
             let space = space_key(state)?;
-            let db = db(state)?;
-            db.execute(
-                "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data",
-                params![id, space, app_db::now(), text],
-            )?;
+            // Calculé avant de prendre la base : les autres commandes ne l’attendent pas.
+            let header = header_of(&conversation);
+            save(&*db(state)?, &id, &space, &text, &header)?;
             Ok(Value::Null)
         })(),
         "conversations.delete" => (|| {
@@ -407,6 +432,55 @@ fn file_stat(path: &std::path::Path) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn base() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        app_db::migrate(&db).unwrap();
+        db
+    }
+
+    /// La liste lit l’en-tête gardé, sans les tours ; une ligne d’avant (sans en-tête) a le sien calculé une fois.
+    #[test]
+    fn lists_headers_without_rereading_the_turns() {
+        let db = base();
+        let long = "x".repeat(200_000);
+        let conversation = json!({ "id": "c1", "title": "Contrat", "turns": [{ "id": "t1", "text": long }] });
+        save(&db, "c1", "espace", &conversation.to_string(), &header_of(&conversation)).unwrap();
+        db.execute(
+            "INSERT INTO conversations (id, space, updated_at, data) VALUES ('ancienne', 'espace', '0', ?1)",
+            [json!({ "id": "ancienne", "title": "Avant", "turns": [] }).to_string()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO conversations (id, space, updated_at, data, header) VALUES ('ailleurs', 'autre', '0', '{}', '{}')",
+            [],
+        )
+        .unwrap();
+        let listed = list(&db, "espace").unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|header| header.get("turns").is_none()));
+        assert!(listed.iter().any(|header| header["title"] == "Contrat"));
+        assert!(listed.iter().any(|header| header["title"] == "Avant"));
+        let kept: Option<String> =
+            db.query_row("SELECT header FROM conversations WHERE id = 'ancienne'", [], |row| row.get(0)).unwrap();
+        assert_eq!(kept.as_deref().map(|text| serde_json::from_str::<Value>(text).unwrap()), Some(json!({ "id": "ancienne", "title": "Avant" })));
+
+        // Réenregistrée, la conversation garde un en-tête à jour.
+        let renamed = json!({ "id": "c1", "title": "Contrat signé", "turns": [] });
+        save(&db, "c1", "espace", &renamed.to_string(), &header_of(&renamed)).unwrap();
+        assert!(list(&db, "espace").unwrap().iter().any(|header| header["title"] == "Contrat signé"));
+    }
+
+    /// La colonne s’ajoute à une base d’avant, et la migration se rejoue sans erreur.
+    #[test]
+    fn adds_the_header_column_to_an_older_base() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE conversations (id TEXT PRIMARY KEY, space TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL);")
+            .unwrap();
+        app_db::migrate(&db).unwrap();
+        app_db::migrate(&db).unwrap();
+        assert!(list(&db, "espace").unwrap().is_empty());
+    }
 
     #[test]
     fn resolves_the_paths_agents_cite() {

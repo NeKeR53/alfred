@@ -336,7 +336,8 @@ const NO_AGENT: AgentSpec = { instruction: "" };
 /**
  * Conversation d’agent : la vue de la page Agent, posée par Alfred à la place de cet élément.
  *
- * Deux façons de s’en servir :
+ * La vue a toujours « Nouvelle conversation » (même agent, même document) et « Conversations de la page »
+ * (l’historique, rangé par document). Deux façons de s’en servir :
  * - `conversation` : la page choisit la conversation montrée (`agents.create`, `agents.list`).
  * - `agent` et `document` : Alfred tient la conversation du document ouvert. Changer de document change de
  *   conversation, y revenir rend la sienne ; chacune est enregistrée avec son document. La vue a d’elle-même
@@ -358,7 +359,10 @@ export function AgentConversation({
   /** Document ouvert dans la page : sa conversation est montrée. */
   document?: ConversationDocument;
   height?: SlotHeight;
-  /** L’utilisateur a repris la conversation d’un message (« Repartir d’ici ») : la nouvelle est à montrer. */
+  /**
+   * Autre conversation de la page à montrer : née de « Repartir d’ici » ou de « Nouvelle conversation », ou reprise
+   * dans « Conversations de la page ». Inutile avec `agent` et `document` : Alfred la montre.
+   */
   onOpen?: (id: string) => void;
   /** L’utilisateur a repris, dans l’historique, une conversation d’un autre document : la page ouvre ce document. */
   onOpenDocument?: (id: string) => void;
@@ -388,10 +392,13 @@ export function AgentConversation({
       onShellEvent("agentSlotAction", (payload) => {
         const action = (payload ?? {}) as { slot?: string; open?: string; document?: string; create?: boolean };
         const current = latest.current;
-        if (action.slot !== slot || !current.managed) return;
-        if (action.create) void current.held.start();
+        if (action.slot !== slot) return;
+        if (current.managed && action.create) void current.held.start();
         if (action.open) {
-          current.held.open(action.open, action.document);
+          // Reprise depuis l’historique de la page : tenue par Alfred, elle s’ouvre d’elle-même ; sinon la page la
+          // reçoit par `onOpen`. Une conversation d’un autre document le fait rouvrir.
+          if (current.managed) current.held.open(action.open, action.document);
+          else current.onOpen?.(action.open);
           if (action.document && action.document !== current.document) current.onOpenDocument?.(action.document);
         }
       }),

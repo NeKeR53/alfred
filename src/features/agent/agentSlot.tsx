@@ -2,7 +2,7 @@
 import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
-import { useT } from "../../i18n";
+import { messages, useT } from "../../i18n";
 import { AlfredError, invoke } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
@@ -200,8 +200,10 @@ function SlotConversation({
       );
   }, [ready, t]);
   useEffect(() => {
-    if (ready && owned.owned && known) void ensureLoaded(id);
-  }, [ready, owned.owned, known, id, ensureLoaded]);
+    // Lue tout de suite, en même temps que la liste des conversations et la vérification du cœur : rien n’en est
+    // montré avant que le cœur ait dit qu’elle est à la page. Avant, la lecture attendait les deux, l’une après l’autre.
+    if (id) void ensureLoaded(id);
+  }, [id, ensureLoaded]);
   // Dossier prévu : connu sans toucher au disque, vérifié par le cœur au premier message.
   const waiting = owned.owned && conversation && !conversation.started && !conversation.cwd;
   const reference = conversation?.origin?.reference;
@@ -260,26 +262,31 @@ function SlotConversation({
   if (owned.error) return <EmptyState size="compact" title={t.agent.slot.notVerified} description={owned.error} />;
   if (owned.owned === false || (ready && owned.owned && !known))
     return <EmptyState size="compact" title={t.agent.slot.notFound} description={t.agent.slot.notFoundDescription} />;
-  // Conversation tenue par Alfred pour le document ouvert : en commencer une autre, ou reprendre une ancienne.
-  const managed: Action[] = slot.managed
-    ? [
-        {
-          id: "new",
-          label: t.agent.newConversation,
-          icon: <Plus size={16} />,
-          isHidden: !conversation?.started,
-          onPress: () => onAction({ create: true }),
-        },
-        {
-          id: "history",
-          label: t.agent.modulePage.pageConversations,
-          icon: <History size={16} />,
-          onPress: () => setHistory(true),
-        },
-      ]
-    : [];
+  // Toute conversation de page se gère depuis sa vue : en commencer une autre (même agent, même document), ou
+  // reprendre une ancienne dans l’historique de la page. Tenue par Alfred, la page crée la nouvelle ; sinon Alfred la
+  // crée sur le modèle de celle-ci, et la page la reçoit par `onOpen`.
+  const managing: Action[] = [
+    {
+      id: "new",
+      label: t.agent.newConversation,
+      icon: <Plus size={16} />,
+      isHidden: !conversation?.started,
+      onPress: () =>
+        slot.managed
+          ? onAction({ create: true })
+          : void startLike(id).catch((error) =>
+              notify({ title: t.agent.newConversation, description: errorText(error), tone: "error" }),
+            ),
+    },
+    {
+      id: "history",
+      label: t.agent.modulePage.pageConversations,
+      icon: <History size={16} />,
+      onPress: () => setHistory(true),
+    },
+  ];
   const actions: Action[] = [
-    ...managed,
+    ...managing,
     {
       id: "open",
       label: t.agent.openInAgentPage,
@@ -335,7 +342,7 @@ function SlotConversation({
         actions={actions}
         header={!topbar}
         git={git}
-        loading={!ready || !conversation}
+        loading={!conversation}
         loadError={Boolean(loadError)}
         onRetryLoad={() => void load()}
         renaming={renaming}
@@ -364,6 +371,34 @@ function SlotConversation({
       />
     </>
   );
+}
+
+/**
+ * Nouvelle conversation de la page sur le modèle de `from` : même agent (figé par le cœur, repris par
+ * `agentPages.inherit`), même modèle et même document, vide. La page la reçoit par `onOpen` d’`AgentConversation`.
+ */
+export async function startLike(from: string): Promise<string> {
+  const source = useAgents.getState().loaded[from];
+  if (!source?.origin?.agent) throw new AlfredError({ message: messages().agent.slot.notFound });
+  const { cwd: _cwd, ...origin } = source.origin;
+  const created = useAgents.getState().create({
+    provider: source.provider,
+    model: source.model,
+    effort: source.effort,
+    cwd: "",
+    autonomy: source.autonomy,
+    origin,
+  });
+  try {
+    await invoke("agentPages.inherit", { from, to: created.id });
+  } catch (error) {
+    await useAgents.getState().remove(created.id);
+    throw error;
+  }
+  // L’écriture garde la conversation après un redémarrage, comme une conversation créée par la page.
+  useAgents.getState().update(created.id, { autonomy: source.autonomy });
+  useShell.getState().showPageConversation(source.origin.reference, created.id, from);
+  return created.id;
 }
 
 function RenameModal({ header, onClose }: { header: ConversationHeader; onClose: () => void }) {

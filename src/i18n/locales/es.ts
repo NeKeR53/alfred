@@ -490,6 +490,7 @@ export const es: AlfredMessages = {
   settings: {
     title: "Ajustes",
     tabs: {
+      todo: "Pendiente",
       space: "General",
       appearance: "Apariencia y menú",
       agents: "Agente",
@@ -534,6 +535,18 @@ export const es: AlfredMessages = {
       access: ["accesos concedidos", "autorización", "permiso", "carpetas del equipo", "carpeta"],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    todo: {
+      description: "Lo que falta para que todo funcione.",
+      empty: "Todo está listo.",
+      finish: (name: string) => `Terminar ${name}`,
+      steps: (left: number, total: number) => `Faltan ${left} de ${total} pasos.`,
+      resume: "Reanudar",
+      update: (name: string) => `Actualizar ${name}`,
+      version: (version: string) => `Versión ${version} disponible.`,
+      share: (name: string) => `El uso compartido de ${name} ha fallado`,
+      see: "Ver",
+      readFailed: "No se pudo leer lo pendiente",
+    },
   },
 
   palette: {
