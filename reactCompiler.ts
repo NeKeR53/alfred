@@ -1,4 +1,5 @@
 import react from "@vitejs/plugin-react";
+import { compiledByReact } from "./reactCompilerPaths";
 
 /**
  * React Compiler (babel-plugin-react-compiler 1.0) : mémoïse au build les composants et les hooks d’Alfred (rendus,
@@ -8,14 +9,6 @@ import react from "@vitejs/plugin-react";
  * le même compilateur que l’app, mais leurs propres fichiers (`*.test.*`, `*.test-helper.*`, faux stores) restent hors
  * compilation.
  */
-const root = new URL("./src/", import.meta.url).pathname;
-const pageRuntime = ["runtime/", "kit/", "sdk/"].map((folder) => `${root}${folder}`);
-
-export function compiledByReact(filename: string): boolean {
-  if (/\.test(-helper)?\.tsx?$|settingsHarness\.tsx$/.test(filename)) return false;
-  return filename.startsWith(root) && !pageRuntime.some((folder) => filename.startsWith(folder));
-}
-
 export const reactCompilerOptions = { target: "19", sources: compiledByReact } as const;
 
 export function reactWithCompiler() {
