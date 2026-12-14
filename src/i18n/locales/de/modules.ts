@@ -40,6 +40,15 @@ export const modules: typeof reference = {
     cardHint: "Version, Updates, Veröffentlichung, Freigabe und Entfernen des Moduls.",
     openCard: "Steckbrief öffnen",
     groupTitle: "Module",
+    foldersTitle: "Ordner auf diesem Computer",
+    foldersHint:
+      "Der Agent der Seiten dieses Moduls liest und schreibt in diesen Ordnern ohne Rückfrage, und nirgendwo sonst.",
+    addFolder: "Ordner hinzufügen",
+    foldersPick: "Ordner für dieses Modul",
+    noFolder: "Kein Ordner. Der Seiten-Agent schreibt nur in seinem Arbeitsordner, mit Ihrer Zustimmung.",
+    removeFolder: "Entfernen",
+    folderNotAdded: "Ordner nicht hinzugefügt",
+    folderNotRemoved: "Ordner nicht entfernt",
   },
   tabs: {
     modules: (count: number | undefined) => (count === undefined ? "Module" : `Module (${count})`),

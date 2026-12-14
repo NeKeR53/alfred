@@ -134,6 +134,29 @@ describe("conversation d’agent · un tour", () => {
     );
   });
 
+  it("donne à une conversation de page le skill de son module, à la place des consignes de construction", async () => {
+    const skill = "Skill du module : « meteo ». Ne cherche aucun guide général.";
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      commands.push([command, args]);
+      if (command === "agentPages.guide") return { instructions: args?.title === "Météo" ? skill : null };
+      return null;
+    });
+    const page = start({ cwd: "/espace/modules/meteo", origin: { reference: "meteo/accueil", title: "Météo" } });
+    await useAgents.getState().send(page, message("Quel temps demain ?"));
+    expect(commands).toContainEqual(["agentPages.guide", { conversation: page, title: "Météo" }]);
+    expect(sessions.at(-1)!.options.instructions).toContain(skill);
+    expect(sessions.at(-1)!.options.instructions).not.toContain("alfred guide <intention>");
+    expect(sessions.at(-1)!.options.instructions).not.toContain("alfred verify");
+    // Module sans skill : les consignes habituelles restent.
+    const other = start({ cwd: "/espace/modules/notes", origin: { reference: "notes/accueil", title: "Notes" } });
+    await useAgents.getState().send(other, message("Bonjour"));
+    expect(sessions.at(-1)!.options.instructions).toContain("alfred guide <intention>");
+    // Une conversation libre ne demande rien.
+    const free = start();
+    await useAgents.getState().send(free, message("Bonjour"));
+    expect(commands.filter(([command]) => command === "agentPages.guide")).toHaveLength(2);
+  });
+
   it("crée le tour, le remplit des événements du harnais, puis en fait un commit enregistré", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Ajoute une page Factures"));

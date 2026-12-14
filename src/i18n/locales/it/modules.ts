@@ -40,6 +40,15 @@ export const modules: typeof reference = {
     cardHint: "Versione, aggiornamenti, pubblicazione, condivisione e rimozione del modulo.",
     openCard: "Apri la scheda",
     groupTitle: "Moduli",
+    foldersTitle: "Cartelle del computer",
+    foldersHint:
+      "L’agente delle pagine di questo modulo legge e scrive in queste cartelle senza chiederle nulla, e da nessun’altra parte.",
+    addFolder: "Aggiungi una cartella",
+    foldersPick: "Cartella per questo modulo",
+    noFolder: "Nessuna cartella. L’agente della pagina scrive solo nella sua cartella di lavoro, con il suo consenso.",
+    removeFolder: "Rimuovi",
+    folderNotAdded: "Cartella non aggiunta",
+    folderNotRemoved: "Cartella non rimossa",
   },
   tabs: {
     modules: (count: number | undefined) => (count === undefined ? "Moduli" : `Moduli (${count})`),

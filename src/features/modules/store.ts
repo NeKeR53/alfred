@@ -183,6 +183,8 @@ export const moduleActions = {
     await useModules.getState().reload();
   },
   revokeFolder: (module: string, folder: string) => invoke("folders.revoke", { module, folder }),
+  /** Dossier choisi par l’utilisateur dans le sélecteur du système : c’est son accord. */
+  grantFolder: (module: string, path: string) => invoke<GrantedFolder>("folders.grant", { module, path }),
   testAccount: (client: string, instance?: string) => testClient(client, instance),
   deleteAccount: (client: string, instance?: string) =>
     instance ? deleteInstance(client, instance) : deleteClient(client),

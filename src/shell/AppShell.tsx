@@ -79,8 +79,12 @@ import type {
   AgentZone,
   BuiltInTab,
   ConversationRow,
+  PageConversationZones,
   PageToolsRenderer,
 } from "./types";
+
+/** Zone dont les lignes sont des conversations : celle d’Alfred, ou les sections des pages. */
+type ConversationZone = Pick<AgentZone, "onAction">;
 
 export type {
   AgentPageRenderer,
@@ -495,6 +499,8 @@ const navId = {
   agent: "agent",
   modules: "modules",
   conversation: (id: string) => `agent:${id}`,
+  /** Conversation d’une page, ou nœud d’un document de page (`documentRowId`). */
+  pageConversation: (id: string) => `pconv:${id}`,
   activity: "activity",
 };
 
@@ -628,6 +634,7 @@ export function AppShell({
   agentActions,
   agentDetail,
   agentZone,
+  pageConversations,
   settingsTabs,
   renderAgentPanel,
   renderPageTools,
@@ -653,6 +660,8 @@ export function AppShell({
   agentSummary?: AgentSummary;
   /** Conversations rangées sous l’entrée Agent. */
   agentZone?: AgentZone;
+  /** Conversations des pages, une section par page, sous la zone Alfred. */
+  pageConversations?: PageConversationZones;
   /** Rubriques intégrées des Réglages ; les pages de l’espace placées dans les Réglages s’y ajoutent. */
   settingsTabs: BuiltInTab[];
   renderAgentPanel?: AgentPanelRenderer;
@@ -671,6 +680,7 @@ export function AppShell({
   const setView = useShell((state) => state.setView);
   const activeTabs = useShell((state) => state.activeTab);
   const activeEntry = useShell((state) => state.activeEntry);
+  const pageConversation = useShell((state) => state.pageConversation);
   const zones = useMenuZones((state) => state.zones);
   const badgeCounts = useBadges((state) => state.counts);
   const editor = useNavigationEditor();
@@ -723,6 +733,13 @@ export function AppShell({
   } else if (effective.kind === "agent" && agentZone?.activeId) {
     selectedId = navId.conversation(agentZone.activeId);
   }
+  // Page qui montre une conversation choisie dans sa section du menu : la conversation est sélectionnée.
+  if (effective.kind === "section" && shownSection && selectedId === navId.section(shownSection.id)) {
+    const page = activeTabs[shownSection.id];
+    const conversation = page ? pageConversation[page] : undefined;
+    if (conversation && pageConversations?.sections.some((section) => section.reference === page))
+      selectedId = navId.pageConversation(conversation);
+  }
 
   const select = (id: string) => {
     if (id === navId.agent) return setView({ kind: "agent" });
@@ -731,6 +748,14 @@ export function AppShell({
     if (id.startsWith("agent:")) {
       agentZone?.onOpen(id.slice("agent:".length));
       return setView({ kind: "agent" });
+    }
+    if (id.startsWith("pconv:")) {
+      const rowId = id.slice("pconv:".length);
+      // Le nœud d’un document ouvre sa conversation la plus en vue.
+      const row = pageConversations?.sections
+        .flatMap((section) => section.rows)
+        .find((candidate) => candidate.id === rowId && candidate.document !== undefined);
+      return pageConversations?.onOpen(row?.children?.[0]?.id ?? rowId);
     }
     if (id.startsWith("section:")) {
       const sectionId = id.slice("section:".length);
@@ -801,20 +826,20 @@ export function AppShell({
     />
   );
 
-  const renameConversation = (row: ZoneRow) =>
+  const renameConversation = (row: ZoneRow, zone: ConversationZone) =>
     editor.rename(t.shell.renameNamed(row.label), row.label, (value) => {
       const next = value.trim();
-      if (next && next !== row.label) agentZone?.onAction(row.id, "rename", next);
+      if (next && next !== row.label) zone.onAction(row.id, "rename", next);
     });
 
   /**
    * Une conversation, et ses délégués en enfants (un seul niveau, D-042 et D-056). `Sidebar` lit les options de ses
    * enfants directs : les éléments sont rendus tels quels, sans composant intermédiaire.
    */
-  const conversationItem = (row: ConversationRow, zone: AgentZone) => (
+  const conversationItem = (row: ConversationRow, zone: ConversationZone, toId = navId.conversation) => (
     <Sidebar.TreeItem
       key={row.id}
-      id={navId.conversation(row.id)}
+      id={toId(row.id)}
       title={row.label}
       subtitle={row.details}
       // Signes existants de Socle (D-044, D-055, D-385) : au travail, le point « En cours » ; réponse attendue ou
@@ -843,13 +868,15 @@ export function AppShell({
                   key={action.id}
                   label={action.label}
                   icon={<NamedIcon name={action.icon} size={16} />}
-                  onAction={() => (action.id === "rename" ? renameConversation(row) : zone.onAction(row.id, action.id))}
+                  onAction={() =>
+                    action.id === "rename" ? renameConversation(row, zone) : zone.onAction(row.id, action.id)
+                  }
                 />
               ))
           : undefined
       }
     >
-      {row.children?.length ? row.children.map((child) => conversationItem(child, zone)) : undefined}
+      {row.children?.length ? row.children.map((child) => conversationItem(child, zone, toId)) : undefined}
     </Sidebar.TreeItem>
   );
 
@@ -890,7 +917,7 @@ export function AppShell({
       {agentAvailable === true && agentZone?.rows.length ? (
         <Sidebar.Section
           id="agent-conversations"
-          title={t.shell.conversations}
+          title={t.shell.alfredConversations}
           limit={agentZone.visible}
           // « + » au survol du titre : nouvelle conversation, comme Ctrl+N (D-392).
           actions={
@@ -908,6 +935,11 @@ export function AppShell({
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
+      {pageConversations?.sections.map((section) => (
+        <Sidebar.Section key={section.reference} id={`page-conversations:${section.reference}`} title={section.title}>
+          {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
+        </Sidebar.Section>
+      ))}
     </Sidebar>
   );
 

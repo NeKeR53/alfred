@@ -12,7 +12,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { invoke, onNativeEvent } from "../../../lib/native";
+import { invoke, onNativeEvent, pickFolder } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { SettingsModal } from "../../../shell/SettingsModal";
@@ -119,6 +119,8 @@ beforeEach(() => {
         };
       case "settings.getMany":
         return {};
+      case "folders.list":
+        return [];
       default:
         throw new Error(`${command} : absent du test`);
     }
@@ -199,4 +201,41 @@ it("le skill livré par le module se donne à l’agent ou se retire, depuis la 
     { name: "bonjour", active: true },
     { name: "bonjour", active: false },
   ]);
+});
+
+it("la page d’un module donne des dossiers à l’agent de ses pages : ajout par le sélecteur du système, retrait", async () => {
+  const user = userEvent.setup();
+  const granted: { id: string; path: string; label: string; grantedAt: string; grantedBy: string }[] = [];
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    const params = (args ?? {}) as Record<string, string>;
+    if (command === "folders.list") return [...granted];
+    if (command === "folders.grant") {
+      const folder = { id: "rapports", path: params.path, label: "Rapports", grantedAt: "", grantedBy: "user" };
+      granted.push(folder);
+      return folder;
+    }
+    if (command === "folders.revoke") {
+      granted.splice(0, granted.length);
+      return null;
+    }
+    return base(command, args as never);
+  });
+  vi.mocked(pickFolder).mockResolvedValue("/Users/a/Rapports");
+  openModuleSettings("reunions");
+  renderSettings();
+  expect(await screen.findByText("Dossiers de l’ordinateur")).toBeInTheDocument();
+  expect(await screen.findByText(/Aucun dossier/)).toBeInTheDocument();
+  // L’action de la section : directe, ou dans son menu « … » quand la place manque.
+  const section = screen.getByRole("heading", { name: "Dossiers de l’ordinateur" }).closest("section") as HTMLElement;
+  const direct = within(section).queryByRole("button", { name: "Ajouter un dossier" });
+  if (direct) await user.click(direct);
+  else {
+    await user.click(within(section).getAllByRole("button", { name: "Plus d'actions" })[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Ajouter un dossier" }));
+  }
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.grant", { module: "reunions", path: "/Users/a/Rapports" });
+  expect(await screen.findByText("/Users/a/Rapports")).toBeInTheDocument();
+  await pressRowAction(user, "Rapports", "Retirer");
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.revoke", { module: "reunions", folder: "rapports" });
 });

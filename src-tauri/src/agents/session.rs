@@ -108,6 +108,24 @@ pub struct StartOptions {
     /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
     pub skill_scripts: Vec<String>,
+    /// Conversation d’une page d’un module bâti sur un skill : ses consignes donnent le skill
+    /// (`skill_modules::page_guide`), et le harnais ne charge pas le guide de l’espace (AGENTS.md, CLAUDE.md) de son
+    /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
+    #[serde(skip)]
+    pub without_space_guide: bool,
+    /// Conversation lancée par une page (elle a un périmètre) : seuls les skills de son module lui sont donnés, par
+    /// ses consignes. Le harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et la liste des
+    /// skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
+    #[serde(skip)]
+    pub page_skills_only: bool,
+    /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
+    /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
+    #[serde(skip)]
+    pub skill_dirs: Vec<String>,
+    /// Dossiers du poste accordés au module d’une conversation de page (`folders.rs`, choisis par l’utilisateur) :
+    /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
+    #[serde(skip)]
+    pub work_dirs: Vec<String>,
 }
 
 impl StartOptions {
@@ -148,7 +166,10 @@ impl StartOptions {
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
     fn add_skills(&mut self) {
-        let (Some(space), Some(_), false) = (&self.space_dir, &self.conversation, self.one_shot) else { return };
+        // Une conversation de page s’en tient aux skills de son module : pas la liste de ceux de l’espace.
+        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.page_skills_only) else {
+            return;
+        };
         self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
         if let Some(skills) = crate::skills::instructions(Path::new(space)) {
             self.instructions = Some(match self.instructions.take() {
@@ -158,9 +179,28 @@ impl StartOptions {
         }
     }
 
+    /// Conversation de page : les skills de son module se lisent et leurs scripts se lancent sans demande, dans
+    /// chaque harnais. Rien d’autre n’est ouvert.
+    fn allow_page_skills(&mut self, state: &AppState, module: &str) {
+        let Ok(space) = state.space() else { return };
+        let Ok(manifest) = space.module(module) else { return };
+        self.skill_dirs = crate::skill_modules::agent_skills(&space.root, &manifest)
+            .into_iter()
+            .map(|(_, dir)| dir.to_string_lossy().to_string())
+            .collect();
+        self.skill_scripts = crate::skill_modules::agent_skill_scripts(&space.root, &manifest);
+        self.work_dirs = crate::folders::list(state, module)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|folder| folder.path)
+            .filter(|path| Path::new(path).is_dir())
+            .collect();
+    }
+
     /// Dossiers où l’agent écrit librement : son dossier, et celui de l’espace sauf en mode espace de travail.
     pub fn roots(&self) -> Vec<String> {
         let mut roots = vec![self.cwd.clone()];
+        roots.extend(self.work_dirs.iter().filter(|dir| **dir != self.cwd).cloned());
         if self.autonomy != Autonomy::Workspace {
             if let Some(space) = self.space_dir.as_ref().filter(|space| **space != self.cwd) {
                 roots.push(space.clone());
@@ -469,6 +509,11 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     });
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
+    options.page_skills_only = !options.one_shot && scope.is_some();
+    options.without_space_guide = options.page_skills_only && scope.as_ref().is_some_and(|scope| skill_based(state, &scope.module));
+    if let (true, Some(scope)) = (options.page_skills_only, &scope) {
+        options.allow_page_skills(state, &scope.module);
+    }
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
@@ -521,6 +566,13 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         .map_err(|_| gone())?
         .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner }));
     Ok(json!({ "handle": handle, "sessionId": session_id }))
+}
+
+/// Le module a au moins un skill présent dans l’espace (`skill`, `skills`).
+fn skill_based(state: &AppState, module: &str) -> bool {
+    state.space().ok().is_some_and(|space| {
+        space.module(module).is_ok_and(|manifest| !crate::skill_modules::agent_skills(&space.root, &manifest).is_empty())
+    })
 }
 
 fn files_of(args: &Value) -> AppResult<Vec<InputFile>> {
@@ -811,4 +863,80 @@ mod tests {
         assert_eq!(ask.roots(), vec!["/projet".to_string(), "/espace".into()]);
         assert_eq!(message_text("  ", &[InputFile { path: "/a.png".into(), name: "a".into(), mime_type: None }]), ATTACHMENTS_ONLY_TEXT);
     }
+
+    /// Seul un module bâti sur un skill présent coupe le guide de l’espace.
+    #[test]
+    fn only_a_module_on_a_skill_drops_the_space_guide() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join("skills").join("meteo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
+        for (id, on) in [("meteo", Some("meteo")), ("absent", Some("inconnu")), ("nu", None)] {
+            let manifest = crate::space::ModuleManifest {
+                id: id.into(),
+                name: id.into(),
+                version: "0.1.0".into(),
+                skill: on.map(str::to_string),
+                ..Default::default()
+            };
+            space.write_module(&manifest).unwrap();
+        }
+        assert!(skill_based(&state, "meteo"));
+        assert!(!skill_based(&state, "absent") && !skill_based(&state, "nu") && !skill_based(&state, "rien"));
+        // Un module qui ne fait que lire un skill (`skills`) le donne aussi à ses pages.
+        let reader = crate::space::ModuleManifest {
+            id: "lecteur".into(),
+            name: "lecteur".into(),
+            version: "0.1.0".into(),
+            skills: vec!["meteo".into()],
+            ..Default::default()
+        };
+        space.write_module(&reader).unwrap();
+        assert!(skill_based(&state, "lecteur"));
+    }
+
+    /// Conversation de page : les skills du module se lisent, leurs scripts se lancent (sauf ceux des fonctions du
+    /// module), et les dossiers accordés au module s’écrivent ; un accord retiré vaut dès la session suivante.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_gets_its_skills_and_folders_and_nothing_else() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join("skills").join("meteo");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
+        std::fs::write(skill.join("scripts/prevoir.py"), "print(1)\n").unwrap();
+        std::fs::write(skill.join("scripts/outil.py"), "print(2)\n").unwrap();
+        std::fs::write(
+            skill.join(crate::skill_modules::SKILL_MANIFEST),
+            json!({ "functions": [{ "id": "prevoir", "runtime": "python", "effect": "read" }] }).to_string(),
+        )
+        .unwrap();
+        let manifest = crate::space::ModuleManifest {
+            id: "meteo".into(),
+            name: "meteo".into(),
+            version: "0.1.0".into(),
+            skill: Some("meteo".into()),
+            ..Default::default()
+        };
+        space.write_module(&manifest).unwrap();
+        let rapports = dir.path().join("Rapports");
+        std::fs::create_dir_all(&rapports).unwrap();
+        let granted = crate::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports }))
+            .await
+            .unwrap();
+        let mut options = StartOptions { cwd: space.module_dir("meteo").to_string_lossy().to_string(), ..StartOptions::default() };
+        options.allow_page_skills(&state, "meteo");
+        assert_eq!(options.skill_dirs.len(), 1);
+        assert!(std::path::Path::new(&options.skill_dirs[0]).ends_with("skills/meteo"), "{:?}", options.skill_dirs);
+        assert_eq!(options.skill_scripts.len(), 1, "{:?}", options.skill_scripts);
+        assert!(options.skill_scripts[0].ends_with("outil.py"), "{:?}", options.skill_scripts);
+        assert_eq!(options.work_dirs, [granted["path"].as_str().unwrap().to_string()]);
+        assert!(options.roots().contains(&options.work_dirs[0]));
+        crate::folders::revoke(&state, "meteo", granted["id"].as_str().unwrap()).unwrap();
+        let mut next = StartOptions::default();
+        next.allow_page_skills(&state, "meteo");
+        assert!(next.work_dirs.is_empty());
+    }
 }
+

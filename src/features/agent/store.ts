@@ -1131,6 +1131,15 @@ export const useAgents = create<AgentState>((set, get) => {
         patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
       conversation = { ...conversation, ...next };
       wanted = signature(conversation);
+    } else if (conversation.origin) {
+      // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
+      // fonctions à la place des consignes de construction (et le harnais ne charge pas le guide de l’espace).
+      const guide = await invoke<{ instructions: string | null } | null>("agentPages.guide", {
+        conversation: conversation.id,
+        title: conversation.origin.title,
+      });
+      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
+      pageInstructions = guide?.instructions ?? undefined;
     }
     const shell = useShell.getState();
     const open = (resumeSessionId: string | undefined) =>
