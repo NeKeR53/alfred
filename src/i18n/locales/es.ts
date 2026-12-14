@@ -277,6 +277,12 @@ export const es: AlfredMessages = {
     activityTrack: "Seguimiento",
     activityHistory: "Historial",
     alfredConversations: "Alfred",
+    sortConversations: "Ordenar las conversaciones",
+    conversationOrder: {
+      title: "Mostrar las conversaciones",
+      created: "Por fecha de creación",
+      activity: "Por actividad reciente",
+    },
     newConversation: "Nueva conversación",
     openOtherFolder: "Abrir otra carpeta…",
     createSpace: "Crear un espacio de trabajo…",
@@ -481,6 +487,7 @@ export const es: AlfredMessages = {
     preferences: {
       spaceNotReread: "No se ha podido releer el espacio de trabajo",
       menuNotSaved: "No se ha guardado el menú plegado",
+      orderNotSaved: "No se guardó el orden de las conversaciones",
       themeNotSaved: "No se ha guardado el tema",
       recentNotSaved: "No se han guardado los espacios recientes",
     },

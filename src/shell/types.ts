@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { SettingsSection } from "socle-ui";
+import type { RowState } from "../features/agent/conversationTree";
 import type { ResolvedPage } from "../lib/types";
 import type { ZoneRow } from "./MenuZone";
 
@@ -53,17 +54,15 @@ export interface AgentSummary {
  * coordinatrice, ses délégués en enfants.
  */
 export interface ConversationRow extends ZoneRow {
-  /** Point « En cours » : la conversation ou un de ses délégués travaille. */
-  activity?: boolean;
-  /** Alerte : la conversation ou un de ses délégués attend une réponse, ou la conversation a échoué. */
-  warning?: boolean;
-  /** Point de non-lu : la conversation a fini sans être lue. */
-  unread?: boolean;
+  /** Icône d’état en tête de la ligne compacte, comme dans OneApp (D-628 de socle-ui). */
+  state?: RowState;
+  /** Étiquette grise à droite du titre : « Délégué de Ventes Q3 » pour un délégué resté en haut. */
+  meta?: string;
   /** Délégués de la coordinatrice, sur un seul niveau, dans l’ordre où elle les a lancés. */
   children?: ConversationRow[];
   /** Ligne résumé de la coordinatrice repliée : « 3 délégués · 2 au travail ». */
   summary?: string;
-  /** Coordinatrice dépliée d’office : un de ses délégués travaille ou attend une réponse. */
+  /** Coordinatrice dépliée d’office : un de ses délégués attend une réponse ou a échoué. */
   expanded?: boolean;
   /** Nœud d’un document de page (`origin.document`) : ses conversations en enfants ; identifiant du document. */
   document?: string;
@@ -75,7 +74,7 @@ export interface PageConversationSection {
   reference: string;
   title: string;
   rows: ConversationRow[];
-  /** Activité la plus récente de ses conversations : l’ordre des sections. */
+  /** Activité la plus récente de ses conversations. */
   updatedAt: number;
 }
 

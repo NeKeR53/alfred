@@ -66,6 +66,23 @@ const preference = async <T>(key: string): Promise<T | null | undefined> => {
   }
 };
 
+/** Préférences secondaires lues en un appel ; `undefined` : pas lues. */
+const preferences = async (keys: string[]): Promise<Record<string, unknown> | undefined> => {
+  try {
+    return await invoke<Record<string, unknown>>("settings.getMany", { keys });
+  } catch (error) {
+    console.warn(`Préférences « ${keys.join(", ")} » non lues :`, error);
+    return undefined;
+  }
+};
+
+const SIDEBAR_KEY = "shell.sidebarCollapsed";
+const AGENT_ORDER_KEY = "shell.agentOrder";
+
+/** Ordre des conversations du menu. */
+export type AgentOrder = "created" | "activity";
+const isAgentOrder = (value: unknown): value is AgentOrder => value === "created" || value === "activity";
+
 /** Enregistre une préférence déjà appliquée à l’écran ; un refus se signale. */
 const keepPreference = (key: string, value: unknown, title: string) =>
   invoke("settings.set", { key, value }).catch((error: unknown) => {
@@ -125,6 +142,11 @@ interface ShellState {
    */
   activeEntry: Record<string, OpenedEntry>;
   sidebarCollapsed: boolean;
+  /**
+   * Ordre des conversations du menu, comme le bouton « Trier » de la section Agents de OneApp : par création (rien ne
+   * bouge quand une conversation répond) ou par activité récente. Gardé d’une fois à l’autre.
+   */
+  agentOrder: AgentOrder;
   /** Espaces ouverts récemment, le plus récent d’abord (celui ouvert compris). */
   recentSpaces: RecentSpace[];
   /** Retire un espace de la liste des récents, sans rien supprimer sur le disque. */
@@ -158,6 +180,7 @@ interface ShellState {
   showAgentPanel: (page: string, conversation: string) => void;
   closeAgentPanel: (page: string) => void;
   toggleSidebar: () => void;
+  setAgentOrder: (order: AgentOrder) => void;
   /** `null` : suivre le thème du système. */
   setTheme: (theme: Theme | null) => void;
 }
@@ -276,6 +299,7 @@ export const useShell = create<ShellState>((set, get) => ({
   embedded: {},
   activeEntry: {},
   sidebarCollapsed: false,
+  agentOrder: "created",
   recentSpaces: [],
   theme: systemTheme(),
   themeFollowsSystem: true,
@@ -303,9 +327,14 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ theme: resolved, themeFollowsSystem: theme === null });
       });
       const startedCollapsed = get().sidebarCollapsed;
-      void preference<boolean>("shell.sidebarCollapsed").then((collapsed) => {
+      const startedOrder = get().agentOrder;
+      // Les deux préférences du menu, lues ensemble.
+      void preferences([SIDEBAR_KEY, AGENT_ORDER_KEY]).then((values) => {
+        const collapsed = values?.[SIDEBAR_KEY];
         if (typeof collapsed === "boolean" && get().sidebarCollapsed === startedCollapsed)
           set({ sidebarCollapsed: collapsed });
+        const order = values?.[AGENT_ORDER_KEY];
+        if (isAgentOrder(order) && get().agentOrder === startedOrder) set({ agentOrder: order });
       });
       const recent = preference<RecentSpace[]>(RECENT_KEY).then((spaces) => {
         if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
@@ -469,7 +498,13 @@ export const useShell = create<ShellState>((set, get) => ({
   toggleSidebar() {
     const sidebarCollapsed = !get().sidebarCollapsed;
     set({ sidebarCollapsed });
-    void keepPreference("shell.sidebarCollapsed", sidebarCollapsed, messages().shell.preferences.menuNotSaved);
+    void keepPreference(SIDEBAR_KEY, sidebarCollapsed, messages().shell.preferences.menuNotSaved);
+  },
+
+  setAgentOrder(agentOrder) {
+    if (get().agentOrder === agentOrder) return;
+    set({ agentOrder });
+    void keepPreference(AGENT_ORDER_KEY, agentOrder, messages().shell.preferences.orderNotSaved);
   },
 
   setTheme(theme) {

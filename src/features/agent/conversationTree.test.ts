@@ -3,9 +3,10 @@ import {
   conversationLabel,
   conversationTree,
   delegatesActive,
+  delegatesAlert,
   delegatesSummary,
   familyState,
-  nodeSigns,
+  rowState,
 } from "./conversationTree";
 import type { ConversationHeader } from "./model";
 import type { ConversationState } from "./summary";
@@ -99,31 +100,36 @@ describe("arbre des conversations", () => {
 
     const working = at({ c: "done", a: "working", b: "done" });
     expect(familyState(working)).toBe("working");
-    expect(nodeSigns(working)).toEqual({ activity: true, warning: false, unread: true });
+    expect(rowState(working)).toBe("running");
     expect(delegatesActive(working)).toBe(true);
+    expect(delegatesAlert(working)).toBe(false);
 
     const asking = at({ c: "idle", a: "working", b: "attention" });
     expect(familyState(asking)).toBe("attention");
-    expect(nodeSigns(asking)).toEqual({ activity: true, warning: true, unread: false });
+    expect(rowState(asking)).toBe("question");
     expect(delegatesActive(asking)).toBe(true);
+    expect(delegatesAlert(asking)).toBe(true);
 
     // Tout est fini : la coordinatrice garde son propre état et se replie.
     const finished = at({ c: "done", a: "done", b: "error" });
     expect(familyState(finished)).toBe("done");
-    expect(nodeSigns(finished)).toEqual({ activity: false, warning: false, unread: true });
+    // Comme dans OneApp, le délégué en échec se signale sur la coordinatrice et la déplie.
+    expect(rowState(finished)).toBe("error");
     expect(delegatesActive(finished)).toBe(false);
+    expect(delegatesAlert(finished)).toBe(true);
+    expect(rowState(at({ c: "done", a: "done" }))).toBe("done");
 
     // Son propre échec passe avant le travail de ses délégués.
     expect(familyState(at({ c: "error", a: "working" }))).toBe("error");
   });
 
-  it("une conversation sans délégué garde ses signes d’avant", () => {
-    const signs = (state: ConversationState) => nodeSigns(tree([header("x", 1)], { x: state })[0]);
-    expect(signs("working")).toEqual({ activity: true, warning: false, unread: false });
-    expect(signs("waiting")).toEqual({ activity: true, warning: false, unread: false });
-    expect(signs("attention")).toEqual({ activity: false, warning: true, unread: false });
-    expect(signs("error")).toEqual({ activity: false, warning: true, unread: false });
-    expect(signs("done")).toEqual({ activity: false, warning: false, unread: true });
-    expect(signs("idle")).toEqual({ activity: false, warning: false, unread: false });
+  it("une conversation sans délégué : son icône d’état, comme dans OneApp", () => {
+    const state = (value: ConversationState) => rowState(tree([header("x", 1)], { x: value })[0]);
+    expect(state("working")).toBe("running");
+    expect(state("waiting")).toBe("running");
+    expect(state("attention")).toBe("question");
+    expect(state("error")).toBe("error");
+    expect(state("done")).toBe("done");
+    expect(state("idle")).toBe("idle");
   });
 });
