@@ -7,6 +7,9 @@
  * Le `Workspace` est toujours rendu, panneau ou non : les pages gardées montées au centre ne sont jamais remontées
  * quand un panneau apparaît. Son `id` suit la page affichée : chaque page garde sa largeur et son ouverture (D-611 de
  * socle).
+ *
+ * Une fonction qui rend des éléments, pas un composant : un composant de plus serait monté et rendu à chaque rendu de la
+ * coquille (budgets de rendu).
  */
 import type { ReactNode } from "react";
 import { Workspace } from "socle-ui";
@@ -23,7 +26,7 @@ export interface DetailZoneProps {
   children: ReactNode;
 }
 
-export function DetailZone({ id, detail, isOpen, onOpenChange, children }: DetailZoneProps) {
+export function detailZone({ id, detail, isOpen, onOpenChange, children }: DetailZoneProps) {
   return (
     <Workspace id={`alfred-page:${id}`}>
       <Workspace.Zone placement="center" label="Contenu" header={false}>

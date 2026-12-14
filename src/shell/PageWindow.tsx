@@ -2,7 +2,7 @@ import { FileText } from "lucide-react";
 import { useEffect } from "react";
 import { EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
 import { useSectionFrame } from "./AppShell";
-import { DetailZone, detailOpen } from "./DetailZone";
+import { detailOpen, detailZone } from "./DetailZone";
 import { findPage } from "./navigationLayout";
 import { cleanView, openView } from "./openViews";
 import { pageWindowParams } from "./pageWindowMode";
@@ -79,12 +79,11 @@ export function PageWindow({
       history={false}
     >
       {/* Panneau de droite : zone droite d’un Workspace (D-598). */}
-      <DetailZone
-        id={frame.panelKey ?? reference}
-        detail={found ? frame.detail : undefined}
-        {...detailOpen(found ? frame : undefined)}
-      >
-        {found ? (
+      {detailZone({
+        id: frame.panelKey ?? reference,
+        detail: found ? frame.detail : undefined,
+        ...detailOpen(found ? frame : undefined),
+        children: found ? (
           frame.main
         ) : (
           <EmptyState
@@ -95,8 +94,8 @@ export function PageWindow({
                 : "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred."
             }
           />
-        )}
-      </DetailZone>
+        ),
+      })}
     </SocleShell>
   );
 }

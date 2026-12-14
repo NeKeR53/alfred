@@ -12,3 +12,11 @@ export async function findNavigation(): Promise<HTMLElement> {
 export function getNavigation(): HTMLElement {
   return screen.getAllByRole("treegrid", { name: "Navigation principale" })[0];
 }
+
+/**
+ * Le menu de gauche (repère `navigation` de la Sidebar), qu’il ait des sections ou non : depuis socle-ui 2.13 (D-623),
+ * l’arbre « Navigation principale » n’existe que si l’espace a des sections.
+ */
+export async function findShellNavigation(): Promise<HTMLElement> {
+  return screen.findByRole("navigation", { name: "Navigation principale" });
+}

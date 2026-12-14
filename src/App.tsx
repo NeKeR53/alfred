@@ -14,10 +14,10 @@ import { OnboardingHost } from "./features/setup/Onboarding";
 import { useT } from "./i18n";
 import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
-import { NewConversationShortcut } from "./shell/newConversationShortcut";
+import { useNewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
-import { PerformanceMonitorHost } from "./shell/performance/PerformanceMonitorHost";
+import { usePerformanceMonitor } from "./shell/performance/PerformanceMonitorHost";
 import { ShellServices } from "./shell/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
@@ -75,6 +75,12 @@ export function App() {
       ),
     [t, updates],
   );
+  const screen = startScreen({ started, welcoming, snapshotOpen: snapshot !== null, firstRun });
+  // Raccourci et moniteur de la fenêtre principale seulement, une fois l’espace ouvert (ni accueil, ni fenêtre
+  // détachée). Des hooks, pas des composants hôtes vides : rien de plus n’est monté sur chaque page.
+  const mainShell = snapshot !== undefined && !isAgentsWindow() && !pageWindowReference() && screen === "shell";
+  useNewConversationShortcut(mainShell && agentAvailable ? agentZone.onNew : undefined);
+  const monitor = usePerformanceMonitor();
 
   if (snapshot === undefined) return null;
   // Fenêtre Agent détachée : la page Agent seule ; ses conversations sont celles de la fenêtre principale.
@@ -103,7 +109,6 @@ export function App() {
   }
   // Accueil complet : au premier démarrage (aucun espace connu), ou relancé depuis Réglages › Général. Il reste
   // affiché après l’ouverture de l’espace, jusqu’à « Ouvrir Alfred ». Le dernier espace fermé : la version courte.
-  const screen = startScreen({ started, welcoming, snapshotOpen: snapshot !== null, firstRun });
   if (screen === "loading") return null;
   if (screen === "welcome")
     return (
@@ -134,8 +139,7 @@ export function App() {
       />
       <ShellServices />
       <CommandPalette />
-      <PerformanceMonitorHost />
-      <NewConversationShortcut onNew={agentAvailable ? agentZone.onNew : undefined} />
+      {monitor}
       <OnboardingHost />
     </>
   );

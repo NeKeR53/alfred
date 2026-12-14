@@ -375,7 +375,17 @@ export const useShell = create<ShellState>((set, get) => ({
     set({ snapshot: null, view: { kind: "agent" } });
   },
 
-  setView: (view) => set((state) => ({ view, behind: state.view.kind === "settings" ? state.behind : state.view })),
+  setView: (view) =>
+    set((state) => {
+      const next = { view, behind: state.view.kind === "settings" ? state.behind : state.view };
+      // Première ouverture d’une section : son premier onglet est retenu dans la même mise à jour, pas par l’effet de
+      // la coquille après coup (un second rendu de toute la coquille).
+      if (view.kind !== "section" || state.activeTab[view.id]) return next;
+      const first = state.snapshot?.sections
+        .find((section) => section.id === view.id)
+        ?.pages.find((page) => !page.hidden);
+      return first ? { ...next, activeTab: { ...state.activeTab, [view.id]: first.reference } } : next;
+    }),
   closeSettings: () => set((state) => (state.view.kind === "settings" ? { view: state.behind } : {})),
   setActiveTab: (section, page) =>
     set((state) => ({

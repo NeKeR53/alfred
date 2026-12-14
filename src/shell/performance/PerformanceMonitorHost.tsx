@@ -4,7 +4,11 @@ import { usePalette } from "../../features/palette/CommandPalette";
 /** Le moniteur n’est ni chargé ni monté avant d’être ouvert depuis la palette (Ctrl+K). */
 const PerformanceMonitor = lazy(() => import("./PerformanceView"));
 
-export function PerformanceMonitorHost() {
+/**
+ * Le moniteur, ou rien tant qu’il est fermé. Une fonction appelée par `App`, pas un composant : un composant hôte vide
+ * serait monté sur chaque page (budgets de rendu).
+ */
+export function usePerformanceMonitor() {
   const open = usePalette((state) => state.monitor);
   const setMonitor = usePalette((state) => state.setMonitor);
   if (!open) return null;

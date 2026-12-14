@@ -272,9 +272,9 @@ describe("réorganisation de la navigation", () => {
         zones: { "section:suivi/atlas": { order: "page", entries: [{ id: "lot-1", label: "Lot 1", badge: 2 }] } },
       }),
     );
-    const title = await within(navigation()).findByRole("row", { name: "Atlas" });
-    const item = sidebarRow("Lot 1");
-    expect(title.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Une section du menu est un arbre nommé par son titre (socle-ui 2.13, D-623) : l’entrée est dans celui d’Atlas.
+    const atlas = await screen.findByRole("treegrid", { name: "Atlas" });
+    const item = within(atlas).getByRole("row", { name: "Lot 1" });
     await user.click(item);
     expect(useShell.getState().activeEntry["suivi/notes"]).toEqual({
       id: "lot-1",

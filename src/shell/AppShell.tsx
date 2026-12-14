@@ -11,7 +11,17 @@
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
 import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  lazy,
+  memo,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import {
   type Action,
   ActionBar,
@@ -38,7 +48,7 @@ import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from
 import { accountName } from "./accountName";
 import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
-import { DetailZone, detailOpen } from "./DetailZone";
+import { detailOpen, detailZone } from "./DetailZone";
 import { setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
 import { NamedIcon, SectionIcon } from "./icons";
@@ -87,9 +97,17 @@ import { useViewTiming } from "./performance/navigationTiming";
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
+/**
+ * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
+ * rendu ; elle lit elle-même ses notifications).
+ */
+const notificationCenter = <NotificationCenter />;
 
-/** Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher. */
-function SpacePage({
+/**
+ * Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher.
+ * `memo` mesuré (budgets de rendu) : une page gardée ne se redessine plus à chaque rendu de la coquille.
+ */
+const SpacePage = memo(function SpacePage({
   page,
   kind,
   host,
@@ -136,7 +154,7 @@ function SpacePage({
       <PageFrame page={page} kind={kind} host={host} view={view} shown={shown} />
     </SetupGate>
   );
-}
+});
 
 /** Vrai quand la page a publié un élément choisi (`shell.publish`) : son panneau a de quoi s’afficher. */
 export function useHasSelection(page: string | undefined): boolean {
@@ -409,7 +427,7 @@ export function useSectionFrame({
           />
         ) : null}
         {page && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
-        <NotificationCenter />
+        {notificationCenter}
       </>
     ),
     detail,
@@ -970,52 +988,51 @@ export function AppShell({
           ) : (
             <>
               {onAgent && agentAvailable ? agentActions : null}
-              <NotificationCenter />
+              {notificationCenter}
             </>
           )
         }
         history={false}
       >
         {/* Panneau de droite : zone droite d’un Workspace de socle-ui (D-598), à la place du panneau de détail. */}
-        <DetailZone
-          id={
-            onAgent
-              ? "agent"
-              : onModules
-                ? "modules"
-                : onActivity
-                  ? "activity"
-                  : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`)
-          }
-          detail={
-            onAgent
-              ? agentAvailable
-                ? agentDetail
-                : undefined
-              : onModules
-                ? modulesFrame.detail
-                : onActivity
-                  ? undefined
-                  : frame.detail
-          }
-          {...detailOpen(onSection ? frame : onModules ? modulesFrame : undefined)}
-        >
-          {onAgent ? agentPage : null}
-          {onModules ? (
-            <Suspense fallback={null}>
-              <ModulesView />
-            </Suspense>
-          ) : null}
-          {onActivity ? (
-            <Suspense fallback={null}>
-              <ActivityPage />
-            </Suspense>
-          ) : null}
-          {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-          <Stack hidden={!onSection || !shownSection} fill>
-            {frame.main}
-          </Stack>
-        </DetailZone>
+        {detailZone({
+          id: onAgent
+            ? "agent"
+            : onModules
+              ? "modules"
+              : onActivity
+                ? "activity"
+                : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
+          detail: onAgent
+            ? agentAvailable
+              ? agentDetail
+              : undefined
+            : onModules
+              ? modulesFrame.detail
+              : onActivity
+                ? undefined
+                : frame.detail,
+          ...detailOpen(onSection ? frame : onModules ? modulesFrame : undefined),
+          children: (
+            <>
+              {onAgent ? agentPage : null}
+              {onModules ? (
+                <Suspense fallback={null}>
+                  <ModulesView />
+                </Suspense>
+              ) : null}
+              {onActivity ? (
+                <Suspense fallback={null}>
+                  <ActivityPage />
+                </Suspense>
+              ) : null}
+              {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
+              <Stack hidden={!onSection || !shownSection} fill>
+                {frame.main}
+              </Stack>
+            </>
+          ),
+        })}
       </SocleShell>
       {settingsOpen ? (
         <Suspense fallback={null}>

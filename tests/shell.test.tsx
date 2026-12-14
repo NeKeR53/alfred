@@ -11,7 +11,7 @@ import { App } from "../src/App";
 import { handleFrameRequest } from "../src/shell/frameBridge";
 import { FakeBackend, frameKeyOf } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
-import { getNavigation } from "./support/shell";
+import { findShellNavigation } from "./support/shell";
 
 it("de l’accueil à un espace de travail construit : navigation, Réglages, palette et accord d’accès", async () => {
   const backend = new FakeBackend().install();
@@ -37,8 +37,9 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // Espace ouvert, encore vide : la page Agent invite à construire.
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
   expect(backend.lastCall("space.open")).toEqual({ path: "/Users/lea/Maison", name: "Maison" });
-  const navigation = getNavigation();
-  expect(within(navigation).queryAllByRole("row")).toHaveLength(0);
+  // Aucune section : pas d’arbre de sections (socle-ui 2.13, D-623), seul le menu de gauche.
+  const navigation = await findShellNavigation();
+  expect(screen.queryByRole("treegrid", { name: "Navigation principale" })).not.toBeInTheDocument();
 
   // En bas du menu, dans cet ordre : Agent, l’espace (qui ouvre le menu des espaces), puis le compte et Réglages.
   const footer = screen.getByRole("treegrid", { name: "Navigation du bas" });

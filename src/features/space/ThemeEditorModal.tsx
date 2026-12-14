@@ -129,7 +129,8 @@ export function ThemeEditorModal({
     <Modal
       isOpen
       onOpenChange={(open) => (open ? undefined : onClose())}
-      size="lg"
+      size="xl"
+      bodyPadding="standard"
       title={saved ? t.appearance.editorEdit(themeLabel(t, value)) : t.appearance.editorNew}
       description={t.appearance.editorDescription}
       isBusy={busy}
