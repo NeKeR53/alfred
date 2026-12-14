@@ -45,19 +45,8 @@ import { errorMessage } from "../vault/api";
 import { trackActions } from "./actions";
 import { useActivityView } from "./open";
 import { counts, filtered, formatMs, relativeTime, statusOf, type Tracked, type TrackFilter, whenLabel } from "./track";
+import { useNow } from "./useNow";
 import { refreshAll, useTracked } from "./useTracked";
-
-/** Onglets fixes de la page, dans la barre du haut. */
-
-/** L’heure, rafraîchie régulièrement : « il y a 3 min » avance seul. */
-function useNow(every = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
 
 function BlockFooter({ item, now }: { item: Tracked; now: number }) {
   const t = useT();

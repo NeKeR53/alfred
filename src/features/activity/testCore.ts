@@ -202,6 +202,26 @@ export function resetCore() {
       case "automations.remove":
       case "schedules.setEnabled":
         return null;
+      case "schedules.setCadence":
+        core.schedules = core.schedules.map((item) => {
+          if (`${item.module}/${item.id}` !== args.schedule) return item;
+          const declared = item.declared ?? {
+            everyMinutes: item.everyMinutes,
+            everySeconds: item.everySeconds,
+            at: item.at,
+          };
+          const reset = args.everyMinutes == null && args.everySeconds == null && args.at == null;
+          return reset
+            ? { ...item, ...declared, declared: null }
+            : {
+                ...item,
+                everyMinutes: args.everyMinutes as number | null,
+                everySeconds: args.everySeconds as number | null,
+                at: args.at as string | null,
+                declared,
+              };
+        });
+        return null;
       case "automations.runNow":
       case "schedules.runNow":
         return { ok: true, output: null };

@@ -1,28 +1,16 @@
 /**
  * Rubriques de création d’un module, pour qui le fabrique : ses pages, ses fonctions (avec leur provenance, leur
- * vérification, et les fonctions de son skill qu’il n’a pas reçues), ses automatisations, ses skills, ses données
- * d’exemple, sa version. Elles vont en sections au panneau de détail du module (`ModuleDetail`). L’usage (modèle,
- * comptes, dossiers, mise en route) reste dans Réglages → Modules. Rien ici n’écrit dans le dossier d’un skill : le
- * donner à l’agent ou non est un réglage d’Alfred.
+ * vérification, et les fonctions de son skill qu’il n’a pas reçues), son activité (ce qu’il lance de lui-même, et ses
+ * réglages : `ModuleActivity`), ses skills, ses données d’exemple, sa version. Elles vont en sections au panneau de
+ * détail du module (`ModuleDetail`). L’usage (modèle, comptes, dossiers, mise en route) reste dans Réglages → Modules.
+ * Rien ici n’écrit dans le dossier d’un skill : le donner à l’agent ou non est un réglage d’Alfred.
  */
-import {
-  Activity,
-  BookOpen,
-  Bot,
-  Clock,
-  Database,
-  FileText,
-  FunctionSquare,
-  RefreshCw,
-  Sparkles,
-  Tag,
-} from "lucide-react";
+import { Activity, BookOpen, Bot, Database, FileText, FunctionSquare, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { useEffect } from "react";
 import type { Action, Setting, SettingsCategory, SettingsSection } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
-import { openActivity } from "../../activity/open";
 import type { Provider } from "../../agent/harness/types";
 import { type ImposedAgent, setImposedAgent } from "../../agent/moduleAgent";
 import type { ModelChoice } from "../../agent/panel/agentPreferences";
@@ -31,18 +19,11 @@ import { useSkills } from "../../skills/store";
 import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
 import { moduleActions, type SkillFunctionEntry, useModules } from "../store";
+import { useModuleActivitySections } from "./ModuleActivity";
 import { useModuleContent } from "./ModuleSettings";
 import { openModules } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
-
-/** Cadence d’une planification, en mots. */
-export function cadence(t: AlfredMessages, schedule: ModuleSummary["schedules"][number]): string {
-  if (schedule.everyMinutes) return t.modules.access.everyMinutes(schedule.everyMinutes);
-  if (schedule.everySeconds) return t.modules.access.everySeconds(schedule.everySeconds);
-  if (schedule.at) return t.modules.access.dailyAt(schedule.at);
-  return t.modules.catalog.onDemand;
-}
 
 /**
  * Fonctions du skill que le module n’a pas reçues, avec la raison du cœur. Les scripts que rien ne décrit ne sont pas
@@ -67,42 +48,6 @@ export function skillLeftovers(
       code: entry.file,
       tags: [{ label: c.refused, tone: "warning" as const }],
     })),
-  };
-}
-
-/** Automatisations du module : planifications et webhooks, suivis dans Activité. */
-function automationsSection(t: AlfredMessages, module: ModuleSummary): SettingsSection {
-  const count = module.schedules.length + module.webhooks.length;
-  return {
-    id: "automations",
-    emptyMessage: t.modules.catalog.noAutomation,
-    actions: count
-      ? [
-          {
-            id: "activity",
-            label: t.modules.installed.followInActivity,
-            icon: <Activity {...icon} />,
-            primary: true,
-            onPress: () => openActivity({ module: module.id }),
-          },
-        ]
-      : undefined,
-    settings: [
-      ...module.schedules.map((schedule) => ({
-        id: `schedule:${schedule.id}`,
-        type: "item" as const,
-        label: schedule.description || schedule.id,
-        description: cadence(t, schedule),
-        code: schedule.function,
-      })),
-      ...module.webhooks.map((webhook) => ({
-        id: `webhook:${webhook.id}`,
-        type: "item" as const,
-        label: webhook.description || webhook.id,
-        description: t.modules.access.kinds.webhook,
-        code: webhook.function,
-      })),
-    ],
   };
 }
 
@@ -180,6 +125,7 @@ export function useCreationCategories(module: ModuleSummary): SettingsCategory[]
   const examples = of((id) => id === "examples");
   const version = useVersionSections(module.id);
   const agent = useImposedAgentSection(module);
+  const activity = useModuleActivitySections(module);
   // Une section qui porte le nom de sa rubrique ne le répète pas.
   const untitled = (sections: SettingsSection[], label: string) =>
     sections.map((section) => (section.title === label ? { ...section, title: undefined } : section));
@@ -196,12 +142,7 @@ export function useCreationCategories(module: ModuleSummary): SettingsCategory[]
       icon: <FunctionSquare {...icon} />,
       sections: functions.length ? untitled(functions, c.functions) : [{ id: "functions", emptyMessage: c.noFunction }],
     },
-    {
-      id: "automations",
-      label: c.automations,
-      icon: <Clock {...icon} />,
-      sections: [automationsSection(t, module)],
-    },
+    { id: "activity", label: c.activity.title, icon: <Activity {...icon} />, sections: activity },
     { id: "skills", label: c.skills, icon: <Sparkles {...icon} />, sections: [skills] },
     ...(examples.length
       ? [{ id: "examples", label: c.examples, icon: <Database {...icon} />, sections: examples }]

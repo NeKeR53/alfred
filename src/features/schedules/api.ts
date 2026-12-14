@@ -21,6 +21,15 @@ export interface ScheduleItem {
   functionExists: boolean;
   /** Déclaration invalide (deux déclencheurs, heure mal écrite) : elle ne part pas. */
   problem?: string | null;
+  /** Le rythme du module, quand l’utilisateur en a choisi un autre pour ce poste (`schedules.setCadence`). */
+  declared?: Cadence | null;
+}
+
+/** Un rythme : un seul des trois est donné. */
+export interface Cadence {
+  everyMinutes: number | null;
+  everySeconds?: number | null;
+  at: string | null;
 }
 
 export type RunResult = { ok: true; output: unknown } | { ok: false; error: string };
@@ -30,6 +39,17 @@ export const scheduleKey = (item: Pick<ScheduleItem, "module" | "id">) => `${ite
 export const listSchedules = () => invoke<ScheduleItem[]>("schedules.list");
 export const setScheduleEnabled = (schedule: string, enabled: boolean) =>
   invoke<null>("schedules.setEnabled", { schedule, enabled });
+/**
+ * Rythme choisi pour ce poste, gardé dans la base d’Alfred sans réécrire `module.json` ; tout à `null` : celui du
+ * module.
+ */
+export const setScheduleCadence = (schedule: string, cadence: Cadence | null) =>
+  invoke<null>("schedules.setCadence", {
+    schedule,
+    everyMinutes: cadence?.everyMinutes ?? null,
+    everySeconds: cadence?.everySeconds ?? null,
+    at: cadence?.at ?? null,
+  });
 export const runScheduleNow = (schedule: string) => invoke<RunResult>("schedules.runNow", { schedule });
 
 /** Heure dite comme on la dit : « 7 h », « 7 h 30 », « 18 h 05 ». */
@@ -40,7 +60,7 @@ export function spokenTime(at: string): string {
 }
 
 /** Rythme lisible : « toutes les 15 minutes », « toutes les 10 secondes », « tous les jours à 8 h ». */
-export function cadence(item: Pick<ScheduleItem, "everyMinutes" | "at"> & { everySeconds?: number | null }): string {
+export function cadence(item: Cadence): string {
   const t = messages().schedules;
   if (item.at) return t.dailyAt(spokenTime(item.at));
   if (item.everySeconds) return t.everySeconds(item.everySeconds);

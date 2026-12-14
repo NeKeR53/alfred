@@ -158,7 +158,43 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
         "CREATE TABLE IF NOT EXISTS schedule_state (space TEXT, schedule TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, last_status TEXT, last_error TEXT, PRIMARY KEY (space, schedule))",
         [],
     )?;
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS schedule_cadence (space TEXT, schedule TEXT, every_minutes INTEGER, every_seconds INTEGER, at TEXT, PRIMARY KEY (space, schedule))",
+        [],
+    )?;
     Ok(db)
+}
+
+/// Rythme choisi par l’utilisateur à la place de celui du module : gardé dans la base d’Alfred, jamais écrit dans
+/// `module.json` (le module peut être importé, figé ou partagé). Un seul déclencheur, comme une déclaration.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Cadence {
+    every_minutes: Option<u32>,
+    every_seconds: Option<u32>,
+    at: Option<String>,
+}
+
+fn read_cadence(db: &Connection, space: &str, schedule: &str) -> AppResult<Option<Cadence>> {
+    Ok(db
+        .query_row(
+            "SELECT every_minutes, every_seconds, at FROM schedule_cadence WHERE space = ?1 AND schedule = ?2",
+            params![space, schedule],
+            |row| Ok(Cadence { every_minutes: row.get(0)?, every_seconds: row.get(1)?, at: row.get(2)? }),
+        )
+        .optional()?)
+}
+
+/// La déclaration telle qu’elle tourne : celle du module, avec le rythme choisi par l’utilisateur s’il y en a un.
+fn effective(declaration: &ScheduleDecl, cadence: Option<&Cadence>) -> ScheduleDecl {
+    match cadence {
+        Some(cadence) => ScheduleDecl {
+            every_minutes: cadence.every_minutes,
+            every_seconds: cadence.every_seconds,
+            at: cadence.at.clone(),
+            ..declaration.clone()
+        },
+        None => declaration.clone(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -303,10 +339,14 @@ fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> (Vec<String>, bool) {
     for module in space.module_ids() {
         let Ok(manifest) = space.module(&module) else { continue };
         for declaration in manifest.schedules {
-            // Une déclaration invalide est signalée dans les Réglages ; elle ne part simplement pas.
-            let Ok(trigger) = Trigger::of(&declaration) else { continue };
             let schedule = format!("{module}/{}", declaration.id);
-            let Ok(run_state) = lock_db(state).and_then(|db| read_state(&db, &key, &schedule)) else { continue };
+            let Ok((run_state, cadence)) = lock_db(state)
+                .and_then(|db| Ok((read_state(&db, &key, &schedule)?, read_cadence(&db, &key, &schedule)?)))
+            else {
+                continue;
+            };
+            // Une déclaration invalide est signalée dans les Réglages ; elle ne part simplement pas.
+            let Ok(trigger) = Trigger::of(&effective(&declaration, cadence.as_ref())) else { continue };
             let last = run_state.last_run_at.as_deref().and_then(to_local);
             let asked = requested_at(&key, &schedule);
             if run_state.enabled && (asked.is_some() || matches!(trigger, Trigger::Every(seconds) if seconds < 60)) {
@@ -381,7 +421,9 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
         for declaration in &manifest.schedules {
             let schedule = format!("{module}/{}", declaration.id);
             let run_state = read_state(&db, &key, &schedule)?;
-            let trigger = Trigger::of(declaration);
+            let cadence = read_cadence(&db, &key, &schedule)?;
+            let running_as = effective(declaration, cadence.as_ref());
+            let trigger = Trigger::of(&running_as);
             let last = run_state.last_run_at.as_deref().and_then(to_local);
             let next = match &trigger {
                 Ok(Trigger::Every(_)) if run_state.enabled && requested_at(&key, &schedule).is_some() => {
@@ -395,9 +437,15 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
                 "id": declaration.id,
                 "description": declaration.description,
                 "function": declaration.function,
-                "everyMinutes": declaration.every_minutes,
-                "everySeconds": declaration.every_seconds,
-                "at": declaration.at,
+                "everyMinutes": running_as.every_minutes,
+                "everySeconds": running_as.every_seconds,
+                "at": running_as.at,
+                // Le rythme du module, quand l’utilisateur en a choisi un autre.
+                "declared": cadence.is_some().then(|| json!({
+                    "everyMinutes": declaration.every_minutes,
+                    "everySeconds": declaration.every_seconds,
+                    "at": declaration.at,
+                })),
                 "enabled": run_state.enabled,
                 "running": is_running(&key, &schedule),
                 "lastRunAt": run_state.last_run_at,
@@ -469,6 +517,10 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
         "DELETE FROM schedule_state WHERE space = ?1 AND schedule = ?2",
         params![space_key(&space), schedule],
     )?;
+    lock_db(state)?.execute(
+        "DELETE FROM schedule_cadence WHERE space = ?1 AND schedule = ?2",
+        params![space_key(&space), schedule],
+    )?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -483,6 +535,41 @@ fn set_enabled(state: &AppState, args: &Value) -> AppResult<Value> {
          ON CONFLICT (space, schedule) DO UPDATE SET enabled = excluded.enabled",
         params![space_key(&space), schedule, i64::from(enabled)],
     )?;
+    state.emit("schedules:changed", Value::Null);
+    Ok(Value::Null)
+}
+
+/// Change le rythme d’une planification pour ce poste, sans toucher à `module.json` : un module importé ou figé se
+/// règle aussi. Sans déclencheur (`everyMinutes`, `everySeconds` et `at` absents) : retour au rythme du module.
+fn set_cadence(state: &AppState, args: &Value) -> AppResult<Value> {
+    let space = state.space()?;
+    let schedule: String = arg(args, "schedule")?;
+    let (_, declaration) = declared(&space, &schedule)?;
+    let cadence = Cadence {
+        every_minutes: opt_arg(args, "everyMinutes")?,
+        every_seconds: opt_arg(args, "everySeconds")?,
+        at: opt_arg(args, "at")?,
+    };
+    let key = space_key(&space);
+    let db = lock_db(state)?;
+    let declared_cadence = Cadence {
+        every_minutes: declaration.every_minutes,
+        every_seconds: declaration.every_seconds,
+        at: declaration.at.clone(),
+    };
+    if cadence == Cadence::default() || cadence == declared_cadence {
+        db.execute("DELETE FROM schedule_cadence WHERE space = ?1 AND schedule = ?2", params![key, schedule])?;
+    } else {
+        Trigger::of(&effective(&declaration, Some(&cadence)))?;
+        db.execute(
+            "INSERT INTO schedule_cadence (space, schedule, every_minutes, every_seconds, at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (space, schedule) DO UPDATE SET every_minutes = excluded.every_minutes, every_seconds = excluded.every_seconds, at = excluded.at",
+            params![key, schedule, cadence.every_minutes, cadence.every_seconds, cadence.at],
+        )?;
+    }
+    drop(db);
+    // Un prochain passage demandé par la fonction suivait l’ancien rythme.
+    set_requested(&key, &schedule, None);
     state.emit("schedules:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -508,6 +595,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             Err(error) => Err(error),
         },
         "schedules.setEnabled" => set_enabled(state, args),
+        "schedules.setCadence" => set_cadence(state, args),
         "schedules.runNow" => run_now(state, args).await,
         "schedules.declare" => declare(state, args),
         "schedules.remove" => remove(state, args),
@@ -753,6 +841,71 @@ mod tests {
         handle(&state, "schedules.remove", &json!({ "schedule": "factures/relance" })).await.unwrap().unwrap();
         let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
         assert_eq!(listed.as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_user_changes_the_cadence_without_touching_the_module() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        space
+            .write_module(&ModuleManifest {
+                id: "factures".into(),
+                name: "Factures".into(),
+                functions: vec![FunctionDecl { id: "relancer".into(), ..FunctionDecl::default() }],
+                schedules: vec![ScheduleDecl {
+                    id: "relance".into(),
+                    function: "relancer".into(),
+                    every_minutes: Some(15),
+                    ..ScheduleDecl::default()
+                }],
+                ..ModuleManifest::default()
+            })
+            .unwrap();
+        state.set_space(Some(space.clone()));
+        let calls = fake_ui(&state, Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let set = |args: Value| {
+            let state = state.clone();
+            async move { handle(&state, "schedules.setCadence", &args).await.unwrap() }
+        };
+
+        // Refusés : un rythme invalide, deux déclencheurs, une planification inconnue.
+        assert!(set(json!({ "schedule": "factures/relance", "everyMinutes": 0 })).await.is_err());
+        assert!(set(json!({ "schedule": "factures/relance", "everySeconds": 2 })).await.is_err());
+        assert!(set(json!({ "schedule": "factures/relance", "everyMinutes": 5, "at": "08:00" })).await.is_err());
+        assert!(set(json!({ "schedule": "factures/inconnue", "everyMinutes": 5 })).await.is_err());
+
+        // Toutes les heures au lieu de tous les quarts d’heure : module.json ne change pas.
+        set(json!({ "schedule": "factures/relance", "everyMinutes": 60 })).await.unwrap();
+        assert_eq!(space.module("factures").unwrap().schedules[0].every_minutes, Some(15));
+        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
+        assert_eq!(listed[0]["everyMinutes"], 60);
+        assert_eq!(listed[0]["declared"], json!({ "everyMinutes": 15, "everySeconds": null, "at": null }));
+
+        // La boucle suit le nouveau rythme : rien 20 minutes après un passage, un passage une heure après.
+        let start = Local::now().naive_local();
+        assert_eq!(tick(&state, start).0, ["factures/relance"]);
+        settle(&state, "factures/relance").await;
+        assert!(tick(&state, start + chrono::Duration::minutes(20)).0.is_empty());
+        assert_eq!(tick(&state, start + chrono::Duration::minutes(61)).0, ["factures/relance"]);
+        settle(&state, "factures/relance").await;
+        assert_eq!(calls.lock().unwrap().len(), 2);
+
+        // Une heure fixe remplace l’intervalle.
+        set(json!({ "schedule": "factures/relance", "at": "07:30" })).await.unwrap();
+        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
+        assert_eq!(listed[0]["at"], "07:30");
+        assert_eq!(listed[0]["everyMinutes"], Value::Null);
+
+        // Sans déclencheur, ou avec celui du module : retour au rythme du module.
+        set(json!({ "schedule": "factures/relance" })).await.unwrap();
+        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
+        assert_eq!(listed[0]["everyMinutes"], 15);
+        assert_eq!(listed[0]["declared"], Value::Null);
+        set(json!({ "schedule": "factures/relance", "everyMinutes": 30 })).await.unwrap();
+        set(json!({ "schedule": "factures/relance", "everyMinutes": 15 })).await.unwrap();
+        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
+        assert_eq!(listed[0]["declared"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -89,8 +89,10 @@ export async function runAutomation(automation: Automation) {
 }
 
 /** Mise en pause ou reprise : l’état change tout de suite, et revient si le cœur refuse. */
-async function toggle(automation: Automation) {
-  const enabled = automation.status !== "active";
+const toggle = (automation: Automation) => setAutomationEnabled(automation, automation.status !== "active");
+
+/** Active ou met en pause : l’état change tout de suite, revient et le dit si le cœur refuse. */
+export async function setAutomationEnabled(automation: Automation, enabled: boolean) {
   const rollback = automationsStore.patch((data) =>
     automation.origin === "space"
       ? {
