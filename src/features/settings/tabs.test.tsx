@@ -25,23 +25,23 @@ beforeEach(() => {
   useShell.setState({ view: { kind: "agent" }, activeTab: {} });
 });
 
-it("range les rubriques : Général, Apparence et menu, Agent, Modèles d’IA, Voix, puis Accès", () => {
+it("range les rubriques : À faire, Général, Apparence et menu, Agent, Modèles d’IA, Voix, puis Accès", () => {
   const labels = settingsTabs.map((tab) => tab.label);
-  const order = ["Général", "Apparence et menu", "Agent", "Modèles d’IA", "Voix", "Raccourcis", "Accès"].map((label) =>
-    labels.indexOf(label),
+  const order = ["À faire", "Général", "Apparence et menu", "Agent", "Modèles d’IA", "Voix", "Raccourcis", "Accès"].map(
+    (label) => labels.indexOf(label),
   );
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(order).not.toContain(-1);
   expect(labels).not.toContain("Ordre du menu");
   for (const moved of ["Modules", "Marketplace", "Mots de passe et clés"]) expect(labels).not.toContain(moved);
-  expect(settingsTabs[0]).toMatchObject({ id: "space" });
+  expect(settingsTabs[0]).toMatchObject({ id: "todo" });
   for (const moved of ["Automatisations", "Scripts de l’agent", "États", "Journal"])
     expect(labels).not.toContain(moved);
 });
 
-it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {
+it("s’ouvre sur « À faire » quand aucune rubrique n’est demandée", () => {
   render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
-  expect(screen.getByText("Rubrique Général")).toBeInTheDocument();
+  expect(screen.getByText("Rubrique À faire")).toBeInTheDocument();
   expect(screen.queryByText("Rubrique Modules")).not.toBeInTheDocument();
 });
 

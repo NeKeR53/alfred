@@ -127,6 +127,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const categories = () =>
     [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
   expect(categories()).toEqual([
+    "À faire",
     "Général",
     "Apparence et menu",
     "Agent",
@@ -146,7 +147,9 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
       .getAllByText(/^(Espace de travail|Alfred|Modules|Pages de l’espace de travail)$/)
       .map((title) => title.textContent),
   ).toEqual(["Modules", "Pages de l’espace de travail"]);
-  // Les Réglages s’ouvrent sur Général : la liste des espaces de travail.
+  // Les Réglages s’ouvrent sur « À faire » ; Général montre la liste des espaces de travail.
+  expect(await within(settings).findByRole("heading", { name: "À faire" })).toBeVisible();
+  await user.click(within(nav()).getByRole("button", { name: "Général" }));
   expect(await within(settings).findByRole("heading", { name: "Espaces de travail" })).toBeVisible();
   const expected: Record<string, string> = {
     Agent: "Agents installés",

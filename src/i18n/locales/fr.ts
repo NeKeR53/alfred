@@ -502,6 +502,7 @@ export const fr = {
   settings: {
     title: "Réglages",
     tabs: {
+      todo: "À faire",
       space: "Général",
       appearance: "Apparence et menu",
       agents: "Agent",
@@ -546,6 +547,18 @@ export const fr = {
       access: ["accès accordés", "autorisation", "permission", "dossiers du poste", "dossier"],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    todo: {
+      description: "Ce qui manque pour que tout marche.",
+      empty: "Tout est prêt.",
+      finish: (name: string) => `Terminer ${name}`,
+      steps: (left: number, total: number) => `${left} ${left > 1 ? "étapes" : "étape"} sur ${total} à faire.`,
+      resume: "Reprendre",
+      update: (name: string) => `Mettre à jour ${name}`,
+      version: (version: string) => `Version ${version} disponible.`,
+      share: (name: string) => `Partage de ${name} en échec`,
+      see: "Voir",
+      readFailed: "Ce qu’il reste à faire n’a pas pu être lu",
+    },
   },
 
   palette: {
