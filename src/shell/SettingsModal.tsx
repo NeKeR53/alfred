@@ -106,7 +106,7 @@ function buildGroups(
     else groups.push({ id: name, title: tab.groupTitle, categories: [category] });
   }
   if (modules.length) {
-    // Le Catalogue et l’Activité ouvrent déjà le groupe « Modules » : les pages des modules les suivent.
+    // Le groupe « Modules » ne tient que les pages des modules ; une rubrique intégrée peut l’ouvrir avant elles.
     const opened = groups.find((group) => group.id === MODULES);
     const group: SettingsGroup = opened ?? { id: MODULES, title: titles.modules, categories: [] };
     if (!opened) groups.push(group);

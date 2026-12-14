@@ -129,6 +129,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "À faire",
     "Général",
     "Apparence et menu",
+    "Activité",
     "Agent",
     "Modèles d’IA",
     "Mémoire",
@@ -137,18 +138,17 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Accès",
     "Skills",
     "Marketplaces",
-    "Activité",
     "Notes",
     "Suivi",
     "Préférences du suivi",
   ]);
-  // Les rubriques d’Alfred sans titre de groupe ; puis une page par module (tous ses réglages), puis les pages de
-  // l’espace placées dans les Réglages, titrées.
+  // Les rubriques d’Alfred sans titre de groupe ; puis les Extensions (skills, marketplaces), le groupe Modules
+  // (titre seul ici), puis les pages de l’espace placées dans les Réglages, titrées.
   expect(
     within(nav())
-      .getAllByText(/^(Espace de travail|Alfred|Modules|Pages de l’espace de travail)$/)
+      .getAllByText(/^(Espace de travail|Alfred|Extensions|Modules|Pages de l’espace de travail)$/)
       .map((title) => title.textContent),
-  ).toEqual(["Modules", "Pages de l’espace de travail"]);
+  ).toEqual(["Extensions", "Modules", "Pages de l’espace de travail"]);
   // Les Réglages s’ouvrent sur « À faire » ; Général montre la liste des espaces de travail.
   expect(await within(settings).findByRole("heading", { name: "À faire" })).toBeVisible();
   await user.click(within(nav()).getByRole("button", { name: "Général" }));

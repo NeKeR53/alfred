@@ -60,6 +60,8 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       useSections: useAppearanceAndMenuSections,
       keywords: keywords.appearance,
     },
+    // L’activité de l’espace : ce qui tourne seul et ce qui demande un regard.
+    { id: "activity", label: tabs.activity, group: "espace", icon: icon(Activity), useSections: useActivitySections },
     { id: "agents", label: tabs.agents, group: "alfred", icon: icon(Bot), useSections: useAgentSections },
     {
       id: "ai-models",
@@ -94,13 +96,13 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       useSections: useAccessSections,
       keywords: keywords.access,
     },
-    // Tout profil : les skills (installés, APM ou globaux, à activer ou couper) et les marketplaces de modules et de
-    // skills. Seule la création d’un module reste au créateur, dans Plugins.
+    // Tout profil, dans leur propre groupe : les skills (installés, APM ou globaux, à activer ou couper) et les
+    // marketplaces de modules et de skills. Le groupe « Modules » ne garde que la page de chaque module.
     {
       id: "plugins:skills",
       label: tabs.skills,
-      group: "modules",
-      groupTitle: t.modules.settings.groupTitle,
+      group: "extensions",
+      groupTitle: t.settings.extensionsGroup,
       icon: icon(Sparkles),
       content: () => <PluginsRubric tab="skills" />,
       keywords: keywords.plugins,
@@ -108,12 +110,11 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
     {
       id: "plugins:catalog",
       label: tabs.marketplaces,
-      group: "modules",
+      group: "extensions",
       icon: icon(Store),
       content: () => <PluginsRubric tab="catalog" />,
       keywords: keywords.plugins,
     },
-    { id: "activity", label: tabs.activity, group: "modules", icon: icon(Activity), useSections: useActivitySections },
   ];
 }
 

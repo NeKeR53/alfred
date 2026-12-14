@@ -517,6 +517,8 @@ export const fr = {
       creator: "Créateur",
       creatorDescription: "En plus : Plugins et Activité, pour créer des modules.",
     },
+    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
+    extensionsGroup: "Extensions",
     tabs: {
       todo: "À faire",
       installed: "Modules installés",

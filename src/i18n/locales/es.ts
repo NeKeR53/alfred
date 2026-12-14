@@ -505,6 +505,8 @@ export const es: AlfredMessages = {
       creator: "Creador",
       creatorDescription: "Además: Plugins y Actividad, para crear módulos.",
     },
+    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
+    extensionsGroup: "Extensiones",
     tabs: {
       todo: "Pendiente",
       installed: "Módulos instalados",

@@ -342,12 +342,16 @@ const plugin = (module: string, name: string) =>
     status: { label: "Actif", tone: "success" },
   }) as unknown as ModuleOverview;
 
-it("groupe Modules des Réglages : Skills, Marketplaces, l’Activité, puis une page par module ; rien de la création", async () => {
+it("Réglages : Skills et Marketplaces dans le groupe Extensions ; le groupe Modules ne tient que les modules", async () => {
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
   const labels = [...nav.querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(labels.slice(labels.indexOf("Skills"))).toEqual(["Skills", "Marketplaces", "Activité", "CRM", "Réunions"]);
+  expect(labels.slice(labels.indexOf("Skills"))).toEqual(["Skills", "Marketplaces", "CRM", "Réunions"]);
+  const titles = within(nav)
+    .getAllByText(/^(Extensions|Modules)$/)
+    .map((title) => title.textContent);
+  expect(titles).toEqual(["Extensions", "Modules"]);
   for (const label of ["Modules installés", "Mes modules", "Comptes et clés"])
     expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
   // Les marketplaces de modules et de skills, sur toute la rubrique.

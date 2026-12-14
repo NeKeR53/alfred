@@ -499,6 +499,8 @@ export const en: AlfredMessages = {
       creator: "Creator",
       creatorDescription: "Also: Plugins and Activity, to build modules.",
     },
+    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
+    extensionsGroup: "Extensions",
     tabs: {
       todo: "To do",
       installed: "Installed modules",

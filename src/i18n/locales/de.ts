@@ -513,6 +513,8 @@ export const de: AlfredMessages = {
       creator: "Ersteller",
       creatorDescription: "Zusätzlich: Plugins und Aktivität, um Module zu erstellen.",
     },
+    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
+    extensionsGroup: "Erweiterungen",
     tabs: {
       todo: "Zu erledigen",
       installed: "Installierte Module",
