@@ -95,14 +95,114 @@ fn home_for(state: &AppState, cwd: &Path) -> PathBuf {
         .unwrap_or_else(|| apm_home(state))
 }
 
+/// Version la plus ancienne d’APM dont Alfred connaît les commandes et le verrou.
+pub const APM_MINIMUM: &str = "0.40.0";
+/// Chemin d’APM réglé par l’utilisateur, dans les données d’Alfred.
+const PATH_FILE: &str = "program.txt";
+
+/// D’où vient l’APM utilisé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// Chemin réglé dans Alfred.
+    Configured,
+    /// APM installé sur le poste par l’utilisateur (PATH ou dossier habituel d’un installeur).
+    Desk,
+    /// APM installé par Alfred, pour lui seul (uv, dans ses données).
+    Alfred,
+}
+
+impl Origin {
+    fn key(self) -> &'static str {
+        match self {
+            Origin::Configured => "configured",
+            Origin::Desk => "desk",
+            Origin::Alfred => "alfred",
+        }
+    }
+}
+
+/// Dossiers où les installeurs d’APM posent `apm`, en plus du PATH : script officiel et uv/pipx (`~/.local/bin`),
+/// Homebrew, Scoop, et le dossier des programmes de l’utilisateur sous Windows.
+fn desk_dirs(windows: bool, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = env(if windows { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) {
+        dirs.push(home.join(".local").join("bin"));
+        dirs.push(home.join(".apm").join("bin"));
+        if windows {
+            dirs.push(home.join("scoop").join("shims"));
+        }
+    }
+    if windows {
+        if let Some(local) = env("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.push(local.join("Programs").join("apm"));
+            dirs.push(local.join("Programs").join("apm").join("bin"));
+            dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
+        }
+    } else {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    dirs
+}
+
+/// Choix de l’APM : le chemin réglé s’il existe, puis celui du poste (PATH, puis dossiers habituels), puis celui
+/// qu’Alfred a installé pour lui seul.
+fn locate(configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
+    if let Some(configured) = configured.filter(|file| file.is_file()) {
+        return Some((configured, Origin::Configured));
+    }
+    if let Some(found) = crate::python::env::find_program("apm", path, windows, extra) {
+        return Some((found, Origin::Desk));
+    }
+    own.is_file().then(|| (own.to_path_buf(), Origin::Alfred))
+}
+
+fn configured_path(state: &AppState) -> Option<PathBuf> {
+    let text = fs::read_to_string(tool_root(state).join(PATH_FILE)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| PathBuf::from(text))
+}
+
+fn own_program(state: &AppState) -> PathBuf {
+    tool_root(state).join("bin").join(if cfg!(windows) { "apm.exe" } else { "apm" })
+}
+
+fn located(state: &AppState) -> Option<(PathBuf, Origin)> {
+    let windows = cfg!(windows);
+    let extra = desk_dirs(windows, |name| std::env::var(name).ok());
+    locate(configured_path(state), crate::agents::search_path(), windows, &extra, &own_program(state))
+}
+
 /// Programme `apm` et ses premiers arguments. Les tests le remplacent par un faux (`testing::fake`).
 fn program(state: &AppState) -> Option<(PathBuf, Vec<String>)> {
     #[cfg(test)]
     if let Some(fake) = testing::fake_for(&state.data_dir) {
         return Some(fake);
     }
-    let bin = tool_root(state).join("bin").join(if cfg!(windows) { "apm.exe" } else { "apm" });
-    bin.is_file().then(|| (bin, Vec::new()))
+    located(state).map(|(bin, _)| (bin, Vec::new()))
+}
+
+/// Règle le chemin d’APM (vide : le retire). Le programme doit répondre à `--version`.
+fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
+    let file = tool_root(state).join(PATH_FILE);
+    let path = path.trim().trim_matches('"');
+    if path.is_empty() {
+        let _ = fs::remove_file(&file);
+        return Ok(json!({ "saved": false }));
+    }
+    let program = PathBuf::from(path);
+    if !program.is_file() {
+        return Err(AppError::new(format!("Aucun fichier à « {path} ». Donnez le chemin complet d’apm{}.", if cfg!(windows) { ".exe" } else { "" })));
+    }
+    let mut command = Command::new(&program);
+    command.arg("--version").env("NO_COLOR", "1");
+    let (status, stdout, stderr) = supervised(state, command, Duration::from_secs(30), "APM")?;
+    if !status.success() {
+        return Err(AppError::new(format!("Ce programme ne répond pas comme APM : {}", plain(&format!("{stdout}\n{stderr}")))));
+    }
+    fs::create_dir_all(tool_root(state))?;
+    fs::write(&file, path)?;
+    Ok(json!({ "saved": true }))
 }
 
 /// Résultat d’une commande d’APM.
@@ -313,6 +413,10 @@ fn scan_blocked(run: &Run) -> bool {
 /// État d’APM pour la page : installé ou non, uv présent, jetons enregistrés, mises à jour en attente.
 fn status(state: &AppState, space: &Space) -> Value {
     let installed = program(state).is_some();
+    let (path, origin) = match located(state) {
+        Some((path, origin)) => (Some(path.to_string_lossy().into_owned()), Some(origin.key())),
+        None => (None, None),
+    };
     let version = installed.then(|| run(state, &state.data_dir, &["--version"]).ok()).flatten().map(|run| {
         run.output.rsplit(' ').next().unwrap_or_default().trim().to_string()
     });
@@ -323,9 +427,15 @@ fn status(state: &AppState, space: &Space) -> Value {
             (host.to_string(), json!({ "label": label, "saved": saved, "createUrl": url }))
         })
         .collect();
+    let too_old = version.as_deref().and_then(semver).zip(semver(APM_MINIMUM)).is_some_and(|(have, need)| have < need);
     json!({
         "installed": installed,
         "version": version,
+        "path": path,
+        "origin": origin,
+        "configured": configured_path(state).map(|path| path.to_string_lossy().into_owned()),
+        "minimum": APM_MINIMUM,
+        "tooOld": too_old,
         "uv": crate::python::env::uv().is_some(),
         "tokens": tokens,
         "updates": read_updates(space),
@@ -1398,6 +1508,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             match command.as_str() {
                 "skillsApm.status" => Ok((status(state, &space), false)),
                 "skillsApm.setup" => Ok((setup(state)?, false)),
+                "skillsApm.setPath" => Ok((set_path(state, &arg::<String>(&args, "path")?)?, false)),
                 "skillsApm.marketplaces" => {
                     Ok((marketplaces(state, &space, opt_arg::<bool>(&args, "refresh")?.unwrap_or(false))?, false))
                 }
@@ -1722,6 +1833,58 @@ mod tests {
         invoke(&state, "skillsApm.cancel", json!({})).await.unwrap();
         let error = tokio::time::timeout(Duration::from_secs(15), again).await.unwrap().unwrap().unwrap_err();
         assert!(error.message.starts_with("Annulé"), "{}", error.message);
+    }
+
+    /// L’APM du poste passe avant celui qu’Alfred installe pour lui seul ; un chemin réglé passe avant tout ; sans
+    /// rien, aucun APM (la fenêtre guide l’utilisateur).
+    #[test]
+    fn the_apm_of_the_desk_comes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let windows = cfg!(windows);
+        let name = if windows { "apm.exe" } else { "apm" };
+        let make = |folder: &str| {
+            let path = dir.path().join(folder);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join(name), "").unwrap();
+            path
+        };
+        let own = make("alfred/bin").join(name);
+        let on_path = make("path-bin");
+        let usual = make("local-bin");
+        let separator = if windows { ";" } else { ":" };
+        let path_var = format!("{}{separator}{}", dir.path().join("vide").display(), on_path.display());
+
+        assert_eq!(locate(None, &path_var, windows, &[usual.clone()], &own), Some((on_path.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, &[usual.clone()], &own), Some((usual.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
+        let chosen = make("ailleurs").join(name);
+        assert_eq!(locate(Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
+        // Un chemin réglé qui n’existe plus est ignoré ; sans rien, pas d’APM.
+        assert_eq!(locate(Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
+        let windows_dirs = desk_dirs(true, |name| match name {
+            "USERPROFILE" => Some("C:/Users/lea".into()),
+            "LOCALAPPDATA" => Some("C:/Users/lea/AppData/Local".into()),
+            _ => None,
+        });
+        assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/scoop/shims")));
+        assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/AppData/Local/Microsoft/WinGet/Links")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_path_to_apm_is_checked_then_kept() {
+        let (state, dir) = test_state();
+        let refused = invoke(&state, "skillsApm.setPath", json!({ "path": dir.path().join("absent").to_string_lossy() })).await.unwrap_err();
+        assert!(refused.message.contains("Aucun fichier"), "{}", refused.message);
+        let Some(python) = crate::scripts::interpreter(crate::scripts::Runtime::Python) else { return };
+        if !python.args.is_empty() {
+            return;
+        }
+        // Un programme qui répond à --version : Python lui-même.
+        invoke(&state, "skillsApm.setPath", json!({ "path": python.program.to_string_lossy() })).await.unwrap();
+        assert_eq!(configured_path(&state), Some(python.program.clone()));
+        assert_eq!(located(&state).map(|(_, origin)| origin), Some(Origin::Configured));
+        invoke(&state, "skillsApm.setPath", json!({ "path": "" })).await.unwrap();
+        assert_eq!(configured_path(&state), None);
     }
 
     #[test]

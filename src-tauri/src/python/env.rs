@@ -147,7 +147,7 @@ pub fn uv() -> Option<PathBuf> {
     find_program("uv", crate::agents::search_path(), cfg!(windows), &extra)
 }
 
-fn find_program(name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn find_program(name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
     let file = if windows { format!("{name}.exe") } else { name.to_string() };
     path.split(if windows { ';' } else { ':' })
         .filter(|dir| !dir.is_empty())

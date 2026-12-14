@@ -14,7 +14,7 @@ import { Alert, Button, List, Modal, SearchInput, SegmentedControl, Select, Spin
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import { errorMessage } from "../modules/api";
-import { type ApmHost, type ApmInstalled, apmApi, startApm, useApm } from "./apm";
+import { type ApmHost, type ApmInstalled, type ApmStatus, apmApi, startApm, useApm } from "./apm";
 import { openSkill } from "./model";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -143,6 +143,15 @@ function TokenFields({ busy }: { busy: boolean }) {
   );
 }
 
+const origins = { configured: "chemin réglé", desk: "APM de ce poste", alfred: "installé par Alfred" } as const;
+
+/** Quel APM sert, et sa version : « APM 0.40.1 · APM de ce poste · /usr/local/bin/apm ». */
+export function apmLine(status: ApmStatus): string {
+  return [`APM ${status.version ?? ""}`.trim(), status.origin ? origins[status.origin] : null, status.path]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const status = useApm((state) => state.status);
   const failure = useApm((state) => state.failure);
@@ -154,6 +163,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const [repo, setRepo] = useState("");
   const [skills, setSkills] = useState("");
   const [newMarket, setNewMarket] = useState("");
+  const [apmPath, setApmPath] = useState("");
   const [busy, setBusy] = useState<string>();
   const [cancelling, setCancelling] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
@@ -206,6 +216,16 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       await useApm.getState().loadStatus();
       return { tone: "success", title: "APM est installé", text: "Choisissez maintenant d’où viennent les skills." };
     });
+  const usePath = (event?: FormEvent) => {
+    event?.preventDefault();
+    const path = apmPath.trim();
+    if (!path) return;
+    void run("path", async () => {
+      await apmApi.setPath(path);
+      await useApm.getState().loadStatus();
+      return { tone: "success", title: "APM trouvé", text: "Choisissez maintenant d’où viennent les skills." };
+    });
+  };
   const install = (source: string, names: string[]) =>
     run(`install:${source}:${names.join(",")}`, async () =>
       installedOutcome(source, await apmApi.install(source, names)),
@@ -264,24 +284,41 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     body = (
       <Stack gap="md">
         <Text>
-          Alfred télécharge les skills avec APM (Agent Package Manager, de Microsoft). APM s’installe dans les données
-          d’Alfred, pas pour tout l’ordinateur.
+          Alfred télécharge les skills avec APM (Agent Package Manager, de Microsoft), celui de ce poste. Il ne l’a pas
+          trouvé : ni dans le PATH, ni dans les dossiers habituels (.local/bin, Homebrew, Scoop, WinGet). Donnez son
+          chemin.
         </Text>
+        <form onSubmit={usePath}>
+          <Stack gap="md">
+            <TextInput
+              label="Chemin d’APM"
+              value={apmPath}
+              onChange={setApmPath}
+              placeholder={navigator.userAgent.includes("Windows") ? "C:\\…\\apm.exe" : "/usr/local/bin/apm"}
+              description="Le programme apm installé sur ce poste. Alfred vérifie qu’il répond."
+              autoComplete="off"
+            />
+            <Row gap="sm">
+              <Button type="submit" variant="primary" isPending={busy === "path"} isDisabled={!apmPath.trim()}>
+                Utiliser cet APM
+              </Button>
+            </Row>
+          </Stack>
+        </form>
         {status.uv ? null : (
           <Alert tone="warning">
-            APM s’installe avec uv, introuvable sur cet ordinateur. Installez uv (brew install uv sur Mac), puis
-            réessayez.
+            Pour installer APM pour Alfred seulement, il faut uv, introuvable sur cet ordinateur.
           </Alert>
         )}
         <Row gap="sm">
           <Button
-            variant="primary"
+            variant="subtle"
             icon={<Download {...icon} />}
             onPress={() => void setup()}
             isPending={busy === "setup"}
             isDisabled={!status.uv}
           >
-            Installer APM
+            Installer APM pour Alfred seulement
           </Button>
         </Row>
       </Stack>
@@ -289,6 +326,13 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   } else {
     body = (
       <Stack gap="md">
+        <Text tone="muted">{apmLine(status)}</Text>
+        {status.tooOld ? (
+          <Alert tone="warning" title="APM trop ancien">
+            APM {status.version} ne connaît pas toutes les commandes dont Alfred se sert : il faut la version{" "}
+            {status.minimum} ou plus. Mettez à jour l’APM de ce poste.
+          </Alert>
+        ) : null}
         <SegmentedControl
           label="Source des skills"
           value={mode}
