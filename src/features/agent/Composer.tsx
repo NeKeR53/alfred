@@ -77,6 +77,8 @@ function ConversationOptions({
   const c = t.agent.composer;
   const update = useAgents((state) => state.update);
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
+  // La puce « Module » n’existe que si un module a une vue de conversation : sans elle, rien de plus n’est monté.
+  const withViews = useShell((state) => Boolean(state.snapshot?.conversationViews?.length));
   const started = conversation.turns.length > 0;
   // Page agent dont le dossier n’est pas encore connu : il se vérifie au premier message.
   const folder = !conversation.cwd
@@ -86,7 +88,7 @@ function ConversationOptions({
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
     <ChatOptions label={c.settings} start={status}>
-      {conversation.origin ? null : (
+      {conversation.origin || !(withViews || conversation.module) ? null : (
         <ModuleChoice conversation={conversation} disabled={locked || responding || started} />
       )}
       <AgentChoice
@@ -131,20 +133,26 @@ function ConversationOptions({
 
 /**
  * Module de la conversation Alfred, avant le premier message : l’agent travaille alors avec ses skills, ses fonctions
- * et ses vues (`Conversation.module`). Fixé une fois la conversation lancée.
+ * et ses vues (`Conversation.module`). Fixé une fois la conversation lancée. Seuls les modules qui ont une vue de
+ * conversation sont proposés.
  */
 function ModuleChoice({ conversation, disabled }: { conversation: Conversation; disabled: boolean }) {
   const t = useT();
   const update = useAgents((state) => state.update);
   const modules = useShell((state) => state.snapshot?.modules);
+  const views = useShell((state) => state.snapshot?.conversationViews);
   const choices = useMemo(
     () => [
       { value: "", label: t.agent.views.noModule },
       ...(modules ?? [])
-        .filter((module) => !module.hidden || module.id === conversation.module)
+        .filter(
+          (module) =>
+            module.id === conversation.module ||
+            (!module.hidden && (views ?? []).some((view) => view.module === module.id)),
+        )
         .map((module) => ({ value: module.id, label: module.name || module.id })),
     ],
-    [modules, conversation.module, t],
+    [modules, views, conversation.module, t],
   );
   if (!conversation.module && choices.length < 2) return null;
   return (
