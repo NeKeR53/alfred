@@ -392,6 +392,10 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     if name == "theme" && positional.len() == 2 && !flags.contains_key("name") && !args.contains_key("name") {
         flags.insert("name".into(), Value::String(positional.pop().unwrap_or_default()));
     }
+    // `alfred view open presentations/apercu` : la valeur après l’action est la vue.
+    if name == "view" && positional.len() == 2 && !flags.contains_key("view") && !args.contains_key("view") {
+        flags.insert("view".into(), Value::String(positional.pop().unwrap_or_default()));
+    }
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
             "Trop d’arguments sans nom pour `{name}` ({}). Usage : {}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.",

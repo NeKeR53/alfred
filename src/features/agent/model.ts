@@ -127,6 +127,20 @@ export function pageDocumentOf(value: unknown): PageDocument | undefined {
   return { id, title: title.slice(0, MAX_DOCUMENT_TEXT) };
 }
 
+/**
+ * Vue d’un module ouverte à droite de la conversation par l’agent (`alfred view open`) : la vue (`module/vue`), son
+ * titre, et les données que l’agent lui passe. Enregistrée avec la conversation : elle revient quand on la rouvre.
+ */
+export interface ConversationView {
+  view: string;
+  title: string;
+  data: unknown;
+  /** Date de la dernière ouverture ou mise à jour par l’agent. */
+  at: number;
+  /** Fermée par l’utilisateur : gardée, mais le panneau ne se rouvre qu’à la prochaine demande de l’agent. */
+  closed?: boolean;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -162,6 +176,14 @@ export interface Conversation {
      */
     document?: PageDocument;
   };
+  /**
+   * Module avec lequel l’utilisateur travaille dans cette conversation Alfred (choisi dans la saisie, avant le premier
+   * message ; fixé ensuite). Le cœur en tire le périmètre de l’agent, ses skills et ses fonctions
+   * (`agentModules.bind`). Absent : Alfred, sans module.
+   */
+  module?: string;
+  /** Vue de module ouverte à droite de la conversation (`alfred view open`). */
+  view?: ConversationView;
   /** Conversation coordinatrice : elle confie des tâches à d’autres agents (outils de délégation). */
   coordinator?: boolean;
   /** Coordinatrice dont cette conversation est la tâche déléguée, et la clé de cette tâche. */

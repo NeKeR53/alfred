@@ -124,6 +124,15 @@ export const agent: typeof reference = {
     agentConversation: (model: string) => `Agent conversation via ${model}`,
     agentConversationFailed: (model: string, error: string) => `Agent conversation via ${model}: ${error}`,
   },
+  views: {
+    fromView: (title: string) => `From the “${title}” view`,
+    fromViewDetail: (title: string, view: string) =>
+      `Message sent by an action of the “${title}” view (${view}), on behalf of the user.`,
+    missing: (title: string) => `The “${title}” view is no longer in the workspace`,
+    missingDescription: "The module that provided it was removed or no longer declares it.",
+    module: "Module",
+    noModule: "No module",
+  },
   modulePage: {
     folderOf: (title: string) => `Folder for “${title}”`,
     folderNotGranted: "Folder not granted",

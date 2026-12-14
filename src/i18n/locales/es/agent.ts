@@ -127,6 +127,15 @@ export const agent: typeof reference = {
     agentConversation: (model: string) => `Conversación de agente mediante ${model}`,
     agentConversationFailed: (model: string, error: string) => `Conversación de agente mediante ${model}: ${error}`,
   },
+  views: {
+    fromView: (title: string) => `Desde la vista «${title}»`,
+    fromViewDetail: (title: string, view: string) =>
+      `Mensaje enviado por una acción de la vista «${title}» (${view}), en nombre del usuario.`,
+    missing: (title: string) => `La vista «${title}» ya no está en el espacio`,
+    missingDescription: "El módulo que la proporcionaba se ha quitado o ya no la declara.",
+    module: "Módulo",
+    noModule: "Sin módulo",
+  },
   modulePage: {
     folderOf: (title: string) => `Carpeta de «${title}»`,
     folderNotGranted: "Carpeta no concedida",

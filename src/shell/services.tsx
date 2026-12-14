@@ -9,6 +9,7 @@ import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { messages, useT } from "../i18n";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
+import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
@@ -127,6 +128,17 @@ function bind() {
     const claimed = await claim(request.requestId);
     if (!claimed) return;
     answerThemeRequest(request).then(
+      (result) => resolve(request.requestId, result),
+      (error) => reject(request.requestId, error),
+    );
+  });
+  // Vue de conversation ouverte par l’agent (`alfred view open`) : une seule interface l’enregistre avec la conversation.
+  bindConversationViews();
+  onNativeEvent("agent:view", async (payload) => {
+    const request = payload as ViewRequest & { requestId: string };
+    const claimed = await claim(request.requestId);
+    if (!claimed) return;
+    answerViewRequest(request).then(
       (result) => resolve(request.requestId, result),
       (error) => reject(request.requestId, error),
     );

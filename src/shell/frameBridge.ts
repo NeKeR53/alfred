@@ -72,6 +72,11 @@ export interface FrameIdentity {
    */
   view?: OpenedView & { section: string };
   /**
+   * Vue de conversation (`placement: { kind: "conversation" }`) : la conversation Alfred à droite de laquelle elle
+   * s’affiche. Son hôte est `conversation:<id>` ; les données que l’agent lui passe arrivent comme sa sélection.
+   */
+  conversation?: string;
+  /**
    * Numéro du cadre, fixé par la coquille : deux cadres de la même page (sa liste, un onglet ouvert sur un élément)
    * gardent chacun leurs flux et leurs objets Python.
    */
@@ -97,6 +102,13 @@ const selectionListeners = new Set<(page: string) => void>();
 
 export function selectionOf(page: string): unknown {
   return selections.get(page) ?? null;
+}
+
+/** Sélection d’un hôte donnée par la coquille (données d’une vue de conversation) : ses panneaux la reçoivent. */
+export function publishSelection(page: string, selection: unknown) {
+  if (Object.is(selections.get(page), selection)) return;
+  selections.set(page, selection ?? null);
+  for (const listener of selectionListeners) listener(page);
 }
 
 export function onSelectionChange(listener: (page: string) => void): () => void {
@@ -242,6 +254,7 @@ export function frameContext(identity: FrameIdentity) {
       identity.kind !== "function" && identity.view
         ? { id: identity.view.id, label: identity.view.label, params: identity.view.params }
         : null,
+    conversation: identity.conversation ? { id: identity.conversation } : null,
   };
 }
 
@@ -327,6 +340,8 @@ export const frameServices: {
   sendToAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
   oneShot?: (identity: FrameIdentity, request: Params) => Promise<unknown>;
   createAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
+  /** Vue de conversation : message envoyé à l’agent au nom de l’utilisateur, sur son geste (`conversation.send`). */
+  sendFromView?: (identity: FrameIdentity, text: string) => Promise<unknown>;
   listAgentConversations?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
   openAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
   watchAgentConversations?: (page: string, changed: () => void) => () => void;
@@ -446,6 +461,7 @@ function pageTitle(identity: FrameIdentity): string {
       section.pages.flatMap((page) => [page, ...(page.panel ? [page.panel] : [])]),
     ) ?? []),
     ...(snapshot?.settingsPages ?? []),
+    ...(snapshot?.conversationViews ?? []),
   ];
   const title = pages.find((page) => page.reference === identity.reference || page.reference === reference)?.title;
   return messages().shell.services.pageSubjectId(title ?? reference);
@@ -691,6 +707,17 @@ export async function handleFrameRequest(
     case "shell.setPanelVisible":
       useShell.getState().setPanelVisible(identity.host ?? identity.reference, Boolean(params.visible));
       return null;
+    case "conversation.send": {
+      // Une vue de conversation seulement, et sur un geste de l’utilisateur : le message part en son nom, marqué.
+      if (!identity.conversation || identity.kind !== "panel")
+        throw new AlfredError({ message: "conversation.send est réservé à une vue de conversation." });
+      const text = String(params.text ?? "").trim();
+      if (!text) throw new AlfredError({ message: "conversation.send attend un texte." });
+      if (text.length > 20_000) throw new AlfredError({ message: "Message trop long : 20 000 caractères au plus." });
+      if (!frameServices.sendFromView) throw new AlfredError({ message: "La conversation n’est pas prête." });
+      await frameServices.sendFromView(identity, text);
+      return null;
+    }
     case "shell.publish": {
       const page = identity.host ?? identity.reference;
       selections.set(page, params.selection ?? null);

@@ -637,6 +637,7 @@ export function AppShell({
   agentTitle,
   agentActions,
   agentDetail,
+  agentDetailOpen,
   agentZone,
   pageConversations,
   settingsTabs,
@@ -654,6 +655,8 @@ export function AppShell({
   agentActions?: ReactNode;
   /** Panneau de détail de la page Agent : les détails de la conversation ouverte (bouton de la barre du haut, Mod+.). */
   agentDetail?: ReactNode;
+  /** Ouverture du panneau de détail de la page Agent, quand une vue de module la pilote ; absente, l’état mémorisé. */
+  agentDetailOpen?: { isDetailOpen?: boolean; onDetailOpenChange?: (isOpen: boolean) => void };
   /**
    * Faux quand aucun agent (Claude Code, Codex, OpenCode) n’est installé : la page Agent laisse la place à la
    * première section, ou à un mot qui dit quoi installer. `null` pendant la vérification : l’entrée Agent reste cachée
@@ -1077,7 +1080,7 @@ export function AppShell({
               : onActivity
                 ? undefined
                 : frame.detail,
-          ...detailOpen(onSection ? frame : onModules ? modulesFrame : undefined),
+          ...detailOpen(onSection ? frame : onModules ? modulesFrame : onAgent ? agentDetailOpen : undefined),
           children: (
             <>
               {onAgent ? agentPage : null}

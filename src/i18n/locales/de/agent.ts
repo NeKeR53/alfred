@@ -127,6 +127,15 @@ export const agent: typeof reference = {
     agentConversation: (model: string) => `Agent-Unterhaltung über ${model}`,
     agentConversationFailed: (model: string, error: string) => `Agent-Unterhaltung über ${model}: ${error}`,
   },
+  views: {
+    fromView: (title: string) => `Aus der Ansicht „${title}“`,
+    fromViewDetail: (title: string, view: string) =>
+      `Nachricht, gesendet durch eine Aktion der Ansicht „${title}“ (${view}), im Namen des Benutzers.`,
+    missing: (title: string) => `Die Ansicht „${title}“ ist nicht mehr im Arbeitsbereich`,
+    missingDescription: "Das Modul, das sie bereitstellte, wurde entfernt oder deklariert sie nicht mehr.",
+    module: "Modul",
+    noModule: "Kein Modul",
+  },
   modulePage: {
     folderOf: (title: string) => `Ordner für „${title}“`,
     folderNotGranted: "Ordner nicht freigegeben",

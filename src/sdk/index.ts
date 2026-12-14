@@ -2094,6 +2094,11 @@ export interface PageContext {
    * de la section. Un panneau reçoit celui de sa page.
    */
   view: OpenedView | null;
+  /**
+   * Vue de conversation (`placement: { kind: "conversation" }`) : la conversation Alfred à droite de laquelle elle
+   * s’affiche ; `null` ailleurs. Les données que l’agent lui passe sont dans `selection` (`useConversationView`).
+   */
+  conversation: { id: string } | null;
 }
 
 /** Élément porté par un onglet ouvert : ce que la page a passé à `views.open`. */
@@ -3150,6 +3155,32 @@ function isChangeMessage(message: unknown) {
 export function announceChange() {
   return shell.send(CHANGED).catch(() => undefined);
 }
+
+/**
+ * Vue de conversation : les données que l’agent a passées (`alfred view open module/vue --data '{…}'`), à jour à chaque
+ * nouvel envoi et gardées avec la conversation ; `undefined` tant que rien n’est reçu, `null` sans données.
+ */
+export function useConversationView<T = Record<string, unknown>>(): {
+  conversation: string | null;
+  data: T | null | undefined;
+} {
+  const context = usePageContext();
+  return {
+    conversation: context?.conversation?.id ?? null,
+    data: context ? ((context.selection ?? null) as T | null) : undefined,
+  };
+}
+
+/** Vue de conversation : agir sur la conversation, sur un geste de l’utilisateur. */
+export const conversation = {
+  /**
+   * Envoie `text` à l’agent, au nom de l’utilisateur, comme s’il l’avait tapé (« Refais la diapositive 3 »). Réservé à
+   * une vue de conversation, et à une action de l’utilisateur ; le message est marqué « depuis la vue ».
+   */
+  send(text: string): Promise<void> {
+    return request("conversation.send", { text });
+  },
+};
 
 /**
  * Sélection publiée par la page (`shell.publish`), pour son panneau de droite : l’objet choisi dans la liste,
