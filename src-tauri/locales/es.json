@@ -1349,5 +1349,9 @@
   "Vos commits locaux entrent en conflit avec ceux de la branche distante : rien n’a été changé. Résolvez le conflit dans votre éditeur.": "Sus commits locales entran en conflicto con los de la rama remota: no se ha cambiado nada. Resuelva el conflicto en su editor.",
   "vos réunions": "sus reuniones",
   "wav manquant": "falta el wav",
-  "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Se espera un webhook designado por «module/identifiant»: «{hook}»."
+  "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Se espera un webhook designado por «module/identifiant»: «{hook}».",
+  "certificats de git": "certificados de Git",
+  "magasin de certificats de Windows": "almacén de certificados de Windows",
+  "racines du système exportées par Alfred": "raíces del sistema exportadas por Alfred",
+  "réglage git de l’utilisateur": "ajuste de Git del usuario"
 }

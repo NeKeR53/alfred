@@ -557,7 +557,7 @@ pub(crate) fn remote_git_with(dir: &Path, args: &[&str], extra_env: &[(&str, Str
             "host": host,
             "proxy": proxy.as_deref().map(git_network::redact),
             "systemProxy": proxy.is_some(),
-            "certificates": certificates,
+            "certificates": crate::i18n::tr(certificates),
         }),
     ))
 }

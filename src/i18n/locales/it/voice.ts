@@ -3,7 +3,7 @@ import type { voice as reference } from "../fr/voice";
 /** Libellés de la rubrique `voice` en italien. Mêmes clés et arguments que `../fr/voice.ts`. */
 export const voice: typeof reference = {
   languages: { fr: "Francese", en: "Inglese", auto: "Rilevamento automatico" },
-  sample: "Buongiorno. Sono Alfred, al tuo servizio.",
+  sample: "Buongiorno. Sono Alfred, al Suo servizio.",
   quoted: (text: string) => `«${text}»`,
   pauses: {
     "0": "Mai",
