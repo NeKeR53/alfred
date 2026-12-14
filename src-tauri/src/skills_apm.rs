@@ -188,6 +188,7 @@ fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
     let path = path.trim().trim_matches('"');
     if path.is_empty() {
         let _ = fs::remove_file(&file);
+        forget_version(state);
         return Ok(json!({ "saved": false }));
     }
     let program = PathBuf::from(path);
@@ -202,6 +203,7 @@ fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
     }
     fs::create_dir_all(tool_root(state))?;
     fs::write(&file, path)?;
+    forget_version(state);
     Ok(json!({ "saved": true }))
 }
 
@@ -411,15 +413,42 @@ fn scan_blocked(run: &Run) -> bool {
 }
 
 /// État d’APM pour la page : installé ou non, uv présent, jetons enregistrés, mises à jour en attente.
+/// Version de l’APM utilisé, gardée pour la vie de l’app : `apm --version` coûte cher (un Python qui démarre, lent
+/// sous Windows) et les onglets Skills et Marketplaces lisent l’état à chaque ouverture. La clé est le dossier de
+/// données et le programme : un autre chemin réglé ou un APM installé ensuite se relit (`forget_version`).
+static VERSIONS: std::sync::Mutex<BTreeMap<(PathBuf, PathBuf), Option<String>>> = std::sync::Mutex::new(BTreeMap::new());
+#[cfg(test)]
+static VERSION_RUNS: std::sync::Mutex<BTreeMap<PathBuf, usize>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn version_of(state: &AppState, bin: &Path) -> Option<String> {
+    let key = (state.data_dir.clone(), bin.to_path_buf());
+    if let Some(known) = VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key) {
+        return known.clone();
+    }
+    #[cfg(test)]
+    {
+        *VERSION_RUNS.lock().unwrap().entry(state.data_dir.clone()).or_default() += 1;
+    }
+    let version = run(state, &state.data_dir, &["--version"])
+        .ok()
+        .filter(|run| run.ok)
+        .map(|run| run.output.rsplit(' ').next().unwrap_or_default().trim().to_string());
+    VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key, version.clone());
+    version
+}
+
+/// Oublie les versions lues pour ces données : le chemin réglé a changé, ou un APM vient d’être installé.
+fn forget_version(state: &AppState) {
+    VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(dir, _), _| dir != &state.data_dir);
+}
+
 fn status(state: &AppState, space: &Space) -> Value {
     let installed = program(state).is_some();
     let (path, origin) = match located(state) {
         Some((path, origin)) => (Some(path.to_string_lossy().into_owned()), Some(origin.key())),
         None => (None, None),
     };
-    let version = installed.then(|| run(state, &state.data_dir, &["--version"]).ok()).flatten().map(|run| {
-        run.output.rsplit(' ').next().unwrap_or_default().trim().to_string()
-    });
+    let version = program(state).and_then(|(bin, _)| version_of(state, &bin));
     let tokens: serde_json::Map<String, Value> = HOSTS
         .iter()
         .map(|(host, _, label, url)| {
@@ -466,6 +495,7 @@ fn setup(state: &AppState) -> AppResult<Value> {
         let tail: Vec<&str> = text.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(AppError::new(format!("Installation d’APM impossible : {}", tail.join("\n"))));
     }
+    forget_version(state);
     crate::functions::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
     Ok(json!({ "installed": program(state).is_some() }))
 }
@@ -1868,6 +1898,20 @@ mod tests {
         });
         assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/scoop/shims")));
         assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/AppData/Local/Microsoft/WinGet/Links")));
+    }
+
+    /// Les onglets lisent l’état d’APM à chaque ouverture : `apm --version` ne part qu’une fois.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_version_of_apm_is_read_once() {
+        let Some((state, _dir, _remote)) = setup() else { return };
+        let first = invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        let second = invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        assert_eq!(first["version"], second["version"]);
+        assert_eq!(VERSION_RUNS.lock().unwrap().get(&state.data_dir).copied(), Some(1));
+        // Un chemin réglé autrement : la version se relit.
+        forget_version(&state);
+        invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        assert_eq!(VERSION_RUNS.lock().unwrap().get(&state.data_dir).copied(), Some(2));
     }
 
     #[tokio::test(flavor = "multi_thread")]
