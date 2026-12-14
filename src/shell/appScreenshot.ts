@@ -3,6 +3,7 @@
  * de droite) se dessine elle-même comme le fait une page, puis l’image de chaque cadre de page affiché est posée à
  * sa place. Un cadre qui ne répond pas reste vide plutôt que de faire échouer la capture.
  */
+import { messages } from "../i18n";
 import { screenshotPage as drawDocument } from "../runtime/screenshotPage";
 import { inspectFrameElement, type PageRegion, screenshotFrameElement } from "./pageSnapshot";
 
@@ -32,7 +33,7 @@ function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Capture illisible."));
+    image.onerror = () => reject(new Error(messages().shell.page.screenshotUnreadable));
     image.src = source;
   });
 }
@@ -68,7 +69,7 @@ export async function screenshotApp(): Promise<AppScreenshot> {
   canvas.width = shell.width;
   canvas.height = shell.height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canevas indisponible : capture impossible.");
+  if (!context) throw new Error(messages().shell.page.canvasUnavailable);
   context.drawImage(await loadImage(`data:image/png;base64,${shell.data}`), 0, 0);
   for (const [index, shot] of pages.entries()) {
     if (!shot) continue;

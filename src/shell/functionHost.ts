@@ -3,6 +3,7 @@
  * chargée à la demande et parle à Alfred par le même pont. Pages, agents, webhooks et planification passent tous
  * par `callFunction`.
  */
+import { messages } from "../i18n";
 import { AlfredError, frameBase, invoke } from "../lib/native";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage } from "../sdk/protocol";
 import { inExampleMode } from "./examples";
@@ -52,7 +53,7 @@ export function accountsFor(
  */
 function createHost(module: string, examples: boolean, accounts: Record<string, string> = {}): Host {
   const { info, theme, revision } = useShell.getState();
-  if (!info) throw new AlfredError({ message: "Alfred n’a pas fini de démarrer." });
+  if (!info) throw new AlfredError({ message: messages().shell.functions.notStarted });
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("aria-hidden", "true");
@@ -133,10 +134,7 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
   // Clé refusée (Alfred redémarré, module invalide), cadre qui ne se charge pas : le prochain appel recrée le cadre.
   host.ready.catch((error: unknown) => host.close(error instanceof Error ? error : new Error(String(error))));
   loading = setTimeout(
-    () =>
-      host.close(
-        new AlfredError({ message: `Les fonctions du module « ${module} » ne se sont pas chargées à temps.` }),
-      ),
+    () => host.close(new AlfredError({ message: messages().shell.functions.notLoaded(module) })),
     HOST_READY_MS,
   );
   return host;
@@ -165,7 +163,8 @@ export function resetFunctionHosts() {
   stateHub.clear();
   runningByModule.clear();
   inflightReads.clear();
-  for (const host of [...hosts.values()]) host.close(new AlfredError({ message: "L’espace de travail a été fermé." }));
+  for (const host of [...hosts.values()])
+    host.close(new AlfredError({ message: messages().shell.functions.spaceClosed }));
   hosts.clear();
 }
 
@@ -310,17 +309,16 @@ async function executeFunction(
     snapshot = useShell.getState().snapshot;
     declared = snapshot?.functions.find((candidate) => candidate.reference === reference);
   }
-  if (!module || !name || !declared) throw new AlfredError({ message: `La fonction « ${reference} » n’existe pas.` });
+  const text = messages().shell.functions;
+  if (!module || !name || !declared) throw new AlfredError({ message: text.notFound(reference) });
   const sample = examples || inExampleMode(snapshot, module);
   // Une fonction de connecteur en mode exemple n’est pas lancée : Alfred rend l’exemple le plus proche de l’entrée.
   if (sample && (declared.uses.clients ?? []).length > 0)
     return invoke("functions.example", { function: reference, input, caller });
-  if (declared.missing) throw new AlfredError({ message: `La fonction « ${reference} » n’est pas encore écrite.` });
+  if (declared.missing) throw new AlfredError({ message: text.notWritten(reference) });
   // Un script gardé par l’agent ne tourne qu’accepté ; la vérification (`check`) le lance avant.
   if (declared.kept === "toValidate" && caller !== "vérification")
-    throw new AlfredError({
-      message: `La fonction « ${reference} » est un script gardé par l’agent : elle attend votre accord (Réglages → Modules).`,
-    });
+    throw new AlfredError({ message: text.toValidate(reference) });
   // Un script (bash, PowerShell, Python) est lancé par Alfred lui-même, qui le note au journal.
   if (declared.runtime && declared.runtime !== "ts")
     return invoke("functions.call", {
@@ -329,10 +327,7 @@ async function executeFunction(
       caller,
       ...(sample ? { examples: true } : {}),
     });
-  if (active >= MAX_ACTIVE_CALLS)
-    throw new AlfredError({
-      message: "Trop d’appels de fonctions en cours : une fonction s’appelle peut-être en boucle.",
-    });
+  if (active >= MAX_ACTIVE_CALLS) throw new AlfredError({ message: text.tooManyCalls });
   const host = hostFor(module, sample, accounts);
   const callId = `c${++sequence}`;
   const started = performance.now();
@@ -344,9 +339,7 @@ async function executeFunction(
       host.pending.set(callId, { resolve, reject });
       timer = setTimeout(() => {
         host.pending.delete(callId);
-        reject(
-          new AlfredError({ message: `La fonction « ${reference} » n’a pas répondu en ${CALL_TIMEOUT_MS / 1000} s.` }),
-        );
+        reject(new AlfredError({ message: text.noAnswer(reference, CALL_TIMEOUT_MS / 1000) }));
       }, CALL_TIMEOUT_MS);
       host.frame.contentWindow?.postMessage(
         {
@@ -394,7 +387,9 @@ function record(reference: string, caller: string, started: number, ok: boolean,
     subject: reference,
     ok,
     durationMs: Math.round(performance.now() - started),
-    summary: ok ? `Appelée par ${caller}` : `Échec (appelée par ${caller}) : ${message}`,
+    summary: ok
+      ? messages().shell.functions.calledBy(caller)
+      : messages().shell.functions.failedCalledBy(caller, String(message)),
     detail: { caller, ...(message ? { error: message, diagnostics: (error as { detail?: unknown })?.detail } : {}) },
   }).catch(() => undefined);
 }

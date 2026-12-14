@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
+import { messages, useT } from "../i18n";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
@@ -183,19 +184,20 @@ function bind() {
   // Réglages faits par l’agent (coffre, validation d’un client, accord d’accès) : l’utilisateur en est informé.
   onNativeEvent("agent:notice", (payload) => {
     const notice = payload as { title: string; description?: string };
-    notify({ title: notice.title, description: notice.description, tone: "info", source: "Agent" });
+    notify({ title: notice.title, description: notice.description, tone: "info", source: messages().shell.agent });
   });
   // Nouvelle version d’Alfred déposée pendant qu’il tourne (socle-ui republié, redéploiement) : la fenêtre
   // principale propose de relancer ; la notification reste jusqu’au choix.
   onNativeEvent("app:updated", () => {
     if (pageWindowReference() || isAgentsWindow()) return;
+    const text = messages().shell.services;
     notify({
-      title: "Nouvelle version d’Alfred prête",
-      description: "Relancez Alfred pour la charger.",
+      title: text.updateReady,
+      description: text.updateDescription,
       tone: "info",
       persistent: true,
       dedupeKey: "app:updated",
-      action: { label: "Relancer", run: () => void relaunch() },
+      action: { label: text.relaunch, run: () => void relaunch() },
     });
   });
   // Notification venue du code d’un module hors page (`alfred.notify` en Python, script) : comme `shell.notify`.
@@ -215,8 +217,9 @@ function bind() {
   onNativeEvent("jobs:finished", (payload) => {
     const job = payload as { title: string; status: "done" | "failed"; error?: string; module: string };
     const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.id === job.module)?.name;
+    const text = messages().shell.services;
     notify({
-      title: job.status === "done" ? `Tâche terminée : ${job.title}` : `Tâche en échec : ${job.title}`,
+      title: job.status === "done" ? text.jobDone(job.title) : text.jobFailed(job.title),
       description: job.status === "done" ? module : job.error,
       tone: job.status === "done" ? "success" : "error",
       source: module ?? job.module,
@@ -239,11 +242,12 @@ export function toResource(label: string): string {
 /** Qui demande : le titre est écrit par l’agent, la référence (module/page) dit d’où vient vraiment la demande. */
 export function subjectLabel(request: Pick<PermissionRequest, "subject">): string {
   const snapshot = useShell.getState().snapshot;
+  const text = messages().shell.services;
   if (request.subject.kind === "function") {
     const module = snapshot?.modules.find((candidate) => candidate.id === request.subject.module);
     return module && module.name !== request.subject.module
-      ? `Les fonctions du module « ${module.name} » (${request.subject.module})`
-      : `Les fonctions du module « ${request.subject.module} »`;
+      ? text.moduleFunctions(module.name, request.subject.module)
+      : text.moduleFunctionsId(request.subject.module);
   }
   const pages = [
     ...(snapshot?.sections.flatMap((section) =>
@@ -253,8 +257,8 @@ export function subjectLabel(request: Pick<PermissionRequest, "subject">): strin
   ];
   const page = pages.find((candidate) => candidate.reference === request.subject.reference);
   return page && page.title !== request.subject.reference
-    ? `La page « ${page.title} » (${request.subject.reference})`
-    : `La page « ${request.subject.reference} »`;
+    ? text.pageSubject(page.title, request.subject.reference)
+    : text.pageSubjectId(request.subject.reference);
 }
 
 /**
@@ -262,6 +266,7 @@ export function subjectLabel(request: Pick<PermissionRequest, "subject">): strin
  * d’un autre module, l’utilisateur décide. La réponse est mémorisée par Alfred, hors de l’espace.
  */
 export function ShellServices() {
+  const t = useT();
   const [queue, setQueue] = useState<PermissionRequest[]>([]);
 
   useEffect(() => {
@@ -308,16 +313,16 @@ export function ShellServices() {
         <Modal
           isOpen
           size="sm"
-          title={`Autoriser l’accès ${toResource(request.label)} ?`}
-          description={`${subjectLabel(request)} veut utiliser ${request.label}. L’accord est mémorisé ; il se retire dans Réglages → Général.`}
+          title={t.shell.services.accessTitle(request.label, toResource(request.label))}
+          description={t.shell.services.accessDescription(subjectLabel(request), request.label)}
           onOpenChange={(open) => {
             if (!open) answer(false);
           }}
           footer={
             <>
-              <Button onPress={() => answer(false)}>Refuser</Button>
+              <Button onPress={() => answer(false)}>{t.shell.services.refuse}</Button>
               <Button variant="primary" autoFocus onPress={() => answer(true)}>
-                Autoriser
+                {t.shell.services.allow}
               </Button>
             </>
           }

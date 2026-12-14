@@ -19,6 +19,7 @@ import { PROVIDER_LABEL } from "../features/agent/harness/types";
 import type { ConversationHeader } from "../features/agent/model";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
+import { messages, useT } from "../i18n";
 import type { MenuEntryStatus } from "./menuZones";
 import { notify } from "./notifications";
 import { useShell } from "./store";
@@ -39,6 +40,7 @@ const RANK: Record<ConversationState, number> = { attention: 0, error: 1, workin
 
 function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
   const { header } = node;
+  const text = messages().shell.agentZone;
   const shown = familyState(node);
   const children = node.delegates.map((delegate) => conversationRow(delegate, windowAction));
   return {
@@ -49,9 +51,9 @@ function conversationRow(node: ConversationNode, windowAction: boolean): Convers
     // Un délégué resté en haut dit de qui il est le délégué, à la place du harnais.
     details: `${node.delegateOf ?? PROVIDER_LABEL[header.provider] ?? header.provider} · ${CONVERSATION_STATE_LABEL[shown]}`,
     actions: [
-      { id: "rename", label: "Renommer", icon: "pencil" },
-      ...(windowAction ? [{ id: "window", label: "Ouvrir dans une fenêtre", icon: "app-window" }] : []),
-      { id: "archive", label: "Archiver", icon: "archive" },
+      { id: "rename", label: text.rename, icon: "pencil" },
+      ...(windowAction ? [{ id: "window", label: text.openInWindow, icon: "app-window" }] : []),
+      { id: "archive", label: text.archive, icon: "archive" },
     ],
     ...(children.length ? { children, summary: delegatesSummary(node), expanded: delegatesActive(node) } : {}),
   };
@@ -76,6 +78,7 @@ const failed = (title: string) => (error: unknown) =>
 
 /** Zone de l’entrée Agent ; `openWindow` ouvre une conversation seule dans sa fenêtre (absent : pas d’action). */
 export function useAgentZone(openWindow?: (conversation: string) => void): AgentZone {
+  const text = useT().shell.agentZone;
   const headers = useAgents((state) => state.headers);
   const runtime = useAgents((state) => state.runtime);
   const activeId = useAgents((state) => state.activeId);
@@ -84,23 +87,21 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
       rows: agentZoneRows(headers, (header) => conversationState(header, runtime[header.id]), Boolean(openWindow)),
       activeId: activeId ?? undefined,
       visible: 8,
-      onOpen: (id) => void useAgents.getState().open(id).catch(failed("La conversation n’a pas pu s’ouvrir")),
+      onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),
       onAction: (id, action, value) => {
         const agents = useAgents.getState();
-        if (action === "rename" && value)
-          void agents.rename(id, value).catch(failed("La conversation n’a pas pu être renommée"));
-        else if (action === "archive")
-          void agents.archive(id).catch(failed("La conversation n’a pas pu être archivée"));
+        if (action === "rename" && value) void agents.rename(id, value).catch(failed(text.notRenamed));
+        else if (action === "archive") void agents.archive(id).catch(failed(text.notArchived));
         else if (action === "window") openWindow?.(id);
       },
       onNew: () => {
         const agents = useAgents.getState();
         const open = agents.activeId ? agents.loaded[agents.activeId] : undefined;
         const id = open && !open.started ? open.id : agents.create().id;
-        void agents.open(id).catch(failed("La conversation n’a pas pu s’ouvrir"));
+        void agents.open(id).catch(failed(text.notOpened));
         useShell.getState().setView({ kind: "agent" });
       },
     }),
-    [headers, runtime, activeId, openWindow],
+    [headers, runtime, activeId, openWindow, text],
   );
 }

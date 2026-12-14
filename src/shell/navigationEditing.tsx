@@ -8,6 +8,7 @@ import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpe
 import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
 import { openModuleSettings } from "../features/settings/open";
+import { messages, useT } from "../i18n";
 import { inTauri, invoke, openPageWindow } from "../lib/native";
 import type { Snapshot } from "../lib/types";
 import { IconPicker } from "./IconPicker";
@@ -90,7 +91,7 @@ export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | 
       } catch (error) {
         epoch += 1;
         useShell.setState({ snapshot: previous });
-        notify({ tone: "error", title: "La navigation n’a pas été modifiée", description: errorText(error) });
+        notify({ tone: "error", title: messages().shell.navigation.notChanged, description: errorText(error) });
         return false;
       }
     } finally {
@@ -117,12 +118,9 @@ export function deletePage(reference: string): Promise<boolean> {
   const run = queue.then(async () => {
     try {
       await invoke("space.deletePage", { reference });
-      announce(`Page ${found.page.title} supprimée.`);
-      notify({
-        tone: "success",
-        title: `Page « ${found.page.title} » supprimée`,
-        description: "Annulable par l’historique de l’espace de travail.",
-      });
+      const text = messages().shell.navigation;
+      announce(text.pageDeletedAnnounce(found.page.title));
+      notify({ tone: "success", title: text.pageDeleted(found.page.title), description: text.undoable });
       await useShell
         .getState()
         .refresh()
@@ -133,7 +131,7 @@ export function deletePage(reference: string): Promise<boolean> {
       useShell.setState({ snapshot: previous });
       notify({
         tone: "error",
-        title: `La page « ${found.page.title} » n’a pas été supprimée`,
+        title: messages().shell.navigation.pageNotDeleted(found.page.title),
         description: errorText(error),
       });
       return false;
@@ -175,6 +173,7 @@ export function RenameDialog({
   onSubmit: (value: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState(initial);
   const submit = () => {
     onSubmit(value);
@@ -190,9 +189,9 @@ export function RenameDialog({
       }}
       footer={
         <>
-          <Button onPress={onClose}>Annuler</Button>
+          <Button onPress={onClose}>{t.common.cancel}</Button>
           <Button variant="primary" onPress={submit}>
-            Renommer
+            {t.shell.navigation.rename}
           </Button>
         </>
       }
@@ -204,8 +203,8 @@ export function RenameDialog({
         }}
       >
         <TextInput
-          label="Nom"
-          description="Laisser vide pour revenir au nom donné par le module."
+          label={t.shell.navigation.name}
+          description={t.shell.navigation.nameDescription}
           value={value}
           onChange={setValue}
           autoComplete="off"
@@ -242,17 +241,18 @@ export function IconDialog({
   onSubmit: (value: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState(iconExists(initial) ? initial : "");
   return (
     <Modal
       isOpen
-      title={`Icône de « ${section} »`}
+      title={t.shell.navigation.iconOf(section)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       footer={
         <>
-          <Button onPress={onClose}>Annuler</Button>
+          <Button onPress={onClose}>{t.common.cancel}</Button>
           <Button
             variant="primary"
             onPress={() => {
@@ -260,7 +260,7 @@ export function IconDialog({
               onClose();
             }}
           >
-            Enregistrer
+            {t.common.save}
           </Button>
         </>
       }
@@ -280,7 +280,7 @@ const icon16 = (Icon: typeof Pencil) => <Icon size={16} aria-hidden="true" />;
 
 const windowError = (error: unknown) =>
   notify({
-    title: "La fenêtre n’a pas pu s’ouvrir",
+    title: messages().shell.windowNotOpened,
     description: error instanceof Error ? error.message : String(error),
     tone: "error",
   });
@@ -290,6 +290,8 @@ const windowError = (error: unknown) =>
  * (barre du haut, menu « … » de l’`ActionBar`). `elements` se rend une fois dans la coquille.
  */
 export function useNavigationEditor() {
+  const t = useT();
+  const text = t.shell.navigation;
   const snapshot = useShell((state) => state.snapshot);
   const [dialog, setDialog] = useState<OpenDialog>();
   const confirm = useConfirm();
@@ -302,17 +304,17 @@ export function useNavigationEditor() {
         fields: [
           {
             name: "name",
-            label: "Nom",
-            description: "Laisser vide pour revenir au nom donné par le module.",
+            label: text.name,
+            description: text.nameDescription,
             autoComplete: "off",
             maxLength: 120,
           },
         ],
         initialValues: { name: initial },
-        submitLabel: "Renommer",
+        submitLabel: text.rename,
         onSubmit: (values) => apply(String(values.name ?? "")),
       }),
-    [openForm],
+    [openForm, text],
   );
 
   const askDelete = async (reference: string) => {
@@ -323,19 +325,18 @@ export function useNavigationEditor() {
     if (page.readOnly) {
       const module = current.modules.find((candidate) => candidate.id === page.module)?.name ?? page.module;
       const hide = await confirm({
-        title: `La page « ${page.title} » ne peut pas être supprimée`,
-        message: `Elle vient du module installé « ${module} », en lecture seule. La masquer la retire de la navigation sans toucher au module.`,
-        confirmLabel: "Masquer la page",
+        title: text.cannotDelete(page.title),
+        message: text.readOnly(module),
+        confirmLabel: text.hidePage,
         tone: "default",
       });
       if (hide) void applyLayoutChange((state) => setPageHidden(state, reference, true));
       return;
     }
     const accepted = await confirm({
-      title: `Supprimer la page « ${page.title} » ?`,
-      message:
-        "Son fichier et son entrée sont retirés du module. La suppression reste annulable par l’historique de l’espace de travail.",
-      confirmLabel: "Supprimer",
+      title: text.deleteTitle(page.title),
+      message: text.deleteMessage,
+      confirmLabel: text.delete,
       tone: "danger",
     });
     if (accepted) void deletePage(reference);
@@ -358,37 +359,42 @@ export function useNavigationEditor() {
       <>
         {module ? (
           <DropdownMenu.Item
-            label="Configurer le module…"
+            label={text.configureModule}
             icon={icon16(Settings2)}
             onAction={() => openModuleSettings(module.id)}
           />
         ) : null}
         <DropdownMenu.Item
-          label="Renommer…"
+          label={text.renameMenu}
           icon={icon16(Pencil)}
           onAction={() =>
             rename(
-              `Renommer la section « ${section.label} »`,
+              text.renameSection(section.label),
               section.label,
               (value) => void applyLayoutChange((state) => renameSection(state, section.id, value)),
             )
           }
         />
         <DropdownMenu.Item
-          label="Changer l’icône…"
+          label={text.changeIcon}
           icon={icon16(Shapes)}
           onAction={() => setDialog({ kind: "icon", id })}
         />
-        <DropdownMenu.Item label="Monter" icon={icon16(ArrowUp)} isDisabled={index <= 0} onAction={() => move(-1)} />
         <DropdownMenu.Item
-          label="Descendre"
+          label={text.moveUp}
+          icon={icon16(ArrowUp)}
+          isDisabled={index <= 0}
+          onAction={() => move(-1)}
+        />
+        <DropdownMenu.Item
+          label={text.moveDown}
           icon={icon16(ArrowDown)}
           isDisabled={index < 0 || index >= order.length - 1}
           onAction={() => move(1)}
         />
         <DropdownMenu.Separator />
         <DropdownMenu.Item
-          label="Masquer la section"
+          label={text.hideSection}
           icon={icon16(EyeOff)}
           onAction={() => void applyLayoutChange((state) => setSectionHidden(state, section.id, true))}
         />
@@ -427,50 +433,50 @@ export function useNavigationEditor() {
     const destinations = [
       ...targets.map((target) => ({
         id: target.id,
-        label: `${target.label}${target.hidden ? " (masquée)" : ""}`,
+        label: target.hidden ? text.hiddenSection(target.label) : target.label,
       })),
-      ...(section && !copy ? [{ id: SETTINGS_SECTION, label: "Réglages" }] : []),
+      ...(section && !copy ? [{ id: SETTINGS_SECTION, label: t.settings.title }] : []),
     ];
     return [
       {
         id: "page-rename",
-        label: "Renommer l’onglet…",
+        label: text.renameTab,
         onPress: () =>
           rename(
-            `Renommer la page « ${page.title} »`,
+            text.renamePage(page.title),
             page.title,
             (value) => void applyLayoutChange((state) => renamePage(state, reference, value)),
           ),
       },
       {
         id: "page-window",
-        label: "Ouvrir dans une nouvelle fenêtre",
+        label: t.shell.openInWindow,
         isHidden: !inTauri,
         onPress: () => void openPageWindow(page.reference).catch(windowError),
       },
       {
         id: "page-left",
-        label: "Déplacer l’onglet vers la gauche",
+        label: text.tabLeft,
         isHidden: order.length < 2,
         isDisabled: index <= 0,
         onPress: () => moveTab(-1),
       },
       {
         id: "page-right",
-        label: "Déplacer l’onglet vers la droite",
+        label: text.tabRight,
         isHidden: order.length < 2,
         isDisabled: index < 0 || index >= order.length - 1,
         onPress: () => moveTab(1),
       },
       {
         id: "page-move",
-        label: "Déplacer vers une autre section…",
+        label: text.moveToSection,
         isHidden: destinations.length === 0,
         onPress: () =>
           void openForm({
-            title: `Déplacer « ${page.title} »`,
-            fields: [{ type: "select", name: "target", label: "Section", options: destinations, isRequired: true }],
-            submitLabel: "Déplacer",
+            title: text.moveTitle(page.title),
+            fields: [{ type: "select", name: "target", label: text.section, options: destinations, isRequired: true }],
+            submitLabel: text.move,
             onSubmit: (values) => {
               const target = String(values.target ?? "");
               void applyLayoutChange((state) =>
@@ -485,26 +491,25 @@ export function useNavigationEditor() {
       },
       {
         id: "page-history",
-        label: "Historique…",
+        label: text.history,
         onPress: () => setDialog({ kind: "history", reference: baseReference(page.reference) }),
       },
       {
         id: "page-hide",
-        label: "Masquer l’onglet",
+        label: text.hideTab,
         onPress: () => void applyLayoutChange((state) => setPageHidden(state, page.reference, true)),
       },
       {
         id: "page-delete",
-        label: "Supprimer la page…",
+        label: text.deletePage,
         // Une page d’un module installé ne se supprime pas : l’action explique et propose de la masquer.
         danger: !page.readOnly,
         confirm: page.readOnly
           ? undefined
           : {
-              title: `Supprimer la page « ${page.title} » ?`,
-              message:
-                "Son fichier et son entrée sont retirés du module. La suppression reste annulable par l’historique de l’espace de travail.",
-              confirmLabel: "Supprimer",
+              title: text.deleteTitle(page.title),
+              message: text.deleteMessage,
+              confirmLabel: text.delete,
             },
         onPress: () =>
           page.readOnly ? askDelete(baseReference(page.reference)) : deletePage(baseReference(page.reference)),

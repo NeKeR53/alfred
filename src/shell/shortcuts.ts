@@ -12,16 +12,13 @@ import { useShell } from "./store";
 
 const KEY = "shell.shortcuts";
 
+/** Combinaison par défaut de chaque raccourci ; son nom et sa description sont dans `shortcuts.actions` des libellés. */
 export const SHORTCUTS = {
-  palette: { label: "Palette de commandes", description: "L’ouvrir et la fermer.", keys: "Mod+K" },
-  newConversation: { label: "Nouvelle conversation", description: undefined, keys: "Mod+N" },
-  dictation: {
-    label: "Dictée",
-    description: "Ouvrir le micro, puis terminer et envoyer.",
-    keys: "Mod+Shift+D",
-  },
-  renameConversation: { label: "Renommer la conversation", description: undefined, keys: "F2" },
-} as const satisfies Record<string, { label: string; description: string | undefined; keys: string }>;
+  palette: { keys: "Mod+K" },
+  newConversation: { keys: "Mod+N" },
+  dictation: { keys: "Mod+Shift+D" },
+  renameConversation: { keys: "F2" },
+} as const satisfies Record<string, { keys: string }>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 export const SHORTCUT_IDS = Object.keys(SHORTCUTS) as ShortcutId[];

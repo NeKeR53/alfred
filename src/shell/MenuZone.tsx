@@ -12,11 +12,3 @@ export interface ZoneRow {
   details?: string;
   actions?: Array<{ id: string; label: string; icon: string }>;
 }
-
-export const STATUS_LABEL: Record<MenuEntryStatus, string> = {
-  ok: "Bon",
-  warning: "À surveiller",
-  error: "En échec",
-  running: "Au travail",
-  waiting: "Réponse attendue",
-};

@@ -4,6 +4,8 @@
  * même code natif.
  */
 
+import { messages } from "../i18n";
+
 export interface NativeError {
   message: string;
   detail?: unknown;
@@ -45,7 +47,7 @@ export const inTauri = typeof window !== "undefined" && window.__TAURI_INTERNALS
 export function toError(error: unknown): AlfredError {
   if (error instanceof AlfredError) return error;
   if (error && typeof error === "object" && "message" in error) return new AlfredError(error as NativeError);
-  return new AlfredError({ message: typeof error === "string" ? error : "Erreur inattendue." });
+  return new AlfredError({ message: typeof error === "string" ? error : messages().shell.page.unexpectedError });
 }
 
 /**
@@ -247,7 +249,7 @@ export async function pickFiles(
   if (!inTauri) return [];
   const { open } = await import("@tauri-apps/plugin-dialog");
   const filters = options.extensions?.length
-    ? [{ name: "Fichiers acceptés", extensions: options.extensions }]
+    ? [{ name: messages().shell.page.acceptedFiles, extensions: options.extensions }]
     : undefined;
   const selected = await open({ directory: false, multiple: Boolean(options.multiple), title, filters });
   if (Array.isArray(selected)) return selected;

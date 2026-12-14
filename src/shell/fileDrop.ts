@@ -7,6 +7,7 @@
  * (`useFileDrop` du SDK, `files.acceptDrops`) reçoit des fichiers ; ailleurs, la conversation de l’agent garde le
  * dépôt (`Composer`). Le cadre ne nomme jamais un chemin : les chemins viennent du geste de l’utilisateur.
  */
+import { messages } from "../i18n";
 import { inTauri, invoke } from "../lib/native";
 import type { FrameIdentity, FramePush } from "./frameBridge";
 import { notify } from "./notifications";
@@ -133,9 +134,10 @@ export function dropIsWithin(zone: HTMLElement | null, position: DropPosition | 
 
 /** « 2 fichiers non ajoutés » : chaque nom avec sa raison, trois au plus. */
 export function refusedNotice(refused: readonly Refused[]): { title: string; description: string } {
-  const title = refused.length > 1 ? `${refused.length} fichiers non ajoutés` : "1 fichier non ajouté";
-  const shown = refused.slice(0, 3).map(({ name, reason }) => `« ${name} » : ${reason}.`);
-  if (refused.length > 3) shown.push(`Et ${refused.length - 3} autres.`);
+  const text = messages().shell.page;
+  const title = text.filesRefused(refused.length);
+  const shown = refused.slice(0, 3).map(({ name, reason }) => text.fileRefused(name, reason));
+  if (refused.length > 3) shown.push(text.filesMore(refused.length - 3));
   return { title, description: shown.join(" ") };
 }
 
@@ -152,7 +154,7 @@ async function deliver({ accept, push, subject, source }: DropAcceptance, paths:
     if (refused.length) notify({ ...refusedNotice(refused), tone: "warning", source });
   } catch (error) {
     notify({
-      title: "Fichiers non ajoutés",
+      title: messages().shell.page.filesNotAdded,
       description: error instanceof Error ? error.message : String(error),
       tone: "error",
       source,

@@ -3,6 +3,7 @@
  * les CLI d’agents et ferme. Un enregistrement qui échoue ou ne répond pas ne retient pas la fenêtre en silence :
  * l’utilisateur choisit de fermer quand même ou de rester. Rien en mode navigateur.
  */
+import { messages } from "../i18n";
 import { inTauri } from "../lib/native";
 
 /** Fenêtre principale réduite à ce dont la fermeture a besoin. */
@@ -42,7 +43,7 @@ export function registerMainWindowClose(window: ClosableWindow, steps: MainWindo
     closing = true;
     try {
       try {
-        await within(steps.save(), SAVE_TIMEOUT_MS, "l’enregistrement ne répond pas.");
+        await within(steps.save(), SAVE_TIMEOUT_MS, messages().shell.window.saveNoAnswer);
       } catch (cause) {
         const reason = cause instanceof Error ? cause.message : String(cause);
         let close = true;
@@ -64,11 +65,12 @@ export function registerMainWindowClose(window: ClosableWindow, steps: MainWindo
 /** Question posée quand les conversations n’ont pas pu être enregistrées. */
 export async function confirmCloseUnsaved(reason: string): Promise<boolean> {
   const { ask } = await import("@tauri-apps/plugin-dialog");
-  return ask(`Les conversations des agents n’ont pas pu être enregistrées : ${reason}\n\nFermer Alfred quand même ?`, {
-    title: "Fermer Alfred",
+  const text = messages().shell.window;
+  return ask(text.unsaved(reason), {
+    title: text.closeTitle,
     kind: "warning",
-    okLabel: "Fermer quand même",
-    cancelLabel: "Rester",
+    okLabel: text.closeAnyway,
+    cancelLabel: text.stay,
   });
 }
 

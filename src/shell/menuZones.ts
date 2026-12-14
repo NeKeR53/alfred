@@ -4,6 +4,7 @@
  * actions d’une entrée vont à la page (événement `menuEntryAction`) ou à une fonction du module.
  */
 import { create } from "zustand";
+import { messages } from "../i18n";
 import { invoke, onNativeEvent } from "../lib/native";
 import { onCoreCatchUp } from "./coreLag";
 import { findPage } from "./navigationLayout";
@@ -113,7 +114,7 @@ export function moveEntry(zonePage: string, zone: MenuZone, id: string, step: -1
       state.zones[zonePage] === moved ? { zones: { ...state.zones, [zonePage]: zone } } : {},
     );
     notify({
-      title: "L’entrée n’a pas été déplacée",
+      title: messages().shell.page.entryNotMoved,
       description: error instanceof Error ? error.message : String(error),
       tone: "error",
     });

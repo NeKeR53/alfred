@@ -13,6 +13,7 @@
  */
 import type { ReactNode } from "react";
 import { Workspace } from "socle-ui";
+import { messages } from "../i18n";
 
 export interface DetailZoneProps {
   /** La page affichée (sa référence, ou `agent`, `modules`…) : clé de mémoire de son panneau. */
@@ -27,15 +28,16 @@ export interface DetailZoneProps {
 }
 
 export function detailZone({ id, detail, isOpen, onOpenChange, children }: DetailZoneProps) {
+  const text = messages().shell.page;
   return (
     <Workspace id={`alfred-page:${id}`}>
-      <Workspace.Zone placement="center" label="Contenu" header={false}>
+      <Workspace.Zone placement="center" label={text.content} header={false}>
         {children}
       </Workspace.Zone>
       {detail ? (
         <Workspace.Zone
           placement="right"
-          label="Panneau de droite"
+          label={text.rightPanel}
           header={false}
           defaultSize={400}
           {...(isOpen !== undefined ? { isOpen } : {})}

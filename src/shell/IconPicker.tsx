@@ -7,6 +7,7 @@
 import { icons } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SearchInput, IconPicker as SocleIconPicker, Stack, Text } from "socle-ui";
+import { useT } from "../i18n";
 import { NamedIcon, SectionIcon } from "./icons";
 
 /** Icônes proposées d’office : celles qui disent le sujet d’une page de travail. */
@@ -96,7 +97,7 @@ export function IconPicker({
   value,
   onChange,
   fallback,
-  label = "Icône",
+  label,
 }: {
   /** Nom Lucide choisi ; vide pour l’icône par défaut. */
   value: string;
@@ -105,6 +106,8 @@ export function IconPicker({
   fallback?: { icon?: string | null; iconUrl?: string | null };
   label?: string;
 }) {
+  const t = useT();
+  const text = t.shell.icons;
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().replace(/\s+/g, "-");
@@ -120,7 +123,7 @@ export function IconPicker({
     () => [
       {
         value: "",
-        label: "Par défaut",
+        label: text.byDefault,
         icon: fallback?.iconUrl ? (
           <SectionIcon section={fallback} size={18} />
         ) : (
@@ -129,22 +132,19 @@ export function IconPicker({
       },
       ...shown.map((name) => ({ value: name, label: name, icon: <NamedIcon name={name} size={18} /> })),
     ],
-    [shown, fallback],
+    [shown, fallback, text.byDefault],
   );
   return (
     <Stack gap={8}>
-      <SearchInput
-        label={`les icônes (en anglais : chart, mail, rocket…)`}
-        onChange={(criteria) => setQuery(criteria.text)}
-      />
-      <SocleIconPicker label={label} hideLabel options={options} value={value} onChange={onChange} />
+      <SearchInput label={text.search} onChange={(criteria) => setQuery(criteria.text)} />
+      <SocleIconPicker label={label ?? text.label} hideLabel options={options} value={value} onChange={onChange} />
       {shown.length === 0 ? (
         <Text size="meta" tone="muted">
-          Aucune icône ne correspond. Essayez un mot anglais : chart, mail, user, file…
+          {text.none}
         </Text>
       ) : more ? (
         <Text size="meta" tone="muted">
-          {`Les ${LIMIT} premières : précisez la recherche pour en voir d’autres.`}
+          {text.firstOnly(LIMIT)}
         </Text>
       ) : null}
     </Stack>

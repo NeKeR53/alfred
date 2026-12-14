@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react";
 import { useEffect } from "react";
 import { EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
+import { useT } from "../i18n";
 import { useSectionFrame } from "./AppShell";
 import { detailOpen, detailZone } from "./DetailZone";
 import { findPage } from "./navigationLayout";
@@ -26,6 +27,7 @@ export function PageWindow({
   renderAgentPage?: AgentPageRenderer;
   renderPageTools?: PageToolsRenderer;
 }) {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const found = snapshot ? findPage(snapshot, reference) : undefined;
   // Fenêtre ouverte sur une entrée du menu : la page la lit dans `usePageContext().entry`, comme dans la principale.
@@ -49,7 +51,7 @@ export function PageWindow({
     }
   }, [reference]);
   const frame = useSectionFrame({
-    title: found?.page.title ?? "Page introuvable",
+    title: found?.page.title ?? t.shell.page.notFound,
     sectionId: `fenêtre:${reference}`,
     pages: found ? [found.page] : [],
     waiting: found?.section?.waiting,
@@ -87,12 +89,8 @@ export function PageWindow({
           frame.main
         ) : (
           <EmptyState
-            title="Page introuvable"
-            description={
-              snapshot
-                ? "Cette page n’est plus dans la navigation de l’espace de travail ouvert. Vous pouvez fermer cette fenêtre."
-                : "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred."
-            }
+            title={t.shell.page.notFound}
+            description={snapshot ? t.shell.page.notInNavigation : t.shell.page.noSpaceOpen}
           />
         ),
       })}

@@ -6,6 +6,7 @@
 
 import type { ReactNode } from "react";
 import { requestReveal } from "../features/vault/SecretReveal";
+import { messages } from "../i18n";
 import {
   AlfredError,
   invoke,
@@ -189,7 +190,7 @@ function notificationActions(identity: FrameIdentity, raw: unknown): Notificatio
       const options = windowOptions(target);
       return {
         label,
-        run: () => void openPageWindow(page, options).catch(failed("La fenêtre n’a pas pu s’ouvrir")),
+        run: () => void openPageWindow(page, options).catch(failed(messages().shell.windowNotOpened)),
       };
     }
     if (item.function && typeof item.function === "object") {
@@ -203,7 +204,9 @@ function notificationActions(identity: FrameIdentity, raw: unknown): Notificatio
         label,
         run: () => {
           if (!frameServices.callFunction) return;
-          void frameServices.callFunction(identity, reference, input).catch(failed(`« ${label} » n’a pas abouti`));
+          void frameServices
+            .callFunction(identity, reference, input)
+            .catch(failed(messages().shell.page.actionFailed(label)));
         },
       };
     }
@@ -445,7 +448,7 @@ function pageTitle(identity: FrameIdentity): string {
     ...(snapshot?.settingsPages ?? []),
   ];
   const title = pages.find((page) => page.reference === identity.reference || page.reference === reference)?.title;
-  return `La page « ${title ?? reference} »`;
+  return messages().shell.services.pageSubjectId(title ?? reference);
 }
 
 /** Demandes sans effet, permises telles quelles à un cadre d’essai (`dryRun`). */
@@ -941,7 +944,10 @@ export async function handleFrameRequest(
       // Le sélecteur est montré par la coquille : un enregistrement peut dépasser la taille d’un fichier du module.
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction ne peut pas ouvrir de fenêtre : faites-le depuis une page." });
-      const paths = await pickFiles("Importer un enregistrement", { multiple: true, extensions: MEETING_AUDIO });
+      const paths = await pickFiles(messages().shell.page.importRecording, {
+        multiple: true,
+        extensions: MEETING_AUDIO,
+      });
       if (paths.length === 0) return [];
       return invoke("frame.meetings.importPaths", { paths, subject });
     }
@@ -1005,7 +1011,10 @@ export async function handleFrameRequest(
       const extensions = Array.isArray(params.accept)
         ? params.accept.map((item) => String(item).replace(/^\./, "")).filter(Boolean)
         : undefined;
-      const paths = await pickFiles("Choisir un fichier", { multiple: Boolean(params.multiple), extensions });
+      const paths = await pickFiles(messages().shell.page.chooseFile, {
+        multiple: Boolean(params.multiple),
+        extensions,
+      });
       if (paths.length === 0) return [];
       return invoke("frame.files.importPaths", { paths, subject });
     }
@@ -1013,7 +1022,7 @@ export async function handleFrameRequest(
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction ne peut pas ouvrir de fenêtre : faites-le depuis une page." });
       const info = await invoke<{ name: string }>("frame.files.get", { ...pick(params, ["id"]), subject });
-      const path = await pickSaveFile("Enregistrer le fichier", info.name);
+      const path = await pickSaveFile(messages().shell.page.saveFile, info.name);
       if (!path) return false;
       await invoke("frame.files.exportTo", { ...pick(params, ["id"]), path, subject });
       return true;
@@ -1024,7 +1033,9 @@ export async function handleFrameRequest(
       // Le sélecteur est montré par la coquille : choisir le dossier, c’est l’accorder au module.
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction ne peut pas ouvrir de fenêtre : faites-le depuis une page." });
-      const path = await pickFolder(typeof params.title === "string" ? params.title : "Choisir un dossier");
+      const path = await pickFolder(
+        typeof params.title === "string" ? params.title : messages().shell.page.chooseFolder,
+      );
       if (!path) return null;
       return invoke("frame.folders.grantPicked", { path, ...pick(params, ["label"]), subject });
     }
@@ -1113,7 +1124,7 @@ export async function handleFrameRequest(
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction n’écrit pas de .env : sa page appelle secrets.writeEnvFile." });
       const name = typeof params.name === "string" && params.name ? params.name : ".env";
-      const path = await pickSaveFile("Enregistrer les variables d’environnement", name);
+      const path = await pickSaveFile(messages().shell.page.saveEnvFile, name);
       if (!path) return { saved: false };
       const result = await invoke<{ written: number }>("secrets.writeEnvFile", {
         subject,

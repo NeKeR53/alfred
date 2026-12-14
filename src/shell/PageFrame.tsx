@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FrameView } from "socle-ui";
 import { useReadyServicesReload } from "../features/setup/useModuleSetup";
+import { messages } from "../i18n";
 import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage, parseFrameShortcut } from "../sdk/protocol";
@@ -177,12 +178,13 @@ export function PageFrame({
         // Sans clé, le cadre reste vide : l’échec se dit, à l’utilisateur et à l’agent, et se réessaie.
         frameErrors.set(page.reference, sanitizeFrameError({ phase: "load", message }, page.module));
         if (capture || kind !== "page") return;
+        const text = messages().shell.page;
         notify({
-          title: `« ${page.title} » ne s’est pas ouverte`,
+          title: text.notOpened(page.title),
           description: message,
           tone: "error",
           dedupeKey: `cadre:${page.reference}`,
-          action: { label: "Réessayer", run: () => setAttempt((count) => count + 1) },
+          action: { label: text.retry, run: () => setAttempt((count) => count + 1) },
         });
       },
     );

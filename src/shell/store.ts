@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { messages } from "../i18n";
 import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { onCoreCatchUp } from "./coreLag";
@@ -196,11 +197,11 @@ function scheduleRefresh() {
         .refresh()
         .catch((error: unknown) => {
           notify({
-            title: "L’espace de travail n’a pas pu être relu",
+            title: messages().shell.preferences.spaceNotReread,
             description: error instanceof Error ? error.message : String(error),
             tone: "error",
             dedupeKey: "espace:relecture",
-            action: { label: "Réessayer", run: scheduleRefresh },
+            action: { label: messages().shell.page.retry, run: scheduleRefresh },
           });
         });
     },
@@ -468,14 +469,14 @@ export const useShell = create<ShellState>((set, get) => ({
   toggleSidebar() {
     const sidebarCollapsed = !get().sidebarCollapsed;
     set({ sidebarCollapsed });
-    void keepPreference("shell.sidebarCollapsed", sidebarCollapsed, "Le menu replié n’a pas été enregistré");
+    void keepPreference("shell.sidebarCollapsed", sidebarCollapsed, messages().shell.preferences.menuNotSaved);
   },
 
   setTheme(theme) {
     const resolved = theme ?? systemTheme();
     applyTheme(resolved, get().snapshot?.accent);
     set({ theme: resolved, themeFollowsSystem: theme === null });
-    void keepPreference("appearance.theme", theme, "Le thème n’a pas été enregistré");
+    void keepPreference("appearance.theme", theme, messages().shell.preferences.themeNotSaved);
   },
 }));
 
@@ -568,7 +569,7 @@ function updateRecents(change: (spaces: RecentSpace[]) => RecentSpace[]) {
     if (stored === undefined) return;
     const recentSpaces = change(Array.isArray(stored) ? stored : useShell.getState().recentSpaces);
     useShell.setState({ recentSpaces });
-    await keepPreference(RECENT_KEY, recentSpaces, "Les espaces récents n’ont pas été enregistrés");
+    await keepPreference(RECENT_KEY, recentSpaces, messages().shell.preferences.recentNotSaved);
   });
 }
 

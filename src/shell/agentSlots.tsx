@@ -12,6 +12,7 @@
  */
 import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EmptyState, FrameView } from "socle-ui";
+import { useT } from "../i18n";
 import { type FrameIdentity, frameServices } from "./frameBridge";
 
 export interface SlotRect {
@@ -143,6 +144,7 @@ function SlotBox({
   active: boolean;
   children: ReactNode;
 }) {
+  const t = useT();
   const frame: SlotRect = { x: 0, y: 0, width: container?.clientWidth ?? 0, height: container?.clientHeight ?? 0 };
   const state = slotState(slot.kind, geometry, frame);
   const { rect } = geometry;
@@ -186,7 +188,7 @@ function SlotBox({
       {state.large ? (
         children
       ) : (
-        <EmptyState size="compact" title="Conversation" description="Agrandissez cette zone pour l’afficher." />
+        <EmptyState size="compact" title={t.shell.conversation} description={t.shell.page.enlargeConversation} />
       )}
     </FrameView.Layer>
   );

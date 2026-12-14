@@ -3,6 +3,7 @@
  * sa description. `project` applique ce `layout` au snapshot affiché, pour un retour immédiat
  * avant la réponse du backend (voir `snapshot()` dans `src-tauri/src/space.rs`, qui fait le même calcul).
  */
+import { messages } from "../i18n";
 import type { Layout, Override, ResolvedPage, ResolvedSection, SectionColor, Snapshot } from "../lib/types";
 
 /** Clé des Réglages dans `activeTab` et pour l’ordre de leurs onglets. */
@@ -25,17 +26,6 @@ export interface LayoutChange {
 
 /** Destination d’une page déplacée : l’onglet d’une section ou les Réglages. */
 export type PageDestination = { kind: "tab"; section: string } | { kind: "settings" };
-
-export const COLOR_LABELS: Record<SectionColor, string> = {
-  steel: "acier",
-  blue: "bleu",
-  violet: "violet",
-  pink: "rose",
-  red: "rouge",
-  orange: "orange",
-  green: "vert",
-  teal: "bleu-vert",
-};
 
 const sectionKey = (id: string) => `section:${id}`;
 const pageKey = (reference: string) => `page:${reference}`;
@@ -101,9 +91,10 @@ export function pagesOf(snapshot: Snapshot, sectionId: string): ResolvedPage[] {
 }
 
 function placeName(snapshot: Snapshot, sectionId: string): string {
+  const text = messages().shell.layout;
   return sectionId === SETTINGS_SECTION
-    ? "des Réglages"
-    : `de la section ${findSection(snapshot, sectionId)?.label ?? sectionId}`;
+    ? text.inSettings
+    : text.inSection(findSection(snapshot, sectionId)?.label ?? sectionId);
 }
 
 /**
@@ -132,10 +123,11 @@ export function reorderSections(snapshot: Snapshot, order: string[], moved: stri
   if (order.join("\n") === current.join("\n")) return null;
   const label = findSection(snapshot, moved)?.label ?? moved;
   const position = order.indexOf(moved) + 1;
+  const text = messages().shell.layout;
   return {
     layout: { ...readLayout(snapshot), sections: order },
-    message: `Déplacement de la section ${label} en position ${position} du menu`,
-    announce: `Section ${label} déplacée en position ${position} sur ${order.length}.`,
+    message: text.sectionMoved(label, position),
+    announce: text.sectionMovedAnnounce(label, position, order.length),
   };
 }
 
@@ -152,10 +144,11 @@ export function reorderTabs(
   else layout.tabs = { ...layout.tabs, [sectionId]: order };
   const title = findPage(snapshot, moved)?.page.title ?? moved;
   const position = order.indexOf(moved) + 1;
+  const text = messages().shell.layout;
   return {
     layout,
-    message: `Déplacement de l’onglet ${title} en position ${position} ${placeName(snapshot, sectionId)}`,
-    announce: `Onglet ${title} déplacé en position ${position} sur ${order.length}.`,
+    message: text.tabMoved(title, position, placeName(snapshot, sectionId)),
+    announce: text.tabMovedAnnounce(title, position, order.length),
   };
 }
 
@@ -163,12 +156,11 @@ export function renameSection(snapshot: Snapshot, id: string, label: string): La
   const section = findSection(snapshot, id);
   const value = label.trim();
   if (!section || value === section.label) return null;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), sectionKey(id), { label: value || undefined }),
-    message: value
-      ? `Renommage de la section ${section.label} en ${value}`
-      : `Retour au nom d’origine de la section ${section.label}`,
-    announce: value ? `Section renommée en ${value}.` : "Nom d’origine rétabli.",
+    message: value ? text.sectionRenamed(section.label, value) : text.sectionNameReset(section.label),
+    announce: value ? text.sectionRenamedAnnounce(value) : text.nameResetAnnounce,
   };
 }
 
@@ -176,31 +168,32 @@ export function setSectionIcon(snapshot: Snapshot, id: string, icon: string): La
   const section = findSection(snapshot, id);
   const value = icon.trim();
   if (!section || value === (section.icon ?? "")) return null;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), sectionKey(id), { icon: value || undefined }),
-    message: value
-      ? `Changement de l’icône de la section ${section.label} en ${value}`
-      : `Retour à l’icône d’origine de la section ${section.label}`,
+    message: value ? text.sectionIcon(section.label, value) : text.sectionIconReset(section.label),
   };
 }
 
 export function setSectionColor(snapshot: Snapshot, id: string, color: SectionColor): LayoutChange | null {
   const section = findSection(snapshot, id);
   if (!section || (section.color ?? "steel") === color) return null;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), sectionKey(id), { color }),
-    message: `Changement de la couleur de la section ${section.label} en ${COLOR_LABELS[color]}`,
-    announce: `Couleur de la section ${section.label} : ${COLOR_LABELS[color]}.`,
+    message: text.sectionColor(section.label, text.colors[color]),
+    announce: text.sectionColorAnnounce(section.label, text.colors[color]),
   };
 }
 
 export function setSectionHidden(snapshot: Snapshot, id: string, hidden: boolean): LayoutChange | null {
   const section = findSection(snapshot, id);
   if (!section || section.hidden === hidden) return null;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), sectionKey(id), { hidden }),
-    message: `${hidden ? "Masquage" : "Réaffichage"} de la section ${section.label}`,
-    announce: `Section ${section.label} ${hidden ? "masquée" : "réaffichée"}.`,
+    message: hidden ? text.sectionHide(section.label) : text.sectionShow(section.label),
+    announce: hidden ? text.sectionHiddenAnnounce(section.label) : text.sectionShownAnnounce(section.label),
   };
 }
 
@@ -208,10 +201,11 @@ export function setModuleHidden(snapshot: Snapshot, id: string, hidden: boolean)
   const module = snapshot.modules.find((candidate) => candidate.id === id);
   if (!module || isModuleHidden(snapshot, id) === hidden) return null;
   const name = module.name || module.id;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), moduleKey(id), { hidden }),
-    message: `${hidden ? "Masquage" : "Réaffichage"} du module ${name}`,
-    announce: `Module ${name} ${hidden ? "masqué" : "réaffiché"}.`,
+    message: hidden ? text.moduleHide(name) : text.moduleShow(name),
+    announce: hidden ? text.moduleHiddenAnnounce(name) : text.moduleShownAnnounce(name),
   };
 }
 
@@ -219,22 +213,23 @@ export function renamePage(snapshot: Snapshot, reference: string, label: string)
   const found = findPage(snapshot, reference);
   const value = label.trim();
   if (!found || value === found.page.title) return null;
+  const text = messages().shell.layout;
   return {
     layout: patchOverride(readLayout(snapshot), pageKey(reference), { label: value || undefined }),
-    message: value
-      ? `Renommage de la page ${found.page.title} en ${value}`
-      : `Retour au nom d’origine de la page ${found.page.title}`,
-    announce: value ? `Page renommée en ${value}.` : "Nom d’origine rétabli.",
+    message: value ? text.pageRenamed(found.page.title, value) : text.pageNameReset(found.page.title),
+    announce: value ? text.pageRenamedAnnounce(value) : text.nameResetAnnounce,
   };
 }
 
 export function setPageHidden(snapshot: Snapshot, reference: string, hidden: boolean): LayoutChange | null {
   const found = findPage(snapshot, reference);
   if (!found || found.page.hidden === hidden) return null;
+  const text = messages().shell.layout;
+  const title = found.page.title;
   return {
     layout: patchOverride(readLayout(snapshot), pageKey(reference), { hidden }),
-    message: `${hidden ? "Masquage" : "Réaffichage"} de la page ${found.page.title}`,
-    announce: `Page ${found.page.title} ${hidden ? "masquée" : "réaffichée"}.`,
+    message: hidden ? text.pageHide(title) : text.pageShow(title),
+    announce: hidden ? text.pageHiddenAnnounce(title) : text.pageShownAnnounce(title),
   };
 }
 
@@ -256,11 +251,12 @@ export function movePage(snapshot: Snapshot, reference: string, destination: Pag
     tabs[to] = [...tabs[to], reference];
   }
   layout = { ...layout, tabs, settings };
-  const where = to === SETTINGS_SECTION ? "les Réglages" : `la section ${findSection(snapshot, to)?.label ?? to}`;
+  const text = messages().shell.layout;
+  const where = to === SETTINGS_SECTION ? text.toSettings : text.toSection(findSection(snapshot, to)?.label ?? to);
   return {
     layout,
-    message: `Déplacement de la page ${found.page.title} vers ${where}`,
-    announce: `Page ${found.page.title} déplacée vers ${where}.`,
+    message: text.pageMoved(found.page.title, where),
+    announce: text.pageMovedAnnounce(found.page.title, where),
   };
 }
 

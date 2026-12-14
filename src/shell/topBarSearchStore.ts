@@ -4,6 +4,7 @@
  * tant qu’Alfred est ouvert, comme `usePageState` : en revenant sur la page, la recherche est là.
  */
 import { create } from "zustand";
+import { messages } from "../i18n";
 
 export interface TopBarSearchDeclaration {
   label: string;
@@ -25,9 +26,10 @@ const text = (value: unknown, fallback: string, max: number) =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback;
 
 export function declareTopBarSearch(reference: string, options: { label?: unknown; placeholder?: unknown }) {
+  const labels = messages().shell.page;
   const declaration = {
-    label: text(options.label, "Rechercher dans la page", 120),
-    placeholder: text(options.placeholder, "Rechercher…", 120),
+    label: text(options.label, labels.search, 120),
+    placeholder: text(options.placeholder, labels.searchPlaceholder, 120),
   };
   useTopBarSearches.setState((state) => ({ declared: { ...state.declared, [reference]: declaration } }));
   return { query: topBarQueryOf(reference) };

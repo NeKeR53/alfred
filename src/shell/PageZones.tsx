@@ -1,3 +1,4 @@
+import { messages } from "../i18n";
 import { openPageWindow } from "../lib/native";
 import { frameServices } from "./frameBridge";
 import { deliverEntryAction, entryTarget, type MenuEntry, SECTION_ZONE, zoneModule } from "./menuZones";
@@ -12,7 +13,7 @@ export function openZoneEntryWindow(zonePage: string, entry: MenuEntry) {
     title: entry.label,
   }).catch((error: unknown) =>
     notify({
-      title: "La fenêtre n’a pas pu s’ouvrir",
+      title: messages().shell.windowNotOpened,
       description: error instanceof Error ? error.message : String(error),
       tone: "error",
     }),
@@ -42,7 +43,7 @@ export function runZoneAction(zonePage: string, entry: MenuEntry, actionId: stri
       })
       .catch((error: unknown) =>
         notify({
-          title: `« ${action.label} » n’a pas abouti`,
+          title: messages().shell.page.actionFailed(action.label),
           description: error instanceof Error ? error.message : String(error),
           tone: "error",
         }),
