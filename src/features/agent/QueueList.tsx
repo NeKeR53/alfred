@@ -1,8 +1,9 @@
 /**
- * Messages en attente : `MessageQueue` `stack` de Socle, pile repliée au-dessus de la saisie (D-443). Au repos, le
- * prochain message à partir et « +N » ; au survol, une carte par message, avec ses pastilles de références. On glisse
- * une carte pour la déplacer, on clique son texte pour le modifier sur place, ↑ l’envoie tout de suite, × la retire.
- * Un message en train de partir quitte la pile : le relevé le montre, en pointillés.
+ * Messages en attente : `MessageQueue` `stack` de Socle, au-dessus de la saisie, dans le style du suivi du plan (D-443,
+ * D-650). Au repos, une ligne : le prochain message à partir et « +N » ; au survol, la liste grandit vers le haut, une
+ * ligne par message, avec ses pastilles de références. On glisse une ligne pour la déplacer, on clique son texte pour le
+ * modifier sur place, ↑ l’envoie tout de suite, × la retire. Seul ⌘/Ctrl+Entrée met un message ici ; un message en
+ * train de partir (Entrée) n’y passe jamais : le relevé le montre, en pointillés.
  */
 import { MessageQueue } from "socle-ui";
 import { messages } from "../../i18n";
