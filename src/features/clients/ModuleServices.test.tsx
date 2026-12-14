@@ -9,7 +9,7 @@ import { invoke, onNativeEvent, openExternal } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModuleSettingsSections } from "../modules/page/ModuleSettings";
+import { useModuleContent } from "../modules/page/ModuleSettings";
 import { renderSections } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
 import type {
@@ -336,7 +336,13 @@ function renderModules(
 
 /** Module dont la page de Réglages est ouverte. */
 const focus = create<{ id: string }>(() => ({ id: "" }));
-const useFocusedSettings = () => useModuleSettingsSections(focus((state) => state.id));
+/** Usage (comptes) et création (pages, exemple, fonctions) du module, dans l’ordre d’une seule fiche. */
+const useFocusedSettings = () => {
+  const { usage, creation, editing } = useModuleContent(focus((state) => state.id));
+  if (editing) return editing;
+  const pages = creation.filter((section) => section.id === "pages");
+  return [...pages, ...usage, ...creation.filter((section) => section.id !== "pages")];
+};
 
 /** Ouvre la page d’un module dans les Réglages. */
 async function openModule(_user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -885,7 +891,6 @@ it("range la fiche par la hiérarchie : menu, puis chaque service avec ses compt
   for (const [title, explanation] of [
     ["Pages", /Vos pages faites à partir de ce module/],
     ["Comptes", /partagés par les pages qui s’en servent/],
-    ["Fonctions", /rangé par service/],
   ] as const) {
     const heading = screen.getByRole("heading", { name: title, level: 3 });
     expect(within(heading.closest("section") as HTMLElement).getByText(explanation)).toBeInTheDocument();
@@ -897,24 +902,65 @@ it("range la fiche par la hiérarchie : menu, puis chaque service avec ses compt
   const menuEntry = within(menu).getByText("Développement");
   expect(menuEntry.parentElement?.querySelector("svg")).not.toBeNull();
   expect(within(menu).getByText("Tickets")).toBeInTheDocument();
-  expect(within(menu).getByText("2 onglets.")).toBeInTheDocument();
   expect(within(menu).getByText("Avec le panneau « Ticket » à droite.")).toBeInTheDocument();
   // Puis les comptes, un bloc par service, partagés par les pages.
   expect(await screen.findByRole("region", { name: "Jira" })).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Bitbucket" })).toBeInTheDocument();
   // Les fonctions sont rangées par service, à part des pages.
-  const jira = screen.getByRole("region", { name: "Ce que le module fait avec Jira (2)" });
+  const jira = screen.getByRole("region", { name: "Ce que le module fait avec Jira" });
   expect(within(jira).getByText("lister-tickets")).toBeInTheDocument();
   expect(within(jira).getByText("commenter")).toBeInTheDocument();
   expect(within(jira).queryByText("lister-revues")).not.toBeInTheDocument();
-  const bitbucket = screen.getByRole("region", { name: "Ce que le module fait avec Bitbucket (1)" });
+  const bitbucket = screen.getByRole("region", { name: "Ce que le module fait avec Bitbucket" });
   expect(within(bitbucket).getByText("lister-revues")).toBeInTheDocument();
   // La fonction qui ne passe par aucun service est rangée à part.
-  const others = screen.getByRole("region", { name: "Sans service (1)" });
+  const others = screen.getByRole("region", { name: "Sans service" });
   expect(within(others).getByText("resumer")).toBeInTheDocument();
   // Les actions restent là : tester un compte d’un bouton visible, agir sur une fonction.
   expect(screen.getByRole("button", { name: "Tester Jira" })).toBeVisible();
   expect(await menuItem(user, "la fonction commenter", "Essayer…")).toBeInTheDocument();
+});
+
+it("une page à un seul onglet tient sur une ligne : son nom n’apparaît pas deux fois", async () => {
+  const user = userEvent.setup();
+  const page: ResolvedPage = {
+    reference: "dev/revues",
+    module: "dev",
+    id: "revues",
+    title: "Revues",
+    icon: null,
+    description: "",
+    hidden: false,
+    readOnly: false,
+    missing: false,
+    errors: [],
+    uses: {},
+    panel: null,
+  };
+  needs = [
+    {
+      key: "dev/bitbucket",
+      module: "dev",
+      moduleName: "Dev",
+      id: "bitbucket",
+      label: "Bitbucket",
+      baseUrl: null,
+      auth: null,
+      binding: null,
+      client: null,
+    },
+  ];
+  renderModules(
+    [{ id: "dev/revues", module: "dev", label: "Revues", icon: "code", color: null, hidden: false, pages: [page] }],
+    [],
+  );
+  await openModule(user, "Dev");
+  const entry = await screen.findByRole("region", { name: "Page Revues" });
+  // Avant : la page, puis son unique onglet du même nom en dessous.
+  expect(within(entry).getAllByText("Revues")).toHaveLength(1);
+  expect(within(entry).queryByRole("grid", { name: /Onglets/ })).toBeNull();
+  // Ses actions restent : un seul menu, celui de la page.
+  expect(within(entry).getAllByRole("button", { name: /Actions/ })).toHaveLength(1);
 });
 
 /** Un module Prefect : un modèle « Déploiements » qui montre un compte, et deux comptes. */
@@ -1013,7 +1059,7 @@ it("montre chaque page du module avec ses onglets et le compte de chacun, et les
   prefectSpace();
   await openModule(user, "Prefect");
   const page = await screen.findByRole("region", { name: "Page Prefect" });
-  expect(within(page).getByText("2 onglets.")).toBeInTheDocument();
+  expect(within(page).getByText("Déploiements")).toBeInTheDocument();
   expect(picker(page, "Compte Prefect de Déploiements")).toHaveTextContent(/^Prod/);
   expect(picker(page, "Compte Prefect de Recette")).toHaveTextContent(/^Recette/);
   const accounts = (await screen.findAllByRole("region", { name: "Prefect" })).at(-1) as HTMLElement;

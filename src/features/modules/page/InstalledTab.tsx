@@ -3,9 +3,9 @@
  * du module choisi dans le panneau de détail, en sections fixes, dans le même ordre pour tous.
  */
 import {
-  Activity,
   Download,
   FolderX,
+  Hammer,
   KeyRound,
   Link2,
   Plus,
@@ -33,7 +33,6 @@ import { applyLayoutChange } from "../../../shell/navigationEditing";
 import { setModuleHidden } from "../../../shell/navigationLayout";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
-import { openActivity } from "../../activity/open";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
 import { openModuleSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
@@ -46,6 +45,7 @@ import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
 import { availableRowId, catalogHeader, catalogSections, InstallFlow, inSpace, inSpaceStatuses } from "./available";
 import { AddMarketplaceDialog, ShareLinkDialog } from "./dialogs";
+import { ModuleCreation } from "./ModuleCreation";
 import { openModules, useModulesPage } from "./open";
 import { installedSummary } from "./summary";
 
@@ -54,7 +54,7 @@ const NO_MODULES: ModuleSummary[] = [];
 
 type Opened =
   | { kind: "update"; module: string }
-  | { kind: "uninstall" | "publish" | "merge" | "split" | "export" | "share"; module: ModuleSummary }
+  | { kind: "uninstall" | "publish" | "merge" | "split" | "export" | "share" | "creation"; module: ModuleSummary }
   | { kind: "updateAll" }
   | { kind: "publishMany" };
 
@@ -93,14 +93,6 @@ function shareStatuses(t: AlfredMessages): StatusMap {
     [states.failed]: { label: states.failed, tone: "danger" },
     [states.unlinked]: { label: states.unlinked, tone: "neutral" },
   };
-}
-
-/** Cadence d’une planification, en mots. */
-function cadence(t: AlfredMessages, schedule: ModuleSummary["schedules"][number]): string {
-  if (schedule.everyMinutes) return t.modules.access.everyMinutes(schedule.everyMinutes);
-  if (schedule.everySeconds) return t.modules.access.everySeconds(schedule.everySeconds);
-  if (schedule.at) return t.modules.access.dailyAt(schedule.at);
-  return t.modules.catalog.onDemand;
 }
 
 /**
@@ -471,16 +463,10 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   );
 
   const sections = (module: ModuleOverview, summary: ModuleSummary | undefined): DetailSection[] => {
-    const pages = modulePages(snapshot, module.module);
     const needs = accounts?.clients.needs.filter((need) => need.module === module.module) ?? [];
-    const functions = snapshot?.functions.filter((fn) => fn.module === module.module) ?? [];
-    const schedules = summary?.schedules ?? [];
-    const webhooks = summary?.webhooks ?? [];
     const env = python.find((candidate) => candidate.module === module.module);
     const granted = folders[module.module];
     const share = module.share;
-    const sectionOfPage = (reference: string) =>
-      snapshot?.sections.find((candidate) => candidate.pages.some((item) => item.reference === reference));
     return [
       {
         id: "configuration",
@@ -537,37 +523,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         ],
       },
       {
-        id: "pages",
-        title: t.modules.contents.pages,
-        summary: pages.length ? String(pages.length) : undefined,
-        empty: t.modules.catalog.noPage,
-        content: shortList(
-          t.modules.contents.pages,
-          pages.map((page) => {
-            const section = sectionOfPage(page.reference);
-            return { id: page.reference, title: page.title, meta: section?.label ?? t.modules.lists.settings };
-          }),
-          (item) => {
-            const section = sectionOfPage(item.id);
-            return section && !section.hidden
-              ? [
-                  {
-                    icon: <SquareArrowOutUpRight {...icon} />,
-                    label: m.open(item.title),
-                    onPress: () => {
-                      useShell.getState().setActiveTab(section.id, item.id);
-                      useShell.getState().setView({ kind: "section", id: section.id });
-                    },
-                  },
-                ]
-              : [];
-          },
-        ),
-      },
-      {
         id: "accounts",
         title: t.modules.contents.accounts,
-        summary: needs.length ? String(needs.length) : undefined,
         empty: accounts ? t.modules.catalog.noAccount : t.modules.contents.accountsLoading,
         actions: needs.length
           ? [
@@ -592,47 +549,6 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             };
           }),
         ),
-      },
-      {
-        id: "functions",
-        title: t.modules.contents.functions,
-        summary: functions.length ? String(functions.length) : undefined,
-        empty: t.modules.catalog.noFunction,
-        defaultCollapsed: true,
-        content: shortList(
-          t.modules.contents.functions,
-          functions.map((fn) => ({ id: fn.reference, title: fn.id, subtitle: fn.description || undefined })),
-        ),
-      },
-      {
-        id: "automations",
-        title: t.modules.catalog.automations,
-        summary: schedules.length + webhooks.length ? String(schedules.length + webhooks.length) : undefined,
-        empty: t.modules.catalog.noAutomation,
-        // Le suivi (état, relance, journal) est dans la page Activité, filtrée sur ce module.
-        actions:
-          schedules.length + webhooks.length
-            ? [
-                {
-                  id: "activity",
-                  label: m.followInActivity,
-                  icon: <Activity {...icon} />,
-                  onPress: () => openActivity({ module: module.module }),
-                },
-              ]
-            : undefined,
-        content: shortList(t.modules.catalog.automations, [
-          ...schedules.map((schedule) => ({
-            id: `schedule:${schedule.id}`,
-            title: schedule.description || schedule.id,
-            subtitle: cadence(t, schedule),
-          })),
-          ...webhooks.map((webhook) => ({
-            id: `webhook:${webhook.id}`,
-            title: webhook.description || webhook.id,
-            subtitle: t.modules.access.kinds.webhook,
-          })),
-        ]),
       },
       {
         id: "share",
@@ -689,23 +605,6 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             ] satisfies DetailField[])
           : [],
       },
-      ...(module.skill
-        ? [
-            {
-              id: "skill",
-              title: t.modules.catalog.skill,
-              fields: [
-                { id: "name", label: t.modules.catalog.skill, value: module.skill.name },
-                ...(module.skill.source ? [{ id: "source", label: m.skillSource, value: module.skill.source }] : []),
-                ...module.skill.problems.map((problem, index) => ({
-                  id: `skill-problem-${index}`,
-                  label: m.toKnow,
-                  value: problem,
-                })),
-              ] satisfies DetailField[],
-            },
-          ]
-        : []),
       {
         id: "dependencies",
         title: t.modules.catalog.dependencies,
@@ -773,7 +672,18 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       status: module.status,
       actions: [
         ...(primary ? [primary] : []),
-        // Tous les réglages du module : sa page dans Réglages.
+        // Ce qui sert à fabriquer le module : pages, fonctions et leur vérification, automatisations, skills.
+        ...(summary
+          ? [
+              {
+                id: "creation",
+                label: t.modules.creation.action,
+                icon: <Hammer {...icon} />,
+                onPress: () => setOpened({ kind: "creation", module: summary }),
+              },
+            ]
+          : []),
+        // Comment l’utilisateur s’en sert : sa page dans Réglages.
         {
           id: "settings",
           label: m.settings,
@@ -878,6 +788,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       {opened?.kind === "export" ? (
         <ModuleExportDialog modules={modules} initial={opened.module.id} onClose={() => setOpened(null)} />
       ) : null}
+      {opened?.kind === "creation" ? <ModuleCreation module={opened.module} onClose={() => setOpened(null)} /> : null}
       {opened?.kind === "share" ? <ShareLinkDialog module={opened.module} onClose={() => setOpened(null)} /> : null}
       {opened?.kind === "updateAll" ? (
         <UpdateAllDialog onClose={() => setOpened(null)} onChanged={async () => undefined} />

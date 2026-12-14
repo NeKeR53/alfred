@@ -26,17 +26,18 @@ pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Opti
 /// `{ modules: [...] }`, dans l’ordre de l’espace ; vide sans espace ouvert.
 pub fn overview(state: &Arc<AppState>) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!({ "modules": [] })) };
-    let snapshot = space.snapshot()?;
+    // Les modules seuls : la vue complète de l’espace (pages résolues, empreinte du code) coûtait 85 % du temps.
+    let (summaries, manifests) = space.module_summaries()?;
     let setups = crate::setup::status(state, None)?;
     let updates = crate::marketplace::updates(state)?;
     let publications = crate::marketplace::publications(state)?;
     let find = |list: &Value, key: &str, id: &str| -> Option<Value> {
         list.as_array()?.iter().find(|item| item[key].as_str() == Some(id)).cloned()
     };
-    let modules: Vec<Value> = snapshot
-        .modules
+    let modules: Vec<Value> = summaries
         .iter()
-        .map(|module| {
+        .zip(&manifests)
+        .map(|(module, manifest)| {
             let setup = find(&setups["modules"], "module", &module.id);
             let update = find(&updates, "module", &module.id);
             let published: Vec<Value> = publications
@@ -54,7 +55,9 @@ pub fn overview(state: &Arc<AppState>) -> AppResult<Value> {
                 .collect();
             let share = share_of(state, &space, module);
             let mut row = entry(module, setup.as_ref(), update.as_ref(), published, share);
-            row["skill"] = crate::skill_modules::overview(&space, &module.id);
+            row["skill"] = crate::skill_modules::overview_of(&space, manifest);
+            // Les autres skills que l’agent de ses pages peut suivre (`skills` de module.json), pour la vue Création.
+            row["skills"] = json!(manifest.skills);
             row
         })
         .collect();
@@ -240,5 +243,37 @@ mod tests {
         assert_eq!(status(&shown, true, Some(&major))["label"], json!("Majeure 2.0.0"));
         let pinned = json!({ "available": "2.0.0", "blocked": null, "pinned": true });
         assert_eq!(status(&shown, true, Some(&pinned))["label"], json!("Actif"), "figé : signalé dans la fiche");
+    }
+
+    /// Mesure à la main sur une copie d’un vrai espace : `ALFRED_BENCH_SPACE=<dossier> cargo test --lib
+    /// overview_timings -- --ignored --nocapture`. Donne le temps de chaque partie de `modules.overview`.
+    #[test]
+    #[ignore]
+    fn overview_timings() {
+        let Ok(source) = std::env::var("ALFRED_BENCH_SPACE") else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("espace");
+        std::process::Command::new("cp").args(["-cR", &source, &copy.to_string_lossy()]).status().unwrap();
+        let state = AppState::new(&dir.path().join("alfred")).unwrap();
+        state.set_space(Some(crate::space::Space::open_or_create(&copy, None).unwrap()));
+        let space = state.try_space().unwrap();
+        let time = |label: &str, run: &dyn Fn()| {
+            let start = std::time::Instant::now();
+            run();
+            eprintln!("{label} : {} ms", start.elapsed().as_millis());
+        };
+        for round in 0..3 {
+            eprintln!("— passage {round}");
+            time("snapshot", &|| drop(space.snapshot().unwrap()));
+            time("setup::status", &|| drop(crate::setup::status(&state, None).unwrap()));
+            time("marketplace::updates", &|| drop(crate::marketplace::updates(&state).unwrap()));
+            time("marketplace::publications", &|| drop(crate::marketplace::publications(&state).unwrap()));
+            time("skill_modules::overview (tous)", &|| {
+                for id in space.module_ids() {
+                    drop(crate::skill_modules::overview(&space, &id));
+                }
+            });
+            time("modules.overview", &|| drop(overview(&state).unwrap()));
+        }
     }
 }

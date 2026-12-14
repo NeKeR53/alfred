@@ -1,7 +1,8 @@
 /**
- * Contenu d’un module dans sa fiche (Réglages → Modules), en sections, page d’abord : vos pages qui viennent du module, chacune
- * avec ses onglets et leurs comptes, et de quoi en ajouter ; puis les comptes de ses services, chacun avec les pages
- * qui s’en servent ; puis ses fonctions, rangées par service. Rien de vide ne s’affiche.
+ * Contenu d’un module, en sections, partagé en deux. L’usage (Réglages → Modules) : les comptes de ses services,
+ * chacun avec les pages qui s’en servent. La création (vue « Création » de sa fiche) : vos pages qui viennent du
+ * module, avec leurs onglets et de quoi en ajouter, ses données d’exemple, puis ses fonctions rangées par service.
+ * Rien de vide ne s’affiche.
  */
 import type { SettingsSection } from "socle-ui";
 import { useT } from "../../i18n";
@@ -40,7 +41,20 @@ export function groupFunctions(
   return { byService, others };
 }
 
-/** Sections du contenu d’un module ouvert : pages, comptes (une section par service), exemple, fonctions. */
+/**
+ * Une page de l’espace appelle-t-elle cette fonction ? Une page le déclare dans `uses.functions`, par son identifiant
+ * (`resumer`, dans son module) ou sa référence (`reunions/resumer`). Panneaux et pages des Réglages comptent aussi.
+ */
+export function calledByPages(snapshot: Snapshot, fn: ResolvedFunction): boolean {
+  const pages = [...snapshot.sections.flatMap((section) => section.pages), ...snapshot.settingsPages].flatMap((page) =>
+    page.panel ? [page, page.panel] : [page],
+  );
+  return pages.some((page) =>
+    (page.uses?.functions ?? []).some((used) => used === fn.reference || (page.module === fn.module && used === fn.id)),
+  );
+}
+
+/** Sections du contenu d’un module ouvert : `usage` (comptes, une section par service), `creation` (pages, exemple, fonctions). */
 export function useModuleContentSections({
   module,
   modules,
@@ -58,7 +72,7 @@ export function useModuleContentSections({
   /** Module désactivé : ses pages n’apparaissent pas dans le menu. */
   hidden: boolean;
   nameOf: (module: string) => string;
-}): SettingsSection[] {
+}): { usage: SettingsSection[]; creation: SettingsSection[] } {
   const t = useT();
   const { tests } = useFunctionTests(module?.id ?? "");
   const functions = module ? (snapshot?.functions.filter((fn) => fn.module === module.id) ?? []) : [];
@@ -84,8 +98,9 @@ export function useModuleContentSections({
       },
     ],
     tests,
+    snapshot ? (fn) => calledByPages(snapshot, fn) : undefined,
   );
-  if (!module) return [];
+  if (!module) return { usage: [], creation: [] };
 
   const entries = snapshot ? userPagesOf(snapshot, module.id) : [];
   const templates = (snapshot?.templates ?? []).filter((template) => template.module === module.id);
@@ -113,6 +128,7 @@ export function useModuleContentSections({
       : undefined;
 
   const sections: SettingsSection[] = [];
+  const usage: SettingsSection[] = [];
   if ((entries.length > 0 || templates.length > 0) && snapshot) {
     sections.push({
       id: "pages",
@@ -133,14 +149,14 @@ export function useModuleContentSections({
     });
   }
   if (overview === undefined && (shownNeeds.length > 0 || module.clients.length > 0)) {
-    sections.push({
+    usage.push({
       id: "services",
       title: t.modules.contents.accounts,
       description: t.modules.contents.accountsHint,
       emptyMessage: loadingText,
     });
   } else if (overview && shownNeeds.length > 0) {
-    sections.push({
+    usage.push({
       id: "services",
       title: t.modules.contents.accounts,
       description: t.modules.contents.accountsHint,
@@ -149,7 +165,7 @@ export function useModuleContentSections({
       const need = overview.needs.find((candidate) => candidate.key === key);
       if (!need) continue;
       const client = overview.clients.find((candidate) => candidate.id === need.client);
-      sections.push(
+      usage.push(
         serviceSection({
           need,
           client,
@@ -171,12 +187,5 @@ export function useModuleContentSections({
   if (snapshot && hasExampleMode(module, snapshot)) {
     sections.push({ id: "examples", content: <ExampleModePart module={module} snapshot={snapshot} /> });
   }
-  if (functionSections.length > 0) {
-    sections.push({
-      id: "functions",
-      title: t.modules.contents.functions,
-      description: t.modules.contents.functionsHint,
-    });
-  }
-  return [...sections, ...functionSections];
+  return { usage, creation: [...sections, ...functionSections] };
 }

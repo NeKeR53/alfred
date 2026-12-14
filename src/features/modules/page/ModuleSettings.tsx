@@ -1,12 +1,14 @@
 /**
- * Page d’un module dans Réglages (groupe « Modules », une entrée par module) : tous ses réglages au même endroit.
- * D’abord son modèle d’IA (harnais, modèle et effort de ses agents, données secrètes), puis les modèles de ses
- * fonctionnalités d’IA, ses pages, les comptes de ses services, ses données d’exemple, ses fonctions avec leur
- * provenance (module, skill, agent), et enfin son skill et sa mise en route. Le menu « … » d’une section du menu, la
- * fiche du module dans Plugins et la vue d’ensemble des modèles d’IA ouvrent cette page (`openModuleSettings`).
+ * Page d’un module dans Réglages (groupe « Modules », une entrée par module) : comment l’utilisateur s’en sert, lui.
+ * Son modèle d’IA (assistant, modèle, données secrètes), les modèles de ses fonctionnalités d’IA, les comptes de ses
+ * services, les dossiers de l’ordinateur qu’il lui donne, et la mise en route. Ce qui sert à fabriquer le module
+ * (pages, fonctions et leur vérification, automatisations, skills, données d’exemple) est dans la vue « Création » de
+ * sa fiche (`ModuleCreation`). Le menu « … » d’une section du menu, la fiche du module et la vue d’ensemble des
+ * modèles d’IA ouvrent cette page (`openModuleSettings`).
  */
+import { FolderPlus, Play, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Setting, SettingsSection } from "socle-ui";
+import type { SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
 import { pickFolder } from "../../../lib/native";
 import type { ModuleSummary } from "../../../lib/types";
@@ -21,30 +23,33 @@ import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
-import { useSkills } from "../../skills/store";
 import { errorMessage } from "../api";
 import { useModuleContentSections } from "../ModuleContents";
 import { moduleActions, useModules } from "../store";
-import { openModules } from "./open";
 
 const NO_MODULES: ModuleSummary[] = [];
 
 /** Préfixe des entrées de module dans les Réglages : `module:<id>`. */
 export const MODULE_SETTINGS_PREFIX = "module:";
 
+const icon = { size: 16, "aria-hidden": true } as const;
+
 /**
- * Pages, comptes, données d’exemple et fonctions d’un module ; l’édition d’un compte remplace la liste tant qu’elle
- * dure (`editing`).
+ * Contenu d’un module, partagé entre l’usage (les comptes de ses services) et la création (pages, exemple,
+ * fonctions) ; l’édition d’un compte remplace la liste tant qu’elle dure (`editing`).
  */
-function useModuleContent(moduleId: string): { sections: SettingsSection[]; editing: boolean } {
-  const t = useT();
+export function useModuleContent(moduleId: string): {
+  usage: SettingsSection[];
+  creation: SettingsSection[];
+  editing: SettingsSection[] | null;
+} {
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const module = modules.find((candidate) => candidate.id === moduleId);
   const services = useClients();
   const [editing, setEditing] = useState<ServiceEditing>();
   const nameOf = (id: string) => modules.find((candidate) => candidate.id === id)?.name || id;
-  const sections = useModuleContentSections({
+  const { usage, creation } = useModuleContentSections({
     module: editing ? undefined : module,
     modules,
     snapshot: snapshot ?? null,
@@ -73,18 +78,15 @@ function useModuleContent(moduleId: string): { sections: SettingsSection[]; edit
       },
       ...(pages ? [pages] : []),
     ];
-    return { sections, editing: true };
+    return { usage, creation, editing: sections };
   }
-  if (sections.length > 0) return { sections, editing: false };
-  return {
-    sections: [{ id: "empty", title: t.modules.settings.contents, emptyMessage: t.modules.settings.empty }],
-    editing: false,
-  };
+  return { usage, creation, editing: null };
 }
 
-/** Pages, comptes, données d’exemple et fonctions d’un module (sans ses modèles d’IA ni sa mise en route). */
+/** Comptes des services d’un module (sans ses modèles d’IA, ses dossiers ni sa mise en route). */
 export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
-  return useModuleContent(moduleId).sections;
+  const { usage, editing } = useModuleContent(moduleId);
+  return editing ?? usage;
 }
 
 /**
@@ -114,7 +116,10 @@ function useModuleFoldersSection(moduleId: string): SettingsSection {
     id: "folders",
     title: m.foldersTitle,
     description: failure && !folders ? failure : m.foldersHint,
-    actions: [{ id: "add", label: m.addFolder, onPress: () => void add() }],
+    // La seule action de la section : un bouton direct, pas un menu « … ».
+    actions: [
+      { id: "add", label: m.addFolder, icon: <FolderPlus {...icon} />, primary: true, onPress: () => void add() },
+    ],
     isLoading: folders === undefined && !failure,
     emptyMessage: m.noFolder,
     settings: (folders ?? []).map((folder) => ({
@@ -126,6 +131,7 @@ function useModuleFoldersSection(moduleId: string): SettingsSection {
         {
           id: "remove",
           label: m.removeFolder,
+          icon: <Trash2 {...icon} />,
           onPress: () => void moduleActions.revokeFolder(moduleId, folder.id).catch(failed(m.folderNotRemoved)),
         },
       ],
@@ -133,84 +139,28 @@ function useModuleFoldersSection(moduleId: string): SettingsSection {
   };
 }
 
-/** Son skill (et d’où il vient), puis sa mise en route et sa fiche dans Plugins. */
+/** Mise en route : reprendre le parcours de configuration du module, en un bouton. */
 function useModuleSetupSection(moduleId: string): SettingsSection {
-  const t = useT();
-  const m = t.modules.settings;
-  const overview = useModules((state) => state.overview);
-  const entry = overview?.find((candidate) => candidate.module === moduleId);
-  // La fiche des modules se lit en fond si la page Plugins ne l’a pas encore lue.
-  useEffect(() => {
-    if (!useModules.getState().overview) void useModules.getState().reload();
-  }, []);
-  const skill = entry?.skill;
-  // Le skill livré par le module : donné à l’agent (actif) ou non, réglable ici.
-  const skills = useSkills((state) => state.list);
-  useEffect(() => {
-    if (skill && !useSkills.getState().list) void useSkills.getState().load();
-  }, [skill]);
-  const delivered = skill ? skills?.space.find((candidate) => candidate.name === skill.name) : undefined;
-  const toggleSkill = (name: string, active: boolean) =>
-    void useSkills
-      .getState()
-      .setActive(name, active)
-      .catch((failure: unknown) =>
-        notify({ title: m.skillNotChanged, description: errorMessage(failure), tone: "error" }),
-      );
-  const rows: Setting[] = [
-    ...(skill
-      ? [
+  const m = useT().modules.settings;
+  return {
+    id: "setup",
+    settings: [
+      {
+        id: "onboarding",
+        type: "item",
+        label: m.onboarding,
+        description: m.onboardingHint,
+        actions: [
           {
-            id: "skill",
-            type: "item" as const,
-            label: m.skill(skill.name),
-            description: [m.skillHint, skill.source ? m.skillSource(skill.source) : null, ...skill.problems]
-              .filter(Boolean)
-              .join(" "),
-            tags: skill.problems.length
-              ? [{ label: m.skillToCheck, tone: "warning" as const }]
-              : delivered
-                ? [
-                    delivered.active
-                      ? { label: m.skillActive, tone: "success" as const }
-                      : { label: m.skillInactive, tone: "neutral" as const },
-                  ]
-                : [],
-            actions: [
-              ...(delivered
-                ? [
-                    {
-                      id: "active",
-                      label: delivered.active ? m.takeSkill : m.giveSkill,
-                      onPress: () => toggleSkill(delivered.name, !delivered.active),
-                    },
-                  ]
-                : []),
-              {
-                id: "open",
-                label: m.openSkill,
-                onPress: () => openModules({ tab: "skills", entry: `space:${skill.name}` }),
-              },
-            ],
+            id: "configure",
+            label: m.configure,
+            icon: <Play {...icon} />,
+            onPress: () => openOnboarding(moduleId, "intro"),
           },
-        ]
-      : []),
-    {
-      id: "onboarding",
-      type: "item",
-      label: m.onboarding,
-      description: m.onboardingHint,
-      actions: [{ id: "configure", label: m.configure, onPress: () => openOnboarding(moduleId, "intro") }],
-    },
-    {
-      id: "plugins",
-      type: "item",
-      label: m.card,
-      description: m.cardHint,
-      actions: [{ id: "open", label: m.openCard, onPress: () => openModules({ module: moduleId }) }],
-    },
-  ];
-  return { id: "setup", title: m.setupTitle, settings: rows };
+        ],
+      },
+    ],
+  };
 }
 
 /**
@@ -224,8 +174,8 @@ export function useModulePageSections(moduleId: string): SettingsSection[] {
   const setup = useModuleSetupSection(moduleId);
   const folders = useModuleFoldersSection(moduleId);
   const content = useModuleContent(moduleId);
-  if (content.editing) return content.sections;
+  if (content.editing) return content.editing;
   // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
   const hasFeatures = (features.settings?.length ?? 0) > 0 || Boolean(features.content) || features.isLoading;
-  return [ai, ...(hasFeatures ? [features] : []), ...content.sections, folders, setup];
+  return [ai, ...(hasFeatures ? [features] : []), ...content.usage, folders, setup];
 }

@@ -13,6 +13,7 @@ export const functions = {
   tags: {
     toValidate: "À valider",
     fromModule: "Module",
+    unused: "Aucune page",
     fromSkill: (skill: string) => `Skill ${skill}`,
     fromAgent: "Gardé par l’agent",
     write: "Écriture",
@@ -67,6 +68,14 @@ export const functions = {
     "Ces tests modifient vraiment le service (création, commentaire, changement d’état…), sur les cibles que vous avez indiquées. Ils ne se lancent qu’une fois, maintenant.",
   launch: "Lancer",
   verifyTitle: (module: string) => `Vérifier les fonctions de ${module}`,
+  verifyIntro: (count: number) =>
+    `Alfred lance les ${count} ${plural(count, "test déclaré", "tests déclarés")} par ces fonctions, l’un après l’autre. Rien à faire : ce sont des lectures, elles ne changent rien chez le service.`,
+  verifyIntroWrites: (count: number) =>
+    `Alfred lance les ${count} ${plural(count, "test déclaré", "tests déclarés")} par ces fonctions. Les lectures partent tout de suite. Pour les écritures : indiquez une cible de test, puis « Lancer les écritures ».`,
+  verifyProgress: "Avancement",
+  readsHint: "Lancées à l’ouverture : elles ne changent rien chez le service.",
+  writesStartedHint: "Lancées avec votre accord, sur les cibles indiquées.",
+  outputsHint: "Ce que la fonction a rendu, pour comprendre l’échec.",
   launchWrites: "Lancer les écritures",
   progress: (passed: number, failed: number) =>
     `Vérification en cours : ${passed} ${plural(passed, "réussi", "réussis")}, ${failed} en échec.`,

@@ -1,5 +1,5 @@
 /**
- * Fonctions d’un module, dans sa fiche (Réglages → Modules), une section par groupe : ce que le module fait avec chacun de ses
+ * Fonctions d’un module, dans sa vue Création, une section par groupe : ce que le module fait avec chacun de ses
  * services, puis ses autres fonctions ; chaque groupe dit ses lectures, ses écritures et l’état de ses tests, et
  * « Vérifier… » lance ses tests fonction par fonction sous les yeux de l’utilisateur.
  */
@@ -7,18 +7,20 @@ import { ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
-  Alert,
-  Badge,
   Button,
   Code,
+  List,
+  type ListItemData,
   Modal,
+  ProgressBar,
   type SettingsSection,
   Stack as SocleStack,
+  type StatusTone,
   TextInput,
   useConfirm,
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
-import { Row, Stack, Text } from "../../kit";
+import { Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -61,52 +63,49 @@ function casesOf(functions: ResolvedFunction[]): Case[] {
   );
 }
 
-function ResultLine({ item, live, children }: { item: Case; live: Live | undefined; children?: ReactNode }) {
-  const t = useT().functions;
-  const badge =
-    live?.status === "running" ? (
-      <Badge tone="pending">{t.badges.running}</Badge>
-    ) : live?.status === "passed" ? (
-      <Badge tone="success">{t.badges.passed}</Badge>
-    ) : live?.status === "failed" ? (
-      <Badge tone="danger">{t.badges.failed}</Badge>
-    ) : live?.status === "skipped" || item.blocked ? (
-      <Badge>{t.badges.skipped}</Badge>
-    ) : (
-      <Badge>{t.badges.waiting}</Badge>
-    );
-  const note = item.blocked ?? (live && live.status !== "running" && live.status !== "passed" ? live.message : "");
+/** État d’un test, pour la colonne de droite de la liste. */
+function statusOf(item: Case, live: Live | undefined): { label: string; tone: StatusTone } {
+  const t = messages().functions.badges;
+  if (live?.status === "running") return { label: t.running, tone: "pending" };
+  if (live?.status === "passed") return { label: t.passed, tone: "success" };
+  if (live?.status === "failed") return { label: t.failed, tone: "danger" };
+  if (live?.status === "skipped" || item.blocked) return { label: t.skipped, tone: "neutral" };
+  return { label: t.waiting, tone: "neutral" };
+}
+
+/** Une ligne par test : la fonction, puis le test et ce qui l’empêche ou ce qui a échoué. */
+function TestList({ label, items, live }: { label: string; items: Case[]; live: Record<string, Live> }) {
+  const rows: ListItemData[] = items.map((item) => {
+    const result = live[item.key];
+    const note =
+      item.blocked ?? (result && result.status !== "running" && result.status !== "passed" ? result.message : "");
+    return {
+      id: item.key,
+      title: item.fn.id,
+      subtitle: note ? `${item.name} · ${note}` : item.name,
+      status: statusOf(item, result),
+    };
+  });
+  return <List label={label} items={rows} selectionMode="none" />;
+}
+
+/** Un bloc de la vérification : son titre, une phrase qui dit ce qui s’y passe, puis son contenu. */
+function Part({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   return (
-    <SocleStack as="li" gap={4} data-test={item.key}>
-      <Row gap="sm" wrap>
-        <Text as="span" weight="medium">
-          {item.fn.id}
-        </Text>
-        <Text as="span" tone="muted">
-          {item.name}
-        </Text>
-        {badge}
-      </Row>
-      {note ? (
-        <Text size="meta" tone={live?.status === "failed" ? "danger" : "muted"}>
-          {note}
-        </Text>
-      ) : null}
-      {live && live.status === "failed" && live.output ? (
-        <Accordion title={t.outputReceived}>
-          <Code block label={t.outputReceived}>
-            {live.output}
-          </Code>
-        </Accordion>
-      ) : null}
+    <SocleStack as="section" aria-label={title} gap={8}>
+      <Text weight="medium">{title}</Text>
+      <Text size="meta" tone="muted">
+        {hint}
+      </Text>
       {children}
     </SocleStack>
   );
 }
 
 /**
- * Checklist « Tout vérifier » : les tests de lecture partent à l’ouverture, l’un après l’autre ; ceux d’écriture
- * attendent que l’utilisateur ait choisi leur cible et donné son accord.
+ * Vérification d’un groupe de fonctions, pour qui fabrique le module : une consigne en tête (ce qui est testé, ce
+ * qu’il faut faire), l’avancement, puis les lectures (lancées à l’ouverture, l’une après l’autre) et les écritures,
+ * qui attendent leur cible et l’accord de l’utilisateur. La sortie d’un test en échec se lit en bas.
  */
 function VerifyDialog({
   module,
@@ -159,7 +158,8 @@ function VerifyDialog({
     void runAll(reads, false);
   }, []);
 
-  const missingTarget = writes.some((item) => !item.blocked && item.target && !targets[item.key]?.trim());
+  const needTarget = writes.filter((item) => !item.blocked && item.target);
+  const missingTarget = needTarget.some((item) => !targets[item.key]?.trim());
   const launchWrites = async () => {
     const confirmed = await confirm({
       title: t.launchWritesTitle(writes.length),
@@ -174,6 +174,10 @@ function VerifyDialog({
   const done = Object.values(live).filter((result) => result.status !== "running");
   const failed = done.filter((result) => result.status === "failed").length;
   const passed = done.filter((result) => result.status === "passed").length;
+  const outputs = cases.filter((item) => {
+    const result = live[item.key];
+    return result?.status === "failed" && result.output;
+  });
 
   const close = () => {
     cancelled.current = true;
@@ -202,51 +206,65 @@ function VerifyDialog({
         </>
       }
     >
-      <Stack gap="md">
-        <div aria-live="polite">
-          <Text tone="muted">
-            {running
-              ? t.progress(passed, failed)
-              : done.length > 0
-                ? t.result(passed, failed, cases.length)
-                : t.declared(cases.length)}
-          </Text>
-        </div>
+      <SocleStack gap={24}>
+        <SocleStack gap={12}>
+          <Text>{writes.length > 0 ? t.verifyIntroWrites(cases.length) : t.verifyIntro(cases.length)}</Text>
+          <div aria-live="polite">
+            <ProgressBar
+              label={t.verifyProgress}
+              value={done.length}
+              max={Math.max(cases.length, 1)}
+              tone={running ? "running" : failed > 0 ? "danger" : "accent"}
+              valueText={
+                running
+                  ? t.progress(passed, failed)
+                  : done.length > 0
+                    ? t.result(passed, failed, cases.length)
+                    : t.declared(cases.length)
+              }
+            />
+          </div>
+        </SocleStack>
         {reads.length > 0 ? (
-          <section aria-label={t.readTests}>
-            <Text weight="medium">{t.reads}</Text>
-            <SocleStack as="ul" divided>
-              {reads.map((item) => (
-                <ResultLine key={item.key} item={item} live={live[item.key]} />
-              ))}
-            </SocleStack>
-          </section>
+          <Part title={t.reads} hint={t.readsHint}>
+            <TestList label={t.readTests} items={reads} live={live} />
+          </Part>
         ) : null}
         {writes.length > 0 ? (
-          <section aria-label={t.writeTests}>
-            <Stack gap="sm">
-              <Text weight="medium">{t.writes}</Text>
-              {writesStarted ? null : <Alert tone="warning">{t.writesWarning}</Alert>}
-              <SocleStack as="ul" divided>
-                {writes.map((item) => (
-                  <ResultLine key={item.key} item={item} live={live[item.key]}>
-                    {item.target && !writesStarted && !item.blocked ? (
-                      <TextInput
-                        label={t.targetFor(item.target.label, item.name)}
-                        isRequired
-                        description={item.target.label}
-                        placeholder={item.target.hint || item.target.label}
-                        value={targets[item.key] ?? ""}
-                        onChange={(value) => setTargets((current) => ({ ...current, [item.key]: value }))}
-                      />
-                    ) : null}
-                  </ResultLine>
+          <Part title={t.writes} hint={writesStarted ? t.writesStartedHint : t.writesWarning}>
+            {!writesStarted && needTarget.length > 0 ? (
+              <SocleStack gap={12}>
+                {needTarget.map((item) => (
+                  <TextInput
+                    key={item.key}
+                    label={t.targetFor(item.target?.label ?? "", item.name)}
+                    isRequired
+                    description={item.fn.id}
+                    placeholder={item.target?.hint || item.target?.label}
+                    value={targets[item.key] ?? ""}
+                    onChange={(value) => setTargets((current) => ({ ...current, [item.key]: value }))}
+                  />
                 ))}
               </SocleStack>
-            </Stack>
-          </section>
+            ) : null}
+            <TestList label={t.writeTests} items={writes} live={live} />
+          </Part>
         ) : null}
-      </Stack>
+        {outputs.length > 0 ? (
+          <Part title={t.outputReceived} hint={t.outputsHint}>
+            {outputs.map((item) => {
+              const result = live[item.key];
+              return (
+                <Accordion key={item.key} title={`${item.fn.id} · ${item.name}`}>
+                  <Code block label={t.outputReceived}>
+                    {result && result.status !== "running" ? result.output : ""}
+                  </Code>
+                </Accordion>
+              );
+            })}
+          </Part>
+        ) : null}
+      </SocleStack>
     </Modal>
   );
 }
@@ -285,6 +303,8 @@ export function useFunctionSections(
   module: ModuleSummary | undefined,
   groups: FunctionGroupSpec[],
   tests: FunctionTests[] | undefined,
+  /** Une page du module appelle-t-elle cette fonction ? Sans réponse, rien n’est dit. */
+  usedBy?: (fn: ResolvedFunction) => boolean,
 ): SettingsSection[] {
   const [trying, setTrying] = useState<ResolvedFunction>();
   const [verifying, setVerifying] = useState<FunctionGroupSpec>();
@@ -313,18 +333,11 @@ export function useFunctionSections(
 
   return shown.map((group, index) => {
     const { functions, label } = group;
-    const reads = functions.filter((fn) => fn.effect === "read").length;
     const testCount = functions.reduce((total, fn) => total + (fn.tests?.length ?? 0), 0);
     return {
       id: `functions:${group.key}`,
-      title: `${label} (${functions.length})`,
-      description: [
-        reads ? t.readCount(reads) : null,
-        functions.length - reads ? t.writeCount(functions.length - reads) : null,
-        summaryOf(functions, tests),
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      title: label,
+      description: summaryOf(functions, tests) ?? undefined,
       actions:
         testCount > 0
           ? [
@@ -340,6 +353,7 @@ export function useFunctionSections(
         functionRow(fn, {
           readOnly: module.readOnly,
           tests: testsOf(fn),
+          unused: usedBy ? !usedBy(fn) : undefined,
           onTry: () => setTrying(fn),
           onRemove: () => remove(fn),
         }),
