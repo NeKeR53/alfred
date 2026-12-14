@@ -239,5 +239,7 @@ export const setup = {
     anotherShort: "Une autre",
     menuPreview: "Aperçu du menu",
     new: "Nouveau",
+    skillGiven: (module: string, skill: string) => `L’agent sait maintenant se servir de ${module} (skill ${skill}).`,
+    skillNotGiven: "Le skill n’a pas été donné à l’agent",
   },
 };

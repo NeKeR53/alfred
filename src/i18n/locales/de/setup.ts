@@ -238,5 +238,7 @@ export const setup: typeof reference = {
     anotherShort: "Noch eine",
     menuPreview: "Vorschau des Menüs",
     new: "Neu",
+    skillGiven: (module: string, skill: string) => `Der Agent kann jetzt ${module} nutzen (Skill ${skill}).`,
+    skillNotGiven: "Der Skill wurde dem Agenten nicht gegeben",
   },
 };

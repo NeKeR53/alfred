@@ -10,6 +10,7 @@ import type { Setting, SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { isModuleHidden } from "../../../shell/navigationLayout";
+import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
 import { useModuleFeaturesSection } from "../../aiModels/AiModelsSettings";
@@ -19,6 +20,8 @@ import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
+import { useSkills } from "../../skills/store";
+import { errorMessage } from "../../vault/api";
 import { useModuleContentSections } from "../ModuleContents";
 import { useModules } from "../store";
 import { openModules } from "./open";
@@ -94,6 +97,19 @@ function useModuleSetupSection(moduleId: string): SettingsSection {
     if (!useModules.getState().overview) void useModules.getState().reload();
   }, []);
   const skill = entry?.skill;
+  // Le skill livré par le module : donné à l’agent (actif) ou non, réglable ici.
+  const skills = useSkills((state) => state.list);
+  useEffect(() => {
+    if (skill && !useSkills.getState().list) void useSkills.getState().load();
+  }, [skill]);
+  const delivered = skill ? skills?.space.find((candidate) => candidate.name === skill.name) : undefined;
+  const toggleSkill = (name: string, active: boolean) =>
+    void useSkills
+      .getState()
+      .setActive(name, active)
+      .catch((failure: unknown) =>
+        notify({ title: m.skillNotChanged, description: errorMessage(failure), tone: "error" }),
+      );
   const rows: Setting[] = [
     ...(skill
       ? [
@@ -104,8 +120,25 @@ function useModuleSetupSection(moduleId: string): SettingsSection {
             description: [m.skillHint, skill.source ? m.skillSource(skill.source) : null, ...skill.problems]
               .filter(Boolean)
               .join(" "),
-            tags: skill.problems.length ? [{ label: m.skillToCheck, tone: "warning" as const }] : [],
+            tags: skill.problems.length
+              ? [{ label: m.skillToCheck, tone: "warning" as const }]
+              : delivered
+                ? [
+                    delivered.active
+                      ? { label: m.skillActive, tone: "success" as const }
+                      : { label: m.skillInactive, tone: "neutral" as const },
+                  ]
+                : [],
             actions: [
+              ...(delivered
+                ? [
+                    {
+                      id: "active",
+                      label: delivered.active ? m.takeSkill : m.giveSkill,
+                      onPress: () => toggleSkill(delivered.name, !delivered.active),
+                    },
+                  ]
+                : []),
               {
                 id: "open",
                 label: m.openSkill,

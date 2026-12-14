@@ -20,8 +20,10 @@ import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
 import { settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
+import { type Skill, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
+import { type ModuleOverview, useModules } from "../store";
 import { useModulesPage } from "./open";
 
 /**
@@ -167,4 +169,34 @@ it("un module sans fonctionnalité d’IA n’en montre pas la section", async (
   renderSettings();
   expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Fonctionnalités d’IA")).not.toBeInTheDocument());
+});
+
+it("le skill livré par le module se donne à l’agent ou se retire, depuis la page du module", async () => {
+  const user = userEvent.setup();
+  const calls: unknown[] = [];
+  const base = vi.mocked(invoke).getMockImplementation();
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "skills.setActive") {
+      calls.push(args);
+      return null;
+    }
+    return base?.(command, args as never);
+  });
+  useModules.setState({
+    overview: [{ module: "reunions", skill: { name: "bonjour", problems: [] } } as unknown as ModuleOverview],
+  });
+  useSkills.setState({
+    list: { space: [{ name: "bonjour", active: false, deliveredBy: "reunions" } as Skill], local: [] },
+  });
+  openModuleSettings("reunions");
+  renderSettings();
+  expect(await screen.findByText("Pas donné à l’agent")).toBeInTheDocument();
+  await pressRowAction(user, "Skill bonjour", "Donner à l’agent");
+  expect(calls).toEqual([{ name: "bonjour", active: true }]);
+  expect(await screen.findByText("Donné à l’agent")).toBeInTheDocument();
+  await pressRowAction(user, "Skill bonjour", "Retirer à l’agent");
+  expect(calls).toEqual([
+    { name: "bonjour", active: true },
+    { name: "bonjour", active: false },
+  ]);
 });
