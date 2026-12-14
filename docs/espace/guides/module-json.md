@@ -41,7 +41,7 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
       "placement": { "kind": "tab", "section": "principal" },
       "uses": { "functions": ["synchroniser", "jira/lire-ticket"] }
     },
-    { "id": "detail", "title": "Détail", "placement": { "kind": "panel", "page": "suivi/taches" } },
+    { "id": "detail", "title": "Détail", "placement": { "kind": "panel", "page": "suivi/taches", "role": "detail" } },
     { "id": "preferences", "title": "Suivi", "placement": { "kind": "settings" } }
   ],
   "functions": [

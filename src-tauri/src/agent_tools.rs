@@ -490,9 +490,9 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "color": { "enum": ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] } } },
             { "type": "object", "required": ["kind", "section"], "properties": {
                 "kind": { "const": "tab" }, "section": { "type": "string", "description": "Section existante, « module/section »." } } },
-            { "type": "object", "required": ["kind", "page"], "properties": {
+            { "type": "object", "required": ["kind", "page", "role"], "properties": {
                 "kind": { "const": "panel" }, "page": { "type": "string", "description": "Page hôte du panneau de droite, « module/page »." },
-                "role": { "enum": crate::coquille::panel_roles(), "description": "Usage du panneau, d’après le besoin : `detail` (défaut) les propriétés de l’élément choisi dans la page, affiché seulement quand la page publie une sélection ; `assistant` une conversation d’agent sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage) ; `preview` l’aperçu de ce que la page produit ou édite ; `activity` l’historique, les commentaires, le journal de ce que la page montre. Hors `detail`, le panneau s’affiche dès l’ouverture de la page, sans sélection." } } },
+                "role": { "enum": crate::coquille::panel_roles(), "description": "Usage du panneau, d’après le besoin : `detail` les propriétés de l’élément choisi dans la page, affiché seulement quand la page publie une sélection ; `assistant` une conversation d’agent sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage) ; `preview` l’aperçu de ce que la page produit ou édite ; `activity` l’historique, les commentaires, le journal de ce que la page montre. Hors `detail`, le panneau s’affiche dès l’ouverture de la page, sans sélection." } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "settings" } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "conversation" } } },
         ],
@@ -520,11 +520,11 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "mockup",
-            "Montre une maquette à l’utilisateur, en image dans la conversation, sans rien créer : ni module, ni entrée du menu, ni fichier. Pour toute maquette et toute proposition de page, AVANT son accord ; `place_page` seulement après. La maquette montre l’écran entier, en une seule image : la page et toutes ses zones. Avec un panneau de droite ou une zone du bas, compose-les dans le même fichier avec `Workspace` de socle-ui : `<Workspace.Zone placement=\"center\">` (la page), `\"right\"` (le `Drawer` de l’élément choisi, la conversation ou l’aperçu), `\"bottom\"` (terminaux, journaux, un onglet chacun) ; jamais une image par zone. Le code est une page complète dans un seul fichier : première ligne `// Recette : …`, gabarits de socle-ui, données d’exemple dans une constante, aucun import relatif, aucune lecture. Un changement d’une page existante se montre ainsi, sans toucher à son fichier. Sans `code`, rend la liste des recettes ; avec, rend `capture` et `design` (à corriger). L’image s’affiche d’elle-même dans la conversation.",
+            "Montre une maquette à l’utilisateur, en image dans la conversation, sans rien créer : ni module, ni entrée du menu, ni fichier. Pour toute maquette et toute proposition de page, AVANT son accord ; `place_page` seulement après. La maquette montre l’écran entier, en une seule image : la page et toutes ses zones. Avec un panneau de droite ou une zone du bas, compose-les dans le même fichier avec `Workspace` de socle-ui : `<Workspace.Zone placement=\"center\">` (la page), `\"right\"` (le panneau de son usage, choisi d’après le besoin : assistant, outils, aperçu, activité, ou le `Drawer` de l’élément choisi), `\"bottom\"` (terminaux, journaux, un onglet chacun) ; jamais une image par zone. Le code est une page complète dans un seul fichier : première ligne `// Recette : …`, gabarits de socle-ui, données d’exemple dans une constante, aucun import relatif, aucune lecture. Un changement d’une page existante se montre ainsi, sans toucher à son fichier. Sans `code`, rend la liste des recettes ; avec, rend `capture` et `design` (à corriger). L’image s’affiche d’elle-même dans la conversation.",
             json!({
                 "title": { "type": "string", "description": "Titre de la page montrée, en français ; le garder d’une version à l’autre." },
                 "code": { "type": "string", "description": "Code TSX de la page ; `-` pour l’entrée standard." },
-                "panel": { "type": "boolean", "description": "La maquette est un panneau de droite seul (`Drawer`), sans sa page. Pour montrer la page avec son panneau, un `Workspace` sans `panel`." },
+                "panel": { "type": "boolean", "description": "La maquette est un panneau de droite seul, sans sa page. Pour montrer la page avec son panneau, un `Workspace` sans `panel`." },
                 "selection": { "description": "Pour un panneau : l’élément choisi qu’il montre." },
             }),
             &["title"],
@@ -1595,6 +1595,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 });
             }
             // Sans emplacement donné, la page devient une nouvelle entrée du menu : l’agent livre sans rien demander.
+            // Un panneau sans usage retombait en « détail » : l’agent choisit l’usage d’après le besoin, jamais par défaut.
+            if args["placement"]["kind"] == "panel" && args["placement"]["role"].as_str().is_none() {
+                return Err(AppError::new(format!(
+                    "Panneau de droite sans `role` : choisis son usage d’après le besoin ({}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.",
+                    crate::coquille::panel_roles().join(", ")
+                )));
+            }
             let target: PlaceTarget = opt_arg::<PlaceTarget>(args, "placement")?.unwrap_or_else(|| PlaceTarget::Menu {
                 label: title.clone(),
                 icon: icon.clone(),
@@ -3288,6 +3295,14 @@ mod tests {
             &state,
             "place_page",
             json!({ "title": "Encaissement", "placement": { "kind": "panel", "page": placed["page"] } }),
+        )
+        .await
+        .unwrap_err();
+        assert!(panel.contains("Panneau de droite sans `role`") && panel.contains("assistant"), "{}", panel);
+        let panel = call(
+            &state,
+            "place_page",
+            json!({ "title": "Encaissement", "placement": { "kind": "panel", "page": placed["page"], "role": "detail" } }),
         )
         .await
         .unwrap();

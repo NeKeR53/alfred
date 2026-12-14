@@ -2,7 +2,7 @@ import { type FormEvent, useMemo, useState } from "react";
 import { Button, Card, RadioButtonGroup, Select, TextInput } from "socle-ui";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
-import { type PlaceTarget, SECTION_COLORS } from "../../lib/types";
+import { PANEL_ROLES, type PanelRole, type PlaceTarget, SECTION_COLORS } from "../../lib/types";
 import { useShell } from "../../shell/store";
 
 type Kind = PlaceTarget["kind"];
@@ -44,6 +44,10 @@ export function PlacementCard({
   const [color, setColor] = useState(String(suggestion.color ?? "steel"));
   const [section, setSection] = useState(String(suggestion.section ?? sections[0]?.id ?? ""));
   const [host, setHost] = useState(String(suggestion.page ?? hosts[0]?.page.reference ?? ""));
+  // L’usage proposé par l’agent est gardé : sans lui, le panneau retombait toujours en « détail ».
+  const [role, setRole] = useState<PanelRole>(
+    PANEL_ROLES.includes(suggestion.role as PanelRole) ? (suggestion.role as PanelRole) : "detail",
+  );
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -53,7 +57,7 @@ export function PlacementCard({
         : kind === "tab"
           ? { kind, section }
           : kind === "panel"
-            ? { kind, page: host }
+            ? { kind, page: host, role }
             : { kind: "settings" };
     onSubmit({ title: title.trim(), target });
   };
@@ -105,6 +109,14 @@ export function PlacementCard({
                 id: page.reference,
                 label: `${owner.label} · ${page.title}`,
               }))}
+            />
+          ) : null}
+          {kind === "panel" ? (
+            <Select
+              label={p.panelRole}
+              value={role}
+              onChange={(value) => value && setRole(value as PanelRole)}
+              options={PANEL_ROLES.map((id) => ({ id, label: p.panelRoles[id] }))}
             />
           ) : null}
           <Row gap="sm" justify="end">
