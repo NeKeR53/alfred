@@ -1,0 +1,361 @@
+/**
+ * Onglet « Tableau de bord » de la page Création : une carte par module développé dans l’espace (recette « Tableau
+ * de suivi », cartes à pastilles d’état, D-540). Chaque carte dit sa version et où il est publié, ses écarts git, puis
+ * quatre pastilles : version (publiée, à publier), git (à enregistrer, à pousser), tests des fonctions, `check`. Son
+ * contenu en court suit. Un clic ouvre sa page de création ; « … » porte son action principale (publier), `check`, la
+ * vérification des fonctions et le menu du module. L’onglet remplace la liste « Mes modules » : pas deux listes.
+ *
+ * Chemin de chargement : la grille s’affiche avec `modules.overview` (local, gardé entre deux visites) et l’espace déjà
+ * connu ; l’état git et les tests (`creatorStatus.ts`) remplissent leurs pastilles à leur arrivée. Une relecture garde
+ * tout à l’écran ; une lecture qui ne répond pas laisse ses pastilles « Lecture » et rien d’autre n’attend.
+ */
+import { useEffect, useState } from "react";
+import { Badge, Card, Page, PageGrid, PageSection, SegmentedControl, type StatusTile, StatusTiles } from "socle-ui";
+import { create } from "zustand";
+import { type AlfredMessages, useT } from "../../../i18n";
+import { Row, Stack, Text } from "../../../kit";
+import { onNativeEvent } from "../../../lib/native";
+import type { ModuleSummary, ResolvedFunction } from "../../../lib/types";
+import { notify } from "../../../shell/notifications";
+import { useShell } from "../../../shell/store";
+import { VerifyDialog } from "../../functions/ModuleFunctions";
+import type { FunctionTests } from "../../functions/tests";
+import { type ModuleOverview, useModules } from "../store";
+import {
+  type CheckState,
+  type CreatorModuleStatus,
+  type CreatorStatus,
+  readCreatorStatus,
+  runCheck,
+  useCreatorStatus,
+} from "./creatorStatus";
+import { inList } from "./InstalledTab";
+import { useModuleMenu } from "./moduleMenu";
+import { openModules } from "./open";
+
+type Filter = "all" | "publish" | "push" | "failing";
+type Tone = StatusTile["tone"];
+
+/** Filtre gardé par la page entre deux visites. */
+const useDashboardFilter = create<{ filter: Filter }>(() => ({ filter: "all" }));
+
+/** Comparaison de deux versions `x.y.z` : positif si `a` est plus récente. */
+export function compareVersions(a: string, b: string): number {
+  const parts = (version: string) => version.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
+  const [left, right] = [parts(a), parts(b)];
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+interface ModuleState {
+  overview: ModuleOverview;
+  tiles: StatusTile[];
+  /** Écarts comptés, en badges sur la ligne de faits. */
+  gaps: Array<{ id: string; label: string; tone: "warning" | "danger" }>;
+  publish: boolean;
+  push: boolean;
+  failing: boolean;
+}
+
+function publicationTile(t: AlfredMessages, module: ModuleOverview, status: CreatorModuleStatus | undefined) {
+  const d = t.modules.creator.dashboard;
+  const c = t.modules.creator;
+  const where = module.publications.map((p) => c.publication(p.marketplaceName, p.version)).join(", ");
+  if (module.publications.length === 0)
+    return {
+      tile: { id: "version", label: d.tiles.publication, tone: "neutral" as Tone, detail: d.publication.noneDetail },
+      publish: false,
+    };
+  const changed = module.publications.filter((publication) => publication.modified);
+  const newer = module.publications.filter((publication) => compareVersions(module.version, publication.version) > 0);
+  if (changed.length === 0 && newer.length === 0)
+    return {
+      tile: {
+        id: "version",
+        label: d.tiles.publication,
+        tone: "success" as Tone,
+        detail: d.publication.publishedDetail(where),
+      },
+      publish: false,
+    };
+  const files = (status?.publications ?? []).reduce(
+    (count, publication) => Math.max(count, publication.changedFiles?.length ?? 0),
+    0,
+  );
+  const target = (changed.length > 0 ? changed : newer).map((p) => p.marketplaceName).join(", ");
+  const detail = [
+    d.publication.changedDetail(target),
+    files > 0 ? d.publication.files(files) : null,
+    newer[0] ? d.publication.newer(module.version, newer[0].version) : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { tile: { id: "version", label: d.tiles.publication, tone: "warning" as Tone, detail }, publish: true };
+}
+
+function gitTile(
+  t: AlfredMessages,
+  status: CreatorModuleStatus | undefined,
+  whole: CreatorStatus | undefined,
+  error: string | undefined,
+) {
+  const d = t.modules.creator.dashboard;
+  const tile = (tone: Tone, detail: string, running?: string): StatusTile => ({
+    id: "git",
+    label: d.tiles.git,
+    tone,
+    detail,
+    ...(running ? { running } : {}),
+  });
+  if (!status) {
+    if (error) return { tile: tile("neutral", d.gitUnread(error)), gaps: [], push: false };
+    return { tile: tile("neutral", d.git.readingDetail, d.git.readingDetail), gaps: [], push: false };
+  }
+  if (!status.git) return { tile: tile("neutral", whole?.git?.error ?? d.git.noneDetail), gaps: [], push: false };
+  const remote = whole?.git?.upstream ?? "";
+  const { uncommitted, unpushed } = status.git;
+  const gaps = [
+    ...(uncommitted > 0
+      ? [{ id: "uncommitted", label: d.git.uncommitted(uncommitted), tone: "warning" as const }]
+      : []),
+    ...(unpushed ? [{ id: "unpushed", label: d.git.unpushed(unpushed), tone: "warning" as const }] : []),
+  ];
+  const details = [
+    uncommitted > 0 ? d.git.uncommittedDetail(uncommitted) : null,
+    unpushed ? d.git.unpushedDetail(unpushed, remote) : null,
+  ].filter(Boolean);
+  if (details.length > 0) return { tile: tile("warning", details.join(" ")), gaps, push: true };
+  if (unpushed === null) return { tile: tile("neutral", d.git.noRemoteDetail), gaps, push: false };
+  return { tile: tile("success", d.git.cleanDetail(remote)), gaps, push: false };
+}
+
+function testsTile(t: AlfredMessages, module: string, tests: FunctionTests[] | undefined, error: string | undefined) {
+  const d = t.modules.creator.dashboard;
+  const tile = (tone: Tone, detail: string, running?: string): StatusTile => ({
+    id: "tests",
+    label: d.tiles.tests,
+    tone,
+    detail,
+    ...(running ? { running } : {}),
+  });
+  if (!tests) {
+    if (error) return { tile: tile("neutral", `${d.tests.unread} : ${error}`), failed: 0 };
+    return { tile: tile("neutral", d.tests.readingDetail, d.tests.readingDetail), failed: 0 };
+  }
+  const mine = tests.filter((item) => item.function.startsWith(`${module}/`) && item.state !== "none");
+  const failed = mine.filter((item) => item.state === "failed").length;
+  const toVerify = mine.filter((item) => item.state === "toVerify" || item.state === "partial").length;
+  if (mine.length === 0) return { tile: tile("neutral", d.tests.noneDetail), failed };
+  if (failed > 0) return { tile: tile("danger", d.tests.failedDetail(failed)), failed };
+  if (toVerify > 0) return { tile: tile("warning", d.tests.toVerifyDetail(toVerify)), failed };
+  return { tile: tile("success", d.tests.passedDetail), failed };
+}
+
+function checkTile(t: AlfredMessages, check: CheckState | undefined) {
+  const d = t.modules.creator.dashboard;
+  const tile = (tone: Tone, detail: string, running?: string): StatusTile => ({
+    id: "check",
+    label: d.tiles.check,
+    tone,
+    detail,
+    mono: true,
+    ...(running ? { running } : {}),
+  });
+  if (!check) return { tile: tile("neutral", d.check.notRunDetail), failing: false };
+  if (check.running) return { tile: tile("neutral", d.check.runningDetail, d.check.runningDetail), failing: false };
+  if ("error" in check) return { tile: tile("danger", d.check.failedDetail(check.error)), failing: true };
+  if (check.ok) return { tile: tile("success", d.check.okDetail), failing: false };
+  return { tile: tile("danger", d.check.problemsDetail(check.problems, check.failedTests)), failing: true };
+}
+
+/** Le contenu d’un module, en court : « 3 pages · 2 fonctions · 1 automatisation · 2 skills · agent imposé ». */
+export function contentLine(t: AlfredMessages, summary: ModuleSummary | undefined, module: ModuleOverview): string {
+  const d = t.modules.creator.dashboard.content;
+  const automations = summary ? summary.schedules.length + summary.webhooks.length : 0;
+  const skills = new Set([...(module.skill ? [module.skill.name] : []), ...(module.skills ?? [])]).size;
+  const parts = [
+    summary?.pages ? d.pages(summary.pages) : null,
+    summary?.functions ? d.functions(summary.functions) : null,
+    automations ? d.automations(automations) : null,
+    skills ? d.skills(skills) : null,
+    summary?.agent ? d.agent : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : d.empty;
+}
+
+export default function DashboardTab() {
+  const t = useT();
+  const d = t.modules.creator.dashboard;
+  const c = t.modules.creator;
+  const overview = useModules((state) => state.overview);
+  const overviewError = useModules((state) => state.error);
+  const summaries = useShell((state) => state.snapshot?.modules);
+  const functions = useShell((state) => state.snapshot?.functions);
+  const status = useCreatorStatus((state) => state.status);
+  const statusError = useCreatorStatus((state) => state.statusError);
+  const tests = useCreatorStatus((state) => state.tests);
+  const testsError = useCreatorStatus((state) => state.testsError);
+  const reading = useCreatorStatus((state) => state.reading);
+  const checks = useCreatorStatus((state) => state.checks);
+  const filter = useDashboardFilter((state) => state.filter);
+  const [verifying, setVerifying] = useState<string>();
+  const menu = useModuleMenu();
+
+  // La fiche des modules se lit si personne ne l’a lue ; l’état git et les tests suivent chacune de ses relectures
+  // (déjà groupées par le store des modules) et chaque test lancé.
+  useEffect(() => {
+    if (!useModules.getState().overview) void useModules.getState().reload();
+    void readCreatorStatus();
+    return useModules.subscribe((state, previous) => {
+      if (state.updatedAt !== previous.updatedAt) void readCreatorStatus();
+    });
+  }, []);
+  useEffect(() => onNativeEvent("functions:tested", () => void readCreatorStatus()), []);
+
+  const mine = overview?.filter((module) => inList("mine", module));
+  const states: ModuleState[] = (mine ?? []).map((module) => {
+    const own = status?.modules.find((candidate) => candidate.module === module.module);
+    const publication = publicationTile(t, module, own);
+    const git = gitTile(t, own, status, statusError);
+    const testState = testsTile(t, module.module, tests, testsError);
+    const check = checkTile(t, checks[module.module]);
+    return {
+      overview: module,
+      tiles: [publication.tile, git.tile, testState.tile, check.tile],
+      gaps: [
+        ...git.gaps,
+        ...(testState.failed > 0
+          ? [{ id: "failed", label: d.tests.failed(testState.failed), tone: "danger" as const }]
+          : []),
+      ],
+      publish: publication.publish,
+      push: git.push,
+      failing: testState.failed > 0 || check.failing,
+    };
+  });
+  const count = (key: "publish" | "push" | "failing") => states.filter((state) => state[key]).length;
+  const shown = filter === "all" ? states : states.filter((state) => state[filter]);
+
+  const launchCheck = async (module: ModuleOverview) => {
+    const result = await runCheck(module.module);
+    if (result.running) return;
+    if ("error" in result) notify({ title: d.checkFailed(module.name), description: result.error, tone: "error" });
+    else
+      notify({
+        title: result.ok ? d.checkOk(module.name) : d.checkProblems(module.name),
+        tone: result.ok ? "success" : "warning",
+      });
+  };
+
+  const verified = verifying ? summaries?.find((summary) => summary.id === verifying) : undefined;
+  const verifiedFunctions: ResolvedFunction[] = verifying
+    ? (functions ?? []).filter((fn) => fn.module === verifying)
+    : [];
+
+  const card = (state: ModuleState) => {
+    const module = state.overview;
+    const summary = summaries?.find((candidate) => candidate.id === module.module);
+    const where =
+      module.publications.map((p) => c.publication(p.marketplaceName, p.version)).join(", ") || c.notPublished;
+    const main = menu.primary(module);
+    const hasTests = (functions ?? []).some((fn) => fn.module === module.module && (fn.tests ?? []).length > 0);
+    return (
+      <Card
+        key={module.module}
+        title={module.name}
+        meta={
+          <Row gap="sm">
+            <span>{d.meta(module.version, where)}</span>
+            {state.gaps.map((gap) => (
+              <Badge key={gap.id} tone={gap.tone}>
+                {gap.label}
+              </Badge>
+            ))}
+          </Row>
+        }
+        onPress={() => openModules({ tab: "dashboard", module: module.module })}
+        actions={[
+          ...(main ? [main] : []),
+          {
+            id: "check",
+            label: d.actions.check,
+            isDisabled: checks[module.module]?.running === true,
+            onPress: () => launchCheck(module),
+          },
+          ...(hasTests && summary
+            ? [{ id: "verify", label: d.actions.verify, onPress: () => setVerifying(module.module) }]
+            : []),
+          ...menu.menu(module),
+        ]}
+      >
+        <Stack gap="sm">
+          <StatusTiles tiles={state.tiles} />
+          <Text size="meta" tone="muted">
+            {contentLine(t, summary, module)}
+          </Text>
+        </Stack>
+      </Card>
+    );
+  };
+
+  const options = [
+    { value: "all", label: d.filters.all },
+    { value: "publish", label: d.filters.publish, meta: mine ? count("publish") : undefined },
+    { value: "push", label: d.filters.push, meta: status ? count("push") : undefined },
+    { value: "failing", label: d.filters.failing, meta: tests ? count("failing") : undefined },
+  ];
+
+  return (
+    <Page
+      toolbarAppearance="band"
+      toolbar={
+        <SegmentedControl
+          label={d.filter}
+          options={options}
+          value={filter}
+          onChange={(value) => useDashboardFilter.setState({ filter: value as Filter })}
+        />
+      }
+      actions={[
+        { id: "publish-many", label: t.modules.installed.publishMany, onPress: menu.publishMany },
+        {
+          id: "refresh",
+          kind: "refresh",
+          label: d.refresh,
+          isRefreshing: reading,
+          onPress: () => Promise.all([useModules.getState().reload(), readCreatorStatus(true)]).then(() => undefined),
+        },
+      ]}
+      footer={mine ? d.footer(mine.length) : undefined}
+    >
+      {mine === undefined ? (
+        <PageSection
+          framed
+          title={d.title}
+          state={overviewError ? "error" : "loading"}
+          onRetry={() => void useModules.getState().reload()}
+        />
+      ) : mine.length === 0 ? (
+        <PageSection framed title={d.title} empty={{ title: d.empty, description: d.emptyHint }} />
+      ) : shown.length === 0 ? (
+        <PageSection
+          framed
+          title={d.title}
+          empty={{
+            title: d.emptyFilter,
+            action: { id: "all", label: d.showAll, onPress: () => useDashboardFilter.setState({ filter: "all" }) },
+          }}
+        />
+      ) : (
+        <PageGrid columns="fill">{shown.map(card)}</PageGrid>
+      )}
+      {menu.dialogs}
+      {verified ? (
+        <VerifyDialog module={verified} functions={verifiedFunctions} onClose={() => setVerifying(undefined)} />
+      ) : null}
+    </Page>
+  );
+}

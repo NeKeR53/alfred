@@ -336,7 +336,7 @@ describe("réorganisation de la navigation", () => {
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
     expect(await screen.findByText("Module CRM partagé désactivé")).toBeInTheDocument();
     await pressRowAction(userEvent.setup(), "Clients", "Ouvrir la fiche du module CRM partagé");
-    // Le module s’ouvre sur sa page de création, dans la page Plugins.
+    // Le module s’ouvre sur sa page de création, dans la page Création.
     expect(useShell.getState().view).toEqual({ kind: "modules" });
     expect(useModulesPage.getState().opened).toBe("crm");
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });

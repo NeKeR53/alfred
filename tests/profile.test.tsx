@@ -22,10 +22,10 @@ it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créat
 
   const navigation = await findNavigation();
   await within(navigation).findByRole("row", { name: "Suivi" });
-  // Plugins demandé : Alfred s’affiche à sa place.
+  // Création demandée : Alfred s’affiche à sa place.
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
   expect(await screen.findByRole("row", { name: "Agent" })).toBeInTheDocument();
-  for (const name of ["Plugins", "Activité"]) expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
+  for (const name of ["Création", "Activité"]) expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
@@ -36,6 +36,6 @@ it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créat
     backend.calls.some((call) => call.command === "settings.set" && JSON.stringify(call.args).includes("creator")),
   ).toBe(true);
   await user.keyboard("{Escape}");
-  expect(await screen.findByRole("row", { name: "Plugins" })).toBeInTheDocument();
+  expect(await screen.findByRole("row", { name: "Création" })).toBeInTheDocument();
   expect(screen.getByRole("row", { name: "Activité" })).toBeInTheDocument();
 });

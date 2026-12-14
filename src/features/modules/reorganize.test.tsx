@@ -182,7 +182,7 @@ function Installed() {
 /** Liste des modules de la page Plugins : le menu « … » de la ligne de `name`. */
 async function renderInstalled(_module: string, name: string) {
   resetModules();
-  useModulesPage.setState({ tab: "mine", opened: null });
+  useModulesPage.setState({ tab: "dashboard", opened: null });
   renderWithSocle(<Installed />);
   await act(() => useModules.getState().reload());
   await screen.findByRole("row", { name: new RegExp(name) });

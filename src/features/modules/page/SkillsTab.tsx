@@ -1,5 +1,5 @@
 /**
- * Onglet Dépendances de la page Plugins (recette « Liste et fiche ») : APM (sa version, dans la description), puis
+ * Onglet Dépendances de la page Création (recette « Liste et fiche ») : APM (sa version, dans la description), puis
  * tous les skills, une ligne chacun, qu’un module les apporte ou non ; chacun se retire depuis sa ligne : ceux de l’espace
  * (dont ceux livrés par un module ou posés par APM), ceux que les harnais trouvent sur le poste, et ceux disponibles
  * dans les marketplaces de skills ajoutés. L’interrupteur « Actif » active un skill de l’espace, installe puis active

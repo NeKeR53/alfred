@@ -4,13 +4,10 @@ import { useShell } from "../../../shell/store";
 import { useModules } from "../store";
 
 /**
- * Onglets de la page Plugins (le créateur) : ses modules, les modules installés d’un marketplace, les marketplaces,
- * les dépendances (APM et skills). `accounts` ne reste que pour la rubrique des Réglages.
+ * Onglets de la page Création (le créateur) : le tableau de bord des modules faits ici, les modules installés d’un
+ * marketplace, les skills, les comptes et clés, les marketplaces.
  */
-export type ModulesTab = "mine" | "installed" | "catalog" | "skills" | "accounts";
-
-/** Nom de la page qui réunit modules, marketplaces et dépendances : à changer ici seulement. */
-export const PLUGINS_LABEL = "Plugins";
+export type ModulesTab = "dashboard" | "installed" | "catalog" | "skills" | "accounts";
 
 interface ModulesPageState {
   tab: ModulesTab;
@@ -22,24 +19,24 @@ interface ModulesPageState {
   accounts: string | null;
 }
 
-/** État de la page Plugins : onglet ouvert, module ouvert, élément choisi dans les onglets à fiche. */
+/** État de la page Création : onglet ouvert, module ouvert, élément choisi dans les onglets à fiche. */
 export const useModulesPage = create<ModulesPageState>(() => ({
-  tab: "mine",
+  tab: "dashboard",
   opened: null,
   catalog: null,
   skills: null,
   accounts: null,
 }));
 
-/** L’onglet d’un module : « Installés » s’il vient d’un marketplace, sinon « Mes modules ». */
+/** L’onglet d’un module : « Installés » s’il vient d’un marketplace, sinon le tableau de bord. */
 export function tabOfModule(module: string): ModulesTab {
   const found = useModules.getState().overview?.find((candidate) => candidate.module === module);
-  return found?.origin.kind === "marketplace" ? "installed" : "mine";
+  return found?.origin.kind === "marketplace" ? "installed" : "dashboard";
 }
 
 /**
- * Ouvre la page Plugins, sur un onglet ; `module` ouvre la page de création d’un module, `entry` la fiche d’un
- * marketplace, d’un skill (`space:<nom>`) ou d’un compte. Un module s’ouvre toujours sur la page Plugins, même depuis
+ * Ouvre la page Création, sur un onglet ; `module` ouvre la page de création d’un module, `entry` la fiche d’un
+ * marketplace, d’un skill (`space:<nom>`) ou d’un compte. Un module s’ouvre toujours sur la page Création, même depuis
  * les Réglages : sa création n’y a pas sa place.
  */
 export function openModules(options: { tab?: ModulesTab; module?: string; entry?: string } = {}) {
@@ -47,11 +44,11 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
   useModulesPage.setState((state) => ({
     tab,
     opened: options.module ?? (options.tab ? null : state.opened),
-    ...(options.entry && tab !== "mine" && tab !== "installed" ? { [tab]: options.entry } : {}),
+    ...(options.entry && tab !== "installed" && tab !== "dashboard" ? { [tab]: options.entry } : {}),
   }));
   const shell = useShell.getState();
   // Les Réglages ont les Skills, les Marketplaces et la page d’usage de chaque module ; le reste est la création, sur la
-  // page Plugins, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
+  // page Création, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
   const creator = shell.profile === "creator";
   if ((tab === "catalog" || tab === "skills") && (shell.view.kind === "settings" || !creator)) {
     if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });

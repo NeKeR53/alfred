@@ -15,6 +15,7 @@ function useDetail(detail: ReactNode) {
 }
 
 const ModuleCreationPage = lazy(() => import("./ModuleCreationPage"));
+const DashboardTab = lazy(() => import("./DashboardTab"));
 
 /** Mes modules, Installés : leurs fenêtres seules vont au panneau, sans fiche. */
 function Modules({ which }: { which: ModulesList }) {
@@ -46,9 +47,9 @@ function Accounts() {
 }
 
 /**
- * Contenu de la page Plugins : seul l’onglet ouvert est monté et calculé ; un module ouvert prend la place de la
+ * Contenu de la page Création : seul l’onglet ouvert est monté et calculé ; un module ouvert prend la place de la
  * liste. Dans les Réglages (`inSettings`), la rubrique Modules liste tous les modules, et un module s’ouvre sur la
- * page Plugins.
+ * page Création.
  */
 export default function ModulesView({ inSettings = false }: { inSettings?: boolean }) {
   const tab = useModulesPage((state) => state.tab);
@@ -59,8 +60,14 @@ export default function ModulesView({ inSettings = false }: { inSettings?: boole
         <ModuleCreationPage key={opened} moduleId={opened} />
       </Suspense>
     );
+  if (tab === "dashboard" && !inSettings)
+    return (
+      <Suspense fallback={null}>
+        <DashboardTab />
+      </Suspense>
+    );
   if (tab === "catalog") return <Catalog />;
   if (tab === "skills") return <Skills />;
   if (tab === "accounts") return <Accounts />;
-  return <Modules which={inSettings ? "all" : tab === "installed" ? "installed" : "mine"} />;
+  return <Modules which={inSettings ? "all" : "installed"} />;
 }

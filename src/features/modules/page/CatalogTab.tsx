@@ -1,5 +1,5 @@
 /**
- * Onglet Marketplaces de la page Plugins : les marketplaces branchés, une ligne chacun, qu’ils proposent des modules
+ * Onglet Marketplaces de la page Création : les marketplaces branchés, une ligne chacun, qu’ils proposent des modules
  * (dépôt git d’Alfred) ou des skills (marketplace de skills d’APM), avec leur lien à partager. Leurs modules
  * s’installent depuis leur fiche. On y ajoute un marketplace (choix du type, parcours guidé existant), on les
  * synchronise, on en retire un.

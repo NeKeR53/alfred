@@ -708,7 +708,7 @@ export function AppShell({
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.
   const fallback = sections[0];
-  // Profil utilisateur : Alfred, mais ni Plugins ni Activité (la création des modules) ; Alfred à leur place.
+  // Profil utilisateur : Alfred, mais ni Création ni Activité (la création des modules) ; Alfred à leur place.
   const creator = useIsCreator();
   const creatorOnly = !creator && (wanted.kind === "modules" || wanted.kind === "activity");
   const asked: View = creatorOnly ? { kind: "agent" } : wanted;
@@ -808,7 +808,7 @@ export function AppShell({
       id={navId.modules}
       icon={<Boxes size={16} aria-hidden="true" />}
       hue={FIXED_HUES.modules}
-      label={t.shell.plugins}
+      label={t.shell.creation}
       tabbar
     />
   );
@@ -1011,7 +1011,7 @@ export function AppShell({
           onAgent
             ? (agentAvailable && agentTitle) || t.shell.agent
             : onModules
-              ? t.shell.plugins
+              ? t.shell.creation
               : onActivity
                 ? t.shell.activity
                 : frame.pageTitle

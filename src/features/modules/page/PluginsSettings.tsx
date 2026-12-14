@@ -1,5 +1,5 @@
 /**
- * Les listes de la page Plugins dans les Réglages : une rubrique pleine par onglet (socle-ui, D-644), la liste au
+ * Les listes de la page Création dans les Réglages : une rubrique pleine par onglet (socle-ui, D-644), la liste au
  * centre et la fiche de l’élément choisi à droite, comme sur la page. Même état que la page (`useModulesPage`) : un
  * élément choisi ici l’est aussi là-bas.
  */

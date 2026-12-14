@@ -107,7 +107,7 @@ function Part({ title, hint, children }: { title: string; hint: string; children
  * qu’il faut faire), l’avancement, puis les lectures (lancées à l’ouverture, l’une après l’autre) et les écritures,
  * qui attendent leur cible et l’accord de l’utilisateur. La sortie d’un test en échec se lit en bas.
  */
-function VerifyDialog({
+export function VerifyDialog({
   module,
   functions,
   onClose,

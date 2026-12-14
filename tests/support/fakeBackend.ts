@@ -884,6 +884,24 @@ export class FakeBackend {
         status: { label: "Actif", tone: "success" },
       })),
     }),
+    // Tableau de bord du créateur : espace propre, suivi par un dépôt distant ; check sans problème.
+    "modules.creatorStatus": () => ({
+      modules: (this.space?.modules ?? []).map((module) => ({
+        module: module.id,
+        publications: [],
+        git: { uncommitted: 0, unpushed: 0 },
+      })),
+      git: { repository: true, upstream: "origin/main", error: null },
+    }),
+    "modules.check": (args) => ({
+      module: args.module,
+      ok: true,
+      problems: 0,
+      failedTests: 0,
+      ranTests: 0,
+      warnings: 0,
+      checkedAt: new Date().toISOString(),
+    }),
     "python.envs": () => ({ uv: true, envs: [] }),
     "folders.list": () => [],
     "marketplace.refresh": () => [],

@@ -1,7 +1,7 @@
 /**
  * Rubriques de création d’un module, pour qui le fabrique : ses pages, ses fonctions (avec leur provenance, leur
  * vérification, et les fonctions de son skill qu’il n’a pas reçues), ses automatisations, ses skills, ses données
- * d’exemple, sa version. `SettingsPage` dans le contenu de la page Plugins (`ModuleCreationPage`). L’usage (modèle,
+ * d’exemple, sa version. `SettingsPage` dans le contenu de la page Création (`ModuleCreationPage`). L’usage (modèle,
  * comptes, dossiers, mise en route) reste dans Réglages → Modules. Rien ici n’écrit dans le dossier d’un skill : le
  * donner à l’agent ou non est un réglage d’Alfred.
  */

@@ -1,5 +1,5 @@
 /**
- * Onglets « Mes modules » et « Installés » de la page Plugins : les modules de l’espace en tableau, sans fiche. Un clic
+ * Onglets « Mes modules » et « Installés » de la page Création : les modules de l’espace en tableau, sans fiche. Un clic
  * sur un module ouvre sa page de création au centre (`ModuleCreationPage`). « Mes modules » : ceux faits ici, et où
  * ils sont publiés. « Installés » : ceux venus d’un marketplace, leur version et leurs mises à jour. Les modules à
  * installer sont dans l’onglet Marketplaces.

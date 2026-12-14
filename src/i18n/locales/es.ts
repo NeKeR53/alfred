@@ -273,7 +273,7 @@ export const es: AlfredMessages = {
   shell: {
     agent: "Agente",
     activity: "Actividad",
-    plugins: "Plugins",
+    creation: "Creación",
     activityTrack: "Seguimiento",
     activityHistory: "Historial",
     alfredConversations: "Alfred",

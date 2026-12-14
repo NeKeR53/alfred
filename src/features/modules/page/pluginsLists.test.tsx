@@ -225,7 +225,7 @@ it("un clic sur un module ouvre sa page de création au centre, à la place de l
 it("la page de création s’affiche tout de suite quand la fiche des modules ne répond jamais", async () => {
   useModules.setState({ overview: undefined, updates: [] });
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
-  useModulesPage.setState({ tab: "mine", opened: "factures" });
+  useModulesPage.setState({ tab: "dashboard", opened: "factures" });
   render(
     <SocleProvider>
       <ModulesView />

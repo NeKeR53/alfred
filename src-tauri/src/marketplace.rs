@@ -1809,7 +1809,7 @@ fn changed_since_publication(space: &Space, module_id: &str, publication: &space
 
 /// Fichiers du module qui diffèrent du dossier du marketplace `url` au commit `commit` (celui de l’import ou de la
 /// dernière publication) ; `None` si ce contenu n’est pas lisible (marketplace débranché, commit disparu).
-fn changed_files_since(state: &AppState, space: &Space, module_id: &str, url: &str, commit: &str) -> Option<Vec<String>> {
+pub(crate) fn changed_files_since(state: &AppState, space: &Space, module_id: &str, url: &str, commit: &str) -> Option<Vec<String>> {
     let marketplace = load(state).ok()?.into_iter().find(|marketplace| same_url(&marketplace.url, url))?;
     let files = tree_files(&clone_dir(state, &marketplace.id), commit, module_id)?;
     let dir = space.module_dir(module_id);

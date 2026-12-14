@@ -1,6 +1,6 @@
 /**
- * Page Plugins (nom dans `PLUGINS_LABEL`), le tableau de bord du créateur : quatre onglets fixes dans la barre du haut
- * (Mes modules, Installés, Marketplaces, Dépendances), la liste de l’onglet dans le contenu. Un module s’ouvre au
+ * Page Création, l’atelier du créateur : cinq onglets fixes dans la barre du haut (Tableau de bord des modules faits
+ * ici, Installés, Skills, Comptes et clés, Marketplaces), le contenu de l’onglet au centre. Un module s’ouvre au
  * centre, sur sa page de création (`ModuleCreationPage`), sans panneau de détail ; un marketplace ou un skill garde sa
  * fiche dans le panneau de détail (recette « Liste et fiche »).
  */
@@ -15,7 +15,7 @@ import { type ModulesTab, openModules, useModulesPage } from "./open";
 // Une notification (partage en échec) ouvre la fiche du module.
 openModulesHook.current = (module) => openModules({ module });
 
-const TABS: ModulesTab[] = ["mine", "installed", "skills", "accounts", "catalog"];
+const TABS: ModulesTab[] = ["dashboard", "installed", "skills", "accounts", "catalog"];
 
 /**
  * Contenu de la page Modules : chargé à la première visite, monté seulement affiché, et seul l’onglet ouvert se
@@ -35,7 +35,7 @@ function ModulesDetail() {
 
 /** Élément choisi de l’onglet, pour les onglets à fiche (marketplaces, dépendances, comptes). */
 const chosenOf = (state: ReturnType<typeof useModulesPage.getState>) =>
-  state.tab === "mine" || state.tab === "installed" ? null : state[state.tab];
+  state.tab === "installed" || state.tab === "dashboard" ? null : state[state.tab];
 
 // Un élément choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
 useModulesPage.subscribe((state, previous) => {
@@ -58,7 +58,7 @@ export function useModulesViews(): TabItem[] {
   const t = useT();
   const c = t.modules.creator.tabs;
   return [
-    { id: "mine", label: c.mine },
+    { id: "dashboard", label: c.dashboard },
     { id: "installed", label: c.installed },
     // Les skills (et leurs marketplaces APM, avec les dépendances des modules) et les comptes : la création, ici.
     { id: "skills", label: c.dependencies },

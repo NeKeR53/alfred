@@ -274,7 +274,7 @@ export const it: AlfredMessages = {
   shell: {
     agent: "Agente",
     activity: "Attività",
-    plugins: "Plugin",
+    creation: "Creazione",
     activityTrack: "Monitoraggio",
     activityHistory: "Cronologia",
     alfredConversations: "Alfred",

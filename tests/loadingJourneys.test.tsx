@@ -9,6 +9,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
+import { resetCreatorStatus } from "../src/features/modules/page/creatorStatus";
+import { useModulesPage } from "../src/features/modules/page/open";
 import { resetModules, useModules } from "../src/features/modules/store";
 import { statesStore } from "../src/features/states/store";
 import { useBadges } from "../src/shell/badges";
@@ -111,10 +113,10 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
   await user.click(within(navigation).getByRole("row", { name: "Suivi" }));
   expect(await screen.findByTitle("Tâches")).toBeVisible();
 
-  // Plugins → Modules : ce que le cœur sait, sans attendre les marketplaces ni Python.
-  await user.click(footer().getByRole("row", { name: "Plugins" }));
-  expect(await screen.findByRole("tab", { name: "Mes modules" })).toBeVisible();
-  expect(await screen.findByRole("heading", { name: "Mes modules" })).toBeVisible();
+  // Création → tableau de bord : ce que le cœur sait, sans attendre les marketplaces ni Python.
+  await user.click(footer().getByRole("row", { name: "Création" }));
+  expect(await screen.findByRole("tab", { name: "Tableau de bord" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
   expect(useModules.getState().accounts).toBeDefined();
   expect(useModules.getState().checking).toBe(true);
 
@@ -166,6 +168,31 @@ it("préférences et compteurs illisibles : rien n’est perdu, rien n’est éc
   failing = false;
   await act(() => useModules.getState().reload());
   expect(useModules.getState().error).toBeUndefined();
+});
+
+it("tableau de bord du créateur : git, tests et check muets, les cartes s’affichent et la page répond", async () => {
+  const mute = ({ command }: Call) => ["modules.creatorStatus", "functions.tests", "modules.check"].includes(command);
+  const backend = backendWith({ mute }, builtModules());
+  useModulesPage.setState({ tab: "dashboard", opened: null });
+  resetCreatorStatus();
+  const user = userEvent.setup();
+  render(<App />);
+  await findNavigation();
+  await user.click(await footer().findByRole("row", { name: "Création" }));
+  // Les cartes viennent de la fiche des modules : elles n’attendent ni git ni les tests.
+  expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 3, name: "Notes" })).toBeVisible();
+  // Les pastilles en attente le disent, sans valeur inventée.
+  expect(screen.getAllByRole("img", { name: /Git.*Lecture de l’état git/ }).length).toBeGreaterThan(0);
+  // Une seule lecture git pour tous les modules, pas une par carte.
+  expect(backend.calls.filter((call) => call.command === "modules.creatorStatus")).toHaveLength(1);
+  // check muet : la carte le dit en cours, la page répond toujours (le premier « … » est celui de la barre).
+  await user.click(screen.getAllByRole("button", { name: "Plus d'actions" })[1] as HTMLElement);
+  await user.click(await screen.findByRole("menuitem", { name: "Lancer check" }));
+  expect(await screen.findByRole("img", { name: /check.*check en cours/ })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Installés" }));
+  expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
 });
 
 it("gros volume et rafale : le menu s’affiche, et une rafale continue se relit peu, sans être repoussée", async () => {

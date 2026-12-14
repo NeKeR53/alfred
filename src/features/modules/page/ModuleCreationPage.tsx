@@ -1,5 +1,5 @@
 /**
- * Page de création d’un module, au centre de la page Plugins, à la place de la liste : un clic sur un module l’ouvre.
+ * Page de création d’un module, au centre de la page Création, à la place de la liste : un clic sur un module l’ouvre.
  * Le module devient une vue fermable de la barre du haut, après les onglets (D-021) ; ses actions y montent : la
  * principale (publier, mettre à jour), ses réglages d’usage, puis le menu « … ». Le contenu est `SettingsPage` (zone
  * `main`, D-208), sans panneau de détail.
@@ -34,7 +34,7 @@ export default function ModuleCreationPage({ moduleId }: { moduleId: string }) {
   return (
     <>
       <AppShell.PageBar
-        title={t.shell.plugins}
+        title={t.shell.creation}
         icon={<Boxes size={16} aria-hidden="true" />}
         hue="violet"
         views={[...views, { id: MODULE_VIEW, label: name, closable: true }]}

@@ -284,7 +284,7 @@ export const fr = {
   shell: {
     agent: "Agent",
     activity: "Activité",
-    plugins: "Plugins",
+    creation: "Création",
     activityTrack: "Suivi",
     activityHistory: "Historique",
     alfredConversations: "Alfred",

@@ -98,18 +98,18 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Page en cours de création")).toBeVisible();
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
-  // La page Plugins, au pied de la barre latérale : cinq onglets fixes ; un module s’ouvre au centre, sans fiche.
-  await user.click(within(footer).getByRole("row", { name: "Plugins" }));
-  // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
-  expect(await screen.findByRole("heading", { name: "Mes modules" }, { timeout: 5000 })).toBeVisible();
-  for (const tab of ["Mes modules", "Installés", "Skills", "Comptes et clés", "Marketplaces"])
+  // La page Création, au pied de la barre latérale : cinq onglets fixes, le tableau de bord d’abord ; un module
+  // s’ouvre au centre, sans fiche.
+  await user.click(within(footer).getByRole("row", { name: "Création" }));
+  expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true }, { timeout: 5000 })).toBeVisible();
+  for (const tab of ["Installés", "Skills", "Comptes et clés", "Marketplaces"])
     expect(screen.getByRole("tab", { name: tab })).toBeVisible();
-  const mine = screen.getByRole("grid", { name: /^Mes modules/ });
-  const [first] = within(mine).getAllByRole("row").slice(1);
-  await user.click(first as HTMLElement);
-  // Sa page de création prend la place de la liste ; le module devient une vue fermable de la barre.
+  // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
+  expect(await screen.findByRole("heading", { level: 3, name: "Suivi" }, { timeout: 5000 })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Suivi" }));
+  // Sa page de création prend la place du tableau de bord ; le module devient une vue fermable de la barre.
   expect(await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 })).toBeVisible();
-  expect(screen.queryByRole("grid", { name: /^Mes modules/ })).toBeNull();
+  expect(screen.queryByRole("heading", { level: 3, name: "Notes" })).toBeNull();
   expect(screen.queryByRole("button", { name: /panneau de droite/i })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
   expect(await screen.findByText("Aucun marketplace")).toBeVisible();

@@ -178,10 +178,10 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
     expect(await screen.findByTitle("Tâches")).toBeVisible();
   });
   await step("Modules", async () => {
-    await user.click(footer().getByRole("row", { name: "Plugins" }));
-    expect(await screen.findByRole("tab", { name: "Mes modules" })).toBeVisible();
+    await user.click(footer().getByRole("row", { name: "Création" }));
+    expect(await screen.findByRole("tab", { name: "Tableau de bord" })).toBeVisible();
     // La vue est chargée à part (lazy) : l’étape attend son contenu, pas seulement les onglets de la barre.
-    expect(await screen.findByRole("heading", { name: "Mes modules" })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
   });
   await step("Modules, onglet Catalogue", async () => {
     await user.click(screen.getByRole("tab", { name: /Marketplaces/ }));
