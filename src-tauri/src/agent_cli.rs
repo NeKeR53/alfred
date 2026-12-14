@@ -388,6 +388,10 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     if name == "plan" && !positional.is_empty() && !flags.contains_key("steps") && !args.contains_key("steps") {
         flags.insert("steps".into(), Value::from(std::mem::take(&mut positional)));
     }
+    // `alfred theme use bleu-nuit` : la valeur après l’action est le nom du thème.
+    if name == "theme" && positional.len() == 2 && !flags.contains_key("name") && !args.contains_key("name") {
+        flags.insert("name".into(), Value::String(positional.pop().unwrap_or_default()));
+    }
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
             "Trop d’arguments sans nom pour `{name}` ({}). Usage : {}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.",

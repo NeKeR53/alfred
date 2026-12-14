@@ -43,6 +43,31 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
     Some(result)
 }
 
+/// Délai d’une demande de thème à l’interface : lire, vérifier ou enregistrer un thème prend un instant.
+const AGENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Commande `theme` de l’agent (`list`, `read`, `check`, `save`, `use`). Seule l’interface sait lire un thème et en
+/// vérifier les contrastes (socle-ui) : le cœur lui pose la question (`agent:theme`, `src/shell/agentThemes.ts`), et
+/// elle applique un thème activé à l’écran.
+pub(crate) async fn agent_tool(state: &AppState, args: &Value) -> AppResult<Value> {
+    let action: String = arg(args, "action")?;
+    if !["list", "read", "check", "save", "use"].contains(&action.as_str()) {
+        return Err(AppError::new(format!("Action de thème inconnue : « {action} » (list, read, check, save ou use).")));
+    }
+    let mut payload = json!({ "action": action });
+    for key in ["name", "theme", "replace", "use", "textScale", "accent"] {
+        if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
+            payload[key] = value.clone();
+        }
+    }
+    // Un thème donné en texte JSON (`--theme '{…}'`) est lu ici : l’interface reçoit toujours un objet.
+    if let Some(text) = payload.get("theme").and_then(Value::as_str) {
+        payload["theme"] = serde_json::from_str(text)
+            .map_err(|error| AppError::new(format!("theme : JSON illisible ({error}).")))?;
+    }
+    state.ask_ui("agent:theme", payload, AGENT_TIMEOUT).await
+}
+
 fn folder(state: &AppState) -> PathBuf {
     state.data_dir.join("themes")
 }

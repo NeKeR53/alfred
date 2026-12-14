@@ -14,7 +14,7 @@ const PLACEMENT: &str = include_str!("../../docs/espace/PLACEMENT.md");
 const GUIDE: &str = include_str!("../../docs/espace/AGENTS.md");
 const SDK: &str = include_str!("../../docs/espace/SDK.md");
 /// Parties du guide lues à la demande : `AGENTS.md`, chargé d’office par chaque harnais, reste court et y renvoie.
-const GUIDES: [(&str, &str); 7] = [
+const GUIDES: [(&str, &str); 8] = [
     ("regles-page.md", include_str!("../../docs/espace/guides/regles-page.md")),
     ("page.md", include_str!("../../docs/espace/guides/page.md")),
     ("service.md", include_str!("../../docs/espace/guides/service.md")),
@@ -22,13 +22,14 @@ const GUIDES: [(&str, &str); 7] = [
     ("donnees.md", include_str!("../../docs/espace/guides/donnees.md")),
     ("module-json.md", include_str!("../../docs/espace/guides/module-json.md")),
     ("conversations.md", include_str!("../../docs/espace/guides/conversations.md")),
+    ("theme.md", include_str!("../../docs/espace/guides/theme.md")),
 ];
 
 /// Marches à suivre, une par intention de l’utilisateur, rendues par `alfred guide <intention>` : les étapes exactes,
 /// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
 /// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
 /// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
-pub const MARCHES: [(&str, &str); 13] = [
+pub const MARCHES: [(&str, &str); 14] = [
     ("page", include_str!("../../docs/espace/marches/page.md")),
     ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
     ("deboguer", include_str!("../../docs/espace/marches/deboguer.md")),
@@ -42,13 +43,14 @@ pub const MARCHES: [(&str, &str); 13] = [
     ("publier", include_str!("../../docs/espace/marches/publier.md")),
     ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),
     ("module-skill", include_str!("../../docs/espace/marches/module-skill.md")),
+    ("theme", include_str!("../../docs/espace/marches/theme.md")),
 ];
 
 /// Repère d’AGENTS.md remplacé, à l’écriture dans l’espace, par l’index des marches à suivre.
 const MARCHES_INDEX: &str = "<!-- MARCHES -->";
 
 /// Autres mots qui désignent une intention, pour `alfred guide <mots de la demande>`.
-const ALIASES: [(&str, &str); 13] = [
+const ALIASES: [(&str, &str); 14] = [
     ("page", "nouvelle ecran onglet panneau liste tableau bord vue"),
     ("reglages", "reglage settings parametres preference preferences"),
     ("deboguer", "debug bug erreur marche plante vide fausse logs journal console echoue"),
@@ -62,6 +64,7 @@ const ALIASES: [(&str, &str); 13] = [
     ("publier", "publication partager partage"),
     ("supprimer", "suppression effacer enlever masquer"),
     ("module-skill", "skill skills securite compte comptes coffre"),
+    ("theme", "themes couleur couleurs apparence palette sombre nuit arrondi arrondis police polices look"),
 ];
 
 fn title(text: &str) -> &str {
@@ -653,6 +656,8 @@ mod tests {
             ("combien de jobs en échec", "lire"),
             ("relier Jira", "service"),
             ("tous les matins", "automatiser"),
+            ("un thème bleu nuit, arrondi", "theme"),
+            ("change les couleurs", "theme"),
         ] {
             assert!(super::guide(words).contains(&format!("`alfred guide {expected}`")) || super::guide(words).starts_with(MARCHES.iter().find(|(n, _)| *n == expected).unwrap().1.lines().next().unwrap()), "« {words} » ne mène pas à {expected}");
         }

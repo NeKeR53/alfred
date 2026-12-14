@@ -540,7 +540,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "delete_page",
-            "Supprime une page (son entrée dans le manifeste et son fichier).",
+            "Supprime une page. Son entrée dans le manifeste et son fichier partent avec elle.",
             json!({ "page": { "type": "string", "description": "« module/page »." } }),
             &["page"],
         ),
@@ -1004,6 +1004,20 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
             }),
             &[],
+        ),
+        tool(
+            "theme",
+            "Thèmes : `alfred guide theme`. `list` (actif, prêts, de l’utilisateur), `read <name>` (JSON `socle-theme/1`), `check` (vérifie sans écrire : rend `ok` ou chaque problème), `save` (vérifie, enregistre ; refusé, rien n’est écrit ; `use` l’active), `use <name>` (active ; rend `previous` et `undo`).",
+            json!({
+                "action": { "enum": ["list", "read", "check", "save", "use"] },
+                "name": { "type": "string", "description": "`read`, `use` : nom du thème (`name`)." },
+                "theme": { "type": "object", "description": "`check`, `save` : le thème entier, format `socle-theme/1`." },
+                "replace": { "type": "boolean", "description": "`save` : remplace un thème de l’utilisateur du même nom, s’il l’a demandé." },
+                "use": { "type": "boolean", "description": "`save` : l’active une fois enregistré." },
+                "textScale": { "type": "number", "minimum": 0.9, "maximum": 1.3, "description": "`use` : taille du texte (1 = normale)." },
+                "accent": { "type": "string", "description": "`use` : accent de l’espace, qui passe avant celui du thème : `default`, un nom (blue, teal…) ou #rrggbb." },
+            }),
+            &["action"],
         ),
         tool(
             "memory_search",
@@ -1532,6 +1546,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         _ => args.clone(),
     };
     match name {
+        "theme" => crate::user_themes::agent_tool(state, args).await,
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
         "memory_note" => crate::memory::note(state, crate::memory::AGENT_SOURCE, "agent", args),
@@ -2909,6 +2924,69 @@ mod tests {
         let journal = call(&state, "read_journal", json!({ "kind": "function" })).await.unwrap();
         assert!(journal.to_string().contains("outils/saluer"), "{journal:#}");
         assert!(call(&state, "declare_function", json!({ "module": "outils", "id": "x", "description": "", "runtime": "ruby" })).await.is_err());
+    }
+
+    /// Les thèmes passent par l’interface (`agent:theme`), seule à savoir les vérifier et les appliquer : la CLI
+    /// lui remet l’action et un thème toujours en objet, et l’agent reçoit sa réponse ou son refus tel quel.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_agent_creates_and_activates_a_theme_through_the_interface() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let mut events = state.events.subscribe();
+        let ui = state.clone();
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            while let Ok(event) = events.recv().await {
+                if event.name != "agent:theme" {
+                    continue;
+                }
+                let id = event.payload["requestId"].as_str().unwrap().to_string();
+                seen.lock().unwrap().push(event.payload.clone());
+                let answer = match event.payload["action"].as_str() {
+                    Some("check") if event.payload["theme"]["light"]["fg"] == json!("#eeeeee") => {
+                        Ok(json!({ "ok": false, "issues": ["light : fg (#eeeeee) sur surface (#ffffff) donne 1.16:1"] }))
+                    }
+                    Some("save") if event.payload["theme"]["name"] == json!("ardoise") => {
+                        Err("Thème refusé, rien n’est enregistré.".to_string())
+                    }
+                    Some("save") => Ok(json!({ "saved": "bleu-nuit", "active": "bleu-nuit", "previous": "neutre", "undo": "alfred theme use neutre" })),
+                    _ => Ok(json!({ "ok": true })),
+                };
+                let _ = ui.resolve_ui(&id, answer);
+            }
+        });
+        let names: Vec<String> = listed(&state, CONVERSATION).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
+        assert!(names.contains(&"theme".to_string()), "theme absent");
+
+        // `--theme '{…}'` : le texte JSON arrive en objet.
+        let unreadable = r##"{"name":"bleu-nuit","light":{"fg":"#eeeeee"}}"##;
+        let tool = listed(&state, CONVERSATION).into_iter().find(|tool| tool["name"] == "theme").unwrap();
+        let args = crate::agent_cli::parse_args(&tool, &["check".into(), "--theme".into(), unreadable.into()], None, None).unwrap();
+        let checked = call(&state, "theme", args).await.unwrap();
+        assert_eq!(checked["ok"], json!(false), "{checked}");
+
+        let theme = json!({ "format": "socle-theme/1", "name": "bleu-nuit", "label": "Bleu nuit" });
+        let saved = call(&state, "theme", json!({ "action": "save", "theme": theme, "use": true, "textScale": 1.1 })).await.unwrap();
+        assert_eq!(saved["undo"], json!("alfred theme use neutre"));
+        let refused = call(&state, "theme", json!({ "action": "save", "theme": { "name": "ardoise" } })).await.unwrap_err();
+        assert!(refused.contains("rien n’est enregistré"), "{refused}");
+        // `alfred theme use ardoise` : la valeur après l’action est le nom.
+        let args = crate::agent_cli::parse_args(&tool, &["use".into(), "ardoise".into()], None, None).unwrap();
+        assert_eq!(args, json!({ "action": "use", "name": "ardoise" }));
+        call(&state, "theme", args).await.unwrap();
+        let unknown = call(&state, "theme", json!({ "action": "supprimer" })).await.unwrap_err();
+        assert!(unknown.contains("Action de thème inconnue"), "{unknown}");
+        // Un JSON illisible est refusé sans déranger l’interface.
+        let broken = call(&state, "theme", json!({ "action": "check", "theme": "{pas du json" })).await.unwrap_err();
+        assert!(broken.contains("JSON illisible"), "{broken}");
+
+        let asked = asked.lock().unwrap().clone();
+        let actions: Vec<&str> = asked.iter().map(|payload| payload["action"].as_str().unwrap()).collect();
+        assert_eq!(actions, ["check", "save", "save", "use"]);
+        assert_eq!(asked[0]["theme"]["light"]["fg"], json!("#eeeeee"));
+        assert_eq!(asked[1]["theme"], theme);
+        assert_eq!((asked[1]["use"].clone(), asked[1]["textScale"].clone()), (json!(true), json!(1.1)));
+        assert_eq!(asked[3]["name"], json!("ardoise"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

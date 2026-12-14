@@ -112,6 +112,18 @@ sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichie
   (« valeurs ignorées »).
 - Un thème de l’utilisateur ne peut pas porter le nom d’un thème prêt.
 
+### Un thème demandé à l’agent
+
+L’utilisateur le demande en mots (« un thème bleu nuit, bien arrondi ») : l’agent suit `alfred guide theme`
+(`docs/espace/marches/theme.md`, détail dans `docs/espace/guides/theme.md`, déposés dans l’espace sous `docs/alfred/`).
+Sa commande : `alfred theme list|read|check|save|use` (`save` avec `use` l’active ; `use` prend aussi `textScale`
+et `accent`). Le cœur les passe à l’interface (`agent:theme`, `src/shell/agentThemes.ts`) :
+elle seule lit un thème (`parseTheme`) et en calcule les contrastes. Un thème de l’agent passe les règles de l’éditeur
+(`themeEditorIssues`), plus deux : clair et sombre complets (les 15 couleurs d’un thème prêt, en hexadécimal), et
+chaque texte à 4,5:1 sur chaque fond où il se pose. Un refus nomme la paire et son rapport ; rien n’est écrit.
+Activé, le thème passe par le store de l’apparence : l’écran change tout de suite, les autres fenêtres suivent, et la
+réponse donne le thème d’avant (`undo`).
+
 ### Un thème prêt pour tout le monde
 
 Les thèmes prêts viennent de socle-ui (`SOCLE_THEMES`). Pour en ajouter un : l’ajouter dans socle-ui, publier, monter

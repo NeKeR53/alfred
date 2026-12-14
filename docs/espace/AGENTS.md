@@ -119,6 +119,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 - Un calcul Python et sa progression → `SDK-19.md`
 - Les fichiers de l’espace, la forme de `module.json` → `module-json.md`
 - Une conversation lancée par une page, `wait_for_event`, la délégation, le git de l’espace → `conversations.md`
+- Un thème → `theme.md`
 - Un bug (page qui plante ou affiche mal, fonction ou automatisation qui échoue) → `alfred guide deboguer` ; les preuves : `verify`, `page_logs`, `read_journal` (section 5)
 - Des données d’exemple, sans compte relié → `alfred run - --examples`
 

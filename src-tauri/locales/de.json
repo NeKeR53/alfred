@@ -1361,5 +1361,7 @@
   "certificats de git": "Git-Zertifikate",
   "magasin de certificats de Windows": "Windows-Zertifikatspeicher",
   "racines du système exportées par Alfred": "von Alfred exportierte Systemstammzertifikate",
-  "réglage git de l’utilisateur": "Git-Einstellung des Benutzers"
+  "réglage git de l’utilisateur": "Git-Einstellung des Benutzers",
+  "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Unbekannte Design-Aktion: „{action}“ (list, read, check, save oder use).",
+  "theme : JSON illisible ({error}).": "theme: unlesbares JSON ({error})."
 }

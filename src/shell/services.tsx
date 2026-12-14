@@ -9,6 +9,7 @@ import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { messages, useT } from "../i18n";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
+import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
@@ -55,6 +56,14 @@ function reject(requestId: string, error: unknown) {
   );
 }
 
+/**
+ * Réserve une demande diffusée à toutes les interfaces ouvertes : `true` pour la seule qui l’exécute. Un cœur qui ne
+ * répond pas la laisse à une autre fenêtre (ou au délai du cœur), qui en rendra l’erreur.
+ */
+function claim(requestId: string): Promise<boolean> {
+  return invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+}
+
 /** Une fenêtre masquée ou réduite ne dessine pas ses cadres : une capture y attendrait jusqu’au délai du cœur. */
 export const HIDDEN_WINDOW =
   "La fenêtre d’Alfred est masquée ou réduite : aucune page ne s’y dessine, la capture est impossible. Continue sans capture et dis-le à l’utilisateur ; ne réessaie pas.";
@@ -66,7 +75,7 @@ export const HIDDEN_WINDOW =
  */
 export async function claimCapture(requestId: string, hidden = () => document.visibilityState === "hidden") {
   if (hidden()) await new Promise((done) => setTimeout(done, 1500));
-  const claimed = await invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+  const claimed = await claim(requestId);
   if (!claimed) return false;
   if (!hidden()) return true;
   await reject(requestId, new Error(HIDDEN_WINDOW));
@@ -94,7 +103,7 @@ function bind() {
       fed?: boolean;
     };
     // La demande est diffusée à toutes les interfaces ouvertes : seule celle qui la réserve l’exécute.
-    const claimed = await invoke<boolean>("ui.claim", { requestId: call.requestId }).catch(() => false);
+    const claimed = await claim(call.requestId);
     if (!claimed) return;
     callFunction(call.function, call.input, call.caller, call.examples === true, {}, { fed: call.fed === true }).then(
       (output) => resolve(call.requestId, output),
@@ -104,7 +113,7 @@ function bind() {
   // Code Mode (`alfred run`) : une seule interface exécute le code de l’agent, dans un cadre neuf.
   onNativeEvent("agent:code", async (payload) => {
     const request = payload as { requestId: string; run: string; key: string; input: unknown; timeoutMs: number };
-    const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
+    const claimed = await claim(request.requestId);
     if (!claimed) return;
     runAgentCode(request).then(
       (result) => resolve(request.requestId, result),
@@ -112,6 +121,16 @@ function bind() {
     );
   });
   onNativeEvent("agent:codeCancel", cancelAgentCode);
+  // Thèmes de l’agent : une seule interface lit, vérifie, enregistre ou active ; les autres fenêtres suivent.
+  onNativeEvent("agent:theme", async (payload) => {
+    const request = payload as Parameters<typeof answerThemeRequest>[0] & { requestId: string };
+    const claimed = await claim(request.requestId);
+    if (!claimed) return;
+    answerThemeRequest(request).then(
+      (result) => resolve(request.requestId, result),
+      (error) => reject(request.requestId, error),
+    );
+  });
   // Un état ou une entité a changé dans le cœur : les pages abonnées qui en dépendent se relisent, sans requête.
   onNativeEvent("states:changed", receiveStatesChanged);
   onNativeEvent("agent:frameErrors", (payload) => {

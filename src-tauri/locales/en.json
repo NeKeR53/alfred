@@ -1361,5 +1361,7 @@
   "certificats de git": "Git certificates",
   "magasin de certificats de Windows": "Windows certificate store",
   "racines du système exportées par Alfred": "system roots exported by Alfred",
-  "réglage git de l’utilisateur": "user’s Git setting"
+  "réglage git de l’utilisateur": "user’s Git setting",
+  "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Unknown theme action: “{action}” (list, read, check, save or use).",
+  "theme : JSON illisible ({error}).": "theme: unreadable JSON ({error})."
 }

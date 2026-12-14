@@ -1361,5 +1361,7 @@
   "certificats de git": "certificati di Git",
   "magasin de certificats de Windows": "archivio certificati di Windows",
   "racines du système exportées par Alfred": "radici del sistema esportate da Alfred",
-  "réglage git de l’utilisateur": "impostazione Git dell’utente"
+  "réglage git de l’utilisateur": "impostazione Git dell’utente",
+  "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Azione del tema sconosciuta: «{action}» (list, read, check, save o use).",
+  "theme : JSON illisible ({error}).": "theme: JSON illeggibile ({error})."
 }
