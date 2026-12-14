@@ -440,8 +440,8 @@ fn summary(description: &str, limit: usize) -> String {
 fn short_help(state: &AppState, conversation: &str) -> String {
     let mut lines = vec![
         "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
-        "Par où commencer : `alfred guide <intention>` donne les étapes et les commandes exactes de ta tâche ; `alfred guide` liste les intentions.".to_string(),
-        "Lire des données : `alfred api` (les fonctions, ou les modules quand il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` qui enchaîne les appels.".to_string(),
+        "D’abord : `alfred guide <intention>` donne les étapes et les commandes exactes ; `alfred guide` liste les intentions.".to_string(),
+        "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string(),
         String::new(),
     ];
     for tool in crate::agent_tools::tools(state, conversation) {

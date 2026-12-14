@@ -119,7 +119,7 @@ fn instructions(space: &Space, module: &str) -> AppResult<String> {
         let listed: Vec<String> = manifest
             .functions
             .iter()
-            .map(|function| format!("- {module}/{} : {}", function.id, function.description()))
+            .map(|function| format!("- {module}/{} : {}", function.id, function.description))
             .collect();
         if listed.is_empty() {
             String::new()

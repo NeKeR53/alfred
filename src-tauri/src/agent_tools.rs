@@ -1022,7 +1022,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "view",
-            "Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre le panneau et lui passe `data`, gardées avec la conversation ; rouvrir la même vue met ses données à jour), `close`. Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
+            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre le panneau et lui passe `data`, gardées avec la conversation ; rouvrir la même vue met ses données à jour), `close`. Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
             json!({
                 "action": { "enum": ["list", "open", "close"] },
                 "view": { "type": "string", "description": "`open` : vue, « module/vue » (voir `list`)." },
@@ -3531,7 +3531,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["cancel_wait", "check", "db_query", "db_schema", "plan", "wait_for_event"]
+            ["cancel_wait", "check", "db_query", "db_schema", "plan", "view", "wait_for_event"]
         );
 
         let (failed, text) =
