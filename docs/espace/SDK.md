@@ -1966,6 +1966,8 @@ Le cœur d’Alfred enregistre les réunions (micro et son de l’ordinateur) ou
 
 Ce qui rend la séparation des voix précise, à demander avant l’enregistrement (et corrigeable après, la réunion est alors séparée de nouveau) : le nombre de participants (`participants`, la séparation ne rend pas plus de voix), les personnes présentes (`people`, seules leurs voix enregistrées sont reconnues, avec un seuil plus bas). Un casque évite que les voix de la visio repassent dans le micro ; sans casque, Alfred retire cet écho lui-même (`voices.wav`), un peu moins bien.
 
+Une voix mémorisée (`nameSpeaker` avec `remember`) garde l’empreinte du dernier locuteur nommé avec ce nom, sans moyenne : la dernière fois que l’utilisateur nomme une personne fait foi. Nommer de nouveau dans une réunion récente corrige donc une voix mal reconnue. À la fin de la séparation, l’empreinte prise en direct est remplacée par celle du locuteur sur toute la réunion ; relancer une réunion plus ancienne ne touche pas une voix nommée depuis.
+
 Deux accords de l’utilisateur, demandés à la première utilisation, une fois par page ou par fonction : lire (« vos réunions »), puis enregistrer et modifier (« enregistrer et modifier vos réunions »). Les méthodes qui changent quelque chose demandent les deux.
 
 ```ts
