@@ -500,6 +500,7 @@ export const fr = {
       spaceNotReread: "L’espace de travail n’a pas pu être relu",
       menuNotSaved: "Le menu replié n’a pas été enregistré",
       orderNotSaved: "L’ordre des conversations n’a pas été enregistré",
+      profileNotSaved: "Le profil n’a pas été enregistré",
       themeNotSaved: "Le thème n’a pas été enregistré",
       recentNotSaved: "Les espaces récents n’ont pas été enregistrés",
     },
@@ -508,6 +509,14 @@ export const fr = {
 
   settings: {
     title: "Réglages",
+    profile: {
+      title: "Profil",
+      description: "Ce que vous voyez dans Alfred.",
+      user: "Utilisateur",
+      userDescription: "Alfred et les pages de vos modules.",
+      creator: "Créateur",
+      creatorDescription: "En plus : Plugins et Activité, pour créer des modules.",
+    },
     tabs: {
       todo: "À faire",
       installed: "Modules installés",

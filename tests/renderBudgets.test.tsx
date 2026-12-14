@@ -148,7 +148,7 @@ beforeEach(() => {
   resetModules();
   resetOpenViews();
   clearPageMemory();
-  useShell.setState(useShell.getInitialState(), true);
+  useShell.setState({ ...useShell.getInitialState(), profile: "creator" }, true);
   useBadges.setState({ counts: {} });
 });
 

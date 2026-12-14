@@ -496,6 +496,7 @@ export const de: AlfredMessages = {
       spaceNotReread: "Der Arbeitsbereich konnte nicht neu gelesen werden",
       menuNotSaved: "Das eingeklappte Menü wurde nicht gespeichert",
       orderNotSaved: "Die Reihenfolge der Unterhaltungen wurde nicht gespeichert",
+      profileNotSaved: "Das Profil wurde nicht gespeichert",
       themeNotSaved: "Das Thema wurde nicht gespeichert",
       recentNotSaved: "Die zuletzt verwendeten Arbeitsbereiche wurden nicht gespeichert",
     },
@@ -504,6 +505,14 @@ export const de: AlfredMessages = {
 
   settings: {
     title: "Einstellungen",
+    profile: {
+      title: "Profil",
+      description: "Was Sie in Alfred sehen.",
+      user: "Benutzer",
+      userDescription: "Alfred und die Seiten Ihrer Module.",
+      creator: "Ersteller",
+      creatorDescription: "Zusätzlich: Plugins und Aktivität, um Module zu erstellen.",
+    },
     tabs: {
       todo: "Zu erledigen",
       installed: "Installierte Module",

@@ -1,0 +1,41 @@
+/**
+ * Profil utilisateur : Alfred et les pages de ses modules, ni Plugins ni Activité (la création des modules).
+ * Le profil se choisit dans Réglages → Général ; Créateur ajoute Plugins et Activité.
+ */
+import "./support/dom";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it } from "vitest";
+import { App } from "../src/App";
+import { render } from "../src/features/agent/socle.test-helper";
+import { useShell } from "../src/shell/store";
+import { FakeBackend } from "./support/fakeBackend";
+import { builtModules } from "./support/fixtures";
+import { findNavigation } from "./support/shell";
+
+it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créateur, dans Général, les ajoute", async () => {
+  useShell.setState({ profile: "user", view: { kind: "modules" } });
+  const backend = new FakeBackend().install();
+  backend.withSpace("/Users/lea/Maison", "Maison", builtModules());
+  const user = userEvent.setup();
+  render(<App />);
+
+  const navigation = await findNavigation();
+  await within(navigation).findByRole("row", { name: "Suivi" });
+  // Plugins demandé : Alfred s’affiche à sa place.
+  expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
+  expect(await screen.findByRole("row", { name: "Agent" })).toBeInTheDocument();
+  for (const name of ["Plugins", "Activité"]) expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Réglages" }));
+  const settings = await screen.findByRole("dialog", { name: "Réglages" });
+  await user.click(within(settings).getByRole("button", { name: "Général" }));
+  await user.click(await within(settings).findByRole("radio", { name: /Créateur/ }));
+  expect(useShell.getState().profile).toBe("creator");
+  expect(
+    backend.calls.some((call) => call.command === "settings.set" && JSON.stringify(call.args).includes("creator")),
+  ).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("row", { name: "Plugins" })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: "Activité" })).toBeInTheDocument();
+});

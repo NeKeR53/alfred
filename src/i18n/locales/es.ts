@@ -488,6 +488,7 @@ export const es: AlfredMessages = {
       spaceNotReread: "No se ha podido releer el espacio de trabajo",
       menuNotSaved: "No se ha guardado el menú plegado",
       orderNotSaved: "No se guardó el orden de las conversaciones",
+      profileNotSaved: "No se guardó el perfil",
       themeNotSaved: "No se ha guardado el tema",
       recentNotSaved: "No se han guardado los espacios recientes",
     },
@@ -496,6 +497,14 @@ export const es: AlfredMessages = {
 
   settings: {
     title: "Ajustes",
+    profile: {
+      title: "Perfil",
+      description: "Lo que ve en Alfred.",
+      user: "Usuario",
+      userDescription: "Alfred y las páginas de sus módulos.",
+      creator: "Creador",
+      creatorDescription: "Además: Plugins y Actividad, para crear módulos.",
+    },
     tabs: {
       todo: "Pendiente",
       installed: "Módulos instalados",

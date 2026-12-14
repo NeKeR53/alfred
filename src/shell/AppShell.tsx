@@ -40,6 +40,7 @@ import { type ActivityTab, activityViews, useActivityView } from "../features/ac
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { openModules } from "../features/modules/page/open";
+import { useIsCreator } from "../features/profile/profile";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { messages, useT } from "../i18n";
@@ -703,8 +704,12 @@ export function AppShell({
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.
   const fallback = sections[0];
+  // Profil utilisateur : Alfred, mais ni Plugins ni Activité (la création des modules) ; Alfred à leur place.
+  const creator = useIsCreator();
+  const creatorOnly = !creator && (wanted.kind === "modules" || wanted.kind === "activity");
+  const asked: View = creatorOnly ? { kind: "agent" } : wanted;
   const effective: View =
-    wanted.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : wanted;
+    asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
   const shownSection =
     effective.kind === "section" ? sections.find((section) => section.id === effective.id) : undefined;
 
@@ -904,7 +909,7 @@ export function AppShell({
       selectedId={selectedId}
       onSelectionChange={select}
       // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
-      footer={[agentItem, modulesItem, activityItem]}
+      footer={creator ? [agentItem, modulesItem, activityItem] : [agentItem]}
       workspace={
         <Sidebar.Workspace
           workspaces={spaceList(recent, snapshot).map((space) => ({ id: space.path, name: space.name }))}
@@ -955,17 +960,19 @@ export function AppShell({
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
-      {pageConversations?.sections.map((section) => (
-        <Sidebar.Section
-          key={section.reference}
-          id={`page-conversations:${section.reference}`}
-          title={section.title}
-          limit={PAGE_CONVERSATIONS_VISIBLE}
-          actions={[orderAction]}
-        >
-          {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
-        </Sidebar.Section>
-      ))}
+      {/* Les sections de conversations par page : profil créateur seulement (l’utilisateur n’a que Alfred). */}
+      {creator &&
+        pageConversations?.sections.map((section) => (
+          <Sidebar.Section
+            key={section.reference}
+            id={`page-conversations:${section.reference}`}
+            title={section.title}
+            limit={PAGE_CONVERSATIONS_VISIBLE}
+            actions={[orderAction]}
+          >
+            {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
+          </Sidebar.Section>
+        ))}
     </Sidebar>
   );
 

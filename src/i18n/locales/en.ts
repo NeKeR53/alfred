@@ -482,6 +482,7 @@ export const en: AlfredMessages = {
       spaceNotReread: "The workspace could not be reloaded",
       menuNotSaved: "The collapsed menu was not saved",
       orderNotSaved: "The conversation order was not saved",
+      profileNotSaved: "The profile was not saved",
       themeNotSaved: "The theme was not saved",
       recentNotSaved: "The recent workspaces were not saved",
     },
@@ -490,6 +491,14 @@ export const en: AlfredMessages = {
 
   settings: {
     title: "Settings",
+    profile: {
+      title: "Profile",
+      description: "What you see in Alfred.",
+      user: "User",
+      userDescription: "Alfred and your modules’ pages.",
+      creator: "Creator",
+      creatorDescription: "Also: Plugins and Activity, to build modules.",
+    },
     tabs: {
       todo: "To do",
       installed: "Installed modules",
