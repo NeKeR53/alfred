@@ -441,12 +441,19 @@ describe("conversations liées à un document de la page", () => {
     const bar = () => useAgentPageBars.getState().bars["docs/accueil"];
     await waitFor(() => expect(bar()?.actions.map((action) => action.id)).toContain("history"));
     expect(bar()?.actions.map((action) => action.id)).toEqual(["new", "history", "open", "archive", "rename"]);
-    act(() => bar()?.actions.find((action) => action.id === "new")?.onPress?.());
-    act(() => bar()?.actions.find((action) => action.id === "history")?.onPress?.());
+    act(() =>
+      bar()
+        ?.actions.find((action) => action.id === "new")
+        ?.onPress?.(),
+    );
+    act(() =>
+      bar()
+        ?.actions.find((action) => action.id === "history")
+        ?.onPress?.(),
+    );
     const dialog = await screen.findByRole("dialog", { name: "Conversations de la page" });
     await userEvent.click(await within(dialog).findByRole("row", { name: /Titre b1/ }));
     expect(actions).toEqual([{ create: true }, { open: "b1", document: "notes/b.md" }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
-

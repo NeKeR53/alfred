@@ -73,7 +73,9 @@ export async function createPageConversation(identity: FrameIdentity, params: Re
   const suggestions = Array.isArray(spec.suggestions) ? spec.suggestions.map(String).slice(0, 4) : [];
   const document = params.document === undefined ? undefined : pageDocumentOf(params.document);
   if (params.document !== undefined && !document)
-    throw new AlfredError({ message: "Le document d’une conversation demande un identifiant (`id`, 200 caractères au plus)." });
+    throw new AlfredError({
+      message: "Le document d’une conversation demande un identifiant (`id`, 200 caractères au plus).",
+    });
   const conversation = useAgents.getState().create({
     provider: choice.provider,
     model: choice.model,
@@ -304,10 +306,22 @@ function SlotConversation({
   return (
     <>
       {history ? (
-        <Modal isOpen onOpenChange={(open) => !open && setHistory(false)} title={t.agent.modulePage.pageConversations} size="lg">
+        <Modal
+          isOpen
+          onOpenChange={(open) => !open && setHistory(false)}
+          title={t.agent.modulePage.pageConversations}
+          size="lg"
+        >
           <SlotList
             identity={identity}
-            slot={{ ...slot, kind: "list", conversation: undefined, document: undefined, selected: id, canCreate: false }}
+            slot={{
+              ...slot,
+              kind: "list",
+              conversation: undefined,
+              document: undefined,
+              selected: id,
+              canCreate: false,
+            }}
             onAction={(action) => {
               setHistory(false);
               onAction(action);
@@ -316,36 +330,38 @@ function SlotConversation({
         </Modal>
       ) : null}
       <AgentChat
-      conversation={conversation}
-      title={t.agent.conversation}
-      actions={actions}
-      header={!topbar}
-      git={git}
-      loading={!ready || !conversation}
-      loadError={Boolean(loadError)}
-      onRetryLoad={() => void load()}
-      renaming={renaming}
-      onRenamingChange={setRenaming}
-      shown={shown}
-      quiet
-      embedded={slot.fill ? "page" : "container"}
-      placeholder={t.agent.modulePage.placeholder}
-      alerts={problem ? <EmptyState size="compact" title={t.agent.slot.folderToGrant} description={problem} /> : alert}
-      empty={
-        <EmptyState
-          title={conversation?.origin?.title ?? t.agent.conversation}
-          description={t.agent.modulePage.askQuestion}
-          suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
-            id: String(index),
-            label: text,
-            onPress: () =>
-              void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
-                notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
-              ),
-          }))}
-        />
-      }
-    />
+        conversation={conversation}
+        title={t.agent.conversation}
+        actions={actions}
+        header={!topbar}
+        git={git}
+        loading={!ready || !conversation}
+        loadError={Boolean(loadError)}
+        onRetryLoad={() => void load()}
+        renaming={renaming}
+        onRenamingChange={setRenaming}
+        shown={shown}
+        quiet
+        embedded={slot.fill ? "page" : "container"}
+        placeholder={t.agent.modulePage.placeholder}
+        alerts={
+          problem ? <EmptyState size="compact" title={t.agent.slot.folderToGrant} description={problem} /> : alert
+        }
+        empty={
+          <EmptyState
+            title={conversation?.origin?.title ?? t.agent.conversation}
+            description={t.agent.modulePage.askQuestion}
+            suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
+              id: String(index),
+              label: text,
+              onPress: () =>
+                void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
+                  notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
+                ),
+            }))}
+          />
+        }
+      />
     </>
   );
 }

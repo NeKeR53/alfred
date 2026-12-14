@@ -126,6 +126,7 @@ export function useDocumentConversation(
     if (!current.document) return undefined;
     return (await agents.create(current.spec, { document: current.document })).id;
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: seul le document choisit la conversation.
   useEffect(() => {
     if (id === undefined) return;
     let active = true;
@@ -154,7 +155,6 @@ export function useDocumentConversation(
       active = false;
       stop();
     };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: seul le document choisit la conversation.
   }, [id]);
   const shown = state.document === id ? state : {};
   return {
