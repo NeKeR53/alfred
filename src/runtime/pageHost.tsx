@@ -494,7 +494,16 @@ window.addEventListener("error", (event) => {
   if (!event.error && Date.now() - reportedAt < 1000) return;
   report("runtime", event.error ?? event.message);
 });
-window.addEventListener("unhandledrejection", (event) => report("runtime", event.reason));
+window.addEventListener("unhandledrejection", (event) => {
+  // Un accès que l’utilisateur a refusé (lien, client…) est sa réponse, pas une panne de la page : il reste dans la
+  // console de la page, sans la marquer en erreur.
+  const detail = (event.reason as { detail?: { refused?: unknown } } | null)?.detail;
+  if (detail?.refused === true) {
+    console.warn(event.reason instanceof Error ? event.reason.message : String(event.reason));
+    return;
+  }
+  report("runtime", event.reason);
+});
 // Le contexte complet (accent compris) arrive dès que la coquille répond.
 void request<ShellContext>("shell.context").then(applyTheme, () => undefined);
 

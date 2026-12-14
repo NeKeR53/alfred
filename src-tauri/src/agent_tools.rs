@@ -2411,6 +2411,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                     }
                 }
             };
+            // Seule compte la console de cet essai : une erreur plus ancienne (un clic de l’utilisateur, un essai
+            // d’hier) n’est pas un défaut de la page telle qu’elle est maintenant.
+            let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64);
             let mut shot_args = json!({ "page": reference, "fullPage": true, "examples": opt_arg::<bool>(args, "examples")?.unwrap_or(false) });
             if let Some(selection) = args.get("selection") {
                 shot_args["selection"] = selection.clone();
@@ -2426,7 +2429,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let press = state.ask_ui("agent:pagePress", press_args, Duration::from_secs(20)).await;
             // Après la capture et l’essai, la page a tourné : ses erreurs et alertes de console sont fraîches.
             let logs = state
-                .ask_ui("agent:pageLogs", json!({ "page": reference, "levels": ["error", "warn"], "limit": 20 }), Duration::from_secs(5))
+                .ask_ui("agent:pageLogs", json!({ "page": reference, "levels": ["error", "warn"], "limit": 20, "since": since }), Duration::from_secs(5))
                 .await
                 .unwrap_or(Value::Array(Vec::new()));
             let has_logs = logs.as_array().is_some_and(|entries| !entries.is_empty());

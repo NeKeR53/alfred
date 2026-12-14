@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addFrameConsole, addFrameErrorLog, addFrameLog, frameLogs, MAX_TEXT, readFrameLogs } from "./frameLogs";
 
 describe("journal des pages", () => {
@@ -31,5 +31,21 @@ describe("journal des pages", () => {
     const entries = readFrameLogs({ page: "a/b", limit: 300 });
     expect(entries).toHaveLength(300);
     expect(entries.at(-1)?.text).toBe("399");
+  });
+
+  it("ne rend que les lignes écrites depuis un instant donné (verify lit son propre essai)", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      addFrameLog("perso/calendrier", "error", "Accès refusé : ancien clic");
+      vi.setSystemTime(2_000);
+      addFrameLog("perso/calendrier", "error", "erreur de l’essai");
+      expect(readFrameLogs({ page: "perso/calendrier", since: 2_000 }).map((entry) => entry.text)).toEqual([
+        "erreur de l’essai",
+      ]);
+      expect(readFrameLogs({ page: "perso/calendrier" })).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
