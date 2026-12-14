@@ -189,9 +189,9 @@ export const agent: typeof reference = {
   },
   composer: {
     autonomies: {
-      ask: "Free in its folders",
-      auto: "Full autonomy",
-      strict: "Approval for each action",
+      ask: "Ask outside its folders",
+      auto: "Never ask",
+      strict: "Always ask",
       workspace: "Only in its folder",
     },
     pageFolder: "Page folder",

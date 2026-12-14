@@ -35,7 +35,7 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   };
   expect(spawned.provider).toBe("claude");
   expect(spawned.cwd).toBe("/Users/lea/Maison");
-  // Libre dans ses dossiers : Rust le traduit en `acceptEdits` pour Claude Code.
+  // « Demander hors de ses dossiers » : Rust le traduit en `acceptEdits` pour Claude Code.
   expect(spawned.autonomy).toBe("ask");
   expect(String(spawned.instructions)).toContain("/Users/lea/Maison/AGENTS.md");
   const sent = backend.agent.written.find((message) => message.type === "user") as {

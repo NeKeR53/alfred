@@ -192,9 +192,9 @@ export const agent = {
   },
   composer: {
     autonomies: {
-      ask: "Libre dans ses dossiers",
-      auto: "Autonomie totale",
-      strict: "Accord à chaque action",
+      ask: "Demander hors de ses dossiers",
+      auto: "Ne jamais demander",
+      strict: "Toujours demander",
       workspace: "Seulement dans son dossier",
     },
     pageFolder: "Dossier de la page",

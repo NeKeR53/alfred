@@ -192,9 +192,9 @@ export const agent: typeof reference = {
   },
   composer: {
     autonomies: {
-      ask: "Libero nelle sue cartelle",
-      auto: "Autonomia totale",
-      strict: "Consenso a ogni azione",
+      ask: "Chiedere fuori dalle sue cartelle",
+      auto: "Non chiedere mai",
+      strict: "Chiedere sempre",
       workspace: "Solo nella sua cartella",
     },
     pageFolder: "Cartella della pagina",

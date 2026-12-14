@@ -192,9 +192,9 @@ export const agent: typeof reference = {
   },
   composer: {
     autonomies: {
-      ask: "Frei in seinen Ordnern",
-      auto: "Volle Autonomie",
-      strict: "Freigabe für jede Aktion",
+      ask: "Außerhalb seiner Ordner fragen",
+      auto: "Nie fragen",
+      strict: "Immer fragen",
       workspace: "Nur in seinem Ordner",
     },
     pageFolder: "Ordner der Seite",
