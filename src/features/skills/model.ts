@@ -39,7 +39,7 @@ export interface SkillRow {
   status: SkillStatus;
   skill: Skill;
   local: boolean;
-  /** Skill de l’espace actif : la valeur de l’interrupteur. */
+  /** Skill actif pour l’espace (de l’espace, ou du poste sans import) : la valeur de l’interrupteur. */
   active: boolean;
   /** Skill disponible dans un marketplace de skills, pas encore installé. */
   offer?: SkillOffer;
@@ -61,10 +61,10 @@ function row(skill: Skill, local: boolean): SkillRow {
         : skill.deliveredBy
           ? t.originModule(skill.deliveredBy)
           : t.originSpace,
-    status: local ? (skill.inSpace ? "Importé" : "Sur le poste") : skill.active ? "Actif" : "Inactif",
+    status: skill.active ? "Actif" : local ? (skill.inSpace ? "Importé" : "Sur le poste") : "Inactif",
     skill,
     local,
-    active: !local && skill.active,
+    active: skill.active,
   };
 }
 
@@ -94,16 +94,17 @@ export function skillsSummary(list: SkillsList): string[] {
  * l’interrupteur d’une case reste « en cours » jusque-là, puis montre la valeur du store (revenue si refus).
  */
 export function toggleSkill(skill: Skill, next = !skill.active): Promise<void> {
-  return useSkills
-    .getState()
-    .setActive(skill.name, next)
-    .catch((error) => {
+  // Un skill du poste (il a l’origine d’un harnais) s’active par son dossier, sans import.
+  const store = useSkills.getState();
+  return (skill.origin === undefined ? store.setActive(skill.name, next) : store.setLocalActive(skill.dir, next)).catch(
+    (error) => {
       notify({
         title: next ? messages().skills.notActivated(skill.name) : messages().skills.notDeactivated(skill.name),
         description: errorMessage(error),
         tone: "error",
       });
-    });
+    },
+  );
 }
 
 /** Ouvre la fiche d’un skill de l’espace dans Plugins → Skills. */

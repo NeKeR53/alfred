@@ -91,11 +91,22 @@ export function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boole
     ];
   if (row.local)
     return [
+      // Actif pour l’espace sans import ; une fois importé, c’est la copie de l’espace qui s’active.
+      ...(skill.inSpace
+        ? []
+        : [
+            {
+              id: "toggle",
+              label: skill.active ? s.deactivate : s.activate,
+              icon: <Power {...icon} />,
+              primary: true,
+              onPress: () => toggleSkill(skill),
+            },
+          ]),
       {
         id: "import",
         label: s.importToSpace,
         icon: <Download {...icon} />,
-        primary: true,
         disabledReason: skill.inSpace ? s.alreadyInSpace : undefined,
         onPress: () => importLocalSkill(skill),
       },
@@ -282,7 +293,8 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         // Un skill disponible s’installe puis s’active ; désactiver ne désinstalle rien.
         onChange: (row, next) =>
           row.offer ? (next ? installAndActivate(row.offer) : undefined) : toggleSkill(row.skill, next),
-        isDisabled: (row) => row.local,
+        // Un skill du poste déjà importé s’active dans l’espace, par sa copie.
+        isDisabled: (row) => row.local && row.skill.inSpace,
       },
     },
   ];

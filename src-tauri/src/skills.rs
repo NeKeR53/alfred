@@ -48,7 +48,7 @@ pub struct Skill {
     pub dir: String,
     /// Chemin absolu de son `SKILL.md`.
     pub path: String,
-    /// Skill de l’espace : actif ou non. Toujours faux pour un skill du poste.
+    /// Actif pour l’espace : un skill de l’espace (par son nom) ou du poste (par son dossier, sans import).
     pub active: bool,
     /// Skill du poste : le harnais qui le lit (« Claude Code », « Codex », « Agents », « OpenCode »).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +101,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 "skills.setActive" => {
                     set_active(&space, &arg::<String>(&args, "name")?, arg(&args, "active")?)?;
+                    Ok((Value::Null, true))
+                }
+                "skills.setLocalActive" => {
+                    let dir = PathBuf::from(arg::<String>(&args, "dir")?);
+                    set_local_active(&space, &home, &dir, arg(&args, "active")?)?;
                     Ok((Value::Null, true))
                 }
                 "skills.remove" => {
@@ -250,6 +255,8 @@ fn shown_folder(root: &Path, home: &Option<PathBuf>) -> String {
 pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
     let in_space: HashSet<String> =
         space_skills(space).unwrap_or_default().into_iter().map(|skill| skill.name).collect();
+    let active: HashSet<String> =
+        space.manifest().map(|manifest| manifest.active_local_skills).unwrap_or_default().into_iter().collect();
     let mut seen = HashSet::new();
     let mut skills = Vec::new();
     for root in skill_roots(&space.root, home) {
@@ -271,6 +278,7 @@ pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
             skill.origin = Some(origin_of(&root).to_string());
             skill.folder = Some(shown_folder(&root, home));
             skill.in_space = in_space.contains(&import_name(&dir, &file));
+            skill.active = active.contains(&skill.dir);
             skills.push(skill);
             if skills.len() >= MAX_LISTED {
                 return skills;
@@ -427,6 +435,40 @@ pub fn set_active(space: &Space, name: &str, active: bool) -> AppResult<()> {
     space.write_manifest(&manifest)
 }
 
+/// Active ou désactive un skill du poste pour l’espace, sans l’importer : il reste dans son dossier (celui d’un
+/// harnais), et les agents d’Alfred le reçoivent dans leurs consignes comme un skill de l’espace.
+pub fn set_local_active(space: &Space, home: &Option<PathBuf>, dir: &Path, active: bool) -> AppResult<()> {
+    let dir = readable_dir(space, home, dir)?;
+    if dir.parent().and_then(|parent| parent.canonicalize().ok()) == space.root.join(SKILLS_DIR).canonicalize().ok() {
+        return Err(AppError::new("Ce skill est dans l’espace : il s’active par son nom."));
+    }
+    let key = dir.to_string_lossy().into_owned();
+    let mut manifest = space.manifest()?;
+    let present = manifest.active_local_skills.iter().any(|skill| *skill == key);
+    if present == active {
+        return Ok(());
+    }
+    if active {
+        manifest.active_local_skills.push(key);
+        manifest.active_local_skills.sort();
+    } else {
+        manifest.active_local_skills.retain(|skill| *skill != key);
+    }
+    space.write_manifest(&manifest)
+}
+
+/// Skills actifs pour l’espace : ceux de l’espace, puis ceux du poste activés sans import (un nom déjà dans
+/// l’espace n’est pas repris).
+fn active_skills(space: &Space) -> AppResult<Vec<Skill>> {
+    let mut active: Vec<Skill> = space_skills(space)?.into_iter().filter(|skill| skill.active).collect();
+    let names: HashSet<String> = active.iter().map(|skill| skill.name.clone()).collect();
+    let home = crate::dispatch::home_dir();
+    active.extend(
+        local_skills(space, &home).into_iter().filter(|skill| skill.active && !names.contains(&skill.name)),
+    );
+    Ok(active)
+}
+
 /// Retire un skill de l’espace : son dossier part à la corbeille du système, d’où il se récupère. Un skill APM se
 /// retire par APM (`skills_apm::remove`).
 pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
@@ -461,8 +503,7 @@ pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
 /// garde les comptes, les accords et le journal ; l’agent ne lance pas ses scripts.
 pub fn instructions(space_dir: &Path) -> Option<String> {
     let space = Space { root: space_dir.to_path_buf() };
-    let active: Vec<Skill> =
-        space_skills(&space).ok()?.into_iter().filter(|skill| skill.active).take(MAX_IN_INSTRUCTIONS).collect();
+    let active: Vec<Skill> = active_skills(&space).ok()?.into_iter().take(MAX_IN_INSTRUCTIONS).collect();
     if active.is_empty() {
         return None;
     }
@@ -518,9 +559,9 @@ const SCRIPT_DEPTH: usize = 4;
 /// là au lancement de la session comptent (`.py`, `.sh`, `.ps1`), pas un dossier entier.
 pub fn classic_scripts(space_dir: &Path) -> Vec<String> {
     let space = Space { root: space_dir.to_path_buf() };
-    let Ok(skills) = space_skills(&space) else { return Vec::new() };
+    let Ok(skills) = active_skills(&space) else { return Vec::new() };
     let mut scripts = Vec::new();
-    for skill in skills.iter().filter(|skill| skill.active && skill.modules.is_empty()) {
+    for skill in skills.iter().filter(|skill| skill.modules.is_empty()) {
         let mut found = Vec::new();
         collect_scripts(Path::new(&skill.dir), 0, &mut found);
         found.sort();
@@ -765,6 +806,24 @@ mod tests {
         assert!(!is_script_command(&format!("python3 {relire}x"), &scripts, cwd));
         assert!(!is_script_command("python3 skills/carnet/scripts/ajouter.py", &scripts, cwd));
         assert!(!is_script_command("python3 -c 'print(1)'", &scripts, cwd));
+    }
+
+    #[test]
+    fn a_skill_of_the_machine_is_activated_without_import_and_reaches_the_instructions() {
+        let (_tmp, space) = space();
+        let home = Some(space.root.join("maison"));
+        write_skill(&space.root.join("maison/.claude/skills/relire"), "relire", "Relit un texte");
+        let dir = space.root.join("maison/.claude/skills/relire");
+        assert!(!local_skills(&space, &home)[0].active);
+        set_local_active(&space, &home, &dir, true).unwrap();
+        assert!(local_skills(&space, &home)[0].active);
+        assert_eq!(space.manifest().unwrap().active_local_skills.len(), 1);
+        // Un dossier qu’aucun harnais ne lit est refusé.
+        write_skill(&space.root.join("ailleurs/relire"), "relire", "Ailleurs");
+        assert!(set_local_active(&space, &home, &space.root.join("ailleurs/relire"), true).is_err());
+        set_local_active(&space, &home, &dir, false).unwrap();
+        assert!(!local_skills(&space, &home)[0].active);
+        assert!(space.manifest().unwrap().active_local_skills.is_empty());
     }
 
     #[test]

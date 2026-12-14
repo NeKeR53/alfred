@@ -289,6 +289,7 @@
   "Ce PDF n’a pas pu être lu : {error}": "This PDF could not be read: {error}",
   "Ce PDF n’a pas pu être lu.": "This PDF could not be read.",
   "Ce programme ne répond pas comme APM : {0}": "This program does not respond like APM: {0}",
+  "Ce skill est dans l’espace : il s’active par son nom.": "This skill is in the workspace: activate it by its name.",
   "Ce skill est déjà dans l’espace de travail.": "This skill is already in the workspace.",
   "Ce skill est trop gros pour être importé : {MAX_IMPORT_FILES} fichiers et 1 Go au plus.": "This skill is too large to import: {MAX_IMPORT_FILES} files and 1 GB at most.",
   "Ce suivi n’attend plus rien.": "This tracking is no longer waiting for anything.",

@@ -289,6 +289,7 @@
   "Ce PDF n’a pas pu être lu : {error}": "Non è stato possibile leggere questo PDF: {error}",
   "Ce PDF n’a pas pu être lu.": "Non è stato possibile leggere questo PDF.",
   "Ce programme ne répond pas comme APM : {0}": "Questo programma non risponde come APM: {0}",
+  "Ce skill est dans l’espace : il s’active par son nom.": "Questo skill è nello spazio di lavoro: attivalo con il suo nome.",
   "Ce skill est déjà dans l’espace de travail.": "Questo skill è già nello spazio di lavoro.",
   "Ce skill est trop gros pour être importé : {MAX_IMPORT_FILES} fichiers et 1 Go au plus.": "Questo skill è troppo grande per essere importato: al massimo {MAX_IMPORT_FILES} file e 1 GB.",
   "Ce suivi n’attend plus rien.": "Questo monitoraggio non attende più nulla.",

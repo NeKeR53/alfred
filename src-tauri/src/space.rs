@@ -41,6 +41,10 @@ pub struct SpaceManifest {
     /// Skills de l’espace (`skills/<nom>/`) que les agents reçoivent dans leurs consignes. Un skill absent est inactif.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub active_skills: Vec<String>,
+    /// Skills du poste (`~/.claude/skills/…`, dossiers lus par les harnais) actifs pour l’espace, par leur dossier
+    /// absolu : activés sans être importés.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active_local_skills: Vec<String>,
 }
 
 /// Clé d’un compte dans `account_pages`.

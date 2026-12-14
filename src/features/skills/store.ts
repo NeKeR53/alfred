@@ -59,6 +59,8 @@ interface SkillsState {
   updatedAt: number | undefined;
   load: () => Promise<void>;
   setActive: (name: string, active: boolean) => Promise<void>;
+  /** Skill du poste (dossier d’un harnais) : actif pour l’espace sans être importé. */
+  setLocalActive: (dir: string, active: boolean) => Promise<void>;
 }
 
 let request = 0;
@@ -86,6 +88,20 @@ export const useSkills = create<SkillsState>((set) => ({
     set((state) => ({ list: flip(active)(state.list) }));
     try {
       await invoke("skills.setActive", { name, active });
+    } catch (error) {
+      set((state) => ({ list: flip(!active)(state.list) }));
+      throw error;
+    }
+  },
+  setLocalActive: async (dir, active) => {
+    const flip = (value: boolean) => (list: SkillsList | undefined) =>
+      list && {
+        ...list,
+        local: list.local.map((skill) => (skill.dir === dir ? { ...skill, active: value } : skill)),
+      };
+    set((state) => ({ list: flip(active)(state.list) }));
+    try {
+      await invoke("skills.setLocalActive", { dir, active });
     } catch (error) {
       set((state) => ({ list: flip(!active)(state.list) }));
       throw error;

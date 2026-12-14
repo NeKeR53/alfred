@@ -80,7 +80,7 @@ beforeEach(() => {
         files: [{ path: "scripts/build.py", size: 2048 }],
         complete: true,
       };
-    if (command === "skills.setActive") return null;
+    if (command === "skills.setActive" || command === "skills.setLocalActive") return null;
     throw new Error(`Commande inattendue : ${command}`);
   });
 });
@@ -94,8 +94,16 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
   expect(within(space).getByRole("switch", { name: "Activer pptx-maison" })).toBeChecked();
   const local = within(grid).getByRole("row", { name: /relire/ });
   expect(local).toHaveTextContent("Claude Code · ~/.claude/skills");
-  // Un skill du poste s’importe d’abord : son interrupteur est grisé.
-  expect(within(local).getByRole("switch", { name: "Activer relire" })).toBeDisabled();
+  // Un skill du poste (global) s’active pour l’espace sans import, par son dossier.
+  const localSwitch = within(local).getByRole("switch", { name: "Activer relire" });
+  expect(localSwitch).toBeEnabled();
+  await user.click(localSwitch);
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === "skills.setLocalActive")?.args).toEqual({
+      dir: "/Users/lea/.claude/skills/relire",
+      active: true,
+    }),
+  );
   await user.click(space);
   const card = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(card).findByRole("heading", { name: "Utilisation" })).toBeInTheDocument();
