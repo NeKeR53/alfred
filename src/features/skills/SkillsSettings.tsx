@@ -96,6 +96,7 @@ export function useSkillsSections(): SettingsSection[] {
           selectionMode="none"
           renderCell={cell}
           rowDescription={description}
+          rowDescriptionPlacement="inline"
           onAction={(id) => openSkill(String(id).replace(/^space:/, ""))}
           cellSwitch={activeSwitch(t)}
         />
@@ -115,6 +116,7 @@ export function useSkillsSections(): SettingsSection[] {
           selectionMode="none"
           renderCell={cell}
           rowDescription={description}
+          rowDescriptionPlacement="inline"
           rowActions={(row) =>
             row.skill.inSpace
               ? []
