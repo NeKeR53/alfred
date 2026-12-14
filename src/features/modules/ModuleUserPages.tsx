@@ -652,9 +652,12 @@ function EntryRows({
   const t = useT();
   const items = useMemo(() => section.pages.map((page) => ({ id: page.reference, page })), [section.pages]);
   const removable = !section.pages.some((page) => page.module !== module.id);
+  // Une page à un seul onglet tient sur une ligne : l’onglet porte le même nom, le répéter dessous ferait doublon.
+  const only = section.pages.length === 1 ? section.pages[0] : undefined;
   const facts = [
     section.hidden ? t.modules.userPages.pageHidden : null,
-    section.pages.length > 1 ? t.modules.userPages.tabCount(section.pages.length) : null,
+    only?.panel ? t.modules.userPages.withPanel(only.panel.title) : null,
+    only?.waiting ?? null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -669,6 +672,7 @@ function EntryRows({
         }
         description={facts || undefined}
       >
+        {only ? accountsOf(only) : null}
         <RowMenu
           label={t.modules.userPages.pageActions(section.label)}
           items={[
@@ -709,72 +713,75 @@ function EntryRows({
           ]}
         />
       </PageLine>
-      <SortableList
-        nested
-        divided={false}
-        label={t.modules.userPages.tabsOf(section.label)}
-        items={items}
-        itemLabel={({ page }) => t.modules.userPages.tabItem(page.title)}
-        onReorder={(order, moved) =>
-          applied(applyLayoutChange((current) => reorderTabs(current, section.id, order, moved)))
-        }
-        renderItem={({ page }, { handle, index: position }) => (
-          <PageLine
-            title={
-              <SocleStack as="span" direction="row" gap={4}>
-                {handle}
-                <TabTitle page={page} />
-              </SocleStack>
-            }
-            description={
-              [
-                page.hidden ? t.modules.userPages.tabHidden : null,
-                page.panel ? t.modules.userPages.withPanel(page.panel.title) : null,
-                page.waiting ?? null,
-              ]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
-          >
-            {accountsOf(page)}
-            <RowMenu
-              label={t.modules.userPages.tabActions(page.title)}
-              items={[
-                {
-                  label: t.modules.userPages.rename,
-                  run: () => onDialog({ kind: "rename", target: page.reference, initial: page.title, what: "tab" }),
-                },
-                {
-                  label: page.hidden ? t.modules.userPages.show : t.modules.userPages.hide,
-                  run: () => void applyLayoutChange((current) => setPageHidden(current, page.reference, !page.hidden)),
-                },
-                {
-                  label: t.modules.userPages.moveUp,
-                  disabled: position === 0,
-                  run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, -1)),
-                },
-                {
-                  label: t.modules.userPages.moveDown,
-                  disabled: position === section.pages.length - 1,
-                  run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, 1)),
-                },
-                ...(page.module === module.id
-                  ? [
-                      {
-                        label: t.modules.userPages.removeTab,
-                        run: () =>
-                          void act(t.modules.userPages.tabNotRemoved, async () => {
-                            await userPages.remove(page.reference);
-                            notify({ title: t.modules.userPages.tabRemoved(page.title), tone: "success" });
-                          }),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          </PageLine>
-        )}
-      />
+      {only ? null : (
+        <SortableList
+          nested
+          divided={false}
+          label={t.modules.userPages.tabsOf(section.label)}
+          items={items}
+          itemLabel={({ page }) => t.modules.userPages.tabItem(page.title)}
+          onReorder={(order, moved) =>
+            applied(applyLayoutChange((current) => reorderTabs(current, section.id, order, moved)))
+          }
+          renderItem={({ page }, { handle, index: position }) => (
+            <PageLine
+              title={
+                <SocleStack as="span" direction="row" gap={4}>
+                  {handle}
+                  <TabTitle page={page} />
+                </SocleStack>
+              }
+              description={
+                [
+                  page.hidden ? t.modules.userPages.tabHidden : null,
+                  page.panel ? t.modules.userPages.withPanel(page.panel.title) : null,
+                  page.waiting ?? null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            >
+              {accountsOf(page)}
+              <RowMenu
+                label={t.modules.userPages.tabActions(page.title)}
+                items={[
+                  {
+                    label: t.modules.userPages.rename,
+                    run: () => onDialog({ kind: "rename", target: page.reference, initial: page.title, what: "tab" }),
+                  },
+                  {
+                    label: page.hidden ? t.modules.userPages.show : t.modules.userPages.hide,
+                    run: () =>
+                      void applyLayoutChange((current) => setPageHidden(current, page.reference, !page.hidden)),
+                  },
+                  {
+                    label: t.modules.userPages.moveUp,
+                    disabled: position === 0,
+                    run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, -1)),
+                  },
+                  {
+                    label: t.modules.userPages.moveDown,
+                    disabled: position === section.pages.length - 1,
+                    run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, 1)),
+                  },
+                  ...(page.module === module.id
+                    ? [
+                        {
+                          label: t.modules.userPages.removeTab,
+                          run: () =>
+                            void act(t.modules.userPages.tabNotRemoved, async () => {
+                              await userPages.remove(page.reference);
+                              notify({ title: t.modules.userPages.tabRemoved(page.title), tone: "success" });
+                            }),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </PageLine>
+          )}
+        />
+      )}
     </section>
   );
 }

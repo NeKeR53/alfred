@@ -14,6 +14,7 @@ export const functions: typeof reference = {
   tags: {
     toValidate: "Por validar",
     fromModule: "Módulo",
+    unused: "Ninguna página",
     fromSkill: (skill: string) => `Skill ${skill}`,
     fromAgent: "Guardado por el agente",
     write: "Escritura",
@@ -67,6 +68,14 @@ export const functions: typeof reference = {
     "Estas pruebas modifican de verdad el servicio (creación, comentario, cambio de estado…), sobre los destinos que ha indicado. Solo se lanzan una vez, ahora.",
   launch: "Lanzar",
   verifyTitle: (module: string) => `Verificar las funciones de ${module}`,
+  verifyIntro: (count: number) =>
+    `Alfred ejecuta ${plural(count, "la prueba declarada", `las ${count} pruebas declaradas`)} por estas funciones, una tras otra. Nada que hacer: solo leen, no cambian nada en el servicio.`,
+  verifyIntroWrites: (count: number) =>
+    `Alfred ejecuta ${plural(count, "la prueba declarada", `las ${count} pruebas declaradas`)} por estas funciones. Las lecturas empiezan enseguida. Para las escrituras: indique un objetivo de prueba y luego « Lanzar las escrituras ».`,
+  verifyProgress: "Progreso",
+  readsHint: "Lanzadas al abrir: no cambian nada en el servicio.",
+  writesStartedHint: "Lanzadas con su acuerdo, sobre los objetivos indicados.",
+  outputsHint: "Lo que devolvió la función, para entender el fallo.",
   launchWrites: "Lanzar las escrituras",
   progress: (passed: number, failed: number) =>
     `Verificación en curso: ${passed} ${plural(passed, "superada", "superadas")}, ${failed} con fallo.`,

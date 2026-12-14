@@ -73,13 +73,15 @@ function isScript(fn: ResolvedFunction): boolean {
 }
 
 /** Étiquettes d’une fonction : sa provenance, puis ce qui mérite l’attention (langage d’un script, écriture, tests, état). */
-function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined): SettingTag[] {
+function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined, unused?: boolean): SettingTag[] {
   const t = messages().functions.tags;
   // D’où vient la fonction : le module.json, le skill du module, ou un script gardé par l’agent.
   const tags: SettingTag[] = [
     { label: fn.kept ? t.fromAgent : fn.skill ? t.fromSkill(fn.skill) : t.fromModule, tone: "neutral" },
   ];
   if (fn.kept === "toValidate") tags.push({ label: t.toValidate, tone: "warning" });
+  // Indicateur léger : aucune page du module ne l’appelle (elle reste offerte à l’agent).
+  if (unused) tags.push({ label: t.unused, tone: "neutral" });
   if (isScript(fn)) tags.push({ label: RUNTIME_LABELS[fn.runtime], tone: "neutral" });
   if (fn.effect !== "read") tags.push({ label: t.write, tone: "neutral" });
   const state = stateOf(fn);
@@ -110,7 +112,15 @@ export function functionRow(
     tests,
     onTry,
     onRemove,
-  }: { readOnly: boolean; tests?: FunctionTests; onTry: () => void; onRemove: () => Promise<void> },
+    unused,
+  }: {
+    readOnly: boolean;
+    tests?: FunctionTests;
+    /** Aucune page du module ne l’appelle. */
+    unused?: boolean;
+    onTry: () => void;
+    onRemove: () => Promise<void>;
+  },
 ): ItemSetting {
   const t = messages().functions;
   const errors = fn.errors.map((error) =>
@@ -130,7 +140,7 @@ export function functionRow(
     ]
       .filter(Boolean)
       .join(" "),
-    tags: tagsOf(fn, tests),
+    tags: tagsOf(fn, tests, unused),
     actions: [
       ...(fn.kept === "toValidate"
         ? [{ id: "accept", label: t.accept, isDisabled: stateOf(fn) !== "ready", onPress: () => void acceptKept(fn) }]

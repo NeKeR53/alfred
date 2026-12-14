@@ -46,6 +46,18 @@ pub struct SkillLink {
     pub problems: Vec<String>,
     /// Avertissements (`check`, sans bloquer) : script `kernel` qui ne se lance pas seul hors d’Alfred.
     pub warnings: Vec<String>,
+    /// Fonctions décrites par le skill mais refusées → la raison (la même phrase que dans `problems`).
+    pub refused: BTreeMap<String, String>,
+    /// Le skill a un `alfred.skill.json` lisible.
+    pub described: bool,
+}
+
+impl SkillLink {
+    /// Une fonction du skill refusée : signalée par `check`, et gardée avec sa raison pour la vue Création.
+    fn refuse(&mut self, id: &str, reason: String) {
+        self.problems.push(reason.clone());
+        self.refused.insert(id.to_string(), reason);
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -260,7 +272,10 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     let declared = match fs::read_to_string(&path) {
         Err(_) => SkillManifest::default(),
         Ok(text) => match serde_json::from_str::<SkillManifest>(&text) {
-            Ok(declared) => declared,
+            Ok(declared) => {
+                link.described = true;
+                declared
+            }
             Err(error) => {
                 link.problems.push(format!("{SKILL_MANIFEST} du skill « {name} » illisible : {error}"));
                 SkillManifest::default()
@@ -275,24 +290,24 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     for SkillFunction { mut decl, file } in declared.functions {
         let id = decl.id.clone();
         if !valid_id(&id) {
-            link.problems.push(format!("Skill « {name} » : identifiant de fonction invalide « {id} »."));
+            link.refuse(&id, format!("Skill « {name} » : identifiant de fonction invalide « {id} »."));
             continue;
         }
         if !decl.runtime.is_script() {
-            link.problems.push(format!(
+            link.refuse(&id, format!(
                 "Skill « {name} », fonction « {id} » : `runtime` bash, pwsh ou python attendu (une fonction de skill est un script)."
             ));
             continue;
         }
         if manifest.functions.iter().any(|existing| existing.id == id) {
-            link.problems.push(format!(
+            link.refuse(&id, format!(
                 "Skill « {name} », fonction « {id} » : le module déclare déjà une fonction de ce nom, c’est la sienne qui compte."
             ));
             continue;
         }
         let relative = file.unwrap_or_else(|| format!("scripts/{id}.{}", decl.runtime.extension()));
         let Some(script) = inside(&dir, &relative) else {
-            link.problems.push(format!(
+            link.refuse(&id, format!(
                 "Skill « {name} », fonction « {id} » : `file` doit rester dans le dossier du skill (« {relative} »)."
             ));
             continue;
@@ -608,12 +623,56 @@ pub fn bundle_warning(space: &Space, module: &str) -> Option<String> {
 
 /// Skill du module pour sa fiche : son nom et ce qu’il faut savoir (`check` et avertissement de livraison).
 pub fn overview(space: &Space, module: &str) -> Value {
-    let Some(name) = module_skill(space, module) else { return Value::Null };
-    let mut problems = space.module(module).map(|manifest| problems(&manifest)).unwrap_or_default();
-    problems.extend(bundle_warning(space, module));
+    match space.module(module) {
+        Ok(manifest) => overview_of(space, &manifest),
+        Err(_) => Value::Null,
+    }
+}
+
+/// `overview`, avec le manifeste déjà lu.
+pub fn overview_of(space: &Space, manifest: &ModuleManifest) -> Value {
+    let Some(name) = manifest.skill.clone() else { return Value::Null };
+    let mut problems = problems(manifest);
+    problems.extend(bundle_warning(space, &manifest.id));
     // Module installé : d’où vient le skill qu’il a livré, tel que l’auteur l’a publié.
-    let source = delivered_source(&space.module_dir(module)).and_then(|source| source_text(&source));
-    serde_json::json!({ "name": name, "problems": problems, "source": source })
+    let source = delivered_source(&space.module_dir(&manifest.id)).and_then(|source| source_text(&source));
+    let functions = skill_functions(manifest);
+    // Le skill a-t-il un `alfred.skill.json` lisible ? Sans lui, ses scripts ne deviennent pas des fonctions.
+    let described = manifest.skill_link.as_ref().is_some_and(|link| link.described);
+    serde_json::json!({ "name": name, "problems": problems, "source": source, "functions": functions, "described": described })
+}
+
+/// Toutes les fonctions que le skill du module expose, pour la vue Création : celles que le module a reçues
+/// (`exposed`), celles que le skill décrit mais qu’Alfred refuse (`refused`, avec la raison), et les scripts du skill
+/// (à sa racine ou dans `scripts/`) qu’aucun `alfred.skill.json` ne décrit (`undescribed`) : sans description, Alfred ne sait ni leur entrée ni leur
+/// effet, ils ne deviennent pas des fonctions. Lecture seule : rien n’est écrit dans le dossier du skill.
+pub fn skill_functions(manifest: &ModuleManifest) -> Vec<Value> {
+    let Some(link) = &manifest.skill_link else { return Vec::new() };
+    if link.dir.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let relative = |path: &Path| path.strip_prefix(&link.dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    let mut found: Vec<Value> = link
+        .files
+        .iter()
+        .map(|(id, file)| serde_json::json!({ "id": id, "file": relative(file), "state": "exposed" }))
+        .collect();
+    found.extend(link.refused.iter().map(|(id, reason)| serde_json::json!({ "id": id, "state": "refused", "reason": reason })));
+    let known: Vec<&PathBuf> = link.files.values().collect();
+    for script in crate::skills::scripts_of(&link.dir) {
+        // Les scripts d’appoint (`lib/`, sous-dossiers) ne sont pas des fonctions : seuls comptent ceux du skill et de
+        // son dossier `scripts/`.
+        let parent = script.parent().unwrap_or(&link.dir);
+        if known.contains(&&script) || (parent != link.dir && parent != link.dir.join("scripts")) {
+            continue;
+        }
+        let id = script.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
+        if link.refused.contains_key(&id) {
+            continue;
+        }
+        found.push(serde_json::json!({ "id": id, "file": relative(&script), "state": "undescribed" }));
+    }
+    found
 }
 
 #[cfg(test)]
@@ -900,5 +959,66 @@ mod tests {
         assert_eq!(written["skills"], json!(["meteo", "bonjour", "absent"]));
         assert!(written.get("functions").is_none_or(|functions| functions.as_array().is_some_and(Vec::is_empty)), "{written}");
     }
-}
 
+    /// Vue Création : toutes les fonctions du skill, celles que le module reçoit, celles qu’Alfred refuse (avec la
+    /// raison) et les scripts que rien ne décrit. Un skill sans `alfred.skill.json` n’expose aucune fonction : ses
+    /// scripts sont montrés, pas perdus.
+    #[test]
+    fn the_creation_view_lists_every_function_of_the_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
+        let skill = bonjour(&space.root);
+        fs::write(skill.join("scripts/compter.py"), "print(1)").unwrap();
+        fs::create_dir_all(skill.join("scripts/lib")).unwrap();
+        fs::write(skill.join("scripts/lib/outil.py"), "print(1)").unwrap();
+        fs::write(
+            skill.join(SKILL_MANIFEST),
+            json!({ "functions": [
+                { "id": "saluer", "runtime": "python" },
+                { "id": "ts", "runtime": "ts" }
+            ] })
+            .to_string(),
+        )
+        .unwrap();
+        module_on(&space, "bonjour");
+        let manifest = space.module("accueil").unwrap();
+        let listed = skill_functions(&manifest);
+        let state = |id: &str| listed.iter().find(|item| item["id"] == id).map(|item| item["state"].clone());
+        assert_eq!(state("saluer"), Some(json!("exposed")));
+        assert_eq!(state("ts"), Some(json!("refused")));
+        assert!(listed.iter().any(|item| item["id"] == "ts" && item["reason"].as_str().unwrap().contains("`runtime`")));
+        assert_eq!(state("compter"), Some(json!("undescribed")));
+        assert_eq!(state("outil"), None, "un script d’appoint n’est pas une fonction : {listed:?}");
+        let card = overview(&space, "accueil");
+        assert_eq!(card["described"], true);
+        assert_eq!(card["functions"].as_array().unwrap().len(), 3);
+
+        // Sans alfred.skill.json : aucune fonction exposée, les deux scripts montrés comme non décrits.
+        fs::remove_file(skill.join(SKILL_MANIFEST)).unwrap();
+        let card = overview(&space, "accueil");
+        assert_eq!(card["described"], false);
+        let states: Vec<_> = card["functions"].as_array().unwrap().iter().map(|item| item["state"].clone()).collect();
+        assert_eq!(states, [json!("undescribed"), json!("undescribed")]);
+    }
+
+    /// Le dossier d’un skill n’est jamais écrit par son module : lire le module, le réécrire, sa fiche, son état de
+    /// configuration, un dossier accordé ou un réglage de modèle laissent `skills/<nom>/` octet pour octet.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn configuring_a_module_never_writes_into_its_skill() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        let skill = bonjour(&space.root);
+        module_on(&space, "bonjour");
+        let before = crate::module_lock::dir_fingerprint(&skill);
+        let manifest = space.module("accueil").unwrap();
+        space.write_module(&manifest).unwrap();
+        space.snapshot().unwrap();
+        overview(&space, "accueil");
+        invoke(&state, "modules.overview", json!({})).await.unwrap();
+        invoke(&state, "modules.setup", json!({ "module": "accueil" })).await.unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _ = invoke(&state, "folders.grant", json!({ "module": "accueil", "path": elsewhere.path().to_string_lossy() })).await;
+        let _ = invoke(&state, "settings.set", json!({ "key": "modules.accueil.model", "value": "x" })).await;
+        assert_eq!(crate::module_lock::dir_fingerprint(&skill), before, "le dossier du skill a changé");
+    }
+}

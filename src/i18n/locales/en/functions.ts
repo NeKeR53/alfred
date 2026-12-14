@@ -14,6 +14,7 @@ export const functions: typeof reference = {
   tags: {
     toValidate: "To approve",
     fromModule: "Module",
+    unused: "No page",
     fromSkill: (skill: string) => `Skill ${skill}`,
     fromAgent: "Kept by the agent",
     write: "Write",
@@ -65,6 +66,14 @@ export const functions: typeof reference = {
     "These tests really change the service (creation, comment, status change…), on the targets you entered. They run only once, now.",
   launch: "Run",
   verifyTitle: (module: string) => `Check the functions of ${module}`,
+  verifyIntro: (count: number) =>
+    `Alfred runs the ${count} ${plural(count, "test", "tests")} declared by these functions, one after the other. Nothing to do: they only read, nothing changes in the service.`,
+  verifyIntroWrites: (count: number) =>
+    `Alfred runs the ${count} ${plural(count, "test", "tests")} declared by these functions. Reads start at once. For writes: enter a test target, then “Run the writes”.`,
+  verifyProgress: "Progress",
+  readsHint: "Started when the window opens: they change nothing in the service.",
+  writesStartedHint: "Run with your approval, on the targets you entered.",
+  outputsHint: "What the function returned, to understand the failure.",
   launchWrites: "Run the writes",
   progress: (passed: number, failed: number) => `Checking: ${passed} passed, ${failed} failed.`,
   result: (passed: number, failed: number, total: number) =>

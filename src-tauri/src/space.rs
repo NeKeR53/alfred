@@ -1114,6 +1114,37 @@ pub fn slug(text: &str) -> String {
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier
 /// écrit, ajouté ou retiré la change ; les données (base, fichiers déposés) sont rangées ailleurs et n’y entrent pas.
+/// Résumé de chaque module pour l’interface ; `code` donne l’empreinte du code d’un module.
+fn summaries(modules: &[ModuleManifest], hidden: &dyn Fn(&str) -> bool, code: impl Fn(&str) -> String) -> Vec<ModuleSummary> {
+    modules
+        .iter()
+        .map(|module| ModuleSummary {
+            id: module.id.clone(),
+            name: module.name.clone(),
+            version: module.version.clone(),
+            description: module.description.clone(),
+            read_only: module.read_only(),
+            origin: module.origin.clone(),
+            published: module.published.clone(),
+            hidden: hidden(&module.id),
+            requires: module.requires.clone(),
+            required_by: modules
+                .iter()
+                .filter(|other| other.requires_module(&module.id))
+                .map(|other| other.id.clone())
+                .collect(),
+            pages: module.pages.len(),
+            functions: module.functions.len(),
+            clients: module.clients.clone(),
+            webhooks: module.webhooks.clone(),
+            schedules: module.schedules.clone(),
+            setup: module.setup.clone(),
+            sync: module.sync.tables.clone(),
+            code: code(&module.id),
+        })
+        .collect()
+}
+
 pub fn code_fingerprint(dir: &Path) -> String {
     use std::hash::{Hash, Hasher};
     fn walk(dir: &Path, base: &Path, hasher: &mut std::collections::hash_map::DefaultHasher) {
@@ -1815,6 +1846,17 @@ impl Space {
     }
 
     /// Calcule la navigation affichée et l’état de compilation de chaque page et fonction.
+    /// Les modules seuls, comme `snapshot().modules`, sans résoudre les pages ni lire leur code : pour la liste des
+    /// modules (`modules.overview`), qui n’a besoin ni des pages ni de l’empreinte du code (`code` reste vide).
+    /// Rend aussi les manifestes lus, pour ne pas relire chaque module ensuite.
+    pub fn module_summaries(&self) -> AppResult<(Vec<ModuleSummary>, Vec<ModuleManifest>)> {
+        let manifest = self.manifest()?;
+        let modules: Vec<ModuleManifest> = self.module_ids().iter().filter_map(|id| self.module(id).ok()).collect();
+        let module_hidden =
+            |module: &str| manifest.layout.overrides.get(&module_key(module)).is_some_and(|o| o.hidden);
+        Ok((summaries(&modules, &module_hidden, |_| String::new()), modules))
+    }
+
     pub fn snapshot(&self) -> AppResult<Snapshot> {
         let manifest = self.manifest()?;
         let mut problems = Vec::new();
@@ -2072,33 +2114,7 @@ impl Space {
             accent: manifest.accent,
             sections,
             settings_pages,
-            modules: modules
-                .iter()
-                .map(|module| ModuleSummary {
-                    id: module.id.clone(),
-                    name: module.name.clone(),
-                    version: module.version.clone(),
-                    description: module.description.clone(),
-                    read_only: module.read_only(),
-                    origin: module.origin.clone(),
-                    published: module.published.clone(),
-                    hidden: module_hidden(&module.id),
-                    requires: module.requires.clone(),
-                    required_by: modules
-                        .iter()
-                        .filter(|other| other.requires_module(&module.id))
-                        .map(|other| other.id.clone())
-                        .collect(),
-                    pages: module.pages.len(),
-                    functions: module.functions.len(),
-                    clients: module.clients.clone(),
-                    webhooks: module.webhooks.clone(),
-                    schedules: module.schedules.clone(),
-                    setup: module.setup.clone(),
-                    sync: module.sync.tables.clone(),
-                    code: code_fingerprint(&self.module_dir(&module.id)),
-                })
-                .collect(),
+            modules: summaries(&modules, &module_hidden, |id| code_fingerprint(&self.module_dir(id))),
             functions,
             bindings: manifest.bindings,
             problems,

@@ -62,9 +62,29 @@ export interface ModuleOverview {
    * n’est pas celui livré avec le module (gardé tel quel). Absent pour un module sans skill.
    */
   /** Skill du module ; `source` : d’où vient la copie livrée avec un module installé (APM et sa version, ou l’espace de l’auteur). */
-  skill?: { name: string; problems: string[]; source?: string | null } | null;
+  skill?: {
+    name: string;
+    problems: string[];
+    source?: string | null;
+    /** Le skill a un `alfred.skill.json` lisible : sans lui, ses scripts ne deviennent pas des fonctions. */
+    described?: boolean;
+    /** Toutes les fonctions du skill : reçues par le module, refusées (avec la raison), ou scripts non décrits. */
+    functions?: SkillFunctionEntry[];
+  } | null;
+  /** Autres skills que l’agent de ses pages peut suivre (`skills` de module.json). */
+  skills?: string[];
   /** Le seul état montré dans la liste : le plus important. */
   status: { label: string; tone: StatusTone };
+}
+
+/** Une fonction du skill d’un module, telle que le cœur la voit (`skill_modules::skill_functions`). */
+export interface SkillFunctionEntry {
+  id: string;
+  /** Chemin du script dans le dossier du skill. */
+  file?: string;
+  state: "exposed" | "refused" | "undescribed";
+  /** Pour `refused` : pourquoi Alfred ne la prend pas. */
+  reason?: string;
 }
 
 /** Un module d’un marketplace, avec le marketplace qui le propose. */

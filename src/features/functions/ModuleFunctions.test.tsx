@@ -133,9 +133,9 @@ it("montre ce que le module fait avec un service, puis vérifie les lectures d�
     ),
   );
 
-  // Le titre porte le nombre de fonctions, la description les lectures, écritures et tests.
-  expect(screen.getByRole("heading", { name: "Ce que le module fait avec Jira (3)" })).toBeInTheDocument();
-  expect(screen.getByText("2 en lecture · 1 en écriture · 1 vérifiée, 2 à vérifier")).toBeInTheDocument();
+  // Le titre dit le groupe, sans compteur ; la description, l’état des tests.
+  expect(screen.getByRole("heading", { name: "Ce que le module fait avec Jira" })).toBeInTheDocument();
+  expect(screen.getByText("1 vérifiée, 2 à vérifier")).toBeInTheDocument();
   // Pastilles discrètes : seulement l’écriture et ce qui reste à vérifier, jamais « Lecture » ni « Vérifiée ».
   expect(screen.getAllByText("Écriture")).toHaveLength(1);
   expect(screen.queryByText("Lecture")).not.toBeInTheDocument();
@@ -144,15 +144,18 @@ it("montre ce que le module fait avec un service, puis vérifie les lectures d�
 
   await user.click(screen.getByRole("button", { name: "Vérifier : Ce que le module fait avec Jira" }));
   const dialog = await screen.findByRole("dialog");
+  // Une consigne en tête : ce qui est testé, et ce qu’il reste à faire pour les écritures.
+  expect(within(dialog).getByText(/Alfred lance les 3 tests déclarés.*indiquez une cible de test/)).toBeInTheDocument();
+  expect(within(dialog).getByRole("progressbar", { name: "Avancement" })).toBeInTheDocument();
   // Les deux lectures partent seules, l’une après l’autre ; l’écriture attend.
   await waitFor(() => expect(runs).toHaveLength(2));
   expect(runs.map((run) => [run.function, run.approved])).toEqual([
     ["jira/lister", false],
     ["jira/lire", false],
   ]);
-  await within(dialog).findByText("« key » est absent.");
+  await within(dialog).findByText(/« key » est absent\./);
   expect(within(dialog).getByText("Réussi")).toBeInTheDocument();
-  expect(within(dialog).getByText("Sortie reçue")).toBeInTheDocument();
+  expect(within(dialog).getAllByText("Sortie reçue").length).toBeGreaterThan(0);
 
   const launch = within(dialog).getByRole("button", { name: "Lancer les écritures" });
   expect(launch).toBeDisabled();

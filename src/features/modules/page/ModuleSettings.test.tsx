@@ -20,10 +20,12 @@ import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
 import { settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
+import { useOnboarding } from "../../setup/Onboarding";
 import { type Skill, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
+import { ModuleCreation } from "./ModuleCreation";
 import { useModulesPage } from "./open";
 
 /**
@@ -141,7 +143,7 @@ it("chaque module a son entrée dans le groupe « Modules » des Réglages, par 
   expect(crm.compareDocumentPosition(reunions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it("la page d’un module réunit son modèle d’IA, ses fonctionnalités d’IA, ses fonctions avec leur provenance et sa mise en route", async () => {
+it("la page d’un module ne montre que l’usage : modèle d’IA, fonctionnalités, dossiers et mise en route", async () => {
   const user = userEvent.setup();
   openModuleSettings("reunions");
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:reunions");
@@ -154,17 +156,16 @@ it("la page d’un module réunit son modèle d’IA, ses fonctionnalités d’I
   expect(await screen.findByText("Fonctionnalités d’IA")).toBeInTheDocument();
   expect(await screen.findByText("Transcription des réunions")).toBeInTheDocument();
   expect(screen.queryByText(/Réunions · Transcription/)).not.toBeInTheDocument();
+  expect(screen.getByText("Dossiers de l’ordinateur")).toBeInTheDocument();
 
-  // Chaque fonction dit d’où elle vient : le module, ou son skill.
-  expect(screen.getByText("Skill bonjour")).toBeInTheDocument();
-  expect(screen.getAllByText("Module").length).toBeGreaterThan(0);
+  // Rien de ce qui sert à fabriquer le module : ni fonctions, ni skill, ni pages.
+  expect(screen.queryByText("Skill bonjour")).not.toBeInTheDocument();
+  expect(screen.queryByText("resumer")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Pages" })).not.toBeInTheDocument();
 
-  // Mise en route et fiche dans Plugins, depuis la même page.
-  expect(screen.getByText("Skill et mise en route")).toBeInTheDocument();
-  await pressRowAction(user, "Fiche dans Plugins", "Ouvrir la fiche");
-  // Sans quitter les Réglages : la rubrique Modules installés, sur la fiche du module.
-  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:installed");
-  expect(useModulesPage.getState().installed).toBe("reunions");
+  // La mise en route, d’un bouton direct.
+  await pressRowAction(user, "Mise en route", "Configurer…");
+  expect(useOnboarding.getState().module).toBe("reunions");
 });
 
 it("un module sans fonctionnalité d’IA n’en montre pas la section", async () => {
@@ -174,7 +175,7 @@ it("un module sans fonctionnalité d’IA n’en montre pas la section", async (
   await waitFor(() => expect(screen.queryByText("Fonctionnalités d’IA")).not.toBeInTheDocument());
 });
 
-it("le skill livré par le module se donne à l’agent ou se retire, depuis la page du module", async () => {
+it("la vue Création montre les fonctions, toutes celles du skill, et le skill qui se donne à l’agent", async () => {
   const user = userEvent.setup();
   const calls: unknown[] = [];
   const base = vi.mocked(invoke).getMockImplementation();
@@ -183,25 +184,57 @@ it("le skill livré par le module se donne à l’agent ou se retire, depuis la 
       calls.push(args);
       return null;
     }
+    if (command === "functions.tests") return { functions: [] };
     return base?.(command, args as never);
   });
   useModules.setState({
-    overview: [{ module: "reunions", skill: { name: "bonjour", problems: [] } } as unknown as ModuleOverview],
+    overview: [
+      {
+        module: "reunions",
+        skills: ["presentation-interne"],
+        skill: {
+          name: "bonjour",
+          problems: [],
+          described: true,
+          functions: [
+            { id: "saluer", file: "scripts/saluer.py", state: "exposed" },
+            {
+              id: "ts",
+              state: "refused",
+              reason: "Skill « bonjour », fonction « ts » : `runtime` bash, pwsh ou python attendu.",
+            },
+            { id: "compter", file: "scripts/compter.py", state: "undescribed" },
+          ],
+        },
+      } as unknown as ModuleOverview,
+    ],
   });
   useSkills.setState({
     list: { space: [{ name: "bonjour", active: false, deliveredBy: "reunions" } as Skill], local: [] },
   });
-  openModuleSettings("reunions");
-  renderSettings();
-  expect(await screen.findByText("Pas donné à l’agent")).toBeInTheDocument();
+  const module = (useShell.getState().snapshot as Snapshot).modules[0];
+  renderWithSocle(<ModuleCreation module={module} onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog", { name: "Création · Réunions" });
+  const nav = within(dialog).getByRole("navigation", { name: "Rubriques des réglages" });
+
+  // Fonctions : chacune sur une ligne, avec sa provenance ; aucune page ne s’en sert, c’est dit sans bruit.
+  await user.click(within(nav).getByRole("button", { name: "Fonctions" }));
+  expect(await within(dialog).findByText("Skill bonjour")).toBeInTheDocument();
+  expect(within(dialog).getAllByText("Aucune page").length).toBe(2);
+  // Les fonctions du skill que le module n’a pas reçues, avec la raison.
+  expect(within(dialog).getByRole("heading", { name: "Pas reçues du skill bonjour" })).toBeInTheDocument();
+  expect(within(dialog).getByText("Refusée")).toBeInTheDocument();
+  expect(within(dialog).getByText(/`runtime` bash, pwsh ou python attendu/)).toBeInTheDocument();
+  expect(within(dialog).getByText("Non décrite")).toBeInTheDocument();
+  expect(within(dialog).getByText("scripts/compter.py")).toBeInTheDocument();
+
+  // Skills : celui du module, donné à l’agent ou non, puis les autres skills de ses pages.
+  await user.click(within(nav).getByRole("button", { name: "Skills" }));
+  expect(await within(dialog).findByText("Pas donné à l’agent")).toBeInTheDocument();
+  expect(within(dialog).getByText("Skill presentation-interne")).toBeInTheDocument();
   await pressRowAction(user, "Skill bonjour", "Donner à l’agent");
   expect(calls).toEqual([{ name: "bonjour", active: true }]);
-  expect(await screen.findByText("Donné à l’agent")).toBeInTheDocument();
-  await pressRowAction(user, "Skill bonjour", "Retirer à l’agent");
-  expect(calls).toEqual([
-    { name: "bonjour", active: true },
-    { name: "bonjour", active: false },
-  ]);
+  expect(await within(dialog).findByText("Donné à l’agent")).toBeInTheDocument();
 });
 
 it("la page d’un module donne des dossiers à l’agent de ses pages : ajout par le sélecteur du système, retrait", async () => {
@@ -275,6 +308,10 @@ it("les listes de Plugins sont dans les Réglages : une rubrique pleine par list
   // Un clic ouvre la fiche du module, dans la zone de droite de la rubrique.
   await waitFor(() => expect(useModulesPage.getState().installed).toBe("crm"));
   expect(await screen.findByRole("region", { name: "Panneau de droite" })).toBeInTheDocument();
+  // La fiche ouvre la vue Création du module.
+  await user.click(await screen.findByRole("button", { name: "Création…" }));
+  const creation = await screen.findByRole("dialog", { name: "Création · CRM" });
+  await user.click(within(creation).getByRole("button", { name: "Fermer" }));
   await user.click(within(nav).getByRole("button", { name: "Comptes et clés" }));
   await waitFor(() => expect(useModulesPage.getState().tab).toBe("accounts"));
 });
