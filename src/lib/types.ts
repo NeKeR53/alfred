@@ -25,6 +25,8 @@ export interface ResolvedPage {
   errors: Diagnostic[];
   uses: Uses;
   panel: ResolvedPage | null;
+  /** Page placée en panneau : son usage. Seul le détail (`detail`, par défaut) attend une sélection pour s’afficher. */
+  panelRole?: PanelRole;
   /** Instance du client que montre la page, dans une section par instance. */
   instance?: string | null;
   /** Besoin client dont la page suit les instances : le sien (`perInstance` de la page), sinon celui de sa section. */
@@ -38,6 +40,9 @@ export interface ResolvedPage {
   /** Page agent : rendue par la coquille, sans fichier TSX. */
   agent?: AgentPageDecl;
 }
+
+/** Usage du panneau de droite d’une page (`placement.role`, guides/page.md, « Le panneau de droite »). */
+export type PanelRole = "detail" | "assistant" | "tools" | "preview" | "activity";
 
 /** Champ `agent` d’une page dans `module.json` ; le cœur relit lui-même ce qui touche au périmètre. */
 export interface AgentPageDecl {

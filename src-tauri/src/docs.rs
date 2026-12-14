@@ -381,7 +381,10 @@ mod tests {
             "`examples: true`",
             "`compareWith`",
             "**Zones strictes, refusées par `check`**",
-            "**Le panneau de droite n’existe que s’il y a une sélection.**",
+            "**Le panneau de droite a un usage déclaré**",
+            "### Le panneau de droite",
+            "| `assistant` |",
+            "**Pas de panneau**",
         ] {
             assert!(page.contains(expected), "page.md n’a pas « {expected} »");
         }
@@ -394,7 +397,8 @@ mod tests {
             "**Une maquette ne crée rien**",
             "jamais plus de deux",
             "\"why\":",
-            "Par défaut, il n’existe pas",
+            "Son usage se déclare (`role`) et se choisit d’après le besoin",
+            "Un panneau de détail n’existe, avec son bouton, que quand la page a publié un élément choisi",
         ] {
             assert!(PLACEMENT.contains(expected), "PLACEMENT.md n’a pas « {expected} »");
         }

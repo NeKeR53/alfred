@@ -266,6 +266,49 @@ pub struct LayoutPlan {
     /// Composants demandés qui n’existent pas, avec le plus proche.
     #[serde(default)]
     pub missing: Vec<MissingComponent>,
+    /// Le panneau de droite de la page : son usage et pourquoi (ou `none`, et pourquoi la page n’en a pas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<PanelPlan>,
+}
+
+/// Usages du panneau de droite qu’un plan peut déclarer : ceux de `place_page` (`PanelRole`), et `none`.
+pub const PANEL_USES: [&str; 6] = ["detail", "assistant", "tools", "preview", "activity", "none"];
+
+/// Le panneau de droite déclaré par un plan : son usage, choisi d’après le besoin, et sa raison.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PanelPlan {
+    pub role: String,
+    pub reason: String,
+}
+
+impl PanelPlan {
+    /// Vérifie l’usage et exige sa raison.
+    pub fn check(role: &str, reason: Option<String>) -> Result<PanelPlan, String> {
+        let role = role.trim().to_lowercase();
+        if !PANEL_USES.contains(&role.as_str()) {
+            return Err(format!(
+                "Panneau « {role} » inconnu. Usages : {} (guides/page.md, « Le panneau de droite »).",
+                PANEL_USES.join(", ")
+            ));
+        }
+        let reason = reason.map(|reason| reason.trim().to_string()).filter(|reason| !reason.is_empty()).ok_or_else(|| {
+            format!("`panelReason` manque : dis en une phrase pourquoi le panneau est « {role} », d’après ce que l’utilisateur fait à côté du contenu.")
+        })?;
+        Ok(PanelPlan { role, reason })
+    }
+
+    /// Ce que le panneau montre et comment l’écrire, pour la composition rendue par `layout_plan`.
+    pub fn composition(&self) -> String {
+        let how = match self.role.as_str() {
+            "detail" => "Panneau de détail : les propriétés de l’élément choisi, un `Drawer` avec `header` et `sections` (`fields`). La page publie sa sélection (`shell.publish`) ; sans élément choisi, Alfred ne montre pas le panneau. `place_page` avec `role: \"detail\"` (le défaut).",
+            "assistant" => "Panneau assistant : une conversation d’agent sur ce que la page montre, `AgentConversation` dans le `content` d’une seule section de `Drawer` (avec `document` si la page publie l’objet ouvert). Il s’affiche sans sélection. `place_page` avec `role: \"assistant\"`.",
+            "tools" => "Panneau d’outils : les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage), un `Drawer` en sections, chaque réglage par l’action de sa ligne (menu, interrupteur, fenêtre). Il s’affiche sans sélection. `place_page` avec `role: \"tools\"`.",
+            "preview" => "Panneau d’aperçu : le rendu de ce que la page produit ou édite (`ArtifactPreview`, `DocumentViewer`, `Markdown`) dans le `content` d’une section de `Drawer`. Il s’affiche sans sélection. `place_page` avec `role: \"preview\"`.",
+            "activity" => "Panneau d’activité : l’historique, les commentaires ou le journal de ce que la page montre (`EventTimeline`, `List`, `LogViewer`) dans le `content` d’une section de `Drawer`. Il s’affiche sans sélection. `place_page` avec `role: \"activity\"`.",
+            _ => "Pas de panneau de droite : ne le place pas.",
+        };
+        format!("{how} Raison : {}", self.reason)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -290,7 +333,7 @@ impl LayoutPlan {
             .filter(|name| !name.is_empty() && !known.iter().any(|candidate| candidate == name))
             .map(|name| MissingComponent { closest: closest(&name).map(str::to_string), name })
             .collect();
-        Ok(LayoutPlan { main: main.trim().to_string(), secondary, recipe: recipe.trim().to_string(), components, missing })
+        Ok(LayoutPlan { main: main.trim().to_string(), secondary, recipe: recipe.trim().to_string(), components, missing, panel: None })
     }
 }
 
@@ -337,7 +380,7 @@ pub fn plan_of(space: &crate::space::Space, reference: &str) -> Option<Option<La
 /// Avertissement de `check` pour une page placée sans plan de mise en page.
 pub fn missing_plan_warning(reference: &str) -> String {
     format!(
-        "Avertissement : page placée sans plan de mise en page. Avant d’écrire la page, déclare son objet principal, le reste, la recette et les composants : `alfred layout_plan --page {reference} --main \"…\" --recipe … --components '[…]'` (guides/page.md, « Composer une page »). `verify` juge ensuite la zone principale contre ce plan."
+        "Avertissement : page placée sans plan de mise en page. Avant d’écrire la page, déclare son objet principal, le reste, le panneau de droite et sa raison, la recette et les composants : `alfred layout_plan --page {reference} --main \"…\" --panel … --panel-reason \"…\" --recipe … --components '[…]'` (guides/page.md, « Composer une page »). `verify` juge ensuite la zone principale contre ce plan."
     )
 }
 
@@ -410,6 +453,13 @@ mod tests {
         let plan = LayoutPlan::check("x".into(), vec![], "Atelier".into(), vec!["<Page>".into(), "PdfViewer".into()]).unwrap();
         assert_eq!(plan.missing, vec![MissingComponent { name: "PdfViewer".into(), closest: Some("DocumentViewer".into()) }]);
         assert!(LayoutPlan::check(" ".into(), vec![], "Atelier".into(), vec![]).is_err(), "objet principal vide");
+        // Le panneau de droite déclare son usage et sa raison.
+        assert!(PanelPlan::check("assistant", Some("on parle de la présentation affichée".into())).is_ok());
+        assert!(PanelPlan::check("assistant", None).is_err(), "raison manquante");
+        assert!(PanelPlan::check("details", Some("x".into())).is_err(), "usage inconnu");
+        let outils = PanelPlan::check("Tools", Some("calques du plan".into())).unwrap();
+        assert_eq!(outils.role, "tools");
+        assert!(outils.composition().contains("sans sélection") && outils.composition().contains("calques du plan"));
     }
 
     #[test]

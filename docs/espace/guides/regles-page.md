@@ -4,11 +4,19 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 
 ## Composer une page
 
-Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires, recette, composants).
+Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires, panneau de droite et sa raison, recette, composants).
 
 - Objet principal (ce que l'utilisateur regarde 80 % du temps) → zone dominante : toute la page ou la colonne principale.
 - Assistant ou outils qui servent l'objet → zones d'un `Workspace` (socle-ui 2) : le centre, une zone à droite, une zone en bas, chacune avec ses onglets et ses actions ; masquable (bouton carré dans la barre du haut) ou fixe. `PageGrid columns="main-side"` reste accepté.
 - Une zone en ouvre une autre : `useWorkspace().open("right")` (une pièce jointe de la conversation ouvre l'aperçu à droite). Des terminaux, des journaux → zone du bas, un onglet chacun.
+- Panneau de droite → son usage d'après le besoin, jamais le détail par défaut (page.md, « Le panneau de droite ») :
+  - `detail` : l'utilisateur choisit un élément et veut ses propriétés. Affiché seulement si la page publie une sélection ;
+  - `assistant` : une conversation sur ce que la page montre (`AgentConversation`) ;
+  - `tools` : les outils ou réglages de l'objet affiché (inspecteur, calques, options d'affichage) ;
+  - `preview` : le rendu de ce que la page produit ou édite (`ArtifactPreview`, `DocumentViewer`, `Markdown`) ;
+  - `activity` : l'historique, les commentaires, le journal (`EventTimeline`, `List`, `LogViewer`) ;
+  - aucun : rien ne sert à côté du contenu (lecture, formulaire, tableau de bord sans élément à choisir).
+  Hors `detail`, le panneau s'affiche sans sélection. Plan : `--panel <usage ou none> --panel-reason "…"`.
 - Actions sur l'objet → barre du haut (`actions`), une seule `primary`.
 - Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `Dashboard` ; suivi → `TrackingBoard` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
 - Un objet et son assistant = un seul usage, une seule page.
@@ -20,7 +28,7 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 - Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` seulement après l'accord.
 - Nouveau domaine de travail : nouvelle entrée du menu, `{"kind":"menu","label":"…","icon":"…"}`. C'est le défaut quand l'utilisateur dit « page ».
 - Autre vue d'une section existante, ou l'utilisateur dit « onglet » : `{"kind":"tab","section":"module/section"}`.
-- Propriétés de l'élément sélectionné : panneau de droite, `{"kind":"panel","page":"module/page"}`. Seulement si la page publie une sélection.
+- Ce qui sert à côté du contenu : panneau de droite, `{"kind":"panel","page":"module/page","role":"<usage>"}` (`detail`, `assistant`, `tools`, `preview`, `activity`). `detail` seulement si la page publie une sélection.
 - Un élément ouvert en entier : `views.open`, pas une nouvelle page.
 - Deux places conviennent et la demande ne tranche pas : pose une question (`alfred-question`), ta recommandation en premier. N'invente jamais une place.
 - Jamais d'entrée « Paramètres » ni d'onglet « Réglages » dans le module. Les comptes d'un service ne sont pas un réglage.
@@ -28,7 +36,7 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 ## Gabarit selon ce que la page montre
 
 - Collection à chercher, filtrer, ouvrir : `ListPage` sur toute la page.
-- Panneau de droite : `Drawer` déclaratif, seul à la racine. Il lit `useSelection()`.
+- Panneau de droite : `Drawer` déclaratif, seul à la racine. Détail : `header` et `fields` de l'élément lu par `useSelection()`. Autre usage : son composant dans le `content` d'une section.
 - Questions et réponses : `ChatPage`.
 - Tableau de bord, synthèse : `Page` + `PageGrid` + `PageSection`.
 - Réglages : `Page` sans `width` + `PageSection`. Des `Toggle`, `Select`, `TextInput` appliqués tout de suite (un texte à la sortie du champ). Pas de bouton « Enregistrer », pas de toast. Ni `FormPage` ni `SettingsPage`.
@@ -99,7 +107,8 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 - Retour anticipé, `<Page state="loading">` → `state` sur la `PageSection`.
 - `hasError={x.error && !x.data}` → `hasError={Boolean(x.error)}`.
 - `functions.call` au montage ou pour lire → `useAlfredState`.
-- Panneau dont le module ne publie rien, ou « Sélectionnez… » → `shell.publish(élément)`, `Drawer` vide sans texte.
+- Panneau de détail dont le module ne publie rien → `shell.publish(élément)` ; ou, si le panneau sert à autre chose, son vrai `role` (`assistant`, `tools`, `preview`, `activity`).
+- « Sélectionnez… » dans un panneau → `Drawer` vide sans texte.
 - Librairie que socle-ui couvre (diff, Markdown, pdf.js, arbre, grille) → le composant nommé par la remarque.
 - `Sparkline` sans `formatValue` → ajoute `formatValue`.
 - Ancien nom (`Switch`, `TextField`, `Dialog`), un avertissement → le nom actuel (`Toggle`, `TextInput`, `Modal`).

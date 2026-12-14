@@ -161,6 +161,11 @@ const SpacePage = memo(function SpacePage({
 });
 
 /** Vrai quand la page a publié un élément choisi (`shell.publish`) : son panneau a de quoi s’afficher. */
+/** Vrai si le panneau s’affiche sans élément choisi : tout usage autre que le détail. */
+export function panelWithoutSelection(panel: Pick<ResolvedPage, "panelRole">): boolean {
+  return (panel.panelRole ?? "detail") !== "detail";
+}
+
 export function useHasSelection(page: string | undefined): boolean {
   const subscribe = useCallback(
     (changed: () => void) => onSelectionChange((published) => published === page && changed()),
@@ -322,11 +327,17 @@ export function useSectionFrame({
       (snapshot ? findPage(snapshot, openedView.page)?.page : undefined))
     : visible.find((candidate) => candidate.reference === activeId);
   const frameView = openedView ? { ...openedView, section: sectionId } : null;
-  // Le panneau de droite n’existe que si la page en déclare un ET qu’un élément est choisi (publié par la page) ou
-  // ouvert dans un onglet. Sinon, ni colonne ni bouton : pas de « Sélectionnez… » dans un panneau vide.
+  // Un panneau de détail (l’usage par défaut) n’existe que si un élément est choisi (publié par la page) ou ouvert dans
+  // un onglet : sinon, ni colonne ni bouton, pas de « Sélectionnez… » dans un panneau vide. Un panneau d’un autre usage
+  // (assistant, outils, aperçu, activité) est là dès que la page s’ouvre.
   const selected = useHasSelection(page?.reference);
   const panel =
-    page?.panel && !page.panel.hidden && !page.panel.missing && (selected || openedView) ? page.panel : null;
+    page?.panel &&
+    !page.panel.hidden &&
+    !page.panel.missing &&
+    (selected || openedView || panelWithoutSelection(page.panel))
+      ? page.panel
+      : null;
   // La page attend un compte (le sien, ou à défaut celui de sa section) : ce qu’il faut faire, à sa place.
   const waiting = page?.waiting ?? (sectionWaiting && page?.perInstance !== null ? sectionWaiting : null);
   // Un agent lancé par la page prend la place de son panneau tant que sa conversation est ouverte.

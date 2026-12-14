@@ -992,7 +992,7 @@ mod tests {
         for title in ["Déploiements", "Files"] {
             space.place_page(title, None, "", &tab, Some("prefect")).unwrap();
         }
-        let panel = PlaceTarget::Panel { page: "prefect/deploiements".into() };
+        let panel = PlaceTarget::Panel { page: "prefect/deploiements".into(), role: Default::default() };
         space.place_page("Historique", None, "", &panel, Some("prefect")).unwrap();
         let mut module = space.module("prefect").unwrap();
         if tabs {

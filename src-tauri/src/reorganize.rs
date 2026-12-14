@@ -248,7 +248,7 @@ fn rewrite_manifest(
     for page in &mut manifest.pages {
         match &mut page.placement {
             Placement::Tab { section } => swap(section),
-            Placement::Panel { page } => swap(page),
+            Placement::Panel { page, .. } => swap(page),
             Placement::Settings | Placement::Conversation => {}
         }
         page.uses.functions.iter_mut().for_each(&mut swap);
@@ -293,7 +293,7 @@ fn rewrite_layout(
             };
             match &mut value.placement {
                 Some(Placement::Tab { section }) => *section = map(section),
-                Some(Placement::Panel { page }) => *page = map(page),
+                Some(Placement::Panel { page, .. }) => *page = map(page),
                 _ => {}
             }
             (key, value)
@@ -1495,6 +1495,7 @@ mod tests {
             "detail",
             Placement::Panel {
                 page: "notes/liste".into(),
+                role: Default::default(),
             },
         ));
         space.write_module(&extra).unwrap();
@@ -1532,7 +1533,8 @@ mod tests {
         assert_eq!(
             space.module("outils").unwrap().pages[0].placement,
             Placement::Panel {
-                page: "suivi/liste".into()
+                page: "suivi/liste".into(),
+                role: Default::default()
             }
         );
         assert_eq!(

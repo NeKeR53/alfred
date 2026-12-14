@@ -482,7 +482,7 @@ fn unknown_page(snapshot: &Snapshot, reference: &str) -> AppError {
 
 pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let placement = json!({
-        "description": "Emplacement, choisi d’après docs/alfred/PLACEMENT.md (lu avant). Un nouveau domaine de travail est une nouvelle entrée du menu de gauche (`menu`) : c’est le choix par défaut. `tab` seulement si l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures ») ; `panel` pour les propriétés de l’élément sélectionné dans une page ; `settings` pour une préférence du module ; `conversation` (avec `module`) pour une vue métier que l’agent ouvre à droite d’une conversation (`alfred guide vue`). Si deux emplacements conviennent, demander à l’utilisateur avec une recommandation, sans inventer. Omis : nouvelle entrée du menu au nom de la page.",
+        "description": "Emplacement, choisi d’après docs/alfred/PLACEMENT.md (lu avant). Un nouveau domaine de travail est une nouvelle entrée du menu de gauche (`menu`) : c’est le choix par défaut. `tab` seulement si l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures ») ; `panel` pour le panneau de droite d’une page, avec son usage (`role`, guides/page.md, « Le panneau de droite ») ; `settings` pour une préférence du module ; `conversation` (avec `module`) pour une vue métier que l’agent ouvre à droite d’une conversation (`alfred guide vue`). Si deux emplacements conviennent, demander à l’utilisateur avec une recommandation, sans inventer. Omis : nouvelle entrée du menu au nom de la page.",
         "oneOf": [
             { "type": "object", "required": ["kind", "label"], "properties": {
                 "kind": { "const": "menu" }, "label": { "type": "string", "description": "Nom de la nouvelle entrée du menu de gauche." },
@@ -491,7 +491,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             { "type": "object", "required": ["kind", "section"], "properties": {
                 "kind": { "const": "tab" }, "section": { "type": "string", "description": "Section existante, « module/section »." } } },
             { "type": "object", "required": ["kind", "page"], "properties": {
-                "kind": { "const": "panel" }, "page": { "type": "string", "description": "Page hôte du panneau de droite, « module/page »." } } },
+                "kind": { "const": "panel" }, "page": { "type": "string", "description": "Page hôte du panneau de droite, « module/page »." },
+                "role": { "enum": ["detail", "assistant", "tools", "preview", "activity"], "description": "Usage du panneau, d’après le besoin : `detail` (défaut) les propriétés de l’élément choisi dans la page, affiché seulement quand la page publie une sélection ; `assistant` une conversation d’agent sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage) ; `preview` l’aperçu de ce que la page produit ou édite ; `activity` l’historique, les commentaires, le journal de ce que la page montre. Hors `detail`, le panneau s’affiche dès l’ouverture de la page, sans sélection." } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "settings" } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "conversation" } } },
         ],
@@ -530,13 +531,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "layout_plan",
-            "Plan de mise en page, AVANT d’écrire une page (après `place_page`, ou avant une maquette). Déclare l’objet principal (ce que l’utilisateur regarde 80 % du temps : il prend la zone dominante), les éléments secondaires et leur place, la recette et les composants. Alfred vérifie la recette et chaque composant dans le catalogue installé : `missing` liste ceux qui n’existent pas, avec le plus proche. Un manque se dit à l’utilisateur en une phrase et reste noté au Journal (type `design`). `check` signale une page placée sans plan ; `verify` juge la capture contre `main`. Guide : `docs/alfred/guides/page.md`, « Composer une page ».",
+            "Plan de mise en page, AVANT d’écrire une page (après `place_page`, ou avant une maquette). Déclare l’objet principal (ce que l’utilisateur regarde 80 % du temps : il prend la zone dominante), les éléments secondaires et leur place, le panneau de droite et sa raison (`panel`, `panelReason`), la recette et les composants. Alfred vérifie la recette et chaque composant dans le catalogue installé : `missing` liste ceux qui n’existent pas, avec le plus proche. Un manque se dit à l’utilisateur en une phrase et reste noté au Journal (type `design`). `check` signale une page placée sans plan ; `verify` juge la capture contre `main`. Guide : `docs/alfred/guides/page.md`, « Composer une page ».",
             json!({
                 "page": { "type": "string", "description": "« module/page » rendu par `place_page`. Omis avant `place_page` : la page placée ensuite dans cette conversation reprend le plan." },
                 "main": { "type": "string", "description": "L’objet principal et son composant : « la présentation, en ArtifactPreview », « la liste des factures, en ListPage »." },
                 "secondary": { "type": "array", "items": { "type": "string" }, "description": "Les éléments secondaires et leur place : « l’assistant, AgentConversation en colonne latérale », « Publier, barre du haut », « sujets d’exemple, état vide »." },
                 "recipe": { "type": "string", "description": "Recette de départ (`Atelier`, `Dashboard`…) ou `aucune (raison)`." },
                 "components": { "type": "array", "items": { "type": "string" }, "description": "Noms des composants que la page va importer (`Page`, `PageGrid`, `ArtifactPreview`, `AgentConversation`…)." },
+                "panel": { "enum": ["detail", "assistant", "tools", "preview", "activity", "none"], "description": "Le panneau de droite, choisi d’après ce que l’utilisateur fait à côté du contenu (guides/page.md, « Le panneau de droite ») : `detail` les propriétés de l’élément choisi ; `assistant` une conversation sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché ; `preview` l’aperçu de ce que la page produit ; `activity` l’historique, les commentaires, le journal ; `none` pas de panneau. Le détail n’est pas le défaut : prends-le seulement si l’utilisateur choisit des éléments et veut voir leurs propriétés." },
+                "panelReason": { "type": "string", "description": "Pourquoi ce panneau, en une phrase, avec `panel`." },
             }),
             &["main", "recipe", "components"],
         ),
@@ -1127,7 +1130,7 @@ fn overview(snapshot: &Snapshot, clients: Value) -> Value {
         json!({
             "page": page.reference, "title": page.title, "readOnly": page.read_only,
             "written": !page.missing, "errors": page.errors.len(),
-            "panel": page.panel.as_ref().map(|panel| json!({ "page": panel.reference, "title": panel.title })),
+            "panel": page.panel.as_ref().map(|panel| json!({ "page": panel.reference, "title": panel.title, "role": panel.panel_role.unwrap_or_default() })),
         })
     };
     json!({
@@ -1627,7 +1630,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let plan_step = if planned {
                 String::new()
             } else {
-                format!("0. Avant d’écrire, `alfred layout_plan --page {} --main \"<objet principal, composant>\" --recipe <recette> --components '[…]'` (guides/page.md, « Composer une page »). ", placed.reference)
+                format!("0. Avant d’écrire, `alfred layout_plan --page {} --main \"<objet principal, composant>\" --panel <usage ou none> --panel-reason \"…\" --recipe <recette> --components '[…]'` (guides/page.md, « Composer une page » et « Le panneau de droite »). ", placed.reference)
             };
             let next = if matches!(target, PlaceTarget::Settings) {
                 // Une page des Réglages n’a pas de recette : Codex en lisait une, puis les pages voisines.
@@ -1727,7 +1730,11 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let recipe: String = arg(args, "recipe")?;
             let components: Vec<String> = opt_arg(args, "components")?.unwrap_or_default();
             let secondary: Vec<String> = opt_arg(args, "secondary")?.unwrap_or_default();
-            let plan = crate::page_recipes::LayoutPlan::check(main, secondary, recipe, components).map_err(AppError::new)?;
+            let mut plan = crate::page_recipes::LayoutPlan::check(main, secondary, recipe, components).map_err(AppError::new)?;
+            if let Some(role) = opt_arg::<String>(args, "panel")? {
+                let reason = opt_arg::<String>(args, "panelReason")?;
+                plan.panel = Some(crate::page_recipes::PanelPlan::check(&role, reason).map_err(AppError::new)?);
+            }
             let page = match opt_arg::<String>(args, "page")? {
                 Some(_) => {
                     let snapshot = space.snapshot()?;
@@ -1778,6 +1785,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             if side {
                 composition.push("L’assistant est secondaire : `<Page fill>` puis `<PageGrid columns=\"main-side\">`, l’objet d’abord, `AgentConversation` ensuite (colonne latérale de 360 à 420 px). Un objet et son assistant : un seul usage, une seule page (recette `Atelier`).".to_string());
             }
+            composition.push(match &plan.panel {
+                Some(panel) => panel.composition(),
+                None => "Panneau de droite non déclaré : choisis son usage d’après le besoin (`panel` : detail, assistant, tools, preview, activity ou none, avec `panelReason`). Le détail de l’élément choisi n’est qu’un usage parmi d’autres (guides/page.md, « Le panneau de droite »).".to_string(),
+            });
             composition.push("Actions sur l’objet (Publier, Exporter, Nouveau) : `actions` du gabarit, qui montent en haut ; une seule `primary`. Jamais un bouton dans le contenu.".to_string());
             let next = if plan.missing.is_empty() {
                 "Écris la page selon ce plan, puis `alfred verify` : l’auto-revue te demandera si la zone dominante montre bien l’objet principal.".to_string()
@@ -2042,9 +2053,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                             design.push(crate::transpile::Diagnostic { message, line: Some(1), column: Some(1) });
                         }
                     }
-                    if page.panel.is_some() && !module_publishes(&space.module_dir(&page.module)) {
+                    // Seul un panneau de détail attend une sélection : un assistant, des outils, un aperçu ou une
+                    // activité s’affichent sans elle.
+                    let detail_panel =
+                        page.panel.as_ref().is_some_and(|panel| panel.panel_role.unwrap_or_default().is_detail());
+                    if detail_panel && !module_publishes(&space.module_dir(&page.module)) {
                         design.push(crate::transpile::Diagnostic {
-                            message: "Panneau de droite sans sélection : refusé. Alfred n’affiche le panneau que quand la page publie l’élément choisi (`shell.publish(élément)` à la sélection, `shell.publish(null)` quand plus rien n’est choisi ; SDK.md, section 8). Sans élément à montrer, retirer le panneau (`delete_page`) : il n’existe que si l’utilisateur le demande ou que la page a une sélection (PLACEMENT.md, section 2).".to_string(),
+                            message: "Panneau de détail sans sélection : refusé. Alfred n’affiche un panneau de détail (`role: \"detail\"`, le défaut) que quand la page publie l’élément choisi (`shell.publish(élément)` à la sélection, `shell.publish(null)` quand plus rien n’est choisi ; SDK.md, section 8). Si le panneau sert à autre chose qu’au détail de l’élément choisi, redéclare son usage (`place_page` avec `role` : `assistant`, `tools`, `preview` ou `activity`) ; s’il n’a rien à montrer, retire-le (`delete_page`) (guides/page.md, « Le panneau de droite »).".to_string(),
                             line: Some(1),
                             column: Some(1),
                         });
@@ -3256,7 +3271,7 @@ mod tests {
         let checked = call(&state, "check", json!({})).await.unwrap();
         assert_eq!(checked["ok"], json!(true), "{checked:#}");
         assert!(!checked.to_string().contains("recette"), "{checked:#}");
-        // Un panneau de droite n’existe qu’avec une sélection : la page qui en a un doit la publier.
+        // Un panneau de détail n’existe qu’avec une sélection : la page qui en a un doit la publier.
         let panel = call(
             &state,
             "place_page",
@@ -3266,10 +3281,26 @@ mod tests {
         .unwrap();
         std::fs::write(panel["file"].as_str().unwrap(), "import { Drawer } from \"socle-ui\";\nexport default function P() {\n  return <Drawer header={{ title: \"Encaissement\" }} sections={[]} />;\n}\n").unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
-        assert!(checked["pages"].to_string().contains("Panneau de droite sans sélection : refusé"), "{checked:#}");
+        assert!(checked["pages"].to_string().contains("Panneau de détail sans sélection : refusé"), "{checked:#}");
         std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nimport { shell } from \"@alfred/sdk\";\nexport default function Page() {\n  shell.publish(null);\n  return null;\n}\n").unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
-        assert!(!checked["pages"].to_string().contains("Panneau de droite sans sélection"), "{checked:#}");
+        assert!(!checked["pages"].to_string().contains("Panneau de détail sans sélection"), "{checked:#}");
+        call(&state, "delete_page", json!({ "page": panel["page"] })).await.unwrap();
+        // Un panneau qui a un autre usage que le détail (ici l’assistant) existe sans sélection publiée.
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nexport default function Page() {\n  return null;\n}\n")
+            .unwrap();
+        let panel = call(
+            &state,
+            "place_page",
+            json!({ "title": "Assistant", "placement": { "kind": "panel", "page": placed["page"], "role": "assistant" } }),
+        )
+        .await
+        .unwrap();
+        std::fs::write(panel["file"].as_str().unwrap(), "import { Drawer } from \"socle-ui\";\nexport default function P() {\n  return <Drawer header={{ title: \"Assistant\" }} sections={[]} />;\n}\n").unwrap();
+        let checked = call(&state, "check", json!({})).await.unwrap();
+        assert!(!checked["pages"].to_string().contains("sans sélection"), "{checked:#}");
+        let overview = call(&state, "space_overview", json!({})).await.unwrap();
+        assert!(overview.to_string().contains("\"role\":\"assistant\""), "{overview:#}");
         call(&state, "delete_page", json!({ "page": panel["page"] })).await.unwrap();
 
         // Client : celui de l’agent naît « à valider », relié à l’entrée du coffre qu’il a choisie.
@@ -3923,6 +3954,8 @@ mod tests {
         let journal = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space.root.to_string_lossy(), Some("design"), 10).unwrap();
         assert!(journal.iter().any(|entry| entry.to_string().contains("SlideDeck")), "{journal:#?}");
 
+        assert!(plan["composition"].to_string().contains("Panneau de droite non déclaré"), "{plan:#}");
+
         // Une recette inconnue est refusée.
         assert!(call(&state, "layout_plan", json!({ "main": "x", "recipe": "Inconnue", "components": ["Page"] })).await.is_err());
 
@@ -3932,6 +3965,21 @@ mod tests {
         assert!(!placed["next"].as_str().unwrap().contains("layout_plan"), "{placed:#}");
         let stored = crate::page_recipes::plan_of(&space, &reference).flatten().expect("plan gardé");
         assert!(stored.main.contains("ArtifactPreview"));
+
+        // Le panneau de droite déclare son usage et sa raison ; un usage sans raison est refusé.
+        let outils = call(
+            &state,
+            "layout_plan",
+            json!({ "page": reference, "main": "le plan, en NodeDiagram", "recipe": "aucune (éditeur)", "components": ["Page"], "panel": "tools", "panelReason": "les calques du plan, à côté du dessin" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(outils["plan"]["panel"]["role"], json!("tools"), "{outils:#}");
+        assert!(outils["composition"].to_string().contains("Panneau d’outils"), "{outils:#}");
+        assert!(call(&state, "layout_plan", json!({ "main": "x", "recipe": "Atelier", "components": [], "panel": "assistant" })).await.is_err());
+
+        let stored = crate::page_recipes::plan_of(&space, &reference).flatten().expect("plan gardé");
+        assert_eq!(stored.panel.map(|panel| panel.role), Some("tools".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread")]

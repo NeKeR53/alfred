@@ -653,13 +653,41 @@ impl InstancesAs {
 pub enum Placement {
     /// Onglet d’une section ; `section` vaut `module/section`, ou `section` seul pour une section du même module.
     Tab { section: String },
-    /// Panneau de droite d’une page (`module/page`).
-    Panel { page: String },
+    /// Panneau de droite d’une page (`module/page`), avec son usage (`role`, détail par défaut).
+    Panel {
+        page: String,
+        #[serde(default, skip_serializing_if = "PanelRole::is_detail")]
+        role: PanelRole,
+    },
     /// Onglet des Réglages.
     Settings,
     /// Vue de conversation : un panneau que l’agent ouvre à droite d’une conversation Alfred (`alfred view open`),
     /// jamais placé dans le menu (`conversation_views.rs`).
     Conversation,
+}
+
+/// Usage du panneau de droite d’une page (guides/page.md, « Le panneau de droite »). Seul le détail attend une
+/// sélection publiée par la page ; les autres usages s’affichent dès que la page est ouverte.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelRole {
+    /// Les propriétés de l’élément choisi dans la page (`shell.publish`).
+    #[default]
+    Detail,
+    /// Une conversation d’agent sur ce que la page montre.
+    Assistant,
+    /// Les outils ou réglages de l’objet affiché : inspecteur, calques, options d’affichage.
+    Tools,
+    /// L’aperçu de ce que la page produit ou édite : rendu, document, fichier lié.
+    Preview,
+    /// L’activité de ce que la page montre : historique, commentaires, journal.
+    Activity,
+}
+
+impl PanelRole {
+    pub fn is_detail(&self) -> bool {
+        *self == PanelRole::Detail
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -960,6 +988,9 @@ pub struct ResolvedPage {
     pub uses: Uses,
     /// Panneau de droite déclaré pour cette page.
     pub panel: Option<Box<ResolvedPage>>,
+    /// Page placée en panneau : son usage. Seul le détail attend une sélection pour s’afficher.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_role: Option<PanelRole>,
     /// Instance du client que montre cette page, dans une section par instance ; sa référence est alors
     /// `module/page@instance`.
     pub instance: Option<String>,
@@ -1076,7 +1107,11 @@ pub enum PlaceTarget {
         color: Option<String>,
     },
     Tab { section: String },
-    Panel { page: String },
+    Panel {
+        page: String,
+        #[serde(default)]
+        role: PanelRole,
+    },
     Settings,
     /// Vue de conversation du module `module` de `place_page` : ouverte par l’agent à droite d’une conversation.
     Conversation,
@@ -1451,7 +1486,7 @@ impl Space {
                     (owner, Placement::Tab { section: section_id.to_string() })
                 }
             }
-            PlaceTarget::Panel { page } => {
+            PlaceTarget::Panel { page, role } => {
                 let (owner_id, page_id) = page
                     .split_once('/')
                     .ok_or_else(|| AppError::new("La page hôte doit être désignée par « module/page »."))?;
@@ -1465,7 +1500,7 @@ impl Space {
                     )));
                 }
                 let module = if owner.read_only() { self.companion_module(&owner)? } else { owner };
-                (module, Placement::Panel { page: page.clone() })
+                (module, Placement::Panel { page: page.clone(), role: *role })
             }
             PlaceTarget::Settings => {
                 let module = match module_hint {
@@ -1533,7 +1568,7 @@ impl Space {
         for id in self.module_ids() {
             let Ok(module) = self.module(&id) else { continue };
             for page in &module.pages {
-                if matches!(&page.placement, Placement::Panel { page: host } if host == page_reference) {
+                if matches!(&page.placement, Placement::Panel { page: host, .. } if host == page_reference) {
                     return Ok(Some(format!("{id}/{}", page.id)));
                 }
             }
@@ -1963,6 +1998,7 @@ impl Space {
                     errors,
                     uses: page.uses.clone(),
                     panel: None,
+                    panel_role: None,
                     instance: None,
                     per_instance: page.per_instance.clone().filter(|need| !need.trim().is_empty()),
                     template: reference.clone(),
@@ -1979,7 +2015,9 @@ impl Space {
         let panels: Vec<(String, ResolvedPage)> = pages
             .iter()
             .filter_map(|(page, placement)| match placement {
-                Placement::Panel { page: host } => Some((host.clone(), page.clone())),
+                Placement::Panel { page: host, role } => {
+                    Some((host.clone(), ResolvedPage { panel_role: Some(*role), ..page.clone() }))
+                }
                 _ => None,
             })
             .collect();
@@ -2355,9 +2393,9 @@ mod tests {
             space.place_page("Détails", None, "", &PlaceTarget::Tab { section: "suivi/principal".into() }, None).unwrap();
         assert_eq!(tab.module, "suivi");
         let panel =
-            space.place_page("Aide", None, "", &PlaceTarget::Panel { page: first.reference.clone() }, None).unwrap();
+            space.place_page("Aide", None, "", &PlaceTarget::Panel { page: first.reference.clone(), role: PanelRole::Detail }, None).unwrap();
         fs::write(&panel.file, "export default function Panel() { return <p>; }").unwrap();
-        assert!(space.place_page("Autre", None, "", &PlaceTarget::Panel { page: first.reference.clone() }, None).is_err());
+        assert!(space.place_page("Autre", None, "", &PlaceTarget::Panel { page: first.reference.clone(), role: PanelRole::Detail }, None).is_err());
 
         // Un module installé reste intact : l’ajout va dans un module local d’accompagnement.
         let mut installed = space.module("suivi").unwrap();

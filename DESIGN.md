@@ -37,8 +37,8 @@ La règle 5 est absolue. L’utilisateur règle le mode clair ou sombre et l’a
 │ ▯         │ Titre [Onglet 1|Onglet 2]  ⋯ ⟳ [Nouv.] cloche ▯ │ Panneau ⤢ ✕ │
 ├───────────┼──────────────────────────────────────┼──────────────────┤
 │ Section A │  gabarit de la page                  │ Drawer      │
-│ Section B │  (ListPage, Page, DetailPage…)       │ de l’objet       │
-│ …         │                                      │ sélectionné      │
+│ Section B │  (ListPage, Page, DetailPage…)       │ détail, assist., │
+│ …         │                                      │ outils, aperçu…  │
 │ Agent     │                                      │                  │
 │ Espace ˅  │                                      │                  │
 │ Réglages  │                                      │                  │
@@ -48,7 +48,7 @@ La règle 5 est absolue. L’utilisateur règle le mode clair ou sombre et l’a
 Le placement se décide avant d’écrire la page : `docs/alfred/PLACEMENT.md` dit, pour chaque demande, si elle devient une entrée du menu, un onglet fixe, un onglet ouvert sur un élément, des sous-entrées, une section du menu, le panneau de droite, une fenêtre ou une page des Réglages. Ce qui compte pour écrire la page :
 
 - La barre du haut appartient à la coquille. Une `Page` composée peut y mettre des actions (`useTopBarActions`, section 4). Elle n’y met **ni résumé ni état** (D-253) : un chiffre clé va dans l’en-tête du gabarit ou dans le contenu, un état durable dans un `Alert` en tête du contenu. Elle n’y met **pas de recherche** : la recherche d’une collection est celle de `ListPage`.
-- Chaque page peut déclarer **un** panneau de droite. L’utilisateur l’affiche, le masque et choisit sa largeur.
+- Chaque page peut déclarer **un** panneau de droite, avec son usage (`role`) : le détail de l’élément choisi, un assistant, des outils, un aperçu ou une activité (section 6). L’utilisateur l’affiche, le masque et choisit sa largeur.
 - **Ouvrir un élément ajoute un onglet fermable** (D-021) : `views.open({ id, label, params })` ; la page lit `usePageContext().view` et rend l’élément (SDK.md, section 8, « Onglet sur un élément »).
 - Des entrées du menu sous l’entrée de la page (`menu.setEntries`) ou dans une section créée par l’usage (`menu.addSection`) : SDK.md, section 8.
 - Le placement d’une page, son titre et l’icône de son entrée se déclarent hors du fichier de la page (`place_page`).
@@ -59,7 +59,8 @@ Choisir le gabarit d’après ce que la page montre :
 | La page montre… | Gabarit | Placement |
 |---|---|---|
 | Des éléments de même nature (tâches, contacts, factures, fichiers), à chercher, filtrer, ouvrir | `ListPage` (section 5) | Onglet d’une section |
-| Les propriétés de l’élément sélectionné dans la liste de sa page | `Drawer` déclaratif (section 6) | Panneau de droite (`{ "kind": "panel" }`) |
+| Les propriétés de l’élément sélectionné dans la liste de sa page | `Drawer` déclaratif (section 6) | Panneau de droite, détail (`{ "kind": "panel", "role": "detail" }`) |
+| Un assistant, des outils, un aperçu ou l’activité de ce que la page montre, à côté du contenu | `Drawer`, le composant dans le `content` d’une section (section 6) | Panneau de droite, avec cet usage (`role` : `assistant`, `tools`, `preview`, `activity`) |
 | Des préférences du module | `Page` et `PageSection`, avec des réglages immédiats (section 7) | Réglages (`{ "kind": "settings" }`) |
 | Une saisie courte (créer, renommer, inviter : six champs au plus) | `useOpenForm()` (section 9), appelé par une `Action` | Modale |
 | Une saisie longue (une fiche riche, une demande) | `FormPage` (section 9) | Vue de la page |
@@ -76,13 +77,14 @@ Des vues d’une même page (« À faire », « Terminées », « Planning ») s
 
 ### Répartir avant de composer
 
-Une zone de l’écran porte une responsabilité, et une seule : l’entrée du menu mène à un domaine, un onglet fixe porte un usage, un onglet ouvert montre un élément, le contenu fait le travail de l’onglet, le panneau de droite montre le détail de l’élément sélectionné, la barre du haut porte les actions. Le pourquoi et le quand de chaque zone : PLACEMENT.md, section 2. Une page qui fait plusieurs choses ne les empile donc pas : chacune va dans sa zone. Décidez des zones avant d’écrire un bloc (layout-rules, « Vue d’ensemble d’abord », D-404).
+Une zone de l’écran porte une responsabilité, et une seule : l’entrée du menu mène à un domaine, un onglet fixe porte un usage, un onglet ouvert montre un élément, le contenu fait le travail de l’onglet, le panneau de droite sert ce que l’utilisateur fait à côté du contenu (son usage déclaré), la barre du haut porte les actions. Le pourquoi et le quand de chaque zone : PLACEMENT.md, section 2. Une page qui fait plusieurs choses ne les empile donc pas : chacune va dans sa zone. Décidez des zones avant d’écrire un bloc (layout-rules, « Vue d’ensemble d’abord », D-404).
 
 | La demande contient… | Sa place | Pas |
 |---|---|---|
 | Deux usages d’un même domaine (poser des questions, gérer les documents) | Deux onglets fixes de l’entrée (`place_page`, `kind: "tab"`) | Deux blocs l’un sous l’autre |
 | Une collection (documents, factures, tâches) | Une `ListPage` sur toute la page : recherche, filtres, compteur | Une `List` dans un bloc |
-| L’élément sélectionné : sa fiche, une source citée, un PDF | Le panneau de droite (`Drawer`) : la vue détail | Un bloc de détail à côté de la liste |
+| L’élément sélectionné : sa fiche, une source citée, un PDF | Le panneau de droite, usage détail (`Drawer`) | Un bloc de détail à côté de la liste |
+| Un assistant, des outils, un aperçu ou l’activité de l’objet affiché | Le panneau de droite avec cet usage (section 6), ou une zone du `Workspace` de la page si elle partage son état (recette `Atelier`) | Un bloc de plus sous le contenu |
 | Un élément à lire en entier (un PDF, un ticket) | Un onglet ouvert (`views.open`) : `DetailPage`, `DocumentViewer` | Un aperçu dans un bloc |
 | Une action de la page (ajouter, importer, actualiser, exporter) | L’en-tête du gabarit (`actions`) ; pour une `Page`, la barre du haut (`useTopBarActions`) ou la barre d’outils | Un bloc qui ne porte qu’une action |
 | Des fichiers à importer | Ajout par l’en-tête ou dépôt sur la page : une action « Ajouter des PDF » (`files.pick`), et `useFileDrop` de `@alfred/sdk`, dont `isDraggingFiles` va au gabarit (SDK.md, section 9) | Un bloc `FileUpload`, une zone de dépôt dessinée dans la page |
@@ -243,7 +245,17 @@ La zone fixe la forme. La page ne choisit rien :
 
 **Un panneau de droite ne contient qu’un `Drawer`.** Une page placée en panneau (`{ "kind": "panel" }`) rend un `Drawer` de socle-ui à sa racine, jamais une `Page`, une `ListPage`, un fragment ou du HTML ; l’outil `check` refuse une autre racine. Les panneaux d’Alfred lui-même suivent la même règle. `DetailPanel` est l’ancien nom de `Drawer` (socle-ui 1.0.0) : il marche encore, ne plus l’écrire.
 
-Le panneau lit la sélection publiée par sa page, s’abonne à l’objet choisi et le décrit : `useAlfredState("jira/ticket", { key })` pour l’objet d’un service, `useAsync` pour une ligne de la base du module. Sans élément choisi, Alfred ne l’affiche pas : il n’a ni texte d’attente ni `emptyMessage` (`check` refuse « Sélectionnez… »).
+**Son usage se choisit d’après le besoin** et se déclare dans sa place (`role`) et dans le plan (`layout_plan --panel`) ; le détail n’est pas le défaut à prendre (guides/page.md, « Le panneau de droite ») :
+
+| `role` | Le panneau montre | Dans le `Drawer` | Sans sélection |
+|---|---|---|---|
+| `detail` | Les propriétés de l’élément choisi dans la page | `header` de l’élément, `sections` avec `fields` | Caché (avec son bouton) |
+| `assistant` | Une conversation sur ce que la page montre | `AgentConversation` dans le `content` d’une section | Affiché |
+| `tools` | Les outils ou réglages de l’objet affiché | Sections ; réglages par l’action de leur ligne ; `TreeView`, `SortableList` | Affiché |
+| `preview` | Le rendu de ce que la page produit ou édite | `ArtifactPreview`, `DocumentViewer`, `Markdown` dans un `content` | Affiché |
+| `activity` | L’historique, les commentaires, le journal | `EventTimeline`, `List`, `LogViewer` dans un `content` | Affiché |
+
+Un panneau de détail lit la sélection publiée par sa page, s’abonne à l’objet choisi et le décrit : `useAlfredState("jira/ticket", { key })` pour l’objet d’un service, `useAsync` pour une ligne de la base du module. Sans élément choisi, Alfred ne l’affiche pas : il n’a ni texte d’attente ni `emptyMessage` (`check` refuse « Sélectionnez… »). Les autres usages ne disent pas non plus « Sélectionnez… » : leur composant a son propre état vide.
 
 ```tsx
 const id = useSelection<string>();                         // de @alfred/sdk

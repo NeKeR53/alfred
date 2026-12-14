@@ -546,7 +546,8 @@ impl Lint<'_> {
         }
     }
 
-    /// Un panneau de droite n’existe qu’avec un élément choisi : il n’attend rien et ne configure rien.
+    /// Un panneau de droite n’attend rien et ne configure rien : le détail n’existe qu’avec un élément choisi, les
+    /// autres usages montrent leur contenu tout de suite.
     fn check_panel_wait(&mut self, offset: u32, text: &str) {
         if self.placement != Placement::Panel {
             return;
@@ -558,7 +559,7 @@ impl Lint<'_> {
         {
             self.report(
                 offset,
-                format!("Texte d’attente dans le panneau de droite : refusé (« {} »). Le panneau n’existe que quand un élément est choisi : Alfred ne l’affiche pas sans sélection. La configuration d’un compte se fait dans la page (PLACEMENT.md, section 2).", text.trim()),
+                format!("Texte d’attente dans le panneau de droite : refusé (« {} »). Un panneau de détail n’existe que quand un élément est choisi : Alfred ne l’affiche pas sans sélection. Un autre panneau (assistant, outils, aperçu, activité) montre son contenu tout de suite, ou l’état vide de son composant. La configuration d’un compte se fait dans la page (guides/page.md, « Le panneau de droite »).", text.trim()),
             );
         }
     }

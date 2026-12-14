@@ -9,10 +9,10 @@ Ton modèle : la recette que rend `place_page` et l’exemple ci-dessous, plutô
    Un agent ou un chat dans la page : lis d’abord « Conversation d’agent dans une page » (`docs/alfred/guides/page.md`).
 2. Maquette ou page à valider : `alfred mockup` d’abord, sans rien placer (`docs/alfred/PLACEMENT.md`, section 10). Après l’accord, place la page. Entrée du menu (le défaut) :
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
-   Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>"}'`.
+   Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>","role":"<usage>"}'`.
    Page tirée d’un skill : ajoute `--skill <nom>`, elle va dans le module de ce skill.
    La sortie donne `page`, `file` (le fichier à écrire) et `recipes`.
-3. Lis `docs/alfred/guides/regles-page.md` (d'abord « Composer une page ») et la recette la plus proche (`recipes`). Déclare le plan : `alfred layout_plan --page <module/page> --main "<objet principal, composant>" --recipe <recette> --components '[…]'`. Un composant manque (`missing`) : dis-le, prends `closest`. Puis écris la migration (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées : `memo_`) si la page garde des données, et le fichier `file`.
+3. Lis `docs/alfred/guides/regles-page.md` (d'abord « Composer une page ») et la recette la plus proche (`recipes`). Déclare le plan : `alfred layout_plan --page <module/page> --main "<objet principal, composant>" --panel <usage> --panel-reason "…" --recipe <recette> --components '[…]'`. Un composant manque (`missing`) : dis-le, prends `closest`. Puis écris la migration (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées : `memo_`) si la page garde des données, et le fichier `file`.
 4. `alfred verify <module/page>` (`--examples true` si la page n’a pas de données) : `check`, capture, action principale, console ; au mieux « Contrôlé ». Regarde la capture, juge chaque critère de `selfReview.answer`, corrige les « non » et ce qu’il signale.
 5. Relance `alfred verify <module/page>`. Tout à oui : `alfred verify <module/page> --review '{"recette":{"ok":true,"pourquoi":"…"},…}'` rend « Vérifié ».
 6. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où (« Menu → Mémo »), la phrase `report` de `verify` telle quelle, ce qui reste.
