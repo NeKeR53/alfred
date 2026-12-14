@@ -119,13 +119,6 @@ function useSkillsSection(moduleId: string): SettingsSection {
     if ((skill || others.length) && !useSkills.getState().list) void useSkills.getState().load();
   }, [skill, others.length]);
   const delivered = skill ? skills?.space.find((candidate) => candidate.name === skill.name) : undefined;
-  const toggle = (name: string, active: boolean) =>
-    useSkills
-      .getState()
-      .setActive(name, active)
-      .catch((failure: unknown) =>
-        notify({ title: m.skillNotChanged, description: errorMessage(failure), tone: "error" }),
-      );
   const open = (name: string): Action => ({
     id: "open",
     label: m.openSkill,
@@ -142,28 +135,21 @@ function useSkillsSection(moduleId: string): SettingsSection {
             description: [c.mainSkillHint, skill.source ? m.skillSource(skill.source) : null, ...skill.problems]
               .filter(Boolean)
               .join(" "),
-            tags: skill.problems.length
-              ? [{ label: m.skillToCheck, tone: "warning" as const }]
-              : delivered
-                ? [
-                    delivered.active
-                      ? { label: m.skillActive, tone: "success" as const }
-                      : { label: m.skillInactive, tone: "neutral" as const },
-                  ]
-                : [],
-            actions: [
-              ...(delivered
-                ? [
-                    {
-                      id: "active",
-                      label: delivered.active ? m.takeSkill : m.giveSkill,
-                      onPress: () => toggle(delivered.name, !delivered.active),
-                    },
-                  ]
-                : []),
-              open(skill.name),
-            ],
+            tags: skill.problems.length ? [{ label: m.skillToCheck, tone: "warning" as const }] : [],
+            actions: [open(skill.name)],
           },
+          // Donner le skill à l’agent ou le lui retirer : un oui / non, donc un interrupteur (D-454).
+          ...(delivered
+            ? [
+                {
+                  id: "skill:active",
+                  type: "switch" as const,
+                  label: m.skillActive,
+                  value: delivered.active,
+                  onChange: (active: boolean) => useSkills.getState().setActive(delivered.name, active),
+                },
+              ]
+            : []),
         ]
       : []),
     ...others.map((name) => ({

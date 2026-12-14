@@ -289,15 +289,15 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
   expect(within(dialog).queryByText(/alfred\.skill\.json/)).not.toBeInTheDocument();
   expect(within(dialog).queryByText("scripts/compter.py")).not.toBeInTheDocument();
 
-  // Skills : celui du module, donné à l’agent ou non, puis les autres skills de ses pages.
-  expect(await within(dialog).findByText("Pas donné à l’agent")).toBeInTheDocument();
+  // Skills : celui du module, puis un interrupteur pour le donner à l’agent, puis les autres skills de ses pages.
+  // Pas d’étiquette « Donné / Pas donné à l’agent » : l’état se lit sur l’interrupteur.
+  const give = await within(dialog).findByRole("switch", { name: "Donné à l’agent" });
+  expect(give).not.toBeChecked();
+  expect(within(dialog).queryByText("Pas donné à l’agent")).not.toBeInTheDocument();
   expect(within(dialog).getByText("Skill presentation-interne")).toBeInTheDocument();
-  const row = within(dialog).getByRole("row", { name: /^Skill bonjour/ });
-  await user.hover(row);
-  await user.click(within(row).getByRole("button", { name: "Actions de Skill bonjour", hidden: true }));
-  await user.click(await screen.findByRole("menuitem", { name: "Donner à l’agent" }));
+  await user.click(give);
   expect(calls).toEqual([{ name: "bonjour", active: true }]);
-  expect(await within(dialog).findByText("Donné à l’agent")).toBeInTheDocument();
+  await waitFor(() => expect(within(dialog).getByRole("switch", { name: "Donné à l’agent" })).toBeChecked());
 });
 
 it("la page d’un module donne des dossiers à l’agent de ses pages : ajout par le sélecteur du système, retrait", async () => {
