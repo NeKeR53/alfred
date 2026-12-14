@@ -108,9 +108,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const [first] = within(mine).getAllByRole("row").slice(1);
   await user.click(first as HTMLElement);
   // Sa page de création prend la place de la liste ; le module devient une vue fermable de la barre.
-  expect(
-    await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 }),
-  ).toBeVisible();
+  expect(await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 })).toBeVisible();
   expect(screen.queryByRole("grid", { name: /^Mes modules/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /panneau de droite/i })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
