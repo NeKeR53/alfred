@@ -66,8 +66,6 @@ export interface ConversationRow extends ZoneRow {
   summary?: string;
   /** Coordinatrice dépliée d’office : un de ses délégués attend une réponse ou a échoué. */
   expanded?: boolean;
-  /** Nœud d’un document de page (`origin.document`) : ses conversations en enfants ; identifiant du document. */
-  document?: string;
 }
 
 /** Section du menu d’une page qui a des conversations d’agent (`origin.agent`), titrée par la page. */
