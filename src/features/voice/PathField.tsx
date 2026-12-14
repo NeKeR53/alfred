@@ -1,5 +1,6 @@
 import { Eraser, FileSearch, Pencil } from "lucide-react";
 import type { ItemSetting, OpenFormFunction } from "socle-ui";
+import { messages } from "../../i18n";
 import { inTauri, pickFile } from "../../lib/native";
 
 /**
@@ -25,22 +26,23 @@ export function pathSetting({
   openForm: OpenFormFunction;
   onCommit: (value: string) => unknown;
 }): ItemSetting {
+  const t = messages().voice.path;
   return {
     id,
     type: "item",
     label,
-    description: value ? `${description} ${value}` : `${description}${placeholder ? ` Vide : ${placeholder}.` : ""}`,
+    description: value ? `${description} ${value}` : `${description}${placeholder ? t.empty(placeholder) : ""}`,
     actions: [
       {
         id: "edit",
-        label: `Modifier : ${label}`,
+        label: t.edit(label),
         icon: <Pencil size={16} aria-hidden="true" />,
         onPress: async () => {
           const values = await openForm({
             title: label,
-            submitLabel: "Enregistrer",
+            submitLabel: t.save,
             initialValues: { path: value },
-            fields: [{ name: "path", label: "Chemin", placeholder, autoComplete: "off" }],
+            fields: [{ name: "path", label: t.path, placeholder, autoComplete: "off" }],
           });
           const next = String(values?.path ?? "").trim();
           if (values && next !== value) await onCommit(next);
@@ -48,7 +50,7 @@ export function pathSetting({
       },
       {
         id: "pick",
-        label: `Choisir un fichier : ${label}`,
+        label: t.pick(label),
         icon: <FileSearch size={16} aria-hidden="true" />,
         isHidden: !inTauri,
         onPress: async () => {
@@ -58,7 +60,7 @@ export function pathSetting({
       },
       {
         id: "clear",
-        label: `Effacer : ${label}`,
+        label: t.clear(label),
         icon: <Eraser size={16} aria-hidden="true" />,
         isHidden: !clearable || !value,
         onPress: () => onCommit(""),

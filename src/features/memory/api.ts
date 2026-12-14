@@ -2,6 +2,7 @@
  * Mémoire d’Alfred (`src-tauri/src/memory/`) : ce que fait l’utilisateur dans l’application, gardé dans un dossier de
  * fichiers Markdown, à la demande. Désactivée par défaut ; activée partout, par module, ou partout sauf certains.
  */
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 /** Réglage d’une source : suit l’interrupteur global, toujours mémorisée, ou jamais. */
@@ -82,23 +83,25 @@ export const forgetMemory = (target: { module?: string; day?: string; path?: str
 /** Le modèle de la consolidation en une phrase. */
 export function describeMemoryModel(model: MemoryModel | undefined): string {
   if (!model) return "…";
-  if (!model.ready)
-    return "Aucun modèle de langage : les synthèses se font sans rédaction (listes des événements, décisions et actions).";
-  if (model.via === "module") return `Votre API : ${model.host}, modèle ${model.effectiveModel}.`;
-  if (model.via === "service" && model.service) return `${model.service}, modèle ${model.effectiveModel}.`;
-  return `Le modèle de langage d’Alfred : ${model.host}, modèle ${model.effectiveModel}.`;
+  const t = messages().memory.describe;
+  if (!model.ready) return t.noModel;
+  // Comme avant la traduction : une valeur absente s’écrit telle quelle.
+  const host = String(model.host);
+  const effective = String(model.effectiveModel);
+  if (model.via === "module") return t.ownApi(host, effective);
+  if (model.via === "service" && model.service) return t.service(model.service, effective);
+  return t.alfredModel(host, effective);
 }
 
 /** L’état de la mémoire en une phrase. */
 export function describeMemory(overview: MemoryOverview): string {
   const { settings, sources } = overview;
-  if (settings.paused) return "En pause : rien n’est noté.";
+  const t = messages().memory.describe;
+  if (settings.paused) return t.paused;
   const active = sources.filter((source) => source.active);
   const excluded = sources.filter((source) => source.mode === "jamais");
   if (settings.enabled)
-    return excluded.length > 0
-      ? `Activée partout, sauf ${excluded.map((source) => source.name).join(", ")}.`
-      : "Activée partout.";
-  if (active.length > 0) return `Activée pour ${active.map((source) => source.name).join(", ")}.`;
-  return "Désactivée : rien n’est noté.";
+    return excluded.length > 0 ? t.enabledExcept(excluded.map((source) => source.name).join(", ")) : t.enabled;
+  if (active.length > 0) return t.enabledFor(active.map((source) => source.name).join(", "));
+  return t.disabled;
 }

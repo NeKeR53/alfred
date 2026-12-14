@@ -1,6 +1,7 @@
 import { Mic, Square, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { IconButton } from "socle-ui";
+import { useT } from "../../i18n";
 import { useShortcut, useShortcutKeys } from "../../shell/shortcuts";
 import { useVoice } from "./store";
 
@@ -18,6 +19,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   const finish = useVoice((state) => state.finishDictation);
   const stopReading = useVoice((state) => state.stopReading);
   const setEnabled = useVoice((state) => state.setEnabled);
+  const t = useT().voice.button;
 
   useEffect(() => {
     void useVoice.getState().refresh();
@@ -66,14 +68,14 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   const toggle = speaking ? (
     <IconButton
       icon={<Volume2 size={14} aria-hidden="true" />}
-      label="Arrêter la lecture"
+      label={t.stopReading}
       activity="playing"
       onPress={() => void stopReading()}
     />
   ) : (
     <IconButton
       icon={status.enabled ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
-      label={status.enabled ? "Couper la voix" : "Activer la voix"}
+      label={status.enabled ? t.turnOff : t.turnOn}
       isSelected={status.enabled}
       onChange={(enabled) => void setEnabled(enabled)}
     />
@@ -86,7 +88,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
     return (
       <IconButton
         icon={<Mic size={14} aria-hidden="true" />}
-        label={dictation === "starting" ? "Ouverture du micro" : "Transcription en cours"}
+        label={dictation === "starting" ? t.opening : t.transcribing}
         isPending
       />
     );
@@ -96,7 +98,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
       // L’anneau autour du bouton suit le niveau du micro (IconButton du socle, D-578).
       <IconButton
         icon={<Square size={11} aria-hidden="true" />}
-        label="Terminer la dictée et envoyer"
+        label={t.finish}
         activity="recording"
         level={level}
         {...shortcut}
@@ -112,7 +114,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
       {toggle}
       <IconButton
         icon={<Mic size={14} aria-hidden="true" />}
-        label="Dicter un message"
+        label={t.dictate}
         {...shortcut}
         isDisabled={Boolean(status.listenError)}
         onPress={() => void start()}

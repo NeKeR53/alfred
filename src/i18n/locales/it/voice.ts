@@ -1,4 +1,95 @@
 import type { voice as reference } from "../fr/voice";
 
 /** Libellés de la rubrique `voice` en italien. Mêmes clés et arguments que `../fr/voice.ts`. */
-export const voice: typeof reference = {};
+export const voice: typeof reference = {
+  languages: { fr: "Francese", en: "Inglese", auto: "Rilevamento automatico" },
+  sample: "Buongiorno. Sono Alfred, al tuo servizio.",
+  quoted: (text: string) => `«${text}»`,
+  pauses: {
+    "0": "Mai",
+    "1000": "1 secondo",
+    "1500": "1,5 secondi",
+    "2000": "2 secondi",
+    "3000": "3 secondi",
+  },
+  sections: {
+    voice: "Voce",
+    dictation: "Dettatura",
+    reading: "Lettura ad alta voce",
+    notifications: "Notifiche",
+    agent: "Agente",
+  },
+  systemVoicesFailed: "Non è stato possibile leggere le voci di sistema",
+  notSaved: "L’impostazione della voce non è stata salvata",
+  unavailable: "Impostazioni della voce non disponibili",
+  loading: (title: string) => `Caricamento: ${title}`,
+  cloneVoice: "Voce da clonare",
+  cloneVoiceDescription: "Una registrazione WAV di qualche secondo.",
+  cloneVoicePlaceholder: "la voce del maggiordomo",
+  referenceText: "Testo della registrazione",
+  referenceTextDescription: "Ciò che viene detto, parola per parola.",
+  systemVoice: "Voce di sistema",
+  systemVoiceDescription: "Per impostazione predefinita, una voce maschile grave e anziana.",
+  systemDefault: "Voce predefinita del sistema",
+  rate: "Velocità della voce",
+  rateDescription: "In parole al minuto; una dizione pacata è intorno a 160.",
+  rateDefault: "Quella della voce",
+  wordsPerMinute: (rate: number) => `${rate} parole al minuto`,
+  models: "Modelli della voce",
+  modelsDescription: "Il modello della dettatura e la voce di Alfred si scelgono in Modelli di IA.",
+  chooseModels: "Scegli i modelli…",
+  voiceDescription:
+    "Dettatura nella pagina Agente, lettura delle risposte e voce offerta alle pagine dello spazio di lavoro.",
+  enable: "Attiva la voce",
+  enableDescription:
+    "Attiva, la voce di Alfred si carica all’avvio (≈ 3 GB di memoria) per rispondere senza attesa. Disattivata, non gira nulla.",
+  dictationDescription:
+    "Su questo computer, con un modello scaricato da Hugging Face: la tua voce non passa per la rete.",
+  allowDictation: "Consenti la dettatura",
+  allowDictationDescription:
+    "Se bloccata, il microfono non si apre più da nessuna parte. La lettura ad alta voce continua.",
+  language: "Lingua della dettatura",
+  languageDescription: "La lingua in cui detti.",
+  dictationBlocked: "La dettatura è bloccata: nessun microfono si apre.",
+  dictationReady: "La dettatura è pronta: pulsante microfono nella pagina Agente.",
+  readingDescription:
+    "La voce di Alfred è quella di un anziano maggiordomo dalla voce grave. Si sceglie in Modelli di IA.",
+  trial: "Prova",
+  stop: "Ferma",
+  listen: "Ascolta una prova",
+  qwenMissing: "La voce di Alfred non è installata: nel frattempo parla la voce di sistema.",
+  notificationsDescription: "Le notifiche inviate dalle pagine e dalle funzioni dello spazio di lavoro.",
+  readNotifications: "Leggi le notifiche ad alta voce",
+  readNotificationsDescription:
+    "Il titolo e il testo di ogni notifica vengono letti, tranne durante una dettatura o un’altra lettura.",
+  agentDescription: "La voce nella pagina Agente.",
+  readReplies: "Leggi le risposte alle richieste dettate",
+  readRepliesDescription:
+    "Alfred inizia a parlare dalla prima frase, mentre scrive il resto. Una richiesta digitata non viene mai letta. Riaprire il microfono interrompe la lettura.",
+  pauseSend: "Invia dopo un silenzio",
+  pauseSendDescription:
+    "Durante una dettatura, una pausa di questa durata dopo aver parlato invia il messaggio, senza cliccare.",
+  path: {
+    empty: (placeholder: string) => ` Vuoto: ${placeholder}.`,
+    edit: (label: string) => `Modifica: ${label}`,
+    save: "Salva",
+    path: "Percorso",
+    pick: (label: string) => `Scegli un file: ${label}`,
+    clear: (label: string) => `Cancella: ${label}`,
+  },
+  button: {
+    stopReading: "Ferma la lettura",
+    turnOff: "Disattiva la voce",
+    turnOn: "Attiva la voce",
+    opening: "Apertura del microfono",
+    transcribing: "Trascrizione in corso",
+    finish: "Termina la dettatura e invia",
+    dictate: "Detta un messaggio",
+  },
+  errors: {
+    dictation: "Dettatura impossibile",
+    transcription: "Trascrizione impossibile",
+    reading: "Lettura impossibile",
+    notChanged: "La voce non è stata modificata",
+  },
+};

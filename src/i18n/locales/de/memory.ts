@@ -1,4 +1,91 @@
 import type { memory as reference } from "../fr/memory";
 
 /** Libellés de la rubrique `memory` en allemand. Mêmes clés et arguments que `../fr/memory.ts`. */
-export const memory: typeof reference = {};
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+export const memory: typeof reference = {
+  describe: {
+    noModel:
+      "Kein Sprachmodell: Zusammenfassungen entstehen ohne Ausformulierung (Listen von Ereignissen, Entscheidungen und Aufgaben).",
+    ownApi: (host: string, model: string) => `Ihre API: ${host}, Modell ${model}.`,
+    service: (service: string, model: string) => `${service}, Modell ${model}.`,
+    alfredModel: (host: string, model: string) => `Das Sprachmodell von Alfred: ${host}, Modell ${model}.`,
+    paused: "Pausiert: Nichts wird notiert.",
+    enabledExcept: (names: string) => `Überall aktiviert, außer ${names}.`,
+    enabled: "Überall aktiviert.",
+    enabledFor: (names: string) => `Aktiviert für ${names}.`,
+    disabled: "Deaktiviert: Nichts wird notiert.",
+  },
+  status: {
+    consolidating: "Konsolidierung läuft…",
+    indexing: "Index wird aktualisiert…",
+    files: (count: number) => `${count} ${plural(count, "Datei", "Dateien")}`,
+    consolidatedAt: (date: string) => `letzte Konsolidierung am ${date}`,
+  },
+  modelSettingUnreadable: "Die Einstellung der Konsolidierung konnte nicht gelesen werden.",
+  modelNotChanged: "Das Konsolidierungsmodell wurde nicht geändert",
+  readFailed: "Das Gedächtnis konnte nicht gelesen werden",
+  folderPick: "Ordner des Gedächtnisses",
+  folderNotChanged: "Der Ordner wurde nicht geändert",
+  folderNotShown: "Der Ordner konnte nicht angezeigt werden",
+  consolidateStarted: "Konsolidierung gestartet",
+  consolidateBackground: "Sie läuft im Hintergrund.",
+  consolidateFailed: "Die Konsolidierung konnte nicht gestartet werden",
+  testOk: "Modell erreicht",
+  testUnexpected: "Das Modell antwortet nicht wie erwartet",
+  testFailed: "Test nicht möglich",
+  forgetTitle: "Ein Modul vergessen",
+  forgetDescription:
+    "Löscht aus dem Gedächtnis alles, was dieses Modul notiert hat: seine Ereignisse und seine Journalzeilen. Die Zusammenfassungen werden neu erstellt. Das ist endgültig.",
+  forgetSubmit: "Vergessen",
+  forgetModule: "Modul",
+  forgotten: (name: string) => `${name}: vergessen`,
+  removed: (count: number) => `${count} ${plural(count, "Ereignis gelöscht", "Ereignisse gelöscht")}.`,
+  tags: {
+    error: "Fehler",
+    running: "Läuft",
+    upToDate: "Aktuell",
+    ready: "Bereit",
+    noWriting: "Ohne Ausformulierung",
+  },
+  enabled: "Gedächtnis aktiviert",
+  enabledDescription: "Überall, außer bei Modulen mit „Nie“.",
+  paused: "Gedächtnis pausieren",
+  pausedDescription: "Hält alles an, unabhängig von den Einstellungen, bis es fortgesetzt wird.",
+  folder: "Ordner",
+  showFolder: "Ordner anzeigen",
+  changeFolder: "Ändern…",
+  defaultFolder: "Standardordner",
+  rawDays: "Rohtexte",
+  rawDaysDescription: "Transkripte und gelesene Texte, nach dieser Frist gelöscht; die Zusammenfassungen bleiben.",
+  days: (count: number) => `${count} ${plural(count, "Tag", "Tage")}`,
+  state: "Status",
+  consolidateNow: "Jetzt konsolidieren",
+  modes: {
+    inheritedOn: "Wie überall (aktiviert)",
+    inheritedOff: "Wie überall (deaktiviert)",
+    always: "Immer",
+    never: "Nie",
+  },
+  sourceActive: "Wird gerade notiert.",
+  sourceInactive: "Nichts wird notiert.",
+  title: "Gedächtnis",
+  description:
+    "Ich notiere, was Sie hier tun (Besprechungen, Protokolle, Dokumente), in Dateien, die Ihnen gehören, um mich später daran zu erinnern.",
+  limitTitle: "Das Gedächtnis funktioniert, mit einer Einschränkung",
+  writerFailed: (error: string) =>
+    `Das Konsolidierungsmodell ist fehlgeschlagen: ${error} Die Zusammenfassungen wurden ohne Ausformulierung geschrieben.`,
+  semanticUnavailable: (error: string) =>
+    `Die Suche nach Bedeutung ist nicht verfügbar: ${error} Die Stichwortsuche funktioniert.`,
+  sourcesTitle: "Pro Modul",
+  sourcesDescription: "Jedes Modul folgt der globalen Einstellung oder behält seine eigene: immer notiert oder nie.",
+  sourcesEmpty: "Keine Module in diesem Arbeitsbereich.",
+  forgetAction: "Ein Modul vergessen…",
+  consolidationTitle: "Konsolidierung",
+  consolidationDescription:
+    "Einmal am Tag, beim Start und dann stündlich, ordne ich die vergangenen Tage: Zusammenfassungen, Entscheidungen, Aufgaben und Notizen zu Personen und Projekten.",
+  model: "Konsolidierungsmodell",
+  modelReloadFailed: (error: string) => `Die Einstellung konnte nicht erneut gelesen werden: ${error}`,
+  editInAiModels: "In KI-Modelle ändern…",
+  test: "Testen",
+};

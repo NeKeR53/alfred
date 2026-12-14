@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../i18n";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { openSettings } from "../settings/open";
@@ -15,22 +16,16 @@ import {
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
 
-const LANGUAGES = [
-  { id: "fr", label: "Français" },
-  { id: "en", label: "Anglais" },
-  { id: "auto", label: "Détection automatique" },
-];
-
-const SAMPLE = "Bonjour. Je suis Alfred, à votre service.";
+function languages(t: AlfredMessages) {
+  return [
+    { id: "fr", label: t.voice.languages.fr },
+    { id: "en", label: t.voice.languages.en },
+    { id: "auto", label: t.voice.languages.auto },
+  ];
+}
 
 /** Durées proposées pour l’envoi après un silence ; 0 : la dictée se termine au clic. */
-const PAUSES = [
-  { id: "0", label: "Jamais" },
-  { id: "1000", label: "1 seconde" },
-  { id: "1500", label: "1,5 seconde" },
-  { id: "2000", label: "2 secondes" },
-  { id: "3000", label: "3 secondes" },
-];
+const PAUSES = ["0", "1000", "1500", "2000", "3000"] as const;
 
 /** Valeur de la liste pour la voix par défaut du système : un `Select` de Socle n’a pas d’option vide. */
 const SYSTEM_DEFAULT = "__system";
@@ -40,13 +35,15 @@ function errorMessage(error: unknown): string {
 }
 
 /** Sections de la rubrique, dans l’ordre : leurs titres s’affichent avant les réglages. */
-const VOICE_SECTIONS = [
-  { id: "voice", title: "Voix" },
-  { id: "dictation", title: "Dictée" },
-  { id: "reading", title: "Lecture à voix haute" },
-  { id: "notifications", title: "Notifications" },
-  { id: "agent", title: "Agent" },
-];
+function voiceSections(t: AlfredMessages) {
+  return [
+    { id: "voice", title: t.voice.sections.voice },
+    { id: "dictation", title: t.voice.sections.dictation },
+    { id: "reading", title: t.voice.sections.reading },
+    { id: "notifications", title: t.voice.sections.notifications },
+    { id: "agent", title: t.voice.sections.agent },
+  ];
+}
 
 /**
  * Rubrique « Voix » des Réglages : les préférences de la dictée et de la lecture à voix haute. Les modèles (dictée,
@@ -62,6 +59,8 @@ export function useVoiceSections(): SettingsSection[] {
   const stopReading = useVoice((state) => state.stopReading);
   const speaking = useVoice((state) => state.speaking);
   const openForm = useOpenForm();
+  const t = useT();
+  const v = t.voice;
 
   useEffect(() => {
     getVoiceSettings()
@@ -76,7 +75,7 @@ export function useVoiceSections(): SettingsSection[] {
       // La voix choisie reste proposée ; la liste connue aussi.
       .catch((error: unknown) =>
         notify({
-          title: "Les voix du système n’ont pas pu être lues",
+          title: messages().voice.systemVoicesFailed,
           description: errorMessage(error),
           tone: "error",
           dedupeKey: "voix:systeme",
@@ -118,7 +117,7 @@ export function useVoiceSections(): SettingsSection[] {
   const saveOrReport = (next: VoiceConfig) =>
     save(next).catch((error) =>
       notify({
-        title: "Le réglage de la voix n’a pas été enregistré",
+        title: v.notSaved,
         description: errorMessage(error),
         tone: "error",
       }),
@@ -143,7 +142,7 @@ export function useVoiceSections(): SettingsSection[] {
       {
         id: "error",
         content: (
-          <Alert announce tone="danger" title="Réglages de la voix indisponibles">
+          <Alert announce tone="danger" title={v.unavailable}>
             {loadError}
           </Alert>
         ),
@@ -152,9 +151,9 @@ export function useVoiceSections(): SettingsSection[] {
   }
   // L’interface d’abord : les titres des sections tout de suite, chacune attend ses réglages.
   if (!config)
-    return VOICE_SECTIONS.map((section) => ({
+    return voiceSections(t).map((section) => ({
       ...section,
-      content: <LoadingRows label={`Chargement : ${section.title}`} rows={2} />,
+      content: <LoadingRows label={v.loading(section.title)} rows={2} />,
     }));
 
   /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix ; le store tient l’état. */
@@ -177,19 +176,19 @@ export function useVoiceSections(): SettingsSection[] {
       ? [
           path(
             "reference",
-            "Voix à cloner",
-            "Un enregistrement WAV de quelques secondes.",
+            v.cloneVoice,
+            v.cloneVoiceDescription,
             config.qwenReference ?? "",
             (value) => saveOrReport({ ...config, qwenReference: value || null }),
-            "la voix du majordome",
+            v.cloneVoicePlaceholder,
           ),
           ...(config.qwenReference
             ? [
                 {
                   id: "reference-text",
                   type: "text" as const,
-                  label: "Texte de l’enregistrement",
-                  description: "Ce qui est dit, mot pour mot.",
+                  label: v.referenceText,
+                  description: v.referenceTextDescription,
                   value: config.qwenReferenceText,
                   width: "lg" as const,
                   isRequired: true,
@@ -204,12 +203,12 @@ export function useVoiceSections(): SettingsSection[] {
             {
               id: "voice",
               type: "select",
-              label: "Voix du système",
-              description: "Par défaut, une voix d’homme grave et âgée.",
+              label: v.systemVoice,
+              description: v.systemVoiceDescription,
               value: config.voice || SYSTEM_DEFAULT,
               width: "lg",
               options: [
-                { id: SYSTEM_DEFAULT, label: "Voix par défaut du système" },
+                { id: SYSTEM_DEFAULT, label: v.systemDefault },
                 ...voiceOptions.map((voice) => ({
                   id: voice.id,
                   label: voice.language ? `${voice.label} · ${voice.language}` : voice.label,
@@ -220,14 +219,14 @@ export function useVoiceSections(): SettingsSection[] {
             {
               id: "rate",
               type: "select",
-              label: "Débit de la voix",
-              description: "En mots par minute ; une diction posée vers 160.",
+              label: v.rate,
+              description: v.rateDescription,
               value: String(config.rate),
               options: [
-                { id: "0", label: "Celui de la voix" },
+                { id: "0", label: v.rateDefault },
                 ...[140, 150, 165, 180, 200, 220].map((rate) => ({
                   id: String(rate),
-                  label: `${rate} mots par minute`,
+                  label: v.wordsPerMinute(rate),
                 })),
               ],
               onChange: (rate) => save({ ...config, rate: Number(rate) }),
@@ -238,23 +237,22 @@ export function useVoiceSections(): SettingsSection[] {
   const models: Setting = {
     id: "models",
     type: "item",
-    label: "Modèles de la voix",
-    description: "Le modèle de la dictée et la voix d’Alfred se choisissent dans Modèles d’IA.",
-    actions: [{ id: "open", label: "Choisir les modèles…", onPress: () => openSettings("ai-models") }],
+    label: v.models,
+    description: v.modelsDescription,
+    actions: [{ id: "open", label: v.chooseModels, onPress: () => openSettings("ai-models") }],
   };
 
   return [
     {
       id: "voice",
-      title: "Voix",
-      description: "Dictée dans la page Agent, lecture des réponses, et voix offerte aux pages de l’espace de travail.",
+      title: v.sections.voice,
+      description: v.voiceDescription,
       settings: [
         {
           id: "enabled",
           type: "switch",
-          label: "Activer la voix",
-          description:
-            "Activée, la voix d’Alfred se charge au démarrage (≈ 3 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
+          label: v.enable,
+          description: v.enableDescription,
           value: status?.enabled ?? config.enabled,
           onChange: (enabled) => useVoice.getState().setEnabled(enabled),
         },
@@ -263,72 +261,68 @@ export function useVoiceSections(): SettingsSection[] {
     },
     {
       id: "dictation",
-      title: "Dictée",
-      description:
-        "Sur cet ordinateur, avec un modèle téléchargé depuis Hugging Face : votre voix ne part pas sur le réseau.",
+      title: v.sections.dictation,
+      description: v.dictationDescription,
       settings: [
         {
           id: "allow",
           type: "switch",
-          label: "Autoriser la dictée",
-          description: "Bloquée, le micro ne s’ouvre plus nulle part. La lecture à voix haute continue.",
+          label: v.allowDictation,
+          description: v.allowDictationDescription,
           value: dictation,
           onChange: (value) => setPreference({ dictation: value }),
         },
         {
           id: "language",
           type: "select",
-          label: "Langue de la dictée",
-          description: "La langue dans laquelle vous dictez.",
+          label: v.language,
+          description: v.languageDescription,
           value: config.language,
-          options: LANGUAGES,
+          options: languages(t),
           onChange: (language) => save({ ...config, language }),
         },
       ],
       content:
         dictation === false ? (
-          <Alert tone="info">La dictée est bloquée : aucun micro ne s’ouvre.</Alert>
+          <Alert tone="info">{v.dictationBlocked}</Alert>
         ) : status?.listenError ? (
           <Alert tone="warning">{status.listenError}</Alert>
         ) : status ? (
-          <Alert tone="info">La dictée est prête : bouton micro dans la page Agent.</Alert>
+          <Alert tone="info">{v.dictationReady}</Alert>
         ) : undefined,
     },
     {
       id: "reading",
-      title: "Lecture à voix haute",
-      description: "La voix d’Alfred est un majordome âgé à la voix grave. Sa voix se choisit dans Modèles d’IA.",
+      title: v.sections.reading,
+      description: v.readingDescription,
       settings: [
         ...backendRows,
         {
           id: "try",
           type: "action",
-          label: "Essai",
-          description: `« ${SAMPLE} »`,
+          label: v.trial,
+          description: v.quoted(v.sample),
           action: speaking
-            ? { id: "stop", label: "Arrêter", onPress: () => stopReading() }
-            : { id: "try", label: "Écouter un essai", onPress: () => read(SAMPLE) },
+            ? { id: "stop", label: v.stop, onPress: () => stopReading() }
+            : { id: "try", label: v.listen, onPress: () => read(v.sample) },
         },
       ],
       content: status?.speakError ? (
         <Alert tone="warning">
-          {config.ttsBackend === "qwen" && !status.qwenInstalled
-            ? "La voix d’Alfred n’est pas installée : en attendant, la voix du système parle."
-            : status.speakError}
+          {config.ttsBackend === "qwen" && !status.qwenInstalled ? v.qwenMissing : status.speakError}
         </Alert>
       ) : undefined,
     },
     {
       id: "notifications",
-      title: "Notifications",
-      description: "Les notifications envoyées par les pages et les fonctions de l’espace de travail.",
+      title: v.sections.notifications,
+      description: v.notificationsDescription,
       settings: [
         {
           id: "read-notifications",
           type: "switch",
-          label: "Lire les notifications à voix haute",
-          description:
-            "Le titre et le texte de chaque notification sont lus, sauf pendant une dictée ou une autre lecture.",
+          label: v.readNotifications,
+          description: v.readNotificationsDescription,
           value: status?.readNotifications ?? config.readNotifications,
           onChange: (value) => setPreference({ readNotifications: value }),
         },
@@ -336,26 +330,24 @@ export function useVoiceSections(): SettingsSection[] {
     },
     {
       id: "agent",
-      title: "Agent",
-      description: "La voix dans la page Agent.",
+      title: v.sections.agent,
+      description: v.agentDescription,
       settings: [
         {
           id: "read-replies",
           type: "switch",
-          label: "Lire les réponses aux demandes dictées",
-          description:
-            "Alfred commence à parler dès sa première phrase, pendant qu’il écrit la suite. Une demande tapée n’est jamais lue. Rouvrir le micro coupe la lecture.",
+          label: v.readReplies,
+          description: v.readRepliesDescription,
           value: status?.readReplies ?? config.readReplies,
           onChange: (readReplies) => save({ ...config, readReplies }),
         },
         {
           id: "pause",
           type: "select",
-          label: "Envoyer après un silence",
-          description:
-            "Pendant une dictée, une pause de cette durée après avoir parlé envoie le message, sans cliquer.",
+          label: v.pauseSend,
+          description: v.pauseSendDescription,
           value: String(status?.pauseSendMs ?? config.pauseSendMs),
-          options: PAUSES,
+          options: PAUSES.map((id) => ({ id, label: v.pauses[id] })),
           onChange: (value) => setPreference({ pauseSendMs: Number(value) }),
         },
       ],

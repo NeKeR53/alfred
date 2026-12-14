@@ -1,4 +1,95 @@
 import type { voice as reference } from "../fr/voice";
 
 /** Libellés de la rubrique `voice` en allemand. Mêmes clés et arguments que `../fr/voice.ts`. */
-export const voice: typeof reference = {};
+export const voice: typeof reference = {
+  languages: { fr: "Französisch", en: "Englisch", auto: "Automatische Erkennung" },
+  sample: "Guten Tag. Ich bin Alfred, zu Ihren Diensten.",
+  quoted: (text: string) => `„${text}“`,
+  pauses: {
+    "0": "Nie",
+    "1000": "1 Sekunde",
+    "1500": "1,5 Sekunden",
+    "2000": "2 Sekunden",
+    "3000": "3 Sekunden",
+  },
+  sections: {
+    voice: "Stimme",
+    dictation: "Diktat",
+    reading: "Vorlesen",
+    notifications: "Benachrichtigungen",
+    agent: "Agent",
+  },
+  systemVoicesFailed: "Die Systemstimmen konnten nicht gelesen werden",
+  notSaved: "Die Stimmeinstellung wurde nicht gespeichert",
+  unavailable: "Stimmeinstellungen nicht verfügbar",
+  loading: (title: string) => `Wird geladen: ${title}`,
+  cloneVoice: "Zu klonende Stimme",
+  cloneVoiceDescription: "Eine WAV-Aufnahme von einigen Sekunden.",
+  cloneVoicePlaceholder: "die Stimme des Butlers",
+  referenceText: "Text der Aufnahme",
+  referenceTextDescription: "Was gesagt wird, Wort für Wort.",
+  systemVoice: "Systemstimme",
+  systemVoiceDescription: "Standardmäßig eine tiefe Stimme eines älteren Mannes.",
+  systemDefault: "Standardstimme des Systems",
+  rate: "Sprechtempo",
+  rateDescription: "In Wörtern pro Minute; eine ruhige Aussprache liegt bei etwa 160.",
+  rateDefault: "Das der Stimme",
+  wordsPerMinute: (rate: number) => `${rate} Wörter pro Minute`,
+  models: "Modelle der Stimme",
+  modelsDescription: "Das Diktiermodell und die Stimme von Alfred werden unter KI-Modelle gewählt.",
+  chooseModels: "Modelle wählen…",
+  voiceDescription:
+    "Diktat auf der Agentenseite, Vorlesen der Antworten und eine Stimme für die Seiten des Arbeitsbereichs.",
+  enable: "Stimme aktivieren",
+  enableDescription:
+    "Aktiviert, lädt die Stimme von Alfred beim Start (≈ 3 GB Arbeitsspeicher), um ohne Wartezeit zu antworten. Deaktiviert, läuft nichts.",
+  dictationDescription:
+    "Auf diesem Computer, mit einem von Hugging Face heruntergeladenen Modell: Ihre Stimme geht nicht ins Netzwerk.",
+  allowDictation: "Diktat erlauben",
+  allowDictationDescription: "Gesperrt öffnet sich das Mikrofon nirgends mehr. Das Vorlesen läuft weiter.",
+  language: "Diktiersprache",
+  languageDescription: "Die Sprache, in der Sie diktieren.",
+  dictationBlocked: "Das Diktat ist gesperrt: Kein Mikrofon öffnet sich.",
+  dictationReady: "Das Diktat ist bereit: Mikrofonknopf auf der Agentenseite.",
+  readingDescription:
+    "Die Stimme von Alfred ist die eines älteren Butlers mit tiefer Stimme. Sie wird unter KI-Modelle gewählt.",
+  trial: "Probe",
+  stop: "Anhalten",
+  listen: "Probe anhören",
+  qwenMissing: "Die Stimme von Alfred ist nicht installiert: In der Zwischenzeit spricht die Systemstimme.",
+  notificationsDescription:
+    "Benachrichtigungen, die von den Seiten und Funktionen des Arbeitsbereichs gesendet werden.",
+  readNotifications: "Benachrichtigungen vorlesen",
+  readNotificationsDescription:
+    "Titel und Text jeder Benachrichtigung werden vorgelesen, außer während eines Diktats oder eines anderen Vorlesens.",
+  agentDescription: "Die Stimme auf der Agentenseite.",
+  readReplies: "Antworten auf diktierte Anfragen vorlesen",
+  readRepliesDescription:
+    "Alfred beginnt ab dem ersten Satz zu sprechen, während er den Rest schreibt. Eine getippte Anfrage wird nie vorgelesen. Das erneute Öffnen des Mikrofons beendet das Vorlesen.",
+  pauseSend: "Nach einer Stille senden",
+  pauseSendDescription:
+    "Während eines Diktats sendet eine Pause dieser Länge nach dem Sprechen die Nachricht, ohne Klick.",
+  path: {
+    empty: (placeholder: string) => ` Leer: ${placeholder}.`,
+    edit: (label: string) => `Ändern: ${label}`,
+    save: "Speichern",
+    path: "Pfad",
+    pick: (label: string) => `Datei wählen: ${label}`,
+    clear: (label: string) => `Leeren: ${label}`,
+  },
+  button: {
+    stopReading: "Vorlesen anhalten",
+    turnOff: "Stimme ausschalten",
+    turnOn: "Stimme aktivieren",
+    opening: "Mikrofon wird geöffnet",
+    transcribing: "Transkription läuft",
+    finish: "Diktat beenden und senden",
+    dictate: "Nachricht diktieren",
+  },
+  errors: {
+    dictation: "Diktat nicht möglich",
+    transcription: "Transkription nicht möglich",
+    reading: "Vorlesen nicht möglich",
+    notChanged: "Die Stimme wurde nicht geändert",
+  },
+};

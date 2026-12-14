@@ -5,6 +5,7 @@
  */
 import { useEffect } from "react";
 import { Alert, type FormField, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { useT } from "../../i18n";
 import { notify } from "../../shell/notifications";
 import { ALL_PROVIDERS } from "../agent/harness/installed";
 import { PROVIDER_LABEL, type Provider } from "../agent/harness/types";
@@ -47,6 +48,7 @@ const enteredModel = (value: unknown) => String(value ?? "").trim() || ANY_MODEL
 export function useSecretModelsSection(): SettingsSection {
   const { listing, error } = useSecretListing();
   const openForm = useOpenForm();
+  const t = useT().aiModels.secret;
   const apply = (work: Promise<SecretListing>, failure: string) =>
     void work
       .then((next) => useSecrets.getState().apply(next))
@@ -54,19 +56,19 @@ export function useSecretModelsSection(): SettingsSection {
 
   const add = async () => {
     const kind = await openForm({
-      title: "Ajouter un modèle secret",
-      description: "Les données des modules secrets pourront passer par lui. Les autres modèles restent publics.",
-      submitLabel: "Continuer",
+      title: t.addTitle,
+      description: t.addDescription,
+      submitLabel: t.continue,
       initialValues: { kind: "harness" },
       fields: [
         {
           name: "kind",
           type: "radio",
-          label: "Genre",
+          label: t.kind,
           isRequired: true,
           options: [
-            { value: "harness", label: "Un agent", description: "Claude Code, Codex ou OpenCode, avec un modèle." },
-            { value: "remote", label: "Une API", description: "Un service compatible OpenAI, par son adresse." },
+            { value: "harness", label: t.kindAgent, description: t.kindAgentDescription },
+            { value: "remote", label: t.kindApi, description: t.kindApiDescription },
           ],
         },
       ],
@@ -75,22 +77,21 @@ export function useSecretModelsSection(): SettingsSection {
     const model: FormField = {
       name: "model",
       type: "text",
-      label: "Modèle",
-      placeholder: "Vide : tous ses modèles",
-      description: "Le nom exact du modèle, comme dans le choix du modèle. Vide : tous les modèles.",
+      label: t.model,
+      placeholder: t.modelPlaceholder,
+      description: t.modelDescription,
     };
     if (kind.kind === "harness") {
       await openForm({
-        title: "Agent secret",
-        description:
-          "Un agent sur son modèle par défaut n’est secret que si tous ses modèles le sont : le CLI peut changer ce défaut.",
-        submitLabel: "Ajouter",
+        title: t.agentTitle,
+        description: t.agentDescription,
+        submitLabel: t.add,
         initialValues: { provider: "opencode", model: "" },
         fields: [
           {
             name: "provider",
             type: "select",
-            label: "Harnais",
+            label: t.harness,
             isRequired: true,
             options: ALL_PROVIDERS.map((provider) => ({ id: provider, label: PROVIDER_LABEL[provider] })),
           },
@@ -110,20 +111,19 @@ export function useSecretModelsSection(): SettingsSection {
       return;
     }
     await openForm({
-      title: "API secrète",
-      description: "Toute adresse de ce service compte, avec ou sans /v1.",
-      submitLabel: "Ajouter",
+      title: t.apiTitle,
+      description: t.apiDescription,
+      submitLabel: t.add,
       initialValues: { baseUrl: "", model: "" },
       fields: [
         {
           name: "baseUrl",
           type: "url",
-          label: "Adresse",
+          label: t.address,
           isRequired: true,
           placeholder: "https://ia.entreprise.example/v1",
           autoComplete: "off",
-          validate: (value) =>
-            /^https?:\/\/\S+$/i.test(String(value ?? "").trim()) ? null : "Saisissez une adresse web (https://…).",
+          validate: (value) => (/^https?:\/\/\S+$/i.test(String(value ?? "").trim()) ? null : t.invalidAddress),
         },
         model,
       ] as FormField[],
@@ -145,9 +145,9 @@ export function useSecretModelsSection(): SettingsSection {
         {
           id: "local",
           type: "item",
-          label: "Sur cet ordinateur",
-          description: "Toujours secret : rien ne quitte l’ordinateur.",
-          tags: [{ label: "Secret", tone: "success" }],
+          label: t.local,
+          description: t.localDescription,
+          tags: [{ label: t.tag, tone: "success" }],
         },
         ...(listing.service?.secret
           ? [
@@ -155,8 +155,8 @@ export function useSecretModelsSection(): SettingsSection {
                 id: "service",
                 type: "item",
                 label: listing.service.name,
-                description: "Déclaré secret par votre entreprise, au déploiement d’Alfred.",
-                tags: [{ label: "Secret", tone: "success" }],
+                description: t.serviceDescription,
+                tags: [{ label: t.tag, tone: "success" }],
               } satisfies Setting,
             ]
           : []),
@@ -165,16 +165,16 @@ export function useSecretModelsSection(): SettingsSection {
             id: `harness-${entry.provider}-${entry.model}`,
             type: "item",
             label: PROVIDER_LABEL[entry.provider] ?? entry.provider,
-            description: `Agent · ${modelLabel(entry.model)}`,
-            tags: [{ label: "Secret", tone: "success" }],
+            description: t.agentRow(modelLabel(entry.model)),
+            tags: [{ label: t.tag, tone: "success" }],
             actions: [
               {
                 id: "remove",
-                label: "Retirer",
+                label: t.remove,
                 onPress: () =>
                   apply(
                     setSecretModel({ kind: "harness", provider: entry.provider, model: entry.model, secret: false }),
-                    "L’estampille n’a pas été retirée",
+                    t.notRemoved,
                   ),
               },
             ],
@@ -185,16 +185,16 @@ export function useSecretModelsSection(): SettingsSection {
             id: `remote-${entry.host}-${entry.model}`,
             type: "item",
             label: entry.host,
-            description: `API · ${modelLabel(entry.model)}`,
-            tags: [{ label: "Secret", tone: "success" }],
+            description: t.apiRow(modelLabel(entry.model)),
+            tags: [{ label: t.tag, tone: "success" }],
             actions: [
               {
                 id: "remove",
-                label: "Retirer",
+                label: t.remove,
                 onPress: () =>
                   apply(
                     setSecretModel({ kind: "remote", host: entry.host, model: entry.model, secret: false }),
-                    "L’estampille n’a pas été retirée",
+                    t.notRemoved,
                   ),
               },
             ],
@@ -205,14 +205,14 @@ export function useSecretModelsSection(): SettingsSection {
 
   return {
     id: "secret",
-    title: "Modèles secrets",
-    description: "Les données d’un module secret ne passent que par ces modèles. Les autres sont publics, par défaut.",
+    title: t.title,
+    description: t.description,
     statusColumn: true,
     isLoading: !listing && !error,
-    actions: [{ id: "add", label: "Ajouter un modèle secret…", onPress: () => void add() }],
+    actions: [{ id: "add", label: t.addAction, onPress: () => void add() }],
     settings: rows,
     content: error ? (
-      <Alert tone="danger" title="Les modèles secrets n’ont pas pu être lus">
+      <Alert tone="danger" title={t.readFailed}>
         {error}
       </Alert>
     ) : undefined,
@@ -245,15 +245,14 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
   const allow =
     secret && listing ? (model: ModelChoice) => harnessSecret(listing.models, model.provider, model.model) : undefined;
   const publicChoice = Boolean(choice && allow && !allow(choice));
+  const t = useT().aiModels.secret.module;
 
   const rows: Setting[] = [
     {
       id: "secret",
       type: "switch",
-      label: "Données secrètes",
-      description: entry?.declared
-        ? "Imposé par le module : ses données ne passent que par des modèles secrets."
-        : "Ses données ne passent que par des modèles estampillés secrets.",
+      label: t.secretData,
+      description: entry?.declared ? t.declared : t.stamped,
       value: secret,
       isDisabled: !entry || entry.declared,
       onChange: async (value) => {
@@ -264,13 +263,11 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
       ? [
           choiceRow(
             "agent-model",
-            "Agents et appels",
-            publicChoice
-              ? `${modelSummary(choice as ModelChoice)} n’est pas secret : choisissez un modèle secret.`
-              : "Pour ses pages agent et ses appels au modèle, en place de « Pages et fonctions ».",
+            t.agents,
+            publicChoice ? t.notSecret(modelSummary(choice as ModelChoice)) : t.agentsDescription,
             choice ?? null,
             (next) => useModuleModels.getState().save(module, next),
-            "Comme les pages",
+            t.sameAsPages,
             allow,
           ),
         ]
@@ -279,15 +276,13 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
 
   return {
     id: "module-ai",
-    title: "Modèles d’IA",
-    description: secret
-      ? "Module secret : seuls les modèles estampillés secrets sont proposés, et Alfred refuse les autres."
-      : "Le modèle de ce module. Ses fonctionnalités d’IA se règlent dans Réglages → Modèles d’IA, « Par module ».",
+    title: t.title,
+    description: secret ? t.secretDescription : t.publicDescription,
     isLoading: !listing && !error,
     settings: rows,
     content:
       error || modelError ? (
-        <Alert tone="danger" title="Les modèles d’IA du module n’ont pas pu être lus">
+        <Alert tone="danger" title={t.readFailed}>
           {error ?? modelError}
         </Alert>
       ) : undefined,

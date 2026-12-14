@@ -7,6 +7,7 @@
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { List, SettingsPage, type SettingsSection, useConfirm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { notify } from "../../shell/notifications";
 import { useComposerDrafts } from "../agent/drafts";
@@ -37,8 +38,8 @@ const archivedAt = (header: ConversationHeader) =>
 
 const report = (error: unknown) =>
   notify({
-    title: "Conversations archivées",
-    description: error instanceof Error ? error.message : "L’action a échoué.",
+    title: messages().agentSettings.archived.title,
+    description: error instanceof Error ? error.message : messages().agentSettings.archived.actionFailed,
     tone: "error",
   });
 
@@ -50,6 +51,7 @@ export function useArchivedSection(): SettingsSection {
   const unarchive = useAgents((state) => state.unarchive);
   const remove = useAgents((state) => state.remove);
   const confirm = useConfirm();
+  const t = useT().agentSettings.archived;
 
   useEffect(() => {
     if (!ready) void load().catch(() => undefined);
@@ -67,8 +69,8 @@ export function useArchivedSection(): SettingsSection {
     try {
       await unarchive(header.id);
       notify({
-        title: "Conversation restaurée",
-        description: `${header.title} est de nouveau dans la page Agent.`,
+        title: t.restored,
+        description: t.restoredDescription(header.title),
         tone: "success",
       });
     } catch (error) {
@@ -78,16 +80,15 @@ export function useArchivedSection(): SettingsSection {
 
   const removeOne = async (header: ConversationHeader) => {
     const accepted = await confirm({
-      title: `Supprimer définitivement « ${header.title} » ?`,
-      message:
-        "Son relevé et ses fichiers d’échange sont effacés et ne pourront pas être restaurés. Ce que l’agent a créé dans l’espace de travail reste en place.",
-      confirmLabel: "Supprimer définitivement",
+      title: t.deleteTitle(header.title),
+      message: t.deleteMessage,
+      confirmLabel: t.deleteConfirm,
       tone: "danger",
     });
     if (!accepted) return;
     try {
       await removeWithDraft(remove, header.id);
-      notify({ title: "Conversation supprimée", description: header.title, tone: "success" });
+      notify({ title: t.deleted, description: header.title, tone: "success" });
     } catch (error) {
       report(error);
     }
@@ -98,8 +99,8 @@ export function useArchivedSection(): SettingsSection {
     try {
       for (const header of targets) await removeWithDraft(remove, header.id);
       notify({
-        title: "Conversations supprimées",
-        description: `${targets.length} conversation${targets.length > 1 ? "s" : ""} effacée${targets.length > 1 ? "s" : ""}.`,
+        title: t.deletedAll,
+        description: t.deletedCount(targets.length),
         tone: "success",
       });
     } catch (error) {
@@ -111,34 +112,31 @@ export function useArchivedSection(): SettingsSection {
 
   return {
     id: "archived",
-    title: archived.length ? `Conversations archivées · ${archived.length}` : "Conversations archivées",
-    description: "Masquées de la page Agent, sans rien effacer. Les désarchiver les remet dans la liste.",
+    title: archived.length ? t.titleWithCount(archived.length) : t.title,
+    description: t.description,
     actions: [
       {
         id: "remove-all",
-        label: "Tout supprimer",
+        label: t.deleteAll,
         danger: true,
         isHidden: archived.length < 2,
         isDisabled: !ready,
         confirm: {
-          title: `Supprimer les ${archived.length} conversations archivées ?`,
-          message:
-            "Leurs relevés et leurs fichiers d’échange sont effacés et ne pourront pas être restaurés. Ce que les agents ont créé dans l’espace de travail reste en place.",
-          confirmLabel: "Tout supprimer",
+          title: t.deleteAllTitle(archived.length),
+          message: t.deleteAllMessage,
+          confirmLabel: t.deleteAll,
         },
         onPress: removeAll,
       },
     ],
-    emptyMessage: archived.length
-      ? undefined
-      : "Aucune conversation archivée. Archivez une conversation depuis la page Agent.",
+    emptyMessage: archived.length ? undefined : t.empty,
     content: archived.length ? (
       <List
-        label="Conversations archivées"
+        label={t.title}
         items={archived.map((header) => ({
           id: header.id,
           title: header.title,
-          subtitle: `${PROVIDER_LABEL[header.provider]} · archivée le ${dateTime.format(archivedAt(header))}`,
+          subtitle: t.subtitle(PROVIDER_LABEL[header.provider], dateTime.format(archivedAt(header))),
         }))}
         itemActions={(item) => {
           const header = byId.get(item.id);
@@ -146,12 +144,12 @@ export function useArchivedSection(): SettingsSection {
           return [
             {
               icon: <ArchiveRestore size={16} aria-hidden="true" />,
-              label: `Désarchiver ${header.title}`,
+              label: t.unarchive(header.title),
               onPress: () => void restore(header),
             },
             {
               icon: <Trash2 size={16} aria-hidden="true" />,
-              label: `Supprimer définitivement ${header.title}`,
+              label: t.deleteOne(header.title),
               onPress: () => void removeOne(header),
             },
           ];
@@ -164,6 +162,7 @@ export function useArchivedSection(): SettingsSection {
 /** La section seule, dans un gabarit de réglages : pour un hôte qui ne passe pas par la rubrique Agent. */
 export function ArchivedConversations() {
   const section = useArchivedSection();
+  const t = useT();
   return (
     <SettingsPage
       groups={[
@@ -172,7 +171,7 @@ export function ArchivedConversations() {
           categories: [
             {
               id: "archived",
-              label: "Conversations archivées",
+              label: t.agentSettings.archived.title,
               icon: <Archive size={16} aria-hidden="true" />,
               sections: [section],
             },

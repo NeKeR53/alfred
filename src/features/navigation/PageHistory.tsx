@@ -7,6 +7,7 @@
 import { Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, EmptyState, Modal, Table, type TableColumn, useConfirm } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage } from "../../lib/types";
@@ -25,16 +26,20 @@ function when(iso: string): string {
     : date.toLocaleString(intlLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
-const COLUMNS: TableColumn[] = [
-  { id: "message", label: "Modification" },
-  { id: "when", label: "Date", width: 190 },
-];
+function columns(t: AlfredMessages): TableColumn[] {
+  return [
+    { id: "message", label: t.navigationSettings.pageHistory.change },
+    { id: "when", label: t.navigationSettings.pageHistory.date, width: 190 },
+  ];
+}
 
 export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClose: () => void }) {
   const [commits, setCommits] = useState<Commit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const confirm = useConfirm();
+  const t = useT();
+  const h = t.navigationSettings.pageHistory;
 
   const load = useCallback(async () => {
     try {
@@ -51,10 +56,10 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
 
   const undo = async (commit: Commit) => {
     const accepted = await confirm({
-      title: "Revenir à la version d’avant ce commit ?",
-      message: `La page reprend le contenu qu’elle avait avant « ${commit.message} ». Ce que son fichier a reçu depuis est remplacé. Les autres fichiers ne changent pas, et rien n’est commité.`,
-      confirmLabel: "Revenir à cette version",
-      cancelLabel: "Garder",
+      title: h.undoTitle,
+      message: h.undoMessage(commit.message),
+      confirmLabel: h.undoConfirm,
+      cancelLabel: h.undoCancel,
       tone: "default",
     });
     if (!accepted) return;
@@ -62,7 +67,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
     try {
       await invoke("space.restoreFile", { commit: commit.id, path: pageFile(page) });
       await useShell.getState().refresh();
-      notify({ title: "Version d’avant remise", description: commit.message, tone: "success" });
+      notify({ title: h.undone, description: commit.message, tone: "success" });
       await load();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -73,7 +78,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
 
   const rows = (commits ?? []).map((commit, index) => ({
     ...commit,
-    when: `${when(commit.date)}${index === 0 ? " · dernière" : ""}`,
+    when: `${when(commit.date)}${index === 0 ? h.latest : ""}`,
   }));
 
   return (
@@ -84,31 +89,27 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       }}
       size="lg"
       isBusy={undoing}
-      title={`Historique de « ${page.title} »`}
-      description={`${pageFile(page)} · commits de votre dépôt git ; Alfred n’en crée pas`}
+      title={h.title(page.title)}
+      description={h.description(pageFile(page))}
     >
       {error ? (
-        <Alert announce tone="danger" title="L’historique n’a pas pu être lu">
+        <Alert announce tone="danger" title={h.readFailed}>
           {error}
         </Alert>
       ) : null}
       {commits?.length === 0 ? (
-        <EmptyState
-          size="compact"
-          title="Aucun commit pour cette page"
-          description="Ses modifications apparaissent ici une fois commitées dans le dépôt git de l’espace."
-        />
+        <EmptyState size="compact" title={h.emptyTitle} description={h.emptyDescription} />
       ) : error && commits === null ? null : (
         <Table
-          label={`Modifications de ${page.title}`}
-          columns={COLUMNS}
+          label={h.tableLabel(page.title)}
+          columns={columns(t)}
           rows={rows}
           density="compact"
           isLoading={commits === null}
           rowActions={(commit) => [
             {
               icon: <Undo2 size={16} aria-hidden="true" />,
-              label: "Revenir à la version d’avant",
+              label: h.undo,
               onPress: () => void undo(commit),
             },
           ]}

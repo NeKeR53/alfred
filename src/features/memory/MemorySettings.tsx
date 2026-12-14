@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -45,11 +46,12 @@ function when(value: string | null): string | null {
 
 function statusLine(overview: MemoryOverview): string {
   const { status } = overview;
-  if (status.consolidating) return "Consolidation en cours…";
-  if (status.indexing) return "Mise à jour de l’index…";
-  const parts = [`${status.files} ${status.files > 1 ? "fichiers" : "fichier"}`];
+  const t = messages().memory.status;
+  if (status.consolidating) return t.consolidating;
+  if (status.indexing) return t.indexing;
+  const parts = [t.files(status.files)];
   const consolidated = when(status.consolidatedAt);
-  if (consolidated) parts.push(`dernière consolidation le ${consolidated}`);
+  if (consolidated) parts.push(t.consolidatedAt(consolidated));
   return `${parts.join(", ")}.`;
 }
 
@@ -111,12 +113,12 @@ export function useEditMemoryModel(_model: MemoryModel | undefined, onSaved: (mo
       const modules = await readModuleProviders();
       const memory = modules.find((module) => module.module === MEMORY_SCOPE);
       const step = memory?.steps[0];
-      if (!memory || !step) throw new Error("Le réglage de la consolidation n’a pas pu être lu.");
+      if (!memory || !step) throw new Error(messages().memory.modelSettingUnreadable);
       await configureModule(openForm, step, memory.name, undefined);
       onSaved(await readMemoryModel());
     } catch (failure) {
       notify({
-        title: "Le modèle de consolidation n’a pas été changé",
+        title: messages().memory.modelNotChanged,
         description: errorMessage(failure),
         tone: "error",
       });
@@ -127,13 +129,15 @@ export function useEditMemoryModel(_model: MemoryModel | undefined, onSaved: (mo
 export function useMemorySections(): SettingsSection[] {
   const { overview, model, modelError, error, update } = useMemory();
   const openForm = useOpenForm();
+  const t = useT();
+  const m = t.memory;
 
   if (error && !overview) {
     return [
       {
         id: "memory",
         content: (
-          <Alert announce tone="danger" title="La mémoire n’a pas pu être lue">
+          <Alert announce tone="danger" title={m.readFailed}>
             {error}
           </Alert>
         ),
@@ -146,12 +150,12 @@ export function useMemorySections(): SettingsSection[] {
   const customFolder = Boolean(settings?.folder);
 
   const chooseFolder = async () => {
-    const path = await pickFolder("Dossier de la mémoire");
+    const path = await pickFolder(m.folderPick);
     if (!path) return;
     try {
       await update({ folder: path });
     } catch (failure) {
-      notify({ title: "Le dossier n’a pas été changé", description: errorMessage(failure), tone: "error" });
+      notify({ title: m.folderNotChanged, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -159,16 +163,16 @@ export function useMemorySections(): SettingsSection[] {
     try {
       await invoke("files.reveal", { path: overview?.folder });
     } catch (failure) {
-      notify({ title: "Le dossier n’a pas pu être affiché", description: errorMessage(failure), tone: "error" });
+      notify({ title: m.folderNotShown, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const consolidate = async () => {
     try {
       await consolidateMemory();
-      notify({ title: "Consolidation lancée", description: "Elle se fait en arrière-plan.", tone: "success" });
+      notify({ title: m.consolidateStarted, description: m.consolidateBackground, tone: "success" });
     } catch (failure) {
-      notify({ title: "La consolidation n’a pas pu être lancée", description: errorMessage(failure), tone: "error" });
+      notify({ title: m.consolidateFailed, description: errorMessage(failure), tone: "error" });
     }
   };
 
@@ -179,27 +183,26 @@ export function useMemorySections(): SettingsSection[] {
         module: MEMORY_SCOPE,
       });
       notify({
-        title: result.ok ? "Modèle joint" : "Le modèle ne répond pas comme attendu",
+        title: result.ok ? m.testOk : m.testUnexpected,
         description: result.message,
         tone: result.ok ? "success" : "error",
       });
     } catch (failure) {
-      notify({ title: "Essai impossible", description: errorMessage(failure), tone: "error" });
+      notify({ title: m.testFailed, description: errorMessage(failure), tone: "error" });
     }
   };
 
   const forgetModule = async () => {
     await openForm({
-      title: "Oublier un module",
-      description:
-        "Efface de la mémoire tout ce que ce module a noté : ses événements et ses lignes du journal. Les synthèses seront refaites. C’est définitif.",
-      submitLabel: "Oublier",
+      title: m.forgetTitle,
+      description: m.forgetDescription,
+      submitLabel: m.forgetSubmit,
       initialValues: { module: null },
       fields: [
         {
           name: "module",
           type: "select",
-          label: "Module",
+          label: m.forgetModule,
           isRequired: true,
           options: sources.map((source) => ({ id: source.id, label: source.name })),
         },
@@ -209,8 +212,8 @@ export function useMemorySections(): SettingsSection[] {
         const result = await forgetMemory({ module });
         const name = sources.find((source) => source.id === module)?.name ?? module;
         notify({
-          title: `${name} : oublié`,
-          description: `${result.removed} ${result.removed > 1 ? "événements effacés" : "événement effacé"}.`,
+          title: m.forgotten(name),
+          description: m.removed(result.removed),
           tone: "success",
         });
       },
@@ -221,83 +224,83 @@ export function useMemorySections(): SettingsSection[] {
   const statusTag = !status
     ? undefined
     : status.error
-      ? { label: "Erreur", tone: "danger" as const }
+      ? { label: m.tags.error, tone: "danger" as const }
       : status.consolidating || status.indexing
-        ? { label: "En cours", tone: "pending" as const }
-        : { label: "À jour", tone: "success" as const };
+        ? { label: m.tags.running, tone: "pending" as const }
+        : { label: m.tags.upToDate, tone: "success" as const };
 
   const main: Setting[] = settings
     ? [
         {
           id: "enabled",
           type: "switch",
-          label: "Mémoire activée",
-          description: "Partout, sauf les modules réglés sur « Jamais ».",
+          label: m.enabled,
+          description: m.enabledDescription,
           value: settings.enabled,
           onChange: (enabled) => update({ enabled }),
         },
         {
           id: "paused",
           type: "switch",
-          label: "Pause mémoire",
-          description: "Coupe tout, quels que soient les réglages, jusqu’à la reprise.",
+          label: m.paused,
+          description: m.pausedDescription,
           value: settings.paused,
           onChange: (paused) => update({ paused }),
         },
         {
           id: "folder",
           type: "item",
-          label: "Dossier",
+          label: m.folder,
           description: overview.folder,
           actions: [
             {
               id: "open",
-              label: "Afficher le dossier",
+              label: m.showFolder,
               isDisabled: !overview.folderExists,
               onPress: () => void reveal(),
             },
-            { id: "change", label: "Changer…", onPress: () => void chooseFolder() },
+            { id: "change", label: m.changeFolder, onPress: () => void chooseFolder() },
             ...(customFolder
-              ? [{ id: "default", label: "Dossier par défaut", onPress: () => void update({ folder: null }) }]
+              ? [{ id: "default", label: m.defaultFolder, onPress: () => void update({ folder: null }) }]
               : []),
           ],
         },
         {
           id: "rawDays",
           type: "select",
-          label: "Textes bruts",
-          description: "Transcriptions et textes lus, effacés après ce délai ; les résumés restent.",
+          label: m.rawDays,
+          description: m.rawDaysDescription,
           value: String(settings.rawDays),
           options: [
-            ...RAW_DAYS.map((days) => ({ id: String(days), label: `${days} jours` })),
+            ...RAW_DAYS.map((days) => ({ id: String(days), label: m.days(days) })),
             ...(RAW_DAYS.includes(settings.rawDays)
               ? []
-              : [{ id: String(settings.rawDays), label: `${settings.rawDays} jours` }]),
+              : [{ id: String(settings.rawDays), label: m.days(settings.rawDays) }]),
           ],
           onChange: (days) => (days ? update({ rawDays: Number(days) }) : undefined),
         },
         {
           id: "status",
           type: "item",
-          label: "État",
+          label: m.state,
           description: status?.error ? status.error : statusLine(overview),
           tags: statusTag ? [statusTag] : undefined,
-          actions: [{ id: "consolidate", label: "Consolider maintenant", onPress: () => void consolidate() }],
+          actions: [{ id: "consolidate", label: m.consolidateNow, onPress: () => void consolidate() }],
         },
       ]
     : [];
 
-  const inherited = settings?.enabled ? "Comme partout (activée)" : "Comme partout (désactivée)";
+  const inherited = settings?.enabled ? m.modes.inheritedOn : m.modes.inheritedOff;
   const modeOptions = [
     { id: "herite", label: inherited },
-    { id: "toujours", label: "Toujours" },
-    { id: "jamais", label: "Jamais" },
+    { id: "toujours", label: m.modes.always },
+    { id: "jamais", label: m.modes.never },
   ];
   const perSource: Setting[] = sources.map((source) => ({
     id: `source-${source.id}`,
     type: "select",
     label: source.name,
-    description: source.active ? "Noté en ce moment." : "Rien n’est noté.",
+    description: source.active ? m.sourceActive : m.sourceInactive,
     value: source.mode,
     options: modeOptions,
     onChange: (mode) => (mode ? update({ module: source.id, mode: mode as MemoryMode }) : undefined),
@@ -306,50 +309,47 @@ export function useMemorySections(): SettingsSection[] {
   return [
     {
       id: "memory",
-      title: "Mémoire",
-      description: overview
-        ? `${describeMemory(overview)} Je note ce que vous faites ici (réunions, comptes rendus, documents) dans des fichiers à vous, pour m’en souvenir plus tard.`
-        : "Je note ce que vous faites ici (réunions, comptes rendus, documents) dans des fichiers à vous, pour m’en souvenir plus tard.",
+      title: m.title,
+      description: overview ? `${describeMemory(overview)} ${m.description}` : m.description,
       isLoading: !overview,
       settings: main,
       content:
         status?.writerError || status?.semanticError ? (
-          <Alert tone="warning" title="La mémoire fonctionne, avec une limite">
+          <Alert tone="warning" title={m.limitTitle}>
             {status.writerError
-              ? `Le modèle de consolidation a échoué : ${status.writerError} Les synthèses ont été écrites sans rédaction.`
-              : `La recherche par le sens est indisponible : ${status.semanticError} La recherche par mots-clés fonctionne.`}
+              ? m.writerFailed(status.writerError)
+              : m.semanticUnavailable(status.semanticError ?? "")}
           </Alert>
         ) : undefined,
     },
     {
       id: "memory-sources",
-      title: "Par module",
-      description: "Chaque module suit le réglage global, ou garde le sien : toujours noté, ou jamais.",
+      title: m.sourcesTitle,
+      description: m.sourcesDescription,
       isLoading: !overview,
       settings: perSource,
-      emptyMessage: "Aucun module dans cet espace de travail.",
-      actions: [{ id: "forget", label: "Oublier un module…", onPress: () => void forgetModule() }],
+      emptyMessage: m.sourcesEmpty,
+      actions: [{ id: "forget", label: m.forgetAction, onPress: () => void forgetModule() }],
     },
     {
       id: "memory-model",
-      title: "Consolidation",
-      description:
-        "Une fois par jour, au démarrage puis toutes les heures, je range les journées passées : synthèses, décisions, actions et fiches des personnes et des projets.",
+      title: m.consolidationTitle,
+      description: m.consolidationDescription,
       statusColumn: true,
       settings: [
         {
           id: "model",
           type: "item",
-          label: "Modèle de consolidation",
+          label: m.model,
           description: modelError
-            ? `${describeMemoryModel(model)} Le réglage n’a pas pu être relu : ${modelError}`
+            ? `${describeMemoryModel(model)} ${m.modelReloadFailed(modelError)}`
             : describeMemoryModel(model),
           tags: model
-            ? [model.ready ? { label: "Prêt", tone: "success" } : { label: "Sans rédaction", tone: "warning" }]
+            ? [model.ready ? { label: m.tags.ready, tone: "success" } : { label: m.tags.noWriting, tone: "warning" }]
             : undefined,
           actions: [
-            { id: "edit", label: "Modifier dans Modèles d’IA…", onPress: () => openSettings("ai-models") },
-            ...(model?.ready ? [{ id: "test", label: "Tester", onPress: () => void testModel() }] : []),
+            { id: "edit", label: m.editInAiModels, onPress: () => openSettings("ai-models") },
+            ...(model?.ready ? [{ id: "test", label: m.test, onPress: () => void testModel() }] : []),
           ],
         },
       ],

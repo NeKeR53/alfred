@@ -6,6 +6,7 @@
 import { ArrowDown, ArrowUp, Eye, EyeOff, History, Pencil, SquareArrowOutUpRight } from "lucide-react";
 import { useState } from "react";
 import { type Action, type ItemSetting, type SettingsSection, type SettingTag, useOpenForm } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { applyLayoutChange } from "../../shell/navigationEditing";
 import {
@@ -37,19 +38,25 @@ function hiddenModuleOf(snapshot: Snapshot, module: string): ModuleSummary | und
 const moduleName = (module: ModuleSummary) => module.name || module.id;
 
 /** Étiquettes d’une ligne : masquée (par elle-même ou par son module), en lecture seule. */
-function tagsOf(owner: ModuleSummary | undefined, hidden: boolean, readOnly: boolean | undefined): SettingTag[] {
+function tagsOf(
+  t: AlfredMessages,
+  owner: ModuleSummary | undefined,
+  hidden: boolean,
+  readOnly: boolean | undefined,
+): SettingTag[] {
   return [
     ...(owner
-      ? [{ label: `Module ${moduleName(owner)} désactivé`, tone: "neutral" as const }]
+      ? [{ label: t.navigationSettings.moduleDisabled(moduleName(owner)), tone: "neutral" as const }]
       : hidden
-        ? [{ label: "Masquée", tone: "neutral" as const }]
+        ? [{ label: t.navigationSettings.hidden, tone: "neutral" as const }]
         : []),
-    ...(readOnly ? [{ label: "Lecture seule", tone: "neutral" as const }] : []),
+    ...(readOnly ? [{ label: t.navigationSettings.readOnly, tone: "neutral" as const }] : []),
   ];
 }
 
 /** Actions d’une ligne : l’affichage d’abord (l’icône visible), puis monter, descendre, renommer, l’historique. */
 function rowActions({
+  t,
   subject,
   hidden,
   first,
@@ -60,6 +67,7 @@ function rowActions({
   onToggle,
   onHistory,
 }: {
+  t: AlfredMessages;
   subject: string;
   hidden: boolean;
   first: boolean;
@@ -74,26 +82,39 @@ function rowActions({
     owner
       ? {
           id: "module",
-          label: `Ouvrir la fiche du module ${moduleName(owner)}`,
+          label: t.navigationSettings.openModule(moduleName(owner)),
           icon: icon(SquareArrowOutUpRight),
           onPress: () => openModules({ module: owner.id }),
         }
       : {
           id: "toggle",
-          label: `${hidden ? "Réafficher" : "Masquer"} ${subject}`,
+          label: hidden ? t.navigationSettings.show(subject) : t.navigationSettings.hide(subject),
           icon: icon(hidden ? Eye : EyeOff),
           onPress: onToggle,
         },
-    { id: "up", label: `Monter ${subject}`, icon: icon(ArrowUp), isDisabled: first, onPress: () => onMove(-1) },
-    { id: "down", label: `Descendre ${subject}`, icon: icon(ArrowDown), isDisabled: last, onPress: () => onMove(1) },
-    { id: "rename", label: `Renommer ${subject}`, icon: icon(Pencil), onPress: onRename },
+    {
+      id: "up",
+      label: t.navigationSettings.moveUp(subject),
+      icon: icon(ArrowUp),
+      isDisabled: first,
+      onPress: () => onMove(-1),
+    },
+    {
+      id: "down",
+      label: t.navigationSettings.moveDown(subject),
+      icon: icon(ArrowDown),
+      isDisabled: last,
+      onPress: () => onMove(1),
+    },
+    { id: "rename", label: t.navigationSettings.rename(subject), icon: icon(Pencil), onPress: onRename },
     ...(onHistory
-      ? [{ id: "history", label: `Historique de ${subject}`, icon: icon(History), onPress: onHistory }]
+      ? [{ id: "history", label: t.navigationSettings.history(subject), icon: icon(History), onPress: onHistory }]
       : []),
   ];
 }
 
 function pageRows(
+  t: AlfredMessages,
   snapshot: Snapshot,
   place: string,
   pages: ResolvedPage[],
@@ -106,9 +127,10 @@ function pageRows(
       id: `page:${page.reference}`,
       type: "item",
       label: page.title,
-      tags: tagsOf(owner, page.hidden, page.readOnly),
+      tags: tagsOf(t, owner, page.hidden, page.readOnly),
       actions: rowActions({
-        subject: `la page ${page.title}`,
+        t,
+        subject: t.navigationSettings.pageSubject(page.title),
         hidden: page.hidden || Boolean(owner),
         first: index === 0,
         last: index === pages.length - 1,
@@ -131,6 +153,7 @@ function pageRows(
 }
 
 export function useNavigationSections(): SettingsSection[] {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const openForm = useOpenForm();
   const [history, setHistory] = useState<ResolvedPage>();
@@ -139,10 +162,13 @@ export function useNavigationSections(): SettingsSection[] {
 
   const rename = (kind: "section" | "page", id: string, label: string) =>
     void openForm({
-      title: `Renommer ${kind === "section" ? "la section" : "la page"} « ${label} »`,
-      submitLabel: "Renommer",
+      title:
+        kind === "section"
+          ? t.navigationSettings.renameSectionTitle(label)
+          : t.navigationSettings.renamePageTitle(label),
+      submitLabel: t.navigationSettings.renameSubmit,
       initialValues: { name: label },
-      fields: [{ name: "name", label: "Nom", isRequired: true, autoComplete: "off" }],
+      fields: [{ name: "name", label: t.navigationSettings.name, isRequired: true, autoComplete: "off" }],
     }).then((values) => {
       const name = String(values?.name ?? "").trim();
       if (!values || !name || name === label) return;
@@ -161,10 +187,11 @@ export function useNavigationSections(): SettingsSection[] {
       id: `section:${section.id}`,
       type: "item",
       label: section.label,
-      description: only ? undefined : `${section.pages.length} onglets`,
-      tags: tagsOf(owner, hidden, only?.readOnly),
+      description: only ? undefined : t.navigationSettings.tabCount(section.pages.length),
+      tags: tagsOf(t, owner, hidden, only?.readOnly),
       actions: rowActions({
-        subject: `la section ${section.label}`,
+        t,
+        subject: t.navigationSettings.sectionSubject(section.label),
         hidden: hidden || Boolean(owner),
         first: index === 0,
         last: index === sections.length - 1,
@@ -193,26 +220,25 @@ export function useNavigationSections(): SettingsSection[] {
   return [
     {
       id: "sections",
-      title: "Sections du menu",
-      description:
-        "L’ordre et le nom des sections du menu de gauche. Les pages s’activent depuis la fiche de leur module (rubrique Modules).",
+      title: t.navigationSettings.sectionsTitle,
+      description: t.navigationSettings.sectionsDescription,
       settings: sectionRows,
-      emptyMessage: "Aucune section. Demandez à l’agent de créer une page.",
+      emptyMessage: t.navigationSettings.sectionsEmpty,
       content: history ? <PageHistoryDialog page={history} onClose={() => setHistory(undefined)} /> : undefined,
     },
     ...sections
       .filter((section) => section.pages.length > 1)
       .map((section) => ({
         id: `tabs:${section.id}`,
-        title: `Onglets de « ${section.label} »`,
-        settings: pageRows(snapshot, section.id, section.pages, renamePageOf, setHistory),
+        title: t.navigationSettings.tabsTitle(section.label),
+        settings: pageRows(t, snapshot, section.id, section.pages, renamePageOf, setHistory),
       })),
     {
       id: "settings-pages",
-      title: "Pages des Réglages",
-      description: "Les pages de l’espace de travail placées dans les Réglages, après les rubriques intégrées.",
-      settings: pageRows(snapshot, SETTINGS_SECTION, settingsPages, renamePageOf, setHistory),
-      emptyMessage: "Aucune page.",
+      title: t.navigationSettings.settingsPagesTitle,
+      description: t.navigationSettings.settingsPagesDescription,
+      settings: pageRows(t, snapshot, SETTINGS_SECTION, settingsPages, renamePageOf, setHistory),
+      emptyMessage: t.navigationSettings.settingsPagesEmpty,
     },
   ];
 }

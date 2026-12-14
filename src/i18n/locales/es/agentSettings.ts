@@ -1,4 +1,114 @@
 import type { agentSettings as reference } from "../fr/agentSettings";
 
 /** Libellés de la rubrique `agentSettings` en espagnol. Mêmes clés et arguments que `../fr/agentSettings.ts`. */
-export const agentSettings: typeof reference = {};
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+export const agentSettings: typeof reference = {
+  autonomyLevels: {
+    ask: {
+      label: "Libre en sus carpetas, consentimiento en otros sitios",
+      description:
+        "El agente lee y escribe sin preguntar en la carpeta del espacio de trabajo y en la carpeta de trabajo. Le presenta una tarjeta de consentimiento para ejecutar un comando, escribir en otro sitio o acceder a la red.",
+    },
+    auto: {
+      label: "Autonomía total",
+      description: "El agente nunca pregunta: comandos, escrituras y red allí donde su CLI lo permita.",
+    },
+    strict: {
+      label: "Consentimiento para cada acción",
+      description:
+        "El agente le pide su consentimiento antes de cada escritura y cada comando, incluso en el espacio de trabajo.",
+    },
+  },
+  editor: {
+    missingCommand: "Introduzca el comando que inicia el editor.",
+    missingPlaceholder: (placeholder: string) => `Añada ${placeholder} para pasar la carpeta al editor.`,
+    unclosedQuote: "Cierre las comillas del comando del editor.",
+    title: "Editor de texto",
+    description: "Abre la carpeta de trabajo de una conversación desde la barra de la página Agente.",
+    enable: "Activar el editor de texto",
+    command: "Comando de inicio",
+    commandDescription: (placeholder: string) =>
+      `Inserte ${placeholder} donde deba pasarse la carpeta. Las comillas son necesarias si la ruta contiene espacios.`,
+  },
+  harness: {
+    checking: "Comprobando…",
+    unknown: "Estado desconocido",
+    checkFailed: (label: string, error: string) => `No se ha podido comprobar el estado de ${label}: ${error}`,
+    notInstalled: "No instalado",
+    notInstalledDescription: (label: string) =>
+      `No se encuentra en este ordenador. Instale ${label} e inicie sesión en un terminal; Alfred lo detectará en la próxima comprobación.`,
+    notLoggedIn: "Sin sesión iniciada",
+    notLoggedInDescription: (label: string) => `Inicie sesión en ${label} en un terminal para que Alfred pueda usarlo.`,
+    loggedIn: "Sesión iniciada",
+    installed: "Instalado",
+  },
+  model: {
+    notSecret: "No es un modelo secreto: márquelo en Ajustes → Modelos de IA.",
+    notInstalled: (label: string) => `${label} (no instalado)`,
+    default: "Modelo predeterminado",
+    list: "Lista de modelos",
+    label: "Modelo",
+    chooseShown: "Elegir los modelos mostrados…",
+    listUnavailable: (error: string) =>
+      `Lista de modelos no disponible: ${error} Compruebe que el CLI está instalado y con la sesión iniciada.`,
+  },
+  effort: { label: "Esfuerzo", default: "Esfuerzo predeterminado" },
+  shownModels: {
+    title: (provider: string) => `Modelos de ${provider}`,
+    description: (shown: number, total: number) =>
+      `${shown} ${plural(shown, "mostrado", "mostrados")} de ${total}. Un modelo oculto sigue pudiéndose usar si ya está elegido.`,
+    search: (provider: string) => `los modelos de ${provider}`,
+    defaultReasoning: "razonamiento predeterminado",
+    emptyTitle: "No se ha encontrado ningún modelo",
+    emptyDescription: "Modifique su búsqueda.",
+    showAll: "Mostrar todo",
+    hideAll: "Ocultar todo",
+  },
+  shownCount: (shown: number, total: number) =>
+    `${shown} ${plural(shown, "modelo mostrado", "modelos mostrados")} de ${total}`,
+  chooseShownOf: (provider: string) => `Elegir los modelos mostrados de ${provider}`,
+  harnesses: "Harness",
+  harnessesDescription:
+    "Los agentes instalados en este ordenador. La instalación y el inicio de sesión se hacen en un terminal.",
+  checkAgain: "Volver a comprobar los harness",
+  noAgentTitle: "Ningún agente instalado",
+  noAgentDescription:
+    "Instale Claude Code, Codex u OpenCode en este equipo e inicie sesión en un terminal. Luego vuelva a comprobar: el agente aparecerá aquí y en el menú.",
+  notSaved: "No se ha guardado el ajuste de los agentes",
+  defaults: "Por defecto",
+  defaultsDescription: "El modelo y el esfuerzo de partida. Cada conversación puede cambiarlos.",
+  conversations: "Conversaciones",
+  conversationsDescription: "El agente que responde cuando usted abre una conversación.",
+  titling: "Nombres",
+  titlingDescription: "El modelo que da nombre a las conversaciones a partir de su primer mensaje.",
+  pageModel: "Páginas y funciones",
+  pageModelDescription: "Para resumir, clasificar o redactar desde sus páginas y sus funciones.",
+  sameAsConversations: "Como las conversaciones",
+  autonomy: "Autonomía",
+  autonomyDefault: "Autonomía por defecto",
+  autonomyDescription: "Lo que el agente puede hacer sin preguntarle. Cada conversación puede cambiarla.",
+  archived: {
+    title: "Conversaciones archivadas",
+    titleWithCount: (count: number) => `Conversaciones archivadas · ${count}`,
+    actionFailed: "La acción ha fallado.",
+    restored: "Conversación restaurada",
+    restoredDescription: (title: string) => `${title} vuelve a estar en la página Agente.`,
+    deleteTitle: (title: string) => `¿Eliminar definitivamente «${title}»?`,
+    deleteMessage:
+      "Su registro y sus archivos de intercambio se borran y no podrán restaurarse. Lo que el agente creó en el espacio de trabajo se queda.",
+    deleteConfirm: "Eliminar definitivamente",
+    deleted: "Conversación eliminada",
+    deletedAll: "Conversaciones eliminadas",
+    deletedCount: (count: number) => `${count} ${plural(count, "conversación borrada", "conversaciones borradas")}.`,
+    description: "Ocultas de la página Agente, sin borrar nada. Desarchivarlas las devuelve a la lista.",
+    deleteAll: "Eliminar todo",
+    deleteAllTitle: (count: number) => `¿Eliminar las ${count} conversaciones archivadas?`,
+    deleteAllMessage:
+      "Sus registros y sus archivos de intercambio se borran y no podrán restaurarse. Lo que los agentes crearon en el espacio de trabajo se queda.",
+    empty: "Ninguna conversación archivada. Archive una conversación desde la página Agente.",
+    subtitle: (provider: string, date: string) => `${provider} · archivada el ${date}`,
+    unarchive: (title: string) => `Desarchivar ${title}`,
+    deleteOne: (title: string) => `Eliminar definitivamente ${title}`,
+  },
+};

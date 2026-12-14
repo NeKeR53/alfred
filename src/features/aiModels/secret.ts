@@ -4,6 +4,7 @@
  * l’interface s’en sert pour ne proposer que des modèles secrets à un module secret, et pour le dire.
  */
 import { create } from "zustand";
+import { messages } from "../../i18n";
 import { AlfredError, invoke, onNativeEvent } from "../../lib/native";
 import type { Provider } from "../agent/harness/types";
 
@@ -56,7 +57,7 @@ export function moduleSecret(listing: SecretListing | undefined, module: string)
 
 /** « tous les modèles » pour `*`. */
 export function modelLabel(model: string): string {
-  return model === ANY_MODEL ? "tous les modèles" : model;
+  return model === ANY_MODEL ? messages().aiModels.secret.anyModel : model;
 }
 
 interface SecretsState {
@@ -115,7 +116,7 @@ export function followSecrets(): () => void {
 /** Erreur « module secret » : la même forme que celle du cœur (`detail.code = "ai-secret"`). */
 export function secretRefused(module: string, what: string): AlfredError {
   return new AlfredError({
-    message: `Le module « ${module} » est secret : ${what} Choisissez un modèle estampillé secret (Réglages → Modèles d’IA, ou les réglages du module).`,
+    message: messages().aiModels.secret.refused(module, what),
     detail: { code: "ai-secret", module },
   });
 }

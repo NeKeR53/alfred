@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -32,16 +33,20 @@ import {
 import { useSecretModelsSection } from "./secretSettings";
 
 /** Les fonctionnalités, dans l’ordre de la page, avec leur nom simple. */
-const FEATURES: { capability: string; label: string }[] = [
-  { capability: "embeddings", label: "Recherche par le sens" },
-  { capability: "ocr", label: "Lecture du texte des images" },
-  { capability: "vision", label: "Compréhension des images" },
-  { capability: "decisions", label: "Décisions" },
-  { capability: "transcription", label: "Transcription de la parole" },
-  { capability: "diarization", label: "Reconnaissance des locuteurs" },
-  { capability: "speech", label: "Voix d’Alfred" },
-  { capability: "llm", label: "Modèle de langage" },
-];
+const CAPABILITIES = [
+  "embeddings",
+  "ocr",
+  "vision",
+  "decisions",
+  "transcription",
+  "diarization",
+  "speech",
+  "llm",
+] as const;
+
+function features(t: AlfredMessages): { capability: string; label: string }[] {
+  return CAPABILITIES.map((capability) => ({ capability, label: t.aiModels.features[capability] }));
+}
 
 /** Ce qui annonce un changement d’un modèle ou d’un réglage. */
 const EVENTS = [
@@ -62,9 +67,8 @@ type Tag = NonNullable<Extract<Setting, { type: "item" }>["tags"]>[number];
 function progress(local: LocalModels | undefined): string | null {
   const download = local?.downloading;
   if (!download) return null;
-  return download.total
-    ? `Téléchargement : ${formatSize(download.received)} sur ${formatSize(download.total)}.`
-    : "Téléchargement en cours…";
+  const t = messages().aiModels;
+  return download.total ? t.progress(formatSize(download.received), formatSize(download.total)) : t.downloadingNow;
 }
 
 /**
@@ -78,64 +82,57 @@ function apiIncomplete(feature: FeatureStatus, providers: AiProviders | undefine
 
 /** Une fonctionnalité en une phrase : ce qui tourne, et pourquoi. */
 export function describeFeature(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders) {
+  const t = messages().aiModels;
   const follows = feature.via === "default" || (feature.mode === "default" && feature.via !== "none");
-  const prefix = follows ? "Suit le réglage par défaut · " : "";
+  const prefix = follows ? t.followsDefault : "";
   if (feature.effective === "managed" && feature.service)
     return `${prefix}API · ${providers.service?.name ?? feature.service.name} · ${feature.service.model}`;
   if (feature.effective === "remote" && feature.effectiveHost)
     return `${prefix}API · ${providerName(feature.baseUrl && feature.via === "capability" ? feature.baseUrl : (providers.default.baseUrl ?? ""))} · ${feature.effectiveModel}`;
   if (apiIncomplete(feature, providers)) {
     if (feature.mode === "default" && providers.default.effective === "remote")
-      return `${prefix}API · ${providerName(providers.default.baseUrl)} : choisissez son modèle.`;
-    if (!feature.local.available) return "Aucun modèle sur cet ordinateur : choisissez une API.";
-    return "L’API n’est pas complète : cet ordinateur sert en attendant.";
+      return `${prefix}${t.apiChooseModel(providerName(providers.default.baseUrl))}`;
+    if (!feature.local.available) return t.noLocalModel;
+    return t.apiIncomplete;
   }
-  if (!feature.local.available) return "Aucun modèle sur cet ordinateur : choisissez une API.";
+  if (!feature.local.available) return t.noLocalModel;
   const chosen = chosenLocal(local);
   const name = chosen ? ` · ${chosen.label}` : "";
-  const state = progress(local) ?? (local?.error ? `Le téléchargement a échoué : ${local.error.message}` : "");
-  return `${prefix}Local${name}${state ? ` · ${state}` : ""}`;
+  const state = progress(local) ?? (local?.error ? t.downloadFailed(local.error.message) : "");
+  return `${prefix}${t.local}${name}${state ? ` · ${state}` : ""}`;
 }
 
 /** L’état d’une fonctionnalité, en une étiquette. */
 function featureTag(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders | undefined): Tag {
-  if (local?.downloading && feature.effective === "local") return { label: "Téléchargement", tone: "info" };
-  if (feature.effective !== "local") return { label: "Prêt", tone: "success" };
-  if (!feature.local.available || apiIncomplete(feature, providers)) return { label: "À configurer", tone: "warning" };
+  const t = messages().aiModels.tags;
+  if (local?.downloading && feature.effective === "local") return { label: t.downloading, tone: "info" };
+  if (feature.effective !== "local") return { label: t.ready, tone: "success" };
+  if (!feature.local.available || apiIncomplete(feature, providers)) return { label: t.toConfigure, tone: "warning" };
   const chosen = chosenLocal(local);
-  if (chosen && !chosen.installed) return { label: "À télécharger", tone: "warning" };
+  if (chosen && !chosen.installed) return { label: t.toDownload, tone: "warning" };
   return feature.local.ready || chosen?.installed
-    ? { label: "Prêt", tone: "success" }
-    : { label: "À télécharger", tone: "warning" };
+    ? { label: t.ready, tone: "success" }
+    : { label: t.toDownload, tone: "warning" };
 }
 
 /** Pourquoi un module utilise ce qu’il utilise. */
 function describeStep(step: AiSetupStep): string {
+  const t = messages().aiModels.step;
   const what =
     step.provider === "local"
       ? step.model
-        ? `${step.model}, sur cet ordinateur`
-        : "Sur cet ordinateur"
+        ? t.localModel(step.model)
+        : t.local
       : step.provider
-        ? `${step.model} chez ${step.host}`
+        ? t.modelAt(String(step.model), String(step.host))
         : step.via === "secret"
-          ? "Module secret : aucun modèle secret pour cette fonctionnalité"
-          : "Rien d’utilisable : à configurer";
-  const why: Record<AiSetupStep["via"], string> = {
-    module: "votre choix pour ce module",
-    recommended: "recommandé par le module",
-    capability: "réglage général",
-    default: "réglage par défaut",
-    service: "réglage par défaut",
-    local: "modèle installé",
-    publisher: "service par défaut du module",
-    secret: "local, ou API estampillée secrète",
-    none: "",
-  };
+          ? t.secretNone
+          : t.nothing;
+  const why: Record<AiSetupStep["via"], string> = t.why;
   const reason = why[step.via] ? ` · ${why[step.via]}` : "";
   const proposed = describeRecommended(step);
-  const note = proposed && step.via !== "recommended" ? ` Le module propose ${proposed}.` : "";
-  const secret = step.secret && step.provider ? " Module secret : seuls les modèles secrets servent." : "";
+  const note = proposed && step.via !== "recommended" ? t.proposes(proposed) : "";
+  const secret = step.secret && step.provider ? t.secretOnly : "";
   return `${what}${reason}.${note}${secret}`;
 }
 
@@ -157,6 +154,8 @@ export function useAiModelsSections(): SettingsSection[] {
   const source = useModelSource();
   const openForm = useOpenForm();
   const secretSection = useSecretModelsSection();
+  const t = useT();
+  const m = t.aiModels;
 
   const loadProviders = useCallback(async () => {
     try {
@@ -224,11 +223,11 @@ export function useAiModelsSections(): SettingsSection[] {
     run(async () => {
       const result = await testProvider(args);
       notify({
-        title: result.ok ? "API jointe" : "L’API ne répond pas comme attendu",
+        title: result.ok ? m.testOk : m.testUnexpected,
         description: result.message,
         tone: result.ok ? "success" : "error",
       });
-    }, "Essai impossible");
+    }, m.testFailed);
 
   const localOf = (capability: string) => locals?.find((local) => local.capability === capability);
 
@@ -236,36 +235,36 @@ export function useAiModelsSections(): SettingsSection[] {
   const fallback = providers?.default;
   const defaultSection: SettingsSection = {
     id: "default",
-    title: "Par défaut",
-    description: "Pour toutes les fonctionnalités : sur cet ordinateur, ou par une API dont la clé se saisit une fois.",
+    title: m.defaultTitle,
+    description: m.defaultDescription,
     isLoading: !providers && !errors.providers,
     settings: providers
       ? [
           {
             id: "default-mode",
             type: "item",
-            label: "Réglage par défaut",
+            label: m.defaultSetting,
             description:
               fallback?.effective === "remote"
-                ? `${describeDefault(providers)} · ${fallback.host}${fallback.hasKey ? " · clé enregistrée" : ""}`
+                ? `${describeDefault(providers)} · ${fallback.host}${fallback.hasKey ? m.keySaved : ""}`
                 : fallback?.effective === "managed"
-                  ? `${describeDefault(providers)} · ${providers.service?.host}, sans clé à saisir`
-                  : "Sur cet ordinateur : les modèles se téléchargent une fois, rien ne quitte l’ordinateur.",
+                  ? `${describeDefault(providers)} · ${providers.service?.host}${m.noKeyNeeded}`
+                  : m.localDescription,
             actions: [
               {
                 id: "configure",
-                label: "Configurer…",
-                onPress: () => run(() => configureDefault(openForm, providers), "Le réglage n’a pas été enregistré"),
+                label: m.configureAction,
+                onPress: () => run(() => configureDefault(openForm, providers), m.notSaved),
               },
               ...(fallback?.effective === "remote"
-                ? [{ id: "test", label: "Tester", onPress: () => test({ capability: "default", mode: "remote" }) }]
+                ? [{ id: "test", label: m.test, onPress: () => test({ capability: "default", mode: "remote" }) }]
                 : []),
             ],
           },
         ]
       : [],
     content: errors.providers ? (
-      <Alert announce tone="danger" title="Les modèles d’IA n’ont pas pu être lus">
+      <Alert announce tone="danger" title={m.readFailed}>
         {errors.providers}
       </Alert>
     ) : undefined,
@@ -273,7 +272,7 @@ export function useAiModelsSections(): SettingsSection[] {
 
   // Par fonctionnalité.
   const featureRows: Setting[] = providers
-    ? FEATURES.flatMap(({ capability, label }) => {
+    ? features(t).flatMap(({ capability, label }) => {
         const feature = providers.providers.find((item) => item.capability === capability);
         if (!feature) return [];
         const local = localOf(capability);
@@ -290,25 +289,20 @@ export function useAiModelsSections(): SettingsSection[] {
             actions: [
               {
                 id: "configure",
-                label: "Configurer…",
-                onPress: () =>
-                  run(() => configureFeature(openForm, named, local, providers), "Le réglage n’a pas été enregistré"),
+                label: m.configureAction,
+                onPress: () => run(() => configureFeature(openForm, named, local, providers), m.notSaved),
               },
               ...(missing && !local?.downloading
                 ? [
                     {
                       id: "download",
-                      label: `${local?.error ? "Réessayer" : "Télécharger"} (${formatSize(chosen.bytes)})`,
-                      onPress: () =>
-                        run(
-                          () => downloadLocalModel(capability, chosen.id),
-                          "Le téléchargement du modèle n’a pas commencé",
-                        ),
+                      label: m.download(Boolean(local?.error), formatSize(chosen.bytes)),
+                      onPress: () => run(() => downloadLocalModel(capability, chosen.id), m.downloadNotStarted),
                     },
                   ]
                 : []),
               ...(feature.effective !== "local"
-                ? [{ id: "test", label: "Tester", onPress: () => test({ capability }) }]
+                ? [{ id: "test", label: m.test, onPress: () => test({ capability }) }]
                 : []),
             ],
           } satisfies Setting,
@@ -317,13 +311,13 @@ export function useAiModelsSections(): SettingsSection[] {
     : [];
   const featureSection: SettingsSection = {
     id: "features",
-    title: "Par fonctionnalité",
-    description: "Chacune suit le réglage par défaut, ou a le sien : un seul modèle, téléchargé s’il manque.",
+    title: m.featuresTitle,
+    description: m.featuresDescription,
     statusColumn: true,
     isLoading: !providers && !errors.providers,
     settings: featureRows,
     content: errors.locals ? (
-      <Alert tone="warning" title="L’état des modèles locaux n’a pas pu être lu">
+      <Alert tone="warning" title={m.localStateFailed}>
         {errors.locals}
       </Alert>
     ) : undefined,
@@ -335,28 +329,25 @@ export function useAiModelsSections(): SettingsSection[] {
       (step): Setting => ({
         id: `module-${module.module}-${step.capability}`,
         type: "item",
-        label: `${module.name}${step.secret ? " (secret)" : ""} · ${step.label}`,
+        label: `${module.name}${step.secret ? m.secretSuffix : ""} · ${step.label}`,
         description: describeStep(step),
         tags: [
           step.state === "ready"
-            ? { label: "Prêt", tone: "success" }
-            : { label: step.optional ? "Facultatif" : "À configurer", tone: "warning" },
+            ? { label: m.tags.ready, tone: "success" }
+            : { label: step.optional ? m.tags.optional : m.tags.toConfigure, tone: "warning" },
         ],
         actions: [
           {
             id: "configure",
-            label: "Configurer…",
+            label: m.configureAction,
             onPress: () =>
-              run(
-                () => configureModule(openForm, step, module.name, localOf(step.capability)),
-                "Le choix du module n’a pas été enregistré",
-              ),
+              run(() => configureModule(openForm, step, module.name, localOf(step.capability)), m.moduleNotSaved),
           },
           ...(step.provider && step.provider !== "local"
             ? [
                 {
                   id: "test",
-                  label: "Tester",
+                  label: m.test,
                   onPress: () => test({ capability: step.capability, module: step.module }),
                 },
               ]
@@ -367,15 +358,14 @@ export function useAiModelsSections(): SettingsSection[] {
   );
   const moduleSection: SettingsSection = {
     id: "modules",
-    title: "Par module",
-    description:
-      "Un module peut recommander un modèle : il passe devant le réglage de la fonctionnalité. Vous pouvez le remplacer.",
+    title: m.modulesTitle,
+    description: m.modulesDescription,
     statusColumn: true,
     isLoading: !modules && !errors.modules,
     settings: moduleRows,
-    emptyMessage: "Aucun module installé n’utilise de modèle d’IA.",
+    emptyMessage: m.modulesEmpty,
     content: errors.modules ? (
-      <Alert tone="danger" title="Les modèles des modules n’ont pas pu être lus">
+      <Alert tone="danger" title={m.modulesReadFailed}>
         {errors.modules}
       </Alert>
     ) : undefined,
@@ -395,19 +385,19 @@ export function useAiModelsSections(): SettingsSection[] {
     .reduce((total, option) => total + option.bytes, 0);
   const free = async () => {
     const values = await openForm({
-      title: "Libérer de la place",
-      description: "Les modèles téléchargés qui ne servent pas. Ils pourront être téléchargés à nouveau.",
-      submitLabel: "Supprimer",
+      title: m.free.title,
+      description: m.free.description,
+      submitLabel: m.free.submit,
       fields: [
         {
           name: "models",
           type: "checkboxGroup",
-          label: "Modèles à supprimer",
+          label: m.free.field,
           isRequired: true,
           options: removable.map(({ capability, option }) => ({
             value: `${capability}/${option.id}`,
             label: `${option.label} · ${formatSize(option.bytes)}`,
-            description: FEATURES.find((feature) => feature.capability === capability)?.label,
+            description: features(t).find((feature) => feature.capability === capability)?.label,
           })),
         },
       ],
@@ -418,22 +408,22 @@ export function useAiModelsSections(): SettingsSection[] {
         }
       },
     });
-    if (values) notify({ title: "Place libérée", tone: "success" });
+    if (values) notify({ title: m.free.done, tone: "success" });
   };
   const downloadSection: SettingsSection = {
     id: "downloads",
-    title: "Téléchargement des modèles locaux",
-    description: "D’où viennent les modèles de cet ordinateur. Cela ne règle pas les API.",
+    title: m.downloads.title,
+    description: m.downloads.description,
     settings: [
       {
         id: "source",
         type: "item",
-        label: "Source des téléchargements",
+        label: m.downloads.source,
         description: source.source ? describeSource(source.source) : "…",
         actions: [
           {
             id: "edit",
-            label: "Changer la source des modèles…",
+            label: m.downloads.changeSource,
             isDisabled: !source.source,
             onPress: () => void source.edit(),
           },
@@ -442,17 +432,15 @@ export function useAiModelsSections(): SettingsSection[] {
       {
         id: "space",
         type: "item",
-        label: "Espace utilisé",
-        description: locals
-          ? `${formatSize(used)} de modèles sur cet ordinateur${removable.length ? `, dont ${removable.length} ${removable.length > 1 ? "qui ne servent pas" : "qui ne sert pas"}` : ""}.`
-          : "…",
+        label: m.downloads.space,
+        description: locals ? m.downloads.used(formatSize(used), removable.length) : "…",
         actions: removable.length
-          ? [{ id: "free", label: "Libérer…", onPress: () => run(free, "Les modèles n’ont pas été supprimés") }]
+          ? [{ id: "free", label: m.downloads.free, onPress: () => run(free, m.downloads.notRemoved) }]
           : [],
       },
     ],
     content: source.error ? (
-      <Alert tone="danger" title="La source des modèles n’a pas pu être lue">
+      <Alert tone="danger" title={m.downloads.sourceReadFailed}>
         {source.error}
       </Alert>
     ) : undefined,

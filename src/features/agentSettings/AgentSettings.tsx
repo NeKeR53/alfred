@@ -17,6 +17,8 @@ import {
   type SettingsSection,
   type SettingTag,
 } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../i18n";
+import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -47,25 +49,10 @@ import { useArchivedSection } from "./ArchivedConversations";
 type ProbeResult = Awaited<ReturnType<typeof probe>>;
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; message: string };
 
-export const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> = [
-  {
-    value: "ask",
-    label: "Libre dans ses dossiers, accord ailleurs",
-    description:
-      "L’agent lit et écrit sans demander dans le dossier de l’espace de travail et dans le dossier de travail. Il vous présente une carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau.",
-  },
-  {
-    value: "auto",
-    label: "Autonomie totale",
-    description: "L’agent ne demande jamais : commandes, écritures et réseau partout où son CLI le permet.",
-  },
-  {
-    value: "strict",
-    label: "Accord à chaque action",
-    description:
-      "L’agent demande votre accord avant chaque écriture et chaque commande, même dans l’espace de travail.",
-  },
-];
+/** Niveaux d’autonomie de l’agent, dans l’ordre du choix. */
+export function autonomyLevels(t: AlfredMessages): Array<{ value: Autonomy; label: string; description: string }> {
+  return (["ask", "auto", "strict"] as const).map((value) => ({ value, ...t.agentSettings.autonomyLevels[value] }));
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -76,12 +63,13 @@ const TEXT_EDITOR_DIRECTORY_PLACEHOLDER = "{{directory}}";
 /** Erreur de la commande de l’éditeur, repris de `validateTextEditorCommand` de OneApp. */
 export function validateTextEditorCommand(command: string): string | undefined {
   const value = command.trim();
-  if (!value) return "Saisissez la commande de lancement de l’éditeur.";
+  const t = messages().agentSettings.editor;
+  if (!value) return t.missingCommand;
   if (!value.includes(TEXT_EDITOR_DIRECTORY_PLACEHOLDER))
-    return `Ajoutez ${TEXT_EDITOR_DIRECTORY_PLACEHOLDER} pour transmettre le dossier à l’éditeur.`;
+    return t.missingPlaceholder(TEXT_EDITOR_DIRECTORY_PLACEHOLDER);
   let quoted = false;
   for (const character of value) if (character === '"') quoted = !quoted;
-  if (quoted) return "Fermez les guillemets de la commande de l’éditeur.";
+  if (quoted) return t.unclosedQuote;
   return undefined;
 }
 
@@ -95,31 +83,32 @@ export function versionNumber(raw: string | null | undefined): string | undefine
  * État d’un harnais en un seul `Badge`, le plus important (refonte, 2.5, règle 5), dans la colonne d’état de la section
  * (D-456) ; sa version, en `code` (D-454) ; et sa phrase : ce qu’il faut faire, s’il y a lieu.
  */
-function harnessState(provider: Provider, state: Loadable<ProbeResult> | undefined) {
+function harnessState(t: AlfredMessages, provider: Provider, state: Loadable<ProbeResult> | undefined) {
   const label = PROVIDER_LABEL[provider];
+  const h = t.agentSettings.harness;
   if (!state || state.status === "loading")
-    return { tag: { label: "Vérification…", tone: "pending" } as SettingTag, description: undefined, code: undefined };
+    return { tag: { label: h.checking, tone: "pending" } as SettingTag, description: undefined, code: undefined };
   if (state.status === "error")
     return {
-      tag: { label: "État inconnu", tone: "neutral" } as SettingTag,
-      description: `L’état de ${label} n’a pas pu être vérifié : ${state.message}`,
+      tag: { label: h.unknown, tone: "neutral" } as SettingTag,
+      description: h.checkFailed(label, state.message),
       code: undefined,
     };
   if (!state.value.installed)
     return {
-      tag: { label: "Non installé", tone: "neutral" } as SettingTag,
-      description: `Pas trouvé sur cet ordinateur. Installez ${label}, puis connectez-vous dans un terminal ; Alfred le détecte à la prochaine vérification.`,
+      tag: { label: h.notInstalled, tone: "neutral" } as SettingTag,
+      description: h.notInstalledDescription(label),
       code: undefined,
     };
   const code = versionNumber(state.value.version);
   if (state.value.loggedIn === false)
     return {
-      tag: { label: "Non connecté", tone: "warning" } as SettingTag,
-      description: `Connectez-vous à ${label} dans un terminal pour qu’Alfred puisse l’utiliser.`,
+      tag: { label: h.notLoggedIn, tone: "warning" } as SettingTag,
+      description: h.notLoggedInDescription(label),
       code,
     };
   return {
-    tag: { label: state.value.loggedIn === true ? "Connecté" : "Installé", tone: "success" } as SettingTag,
+    tag: { label: state.value.loggedIn === true ? h.loggedIn : h.installed, tone: "success" } as SettingTag,
     description: undefined,
     code,
   };
@@ -154,6 +143,7 @@ function withEffort(next: { provider: Provider; model?: string }, effort: string
  * « Comme les conversations ».
  */
 function modelPart({
+  t,
   value,
   providers,
   catalog,
@@ -164,6 +154,7 @@ function modelPart({
   onChooseShown,
   allow,
 }: {
+  t: AlfredMessages;
   value: ModelChoice | null;
   providers: readonly Provider[];
   catalog: (provider: Provider) => HarnessModel[];
@@ -177,7 +168,7 @@ function modelPart({
 }): SettingSelectPart {
   const refused = (provider: Provider, model?: string) =>
     allow && !allow({ provider, ...(model ? { model } : {}) })
-      ? { isDisabled: true, disabledReason: "Pas un modèle secret : estampillez-le dans Réglages → Modèles d’IA." }
+      ? { isDisabled: true, disabledReason: t.agentSettings.model.notSecret }
       : {};
   // Un harnais choisi puis désinstallé reste affiché : le réglage n’est pas perdu en silence.
   const listed = value && !providers.includes(value.provider) ? [...providers, value.provider] : providers;
@@ -186,24 +177,26 @@ function modelPart({
     const shown = shownModelsOf(catalog(provider), shownModels[provider], selected);
     const error = errorOf(provider);
     return {
-      title: providers.includes(provider) ? PROVIDER_LABEL[provider] : `${PROVIDER_LABEL[provider]} (non installé)`,
+      title: providers.includes(provider)
+        ? PROVIDER_LABEL[provider]
+        : t.agentSettings.model.notInstalled(PROVIDER_LABEL[provider]),
       options: [
-        { id: keyOf(provider), label: "Modèle par défaut", ...refused(provider) },
+        { id: keyOf(provider), label: t.agentSettings.model.default, ...refused(provider) },
         // Un modèle choisi absent de la liste (renommé, liste en erreur) reste coché.
         ...(selected && !shown.some((model) => model.id === selected)
           ? [{ id: keyOf(provider, selected), label: selected, ...refused(provider, selected) }]
           : []),
         ...shown.map((model) => ({ id: keyOf(provider, model.id), label: model.name, ...refused(provider, model.id) })),
-        ...(error ? [{ id: `${provider}#erreur`, label: "Liste des modèles", disabledReason: error }] : []),
+        ...(error ? [{ id: `${provider}#erreur`, label: t.agentSettings.model.list, disabledReason: error }] : []),
       ],
     };
   });
   return {
     id: "model",
-    label: "Modèle",
+    label: t.agentSettings.model.label,
     value: value ? keyOf(value.provider, value.model) : SAME,
     options: inherit ? [{ options: [{ id: SAME, label: inherit }] }, ...sections] : sections,
-    ...(onChooseShown ? { footerAction: { label: "Choisir les modèles affichés…", onPress: onChooseShown } } : {}),
+    ...(onChooseShown ? { footerAction: { label: t.agentSettings.model.chooseShown, onPress: onChooseShown } } : {}),
     onChange: (key) => {
       if (key === SAME) return onChange(null);
       const next = parseKey(key);
@@ -214,6 +207,7 @@ function modelPart({
 
 /** Partie « effort » : « Effort par défaut », puis les seuls niveaux du modèle ; sans niveau, la pastille disparaît. */
 function effortPart(
+  t: AlfredMessages,
   value: ModelChoice | null,
   catalog: (provider: Provider) => HarnessModel[],
   onChange: (next: ModelChoice) => unknown,
@@ -223,12 +217,12 @@ function effortPart(
     : [];
   return {
     id: "effort",
-    label: "Effort",
+    label: t.agentSettings.effort.label,
     value: value?.effort ?? DEFAULT_EFFORT,
     options:
       value && efforts.length
         ? [
-            { id: DEFAULT_EFFORT, label: "Effort par défaut" },
+            { id: DEFAULT_EFFORT, label: t.agentSettings.effort.default },
             ...efforts.map((effort) => ({ id: effort, label: effortLabel(effort) })),
           ]
         : [],
@@ -255,10 +249,13 @@ function ShownModelsDialog({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const t = useT().agentSettings.shownModels;
   const shown = shownModels[provider];
   const isShown = (id: string) => !shown || shown.includes(id);
-  const search = query.trim().toLocaleLowerCase("fr");
-  const visible = models.filter((model) => `${model.name} ${model.id}`.toLocaleLowerCase("fr").includes(search));
+  const search = query.trim().toLocaleLowerCase(intlLocale());
+  const visible = models.filter((model) =>
+    `${model.name} ${model.id}`.toLocaleLowerCase(intlLocale()).includes(search),
+  );
   const setShown = (ids: string[] | undefined) => {
     const next = { ...shownModels };
     if (ids) next[provider] = ids;
@@ -276,8 +273,8 @@ function ShownModelsDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={`Modèles ${PROVIDER_LABEL[provider]}`}
-      description={`${shownCount} affiché${shownCount > 1 ? "s" : ""} sur ${models.length}. Un modèle masqué reste utilisable s’il est déjà choisi.`}
+      title={t.title(PROVIDER_LABEL[provider])}
+      description={t.description(shownCount, models.length)}
       footer={
         <ButtonsFor
           shown={Boolean(shown)}
@@ -288,19 +285,14 @@ function ShownModelsDialog({
       }
     >
       <Stack gap="md">
-        <SearchInput
-          label={`les modèles ${PROVIDER_LABEL[provider]}`}
-          onChange={(criteria) => setQuery(criteria.text)}
-        />
+        <SearchInput label={t.search(PROVIDER_LABEL[provider])} onChange={(criteria) => setQuery(criteria.text)} />
         {visible.length ? (
           <Stack gap="sm">
             {visible.map((model) => (
               <Checkbox
                 key={model.id}
                 isSelected={isShown(model.id)}
-                description={
-                  model.efforts.length ? model.efforts.map(effortLabel).join(" · ") : "raisonnement par défaut"
-                }
+                description={model.efforts.length ? model.efforts.map(effortLabel).join(" · ") : t.defaultReasoning}
                 onChange={() => toggle(model.id)}
               >
                 {model.name}
@@ -308,7 +300,7 @@ function ShownModelsDialog({
             ))}
           </Stack>
         ) : (
-          <EmptyState size="compact" title="Aucun modèle trouvé" description="Modifiez votre recherche." />
+          <EmptyState size="compact" title={t.emptyTitle} description={t.emptyDescription} />
         )}
       </Stack>
     </Modal>
@@ -326,13 +318,14 @@ function ButtonsFor({
   onAll: () => void;
   onNone: () => void;
 }) {
+  const t = useT().agentSettings.shownModels;
   return (
     <>
       <Button isDisabled={!shown} onPress={onAll}>
-        Tout afficher
+        {t.showAll}
       </Button>
       <Button isDisabled={none} onPress={onNone}>
-        Tout masquer
+        {t.hideAll}
       </Button>
     </>
   );
@@ -372,9 +365,7 @@ export function useHarnessCatalog() {
   };
   const errorOf = (provider: Provider) => {
     const loaded = models[provider];
-    return loaded?.status === "error"
-      ? `Liste des modèles indisponible : ${loaded.message} Vérifiez que le CLI est installé et connecté.`
-      : undefined;
+    return loaded?.status === "error" ? messages().agentSettings.model.listUnavailable(loaded.message) : undefined;
   };
   return { installed, providers: installed ?? ALL_PROVIDERS, loadModels, catalog, errorOf };
 }
@@ -391,6 +382,7 @@ export type ChoiceRow = (
 ) => Setting;
 
 function choiceRowOf(
+  t: AlfredMessages,
   harness: ReturnType<typeof useHarnessCatalog>,
   shownModels: ShownModels,
   onChooseShown?: (value: ModelChoice | null) => () => void,
@@ -402,6 +394,7 @@ function choiceRowOf(
     description,
     selects: [
       modelPart({
+        t,
         value,
         providers: harness.providers,
         catalog: harness.catalog,
@@ -412,7 +405,7 @@ function choiceRowOf(
         onChooseShown: onChooseShown?.(value),
         allow,
       }),
-      effortPart(value, harness.catalog, onChange),
+      effortPart(t, value, harness.catalog, onChange),
     ],
   });
 }
@@ -421,7 +414,8 @@ function choiceRowOf(
 export function useAgentChoiceRow(): ChoiceRow {
   const harness = useHarnessCatalog();
   const preferences = usePreferences();
-  return choiceRowOf(harness, preferences.shownModels);
+  const t = useT();
+  return choiceRowOf(t, harness, preferences.shownModels);
 }
 
 export function useAgentSections(): SettingsSection[] {
@@ -438,6 +432,8 @@ export function useAgentSections(): SettingsSection[] {
   const [editorWanted, setEditorWanted] = useState(false);
   const archived = useArchivedSection();
   const skills = useSkillsSections();
+  const t = useT();
+  const a = t.agentSettings;
 
   useEffect(() => {
     if (!ready)
@@ -465,7 +461,7 @@ export function useAgentSections(): SettingsSection[] {
     const list = catalog(provider);
     const shown = preferences.shownModels[provider];
     const shownCount = shown ? list.filter(({ id }) => shown.includes(id)).length : list.length;
-    const { tag, description, code } = harnessState(provider, probes[provider]);
+    const { tag, description, code } = harnessState(t, provider, probes[provider]);
     const usable = installed === null || installed.includes(provider);
     return {
       id: `harness-${provider}`,
@@ -473,14 +469,14 @@ export function useAgentSections(): SettingsSection[] {
       label: PROVIDER_LABEL[provider],
       code,
       description:
-        [description, usable && list.length ? `${shownCount} modèles affichés sur ${list.length}` : undefined]
+        [description, usable && list.length ? a.shownCount(shownCount, list.length) : undefined]
           .filter(Boolean)
           .join(" · ") || undefined,
       tags: [tag],
       actions: [
         {
           id: "models",
-          label: `Choisir les modèles affichés de ${PROVIDER_LABEL[provider]}`,
+          label: a.chooseShownOf(PROVIDER_LABEL[provider]),
           icon: <ListChecks size={16} aria-hidden="true" />,
           isHidden: !usable,
           isDisabled: !list.length,
@@ -501,7 +497,7 @@ export function useAgentSections(): SettingsSection[] {
     });
   };
   const chooseShown = (value: ModelChoice | null) => () => setChoosing(value?.provider ?? defaults.provider);
-  const choiceRow = choiceRowOf(harness, preferences.shownModels, chooseShown);
+  const choiceRow = choiceRowOf(t, harness, preferences.shownModels, chooseShown);
   const preference = (key: "titling" | "pageModel") => (value: ModelChoice | null) => savePreference(key, value);
   const textEditor = preferences.textEditor?.command ?? "";
   const editorOn = Boolean(textEditor) || editorWanted;
@@ -509,13 +505,13 @@ export function useAgentSections(): SettingsSection[] {
   const sections: SettingsSection[] = [
     {
       id: "harnesses",
-      title: "Harnais",
+      title: a.harnesses,
       statusColumn: true,
-      description: "Les agents installés sur cet ordinateur. Installation et connexion se font dans un terminal.",
+      description: a.harnessesDescription,
       actions: [
         {
           id: "check",
-          label: "Vérifier de nouveau les harnais",
+          label: a.checkAgain,
           icon: <RefreshCw size={16} aria-hidden="true" />,
           isDisabled: checking,
           onPress: () => {
@@ -527,11 +523,7 @@ export function useAgentSections(): SettingsSection[] {
       ],
       settings: none ? [] : harnessRows,
       content: none ? (
-        <EmptyState
-          size="compact"
-          title="Aucun agent installé"
-          description="Installez Claude Code, Codex ou OpenCode sur ce poste, puis connectez-vous-y dans un terminal. Vérifiez ensuite de nouveau : l’agent apparaîtra ici et dans le menu."
-        />
+        <EmptyState size="compact" title={a.noAgentTitle} description={a.noAgentDescription} />
       ) : choosing ? (
         <ShownModelsDialog
           provider={choosing}
@@ -540,7 +532,7 @@ export function useAgentSections(): SettingsSection[] {
           onSave={(next) =>
             void savePreference("shownModels", next).catch((error) =>
               notify({
-                title: "Le réglage des agents n’a pas été enregistré",
+                title: a.notSaved,
                 description: errorMessage(error),
                 tone: "error",
               }),
@@ -555,32 +547,26 @@ export function useAgentSections(): SettingsSection[] {
   if (!none) {
     sections.push({
       id: "defaults",
-      title: "Par défaut",
-      description: "Le modèle et l’effort de départ. Chaque conversation peut les changer.",
+      title: a.defaults,
+      description: a.defaultsDescription,
       isLoading: installed === null,
       settings: [
-        choiceRow(
-          "conversations",
-          "Conversations",
-          "L’agent qui répond quand vous ouvrez une conversation.",
-          conversations,
-          saveConversations,
-        ),
+        choiceRow("conversations", a.conversations, a.conversationsDescription, conversations, saveConversations),
         choiceRow(
           "titling",
-          "Nommage",
-          "Le modèle qui donne un nom aux conversations d’après leur premier message.",
+          a.titling,
+          a.titlingDescription,
           preferences.titling,
           preference("titling"),
-          "Comme les conversations",
+          a.sameAsConversations,
         ),
         choiceRow(
           "page-model",
-          "Pages et fonctions",
-          "Pour résumer, classer ou rédiger depuis vos pages et vos fonctions.",
+          a.pageModel,
+          a.pageModelDescription,
           preferences.pageModel,
           preference("pageModel"),
-          "Comme les conversations",
+          a.sameAsConversations,
         ),
       ],
     });
@@ -589,28 +575,32 @@ export function useAgentSections(): SettingsSection[] {
   sections.push(
     {
       id: "autonomy",
-      title: "Autonomie",
+      title: a.autonomy,
       settings: [
         {
           id: "autonomy",
           type: "choice",
-          label: "Autonomie par défaut",
-          description: "Ce que l’agent peut faire sans vous demander. Chaque conversation peut la changer.",
+          label: a.autonomyDefault,
+          description: a.autonomyDescription,
           value: defaults.autonomy,
-          options: AUTONOMY.map((level) => ({ id: level.value, label: level.label, description: level.description })),
+          options: autonomyLevels(t).map((level) => ({
+            id: level.value,
+            label: level.label,
+            description: level.description,
+          })),
           onChange: (value) => save({ ...defaults, autonomy: value as Autonomy }),
         },
       ],
     },
     {
       id: "text-editor",
-      title: "Éditeur de texte",
-      description: "Ouvre le dossier de travail d’une conversation depuis la barre de la page Agent.",
+      title: a.editor.title,
+      description: a.editor.description,
       settings: [
         {
           id: "enabled",
           type: "switch",
-          label: "Activer l’éditeur de texte",
+          label: a.editor.enable,
           value: editorOn,
           isDisabled: preferencesStatus === "loading",
           onChange: async (on) => {
@@ -623,8 +613,8 @@ export function useAgentSections(): SettingsSection[] {
               {
                 id: "command",
                 type: "text",
-                label: "Commande de lancement",
-                description: `Insérez ${TEXT_EDITOR_DIRECTORY_PLACEHOLDER} à l’endroit où le dossier doit être transmis. Les guillemets sont nécessaires si le chemin contient des espaces.`,
+                label: a.editor.command,
+                description: a.editor.commandDescription(TEXT_EDITOR_DIRECTORY_PLACEHOLDER),
                 value: textEditor,
                 width: "lg",
                 isDisabled: preferencesStatus === "loading",

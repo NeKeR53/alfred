@@ -1,4 +1,90 @@
 import type { memory as reference } from "../fr/memory";
 
 /** Libellés de la rubrique `memory` en italien. Mêmes clés et arguments que `../fr/memory.ts`. */
-export const memory: typeof reference = {};
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+export const memory: typeof reference = {
+  describe: {
+    noModel:
+      "Nessun modello di linguaggio: le sintesi si fanno senza redazione (elenchi di eventi, decisioni e azioni).",
+    ownApi: (host: string, model: string) => `La tua API: ${host}, modello ${model}.`,
+    service: (service: string, model: string) => `${service}, modello ${model}.`,
+    alfredModel: (host: string, model: string) => `Il modello di linguaggio di Alfred: ${host}, modello ${model}.`,
+    paused: "In pausa: non viene annotato nulla.",
+    enabledExcept: (names: string) => `Attiva ovunque, tranne ${names}.`,
+    enabled: "Attiva ovunque.",
+    enabledFor: (names: string) => `Attiva per ${names}.`,
+    disabled: "Disattivata: non viene annotato nulla.",
+  },
+  status: {
+    consolidating: "Consolidamento in corso…",
+    indexing: "Aggiornamento dell’indice…",
+    files: (count: number) => `${count} ${plural(count, "file", "file")}`,
+    consolidatedAt: (date: string) => `ultimo consolidamento il ${date}`,
+  },
+  modelSettingUnreadable: "Non è stato possibile leggere l’impostazione del consolidamento.",
+  modelNotChanged: "Il modello di consolidamento non è stato cambiato",
+  readFailed: "Non è stato possibile leggere la memoria",
+  folderPick: "Cartella della memoria",
+  folderNotChanged: "La cartella non è stata cambiata",
+  folderNotShown: "Non è stato possibile mostrare la cartella",
+  consolidateStarted: "Consolidamento avviato",
+  consolidateBackground: "Avviene in background.",
+  consolidateFailed: "Non è stato possibile avviare il consolidamento",
+  testOk: "Modello raggiunto",
+  testUnexpected: "Il modello non risponde come previsto",
+  testFailed: "Prova impossibile",
+  forgetTitle: "Dimentica un modulo",
+  forgetDescription:
+    "Cancella dalla memoria tutto ciò che questo modulo ha annotato: i suoi eventi e le sue righe del diario. Le sintesi verranno rifatte. È definitivo.",
+  forgetSubmit: "Dimentica",
+  forgetModule: "Modulo",
+  forgotten: (name: string) => `${name}: dimenticato`,
+  removed: (count: number) => `${count} ${plural(count, "evento cancellato", "eventi cancellati")}.`,
+  tags: {
+    error: "Errore",
+    running: "In corso",
+    upToDate: "Aggiornata",
+    ready: "Pronto",
+    noWriting: "Senza redazione",
+  },
+  enabled: "Memoria attiva",
+  enabledDescription: "Ovunque, tranne i moduli impostati su «Mai».",
+  paused: "Pausa memoria",
+  pausedDescription: "Ferma tutto, qualunque siano le impostazioni, fino alla ripresa.",
+  folder: "Cartella",
+  showFolder: "Mostra la cartella",
+  changeFolder: "Cambia…",
+  defaultFolder: "Cartella predefinita",
+  rawDays: "Testi grezzi",
+  rawDaysDescription: "Trascrizioni e testi letti, cancellati dopo questo periodo; i riassunti restano.",
+  days: (count: number) => `${count} ${plural(count, "giorno", "giorni")}`,
+  state: "Stato",
+  consolidateNow: "Consolida ora",
+  modes: {
+    inheritedOn: "Come ovunque (attiva)",
+    inheritedOff: "Come ovunque (disattivata)",
+    always: "Sempre",
+    never: "Mai",
+  },
+  sourceActive: "Annotato in questo momento.",
+  sourceInactive: "Non viene annotato nulla.",
+  title: "Memoria",
+  description: "Annoto quello che fai qui (riunioni, verbali, documenti) in file tuoi, per ricordarmene più tardi.",
+  limitTitle: "La memoria funziona, con un limite",
+  writerFailed: (error: string) =>
+    `Il modello di consolidamento non è riuscito: ${error} Le sintesi sono state scritte senza redazione.`,
+  semanticUnavailable: (error: string) =>
+    `La ricerca per significato non è disponibile: ${error} La ricerca per parole chiave funziona.`,
+  sourcesTitle: "Per modulo",
+  sourcesDescription: "Ogni modulo segue l’impostazione globale, o mantiene la sua: sempre annotato, o mai.",
+  sourcesEmpty: "Nessun modulo in questo spazio di lavoro.",
+  forgetAction: "Dimentica un modulo…",
+  consolidationTitle: "Consolidamento",
+  consolidationDescription:
+    "Una volta al giorno, all’avvio e poi ogni ora, riordino i giorni passati: sintesi, decisioni, azioni e schede di persone e progetti.",
+  model: "Modello di consolidamento",
+  modelReloadFailed: (error: string) => `Non è stato possibile rileggere l’impostazione: ${error}`,
+  editInAiModels: "Modifica in Modelli di IA…",
+  test: "Prova",
+};

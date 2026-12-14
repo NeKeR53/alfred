@@ -4,6 +4,7 @@
  */
 
 import { create } from "zustand";
+import { messages } from "../../i18n";
 import { frameServices } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
 import {
@@ -94,7 +95,7 @@ export function bindVoiceEvents() {
         useVoice.setState({ speaking: false });
         return;
       case "error":
-        notify({ title: "Voix", description: event.message, tone: "error" });
+        notify({ title: messages().voice.sections.voice, description: event.message, tone: "error" });
         return;
       default:
         return;
@@ -129,7 +130,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
       return true;
     } catch (error) {
       set({ dictation: "idle" });
-      notify({ title: "Dictée impossible", description: message(error), tone: "error" });
+      notify({ title: messages().voice.errors.dictation, description: message(error), tone: "error" });
       return false;
     }
   },
@@ -141,7 +142,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
       const { text } = await stopListening();
       return text.trim();
     } catch (error) {
-      notify({ title: "Transcription impossible", description: message(error), tone: "error" });
+      notify({ title: messages().voice.errors.transcription, description: message(error), tone: "error" });
       return "";
     } finally {
       set({ dictation: "idle", partial: "" });
@@ -159,7 +160,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
     try {
       await speak(text);
     } catch (error) {
-      notify({ title: "Lecture impossible", description: message(error), tone: "error" });
+      notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" });
     }
   },
 
@@ -176,7 +177,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
       set({ status: await setVoiceEnabled(enabled) });
     } catch (error) {
       set({ status: previous });
-      notify({ title: "La voix n’a pas été modifiée", description: message(error), tone: "error" });
+      notify({ title: messages().voice.errors.notChanged, description: message(error), tone: "error" });
     }
   },
 
@@ -189,7 +190,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
       set({ status: await setVoicePreferences(preferences) });
     } catch (error) {
       set({ status: previous });
-      notify({ title: "La voix n’a pas été modifiée", description: message(error), tone: "error" });
+      notify({ title: messages().voice.errors.notChanged, description: message(error), tone: "error" });
     }
   },
 
