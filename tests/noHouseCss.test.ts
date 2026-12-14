@@ -80,8 +80,9 @@ const SKIP = /\.test\.(ts|tsx)$|\.test-helper\.(ts|tsx)$|settingsHarness\.tsx$|^
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    // Sous Windows, `relative` rend des « \ » : les exemptions et SKIP s’écrivent avec « / ».
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? files(path) : [relative(ROOT, path)];
+    return statSync(path).isDirectory() ? files(path) : [relative(ROOT, path).replaceAll("\\", "/")];
   });
 }
 
