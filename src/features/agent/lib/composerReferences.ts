@@ -147,7 +147,18 @@ export function codexSkills(cwd: string): Promise<ComposerReference[]> {
   return invoke<ComposerReference[]>("agents.skills", { cwd });
 }
 
-function skillCatalog(cwd: string, provider: Provider): Promise<ComposerReference[]> {
+function skillCatalog(cwd: string, provider: Provider, page?: string): Promise<ComposerReference[]> {
+  // Conversation d’une page : seuls les skills de son module, lus par le cœur, quel que soit le harnais.
+  if (page)
+    return cached(`skill\n${page}`, () =>
+      invoke<ComposerReference[]>("composer.references", {
+        cwd,
+        provider,
+        kind: "skill",
+        query: "",
+        conversation: page,
+      }),
+    );
   return cached(`skill\n${provider}\n${cwd}`, () =>
     provider === "codex"
       ? codexSkills(cwd)
@@ -161,15 +172,20 @@ function commandCatalog(cwd: string, provider: Provider): Promise<ComposerRefere
   );
 }
 
+/**
+ * Références proposées à la saisie. `page` : identifiant d’une conversation lancée par une page ; `$` et `/` n’y
+ * proposent que les skills de son module, ni les commandes ni les autres skills du harnais.
+ */
 export async function loadComposerReferences(
   cwd: string,
   provider: Provider,
   kind: ReferenceKind,
   query: string,
+  page?: string,
 ): Promise<ComposerReference[]> {
   if (kind === "file") return invoke<ComposerReference[]>("composer.references", { cwd, provider, kind, query });
   const limit = query ? 50 : Number.POSITIVE_INFINITY;
-  if (kind === "skill") return filterComposerReferences(await skillCatalog(cwd, provider), query, limit);
+  if (kind === "skill" || page) return filterComposerReferences(await skillCatalog(cwd, provider, page), query, limit);
   const [commands, skills] = await Promise.all([commandCatalog(cwd, provider), skillCatalog(cwd, provider)]);
   return filterComposerReferences([...commands, ...skills], query, limit);
 }

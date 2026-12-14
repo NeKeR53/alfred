@@ -231,3 +231,22 @@ describe("positions et consignes des références", () => {
     expect(native.invoke).not.toHaveBeenCalledWith("composer.references", expect.objectContaining({ kind: "skill" }));
   });
 });
+
+describe("références d’une conversation de page", () => {
+  it("« $ » et « / » ne proposent que les skills du module de la page, quel que soit le harnais", async () => {
+    native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) =>
+      command === "composer.references" && args.conversation === "page-1"
+        ? [{ kind: "skill", name: "pptx", path: "/e/skills/pptx/SKILL.md", description: "Présentations" }]
+        : [{ kind: "skill", name: "autre", path: "/s/autre/SKILL.md" }],
+    );
+    for (const provider of ["claude", "codex", "opencode"] as const) {
+      clearReferenceCatalogs();
+      for (const kind of ["skill", "command"] as const) {
+        const found = await loadComposerReferences("/projet", provider, kind, "", "page-1");
+        expect(found.map((item) => item.name)).toEqual(["pptx"]);
+      }
+    }
+    expect(native.invoke).not.toHaveBeenCalledWith("agents.skills", expect.anything());
+    expect(native.invoke).not.toHaveBeenCalledWith("composer.references", expect.objectContaining({ kind: "command" }));
+  });
+});

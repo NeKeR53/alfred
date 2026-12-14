@@ -46,7 +46,7 @@ pub struct Reference {
 }
 
 pub async fn handle(
-    _state: &Arc<AppState>,
+    state: &Arc<AppState>,
     command: &str,
     args: &Value,
 ) -> Option<AppResult<Value>> {
@@ -59,6 +59,14 @@ pub async fn handle(
             let provider: String = arg(args, "provider")?;
             let kind: String = arg(args, "kind")?;
             let query: String = arg(args, "query")?;
+            // Conversation d’une page : `$` et `/` ne proposent que les skills de son module, comme l’agent les voit
+            // (`agents::session`, `page_skills_only`) ; ni les commandes ni les skills du harnais.
+            let conversation: Option<String> = crate::error::opt_arg(args, "conversation")?;
+            if let Some(scope) = conversation.as_deref().and_then(|conversation| crate::agent_tools::scope_of(state, conversation)) {
+                if kind != "file" {
+                    return Ok(serde_json::to_value(page_skills(state, &scope.module))?);
+                }
+            }
             if !["claude", "codex", "opencode"].contains(&provider.as_str())
                 || !["file", "command", "skill"].contains(&kind.as_str())
                 || query.len() > 500
@@ -86,6 +94,19 @@ pub async fn handle(
         }
         .await,
     )
+}
+
+/// Skills de l’agent d’une page du module : `skill`, puis ceux de `skills` (`skill_modules::agent_skills`).
+fn page_skills(state: &AppState, module: &str) -> Vec<Reference> {
+    let Ok(space) = state.space() else { return Vec::new() };
+    let Ok(manifest) = space.module(module) else { return Vec::new() };
+    crate::skill_modules::agent_skills(&space.root, &manifest)
+        .into_iter()
+        .map(|(name, dir)| {
+            let file = dir.join("SKILL.md");
+            Reference { description: description_of(&file), name, path: file.to_string_lossy().into_owned(), kind: ReferenceKind::Skill }
+        })
+        .collect()
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -324,6 +345,37 @@ fn catalog(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Conversation d’une page : `$` et `/` ne donnent que les skills de son module, pas ceux du harnais ni de
+    /// l’espace. Une autre conversation garde le catalogue du harnais.
+    #[tokio::test]
+    async fn a_page_conversation_lists_only_the_skills_of_its_module() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        for (name, text) in [("pptx", "Présentations"), ("autre", "Autre")] {
+            let skill = space.root.join("skills").join(name);
+            fs::create_dir_all(&skill).unwrap();
+            fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: {text}\n---\n")).unwrap();
+        }
+        fs::create_dir_all(space.root.join(".claude/skills/local")).unwrap();
+        fs::write(space.root.join(".claude/skills/local/SKILL.md"), "---\nname: local\n---\n").unwrap();
+        crate::skill_modules::create_module(&space, "pptx").unwrap();
+        let scope = crate::app_db::AgentScope { module: "pptx".into(), ..Default::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page-1", &scope).unwrap();
+        let cwd = space.root.to_string_lossy().to_string();
+        let names = |found: Value| found.as_array().unwrap().iter().map(|item| item["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        for kind in ["skill", "command"] {
+            for provider in ["claude", "codex", "opencode"] {
+                let args = serde_json::json!({ "cwd": cwd, "provider": provider, "kind": kind, "query": "", "conversation": "page-1" });
+                let found = handle(&state, "composer.references", &args).await.unwrap().unwrap();
+                assert_eq!(names(found.clone()), ["pptx"], "{provider} {kind}");
+                assert_eq!(found[0]["description"], "Présentations");
+            }
+        }
+        let free = serde_json::json!({ "cwd": cwd, "provider": "claude", "kind": "skill", "query": "", "conversation": "libre" });
+        assert!(names(handle(&state, "composer.references", &free).await.unwrap().unwrap()).contains(&"local".to_string()));
+        drop(dir);
+    }
 
     #[test]
     fn a_folded_yaml_description_is_read_as_one_line() {
