@@ -78,6 +78,14 @@ const preferences = async (keys: string[]): Promise<Record<string, unknown> | un
 
 const SIDEBAR_KEY = "shell.sidebarCollapsed";
 const AGENT_ORDER_KEY = "shell.agentOrder";
+const PROFILE_KEY = "shell.profile";
+
+/**
+ * Profil de la personne : `user` se sert des pages de ses modules et de leurs agents ; `creator` a en plus l’agent
+ * Alfred, Activité et Plugins (création des modules). Gardé d’une fois à l’autre ; `user` par défaut.
+ */
+export type Profile = "user" | "creator";
+const isProfile = (value: unknown): value is Profile => value === "user" || value === "creator";
 
 /** Ordre des conversations du menu. */
 export type AgentOrder = "created" | "activity";
@@ -147,6 +155,8 @@ interface ShellState {
    * bouge quand une conversation répond) ou par activité récente. Gardé d’une fois à l’autre.
    */
   agentOrder: AgentOrder;
+  /** Profil (utilisateur ou créateur) ; `null` tant que la préférence n’est pas lue. */
+  profile: Profile | null;
   /** Espaces ouverts récemment, le plus récent d’abord (celui ouvert compris). */
   recentSpaces: RecentSpace[];
   /** Retire un espace de la liste des récents, sans rien supprimer sur le disque. */
@@ -181,6 +191,7 @@ interface ShellState {
   closeAgentPanel: (page: string) => void;
   toggleSidebar: () => void;
   setAgentOrder: (order: AgentOrder) => void;
+  setProfile: (profile: Profile) => void;
   /** `null` : suivre le thème du système. */
   setTheme: (theme: Theme | null) => void;
 }
@@ -300,6 +311,7 @@ export const useShell = create<ShellState>((set, get) => ({
   activeEntry: {},
   sidebarCollapsed: false,
   agentOrder: "created",
+  profile: null,
   recentSpaces: [],
   theme: systemTheme(),
   themeFollowsSystem: true,
@@ -328,8 +340,11 @@ export const useShell = create<ShellState>((set, get) => ({
       });
       const startedCollapsed = get().sidebarCollapsed;
       const startedOrder = get().agentOrder;
-      // Les deux préférences du menu, lues ensemble.
-      void preferences([SIDEBAR_KEY, AGENT_ORDER_KEY]).then((values) => {
+      // Les préférences du menu, lues ensemble. Sans profil gardé, `user` (sauf si déjà choisi entre-temps).
+      void preferences([SIDEBAR_KEY, AGENT_ORDER_KEY, PROFILE_KEY]).then((values) => {
+        const profile = values?.[PROFILE_KEY];
+        if (isProfile(profile)) set({ profile });
+        else if (get().profile === null) set({ profile: "user" });
         const collapsed = values?.[SIDEBAR_KEY];
         if (typeof collapsed === "boolean" && get().sidebarCollapsed === startedCollapsed)
           set({ sidebarCollapsed: collapsed });
@@ -505,6 +520,12 @@ export const useShell = create<ShellState>((set, get) => ({
     if (get().agentOrder === agentOrder) return;
     set({ agentOrder });
     void keepPreference(AGENT_ORDER_KEY, agentOrder, messages().shell.preferences.orderNotSaved);
+  },
+
+  setProfile(profile) {
+    if (get().profile === profile) return;
+    set({ profile });
+    void keepPreference(PROFILE_KEY, profile, messages().shell.preferences.profileNotSaved);
   },
 
   setTheme(theme) {

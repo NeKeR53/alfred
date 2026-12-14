@@ -25,6 +25,7 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { startWelcome } from "../../shell/welcome/store";
+import { useProfileSection } from "../profile/ProfileSettings";
 import { useBackupsSection } from "./BackupsSection";
 import { spaceList, useSpaceActions } from "./spaceActions";
 
@@ -436,6 +437,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
 export function useSpaceSections(): SettingsSection[] {
   const t = useT();
   const snapshot = useShell((state) => state.snapshot);
+  const profile = useProfileSection();
   const sections = [
     useSpacesSection(snapshot ?? null),
     useBackupsSection(snapshot ?? null),
@@ -454,11 +456,12 @@ export function useSpaceSections(): SettingsSection[] {
   }
   if (snapshot === null) {
     return [
+      profile,
       {
         id: "none",
         content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
       },
     ];
   }
-  return sections;
+  return [profile, ...sections];
 }

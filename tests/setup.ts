@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 // Le dernier espace connu (src/shell/store.ts) ne passe pas d’un test à l’autre.
 afterEach(() => {
@@ -55,6 +55,13 @@ vi.mock("@testing-library/react", async (importOriginal) => {
     render: ((ui: Parameters<typeof original.render>[0], options: Parameters<typeof original.render>[1] = {}) =>
       original.render(ui, { wrapper: Wrapper, ...options })) as typeof original.render,
   };
+});
+
+// Les tests existants décrivent le profil créateur (agent Alfred, Plugins, Activité) ; un test du profil utilisateur
+// le choisit lui-même.
+beforeEach(async () => {
+  const { useShell } = await import("../src/shell/store");
+  useShell.setState({ profile: "creator" });
 });
 
 afterEach(async () => {

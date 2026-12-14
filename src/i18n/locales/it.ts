@@ -310,6 +310,9 @@ export const it: AlfredMessages = {
     toRead: (count: number) => `${count} da consultare`,
     renameNamed: (label: string) => `Rinomina «${label}»`,
     sectionActions: (label: string) => `Azioni della sezione ${label}`,
+    userEmptyTitle: "Ancora nessun modulo",
+    userEmptyDescription: "Aggiunga un modulo: le sue pagine e il suo agente appariranno a sinistra.",
+    userEmptyAction: "Aggiungi un modulo",
     noAgentTitle: "Nessun agente installato",
     noAgentDescription:
       "Alfred si costruisce parlando con un agente. Installa Claude Code, Codex o OpenCode su questo computer e accedi in un terminale: comparirà qui.",
@@ -489,6 +492,7 @@ export const it: AlfredMessages = {
       spaceNotReread: "Non è stato possibile rileggere lo spazio di lavoro",
       menuNotSaved: "Il menu compresso non è stato salvato",
       orderNotSaved: "L’ordine delle conversazioni non è stato salvato",
+      profileNotSaved: "Il profilo non è stato salvato",
       themeNotSaved: "Il tema non è stato salvato",
       recentNotSaved: "Gli spazi recenti non sono stati salvati",
     },
@@ -497,6 +501,14 @@ export const it: AlfredMessages = {
 
   settings: {
     title: "Impostazioni",
+    profile: {
+      title: "Profilo",
+      description: "Ciò che vede in Alfred.",
+      user: "Utente",
+      userDescription: "Le pagine dei suoi moduli e i loro agenti.",
+      creator: "Creatore",
+      creatorDescription: "In più: l’agente Alfred, Attività e Plugin, per creare moduli.",
+    },
     tabs: {
       todo: "Da fare",
       installed: "Moduli installati",
