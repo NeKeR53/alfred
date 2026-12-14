@@ -5,13 +5,28 @@
  * comptes, dossiers, mise en route) reste dans Réglages → Modules. Rien ici n’écrit dans le dossier d’un skill : le
  * donner à l’agent ou non est un réglage d’Alfred.
  */
-import { Activity, BookOpen, Clock, Database, FileText, FunctionSquare, RefreshCw, Sparkles, Tag } from "lucide-react";
+import {
+  Activity,
+  BookOpen,
+  Bot,
+  Clock,
+  Database,
+  FileText,
+  FunctionSquare,
+  RefreshCw,
+  Sparkles,
+  Tag,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, type Setting, type SettingsCategory, SettingsPage, type SettingsSection } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
 import { openActivity } from "../../activity/open";
+import type { Provider } from "../../agent/harness/types";
+import { type ImposedAgent, setImposedAgent } from "../../agent/moduleAgent";
+import type { ModelChoice } from "../../agent/panel/agentPreferences";
+import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
 import { useSkills } from "../../skills/store";
 import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
@@ -180,6 +195,7 @@ export function useCreationCategories(module: ModuleSummary): SettingsCategory[]
   const functions = [...of((id) => id.startsWith("functions:")), ...(leftovers ? [leftovers] : [])];
   const examples = of((id) => id === "examples");
   const version = useVersionSections(module.id);
+  const agent = useImposedAgentSection(module);
   // Une section qui porte le nom de sa rubrique ne le répète pas.
   const untitled = (sections: SettingsSection[], label: string) =>
     sections.map((section) => (section.title === label ? { ...section, title: undefined } : section));
@@ -206,10 +222,62 @@ export function useCreationCategories(module: ModuleSummary): SettingsCategory[]
     ...(examples.length
       ? [{ id: "examples", label: c.examples, icon: <Database {...icon} />, sections: examples }]
       : []),
+    { id: "agent", label: t.modules.moduleAgent.title, icon: <Bot {...icon} />, sections: [agent] },
     ...(version.length
       ? [{ id: "version", label: t.modules.creator.version, icon: <Tag {...icon} />, sections: version }]
       : []),
   ];
+}
+
+/**
+ * Rubrique Agent : ce que le créateur impose à l’agent du module, devant le choix de l’utilisateur. Harnais, modèle
+ * et effort (mêmes menus que Réglages → Agent), puis l’autorisation ; l’autonomie totale ne s’impose pas.
+ */
+function useImposedAgentSection(module: ModuleSummary): SettingsSection {
+  const t = useT();
+  const a = t.modules.moduleAgent;
+  const levels = t.agentSettings.autonomyLevels;
+  const choiceRow = useAgentChoiceRow();
+  const agent = module.agent ?? {};
+  const locked = module.readOnly;
+  const save = (next: ImposedAgent) => setImposedAgent(module.id, next);
+  const model: ModelChoice | null = agent.provider
+    ? {
+        provider: agent.provider as Provider,
+        ...(agent.model ? { model: agent.model } : {}),
+        ...(agent.effort ? { effort: agent.effort } : {}),
+      }
+    : null;
+  const modelRow = choiceRow(
+    "impose-model",
+    t.aiModels.secret.module.agents,
+    locked ? a.readOnly : a.imposeHint,
+    model,
+    (next) => save({ autonomy: agent.autonomy, provider: next?.provider, model: next?.model, effort: next?.effort }),
+    a.free,
+  );
+  return {
+    id: "agent",
+    settings: [
+      { ...modelRow, isDisabled: locked },
+      {
+        id: "impose-autonomy",
+        type: "select",
+        label: a.autonomy,
+        description: locked ? a.readOnly : a.imposeHint,
+        isDisabled: locked,
+        value: agent.autonomy ?? "free",
+        options: [
+          { id: "free", label: a.free },
+          { id: "strict", label: levels.strict.label },
+          { id: "workspace", label: a.workspace },
+          { id: "ask", label: levels.ask.label },
+        ],
+        onChange: (id) =>
+          save({ ...agent, autonomy: id === "free" ? undefined : (id as NonNullable<ImposedAgent["autonomy"]>) }),
+      },
+    ],
+  };
 }
 
 /** Change la politique d’un module : effet immédiat dans la liste des mises à jour, retour si le cœur refuse. */

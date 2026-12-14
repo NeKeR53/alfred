@@ -172,6 +172,8 @@ export interface ModuleSummary {
   setup?: { welcome?: string } | null;
   /** Tables partagées entre les membres d’une équipe par un dépôt git (`sync.tables` du manifeste). */
   sync?: string[];
+  /** Agent imposé par le module (`agent` de `module.json`) : autorisation, harnais, modèle, effort. */
+  agent?: { autonomy?: "strict" | "workspace" | "ask"; provider?: string; model?: string; effort?: string };
   /** Empreinte du code du module : ses pages se rechargent quand elle change, et seulement alors. */
   code?: string;
 }

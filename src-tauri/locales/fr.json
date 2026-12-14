@@ -953,6 +953,7 @@
   "Le module « {0} » n’a pas pu être mis en place. Rien n’a changé.",
   "Le module « {0} » ne déclare aucune table à partager.",
   "Le module « {0} » vient d’un marketplace : garder le script dans « {PERSONAL_MODULE}/{id} ».",
+  "Le module « {0} » vient d’un marketplace : son agent se règle chez son auteur.",
   "Le module « {existing} » s’appuie déjà sur le skill « {skill} ».",
   "Le module « {id} » …",
   "Le module « {id} » n’existe pas.",

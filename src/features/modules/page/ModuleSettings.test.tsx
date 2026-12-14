@@ -17,6 +17,9 @@ import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/typ
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { SettingsModal } from "../../../shell/SettingsModal";
 import { useShell } from "../../../shell/store";
+import { useModuleAgentConsents } from "../../agent/moduleAgent";
+import { useModuleModels } from "../../agent/moduleModel";
+import { useAgents } from "../../agent/store";
 import { openModuleSettings } from "../../settings/open";
 import { settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
@@ -356,4 +359,62 @@ it("les listes de Plugins sont dans les Réglages : une rubrique pleine par list
   // Un clic ouvre la page de création du module, dans la page Plugins : elle n’a pas sa place dans les Réglages.
   await waitFor(() => expect(useModulesPage.getState().opened).toBe("crm"));
   expect(useShell.getState().view).toEqual({ kind: "modules" });
+});
+
+it("l’autorisation de l’agent du module : imposée plus large, elle attend l’accord, puis se montre grisée", async () => {
+  const user = userEvent.setup();
+  useModuleModels.setState({ values: {}, autonomies: {}, errors: {} });
+  useModuleAgentConsents.setState({ consented: {} });
+  useAgents.setState({ defaults: { provider: "claude", autonomy: "strict", models: {} } });
+  const snapshot = useShell.getState().snapshot as Snapshot;
+  useShell.setState({
+    snapshot: {
+      ...snapshot,
+      modules: snapshot.modules.map((module) =>
+        module.id === "reunions" ? { ...module, agent: { autonomy: "ask" as const } } : module,
+      ),
+    },
+  });
+  let consented: string | null = null;
+  const base = vi.mocked(invoke).getMockImplementation();
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "moduleAgent.status") return { consented };
+    if (command === "moduleAgent.consent") {
+      consented = "ask";
+      return { consented };
+    }
+    return base?.(command, args as never);
+  });
+  openModuleSettings("reunions");
+  renderSettings();
+  // Sans accord, le choix de l’utilisateur reste ; le module dit ce qu’il demande.
+  expect(await screen.findByText("Plus de liberté demandée")).toBeInTheDocument();
+  expect(screen.getByText(/Le module demande « Demander hors de ses dossiers »/)).toBeInTheDocument();
+  await pressRowAction(user, "Plus de liberté demandée", "Accepter");
+  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("moduleAgent.consent", { module: "reunions" }));
+  // Accepté : l’autorisation imposée s’applique, grisée, et l’accord se retire.
+  expect(await screen.findByText("Imposé par le module")).toBeInTheDocument();
+  expect(screen.getByText(/Vous avez accepté « Demander hors de ses dossiers »/)).toBeInTheDocument();
+});
+
+it("la page de création impose l’agent du module : l’autorisation part dans module.json", async () => {
+  const user = userEvent.setup();
+  const base = vi.mocked(invoke).getMockImplementation();
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "moduleAgent.set") return { consented: (args as { agent: { autonomy?: string } }).agent.autonomy };
+    if (command === "functions.tests") return { functions: [] };
+    return base?.(command, args as never);
+  });
+  const module = (useShell.getState().snapshot as Snapshot).modules[0] as ModuleSummary;
+  renderWithSocle(<ModuleCreationContent module={module} />);
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  await user.click(within(nav).getByRole("button", { name: "Agent" }));
+  await user.click(await screen.findByRole("button", { name: /Autorisations/ }));
+  await user.click(await screen.findByRole("option", { name: "Toujours demander" }));
+  await waitFor(() =>
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("moduleAgent.set", {
+      module: module.id,
+      agent: { autonomy: "strict" },
+    }),
+  );
 });

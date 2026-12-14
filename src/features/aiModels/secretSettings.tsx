@@ -7,11 +7,15 @@ import { useEffect } from "react";
 import { Alert, type FormField, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useT } from "../../i18n";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import { ALL_PROVIDERS } from "../agent/harness/installed";
+import type { Autonomy } from "../agent/harness/types";
 import { PROVIDER_LABEL, type Provider } from "../agent/harness/types";
+import { useModuleAgentConsents, widens } from "../agent/moduleAgent";
 import { useModuleModels } from "../agent/moduleModel";
 import { modelSummary } from "../agent/pageModel";
 import type { ModelChoice } from "../agent/panel/agentPreferences";
+import { useAgents } from "../agent/store";
 import { errorMessage } from "./api";
 import {
   ANY_MODEL,
@@ -241,14 +245,17 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
   const modelError = useModuleModels((state) => state.errors[module]);
   useEffect(() => useModuleModels.getState().refresh(module), [module]);
   const entry = listing?.modules.find((item) => item.module === module);
+  const imposed = useShell((state) => state.snapshot?.modules.find((candidate) => candidate.id === module)?.agent);
   const secret = entry?.secret ?? false;
   const allow =
     secret && listing ? (model: ModelChoice) => harnessSecret(listing.models, model.provider, model.model) : undefined;
   const publicChoice = Boolean(choice && allow && !allow(choice));
-  const t = useT().aiModels.secret.module;
+  const strings = useT();
+  const t = strings.aiModels.secret.module;
+  const rows: Setting[] = [secretRow(), ...(choiceRow && loaded ? [agentModelRow()] : []), ...useAutonomyRows(module)];
 
-  const rows: Setting[] = [
-    {
+  function secretRow(): Setting {
+    return {
       id: "secret",
       type: "switch",
       label: t.secretData,
@@ -258,21 +265,22 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
       onChange: async (value) => {
         useSecrets.getState().apply(await setModuleSecret(module, value));
       },
-    },
-    ...(choiceRow && loaded
-      ? [
-          choiceRow(
-            "agent-model",
-            t.agents,
-            publicChoice ? t.notSecret(modelSummary(choice as ModelChoice)) : t.agentsDescription,
-            choice ?? null,
-            (next) => useModuleModels.getState().save(module, next),
-            t.sameAsPages,
-            allow,
-          ),
-        ]
-      : []),
-  ];
+    };
+  }
+
+  function agentModelRow(): Setting {
+    const row = (choiceRow as AgentChoiceRow)(
+      "agent-model",
+      t.agents,
+      publicChoice ? t.notSecret(modelSummary(choice as ModelChoice)) : t.agentsDescription,
+      choice ?? null,
+      (next) => useModuleModels.getState().save(module, next),
+      t.sameAsPages,
+      allow,
+    );
+    // Un modèle imposé par le module se voit, grisé : il passe devant ce choix.
+    return imposed?.provider ? { ...row, description: strings.modules.moduleAgent.imposed, isDisabled: true } : row;
+  }
 
   return {
     id: "module-ai",
@@ -286,4 +294,73 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
         </Alert>
       ) : undefined,
   };
+}
+
+/**
+ * Autorisation de l’agent du module : le choix de l’utilisateur, ou celui qu’impose le module, grisé. Une
+ * autorisation imposée plus large attend son accord : une ligne la présente, avec « Accepter » ; l’accord se retire.
+ */
+function useAutonomyRows(module: string): Setting[] {
+  const t = useT();
+  const a = t.modules.moduleAgent;
+  const levels = t.agentSettings.autonomyLevels;
+  const own = useModuleModels((state) => state.autonomies[module] ?? null);
+  const loaded = useModuleModels((state) => module in state.autonomies);
+  const fallback = useAgents((state) => state.defaults.autonomy);
+  const wanted = useShell(
+    (state) => state.snapshot?.modules.find((candidate) => candidate.id === module)?.agent?.autonomy,
+  );
+  const consented = useModuleAgentConsents((state) => state.consented[module]);
+  const unread = a.notRead;
+  useEffect(() => {
+    if (wanted)
+      void useModuleAgentConsents
+        .getState()
+        .load(module)
+        .catch((failure) => notify({ title: unread, description: errorMessage(failure), tone: "error" }));
+  }, [module, wanted, unread]);
+  if (!loaded) return [];
+  const label = (level: Autonomy) => (level === "workspace" ? a.workspace : levels[level].label);
+  const base = own ?? fallback;
+  const widening = Boolean(wanted && widens(wanted, base));
+  const applied = Boolean(wanted && (!widening || consented === wanted));
+  const failed = (failure: unknown) => notify({ title: a.notSaved, description: errorMessage(failure), tone: "error" });
+  const rows: Setting[] = [
+    {
+      id: "agent-autonomy",
+      type: "select",
+      label: a.autonomy,
+      description: applied ? a.imposed : a.autonomyHint,
+      value: applied ? (wanted as string) : (own ?? "inherit"),
+      isDisabled: applied,
+      options: [
+        { id: "inherit", label: `${a.likeAgent} (${label(fallback)})` },
+        ...(["strict", "ask", "auto"] as const).map((level) => ({ id: level, label: label(level) })),
+        ...(wanted === "workspace" ? [{ id: "workspace", label: label("workspace") }] : []),
+      ],
+      onChange: (id) => useModuleModels.getState().saveAutonomy(module, id === "inherit" ? null : (id as Autonomy)),
+    },
+  ];
+  if (wanted && widening)
+    rows.push({
+      id: "agent-consent",
+      type: "item",
+      label: a.consentLabel,
+      description: consented === wanted ? a.acceptedHint(label(wanted)) : a.consentHint(label(wanted)),
+      actions: [
+        consented === wanted
+          ? {
+              id: "revoke",
+              label: a.revoke,
+              onPress: () => useModuleAgentConsents.getState().revoke(module).catch(failed),
+            }
+          : {
+              id: "accept",
+              label: a.accept,
+              primary: true,
+              onPress: () => useModuleAgentConsents.getState().consent(module).catch(failed),
+            },
+      ],
+    });
+  return rows;
 }

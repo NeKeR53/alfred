@@ -1370,5 +1370,12 @@
   "Dossier des voix non créé : {e}": "Voices folder not created: {e}",
   "Extrait de voix non écrit : {e}": "Voice clip not written: {e}",
   "Identifiant de voix invalide.": "Invalid voice identifier.",
-  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "No clip of this voice: name this person again in a meeting to keep one."
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "No clip of this voice: name this person again in a meeting to keep one.",
+  "Le module « {0} » vient d’un marketplace : son agent se règle chez son auteur.": "The module “{0}” comes from a marketplace: its agent is set by its author.",
+  "Le module « {module} » n’impose aucune autorisation à accepter.": "The module “{module}” imposes no permission to accept.",
+  "`agent.autonomy` « auto » refusé : l’autonomie totale ne se choisit que dans la saisie, par l’utilisateur.": "`agent.autonomy` “auto” refused: full autonomy is chosen only in the input, by the user.",
+  "`agent.autonomy` « {autonomy} » inconnu : « strict », « workspace » ou « ask ».": "Unknown `agent.autonomy` “{autonomy}”: “strict”, “workspace” or “ask”.",
+  "`agent.model` et `agent.effort` demandent `agent.provider` : un modèle appartient à un harnais.": "`agent.model` and `agent.effort` need `agent.provider`: a model belongs to a harness.",
+  "`agent.provider` « {provider} » inconnu : « claude », « codex » ou « opencode ».": "Unknown `agent.provider` “{provider}”: “claude”, “codex” or “opencode”.",
+  "`agent.{name}` invalide : « {value} ».": "Invalid `agent.{name}`: “{value}”."
 }

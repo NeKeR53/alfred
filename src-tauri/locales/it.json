@@ -1370,5 +1370,12 @@
   "Dossier des voix non créé : {e}": "Cartella delle voci non creata: {e}",
   "Extrait de voix non écrit : {e}": "Estratto vocale non scritto: {e}",
   "Identifiant de voix invalide.": "Identificativo della voce non valido.",
-  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Nessun estratto di questa voce: dia di nuovo il nome a questa persona in una riunione per conservarne uno."
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Nessun estratto di questa voce: dia di nuovo il nome a questa persona in una riunione per conservarne uno.",
+  "Le module « {0} » vient d’un marketplace : son agent se règle chez son auteur.": "Il modulo «{0}» viene da un marketplace: il suo agente lo regola il suo autore.",
+  "Le module « {module} » n’impose aucune autorisation à accepter.": "Il modulo «{module}» non impone alcuna autorizzazione da accettare.",
+  "`agent.autonomy` « auto » refusé : l’autonomie totale ne se choisit que dans la saisie, par l’utilisateur.": "`agent.autonomy` «auto» rifiutato: l’autonomia totale la sceglie solo l’utente nell’input.",
+  "`agent.autonomy` « {autonomy} » inconnu : « strict », « workspace » ou « ask ».": "`agent.autonomy` «{autonomy}» sconosciuto: «strict», «workspace» o «ask».",
+  "`agent.model` et `agent.effort` demandent `agent.provider` : un modèle appartient à un harnais.": "`agent.model` e `agent.effort` richiedono `agent.provider`: un modello appartiene a un harness.",
+  "`agent.provider` « {provider} » inconnu : « claude », « codex » ou « opencode ».": "`agent.provider` «{provider}» sconosciuto: «claude», «codex» o «opencode».",
+  "`agent.{name}` invalide : « {value} ».": "`agent.{name}` non valido: «{value}»."
 }

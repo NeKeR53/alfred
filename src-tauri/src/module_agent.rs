@@ -196,11 +196,35 @@ fn revoke(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({ "consented": null }))
 }
 
+/// `moduleAgent.set` : le créateur impose (ou retire) l’agent du module, depuis la page de création. C’est son
+/// geste, sur ce poste : l’autorisation qu’il choisit vaut accord. Un module importé, en lecture seule, refuse.
+fn set(state: &AppState, args: &Value) -> AppResult<Value> {
+    let module: String = arg(args, "module")?;
+    let agent: ModuleAgent = serde_json::from_value(args.get("agent").cloned().unwrap_or(Value::Null))
+        .map_err(|error| AppError::new(format!("`agent` invalide : {error}")))?;
+    let space = state.space()?;
+    let mut manifest = space.module(&module)?;
+    if manifest.read_only() {
+        return Err(AppError::new(format!(
+            "Le module « {} » vient d’un marketplace : son agent se règle chez son auteur.",
+            manifest.name
+        )));
+    }
+    manifest.agent = agent;
+    if let Some(problem) = problems(&manifest).into_iter().next() {
+        return Err(AppError::new(problem));
+    }
+    space.write_module(&manifest)?;
+    set_consent(state, &module, manifest.agent.autonomy.as_deref())?;
+    Ok(json!({ "agent": manifest.agent, "consented": manifest.agent.autonomy }))
+}
+
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
         "moduleAgent.status" => Some(status(state, args)),
         "moduleAgent.consent" => Some(consent(state, args)),
         "moduleAgent.revoke" => Some(revoke(state, args)),
+        "moduleAgent.set" => Some(set(state, args)),
         _ => None,
     }
 }
@@ -273,6 +297,24 @@ mod tests {
         assert_eq!(model.as_deref(), Some("gpt-5"));
         assert_eq!(effort.as_deref(), Some("high"));
         assert_eq!(level, Autonomy::Ask, "rien d’imposé : l’autorisation demandée reste");
+    }
+
+    /// Le créateur impose depuis la page de création : c’est son accord. Un `auto` écrit là est refusé, rien n’est écrit.
+    #[test]
+    fn the_creator_sets_the_agent_and_its_consent() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let id = crate::clients::testing::unique("createur");
+        module_with(&state, &id, ModuleAgent::default());
+        set(&state, &json!({ "module": id, "agent": { "autonomy": "ask", "provider": "claude", "effort": "high" } }))
+            .unwrap();
+        let module = state.space().unwrap().module(&id).unwrap();
+        assert_eq!(module.agent.effort.as_deref(), Some("high"));
+        assert_eq!(autonomy(&state, &module, Autonomy::Strict), Autonomy::Ask);
+        assert!(set(&state, &json!({ "module": id, "agent": { "autonomy": "auto" } })).is_err());
+        assert_eq!(state.space().unwrap().module(&id).unwrap().agent.autonomy.as_deref(), Some("ask"));
+        set(&state, &json!({ "module": id, "agent": {} })).unwrap();
+        assert!(state.space().unwrap().module(&id).unwrap().agent.is_empty());
+        assert_eq!(consented(&state, &id), None);
     }
 
     #[test]
