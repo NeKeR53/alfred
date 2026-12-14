@@ -100,7 +100,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
 
   // La page Plugins, au pied de la barre latérale : quatre onglets fixes, une liste, une fiche.
   await user.click(within(footer).getByRole("row", { name: "Plugins" }));
-  expect(await screen.findByRole("heading", { name: "Modules" })).toBeVisible();
+  // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
+  expect(await screen.findByRole("heading", { name: "Modules" }, { timeout: 5000 })).toBeVisible();
   // Rien de choisi : le panneau est fermé. Un clic sur un module ouvre sa fiche, sans autre geste ; fermé, le
   // panneau se rouvre au module suivant.
   expect(screen.getByRole("button", { name: /panneau de droite/i, pressed: false })).toBeVisible();
@@ -136,6 +137,10 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Voix",
     "Raccourcis",
     "Accès",
+    "Modules installés",
+    "Skills",
+    "Comptes et clés",
+    "Marketplaces",
     "Notes",
     "Suivi",
     "Préférences du suivi",

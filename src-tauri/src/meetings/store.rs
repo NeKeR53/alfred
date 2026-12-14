@@ -35,6 +35,13 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_people {
         db.execute_batch("ALTER TABLE meetings ADD COLUMN people TEXT")?;
     }
+    // D’où vient l’empreinte d’une voix enregistrée : la réunion et le locuteur nommés en dernier. Ajouté aux bases
+    // d’avant (NULL : inconnu).
+    let has_source: bool =
+        db.query_row("SELECT COUNT(*) FROM pragma_table_info('meeting_voices') WHERE name = 'source_meeting'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_source {
+        db.execute_batch("ALTER TABLE meeting_voices ADD COLUMN source_meeting TEXT; ALTER TABLE meeting_voices ADD COLUMN source_speaker INTEGER;")?;
+    }
     Ok(())
 }
 
@@ -398,12 +405,17 @@ pub fn search(db: &Connection, text: &str, limit: usize) -> AppResult<Vec<Value>
 pub struct Voice {
     pub id: String,
     pub name: String,
+    /// L’empreinte du dernier locuteur nommé avec ce nom : le dernier nommage fait foi, sans moyenne.
     pub embedding: Vec<f32>,
+    /// Nombre de fois où la voix a été nommée.
     pub samples: i64,
+    /// La réunion et le locuteur d’où vient l’empreinte (rien pour une voix d’avant).
+    pub source_meeting: Option<String>,
+    pub source_speaker: Option<i64>,
 }
 
 pub fn voices(db: &Connection) -> AppResult<Vec<Voice>> {
-    let mut statement = db.prepare("SELECT id, name, embedding, samples FROM meeting_voices ORDER BY name")?;
+    let mut statement = db.prepare("SELECT id, name, embedding, samples, source_meeting, source_speaker FROM meeting_voices ORDER BY name")?;
     let rows = statement
         .query_map([], |row| {
             Ok(Voice {
@@ -411,6 +423,8 @@ pub fn voices(db: &Connection) -> AppResult<Vec<Voice>> {
                 name: row.get(1)?,
                 embedding: blob_to_embedding(&row.get::<_, Vec<u8>>(2)?),
                 samples: row.get(3)?,
+                source_meeting: row.get(4)?,
+                source_speaker: row.get(5)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -419,11 +433,50 @@ pub fn voices(db: &Connection) -> AppResult<Vec<Voice>> {
 
 pub fn save_voice(db: &Connection, voice: &Voice) -> AppResult<()> {
     db.execute(
-        "INSERT INTO meeting_voices (id, name, embedding, samples, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO meeting_voices (id, name, embedding, samples, updated_at, source_meeting, source_speaker)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, embedding = excluded.embedding,
-           samples = excluded.samples, updated_at = excluded.updated_at",
-        params![voice.id, voice.name, embedding_to_blob(&voice.embedding), voice.samples, crate::app_db::now()],
+           samples = excluded.samples, updated_at = excluded.updated_at, source_meeting = excluded.source_meeting,
+           source_speaker = excluded.source_speaker",
+        params![
+            voice.id,
+            voice.name,
+            embedding_to_blob(&voice.embedding),
+            voice.samples,
+            crate::app_db::now(),
+            voice.source_meeting,
+            voice.source_speaker
+        ],
     )?;
+    Ok(())
+}
+
+/// Les voix connues pour la page : `id`, `name`, `samples`, `updatedAt`, `sourceMeeting`, `sourceTitle` (titre de la
+/// réunion d’où vient l’empreinte, `null` si elle est supprimée ou inconnue).
+pub fn voice_list(db: &Connection) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare(
+        "SELECT v.id, v.name, v.samples, v.updated_at, v.source_meeting, m.title FROM meeting_voices v
+         LEFT JOIN meetings m ON m.id = v.source_meeting ORDER BY v.name COLLATE NOCASE",
+    )?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "name": row.get::<_, String>(1)?,
+                "samples": row.get::<_, i64>(2)?,
+                "updatedAt": row.get::<_, String>(3)?,
+                "sourceMeeting": row.get::<_, Option<String>>(4)?,
+                "sourceTitle": row.get::<_, Option<String>>(5)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Renomme une voix et les locuteurs qui la portent, dans toutes les réunions.
+pub fn rename_voice(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
+    db.execute("UPDATE meeting_voices SET name = ?2 WHERE id = ?1", params![voice, name])?;
+    db.execute("UPDATE meeting_speakers SET name = ?2 WHERE voice = ?1", params![voice, name])?;
     Ok(())
 }
 
@@ -442,6 +495,22 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         migrate(&db).unwrap();
         db
+    }
+
+    /// Une base d’avant : les voix gagnent leur source, inconnue, et gardent leur empreinte.
+    #[test]
+    fn older_voices_get_an_unknown_source() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE meeting_voices (id TEXT PRIMARY KEY, name TEXT NOT NULL, embedding BLOB NOT NULL, samples INTEGER NOT NULL, updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        db.execute("INSERT INTO meeting_voices VALUES ('v1', 'Marie', ?1, 3, '2026-12-01')", params![embedding_to_blob(&[1.0, 0.0])]).unwrap();
+        migrate(&db).unwrap();
+        migrate(&db).unwrap();
+        let voices = voices(&db).unwrap();
+        assert_eq!((voices[0].embedding.as_slice(), voices[0].samples), (&[1.0f32, 0.0][..], 3));
+        assert_eq!((voices[0].source_meeting.as_deref(), voices[0].source_speaker), (None, None));
     }
 
     #[test]

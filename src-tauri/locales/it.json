@@ -1363,5 +1363,12 @@
   "racines du système exportées par Alfred": "radici del sistema esportate da Alfred",
   "réglage git de l’utilisateur": "impostazione Git dell’utente",
   "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Azione del tema sconosciuta: «{action}» (list, read, check, save o use).",
-  "theme : JSON illisible ({error}).": "theme: JSON illeggibile ({error})."
+  "theme : JSON illisible ({error}).": "theme: JSON illeggibile ({error}).",
+  "« {name} » est déjà le nom d’une autre voix connue : choisissez un autre nom, ou oubliez l’autre voix.": "«{name}» è già il nome di un’altra voce conosciuta: scelga un altro nome o dimentichi l’altra voce.",
+  "Cette voix n’est plus connue.": "Questa voce non è più conosciuta.",
+  "Donnez un nom à cette voix.": "Dia un nome a questa voce.",
+  "Dossier des voix non créé : {e}": "Cartella delle voci non creata: {e}",
+  "Extrait de voix non écrit : {e}": "Estratto vocale non scritto: {e}",
+  "Identifiant de voix invalide.": "Identificativo della voce non valido.",
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Nessun estratto di questa voce: dia di nuovo il nome a questa persona in una riunione per conservarne uno."
 }

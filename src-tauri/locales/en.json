@@ -1363,5 +1363,12 @@
   "racines du système exportées par Alfred": "system roots exported by Alfred",
   "réglage git de l’utilisateur": "user’s Git setting",
   "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Unknown theme action: “{action}” (list, read, check, save or use).",
-  "theme : JSON illisible ({error}).": "theme: unreadable JSON ({error})."
+  "theme : JSON illisible ({error}).": "theme: unreadable JSON ({error}).",
+  "« {name} » est déjà le nom d’une autre voix connue : choisissez un autre nom, ou oubliez l’autre voix.": "“{name}” is already the name of another known voice: choose another name, or forget the other voice.",
+  "Cette voix n’est plus connue.": "This voice is no longer known.",
+  "Donnez un nom à cette voix.": "Give this voice a name.",
+  "Dossier des voix non créé : {e}": "Voices folder not created: {e}",
+  "Extrait de voix non écrit : {e}": "Voice clip not written: {e}",
+  "Identifiant de voix invalide.": "Invalid voice identifier.",
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "No clip of this voice: name this person again in a meeting to keep one."
 }

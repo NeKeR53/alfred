@@ -184,29 +184,50 @@ describe("menu.* depuis une page ou une fonction", () => {
   });
 });
 
+/** Coquille dont la zone Alfred suit l’ordre choisi, comme `useAgentZone`. */
+function OrderedShell({ headers }: { headers: ConversationHeader[] }) {
+  const order = useShell((state) => state.agentOrder);
+  return (
+    <AppShell
+      agent={<div>Agent</div>}
+      settingsTabs={[]}
+      agentAvailable
+      agentZone={{ rows: agentZoneRows(headers, () => "idle", false, order), onOpen: vi.fn(), onAction: vi.fn() }}
+    />
+  );
+}
+
 describe("zone dans le menu de gauche", () => {
   const renderShell = () => render(<AppShell agent={<div>Agent</div>} settingsTabs={[]} agentAvailable={false} />);
   const navigation = () => screen.getAllByRole("treegrid", { name: "Navigation principale" })[0];
   const row = (name: string) => within(navigation()).getByRole("row", { name });
 
-  it("conversations : point vert au travail, alerte si une réponse est attendue, point de non-lu à consulter", async () => {
+  it("conversations : une ligne chacune, l’icône d’état en tête comme dans OneApp", async () => {
     const conv = (id: string, title: string, createdAt: number) =>
       ({
         id,
         title,
+        provider: "codex",
         createdAt,
         updatedAt: "2026-11-24T08:00:00Z",
         archived: false,
         started: true,
       }) as unknown as ConversationHeader;
-    const states: Record<string, "working" | "attention" | "done" | "idle"> = {
+    const states: Record<string, "working" | "attention" | "done" | "idle" | "error"> = {
       a: "working",
       b: "attention",
       c: "done",
       d: "idle",
+      e: "error",
     };
     const rows = agentZoneRows(
-      [conv("a", "Au travail", 4), conv("b", "Question", 3), conv("c", "Finie", 2), conv("d", "En veille", 1)],
+      [
+        conv("a", "Au travail", 5),
+        conv("b", "Question", 4),
+        conv("c", "Finie", 3),
+        conv("d", "En veille", 2),
+        conv("e", "Échec", 1),
+      ],
       (h) => states[h.id],
       false,
     );
@@ -219,12 +240,17 @@ describe("zone dans le menu de gauche", () => {
       />,
     );
     const row = async (name: RegExp) => screen.findByRole("row", { name });
-    expect((await row(/^Au travail/)).querySelector("[data-activity]")).not.toBeNull();
-    expect(within(await row(/^Question/)).getByRole("img", { name: "À traiter" })).toBeTruthy();
-    expect(within(await row(/^Finie/)).getByRole("img", { name: "Non lu" })).toBeTruthy();
-    const idle = await row(/^En veille/);
-    expect(idle.querySelector("[data-activity]")).toBeNull();
-    expect(within(idle).queryByRole("img")).toBeNull();
+    const icon = async (name: RegExp) => (await row(name)).querySelector("[data-state]")?.getAttribute("data-state");
+    expect(await icon(/^Au travail/)).toBe("running");
+    expect(await icon(/^Question/)).toBe("question");
+    expect(await icon(/^Finie/)).toBe("done");
+    expect(await icon(/^En veille/)).toBe("idle");
+    expect(await icon(/^Échec/)).toBe("error");
+    // Une seule ligne : ni harnais ni état en sous-titre, ni points à droite.
+    const finished = await row(/^Finie/);
+    expect(finished).not.toHaveTextContent("Codex");
+    expect(within(finished).queryByRole("img", { name: "Non lu" })).toBeNull();
+    expect(finished.querySelector("[data-activity]")).toBeNull();
   });
 
   it("conversations : les délégués se rangent sous leur coordinatrice, et un clic ouvre le délégué", async () => {
@@ -248,7 +274,7 @@ describe("zone dans le menu de gauche", () => {
       conv("d2", "demandes · délégué", 4, { parent: "vq3" }),
       conv("d3", "documentation · délégué", 5, { parent: "vq3" }),
     ];
-    render(
+    const { unmount } = render(
       <AppShell
         agent={<div>Agent</div>}
         settingsTabs={[]}
@@ -259,16 +285,37 @@ describe("zone dans le menu de gauche", () => {
     // Au premier niveau, la coordinatrice et la conversation ordinaire seulement.
     const coordinator = await screen.findByRole("row", { name: /^Ventes Q3/ });
     expect(coordinator).toHaveAttribute("aria-level", "2");
-    // Dépliée dès l’ouverture (D-420) : ses délégués dessous, sans « · délégué », dans l’ordre où elle les a lancés,
-    // reliés par le trait ; le dernier finit par le coude (D-042). Pas de ligne résumé.
+    // Comme dans OneApp, repliée tant qu’aucun délégué n’attend de réponse ni n’a échoué : la ligne résumé la remplace.
+    expect(screen.queryByRole("row", { name: /^ventes/ })).toBeNull();
+    await user.click(screen.getByRole("row", { name: /3 éléments/ }));
+    // Dépliée : ses délégués dessous, sans « · délégué », dans l’ordre où elle les a lancés, reliés par le trait ; le
+    // dernier finit par le coude (D-042).
     const delegateRows = screen.getAllByRole("row").filter((row) => row.getAttribute("aria-level") === "3");
     expect(delegateRows.map((row) => row.getAttribute("aria-label"))).toEqual(["ventes", "demandes", "documentation"]);
     expect(delegateRows.map((row) => row.querySelectorAll(".border-tree-line").length)).toEqual([2, 2, 1]);
-    expect(screen.queryByRole("row", { name: /3 éléments/ })).toBeNull();
     await user.click(screen.getByRole("row", { name: /^demandes/ }));
     expect(onOpen).toHaveBeenCalledWith("d2");
+    unmount();
+
+    // Un délégué qui attend une réponse : la coordinatrice porte le « ? » et s’ouvre dépliée.
+    localStorage.clear();
+    render(
+      <AppShell
+        agent={<div>Agent</div>}
+        settingsTabs={[]}
+        agentAvailable
+        agentZone={{
+          rows: agentZoneRows(headers, (h) => (h.id === "d3" ? "attention" : "idle"), false),
+          onOpen,
+          onAction: vi.fn(),
+        }}
+      />,
+    );
+    const asking = await screen.findByRole("row", { name: /^Ventes Q3/ });
+    expect(asking.querySelector("[data-state]")?.getAttribute("data-state")).toBe("question");
+    expect(await screen.findByRole("row", { name: /^documentation/ })).toBeInTheDocument();
     // Repliée par l’utilisateur : son choix l’emporte, la ligne résumé revient.
-    await user.click(within(coordinator).getByRole("button", { name: /^Replier Ventes Q3/, hidden: true }));
+    await user.click(within(asking).getByRole("button", { name: /^Replier Ventes Q3/, hidden: true }));
     expect(screen.queryByRole("row", { name: /^ventes/ })).toBeNull();
     expect(screen.getByRole("row", { name: /3 éléments/ })).toBeInTheDocument();
   });
@@ -296,7 +343,8 @@ describe("zone dans le menu de gauche", () => {
     );
     const orphan = await screen.findByRole("row", { name: /^ventes/ });
     expect(orphan).toHaveAttribute("aria-level", "2");
-    expect(orphan).toHaveTextContent("Délégué de Ventes Q3 · En veille");
+    // Dans l’étiquette grise à droite du titre, comme le produit d’un agent de OneApp.
+    expect(orphan).toHaveTextContent("Délégué de Ventes Q3");
     expect(screen.queryByRole("row", { name: /^Ventes Q3/ })).toBeNull();
   });
 
@@ -329,7 +377,7 @@ describe("zone dans le menu de gauche", () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
-  it("conversation : « Archiver » est un bouton-icône au survol, absent du menu « … »", async () => {
+  it("conversation : Renommer et Archiver en boutons-icônes au survol, comme dans OneApp, sans menu « … »", async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     const rows = agentZoneRows(
@@ -354,13 +402,66 @@ describe("zone dans le menu de gauche", () => {
         agentZone={{ rows, onOpen: vi.fn(), onAction }}
       />,
     );
-    const conversations = await screen.findByRole("row", { name: /^Factures/ });
-    const archive = within(hoverRow(conversations)).getByRole("button", { name: "Archiver Factures", hidden: true });
-    await user.click(archive);
+    const conversation = await screen.findByRole("row", { name: /^Factures/ });
+    expect(within(conversation).queryByRole("button", { name: /^Actions sur Factures/, hidden: true })).toBeNull();
+    await user.click(within(hoverRow(conversation)).getByRole("button", { name: "Archiver Factures", hidden: true }));
     expect(onAction).toHaveBeenCalledWith("c1", "archive");
-    await user.click(within(conversations).getByRole("button", { name: /^Actions sur Factures/, hidden: true }));
-    expect(await screen.findByRole("menuitem", { name: /Renommer/ })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: /Archiver/ })).toBeNull();
+    await user.click(within(hoverRow(conversation)).getByRole("button", { name: "Renommer Factures", hidden: true }));
+    const input = await screen.findByRole("textbox", { name: /Nom/ });
+    await user.clear(input);
+    await user.type(input, "Factures 2026");
+    await user.click(screen.getByRole("button", { name: "Renommer" }));
+    expect(onAction).toHaveBeenCalledWith("c1", "rename", "Factures 2026");
+  });
+
+  it("conversation : avec « Ouvrir dans une fenêtre », Renommer reste seul avant le « … », qui porte les deux autres", async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    const rows = agentZoneRows(
+      [{ id: "c1", title: "Factures", createdAt: 1, archived: false, started: true } as unknown as ConversationHeader],
+      () => "idle",
+    );
+    render(
+      <AppShell
+        agent={<div>Agent</div>}
+        settingsTabs={[]}
+        agentAvailable
+        agentZone={{ rows, onOpen: vi.fn(), onAction }}
+      />,
+    );
+    const conversation = await screen.findByRole("row", { name: /^Factures/ });
+    expect(
+      within(hoverRow(conversation)).getByRole("button", { name: "Renommer Factures", hidden: true }),
+    ).toBeTruthy();
+    expect(within(conversation).queryByRole("button", { name: "Archiver Factures", hidden: true })).toBeNull();
+    await user.click(within(conversation).getByRole("button", { name: /^Actions sur Factures/, hidden: true }));
+    expect(await screen.findByRole("menuitem", { name: /Ouvrir dans une fenêtre/ })).toBeTruthy();
+    await user.click(screen.getByRole("menuitem", { name: /Archiver/ }));
+    expect(onAction).toHaveBeenCalledWith("c1", "archive");
+  });
+
+  it("conversations : « Trier », épinglé au titre, range par activité récente et garde le choix", async () => {
+    const user = userEvent.setup();
+    useShell.setState({ agentOrder: "created" } as never);
+    const headers = [
+      { id: "ancienne", title: "Ancienne", createdAt: 1, updatedAt: 9, archived: false, started: true },
+      { id: "recente", title: "Récente", createdAt: 2, updatedAt: 3, archived: false, started: true },
+    ] as unknown as ConversationHeader[];
+    render(<OrderedShell headers={headers} />);
+    const labels = () =>
+      screen
+        .getAllByRole("row")
+        .filter((row) => row.getAttribute("aria-level") === "2")
+        .map((row) => row.getAttribute("aria-label"));
+    await screen.findByRole("row", { name: /^Récente/ });
+    expect(labels()).toEqual(["Récente", "Ancienne"]);
+    // Toujours visible, sans survol (D-625).
+    const header = screen.getByRole("row", { name: /^Alfred/ });
+    await user.click(within(header).getByRole("button", { name: "Trier les conversations", hidden: true }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Par activité récente" }));
+    await waitFor(() => expect(labels()).toEqual(["Ancienne", "Récente"]));
+    expect(useShell.getState().agentOrder).toBe("activity");
+    expect(invoke).toHaveBeenCalledWith("settings.set", { key: "shell.agentOrder", value: "activity" });
   });
 
   it("range les entrées en sous-pages de la section, et ouvre la page avec l’entrée", async () => {
@@ -419,17 +520,17 @@ describe("zone de la page Agent", () => {
       ...extra,
     }) as unknown as ConversationHeader;
 
-  it("met réponse attendue et échec en tête, puis la plus récente, sans les archivées", () => {
+  it("la plus récemment créée d’abord, quel que soit son état, sans les archivées", () => {
     const states = { a: "idle", b: "error", c: "attention", d: "working" } as const;
     const rows = agentZoneRows(
       [header("a", 4), header("b", 1), header("c", 2), header("d", 3), header("e", 5, { archived: true })],
       (h) => states[h.id as keyof typeof states],
     );
-    expect(rows.map((row) => [row.id, row.status])).toEqual([
-      ["c", "waiting"],
-      ["b", "error"],
-      ["a", undefined],
+    expect(rows.map((row) => [row.id, row.state])).toEqual([
+      ["a", "idle"],
       ["d", "running"],
+      ["c", "question"],
+      ["b", "error"],
     ]);
     expect(rows[0].actions?.map((action) => action.id)).toEqual(["rename", "window", "archive"]);
     expect(agentZoneRows([header("a", 1)], () => "idle", false)[0].actions?.map((a) => a.id)).toEqual([

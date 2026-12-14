@@ -2,22 +2,28 @@
  * Sections du menu de gauche pour les conversations des pages (`origin.agent`) : une section par page qui en a, titrée
  * par la page, sous la zone Alfred. Mêmes lignes que la zone Alfred (`agentZone.ts`) ; les conversations sur un
  * document de la page (`origin.document`) se rangent sous un nœud par document, comme dans la liste de la page.
- * Sections triées par activité la plus récente ; une page sans conversation n’a pas de section.
+ * Comme les sections par produit de OneApp : sections dans l’ordre alphabétique des pages, conversations dans l’ordre
+ * choisi (`agentOrder`, comme la zone Alfred) ; une page sans conversation n’a pas de section.
  *
  * Un clic ouvre la page et lui demande de montrer la conversation (`openPageConversation`). Ces conversations restent
  * hors de la zone Alfred, de la page Agent, de la palette et de la pastille (`pageOrigin.ts`).
  */
-import { type ConversationNode, conversationTree, familyState } from "../features/agent/conversationTree";
+import {
+  type ConversationNode,
+  conversationTree,
+  familyState,
+  type RowState,
+} from "../features/agent/conversationTree";
 import type { ConversationHeader } from "../features/agent/model";
 import { isPageConversation } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { type ConversationState, conversationState } from "../features/agent/summary";
 import { messages, useT } from "../i18n";
 import type { Snapshot } from "../lib/types";
-import { conversationRow, failed, RANK, STATUS } from "./agentZone";
+import { byOrder, conversationRow, failed, lastActivity, STATUS } from "./agentZone";
 import { findPage } from "./navigationLayout";
 import { revealInPage } from "./pageReveal";
-import { useShell } from "./store";
+import { type AgentOrder, useShell } from "./store";
 import type { ConversationRow, PageConversationSection, PageConversationZones } from "./types";
 
 type Header = Pick<ConversationHeader, "id" | "origin" | "parent">;
@@ -33,13 +39,6 @@ function owner<T extends Header>(header: T, byId: ReadonlyMap<string, T>): T | u
   return undefined;
 }
 
-/** Dernière activité d’une conversation et de ses délégués. */
-const lastActivity = (node: ConversationNode): number =>
-  Math.max(node.header.updatedAt ?? 0, ...node.delegates.map((delegate) => delegate.header.updatedAt ?? 0));
-
-const byRank = (left: ConversationNode, right: ConversationNode) =>
-  RANK[familyState(left)] - RANK[familyState(right)] || lastActivity(right) - lastActivity(left);
-
 /** Nœud d’un document : ses conversations en enfants, sans leurs délégués (pas de troisième niveau, D-056). */
 function documentRow(reference: string, id: string, title: string, members: ConversationNode[]): ConversationRow {
   const children = members.map((node) => {
@@ -52,12 +51,14 @@ function documentRow(reference: string, id: string, title: string, members: Conv
     states.find((state) => state === "error") ??
     states.find((state) => state === "working" || state === "waiting") ??
     "idle";
+  const signs = children.map((row) => row.state);
+  const state: RowState =
+    (["question", "error", "running"] as const).find((wanted) => signs.includes(wanted)) ?? "idle";
   return {
     id: documentRowId(reference, id),
     label: title || messages().agent.newConversation,
     status: STATUS[shown],
-    activity: children.some((row) => row.activity),
-    warning: children.some((row) => row.warning),
+    state,
     details: messages().agent.conversationCount(members.length),
     document: id,
     children,
@@ -68,11 +69,12 @@ function documentRow(reference: string, id: string, title: string, members: Conv
 /** Identifiant de la ligne d’un document dans le menu. */
 export const documentRowId = (reference: string, document: string) => `${reference}\u0000${document}`;
 
-/** Sections des pages qui ont des conversations commencées et non archivées, la plus récemment active d’abord. */
+/** Sections des pages qui ont des conversations commencées et non archivées, dans l’ordre alphabétique des pages. */
 export function pageConversationSections(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
   snapshot: Snapshot | null | undefined,
+  agentOrder: AgentOrder = "created",
 ): PageConversationSection[] {
   const byId = new Map(headers.map((header) => [header.id, header]));
   const visible = headers.filter((header) => header.started && !header.archived && isPageConversation(header, byId));
@@ -86,7 +88,7 @@ export function pageConversationSections(
   }
   return [...pages]
     .map(([reference, { title, nodes }]): PageConversationSection => {
-      nodes.sort(byRank);
+      nodes.sort(byOrder(agentOrder));
       const documents = new Map<string, { title: string; members: ConversationNode[] }>();
       const order: Array<ConversationNode | string> = [];
       for (const node of nodes) {
@@ -117,7 +119,7 @@ export function pageConversationSections(
         updatedAt: Math.max(...nodes.map(lastActivity)),
       };
     })
-    .sort((left, right) => right.updatedAt - left.updatedAt);
+    .sort((left, right) => left.title.localeCompare(right.title) || left.reference.localeCompare(right.reference));
 }
 
 /**
@@ -143,9 +145,15 @@ export function usePageConversationZones(): PageConversationZones {
   const headers = useAgents((state) => state.headers);
   const runtime = useAgents((state) => state.runtime);
   const snapshot = useShell((state) => state.snapshot);
+  const order = useShell((state) => state.agentOrder);
   // React Compiler garde l’objet tant que les conversations, leur état et l’espace ne changent pas.
   return {
-    sections: pageConversationSections(headers, (header) => conversationState(header, runtime[header.id]), snapshot),
+    sections: pageConversationSections(
+      headers,
+      (header) => conversationState(header, runtime[header.id]),
+      snapshot,
+      order,
+    ),
     onOpen: (id) => {
       const known = useAgents.getState().headers;
       const header = known.find((candidate) => candidate.id === id);

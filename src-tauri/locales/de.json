@@ -1363,5 +1363,12 @@
   "racines du système exportées par Alfred": "von Alfred exportierte Systemstammzertifikate",
   "réglage git de l’utilisateur": "Git-Einstellung des Benutzers",
   "Action de thème inconnue : « {action} » (list, read, check, save ou use).": "Unbekannte Design-Aktion: „{action}“ (list, read, check, save oder use).",
-  "theme : JSON illisible ({error}).": "theme: unlesbares JSON ({error})."
+  "theme : JSON illisible ({error}).": "theme: unlesbares JSON ({error}).",
+  "« {name} » est déjà le nom d’une autre voix connue : choisissez un autre nom, ou oubliez l’autre voix.": "„{name}“ ist bereits der Name einer anderen bekannten Stimme: Wählen Sie einen anderen Namen oder vergessen Sie die andere Stimme.",
+  "Cette voix n’est plus connue.": "Diese Stimme ist nicht mehr bekannt.",
+  "Donnez un nom à cette voix.": "Geben Sie dieser Stimme einen Namen.",
+  "Dossier des voix non créé : {e}": "Stimmenordner nicht erstellt: {e}",
+  "Extrait de voix non écrit : {e}": "Stimmausschnitt nicht geschrieben: {e}",
+  "Identifiant de voix invalide.": "Ungültige Stimmkennung.",
+  "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Kein Ausschnitt dieser Stimme: Benennen Sie diese Person in einer Besprechung erneut, um einen zu behalten."
 }

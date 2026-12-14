@@ -45,15 +45,19 @@ it("s’ouvre sur « À faire » quand aucune rubrique n’est demandée", () =>
   expect(screen.queryByText("Rubrique Modules")).not.toBeInTheDocument();
 });
 
-it("ouvre la rubrique demandée ; les réglages d’un module ont leur page dans Réglages, le catalogue s’ouvre dans Plugins", () => {
+it("ouvre la rubrique demandée ; les réglages d’un module ont leur page dans Réglages, le catalogue aussi", () => {
   openSettings("appearance");
-  render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
+  const { unmount } = render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
   expect(screen.getByText("Rubrique Apparence et menu")).toBeInTheDocument();
 
   openModuleSettings("crm");
   expect(useShell.getState().view).toEqual({ kind: "settings" });
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:crm");
 
+  // Les Réglages restent ouverts, sur la rubrique Marketplaces du groupe Plugins.
+  unmount();
   openMarketplaces();
   expect(useModulesPage.getState().tab).toBe("catalog");
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:catalog");
 });

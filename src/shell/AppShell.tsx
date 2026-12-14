@@ -10,7 +10,7 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Plus } from "lucide-react";
+import { Activity, AppWindow, Bot, Boxes, ListFilter, MoreHorizontal, Plus } from "lucide-react";
 import {
   lazy,
   memo,
@@ -628,6 +628,9 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
   );
 }
 
+/** Conversations montrées par section de page avant « Afficher plus », comme les sections d’agents de OneApp. */
+const PAGE_CONVERSATIONS_VISIBLE = 8;
+
 export function AppShell({
   agent,
   agentTitle,
@@ -678,6 +681,8 @@ export function AppShell({
   // Les Réglages s’ouvrent par-dessus : la vue d’où ils ont été ouverts reste affichée derrière.
   const view: View = settingsOpen ? behind : shown;
   const setView = useShell((state) => state.setView);
+  const agentOrder = useShell((state) => state.agentOrder);
+  const setAgentOrder = useShell((state) => state.setAgentOrder);
   const activeTabs = useShell((state) => state.activeTab);
   const activeEntry = useShell((state) => state.activeEntry);
   const pageConversation = useShell((state) => state.pageConversation);
@@ -833,52 +838,73 @@ export function AppShell({
     });
 
   /**
-   * Une conversation, et ses délégués en enfants (un seul niveau, D-042 et D-056). `Sidebar` lit les options de ses
-   * enfants directs : les éléments sont rendus tels quels, sans composant intermédiaire.
+   * Une conversation, et ses délégués en enfants (un seul niveau, D-056), comme une ligne de la section Agents de
+   * OneApp : une seule ligne, l’icône d’état en tête (D-626, D-628), le titre, puis l’étiquette grise (le délégué resté
+   * en haut y dit de qui) ; au survol, Renommer et Archiver. La
+   * fenêtre d’une conversation ajoute « Ouvrir dans une fenêtre » : Renommer reste seul avant le « … », qui porte les
+   * deux autres. `Sidebar` lit les options de ses enfants directs : les éléments sont rendus tels quels.
    */
-  const conversationItem = (row: ConversationRow, zone: ConversationZone, toId = navId.conversation) => (
-    <Sidebar.TreeItem
-      key={row.id}
-      id={toId(row.id)}
-      title={row.label}
-      subtitle={row.details}
-      // Signes existants de Socle (D-044, D-055, D-385) : au travail, le point « En cours » ; réponse attendue ou
-      // échec, l’alerte ; terminée et pas encore lue, le point de non-lu. Une coordinatrice montre aussi ceux de ses
-      // délégués qui travaillent ou attendent une réponse.
-      indicator={row.activity ? "activity" : undefined}
-      status={row.warning ? "warning" : undefined}
-      unread={Boolean(row.unread)}
-      // Une coordinatrice s’ouvre dépliée : ses délégués se voient d’un coup d’œil, reliés par le trait (D-042, D-420).
-      // Si l’utilisateur la replie, Socle mémorise son choix, qui l’emporte.
-      defaultExpanded={Boolean(row.children?.length)}
-      // « Archiver » : un bouton-icône au survol, pas une entrée du menu « … » (D-381).
-      quickActions={row.actions
-        ?.filter((action) => action.id === "archive")
-        .map((action) => ({
-          icon: <NamedIcon name={action.icon} size={14} />,
-          label: `${action.label} ${row.label}`,
-          onPress: () => zone.onAction(row.id, action.id),
-        }))}
-      actions={
-        row.actions?.some((action) => action.id !== "archive")
-          ? row.actions
-              .filter((action) => action.id !== "archive")
-              .map((action) => (
-                <DropdownMenu.Item
-                  key={action.id}
-                  label={action.label}
-                  icon={<NamedIcon name={action.icon} size={16} />}
-                  onAction={() =>
-                    action.id === "rename" ? renameConversation(row, zone) : zone.onAction(row.id, action.id)
-                  }
-                />
-              ))
-          : undefined
-      }
-    >
-      {row.children?.length ? row.children.map((child) => conversationItem(child, zone, toId)) : undefined}
-    </Sidebar.TreeItem>
-  );
+  const conversationItem = (row: ConversationRow, zone: ConversationZone, toId = navId.conversation) => {
+    const quick = (action: { id: string; label: string; icon: string }) => ({
+      icon: <NamedIcon name={action.icon} size={14} />,
+      label: `${action.label} ${row.label}`,
+      onPress: () => (action.id === "rename" ? renameConversation(row, zone) : zone.onAction(row.id, action.id)),
+    });
+    const menu = row.actions?.some((action) => action.id === "window");
+    const quickActions = row.actions?.filter((action) => !menu || action.id === "rename").map(quick);
+    return (
+      <Sidebar.TreeItem
+        key={row.id}
+        id={toId(row.id)}
+        title={row.label}
+        subtitle={row.details}
+        compact
+        state={row.state}
+        meta={row.meta}
+        // Une coordinatrice s’ouvre dépliée quand un délégué attend une réponse ou a échoué, comme dans OneApp
+        // (D-420) ; un document de page, toujours. Si l’utilisateur la replie, Socle mémorise son choix.
+        defaultExpanded={Boolean(row.expanded)}
+        quickActions={quickActions}
+        actions={
+          menu
+            ? row.actions
+                ?.filter((action) => action.id !== "rename")
+                .map((action) => (
+                  <DropdownMenu.Item
+                    key={action.id}
+                    label={action.label}
+                    icon={<NamedIcon name={action.icon} size={16} />}
+                    onAction={() => zone.onAction(row.id, action.id)}
+                  />
+                ))
+            : undefined
+        }
+      >
+        {row.children?.length ? row.children.map((child) => conversationItem(child, zone, toId)) : undefined}
+      </Sidebar.TreeItem>
+    );
+  };
+
+  /** « Trier » du titre des sections de conversations, toujours visible, comme le filtre de OneApp (D-625). */
+  const orderAction = {
+    icon: <ListFilter size={14} aria-hidden="true" />,
+    label: t.shell.sortConversations,
+    pinned: true,
+    menu: (
+      <DropdownMenu.Section
+        title={t.shell.conversationOrder.title}
+        selectionMode="single"
+        selectedKeys={[agentOrder]}
+        onSelectionChange={(keys) => {
+          const [key] = keys;
+          if (key === "created" || key === "activity") setAgentOrder(key);
+        }}
+      >
+        <DropdownMenu.Item id="created" label={t.shell.conversationOrder.created} />
+        <DropdownMenu.Item id="activity" label={t.shell.conversationOrder.activity} />
+      </DropdownMenu.Section>
+    ),
+  };
 
   const sidebar = (
     <Sidebar
@@ -919,7 +945,7 @@ export function AppShell({
           id="agent-conversations"
           title={t.shell.alfredConversations}
           limit={agentZone.visible}
-          // « + » au survol du titre : nouvelle conversation, comme Ctrl+N (D-392).
+          // « + » au survol du titre : nouvelle conversation, comme Ctrl+N (D-392) ; puis « Trier », épinglé.
           actions={
             agentZone.onNew
               ? [
@@ -928,15 +954,22 @@ export function AppShell({
                     label: t.shell.newConversation,
                     onPress: agentZone.onNew,
                   },
+                  orderAction,
                 ]
-              : undefined
+              : [orderAction]
           }
         >
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
       {pageConversations?.sections.map((section) => (
-        <Sidebar.Section key={section.reference} id={`page-conversations:${section.reference}`} title={section.title}>
+        <Sidebar.Section
+          key={section.reference}
+          id={`page-conversations:${section.reference}`}
+          title={section.title}
+          limit={PAGE_CONVERSATIONS_VISIBLE}
+          actions={[orderAction]}
+        >
           {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
         </Sidebar.Section>
       ))}

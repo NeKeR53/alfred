@@ -1,19 +1,21 @@
 /**
- * Zone de la page Agent dans le menu de gauche, sur le modèle de la section Agents de OneApp : les conversations
- * non archivées et hors conversations de page (`pageOrigin.ts`), réponse attendue et échec en tête, puis la plus récemment créée d’abord. Chacune porte son état en
- * pastille et trois actions au survol : Renommer (dans la ligne), Ouvrir dans une fenêtre, Archiver.
+ * Zone de la page Agent dans le menu de gauche, comme la section Agents de OneApp : les conversations non archivées
+ * et hors conversations de page (`pageOrigin.ts`), une ligne chacune, avec son icône d’état en tête (D-628 de
+ * socle-ui). Ordre choisi par l’utilisateur (`agentOrder`) : la plus récemment créée d’abord (défaut : une réponse ou
+ * un échec ne déplace aucune ligne), ou la plus récemment active. Au survol : Renommer et Archiver ; la fenêtre d’une
+ * conversation ajoute « Ouvrir dans une fenêtre ».
  *
- * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état, se trie
- * d’après lui et reste dépliée tant que l’un d’eux travaille ou attend une réponse.
+ * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état et s’ouvre
+ * dépliée quand l’un d’eux attend une réponse ou a échoué.
  */
 import { useMemo } from "react";
 import {
   type ConversationNode,
   conversationTree,
-  delegatesActive,
+  delegatesAlert,
   delegatesSummary,
   familyState,
-  nodeSigns,
+  rowState,
 } from "../features/agent/conversationTree";
 import { PROVIDER_LABEL } from "../features/agent/harness/types";
 import type { ConversationHeader } from "../features/agent/model";
@@ -23,7 +25,7 @@ import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } f
 import { messages, useT } from "../i18n";
 import type { MenuEntryStatus } from "./menuZones";
 import { notify } from "./notifications";
-import { useShell } from "./store";
+import { type AgentOrder, useShell } from "./store";
 import type { AgentZone, ConversationRow } from "./types";
 
 /** État d’une conversation rendu par la pastille d’une entrée du menu ; une conversation en veille n’en a pas. */
@@ -36,15 +38,17 @@ export const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
   idle: undefined,
 };
 
-/** Rang dans la zone : réponse attendue, puis échec, puis le reste. */
-export const RANK: Record<ConversationState, number> = {
-  attention: 0,
-  error: 1,
-  working: 2,
-  waiting: 2,
-  done: 2,
-  idle: 2,
-};
+/** Dernière activité d’une conversation et de ses délégués. */
+export const lastActivity = (node: ConversationNode): number =>
+  Math.max(node.header.updatedAt ?? 0, ...node.delegates.map((delegate) => delegate.header.updatedAt ?? 0));
+
+/** Tri des conversations selon l’ordre choisi : la plus récemment créée, ou la plus récemment active, d’abord. */
+export const byOrder =
+  (order: AgentOrder) =>
+  (left: ConversationNode, right: ConversationNode): number =>
+    order === "activity"
+      ? lastActivity(right) - lastActivity(left) || right.header.createdAt - left.header.createdAt
+      : right.header.createdAt - left.header.createdAt;
 
 export function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
   const { header } = node;
@@ -55,7 +59,8 @@ export function conversationRow(node: ConversationNode, windowAction: boolean): 
     id: header.id,
     label: node.label,
     status: STATUS[shown],
-    ...nodeSigns(node),
+    state: rowState(node),
+    ...(node.delegateOf ? { meta: node.delegateOf } : {}),
     // Un délégué resté en haut dit de qui il est le délégué, à la place du harnais.
     details: `${node.delegateOf ?? PROVIDER_LABEL[header.provider] ?? header.provider} · ${CONVERSATION_STATE_LABEL[shown]}`,
     actions: [
@@ -63,7 +68,7 @@ export function conversationRow(node: ConversationNode, windowAction: boolean): 
       ...(windowAction ? [{ id: "window", label: text.openInWindow, icon: "app-window" }] : []),
       { id: "archive", label: text.archive, icon: "archive" },
     ],
-    ...(children.length ? { children, summary: delegatesSummary(node), expanded: delegatesActive(node) } : {}),
+    ...(children.length ? { children, summary: delegatesSummary(node), expanded: delegatesAlert(node) } : {}),
   };
 }
 
@@ -71,13 +76,11 @@ export function agentZoneRows(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
   windowAction = true,
+  order: AgentOrder = "created",
 ): ConversationRow[] {
   return conversationTree(listedConversations(headers), stateOf, headers)
-    .map((node) => ({ node, state: familyState(node) }))
-    .sort(
-      (left, right) => RANK[left.state] - RANK[right.state] || right.node.header.createdAt - left.node.header.createdAt,
-    )
-    .map(({ node }) => conversationRow(node, windowAction));
+    .sort(byOrder(order))
+    .map((node) => conversationRow(node, windowAction));
 }
 
 export const failed = (title: string) => (error: unknown) =>
@@ -89,9 +92,15 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
   const headers = useAgents((state) => state.headers);
   const runtime = useAgents((state) => state.runtime);
   const activeId = useAgents((state) => state.activeId);
+  const order = useShell((state) => state.agentOrder);
   return useMemo(
     () => ({
-      rows: agentZoneRows(headers, (header) => conversationState(header, runtime[header.id]), Boolean(openWindow)),
+      rows: agentZoneRows(
+        headers,
+        (header) => conversationState(header, runtime[header.id]),
+        Boolean(openWindow),
+        order,
+      ),
       activeId: activeId ?? undefined,
       visible: 8,
       onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),
@@ -109,6 +118,6 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
         useShell.getState().setView({ kind: "agent" });
       },
     }),
-    [headers, runtime, activeId, openWindow, text],
+    [headers, runtime, activeId, openWindow, text, order],
   );
 }
