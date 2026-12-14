@@ -114,7 +114,7 @@ export const agent: typeof reference = {
     notSecret: (model: string, reason: string) => `${model}, ${reason}, is not a secret model`,
     replacedBy: (absent: string, harness: string) => `${absent}: ${harness} replaces it`,
     notInstalled: (harness: string, reason: string) => `${harness}, ${reason}, is not installed`,
-    noOtherHarness: (absent: string) => `${absent}, and no other harness either`,
+    noOtherHarness: (absent: string) => `${absent}, and no other agent either`,
   },
   journal: {
     pageModelSilent: (page: string, error: string, agent: string) =>
@@ -189,9 +189,9 @@ export const agent: typeof reference = {
   },
   composer: {
     autonomies: {
-      ask: "Free in its folders",
-      auto: "Full autonomy",
-      strict: "Approval for each action",
+      ask: "Ask outside its folders",
+      auto: "Never ask",
+      strict: "Always ask",
       workspace: "Only in its folder",
     },
     pageFolder: "Page folder",
@@ -270,16 +270,16 @@ export const agent: typeof reference = {
     ultra: "Ultra",
   },
   choice: {
-    defaultEffort: "Default effort",
+    defaultEffort: "Default reasoning",
     byDefault: "Default",
     modelList: "Model list",
     model: "Agent model",
     modelLabel: (name: string) => `${name}: agent model`,
-    otherHarnesses: "Other harnesses",
-    harnessLocked: "Start a new conversation to change harness.",
+    otherHarnesses: "Other agents",
+    harnessLocked: "Start a new conversation to change agent.",
     chooseShown: "Choose the models shown…",
-    effort: "Effort",
-    effortLabel: (effort: string) => `${effort}: effort`,
+    effort: "Reasoning",
+    effortLabel: (effort: string) => `${effort}: reasoning`,
     pickerLabel: (label: string, name: string) => `${label}: ${name}`,
     listUnavailable: (error: string) => `Model list unavailable: ${error}`,
   },

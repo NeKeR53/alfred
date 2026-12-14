@@ -117,7 +117,7 @@ export const agent = {
     notSecret: (model: string, reason: string) => `${model}, ${reason}, n’est pas un modèle secret`,
     replacedBy: (absent: string, harness: string) => `${absent} : ${harness} le remplace`,
     notInstalled: (harness: string, reason: string) => `${harness}, ${reason}, n’est pas installé`,
-    noOtherHarness: (absent: string) => `${absent}, et aucun autre harnais non plus`,
+    noOtherHarness: (absent: string) => `${absent}, et aucun autre agent non plus`,
   },
   journal: {
     pageModelSilent: (page: string, error: string, agent: string) =>
@@ -192,9 +192,9 @@ export const agent = {
   },
   composer: {
     autonomies: {
-      ask: "Libre dans ses dossiers",
-      auto: "Autonomie totale",
-      strict: "Accord à chaque action",
+      ask: "Demander hors de ses dossiers",
+      auto: "Ne jamais demander",
+      strict: "Toujours demander",
       workspace: "Seulement dans son dossier",
     },
     pageFolder: "Dossier de la page",
@@ -273,16 +273,16 @@ export const agent = {
     ultra: "Ultra",
   },
   choice: {
-    defaultEffort: "Effort par défaut",
+    defaultEffort: "Raisonnement par défaut",
     byDefault: "Par défaut",
     modelList: "Liste des modèles",
     model: "Modèle de l’agent",
     modelLabel: (name: string) => `${name} : modèle de l’agent`,
-    otherHarnesses: "Autres harnais",
-    harnessLocked: "Nouvelle conversation pour changer de harnais.",
+    otherHarnesses: "Autres agents",
+    harnessLocked: "Nouvelle conversation pour changer d’agent.",
     chooseShown: "Choisir les modèles affichés…",
-    effort: "Effort",
-    effortLabel: (effort: string) => `${effort} : effort`,
+    effort: "Raisonnement",
+    effortLabel: (effort: string) => `${effort} : raisonnement`,
     pickerLabel: (label: string, name: string) => `${label} : ${name}`,
     listUnavailable: (error: string) => `Liste des modèles indisponible : ${error}`,
   },

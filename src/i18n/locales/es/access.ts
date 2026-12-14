@@ -11,17 +11,17 @@ export const access: typeof reference = {
   revoke: "Retirar el acceso",
   grantsTitle: "Accesos concedidos",
   grantsDescription:
-    "Cuando una página o una función quiere usar un cliente o la función de otro módulo, Alfred le pide su consentimiento una vez y luego lo recuerda.",
+    "Cuando una página o una función quiere usar una cuenta o una función de otro módulo, Alfred le pide su consentimiento una vez y lo recuerda.",
   grantsReadFailed: "No se han podido leer los accesos concedidos",
   grantsLoading: "Cargando los accesos…",
   grantsEmptyTitle: "Ningún acceso concedido",
-  grantsEmptyDescription: "Ninguna página ha pedido todavía acceso a un cliente o a una función de otro módulo.",
-  foldersTitle: "Carpetas del equipo",
+  grantsEmptyDescription: "Ninguna página ha pedido todavía acceso a una cuenta o a una función de otro módulo.",
+  foldersTitle: "Carpetas del ordenador",
   foldersDescription:
-    "Carpetas de su ordenador que los módulos pueden leer, modificar y gestionar con Git. Un acceso se retira aquí o en la ficha del módulo.",
+    "Las carpetas de su ordenador que los módulos pueden leer y modificar. Un acceso se retira aquí o en la ficha del módulo.",
   foldersReadFailed: "No se han podido leer las carpetas",
   foldersLoading: "Cargando las carpetas…",
-  foldersEmpty: "Ninguna carpeta del equipo está concedida a un módulo.",
+  foldersEmpty: "Ninguna carpeta del ordenador está concedida a un módulo.",
   folderDescription: (path: string, module: string, byAgent: boolean, date: string) =>
     `${path} · módulo ${module} · concedida${byAgent ? " por el agente" : ""} el ${date}`,
   revokeFolder: (label: string) => `Retirar el acceso a ${label}`,

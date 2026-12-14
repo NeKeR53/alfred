@@ -82,7 +82,7 @@ it("montre l’effort en valeur seule et le change dans son menu", async () => {
   const { rerender } = render(
     <AgentChoice value={{ provider: "claude", model: "opus" }} cwd="/tmp" onChange={onChange} />,
   );
-  await userEvent.click(await screen.findByRole("button", { name: "Effort par défaut : effort" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Raisonnement par défaut : raisonnement" }));
   expect(
     within(menu())
       .getAllByRole("menuitemradio")
@@ -92,7 +92,7 @@ it("montre l’effort en valeur seule et le change dans son menu", async () => {
   expect(onChange).toHaveBeenCalledWith({ provider: "claude", model: "opus", effort: "high" });
   rerender(<AgentChoice value={{ provider: "claude", model: "haiku" }} cwd="/tmp" onChange={onChange} />);
   expect(await screen.findByRole("button", { name: "Haiku : modèle de l’agent" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /: effort$/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /: raisonnement$/ })).toBeNull();
 });
 
 // Le modèle par défaut d’un harnais porte le nom du harnais.
@@ -109,7 +109,7 @@ it("garde les autres harnais visibles et inactifs quand le harnais est fixé", a
   expect(within(menu()).queryByRole("menuitemradio", { name: "GPT" })).toBeNull();
   const codex = screen.getByRole("menuitem", { name: /Codex/ });
   expect(codex).toHaveAttribute("aria-disabled", "true");
-  expect(codex).toHaveTextContent("Nouvelle conversation pour changer de harnais.");
+  expect(codex).toHaveTextContent("Nouvelle conversation pour changer d’agent.");
   await userEvent.click(codex);
   expect(onChange).not.toHaveBeenCalled();
 });

@@ -6,16 +6,16 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
-      label: "Free in its folders, consent elsewhere",
+      label: "Ask outside its folders",
       description:
         "The agent reads and writes without asking in the workspace folder and in the working folder. It shows you a consent card to run a command, write elsewhere or access the network.",
     },
     auto: {
-      label: "Full autonomy",
-      description: "The agent never asks: commands, writes and network wherever its CLI allows.",
+      label: "Never ask",
+      description: "The agent never asks: commands, writes and network, wherever it is allowed.",
     },
     strict: {
-      label: "Consent for every action",
+      label: "Always ask",
       description: "The agent asks for your consent before every write and every command, even in the workspace.",
     },
   },
@@ -50,9 +50,9 @@ export const agentSettings: typeof reference = {
     label: "Model",
     chooseShown: "Choose shown models…",
     listUnavailable: (error: string) =>
-      `Model list unavailable: ${error} Check that the CLI is installed and signed in.`,
+      `Model list unavailable: ${error} Check that the agent is installed and signed in.`,
   },
-  effort: { label: "Effort", default: "Default effort" },
+  effort: { label: "Reasoning", default: "Default reasoning" },
   shownModels: {
     title: (provider: string) => `${provider} models`,
     description: (shown: number, total: number) =>
@@ -66,19 +66,19 @@ export const agentSettings: typeof reference = {
   },
   shownCount: (shown: number, total: number) => `${shown} of ${total} ${plural(total, "model", "models")} shown`,
   chooseShownOf: (provider: string) => `Choose shown models for ${provider}`,
-  harnesses: "Harnesses",
+  harnesses: "Installed agents",
   harnessesDescription: "The agents installed on this computer. Installation and sign-in happen in a terminal.",
-  checkAgain: "Check harnesses again",
+  checkAgain: "Check agents again",
   noAgentTitle: "No agent installed",
   noAgentDescription:
     "Install Claude Code, Codex or OpenCode on this computer, then sign in from a terminal. Then check again: the agent will appear here and in the menu.",
   notSaved: "The agent setting was not saved",
   defaults: "Defaults",
-  defaultsDescription: "The starting model and effort. Each conversation can change them.",
+  defaultsDescription: "The starting model and reasoning. Each conversation can change them.",
   conversations: "Conversations",
   conversationsDescription: "The agent that answers when you open a conversation.",
-  titling: "Naming",
-  titlingDescription: "The model that names conversations from their first message.",
+  titling: "Conversation titles",
+  titlingDescription: "The model that gives each conversation a title.",
   pageModel: "Pages and functions",
   pageModelDescription: "To summarize, sort or write from your pages and functions.",
   sameAsConversations: "Same as conversations",

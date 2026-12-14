@@ -148,7 +148,7 @@ export const es: AlfredMessages = {
     keepSpaceDescription: "El espacio abierto ahora mismo.",
     modulesTitle: "Sus módulos",
     modulesIntro:
-      "Los módulos añaden páginas listas: seguimiento de proyectos, tickets, despliegues… Vienen de un marketplace, un repositorio git que comparte su equipo.",
+      "Los módulos añaden páginas listas: seguimiento de proyectos, tickets, despliegues… Vienen de un marketplace que comparte su equipo.",
     memoryTitle: "Su memoria",
     memoryIntro:
       "Puedo guardar un registro de lo que hace aquí: reuniones, actas, documentos. Todo queda en una carpeta suya, y nada se anota sin su permiso.",

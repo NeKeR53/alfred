@@ -43,8 +43,7 @@ export const voice: typeof reference = {
   enable: "Attiva la voce",
   enableDescription:
     "Attiva, la voce di Alfred si carica all’avvio (≈ 3 GB di memoria) per rispondere senza attesa. Disattivata, non gira nulla.",
-  dictationDescription:
-    "Su questo computer, con un modello scaricato da Hugging Face: la tua voce non passa per la rete.",
+  dictationDescription: "Su questo computer, con un modello scaricato una volta: la tua voce non va in rete.",
   allowDictation: "Consenti la dettatura",
   allowDictationDescription:
     "Se bloccata, il microfono non si apre più da nessuna parte. La lettura ad alta voce continua.",

@@ -115,9 +115,9 @@ export const aiModels: typeof reference = {
     modelDescription: "Der genaue Modellname, wie in der Modellauswahl. Leer: alle Modelle.",
     agentTitle: "Geheimer Agent",
     agentDescription:
-      "Ein Agent mit seinem Standardmodell ist nur geheim, wenn alle seine Modelle es sind: Das CLI kann diesen Standard ändern.",
+      "Ein Agent mit seinem Standardmodell ist nur geheim, wenn alle seine Modelle es sind: Der Agent kann diesen Standard ändern.",
     add: "Hinzufügen",
-    harness: "Harness",
+    harness: "Agent",
     apiTitle: "Geheime API",
     apiDescription: "Jede Adresse dieses Dienstes zählt, mit oder ohne /v1.",
     address: "Adresse",
@@ -133,7 +133,7 @@ export const aiModels: typeof reference = {
     addAction: "Geheimes Modell hinzufügen…",
     readFailed: "Die geheimen Modelle konnten nicht gelesen werden",
     remove: "Entfernen",
-    notRemoved: "Die Kennzeichnung wurde nicht entfernt",
+    notRemoved: "Die Geheim-Kennzeichnung wurde nicht entfernt",
     tag: "Geheim",
     module: {
       secretData: "Geheime Daten",

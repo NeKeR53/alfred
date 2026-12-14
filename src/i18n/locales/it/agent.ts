@@ -117,7 +117,7 @@ export const agent: typeof reference = {
     notSecret: (model: string, reason: string) => `${model}, ${reason}, non è un modello segreto`,
     replacedBy: (absent: string, harness: string) => `${absent}: lo sostituisce ${harness}`,
     notInstalled: (harness: string, reason: string) => `${harness}, ${reason}, non è installato`,
-    noOtherHarness: (absent: string) => `${absent}, e nemmeno nessun altro harness`,
+    noOtherHarness: (absent: string) => `${absent}, e nemmeno nessun altro agente`,
   },
   journal: {
     pageModelSilent: (page: string, error: string, agent: string) =>
@@ -192,9 +192,9 @@ export const agent: typeof reference = {
   },
   composer: {
     autonomies: {
-      ask: "Libero nelle sue cartelle",
-      auto: "Autonomia totale",
-      strict: "Consenso a ogni azione",
+      ask: "Chiedere fuori dalle sue cartelle",
+      auto: "Non chiedere mai",
+      strict: "Chiedere sempre",
       workspace: "Solo nella sua cartella",
     },
     pageFolder: "Cartella della pagina",
@@ -273,16 +273,16 @@ export const agent: typeof reference = {
     ultra: "Ultra",
   },
   choice: {
-    defaultEffort: "Impegno predefinito",
+    defaultEffort: "Ragionamento predefinito",
     byDefault: "Predefinito",
     modelList: "Elenco dei modelli",
     model: "Modello dell’agente",
     modelLabel: (name: string) => `${name}: modello dell’agente`,
-    otherHarnesses: "Altri harness",
-    harnessLocked: "Nuova conversazione per cambiare harness.",
+    otherHarnesses: "Altri agenti",
+    harnessLocked: "Nuova conversazione per cambiare agente.",
     chooseShown: "Scegli i modelli mostrati…",
-    effort: "Impegno",
-    effortLabel: (effort: string) => `${effort}: impegno`,
+    effort: "Ragionamento",
+    effortLabel: (effort: string) => `${effort}: ragionamento`,
     pickerLabel: (label: string, name: string) => `${label}: ${name}`,
     listUnavailable: (error: string) => `Elenco dei modelli non disponibile: ${error}`,
   },

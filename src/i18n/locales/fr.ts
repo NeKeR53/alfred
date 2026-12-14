@@ -153,7 +153,7 @@ export const fr = {
     keepSpaceDescription: "L’espace ouvert en ce moment.",
     modulesTitle: "Vos modules",
     modulesIntro:
-      "Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’un marketplace, un dépôt git que votre équipe partage.",
+      "Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’un marketplace que votre équipe partage.",
     memoryTitle: "Votre mémoire",
     memoryIntro:
       "Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord.",

@@ -113,9 +113,9 @@ export const aiModels: typeof reference = {
     modelDescription: "The exact model name, as in the model choice. Empty: all models.",
     agentTitle: "Secret agent",
     agentDescription:
-      "An agent on its default model is only secret if all its models are: the CLI can change that default.",
+      "An agent on its default model is secret only if all its models are: the agent can change that default.",
     add: "Add",
-    harness: "Harness",
+    harness: "Agent",
     apiTitle: "Secret API",
     apiDescription: "Any address of this service counts, with or without /v1.",
     address: "Address",
@@ -130,7 +130,7 @@ export const aiModels: typeof reference = {
     addAction: "Add a secret model…",
     readFailed: "The secret models could not be read",
     remove: "Remove",
-    notRemoved: "The mark was not removed",
+    notRemoved: "The secret mark was not removed",
     tag: "Secret",
     module: {
       secretData: "Secret data",

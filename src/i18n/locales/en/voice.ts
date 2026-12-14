@@ -42,8 +42,7 @@ export const voice: typeof reference = {
   enable: "Turn on voice",
   enableDescription:
     "When on, Alfred’s voice loads at startup (≈ 3 GB of memory) to answer without delay. When off, nothing runs.",
-  dictationDescription:
-    "On this computer, with a model downloaded from Hugging Face: your voice does not go over the network.",
+  dictationDescription: "On this computer, with a model downloaded once: your voice does not go over the network.",
   allowDictation: "Allow dictation",
   allowDictationDescription: "When blocked, the microphone no longer opens anywhere. Reading aloud continues.",
   language: "Dictation language",

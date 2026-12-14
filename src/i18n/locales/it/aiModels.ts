@@ -114,9 +114,9 @@ export const aiModels: typeof reference = {
     modelDescription: "Il nome esatto del modello, come nella scelta del modello. Vuoto: tutti i modelli.",
     agentTitle: "Agente segreto",
     agentDescription:
-      "Un agente sul suo modello predefinito è segreto solo se tutti i suoi modelli lo sono: il CLI può cambiare questo predefinito.",
+      "Un agente sul suo modello predefinito è segreto solo se lo sono tutti i suoi modelli: l’agente può cambiare questa impostazione.",
     add: "Aggiungi",
-    harness: "Harness",
+    harness: "Agente",
     apiTitle: "API segreta",
     apiDescription: "Conta qualsiasi indirizzo di questo servizio, con o senza /v1.",
     address: "Indirizzo",
@@ -132,7 +132,7 @@ export const aiModels: typeof reference = {
     addAction: "Aggiungi un modello segreto…",
     readFailed: "Non è stato possibile leggere i modelli segreti",
     remove: "Rimuovi",
-    notRemoved: "Il contrassegno non è stato rimosso",
+    notRemoved: "Il contrassegno segreto non è stato rimosso",
     tag: "Segreto",
     module: {
       secretData: "Dati segreti",
