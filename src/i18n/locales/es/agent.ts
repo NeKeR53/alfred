@@ -199,6 +199,14 @@ export const agent: typeof reference = {
     color: "Color",
     section: "Sección",
     page: "Página",
+    panelRole: "Uso del panel",
+    panelRoles: {
+      detail: "Detalle del elemento elegido",
+      assistant: "Asistente",
+      tools: "Herramientas",
+      preview: "Vista previa",
+      activity: "Actividad",
+    },
     submit: "Colocar la página",
   },
   composer: {

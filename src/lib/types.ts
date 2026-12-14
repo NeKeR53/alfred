@@ -43,6 +43,8 @@ export interface ResolvedPage {
 
 /** Usage du panneau de droite d’une page (`placement.role`, guides/page.md, « Le panneau de droite »). */
 export type PanelRole = "detail" | "assistant" | "tools" | "preview" | "activity";
+/** Les usages du panneau de droite, dans l’ordre où l’interface les propose (`coquille.json`, `panneau`). */
+export const PANEL_ROLES: readonly PanelRole[] = ["detail", "assistant", "tools", "preview", "activity"];
 
 /** Champ `agent` d’une page dans `module.json` ; le cœur relit lui-même ce qui touche au périmètre. */
 export interface AgentPageDecl {
@@ -287,7 +289,7 @@ export type Placement =
 export type PlaceTarget =
   | { kind: "menu"; label: string; icon?: string; color?: string }
   | { kind: "tab"; section: string }
-  | { kind: "panel"; page: string }
+  | { kind: "panel"; page: string; role?: PanelRole }
   | { kind: "settings" };
 
 export interface AppInfo {

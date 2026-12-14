@@ -199,6 +199,14 @@ export const agent = {
     color: "Couleur",
     section: "Section",
     page: "Page",
+    panelRole: "Usage du panneau",
+    panelRoles: {
+      detail: "Détail de l’élément choisi",
+      assistant: "Assistant",
+      tools: "Outils",
+      preview: "Aperçu",
+      activity: "Activité",
+    },
     submit: "Placer la page",
   },
   composer: {
