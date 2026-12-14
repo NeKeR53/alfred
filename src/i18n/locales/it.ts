@@ -491,6 +491,7 @@ export const it: AlfredMessages = {
   settings: {
     title: "Impostazioni",
     tabs: {
+      todo: "Da fare",
       space: "Generale",
       appearance: "Aspetto e menu",
       agents: "Agente",
@@ -535,6 +536,18 @@ export const it: AlfredMessages = {
       access: ["accessi concessi", "autorizzazione", "permesso", "cartelle del computer", "cartella"],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    todo: {
+      description: "Ciò che manca perché tutto funzioni.",
+      empty: "Tutto è pronto.",
+      finish: (name: string) => `Completare ${name}`,
+      steps: (left: number, total: number) => `Mancano ${left} passaggi su ${total}.`,
+      resume: "Riprendi",
+      update: (name: string) => `Aggiornare ${name}`,
+      version: (version: string) => `Versione ${version} disponibile.`,
+      share: (name: string) => `Condivisione di ${name} non riuscita`,
+      see: "Vedi",
+      readFailed: "Impossibile leggere ciò che resta da fare",
+    },
   },
 
   palette: {

@@ -488,6 +488,7 @@ export const en: AlfredMessages = {
   settings: {
     title: "Settings",
     tabs: {
+      todo: "To do",
       space: "General",
       appearance: "Appearance and menu",
       agents: "Agent",
@@ -532,6 +533,18 @@ export const en: AlfredMessages = {
       access: ["granted access", "authorization", "permission", "computer folders", "folder"],
     },
     withUpdates: (label: string, count: number) => `${label} (${count})`,
+    todo: {
+      description: "What is missing for everything to work.",
+      empty: "Everything is ready.",
+      finish: (name: string) => `Finish ${name}`,
+      steps: (left: number, total: number) => `${left} of ${total} ${total > 1 ? "steps" : "step"} left.`,
+      resume: "Resume",
+      update: (name: string) => `Update ${name}`,
+      version: (version: string) => `Version ${version} available.`,
+      share: (name: string) => `Sharing of ${name} failed`,
+      see: "View",
+      readFailed: "What is left to do could not be read",
+    },
   },
 
   palette: {
