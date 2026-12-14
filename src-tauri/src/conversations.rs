@@ -260,7 +260,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     Some(match command {
         "conversations.list" => (|| {
             let space = space_key(state)?;
-            Ok(Value::Array(list(&db(state)?, &space)?))
+            Ok(Value::Array(list(&*db(state)?, &space)?))
         })(),
         "conversations.get" => (|| {
             let id: String = arg(args, "id")?;
@@ -288,7 +288,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let space = space_key(state)?;
             // Calculé avant de prendre la base : les autres commandes ne l’attendent pas.
             let header = header_of(&conversation);
-            save(&db(state)?, &id, &space, &text, &header)?;
+            save(&*db(state)?, &id, &space, &text, &header)?;
             Ok(Value::Null)
         })(),
         "conversations.delete" => (|| {
