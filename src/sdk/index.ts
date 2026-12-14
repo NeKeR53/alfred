@@ -1608,6 +1608,39 @@ export const functions = {
   },
 };
 
+// --- Outils en ligne de commande du module ---------------------------------------------------------------------
+
+/** Options d’un appel à un outil en ligne de commande (`cli`). */
+export interface CliOptions {
+  /** Texte envoyé sur l’entrée standard. */
+  stdin?: string;
+  /** Rend la sortie standard lue comme du JSON ; un code de sortie non nul rejette la promesse. */
+  json?: boolean;
+  /** Délai en secondes (60 par défaut, 600 au plus). Dépassé, le programme est arrêté. */
+  timeout?: number;
+}
+
+/** Résultat brut d’un outil en ligne de commande. `code` est `null` si le programme a été arrêté. */
+export interface CliResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Lance un outil en ligne de commande déclaré par le module (`"cli"` de `module.json` ou du skill), sans shell :
+ * `cli("gws", ["gmail", "list", "--max", "10"])`. Seuls les outils du module ; `allow` borne le premier argument.
+ */
+export function cli<Output = unknown>(
+  name: string,
+  args: string[],
+  options: CliOptions & { json: true },
+): Promise<Output>;
+export function cli(name: string, args?: string[], options?: CliOptions): Promise<CliResult>;
+export function cli(name: string, args: string[] = [], options: CliOptions = {}): Promise<unknown> {
+  return request("cli.run", { name, args, ...options });
+}
+
 // --- Python (noyau du module) ---------------------------------------------------------------------------------
 
 /** Options d’un appel au noyau Python. */

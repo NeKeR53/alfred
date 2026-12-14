@@ -723,6 +723,7 @@ impl Inner {
             let command = read::<g::CommandExecutionRequestApprovalParams>(params).and_then(|request| request.command);
             let script = |command: &str| {
                 crate::skills::is_script_command(command, &self.options.skill_scripts, std::path::Path::new(&self.options.cwd))
+                    || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
             if command.as_deref().is_some_and(|command| crate::agent_cli::is_alfred_command(command) || script(command)) {

@@ -12,7 +12,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { invoke, onNativeEvent, pickFolder } from "../../../lib/native";
+import { invoke, onNativeEvent, pickFile, pickFolder } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { SettingsModal } from "../../../shell/SettingsModal";
@@ -125,6 +125,7 @@ beforeEach(() => {
       case "settings.getMany":
         return {};
       case "folders.list":
+      case "cli.list":
         return [];
       default:
         throw new Error(`${command} : absent du test`);
@@ -324,6 +325,77 @@ it("la page d’un module donne des dossiers à l’agent de ses pages : ajout p
   expect(await screen.findByText("/Users/a/Rapports")).toBeInTheDocument();
   await pressRowAction(user, "Rapports", "Retirer");
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.revoke", { module: "reunions", folder: "rapports" });
+});
+
+it("outils en ligne de commande du module : état, version, commande d’installation à copier, programme à choisir", async () => {
+  const user = userEvent.setup();
+  let chosen: string | null = null;
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    const params = (args ?? {}) as Record<string, string | null>;
+    if (command === "cli.list")
+      return [
+        {
+          name: "gws",
+          command: "gws",
+          path: chosen,
+          chosen: chosen !== null,
+          version: chosen ? "0.4.2" : null,
+          expected: ">=0.4",
+          state: chosen ? "ok" : "missing",
+          install: "brew install gws",
+          allow: ["gmail"],
+          fromSkill: true,
+        },
+        {
+          name: "gh",
+          command: "gh",
+          path: "/opt/homebrew/bin/gh",
+          chosen: false,
+          version: "2.1.0",
+          expected: ">=2.5",
+          state: "outdated",
+          install: null,
+          allow: [],
+          fromSkill: false,
+        },
+      ];
+    if (command === "cli.choose") {
+      chosen = params.path ?? null;
+      return null;
+    }
+    return base(command, args as never);
+  });
+  vi.mocked(pickFile).mockResolvedValue("/Users/a/bin/gws");
+  openModuleSettings("reunions");
+  renderSettings();
+  const heading = await screen.findByRole("heading", { name: "Outils en ligne de commande" });
+  const section = heading.closest("section") as HTMLElement;
+  expect(await within(section).findByText("Introuvable")).toBeInTheDocument();
+  expect(within(section).getByText("Introuvable. Installation : brew install gws")).toBeInTheDocument();
+  expect(within(section).getByText("Trop ancien")).toBeInTheDocument();
+  expect(within(section).getByText("2.1.0 (attendu >=2.5)")).toBeInTheDocument();
+  // La commande d’installation se copie ; Alfred ne la lance pas.
+  await pressRowAction(user, "gws", "Copier la commande d’installation");
+  expect(await navigator.clipboard.readText()).toBe("brew install gws");
+  await pressRowAction(user, "gws", "Choisir le programme");
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", {
+    module: "reunions",
+    name: "gws",
+    path: "/Users/a/bin/gws",
+  });
+  expect(await within(section).findByText("/Users/a/bin/gws")).toBeInTheDocument();
+  expect(within(section).getByText("Installé")).toBeInTheDocument();
+  await pressRowAction(user, "gws", "Revenir au programme trouvé");
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", { module: "reunions", name: "gws", path: null });
+});
+
+it("un module sans outil en ligne de commande n’en montre pas la section", async () => {
+  openModuleSettings("reunions");
+  renderSettings();
+  expect(await screen.findByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
+  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.list", { module: "reunions" }));
+  expect(screen.queryByRole("heading", { name: "Outils en ligne de commande" })).not.toBeInTheDocument();
 });
 
 const plugin = (module: string, name: string) =>

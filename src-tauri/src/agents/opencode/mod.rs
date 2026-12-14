@@ -510,6 +510,11 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
     let mut rules = permissions(options.autonomy, options.one_shot, launch.token.is_some());
     if launch.token.is_some() && !options.one_shot {
         rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
+        rules.extend(
+            crate::skills::prefix_commands(&options.cli_commands)
+                .into_iter()
+                .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
+        );
     }
     // Skills d’une conversation de page : leurs dossiers se lisent sans demande (hors du dossier de travail).
     rules.extend(options.skill_dirs.iter().map(|dir| exchange_rule(dir)));

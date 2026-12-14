@@ -606,6 +606,17 @@ pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
 /// La commande lance un de ces scripts, sans rien d’autre : ni enchaînement, ni redirection, ni substitution. Pour
 /// les harnais qui posent la question commande par commande (Codex).
 pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool {
+    is_allowed_command(command, &script_commands(scripts, cwd))
+}
+
+/// Règles « commande » et « commande * » d’une liste de préfixes (outils en ligne de commande d’un module).
+pub fn prefix_commands(prefixes: &[String]) -> Vec<String> {
+    prefixes.iter().flat_map(|prefix| [format!("{prefix} *"), prefix.clone()]).collect()
+}
+
+/// La commande est l’une de ces règles (« x » exactement, ou « x * » suivi d’arguments), sans rien d’autre : ni
+/// enchaînement, ni redirection, ni substitution.
+pub fn is_allowed_command(command: &str, rules: &[String]) -> bool {
     let command = command.trim();
     let command = command
         .strip_prefix("bash -lc ")
@@ -617,7 +628,10 @@ pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool 
     if ["&&", "||", ";", "|", "`", "$(", "${", ">", "<", "&", "\n", "\r"].iter().any(|danger| command.contains(danger)) {
         return false;
     }
-    let allowed = script_commands(scripts, cwd);
+    matches_rules(command, rules)
+}
+
+fn matches_rules(command: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|rule| match rule.strip_suffix(" *") {
         Some(base) => command.strip_prefix(base).is_some_and(|rest| rest.starts_with(' ')),
         None => command == rule,
@@ -627,6 +641,21 @@ pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tools_of_a_module_pass_only_with_their_allowed_commands() {
+        let rules = prefix_commands(&["gws gmail".to_string(), "gh".to_string()]);
+        assert_eq!(rules, ["gws gmail *", "gws gmail", "gh *", "gh"]);
+        assert!(is_allowed_command("gws gmail list --max 10", &rules));
+        assert!(is_allowed_command("bash -lc 'gws gmail list'", &rules));
+        assert!(is_allowed_command("gh pr list", &rules));
+        assert!(!is_allowed_command("gws drive list", &rules));
+        assert!(!is_allowed_command("gws gmailx", &rules));
+        assert!(!is_allowed_command("gws gmail list; rm -rf ~", &rules));
+        assert!(!is_allowed_command("gws gmail list | sh", &rules));
+        assert!(!is_allowed_command("gws gmail $(whoami)", &rules));
+        assert!(!is_allowed_command("ghx", &rules));
+    }
 
     fn write_skill(dir: &Path, name: &str, description: &str) {
         fs::create_dir_all(dir.join("scripts")).unwrap();

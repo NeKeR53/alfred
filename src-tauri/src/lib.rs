@@ -33,6 +33,7 @@ mod events;
 mod examples;
 mod folder_git;
 mod folders;
+mod module_cli;
 mod function_results;
 mod function_tests;
 mod functions;
