@@ -1169,6 +1169,7 @@
   "Page inconnue : {reference}",
   "Page inconnue.",
   "Page invalide : « {reference} ». La forme attendue est « module/page ».",
+  "Panneau de droite sans `role` : choisis son usage d’après le besoin ({0}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.",
   "Paquet « {package} » introuvable sur npm. {0}",
   "Paquet APM « {key} » inconnu.",
   "Paramètre « {0} » : un identifiant JavaScript (lettres, chiffres, _).",

@@ -1388,5 +1388,6 @@
   "`agent.autonomy` « {autonomy} » inconnu : « strict », « workspace » ou « ask ».": "Unknown `agent.autonomy` “{autonomy}”: “strict”, “workspace” or “ask”.",
   "`agent.model` et `agent.effort` demandent `agent.provider` : un modèle appartient à un harnais.": "`agent.model` and `agent.effort` need `agent.provider`: a model belongs to a harness.",
   "`agent.provider` « {provider} » inconnu : « claude », « codex » ou « opencode ».": "Unknown `agent.provider` “{provider}”: “claude”, “codex” or “opencode”.",
-  "`agent.{name}` invalide : « {value} ».": "Invalid `agent.{name}`: “{value}”."
+  "`agent.{name}` invalide : « {value} ».": "Invalid `agent.{name}`: “{value}”.",
+  "Panneau de droite sans `role` : choisis son usage d’après le besoin ({0}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.": "Right panel without `role`: choose its use from the need ({0}), see `docs/alfred/guides/page.md`, “The right panel”. `detail` only if the page publishes a selection."
 }
