@@ -80,11 +80,10 @@ import type {
   AgentZone,
   BuiltInTab,
   ConversationRow,
-  PageConversationZones,
   PageToolsRenderer,
 } from "./types";
 
-/** Zone dont les lignes sont des conversations : celle d’Alfred, ou les sections des pages. */
+/** Zone dont les lignes sont des conversations : celle d’Alfred. */
 type ConversationZone = Pick<AgentZone, "onAction">;
 
 export type {
@@ -500,8 +499,6 @@ const navId = {
   agent: "agent",
   modules: "modules",
   conversation: (id: string) => `agent:${id}`,
-  /** Conversation d’une page. */
-  pageConversation: (id: string) => `pconv:${id}`,
   activity: "activity",
 };
 
@@ -629,16 +626,12 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
   );
 }
 
-/** Conversations montrées par section de page avant « Afficher plus », comme les sections d’agents de OneApp. */
-const PAGE_CONVERSATIONS_VISIBLE = 8;
-
 export function AppShell({
   agent,
   agentTitle,
   agentActions,
   agentDetail,
   agentZone,
-  pageConversations,
   settingsTabs,
   renderAgentPanel,
   renderPageTools,
@@ -664,8 +657,6 @@ export function AppShell({
   agentSummary?: AgentSummary;
   /** Conversations rangées sous l’entrée Agent. */
   agentZone?: AgentZone;
-  /** Conversations des pages, une section par page, sous la zone Alfred. */
-  pageConversations?: PageConversationZones;
   /** Rubriques intégrées des Réglages ; les pages de l’espace placées dans les Réglages s’y ajoutent. */
   settingsTabs: BuiltInTab[];
   renderAgentPanel?: AgentPanelRenderer;
@@ -686,7 +677,6 @@ export function AppShell({
   const setAgentOrder = useShell((state) => state.setAgentOrder);
   const activeTabs = useShell((state) => state.activeTab);
   const activeEntry = useShell((state) => state.activeEntry);
-  const pageConversation = useShell((state) => state.pageConversation);
   const zones = useMenuZones((state) => state.zones);
   const badgeCounts = useBadges((state) => state.counts);
   const editor = useNavigationEditor();
@@ -743,13 +733,6 @@ export function AppShell({
   } else if (effective.kind === "agent" && agentZone?.activeId) {
     selectedId = navId.conversation(agentZone.activeId);
   }
-  // Page qui montre une conversation choisie dans sa section du menu : la conversation est sélectionnée.
-  if (effective.kind === "section" && shownSection && selectedId === navId.section(shownSection.id)) {
-    const page = activeTabs[shownSection.id];
-    const conversation = page ? pageConversation[page] : undefined;
-    if (conversation && pageConversations?.sections.some((section) => section.reference === page))
-      selectedId = navId.pageConversation(conversation);
-  }
 
   const select = (id: string) => {
     if (id === navId.agent) return setView({ kind: "agent" });
@@ -759,7 +742,6 @@ export function AppShell({
       agentZone?.onOpen(id.slice("agent:".length));
       return setView({ kind: "agent" });
     }
-    if (id.startsWith("pconv:")) return pageConversations?.onOpen(id.slice("pconv:".length));
     if (id.startsWith("section:")) {
       const sectionId = id.slice("section:".length);
       const section = sections.find((candidate) => candidate.id === sectionId);
@@ -842,7 +824,7 @@ export function AppShell({
    * fenêtre d’une conversation ajoute « Ouvrir dans une fenêtre » : Renommer reste seul avant le « … », qui porte les
    * deux autres. `Sidebar` lit les options de ses enfants directs : les éléments sont rendus tels quels.
    */
-  const conversationItem = (row: ConversationRow, zone: ConversationZone, toId = navId.conversation) => {
+  const conversationItem = (row: ConversationRow, zone: ConversationZone) => {
     const quick = (action: { id: string; label: string; icon: string }) => ({
       icon: <NamedIcon name={action.icon} size={14} />,
       label: `${action.label} ${row.label}`,
@@ -853,7 +835,7 @@ export function AppShell({
     return (
       <Sidebar.TreeItem
         key={row.id}
-        id={toId(row.id)}
+        id={navId.conversation(row.id)}
         title={row.label}
         subtitle={row.details}
         compact
@@ -878,7 +860,7 @@ export function AppShell({
             : undefined
         }
       >
-        {row.children?.length ? row.children.map((child) => conversationItem(child, zone, toId)) : undefined}
+        {row.children?.length ? row.children.map((child) => conversationItem(child, zone)) : undefined}
       </Sidebar.TreeItem>
     );
   };
@@ -960,19 +942,6 @@ export function AppShell({
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
-      {/* Les sections de conversations par page : profil créateur seulement (l’utilisateur n’a que Alfred). */}
-      {creator &&
-        pageConversations?.sections.map((section) => (
-          <Sidebar.Section
-            key={section.reference}
-            id={`page-conversations:${section.reference}`}
-            title={section.title}
-            limit={PAGE_CONVERSATIONS_VISIBLE}
-            actions={[orderAction]}
-          >
-            {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
-          </Sidebar.Section>
-        ))}
     </Sidebar>
   );
 

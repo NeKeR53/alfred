@@ -119,7 +119,7 @@ describe("palette de commandes", () => {
     expect(screen.queryByRole("option", { name: /suivi\/brouillon/ })).not.toBeInTheDocument();
   });
 
-  it("propose les conversations, sauf celles d’une page et leurs délégués", async () => {
+  it("propose les conversations, celles d’une page et leurs délégués compris", async () => {
     const user = userEvent.setup();
     const header = (id: string, patch: Partial<ConversationHeader> = {}) =>
       ({ id, title: `Contrats ${id}`, started: true, archived: false, updatedAt: 1, ...patch }) as ConversationHeader;
@@ -133,8 +133,10 @@ describe("palette de commandes", () => {
     render(<CommandPalette />);
     open();
     await user.type(search(), "contrats");
-    expect(await screen.findByRole("option", { name: /Contrats libre/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Contrats (page|delegue)/ })).toBeNull();
+    await screen.findByRole("option", { name: /Contrats libre/ });
+    const keys = screen.getAllByRole("option").map((option) => option.getAttribute("data-key"));
+    for (const id of ["libre", "page", "delegue"])
+      expect(keys.some((key) => key?.endsWith(`agent:conversation:${id}`))).toBe(true);
     useAgents.setState({ headers: [] });
   });
 
