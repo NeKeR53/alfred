@@ -244,6 +244,11 @@ export interface QueuedMessage {
   message: UserMessage;
   /** En train de partir (glissé dans la réponse en cours) : il quitte la file dès que le harnais l’a reçu. */
   sending?: boolean;
+  /**
+   * Envoyé par Entrée pendant une réponse : il ne passe jamais par la file. Il reste « en cours d’envoi » (en
+   * pointillés dans le relevé) jusqu’à ce qu’il soit glissé dans la réponse ou parte dans son propre tour.
+   */
+  immediate?: boolean;
 }
 
 /** File plafonnée comme dans OneApp : au-delà, le message est refusé. */

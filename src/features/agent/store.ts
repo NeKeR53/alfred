@@ -598,8 +598,11 @@ export const useAgents = create<AgentState>((set, get) => {
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
+    // Un message envoyé par Entrée passe avant la file : son envoi immédiat (`deliverNow`) le fait partir, la file
+    // reprend à la fin de son tour.
+    const pendingNow = get().runtime[id]?.queued.some((item) => item.immediate);
     const next = get().runtime[id]?.queued.find((item) => !item.sending);
-    if (next && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
+    if (next && !pendingNow && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       void startTurn(id, next.message, next.id).catch(() => undefined);
       return;
@@ -1005,6 +1008,9 @@ export const useAgents = create<AgentState>((set, get) => {
   const deliverNow = async (id: string, queuedId: string, keepReply = false) => {
     const queued = get().runtime[id]?.queued.find((item) => item.id === queuedId);
     if (!queued) return;
+    // Un message envoyé par Entrée ne revient jamais dans la file : il reste « en cours d’envoi » jusqu’à son départ.
+    const release = (items: QueuedMessage[]) =>
+      items.map((item) => (item.id === queuedId && !item.immediate ? { id: item.id, message: item.message } : item));
     const running = current(id)?.turns.at(-1)?.status === "running";
     const live = sessions.get(id)?.session;
     if (!running && (get().runtime[id]?.status ?? "idle") === "idle") {
@@ -1040,11 +1046,11 @@ export const useAgents = create<AgentState>((set, get) => {
         if (sessions.get(id)?.session !== live) {
           // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message reste dans la file, prêt à repartir,
           // au lieu de rester « en cours d’envoi ».
+          // Envoyé par Entrée, il part dans son propre tour : la suite est celle d’un refus d’orienter.
           earlyDeliveries.delete(queuedId);
-          setQueue(id, (items) =>
-            items.map((item) => (item.id === queuedId ? { id: item.id, message: item.message } : item)),
-          );
-          return;
+          setQueue(id, release);
+          if (!queued.immediate) return;
+          throw new Error("session fermée pendant l’envoi");
         }
         const ack = earlyDeliveries.get(queuedId);
         earlyDeliveries.delete(queuedId);
@@ -1086,12 +1092,11 @@ export const useAgents = create<AgentState>((set, get) => {
         });
         return;
       } catch {
-        // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part.
+        // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part. Si la session s’est fermée
+        // entre-temps, un message de la file y attend ; un message envoyé par Entrée part dans son propre tour.
         earlyDeliveries.delete(queuedId);
-        setQueue(id, (items) =>
-          items.map((item) => (item.id === queuedId ? { id: item.id, message: item.message } : item)),
-        );
-        if (sessions.get(id)?.session !== live) return;
+        setQueue(id, release);
+        if (sessions.get(id)?.session !== live && !queued.immediate) return;
       } finally {
         steering.delete(id);
       }
@@ -1645,14 +1650,28 @@ export const useAgents = create<AgentState>((set, get) => {
       const busy = runtime.status !== "idle" || conversation.turns.at(-1)?.status === "running";
       // Le relevé se recolle en bas pour montrer le message envoyé.
       set((state) => ({ follow: { ...state.follow, [id]: (state.follow[id] ?? 0) + 1 } }));
-      if (!busy && !runtime.queued.length) {
+      // Entrée (`now`) envoie toujours tout de suite, jamais par la file : au repos, avant une file restée en attente.
+      if (!busy && (options?.now || !runtime.queued.length)) {
         await startTurn(id, prepared, messageId);
         return;
       }
       const queuedId = messageId ?? newId();
-      setQueue(id, (queued) => [...queued, { id: queuedId, message: prepared }]);
+      // Pendant une réponse, un message envoyé tout de suite ne se montre pas dans la file : il est « en cours
+      // d’envoi » dès maintenant, en pointillés dans le relevé. Seule une précision qui garde la réponse peut y attendre.
+      const immediate = busy && options?.now && !options.keepReply;
+      setQueue(id, (queued) => [
+        ...queued,
+        { id: queuedId, message: prepared, ...(immediate ? { sending: true, immediate: true } : {}) },
+      ]);
       if (busy) {
-        if (options?.now) await get().sendQueuedNow(id, queuedId, { keepReply: options.keepReply });
+        if (!options?.now) return;
+        try {
+          await get().sendQueuedNow(id, queuedId, { keepReply: options.keepReply });
+        } catch (error) {
+          // L’envoi a échoué : le message quitte la file, la saisie le reprend.
+          if (immediate) setQueue(id, (queued) => queued.filter((item) => item.id !== queuedId));
+          throw error;
+        }
         return;
       }
       // Comme OneApp, une file restée en attente (après une erreur ou un arrêt) part dans l’ordre : le message le plus
