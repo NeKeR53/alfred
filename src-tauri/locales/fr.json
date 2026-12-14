@@ -636,6 +636,7 @@
   "Jeton vide ou mal copié.",
   "Jour attendu au format AAAA-MM-JJ.",
   "Journal indisponible.",
+  "key : {MAX_KEY} caractères au plus.",
   "Kokoro s'est arrêté",
   "kokoro-onnx, avec ses fichiers indiqués à la main.",
   "L’adresse contient un mot de passe ou un jeton. Le retirer : Alfred utilise les identifiants git déjà configurés sur ce poste.",

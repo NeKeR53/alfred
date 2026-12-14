@@ -9,7 +9,7 @@ Une **vue de conversation** est un panneau d’un module, que l’agent ouvre à
 2. Écris la vue : un `Drawer` de socle-ui. `useConversationView()` (`@alfred/sdk`) rend `data`, les données de l’agent (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
 3. Actions, dans les `actions` du `Drawer` : un geste local (`files.open`, `files.export`), une fonction du module (`functions.call`) ou un message à l’agent au nom de l’utilisateur (`conversation.send("…")`).
 4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue.
-5. Dans le skill du module, dis à l’agent quand ouvrir la vue : `alfred view open <module>/<vue> --data '{…}'`. La rouvrir met ses données à jour ; `alfred view close` la ferme.
+5. Dans le skill du module, dis à l’agent quand ouvrir la vue : `alfred view open <module>/<vue> --data '{…}' --key <élément>`. Un onglet par clé (par défaut la vue) ; rouvrir la même clé le met à jour ; `alfred view close --key <élément>` le ferme.
 6. `alfred check`, puis essaie dans une conversation liée au module : la vue doit s’ouvrir.
 
 ## Exemple complet : une présentation PowerPoint
@@ -74,7 +74,7 @@ export default function Apercu() {
 Dans la conversation, après la fonction `presentations/creer` (elle rend `{ "fichier": "f_…" }`) :
 
 ```
-alfred view open presentations/apercu --data '{"fichier": "f_…"}'
+alfred view open presentations/apercu --data '{"fichier": "f_…"}' --key bilan-t4
 ```
 
 Compte rendu : « J’ai créé la présentation Bilan T4 ; elle est affichée à droite. »

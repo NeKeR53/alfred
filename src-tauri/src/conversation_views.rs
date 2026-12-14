@@ -21,6 +21,8 @@ use crate::state::AppState;
 /// Taille maximale des données d’une vue, en JSON.
 pub const MAX_DATA: usize = 100_000;
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longueur d’une clé d’élément (`--key`).
+const MAX_KEY: usize = 200;
 
 /// Vues de conversation de l’espace, ou d’un seul module : `module/vue`, titre, description.
 pub fn views(space: &Space, only: Option<&str>) -> Vec<Value> {
@@ -60,6 +62,15 @@ fn checked_view(space: &Space, scope: Option<&AgentScope>, reference: &str) -> A
     Ok(page.title.clone())
 }
 
+/// Clé de l’élément montré (`--key`), sans blancs autour ; vide : absente.
+fn key_of(args: &Value) -> AppResult<Option<String>> {
+    let key = opt_arg::<String>(args, "key")?.map(|key| key.trim().to_string()).filter(|key| !key.is_empty());
+    if key.as_ref().is_some_and(|key| key.chars().count() > MAX_KEY) {
+        return Err(AppError::new(format!("key : {MAX_KEY} caractères au plus.")));
+    }
+    Ok(key)
+}
+
 /// `alfred view list|open|close`.
 pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     let action: String = arg(args, "action")?;
@@ -93,18 +104,26 @@ pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: 
                 )));
             }
             let title = opt_arg::<String>(args, "title")?.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
+            // L’élément montré : un onglet par clé. Sans clé, la vue elle-même ; rouvrir la même clé met l’onglet à jour.
+            let key = key_of(args)?.unwrap_or_else(|| reference.clone());
             let payload = json!({
                 "action": "open",
                 "conversation": conversation,
+                "key": key,
                 "view": reference,
                 "title": title.unwrap_or(declared),
                 "data": data,
             });
             state.ask_ui("agent:view", payload, UI_TIMEOUT).await?;
-            Ok(json!({ "shown": reference, "next": "La vue est ouverte à droite : dis à l’utilisateur ce qu’elle montre." }))
+            Ok(json!({ "shown": reference, "key": key, "next": "La vue est ouverte à droite, dans son onglet : dis à l’utilisateur ce qu’elle montre." }))
         }
         "close" => {
-            state.ask_ui("agent:view", json!({ "action": "close", "conversation": conversation }), UI_TIMEOUT).await?;
+            // Avec une clé, son onglet seul ; sans clé, tous les onglets de la conversation.
+            let mut payload = json!({ "action": "close", "conversation": conversation });
+            if let Some(key) = key_of(args)? {
+                payload["key"] = json!(key);
+            }
+            state.ask_ui("agent:view", payload, UI_TIMEOUT).await?;
             Ok(json!({ "closed": true }))
         }
         other => Err(AppError::new(format!("Action inconnue : « {other} » (list, open ou close)."))),
@@ -289,14 +308,26 @@ mod tests {
         agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "data": { "fichier": "f_1" }, "title": "Bilan T4" }))
             .await
             .unwrap();
+        // Un deuxième élément de la même vue : sa clé lui donne son propre onglet.
+        agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "key": " devis-2 ", "data": { "fichier": "f_2" } }))
+            .await
+            .unwrap();
+        agent_tool(&state, "c1", &json!({ "action": "close", "key": "devis-2" })).await.unwrap();
         agent_tool(&state, "c1", &json!({ "action": "close" })).await.unwrap();
         let asked = asked.lock().unwrap().clone();
-        assert_eq!(asked.len(), 3, "{asked:?}");
+        assert_eq!(asked.len(), 5, "{asked:?}");
         assert_eq!(asked[0]["conversation"], json!("c1"));
         assert_eq!(asked[0]["data"], json!({ "fichier": "f_1", "diapositive": 2 }));
         assert_eq!(asked[0]["title"], json!("Aperçu"));
+        // Sans clé, la clé est la vue : les deux premiers envois visent le même onglet.
+        assert_eq!(asked[0]["key"], json!(reference));
+        assert_eq!(asked[1]["key"], json!(reference));
         assert_eq!(asked[1]["title"], json!("Bilan T4"));
-        assert_eq!(asked[2]["action"], json!("close"));
+        assert_eq!(asked[2]["key"], json!("devis-2"));
+        assert_eq!((&asked[3]["action"], &asked[3]["conversation"], &asked[3]["key"]), (&json!("close"), &json!("c1"), &json!("devis-2")));
+        assert_eq!((&asked[4]["action"], &asked[4]["key"]), (&json!("close"), &Value::Null), "sans clé : tous les onglets");
+        let long = agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "key": "k".repeat(MAX_KEY + 1) })).await.unwrap_err();
+        assert!(long.message.contains("key"), "{}", long.message);
 
         // Refus avant toute demande à l’interface : vue inconnue, données trop grosses ou pas un objet.
         let unknown = agent_tool(&state, "c1", &json!({ "action": "open", "view": format!("{module}/rien") })).await.unwrap_err();

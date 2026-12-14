@@ -622,6 +622,7 @@
   "Jeton vide ou mal copié.": "Token empty or badly copied.",
   "Jour attendu au format AAAA-MM-JJ.": "Day expected in YYYY-MM-DD format.",
   "Journal indisponible.": "Log unavailable.",
+  "key : {MAX_KEY} caractères au plus.": "key: {MAX_KEY} characters at most.",
   "Kokoro s'est arrêté": "Kokoro stopped",
   "kokoro-onnx, avec ses fichiers indiqués à la main.": "kokoro-onnx, with its files set by hand.",
   "L’adresse contient un mot de passe ou un jeton. Le retirer : Alfred utilise les identifiants git déjà configurés sur ce poste.": "The address contains a password or a token. Remove it: Alfred uses the git credentials already configured on this computer.",

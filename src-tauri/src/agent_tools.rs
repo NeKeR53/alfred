@@ -1027,12 +1027,13 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "view",
-            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre le panneau et lui passe `data`, gardées avec la conversation ; rouvrir la même vue met ses données à jour), `close`. Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
+            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre un onglet du panneau et lui passe `data`, gardées avec la conversation ; `key` nomme l’élément montré, par défaut la vue : rouvrir la même clé met son onglet à jour, une autre clé ajoute un onglet), `close` (l’onglet de `key`, ou tous). Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
             json!({
                 "action": { "enum": ["list", "open", "close"] },
                 "view": { "type": "string", "description": "`open` : vue, « module/vue » (voir `list`)." },
                 "data": { "type": "object", "description": "`open` : données de la vue, que le module définit (ex. `{ \"file\": \"deck.pptx\", \"slide\": 3 }`) ; 100 Ko au plus." },
-                "title": { "type": "string", "description": "`open` : titre du panneau ; par défaut celui de la vue." },
+                "title": { "type": "string", "description": "`open` : titre de l’onglet ; par défaut celui de la vue." },
+                "key": { "type": "string", "description": "`open`, `close` : clé de l’élément montré (ex. `devis-12`), un onglet par clé ; par défaut la vue." },
             }),
             &["action"],
         ),
