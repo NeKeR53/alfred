@@ -179,6 +179,10 @@ impl OpenCode {
         if let Some(token) = &launch.token {
             env.extend(crate::agent_cli::harness_env(&launch.state, launch.port, token));
         }
+        if options.without_space_guide {
+            // OpenCode cherche AGENTS.md et CLAUDE.md du dossier vers ses parents, sauf sans configuration de projet.
+            env.push(("OPENCODE_DISABLE_PROJECT_CONFIG", "1".to_string()));
+        }
         let server = Server::start(&launch.program, &options.cwd, env).await?;
         let opened = open_session(&server, &launch).await;
         let id = match opened {

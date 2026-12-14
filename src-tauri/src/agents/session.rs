@@ -108,6 +108,11 @@ pub struct StartOptions {
     /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
     pub skill_scripts: Vec<String>,
+    /// Conversation d’une page d’un module bâti sur un skill : ses consignes donnent le skill
+    /// (`skill_modules::page_guide`), et le harnais ne charge pas le guide de l’espace (AGENTS.md, CLAUDE.md) de son
+    /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
+    #[serde(skip)]
+    pub without_space_guide: bool,
 }
 
 impl StartOptions {
@@ -148,7 +153,10 @@ impl StartOptions {
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
     fn add_skills(&mut self) {
-        let (Some(space), Some(_), false) = (&self.space_dir, &self.conversation, self.one_shot) else { return };
+        // Une page bâtie sur un skill s’en tient à lui : pas la liste des autres.
+        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.without_space_guide) else {
+            return;
+        };
         self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
         if let Some(skills) = crate::skills::instructions(Path::new(space)) {
             self.instructions = Some(match self.instructions.take() {
@@ -469,6 +477,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     });
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
+    options.without_space_guide = !options.one_shot && scope.as_ref().is_some_and(|scope| skill_based(state, &scope.module));
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
@@ -521,6 +530,13 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         .map_err(|_| gone())?
         .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner }));
     Ok(json!({ "handle": handle, "sessionId": session_id }))
+}
+
+/// Le module est bâti sur un skill présent dans l’espace.
+fn skill_based(state: &AppState, module: &str) -> bool {
+    state.space().ok().and_then(|space| space.module(module).ok()).is_some_and(|manifest| {
+        manifest.skill.is_some() && manifest.skill_link.is_some_and(|link| !link.dir.as_os_str().is_empty())
+    })
 }
 
 fn files_of(args: &Value) -> AppResult<Vec<InputFile>> {
@@ -811,4 +827,27 @@ mod tests {
         assert_eq!(ask.roots(), vec!["/projet".to_string(), "/espace".into()]);
         assert_eq!(message_text("  ", &[InputFile { path: "/a.png".into(), name: "a".into(), mime_type: None }]), ATTACHMENTS_ONLY_TEXT);
     }
+
+    /// Seul un module bâti sur un skill présent coupe le guide de l’espace.
+    #[test]
+    fn only_a_module_on_a_skill_drops_the_space_guide() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join("skills").join("meteo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
+        for (id, on) in [("meteo", Some("meteo")), ("absent", Some("inconnu")), ("nu", None)] {
+            let manifest = crate::space::ModuleManifest {
+                id: id.into(),
+                name: id.into(),
+                version: "0.1.0".into(),
+                skill: on.map(str::to_string),
+                ..Default::default()
+            };
+            space.write_module(&manifest).unwrap();
+        }
+        assert!(skill_based(&state, "meteo"));
+        assert!(!skill_based(&state, "absent") && !skill_based(&state, "nu") && !skill_based(&state, "rien"));
+    }
 }
+

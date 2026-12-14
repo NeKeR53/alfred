@@ -804,6 +804,10 @@ fn session_config(options: &StartOptions) -> Value {
             "project_doc_max_bytes": 0,
         });
     }
+    if options.without_space_guide {
+        // Codex lit l’AGENTS.md du dossier et de ses parents : aucun octet pour une page bâtie sur un skill.
+        return json!({ "project_doc_max_bytes": 0 });
+    }
     json!({})
 }
 
@@ -1119,6 +1123,14 @@ pub async fn skills_command(args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Page bâtie sur un skill : Codex ne lit aucun AGENTS.md ; une autre conversation garde le sien.
+    #[test]
+    fn a_skill_page_reads_no_agents_md() {
+        let page = StartOptions { without_space_guide: true, ..StartOptions::default() };
+        assert_eq!(session_config(&page)["project_doc_max_bytes"], 0);
+        assert_eq!(session_config(&StartOptions::default()), json!({}));
+    }
 
     /// Séquence réelle de `codex app-server` 0.169 (2026-11-30) : le modèle par défaut est refusé pour le compte.
     /// Codex accuse réception (élément `userMessage` avec notre `clientId`), annonce l’erreur, puis finit le tour en

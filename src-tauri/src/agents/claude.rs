@@ -61,6 +61,8 @@ pub(super) struct ClaudeOptions {
     pub sandbox: bool,
     /// Commandes qui lancent un script d’un skill classique (`skills::script_commands`) : permises sans demande.
     pub skill_commands: Vec<String>,
+    /// Ne charge pas les CLAUDE.md du dossier et de ses parents (guide de l’espace) : `--setting-sources user`.
+    pub without_project: bool,
 }
 
 /// Mode d’autorisation de Claude Code pour une autonomie.
@@ -128,6 +130,11 @@ pub(super) fn claude_arguments(
         return Err(AppError::new("Mode d’autorisation inconnu."));
     }
     args.extend(["--permission-mode".to_string(), mode.to_string()]);
+    if options.without_project {
+        // Les CLAUDE.md du projet (celui de l’espace importe AGENTS.md) ne se chargent qu’avec la source `project` ;
+        // les réglages de l’utilisateur restent.
+        args.extend(["--setting-sources".to_string(), "user".to_string()]);
+    }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
     }
@@ -807,6 +814,7 @@ impl Claude {
             json_schema: options.output_schema.clone(),
             sandbox: options.autonomy == Autonomy::Workspace,
             skill_commands: crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            without_project: options.without_space_guide,
         };
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
@@ -1019,6 +1027,15 @@ mod tests {
         assert_eq!(message["message"]["content"][0]["text"], "Bonjour");
         assert!(user_message("Bonjour", Some("pas-un-uuid")).get("uuid").is_none());
         assert!(user_message("Bonjour", None).get("uuid").is_none());
+    }
+
+    /// Page bâtie sur un skill : les CLAUDE.md de l’espace (qui importe AGENTS.md) ne se chargent pas.
+    #[test]
+    fn a_skill_page_does_not_load_the_space_guide() {
+        let sources = |args: Vec<String>| args.windows(2).find(|pair| pair[0] == "--setting-sources").map(|pair| pair[1].clone());
+        let without = claude_arguments(&ClaudeOptions { without_project: true, ..ClaudeOptions::default() }, None, None).unwrap();
+        assert_eq!(sources(without).as_deref(), Some("user"));
+        assert_eq!(sources(claude_arguments(&ClaudeOptions::default(), None, None).unwrap()), None);
     }
 
     #[test]

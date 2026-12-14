@@ -102,6 +102,87 @@ fn inside(dir: &Path, relative: &str) -> Option<PathBuf> {
     safe.then(|| dir.join(path))
 }
 
+/// SKILL.md recopié tel quel dans les consignes d’une conversation de page jusqu’à cette taille ; au-delà, l’agent le
+/// lit lui-même, en premier.
+const SKILL_IN_INSTRUCTIONS: usize = 40_000;
+
+/// Consignes d’une conversation lancée depuis une page d’un module bâti sur un skill (`"skill"` dans `module.json`) :
+/// le SKILL.md du skill, les fonctions offertes avec leurs entrées, et la règle de s’y tenir. Le guide général de
+/// l’espace (AGENTS.md, `alfred guide`, `check`, `verify`) sert à construire, pas à répondre : il n’y est pas, et
+/// le harnais ne le charge pas (`StartOptions::without_space_guide`). `None` pour un module sans skill, ou dont le
+/// skill est absent : la conversation garde alors ses consignes habituelles.
+pub fn page_guide(space: &Space, module: &str, functions: &[String]) -> Option<String> {
+    let manifest = space.module(module).ok()?;
+    let name = manifest.skill.clone()?;
+    let dir = manifest.skill_link.as_ref().map(|link| link.dir.clone()).filter(|dir| !dir.as_os_str().is_empty())?;
+    let file = dir.join("SKILL.md");
+    let skill = match fs::read_to_string(&file) {
+        Ok(text) if text.len() <= SKILL_IN_INSTRUCTIONS => format!(
+            "Son SKILL.md ({}) est recopié ici : ne le relis pas. Ses chemins relatifs partent de {}.\n<skill name=\"{name}\">\n{}\n</skill>",
+            file.display(),
+            dir.display(),
+            text.trim()
+        ),
+        _ => format!(
+            "Avant toute autre action, lis son SKILL.md en entier : {}. Ses chemins relatifs partent de {}.",
+            file.display(),
+            dir.display()
+        ),
+    };
+    let lines: Vec<String> = functions.iter().map(|reference| function_line(space, reference)).collect();
+    let tools = match functions.first() {
+        None => "Aucune fonction d’Alfred n’est offerte ici.".to_string(),
+        Some(first) => format!(
+            "Fonctions d’Alfred offertes, et elles seules (toute autre est refusée) :\n{}\nAppelle-en une, dans tous les terminaux (sh, PowerShell, cmd) : `alfred call {first} --champ \"valeur\"` (une option par champ). `alfred run` en enchaîne plusieurs. Ne lance pas les scripts du skill toi-même : Alfred joint les comptes du module, demande l’accord avant une écriture et note l’appel au journal.",
+            lines.join("\n")
+        ),
+    };
+    Some(format!(
+        "Skill du module : « {name} ». Cette conversation s’appuie sur lui. {skill}\n\n{tools}\n\nRègle : réponds avec ce skill et ces fonctions. Ne cherche aucun guide général (ni AGENTS.md, ni CLAUDE.md, ni `alfred guide`), ne lance ni `alfred check` ni `alfred verify`, n’explore pas l’espace de travail. Seule exception : l’utilisateur te demande de modifier le module lui-même."
+    ))
+}
+
+/// Ligne d’une fonction offerte : sa référence, sa description et la forme de son entrée.
+fn function_line(space: &Space, reference: &str) -> String {
+    let (owner, name) = reference.split_once('/').unwrap_or_default();
+    let function = space.module(owner).ok().and_then(|manifest| manifest.functions.into_iter().find(|function| function.id == name));
+    match function {
+        None => format!("- `{reference}`"),
+        Some(function) => format!("- `{reference}` : {} Entrée : {}.", function.description.trim(), input_shape(&function.input)),
+    }
+}
+
+/// Forme d’une entrée lue dans son schéma JSON : `{ ville: string, jours?: integer }`.
+fn input_shape(schema: &Value) -> String {
+    let Some(properties) = schema.get("properties").and_then(Value::as_object).filter(|properties| !properties.is_empty()) else {
+        return "aucune".to_string();
+    };
+    let required: Vec<&str> =
+        schema.get("required").and_then(Value::as_array).map(|names| names.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let fields: Vec<String> = properties
+        .iter()
+        .map(|(name, property)| {
+            let optional = if required.contains(&name.as_str()) { "" } else { "?" };
+            format!("{name}{optional}: {}", value_type(property))
+        })
+        .collect();
+    format!("{{ {} }}", fields.join(", "))
+}
+
+fn value_type(property: &Value) -> String {
+    if let Some(values) = property.get("enum").and_then(Value::as_array) {
+        return values.iter().map(Value::to_string).collect::<Vec<_>>().join(" | ");
+    }
+    match property.get("type") {
+        Some(Value::String(kind)) if kind == "array" => {
+            format!("{}[]", property.get("items").map(value_type).unwrap_or_else(|| "any".into()))
+        }
+        Some(Value::String(kind)) => kind.clone(),
+        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | "),
+        _ => "any".into(),
+    }
+}
+
 /// Ajoute au manifeste, en mémoire, les fonctions, besoins et paquets Python du skill qu’il désigne.
 pub fn merge(root: &Path, manifest: &mut ModuleManifest) {
     let Some(name) = manifest.skill.clone() else { return };
@@ -650,5 +731,63 @@ mod tests {
         assert_eq!(list["space"][0]["modules"], json!(["bonjour"]), "{list}");
         let refused = invoke(&state, "skills.remove", json!({ "name": "bonjour" })).await.unwrap_err();
         assert!(refused.message.contains("retirez d’abord le module"), "{}", refused.message);
+    }
+
+    /// Page d’un module bâti sur un skill : les consignes donnent le SKILL.md, les fonctions typées et la règle ; un
+    /// module sans skill n’en a pas. Un SKILL.md trop long se lit par son chemin, en premier.
+    #[test]
+    fn a_skill_page_gets_its_skill_and_typed_functions() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
+        let skill = bonjour(&space.root);
+        module_on(&space, "bonjour");
+        let guide = page_guide(&space, "accueil", &["accueil/saluer".to_string()]).unwrap();
+        assert!(guide.contains("<skill name=\"bonjour\">") && guide.contains("# Bonjour"), "{guide}");
+        assert!(guide.contains("- `accueil/saluer` : Rend « Bonjour <nom> ». Entrée : { nom: string }."), "{guide}");
+        assert!(guide.contains("alfred call accueil/saluer"), "{guide}");
+        assert!(guide.contains("ni `alfred check` ni `alfred verify`") && guide.contains("ni AGENTS.md"), "{guide}");
+
+        fs::write(skill.join("SKILL.md"), format!("---\nname: bonjour\n---\n{}", "x".repeat(SKILL_IN_INSTRUCTIONS))).unwrap();
+        let long = page_guide(&space, "accueil", &[]).unwrap();
+        assert!(!long.contains("<skill") && long.contains("lis son SKILL.md en entier"), "{long}");
+        assert!(long.contains(&skill.join("SKILL.md").display().to_string()), "{long}");
+
+        space.write_module(&ModuleManifest { id: "nu".into(), name: "Nu".into(), version: "0.1.0".into(), ..ModuleManifest::default() }).unwrap();
+        assert!(page_guide(&space, "nu", &[]).is_none());
+    }
+
+    #[test]
+    fn an_input_shape_reads_its_schema() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "ville": { "type": "string" },
+                "jours": { "type": "integer" },
+                "unite": { "enum": ["c", "f"] },
+                "tags": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["ville"]
+        });
+        assert_eq!(input_shape(&schema), "{ jours?: integer, tags?: string[], unite?: \"c\" | \"f\", ville: string }");
+        assert_eq!(input_shape(&json!({ "type": "object" })), "aucune");
+    }
+
+    /// `agentPages.guide` : une conversation lancée par une page reçoit le skill de son module, avec les fonctions du
+    /// module et celles accordées ; sans périmètre ou sans skill, rien.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_conversation_gets_the_guide_of_its_module() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        bonjour(&space.root);
+        module_on(&space, "bonjour");
+        let guide = |conversation: &'static str| {
+            let state = state.clone();
+            async move { invoke(&state, "agentPages.guide", json!({ "conversation": conversation, "title": "Salutations" })).await.unwrap() }
+        };
+        assert_eq!(guide("libre").await["instructions"], Value::Null);
+        let scope = crate::app_db::AgentScope { module: "accueil".into(), ..Default::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "c1", &scope).unwrap();
+        let text = guide("c1").await["instructions"].as_str().unwrap().to_string();
+        assert!(text.contains("page « Salutations »") && text.contains("`accueil/saluer`") && text.contains("# Bonjour"), "{text}");
     }
 }
