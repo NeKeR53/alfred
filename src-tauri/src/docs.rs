@@ -466,11 +466,13 @@ mod tests {
         ] {
             assert!(page.contains(expected), "page.md n’a pas « {expected} »");
         }
-        // PLACEMENT.md : une zone, une responsabilité, avec le pourquoi et le quand de chaque zone.
+        // PLACEMENT.md : une zone, une responsabilité ; les zones et leur catalogue, générés depuis la coquille.
         for expected in [
             "4. **Une zone, une responsabilité.**",
-            "### Pourquoi et quand prendre chaque zone",
-            "| Zone | Sa responsabilité | Quand la prendre | Pourquoi |",
+            "<!-- coquille:zones:début",
+            "| Zone | Sa responsabilité | On y met (catalogue) | Jamais | Socle |",
+            "### Le catalogue : un élément par besoin",
+            "<!-- coquille:catalogue:début",
             "### 11.4 Une base documentaire",
         ] {
             assert!(PLACEMENT.contains(expected), "PLACEMENT.md n’a pas « {expected} »");
@@ -481,9 +483,9 @@ mod tests {
         assert!(crate::socle_ui::EXPORTS.contains(&"PageGrid"), "socle-ui {} n’exporte pas PageGrid", crate::socle_ui::VERSION);
         assert!(crate::socle_ui::DOCS.iter().any(|(path, text)| *path == "docs/layout-rules.md" && text.contains("Vue d'ensemble d'abord")));
         // Des fichiers à ajouter : ajout par l’en-tête ou dépôt sur la page (`useFileDrop`), jamais un bloc de dépôt.
-        assert!(DESIGN.contains("| Des fichiers à importer | Ajout par l’en-tête ou dépôt sur la page"));
-        assert!(PLACEMENT.contains("Ajout par l’en-tête ou dépôt sur la page"));
-        assert!(PLACEMENT.contains("| Toute la page (`useFileDrop`) | Recevoir les fichiers glissés depuis le Finder"));
+        assert!(DESIGN.contains("| Recevoir des fichiers glissés depuis le Finder | Contenu | Dépôt sur toute la page"));
+        assert!(PLACEMENT.contains("Ajout par le bandeau ou dépôt sur la page"));
+        assert!(PLACEMENT.contains("| `depot-fichiers` | Recevoir des fichiers glissés depuis le Finder |"));
         assert!(SDK.contains("### Fichiers déposés sur la page : `useFileDrop`"));
         for (name, text) in [("DESIGN.md", DESIGN), ("PLACEMENT.md", PLACEMENT)] {
             assert!(!text.contains("n’a pas de disque (SDK.md"), "{name} dit encore qu’une page ne reçoit pas de dépôt");
@@ -548,7 +550,7 @@ mod tests {
         for removed in ["appels au plus", "Budget", "N’ouvre un guide", "Pas de `grep`", "`check` une fois", "ni `page_logs`, ni `page_snapshot`"] {
             assert!(!guide.contains(removed), "AGENTS.md a encore « {removed} »");
         }
-        assert!(guide.contains("`alfred verify <module/page>` pour chaque page touchée"));
+        assert!(guide.contains("`alfred verify <module/page>` par page touchée") && guide.contains("Obligatoire : sans « Vérifié », Alfred te relance."));
     }
 
     #[test]

@@ -4,10 +4,23 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 
 ## Composer une page
 
-Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires, panneau de droite et sa raison, recette, composants).
+Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son catalogue (liste ci-dessous ; détail dans PLACEMENT.md, section 2), puis `alfred layout_plan` (objet principal, éléments secondaires, `zones` avec les `id` du catalogue, panneau de droite et sa raison, recette, composants). Un élément hors de sa zone est refusé.
+
+<!-- coquille:court:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
+- Menu : Un nouveau domaine de travail que l’utilisateur rouvrira (`entree-menu`) ; Aller d’un clic à quelques objets suivis, toujours les mêmes (`sous-entrees`) ; Retrouver sous son nom une notion créée par l’utilisateur, et ses éléments (`section-menu`) ; Montrer ce qui attend l’utilisateur (`compteur`). Jamais : une vue d’un domaine (un onglet fixe), un élément de liste à parcourir, un réglage, du contenu de travail.
+- Barre du haut : Un autre usage du domaine, ou une autre façon de voir ses données (`onglet-fixe`) ; Ouvrir un élément pour le lire ou le traiter en entier (`onglet-ouvert`) ; Relire des données qui changent hors d’Alfred (`actualiser`). Jamais : recherche, filtres, résumé, état, actions du contenu (créer, importer, exporter), actions sur un élément précis.
+- Bandeau gris : Chercher, filtrer, choisir une période ou un mode d’affichage (`recherche-filtres`) ; Créer, importer, exporter, tout replier : agir sur ce que montre le contenu (`actions-contenu`). Jamais : une action entre deux filtres, un filtre à droite, les actions d’un élément précis.
+- Contenu : Des éléments de même nature à chercher, filtrer, ouvrir (`liste`) ; Lire ou traiter un élément en entier (`element-ouvert`) ; Poser des questions et lire des réponses (`conversation`) ; Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique (`synthese`) ; Une saisie de plus de six champs, en sections (`formulaire-long`) ; Un objet produit avec son assistant, qui partagent l’état de la page (`objet-et-assistant`) ; Des exemples, l’aide au départ, l’action quand il n’y a rien (`etat-vide`) ; Un état durable de la page (`etat-durable`) ; Recevoir des fichiers glissés depuis le Finder (`depot-fichiers`). Jamais : un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action.
+- Panneau de droite : Voir ou modifier les propriétés de l’élément choisi, sans quitter sa tâche (`panneau-detail`) ; Parler à un agent de ce que la page montre, l’objet restant l’essentiel (`panneau-assistant`) ; Régler l’objet affiché (`panneau-outils`) ; Voir à côté le rendu de ce que la page produit ou édite (`panneau-apercu`) ; Suivre l’historique, les commentaires, le journal de l’objet affiché (`panneau-activite`) ; Montrer l’aperçu du travail de l’agent à droite d’une conversation d’Alfred (`vue-conversation`). Jamais : le contenu principal, un formulaire, « Sélectionnez… », la configuration d’un compte, une action destructrice sans confirmation.
+- Zone du bas : Garder sous les yeux des terminaux, des journaux, des sorties (`journal-bas`). Jamais : l’objet principal, des réglages.
+- Fenêtre : Créer, renommer, inviter : six champs au plus (`saisie-courte`) ; Confirmer une action irréversible (`confirmation`) ; Voir un contenu ou faire un choix sans quitter la page (`apercu-modal`) ; Garder un élément à côté pendant un autre travail (`fenetre-a-part`). Jamais : une page entière, une navigation.
+- Messages : Dire le résultat d’une action, quand il ne se voit pas à l’écran (`resultat-action`) ; Signaler un événement de fond (`evenement`) ; Montrer ce qui attend l’utilisateur (`compteur`) ; Un état durable de la page (`etat-durable`). Jamais : un bandeau pleine largeur, un état ou un résumé dans la barre du haut.
+- Réglages : Une préférence du module, qui change rarement (`preference`). Jamais : le travail de tous les jours, les comptes d’un service, une entrée « Paramètres » dans le menu.
+<!-- coquille:court:fin -->
+
 
 - Objet principal (ce que l'utilisateur regarde 80 % du temps) → zone dominante : toute la page ou la colonne principale.
-- Assistant ou outils qui servent l'objet → zones d'un `Workspace` (socle-ui 2) : le centre, une zone à droite, une zone en bas, chacune avec ses onglets et ses actions ; masquable (bouton carré dans la barre du haut) ou fixe. `PageGrid columns="main-side"` reste accepté.
+- Assistant ou outils qui servent l'objet → zones d'un `Workspace` (socle-ui 2) : le centre, une zone à droite, une zone en bas, chacune avec ses onglets et ses actions. Dans le cadre d'une page, pas de bouton d'affichage : zones `display="fixed"`, ou ouvertes par `useWorkspace().open`. `PageGrid columns="main-side"` reste accepté.
 - Une zone en ouvre une autre : `useWorkspace().open("right")` (une pièce jointe de la conversation ouvre l'aperçu à droite). Des terminaux, des journaux → zone du bas, un onglet chacun.
 - Panneau de droite → son usage d'après le besoin, jamais le détail par défaut (page.md, « Le panneau de droite ») :
   - `detail` : l'utilisateur choisit un élément et veut ses propriétés. Affiché seulement si la page publie une sélection ;
@@ -17,7 +30,7 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
   - `activity` : l'historique, les commentaires, le journal (`EventTimeline`, `List`, `LogViewer`) ;
   - aucun : rien ne sert à côté du contenu (lecture, formulaire, tableau de bord sans élément à choisir).
   Hors `detail`, le panneau s'affiche sans sélection. Plan : `--panel <usage ou none> --panel-reason "…"`.
-- Actions sur l'objet → barre du haut (`actions`), une seule `primary`.
+- Actions sur l'objet → `actions` du gabarit, une seule `primary` : à droite du bandeau gris ; Actualiser (`kind: "refresh"`) monte seul dans la barre du haut.
 - Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `Dashboard` ; suivi → `TrackingBoard` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
 - Un objet et son assistant = un seul usage, une seule page.
 - Composant absent (`missing`) : une phrase à l'utilisateur, puis le plus proche (`closest`).
@@ -35,7 +48,7 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 
 ## Gabarit selon ce que la page montre
 
-- Collection à chercher, filtrer, ouvrir : `ListPage` sur toute la page.
+- Collection à chercher, filtrer, ouvrir : `ListPage` sur toute la page, une ligne par élément (pas d'en-tête : son titre est celui de la barre du haut).
 - Panneau de droite : `Drawer` déclaratif, seul à la racine. Détail : `header` et `fields` de l'élément lu par `useSelection()`. Autre usage : son composant dans le `content` d'une section.
 - Questions et réponses : `ChatPage`.
 - Tableau de bord, synthèse : `Page` + `PageGrid` + `PageSection`.
@@ -119,3 +132,4 @@ Avant d'écrire : `alfred layout_plan` (objet principal, éléments secondaires,
 - `alfred verify <module/page>` quand tous les fichiers sont écrits : il lance `check`, prend la capture, essaie l'action principale et lit la console. Il rend « Contrôlé ». Corrige ce qu’il signale (`designWarnings`, `review`, `selfReview` compris), puis relance-le.
 - Regarde la capture et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Tout à oui : `alfred verify <module/page> --review '{…}'`. « Vérifié » seulement alors.
 - Le compte rendu cite la phrase `report` telle quelle : « Contrôlé » n'est jamais « vérifié ».
+- `verify` est obligatoire : un tour qui modifie une page ne se termine pas sans « Vérifié » sur son code actuel. Sinon Alfred te renvoie le travail (« Vérification obligatoire », trois fois au plus) ; une page qui ne peut pas être vérifiée se dit dans le compte rendu, « Non vérifié : … » et pourquoi.

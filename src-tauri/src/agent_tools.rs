@@ -492,7 +492,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "kind": { "const": "tab" }, "section": { "type": "string", "description": "Section existante, « module/section »." } } },
             { "type": "object", "required": ["kind", "page"], "properties": {
                 "kind": { "const": "panel" }, "page": { "type": "string", "description": "Page hôte du panneau de droite, « module/page »." },
-                "role": { "enum": ["detail", "assistant", "tools", "preview", "activity"], "description": "Usage du panneau, d’après le besoin : `detail` (défaut) les propriétés de l’élément choisi dans la page, affiché seulement quand la page publie une sélection ; `assistant` une conversation d’agent sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage) ; `preview` l’aperçu de ce que la page produit ou édite ; `activity` l’historique, les commentaires, le journal de ce que la page montre. Hors `detail`, le panneau s’affiche dès l’ouverture de la page, sans sélection." } } },
+                "role": { "enum": crate::coquille::panel_roles(), "description": "Usage du panneau, d’après le besoin : `detail` (défaut) les propriétés de l’élément choisi dans la page, affiché seulement quand la page publie une sélection ; `assistant` une conversation d’agent sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché (inspecteur, calques, options d’affichage) ; `preview` l’aperçu de ce que la page produit ou édite ; `activity` l’historique, les commentaires, le journal de ce que la page montre. Hors `detail`, le panneau s’affiche dès l’ouverture de la page, sans sélection." } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "settings" } } },
             { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "conversation" } } },
         ],
@@ -531,15 +531,16 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "layout_plan",
-            "Plan de mise en page, AVANT d’écrire une page (après `place_page`, ou avant une maquette). Déclare l’objet principal (ce que l’utilisateur regarde 80 % du temps : il prend la zone dominante), les éléments secondaires et leur place, le panneau de droite et sa raison (`panel`, `panelReason`), la recette et les composants. Alfred vérifie la recette et chaque composant dans le catalogue installé : `missing` liste ceux qui n’existent pas, avec le plus proche. Un manque se dit à l’utilisateur en une phrase et reste noté au Journal (type `design`). `check` signale une page placée sans plan ; `verify` juge la capture contre `main`. Guide : `docs/alfred/guides/page.md`, « Composer une page ».",
+            "Plan de mise en page, AVANT d’écrire une page (après `place_page`, ou avant une maquette). Déclare l’objet principal (ce que l’utilisateur regarde 80 % du temps : il prend la zone dominante), les éléments secondaires et leur place, la coquille remplie zone par zone avec les éléments de son catalogue (`zones`), le panneau de droite et sa raison (`panel`, `panelReason`), la recette et les composants. Alfred vérifie la recette et chaque composant dans le catalogue installé : `missing` liste ceux qui n’existent pas, avec le plus proche. Un manque se dit à l’utilisateur en une phrase et reste noté au Journal (type `design`). `check` signale une page placée sans plan ; `verify` juge la capture contre `main`. Guide : `docs/alfred/guides/page.md`, « Composer une page ».",
             json!({
                 "page": { "type": "string", "description": "« module/page » rendu par `place_page`. Omis avant `place_page` : la page placée ensuite dans cette conversation reprend le plan." },
                 "main": { "type": "string", "description": "L’objet principal et son composant : « la présentation, en ArtifactPreview », « la liste des factures, en ListPage »." },
                 "secondary": { "type": "array", "items": { "type": "string" }, "description": "Les éléments secondaires et leur place : « l’assistant, AgentConversation en colonne latérale », « Publier, barre du haut », « sujets d’exemple, état vide »." },
                 "recipe": { "type": "string", "description": "Recette de départ (`Atelier`, `Dashboard`…) ou `aucune (raison)`." },
                 "components": { "type": "array", "items": { "type": "string" }, "description": "Noms des composants que la page va importer (`Page`, `PageGrid`, `ArtifactPreview`, `AgentConversation`…)." },
-                "panel": { "enum": ["detail", "assistant", "tools", "preview", "activity", "none"], "description": "Le panneau de droite, choisi d’après ce que l’utilisateur fait à côté du contenu (guides/page.md, « Le panneau de droite ») : `detail` les propriétés de l’élément choisi ; `assistant` une conversation sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché ; `preview` l’aperçu de ce que la page produit ; `activity` l’historique, les commentaires, le journal ; `none` pas de panneau. Le détail n’est pas le défaut : prends-le seulement si l’utilisateur choisit des éléments et veut voir leurs propriétés." },
+                "panel": { "enum": crate::page_recipes::panel_uses(), "description": "Le panneau de droite, choisi d’après ce que l’utilisateur fait à côté du contenu (guides/page.md, « Le panneau de droite ») : `detail` les propriétés de l’élément choisi ; `assistant` une conversation sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché ; `preview` l’aperçu de ce que la page produit ; `activity` l’historique, les commentaires, le journal ; `none` pas de panneau. Le détail n’est pas le défaut : prends-le seulement si l’utilisateur choisit des éléments et veut voir leurs propriétés." },
                 "panelReason": { "type": "string", "description": "Pourquoi ce panneau, en une phrase, avec `panel`." },
+                "zones": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "La coquille remplie : pour chaque zone utilisée (`menu`, `barre-du-haut`, `bandeau`, `centre`, `panneau`, `bas`, `fenetre`, `messages`, `reglages`), les `id` des éléments du catalogue qu’elle reçoit (PLACEMENT.md, section 2, « Le catalogue »). Ex. `{\"centre\":[\"liste\"],\"bandeau\":[\"recherche-filtres\",\"actions-contenu\"],\"panneau\":[\"panneau-detail\"]}`. Alfred refuse un élément hors de sa zone ou absent du catalogue." },
             }),
             &["main", "recipe", "components"],
         ),
@@ -1735,6 +1736,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 let reason = opt_arg::<String>(args, "panelReason")?;
                 plan.panel = Some(crate::page_recipes::PanelPlan::check(&role, reason).map_err(AppError::new)?);
             }
+            if let Some(zones) = opt_arg::<std::collections::BTreeMap<String, Vec<String>>>(args, "zones")? {
+                crate::coquille::check_zones(&zones).map_err(AppError::new)?;
+                plan.zones = zones;
+            }
             let page = match opt_arg::<String>(args, "page")? {
                 Some(_) => {
                     let snapshot = space.snapshot()?;
@@ -1789,7 +1794,12 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 Some(panel) => panel.composition(),
                 None => "Panneau de droite non déclaré : choisis son usage d’après le besoin (`panel` : detail, assistant, tools, preview, activity ou none, avec `panelReason`). Le détail de l’élément choisi n’est qu’un usage parmi d’autres (guides/page.md, « Le panneau de droite »).".to_string(),
             });
-            composition.push("Actions sur l’objet (Publier, Exporter, Nouveau) : `actions` du gabarit, qui montent en haut ; une seule `primary`. Jamais un bouton dans le contenu.".to_string());
+            if plan.zones.is_empty() {
+                composition.push("Zones non déclarées : remplis la coquille avec les éléments de son catalogue (`zones`, PLACEMENT.md, section 2, « Le catalogue »), pour qu’Alfred vérifie que chacun est dans sa zone.".to_string());
+            } else {
+                composition.extend(crate::coquille::describe_zones(&plan.zones));
+            }
+            composition.push("Actions sur l’objet (Publier, Exporter, Nouveau) : `actions` du gabarit, à droite de son bandeau ; Actualiser (`kind: \"refresh\"`) monte seul dans la barre du haut ; une seule `primary`. Jamais un bouton dans le contenu.".to_string());
             let next = if plan.missing.is_empty() {
                 "Écris la page selon ce plan, puis `alfred verify` : l’auto-revue te demandera si la zone dominante montre bien l’objet principal.".to_string()
             } else {
@@ -2320,6 +2330,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 } else {
                     "Non vérifié : `check` signale des erreurs dans la déclaration de la page agent ou dans son module."
                 };
+                crate::verify_gate::record(&space, &reference, &crate::space::code_fingerprint(&space.module_dir(&module)), clean);
                 return Ok(json!({ "page": reference, "verified": clean, "check": report, "report": summary, "next": if clean { "Essaie chaque fonction offerte avec `alfred run`, puis cite `report` dans ton compte rendu." } else { "Corrige `agent` dans module.json, puis relance `alfred verify`." } }));
             }
             // `--review` juge la dernière capture : le code du module ne doit pas avoir changé depuis.
@@ -2429,6 +2440,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 Some(no) => summary.push_str(&format!(" ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))),
                 None => {}
             }
+            crate::verify_gate::record(&space, &reference, &fingerprint, verified);
             let prefix = if verified {
                 "Vérifié : "
             } else if controlled {
@@ -3975,11 +3987,34 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(outils["plan"]["panel"]["role"], json!("tools"), "{outils:#}");
-        assert!(outils["composition"].to_string().contains("Panneau d’outils"), "{outils:#}");
+        assert!(outils["composition"].to_string().contains("Panneau `tools`"), "{outils:#}");
         assert!(call(&state, "layout_plan", json!({ "main": "x", "recipe": "Atelier", "components": [], "panel": "assistant" })).await.is_err());
+        assert!(outils["composition"].to_string().contains("Zones non déclarées"), "{outils:#}");
+
 
         let stored = crate::page_recipes::plan_of(&space, &reference).flatten().expect("plan gardé");
         assert_eq!(stored.panel.map(|panel| panel.role), Some("tools".to_string()));
+
+        // La coquille remplie zone par zone : chaque élément du catalogue dans sa zone, sinon refusé avec sa place.
+        let zones = call(
+            &state,
+            "layout_plan",
+            json!({ "page": reference, "main": "les builds, en ListPage", "recipe": "TrackingBoard", "components": ["ListPage"],
+                    "zones": { "centre": ["liste"], "bandeau": ["recherche-filtres", "actions-contenu"], "barre-du-haut": ["actualiser"] } }),
+        )
+        .await
+        .unwrap();
+        assert!(zones["composition"].to_string().contains("Bandeau gris : À gauche du bandeau"), "{zones:#}");
+        let stored = crate::page_recipes::plan_of(&space, &reference).flatten().expect("plan gardé");
+        assert_eq!(stored.zones.get("centre"), Some(&vec!["liste".to_string()]));
+        let refused = call(
+            &state,
+            "layout_plan",
+            json!({ "main": "x", "recipe": "Dashboard", "components": ["Page"], "zones": { "barre-du-haut": ["actions-contenu"] } }),
+        )
+        .await
+        .unwrap_err();
+        assert!(refused.contains("sa place est Bandeau gris"), "{refused}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

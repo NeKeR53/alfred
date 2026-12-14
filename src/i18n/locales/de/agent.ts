@@ -90,6 +90,8 @@ export const agent: typeof reference = {
     systemAwaitsAnswer: (title: string) => `${title}: Ich warte auf Ihre Antwort`,
     systemAwaitsApproval: (title: string) => `${title}: Ich warte auf Ihre Freigabe`,
     systemError: (title: string) => `${title}: Ich habe wegen eines Fehlers angehalten`,
+    verifyGateTitle: "Pflichtprüfung",
+    verifyGateText: "Alfred schickt den Agenten zurück: Eine geänderte Seite muss `alfred verify` bestehen.",
     systemDone: (title: string) => `${title}: Erledigt`,
     analysisTitle: "Analyse / Werkzeugausgabe",
     sendStopped: "Das Senden wurde beim Öffnen der Sitzung angehalten.",

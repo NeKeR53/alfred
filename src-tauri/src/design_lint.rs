@@ -474,7 +474,7 @@ impl Lint<'_> {
                 self.report(
                     start,
                     format!(
-                        "Navigation dans le contenu : refusée (`<{name}>` qui {}). Le retour et le changement de page sont dans la barre du haut : `back` de `DetailPage`, les onglets de vues (`views.open`, onglets fixes), les entrées du menu. Un élément s’ouvre par `onOpen` du gabarit, une autre page par une action de l’en-tête ou de la barre du haut (PLACEMENT.md, section 5).",
+                        "Navigation dans le contenu : refusée (`<{name}>` qui {}). Le retour et le changement de page sont dans la barre du haut : `back` de `DetailPage`, les onglets de vues (`views.open`, onglets fixes), les entrées du menu. Un élément s’ouvre par `onOpen` du gabarit, une autre page par une action du gabarit (à droite de son bandeau) (PLACEMENT.md, section 5).",
                         if back { "ramène en arrière" } else { "change de page ou de vue" }
                     ),
                 );
@@ -819,7 +819,10 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
         if let Some(template) = ["ListPage", "DetailPage"].into_iter().find(|name| lint.rendered.contains(*name)) {
             lint.report(
                 offset,
-                format!("Avertissement : `useTopBarActions` dans une page qui rend une `{template}`. Ses actions vont dans `actions` du gabarit (zone `header`) : la barre du haut est réservée aux actions d’une `Page` composée, et un écran n’a qu’un bouton plein (PLACEMENT.md, section 6 ; D-220)."),
+                format!(
+                    "Avertissement : `useTopBarActions` dans une page qui rend une `{template}`. Ses actions vont dans `actions` du gabarit : {}, et un écran n’a qu’un bouton plein (PLACEMENT.md, section 6 ; socle-ui D-220, D-575).",
+                    if template == "DetailPage" { "une `DetailPage` les montre dans son en-tête" } else { "il range Actualiser (`kind: \"refresh\"`) dans la barre du haut et les autres à droite de son bandeau" }
+                ),
             );
         }
     }

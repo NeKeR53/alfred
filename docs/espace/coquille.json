@@ -1,0 +1,678 @@
+{
+  "$comment": "La coquille d’Alfred, zone par zone : la seule source des règles de placement. Les tableaux des guides (PLACEMENT.md, DESIGN.md, guides/page.md, guides/regles-page.md) en sont générés par `node scripts/gen-coquille.mjs` ; Rust (`coquille.rs`) et TypeScript la lisent ; tests/coquille.test.ts la confronte à la coquille du socle installé (`node_modules/socle-ui/ai/shell.json`, D-648).",
+  "zones": [
+    {
+      "id": "menu",
+      "nom": "Menu",
+      "responsabilite": "Les domaines de travail de l’espace, et les objets que l’utilisateur suit",
+      "pourquoi": "Le menu est la carte de l’espace : une entrée par vue ou par élément le rendrait illisible.",
+      "permis": [
+        "entree-menu",
+        "sous-entrees",
+        "section-menu",
+        "compteur"
+      ],
+      "jamais": "Une vue d’un domaine (un onglet fixe), un élément de liste à parcourir, un réglage, du contenu de travail",
+      "socle": "`Sidebar` (zone `sidebar` d’AppShell)",
+      "decisions": [
+        "D-002",
+        "D-021",
+        "D-056"
+      ]
+    },
+    {
+      "id": "barre-du-haut",
+      "nom": "Barre du haut",
+      "responsabilite": "Le nom de l’entrée, ses onglets, l’action de l’app pour la vue",
+      "pourquoi": "Les onglets et l’action de la vue sont toujours au même endroit, sans prendre de hauteur au contenu.",
+      "permis": [
+        "onglet-fixe",
+        "onglet-ouvert",
+        "actualiser"
+      ],
+      "jamais": "Recherche, filtres, résumé, état, actions du contenu (créer, importer, exporter), actions sur un élément précis",
+      "socle": "zone `topbar` d’AppShell, `TopBarActionsProvider`",
+      "decisions": [
+        "D-021",
+        "D-253",
+        "D-561",
+        "D-575"
+      ]
+    },
+    {
+      "id": "bandeau",
+      "nom": "Bandeau gris",
+      "responsabilite": "Choisir ce que montre le contenu, et agir sur lui",
+      "pourquoi": "Ce qui choisit ce qu’on voit et ce qui agit dessus se lisent d’un trait, juste au-dessus du contenu, sur toutes les pages.",
+      "permis": [
+        "recherche-filtres",
+        "actions-contenu"
+      ],
+      "jamais": "Une action entre deux filtres, un filtre à droite, les actions d’un élément précis",
+      "socle": "bandeau de `ListPage` et de `Page` sous `TopBarActionsProvider` (comme `contentBar` d’AppShell)",
+      "decisions": [
+        "D-533",
+        "D-553",
+        "D-575"
+      ]
+    },
+    {
+      "id": "centre",
+      "nom": "Contenu",
+      "responsabilite": "Le travail de l’onglet, et lui seul : l’objet principal, sur toute la largeur",
+      "pourquoi": "Une seule tâche prend toute la largeur ; le reste va dans les autres zones.",
+      "permis": [
+        "liste",
+        "element-ouvert",
+        "conversation",
+        "synthese",
+        "formulaire-long",
+        "objet-et-assistant",
+        "etat-vide",
+        "etat-durable",
+        "depot-fichiers"
+      ],
+      "jamais": "Un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action",
+      "socle": "zone `main` d’AppShell, zone `center` d’un `Workspace`",
+      "decisions": [
+        "D-217",
+        "D-404",
+        "D-598"
+      ]
+    },
+    {
+      "id": "panneau",
+      "nom": "Panneau de droite",
+      "responsabilite": "Ce que l’utilisateur fait à côté du contenu : un seul usage, déclaré",
+      "pourquoi": "Le contenu reste visible et garde la place principale ; le panneau le complète.",
+      "permis": [
+        "panneau-detail",
+        "panneau-assistant",
+        "panneau-outils",
+        "panneau-apercu",
+        "panneau-activite",
+        "vue-conversation"
+      ],
+      "jamais": "Le contenu principal, un formulaire, « Sélectionnez… », la configuration d’un compte, une action destructrice sans confirmation",
+      "socle": "zone `right` d’un `Workspace` (zone `detail` d’AppShell), `Drawer`",
+      "decisions": [
+        "D-018",
+        "D-598",
+        "D-648"
+      ]
+    },
+    {
+      "id": "bas",
+      "nom": "Zone du bas",
+      "responsabilite": "Ce qui se surveille pendant le travail, sous le contenu",
+      "pourquoi": "On surveille une sortie sans quitter le travail, et sans le pousser.",
+      "permis": [
+        "journal-bas"
+      ],
+      "jamais": "L’objet principal, des réglages",
+      "socle": "zone `bottom` d’un `Workspace` posé par la page",
+      "decisions": [
+        "D-598",
+        "D-605"
+      ]
+    },
+    {
+      "id": "fenetre",
+      "nom": "Fenêtre",
+      "responsabilite": "Un geste court qui se termine, puis rend le travail tel quel",
+      "pourquoi": "Elle passe devant le travail, puis le rend tel quel.",
+      "permis": [
+        "saisie-courte",
+        "confirmation",
+        "apercu-modal",
+        "fenetre-a-part"
+      ],
+      "jamais": "Une page entière, une navigation",
+      "socle": "`Modal`, `useOpenForm`, `useConfirm`",
+      "decisions": [
+        "D-124",
+        "D-197"
+      ]
+    },
+    {
+      "id": "messages",
+      "nom": "Messages",
+      "responsabilite": "Prévenir sans occuper la page",
+      "pourquoi": "L’information arrive sans occuper la page.",
+      "permis": [
+        "resultat-action",
+        "evenement",
+        "compteur",
+        "etat-durable"
+      ],
+      "jamais": "Un bandeau pleine largeur, un état ou un résumé dans la barre du haut",
+      "socle": "toasts et `NotificationCenter` (`createNotifications`), compteur de `Sidebar`, `Alert`",
+      "decisions": [
+        "D-085",
+        "D-154",
+        "D-156",
+        "D-159"
+      ]
+    },
+    {
+      "id": "reglages",
+      "nom": "Réglages",
+      "responsabilite": "Les préférences du module",
+      "pourquoi": "Le travail de tous les jours n’en est pas encombré.",
+      "permis": [
+        "preference"
+      ],
+      "jamais": "Le travail de tous les jours, les comptes d’un service, une entrée « Paramètres » dans le menu",
+      "socle": "`SettingsPage` d’Alfred (une `Page` du module y est rangée)",
+      "decisions": [
+        "D-007",
+        "D-015"
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "id": "entree-menu",
+      "besoin": "Un nouveau domaine de travail que l’utilisateur rouvrira",
+      "element": "Entrée du menu : une icône, un libellé",
+      "zone": "menu",
+      "outil": "`place_page`, `{\"kind\":\"menu\"}`",
+      "decisions": [
+        "D-002"
+      ]
+    },
+    {
+      "id": "sous-entrees",
+      "besoin": "Aller d’un clic à quelques objets suivis, toujours les mêmes",
+      "element": "Sous-entrées, sans icône, sur un niveau",
+      "zone": "menu",
+      "outil": "`menu.setEntries`",
+      "decisions": [
+        "D-056"
+      ]
+    },
+    {
+      "id": "section-menu",
+      "besoin": "Retrouver sous son nom une notion créée par l’utilisateur, et ses éléments",
+      "element": "Section du menu, repliable",
+      "zone": "menu",
+      "outil": "`menu.addSection`",
+      "decisions": [
+        "D-002",
+        "D-045"
+      ]
+    },
+    {
+      "id": "compteur",
+      "besoin": "Montrer ce qui attend l’utilisateur (non lus, échecs à reprendre)",
+      "element": "Compteur de l’entrée du menu",
+      "zone": "menu",
+      "outil": "`badge.set`",
+      "decisions": [
+        "D-044"
+      ]
+    },
+    {
+      "id": "onglet-fixe",
+      "besoin": "Un autre usage du domaine, ou une autre façon de voir ses données",
+      "element": "Onglet fixe : une page du module par vue (cinq au plus)",
+      "zone": "barre-du-haut",
+      "outil": "`place_page`, `{\"kind\":\"tab\"}`",
+      "decisions": [
+        "D-021"
+      ]
+    },
+    {
+      "id": "onglet-ouvert",
+      "besoin": "Ouvrir un élément pour le lire ou le traiter en entier",
+      "element": "Onglet fermable au nom de l’élément ; la page rend sa `DetailPage`",
+      "zone": "barre-du-haut",
+      "outil": "`views.open`, `usePageContext().view`",
+      "decisions": [
+        "D-021",
+        "D-210"
+      ]
+    },
+    {
+      "id": "actualiser",
+      "besoin": "Relire des données qui changent hors d’Alfred",
+      "element": "`Action` `kind: \"refresh\"` passée au gabarit, qui la monte dans la barre du haut",
+      "zone": "barre-du-haut",
+      "outil": "`actions` de `ListPage` ou de `Page`",
+      "decisions": [
+        "D-575"
+      ]
+    },
+    {
+      "id": "recherche-filtres",
+      "besoin": "Chercher, filtrer, choisir une période ou un mode d’affichage",
+      "element": "À gauche du bandeau : `search` et `filters` de `ListPage` ; `SearchInput`, `Select`, `SegmentedControl` dans la `toolbar` de `Page`",
+      "zone": "bandeau",
+      "outil": "options du gabarit",
+      "decisions": [
+        "D-174",
+        "D-533",
+        "D-575"
+      ]
+    },
+    {
+      "id": "actions-contenu",
+      "besoin": "Créer, importer, exporter, tout replier : agir sur ce que montre le contenu",
+      "element": "À droite du bandeau : des `Action` dans `actions` du gabarit, une seule `primary`",
+      "zone": "bandeau",
+      "outil": "`actions` de `ListPage` ou de `Page`",
+      "decisions": [
+        "D-111",
+        "D-220",
+        "D-575"
+      ]
+    },
+    {
+      "id": "liste",
+      "besoin": "Des éléments de même nature à chercher, filtrer, ouvrir",
+      "element": "`ListPage` sur toute la page, une ligne par élément",
+      "zone": "centre",
+      "outil": "`ListPage`",
+      "decisions": [
+        "D-173",
+        "D-646"
+      ]
+    },
+    {
+      "id": "element-ouvert",
+      "besoin": "Lire ou traiter un élément en entier (un ticket, un document)",
+      "element": "`DetailPage` avec `back`, dans l’onglet ouvert",
+      "zone": "centre",
+      "outil": "`DetailPage`, `DocumentViewer`",
+      "decisions": [
+        "D-210"
+      ]
+    },
+    {
+      "id": "conversation",
+      "besoin": "Poser des questions et lire des réponses (à l’IA, sur des documents)",
+      "element": "Page agent sans TSX, ou `ChatPage`",
+      "zone": "centre",
+      "outil": "`place_page --agent`, `ChatPage`, `AgentConversation`",
+      "decisions": [
+        "D-382"
+      ]
+    },
+    {
+      "id": "synthese",
+      "besoin": "Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique",
+      "element": "`Page` avec `PageGrid` et `PageSection` ; chiffres clés en `Card variant=\"metric\"`",
+      "zone": "centre",
+      "outil": "`Page`",
+      "decisions": [
+        "D-217",
+        "D-403",
+        "D-404"
+      ]
+    },
+    {
+      "id": "formulaire-long",
+      "besoin": "Une saisie de plus de six champs, en sections",
+      "element": "`FormPage`",
+      "zone": "centre",
+      "outil": "`FormPage`",
+      "decisions": [
+        "D-022",
+        "D-190"
+      ]
+    },
+    {
+      "id": "objet-et-assistant",
+      "besoin": "Un objet produit avec son assistant, qui partagent l’état de la page (présentation, rapport)",
+      "element": "`Workspace` de la page : l’objet ou la conversation au centre, l’autre à droite (recette `Atelier`)",
+      "zone": "centre",
+      "outil": "`Workspace`, `ArtifactPreview`, `AgentConversation`",
+      "decisions": [
+        "D-595",
+        "D-597",
+        "D-598"
+      ]
+    },
+    {
+      "id": "etat-vide",
+      "besoin": "Des exemples, l’aide au départ, l’action quand il n’y a rien",
+      "element": "État vide de la zone (`empty`, `suggestions` de l’`EmptyState`, quatre au plus)",
+      "zone": "centre",
+      "outil": "`empty` du gabarit",
+      "decisions": [
+        "D-166",
+        "D-176"
+      ]
+    },
+    {
+      "id": "etat-durable",
+      "besoin": "Un état durable de la page (lecture seule, compte à relier, données d’exemple)",
+      "element": "`Alert` en tête du contenu, ou du bloc concerné",
+      "zone": "centre",
+      "outil": "`Alert`",
+      "decisions": [
+        "D-085",
+        "D-253"
+      ]
+    },
+    {
+      "id": "depot-fichiers",
+      "besoin": "Recevoir des fichiers glissés depuis le Finder",
+      "element": "Dépôt sur toute la page ; l’action « Ajouter… » dans le bandeau",
+      "zone": "centre",
+      "outil": "`useFileDrop`, `isDraggingFiles` du gabarit, `files.pick`",
+      "decisions": [
+        "D-416",
+        "D-418"
+      ]
+    },
+    {
+      "id": "panneau-detail",
+      "besoin": "Voir ou modifier les propriétés de l’élément choisi, sans quitter sa tâche",
+      "element": "Panneau `detail` : un `Drawer` (`header`, `sections`), affiché quand la page publie un élément choisi",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"panel\",\"role\":\"detail\"}`, `shell.publish`",
+      "decisions": [
+        "D-018",
+        "D-648"
+      ]
+    },
+    {
+      "id": "panneau-assistant",
+      "besoin": "Parler à un agent de ce que la page montre, l’objet restant l’essentiel",
+      "element": "Panneau `assistant` : `AgentConversation` dans un `Drawer`",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"panel\",\"role\":\"assistant\"}`",
+      "decisions": [
+        "D-595",
+        "D-648"
+      ]
+    },
+    {
+      "id": "panneau-outils",
+      "besoin": "Régler l’objet affiché (inspecteur, calques, légende, options d’affichage)",
+      "element": "Panneau `tools` : sections de `Drawer`, un réglage par ligne",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"panel\",\"role\":\"tools\"}`",
+      "decisions": [
+        "D-648"
+      ]
+    },
+    {
+      "id": "panneau-apercu",
+      "besoin": "Voir à côté le rendu de ce que la page produit ou édite",
+      "element": "Panneau `preview` : `ArtifactPreview`, `DocumentViewer` ou `Markdown` dans un `Drawer`",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"panel\",\"role\":\"preview\"}`",
+      "decisions": [
+        "D-596",
+        "D-648"
+      ]
+    },
+    {
+      "id": "panneau-activite",
+      "besoin": "Suivre l’historique, les commentaires, le journal de l’objet affiché",
+      "element": "Panneau `activity` : `EventTimeline`, `List` ou `LogViewer` dans un `Drawer`",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"panel\",\"role\":\"activity\"}`",
+      "decisions": [
+        "D-648"
+      ]
+    },
+    {
+      "id": "vue-conversation",
+      "besoin": "Montrer l’aperçu du travail de l’agent à droite d’une conversation d’Alfred",
+      "element": "Vue de conversation : un `Drawer` du module",
+      "zone": "panneau",
+      "outil": "`place_page`, `{\"kind\":\"conversation\"}`, `alfred view open`",
+      "decisions": [
+        "D-598"
+      ]
+    },
+    {
+      "id": "journal-bas",
+      "besoin": "Garder sous les yeux des terminaux, des journaux, des sorties",
+      "element": "Zone `bottom` du `Workspace` de la page, un onglet chacun, `display=\"fixed\"`",
+      "zone": "bas",
+      "outil": "`Workspace.Zone placement=\"bottom\"`, `Terminal`, `LogViewer`",
+      "decisions": [
+        "D-598",
+        "D-605"
+      ]
+    },
+    {
+      "id": "saisie-courte",
+      "besoin": "Créer, renommer, inviter : six champs au plus",
+      "element": "Fenêtre de formulaire, ouverte par une `Action`",
+      "zone": "fenetre",
+      "outil": "`useOpenForm`",
+      "decisions": [
+        "D-197",
+        "D-198"
+      ]
+    },
+    {
+      "id": "confirmation",
+      "besoin": "Confirmer une action irréversible",
+      "element": "`Action` `danger` ou `confirm`, ou `useConfirm`",
+      "zone": "fenetre",
+      "outil": "`useConfirm`",
+      "decisions": [
+        "D-007",
+        "D-115"
+      ]
+    },
+    {
+      "id": "apercu-modal",
+      "besoin": "Voir un contenu ou faire un choix sans quitter la page",
+      "element": "`Modal`, pied « Annuler » puis l’action",
+      "zone": "fenetre",
+      "outil": "`Modal`",
+      "decisions": [
+        "D-124"
+      ]
+    },
+    {
+      "id": "fenetre-a-part",
+      "besoin": "Garder un élément à côté pendant un autre travail (journal, console)",
+      "element": "Une page seule, dans sa fenêtre du système",
+      "zone": "fenetre",
+      "outil": "`shell.openWindow`",
+      "decisions": [
+        "D-490"
+      ]
+    },
+    {
+      "id": "resultat-action",
+      "besoin": "Dire le résultat d’une action, quand il ne se voit pas à l’écran",
+      "element": "Toast, gardé au centre de notifications",
+      "zone": "messages",
+      "outil": "`shell.notify`, `onActionError={notifyActionError}`",
+      "decisions": [
+        "D-116",
+        "D-154"
+      ]
+    },
+    {
+      "id": "evenement",
+      "besoin": "Signaler un événement de fond (un import fini, un ticket assigné)",
+      "element": "Notification, sous la cloche",
+      "zone": "messages",
+      "outil": "`shell.notify` d’une fonction ou d’une page",
+      "decisions": [
+        "D-156",
+        "D-157"
+      ]
+    },
+    {
+      "id": "preference",
+      "besoin": "Une préférence du module, qui change rarement",
+      "element": "Page des Réglages : `Page` sans `width`, `PageSection`, réglages appliqués tout de suite",
+      "zone": "reglages",
+      "outil": "`place_page`, `{\"kind\":\"settings\"}`",
+      "decisions": [
+        "D-007",
+        "D-200"
+      ]
+    }
+  ],
+  "panneau": [
+    {
+      "role": "detail",
+      "quand": "L’utilisateur choisit un élément dans le contenu et veut voir ou modifier ses propriétés sans quitter sa tâche : un ticket, un document, une source citée",
+      "rend": "`header` (l’élément), `sections` avec `fields` ; `DocumentViewer` dans un `content` pour une source",
+      "affiche": "Quand la page publie un élément choisi (`shell.publish`)"
+    },
+    {
+      "role": "assistant",
+      "quand": "L’utilisateur parle à un agent de ce que la page montre, et l’objet reste l’essentiel : des questions sur un tableau de bord, une aide pour traiter une file",
+      "rend": "Une section dont le `content` est `AgentConversation` (avec `document` si la page publie l’objet ouvert)",
+      "affiche": "Dès l’ouverture de la page, sans sélection"
+    },
+    {
+      "role": "tools",
+      "quand": "L’utilisateur règle l’objet affiché, sans que ce soit une préférence du module : l’inspecteur d’un éditeur, des calques, une légende, des options d’affichage",
+      "rend": "Des sections ; chaque réglage par l’action de sa ligne (menu, interrupteur, fenêtre) ; `TreeView` ou `SortableList` dans un `content`",
+      "affiche": "Dès l’ouverture de la page, sans sélection"
+    },
+    {
+      "role": "preview",
+      "quand": "La page produit ou édite un contenu dont l’utilisateur veut voir le rendu à côté : un texte et son rendu, un modèle et le document généré",
+      "rend": "Une section avec `ArtifactPreview`, `DocumentViewer` ou `Markdown`",
+      "affiche": "Dès l’ouverture de la page, sans sélection"
+    },
+    {
+      "role": "activity",
+      "quand": "L’utilisateur suit ce qui arrive à l’objet affiché : l’historique, les commentaires, le journal d’une exécution",
+      "rend": "Une section avec `EventTimeline`, `List` ou `LogViewer`",
+      "affiche": "Dès l’ouverture de la page, sans sélection"
+    }
+  ],
+  "placements": [
+    "menu",
+    "tab",
+    "panel",
+    "settings",
+    "conversation"
+  ],
+  "socle": {
+    "$comment": "Chaque zone, option et usage de la coquille du socle installé, et ce qu’Alfred en fait : une zone d’Alfred (son `id`), `coquille` (Alfred le règle lui-même, une page n’y touche pas) ou `écarté : raison`. tests/coquille.test.ts refuse un élément du socle qui n’est pas classé ici.",
+    "zonesAppShell": {
+      "topbar": "barre-du-haut",
+      "sidebar": "menu",
+      "main": "centre",
+      "detail": "panneau",
+      "tabbar": "écarté : Alfred est une app de bureau, sans barre d’onglets mobile"
+    },
+    "zonesWorkspace": {
+      "center": "centre",
+      "right": "panneau",
+      "bottom": "bas"
+    },
+    "optionsAppShell": {
+      "pageTitle": "barre-du-haut",
+      "pageIcon": "menu",
+      "pageHue": "menu",
+      "views": "barre-du-haut",
+      "activeView": "barre-du-haut",
+      "onViewChange": "barre-du-haut",
+      "onViewClose": "barre-du-haut",
+      "actions": "barre-du-haut",
+      "search": "écarté : la recherche d’une page est à gauche de son bandeau (`search` de `ListPage`, `toolbar` de `Page`) ; `check` refuse `useTopBarSearch`, gardé pour les pages anciennes",
+      "contentBar": "bandeau",
+      "contentBarActions": "bandeau",
+      "contentFrame": "coquille",
+      "sidebar": "menu",
+      "detail": "panneau",
+      "detailWidth": "écarté : la largeur du panneau est le choix de l’utilisateur",
+      "detailExpandable": "écarté : la largeur du panneau est le choix de l’utilisateur",
+      "isDetailOpen": "panneau",
+      "onDetailOpenChange": "panneau",
+      "tabbar": "écarté : pas de barre d’onglets mobile",
+      "history": "coquille",
+      "TopBarActionsProvider": "barre-du-haut"
+    },
+    "optionsPageBar": {
+      "title": "coquille",
+      "icon": "coquille",
+      "hue": "coquille",
+      "views": "coquille",
+      "activeView": "coquille",
+      "onViewChange": "coquille",
+      "onViewClose": "coquille",
+      "actions": "coquille",
+      "detail": "coquille",
+      "detailWidth": "coquille",
+      "detailExpandable": "coquille",
+      "isDetailOpen": "coquille",
+      "onDetailOpenChange": "coquille"
+    }
+  },
+  "retirees": [
+    {
+      "phrase": "une `ListPage` ou une `DetailPage` garde ses actions dans son en-tête",
+      "depuis": "D-561",
+      "maintenant": "`ListPage` n’a pas d’en-tête : ses actions vont à droite du bandeau"
+    },
+    {
+      "phrase": "Actions de la page (zone `header`)",
+      "depuis": "D-561",
+      "maintenant": "Les actions de `ListPage` vont à droite du bandeau ; Actualiser monte dans la barre du haut"
+    },
+    {
+      "phrase": "les actions dans la barre du haut ou l’en-tête",
+      "depuis": "D-575",
+      "maintenant": "Actualiser dans la barre du haut, les autres actions à droite du bandeau"
+    },
+    {
+      "phrase": "Actions sur l'objet → barre du haut",
+      "depuis": "D-575",
+      "maintenant": "Actualiser dans la barre du haut, les autres actions à droite du bandeau"
+    },
+    {
+      "phrase": "(zone `header`) : la barre du haut est réservée",
+      "depuis": "D-575",
+      "maintenant": "Les actions de `ListPage` et de `Page` vont dans `actions` du gabarit"
+    },
+    {
+      "phrase": "bouton carré dans la barre du haut",
+      "depuis": "D-648",
+      "maintenant": "Dans le cadre d’une page, les zones d’un `Workspace` sont fixes : pas de bouton d’affichage"
+    },
+    {
+      "phrase": "zone `detail` de la page Agent",
+      "depuis": "D-598",
+      "maintenant": "La zone droite du `Workspace` de la page Agent"
+    },
+    {
+      "phrase": "D-561, D-562",
+      "depuis": "D-575",
+      "maintenant": "Le bandeau gris est la décision D-575 (D-562 est `NodeDiagram`)"
+    },
+    {
+      "phrase": "⋯ ⟳ [Nouv.]",
+      "depuis": "D-575",
+      "maintenant": "« Nouveau » est dans le bandeau ; seul Actualiser monte"
+    },
+    {
+      "phrase": "une `ListPage` garde ses actions dans son en-tête",
+      "depuis": "D-561",
+      "maintenant": "`ListPage` n’a pas d’en-tête : ses actions vont à droite du bandeau"
+    },
+    {
+      "phrase": "action principale de l’en-tête",
+      "depuis": "D-561",
+      "maintenant": "L’action principale d’une `ListPage` est à droite de son bandeau"
+    },
+    {
+      "phrase": "Ajout par l’en-tête",
+      "depuis": "D-561",
+      "maintenant": "Ajout par une action du gabarit, à droite du bandeau"
+    },
+    {
+      "phrase": "de l’en-tête ou de la barre du haut",
+      "depuis": "D-575",
+      "maintenant": "Les actions du contenu vont à droite du bandeau"
+    }
+  ]
+}

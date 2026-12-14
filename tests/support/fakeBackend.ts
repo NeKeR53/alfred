@@ -615,6 +615,9 @@ export class FakeBackend {
     "conversations.list": () =>
       [...this.conversations.values()].map(({ turns: _turns, ...header }) => header).reverse(),
     "conversations.get": (args) => this.conversations.get(String(args.id)) ?? null,
+    // `alfred verify` obligatoire (`verify_gate.rs`) : le faux espace n’exige rien.
+    "agents.verifyGate.begin": () => null,
+    "agents.verifyGate.gate": () => ({ text: null }),
     "conversations.save": (args) => {
       const conversation = args.conversation as Json;
       this.conversations.set(String(conversation.id), clone(conversation));

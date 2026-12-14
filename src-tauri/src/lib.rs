@@ -21,6 +21,8 @@ mod composer;
 mod consents;
 mod compute_worker;
 mod conversations;
+mod coquille;
+mod verify_gate;
 mod decisions;
 mod design_lint;
 mod dispatch;

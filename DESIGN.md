@@ -8,7 +8,7 @@ Ce document s’adresse à l’agent qui écrit une page, un panneau de droite o
 
 Alfred est précis, calme et fiable ; son ton est direct et opérationnel. Ce qu’Alfred n’est pas : un tableau de bord décoratif, un mur de cartes identiques, des métriques sans action, des dégradés, des icônes d’ornement.
 
-**Une vue d’ensemble, pas une pile.** Une page se comprend d’un coup d’œil, sur toute la largeur. Avant d’écrire un bloc, répartissez la demande dans les zones d’Alfred : les vues dans les onglets de la barre du haut, les actions dans la barre du haut ou l’en-tête du gabarit, l’élément sélectionné dans le panneau de droite, l’élément ouvert dans un onglet (section 2, « Répartir avant de composer »). Le contenu garde le reste. Une page n’est pas une colonne étroite au milieu de l’écran, ni une pile de blocs qu’il faut faire défiler pour la comprendre, ni un bloc qui ne porte qu’une action.
+**Une vue d’ensemble, pas une pile.** Une page se comprend d’un coup d’œil, sur toute la largeur. Avant d’écrire un bloc, répartissez la demande dans les zones d’Alfred : les vues dans les onglets de la barre du haut, les filtres et les actions du contenu dans le bandeau du gabarit (seul Actualiser monte dans la barre du haut), l’élément sélectionné dans le panneau de droite, l’élément ouvert dans un onglet (section 2, « Répartir avant de composer »). Le contenu garde le reste. Une page n’est pas une colonne étroite au milieu de l’écran, ni une pile de blocs qu’il faut faire défiler pour la comprendre, ni un bloc qui ne porte qu’une action.
 
 Le transpileur ne vérifie pas les types : une option inventée est ignorée en silence, un composant inexistant fait échouer la page. L’outil `check` relit chaque page et signale sous `design` tout ce qui contourne socle-ui ; chaque remarque se corrige. Il avertit aussi d’une page qui mêle plusieurs tâches, empile ses blocs ou se rétrécit (`designWarnings`) et mesure sa capture (`review`) : ces avertissements se corrigent aussi, sauf quand une préférence de l’utilisateur (`designPreferences`) demande ce rendu.
 
@@ -26,7 +26,7 @@ Chaque page suit l’ordre de priorité d’`AGENTS.md` : (1) l’interface s’
 8. **Français.** Les textes affichés sont en français, avec la typographie française (section 13).
 9. **Un manque se compose.** Si aucun gabarit ne convient tel quel, composer des composants de socle-ui dans une `Page`. Ce que socle-ui ne fait pas du tout (un graphique autre que barres, lignes ou petite courbe, une carte, un calendrier, un éditeur riche) passe par une librairie npm (section 8). Pour tout autre manque, demander à l’utilisateur avant de construire (PLACEMENT.md, section 9).
 10. **Les noms actuels.** Écrire le nom actuel de chaque composant (catalogue, section 8). Un ancien nom (`Switch`, `TextField`, `Dialog`…) marche encore, mais `check` avertit avec le nouveau nom. Un nom qui n’existe pas dans socle-ui est une erreur de `check`.
-11. **Vue d’ensemble d’abord.** Une zone de l’écran, une responsabilité. Répartir avant de composer (section 2) : un usage par onglet, les actions dans la barre du haut ou l’en-tête, l’élément sélectionné au panneau, l’élément ouvert en onglet. Le contenu prend toute la largeur et tient ses informations clés sur un écran. Les blocs courts et de même rang se rangent côte à côte (`PageGrid`) : jamais une longue pile de `PageSection` (sauf une page des Réglages, qui se lit de haut en bas, section 7). Une colonne étroite centrée sert seulement à lire un texte (`width="text"`, `DetailPage`) ou à converser (`ChatPage`). Règle de Socle : layout-rules, « Vue d’ensemble d’abord » (D-404).
+11. **Vue d’ensemble d’abord.** Une zone de l’écran, une responsabilité. Répartir avant de composer (section 2) : un usage par onglet, les filtres et les actions du contenu dans le bandeau, l’élément sélectionné au panneau, l’élément ouvert en onglet. Le contenu prend toute la largeur et tient ses informations clés sur un écran. Les blocs courts et de même rang se rangent côte à côte (`PageGrid`) : jamais une longue pile de `PageSection` (sauf une page des Réglages, qui se lit de haut en bas, section 7). Une colonne étroite centrée sert seulement à lire un texte (`width="text"`, `DetailPage`) ou à converser (`ChatPage`). Règle de Socle : layout-rules, « Vue d’ensemble d’abord » (D-404).
 
 La règle 5 est absolue. L’utilisateur règle le mode clair ou sombre et l’accent ; les composants les suivent. Une couleur écrite dans une page est illisible dans l’un des thèmes.
 
@@ -34,7 +34,9 @@ La règle 5 est absolue. L’utilisateur règle le mode clair ou sombre et l’a
 
 ```
 ┌───────────┬──────────────────────────────────────┬──────────────────┐
-│ ▯         │ Titre [Onglet 1|Onglet 2]  ⋯ ⟳ [Nouv.] cloche ▯ │ Panneau ⤢ ✕ │
+│ ▯         │ Titre [Onglet 1|Onglet 2]   ⟳ cloche ▯ │ Panneau ⤢ ✕ │
+│           ├──────────────────────────────────────┤                  │
+│           │ Bandeau : [Rechercher] [Filtre]  ⋯ [Nouveau] │          │
 ├───────────┼──────────────────────────────────────┼──────────────────┤
 │ Section A │  gabarit de la page                  │ Drawer      │
 │ Section B │  (ListPage, Page, DetailPage…)       │ détail, assist., │
@@ -47,7 +49,7 @@ La règle 5 est absolue. L’utilisateur règle le mode clair ou sombre et l’a
 
 Le placement se décide avant d’écrire la page : `docs/alfred/PLACEMENT.md` dit, pour chaque demande, si elle devient une entrée du menu, un onglet fixe, un onglet ouvert sur un élément, des sous-entrées, une section du menu, le panneau de droite, une fenêtre ou une page des Réglages. Ce qui compte pour écrire la page :
 
-- La barre du haut appartient à la coquille. Une `Page` composée peut y mettre des actions (`useTopBarActions`, section 4). Elle n’y met **ni résumé ni état** (D-253) : un chiffre clé va dans l’en-tête du gabarit ou dans le contenu, un état durable dans un `Alert` en tête du contenu. Elle n’y met **pas de recherche** : la recherche d’une collection est celle de `ListPage`.
+- La barre du haut appartient à la coquille. Seul Actualiser y monte, remis par le gabarit (`kind: "refresh"`, D-575) ; les autres actions vont à droite du bandeau gris du gabarit, sous la barre du haut, et la recherche et les filtres à sa gauche (section 4). Une page n’y met **ni résumé ni état** (D-253) : un chiffre clé va dans l’en-tête du gabarit ou dans le contenu, un état durable dans un `Alert` en tête du contenu. Elle n’y met **pas de recherche** : la recherche d’une collection est celle de `ListPage`.
 - Chaque page peut déclarer **un** panneau de droite, avec son usage (`role`) : le détail de l’élément choisi, un assistant, des outils, un aperçu ou une activité (section 6). L’utilisateur l’affiche, le masque et choisit sa largeur.
 - **Ouvrir un élément ajoute un onglet fermable** (D-021) : `views.open({ id, label, params })` ; la page lit `usePageContext().view` et rend l’élément (SDK.md, section 8, « Onglet sur un élément »).
 - Des entrées du menu sous l’entrée de la page (`menu.setEntries`) ou dans une section créée par l’usage (`menu.addSection`) : SDK.md, section 8.
@@ -77,29 +79,51 @@ Des vues d’une même page (« À faire », « Terminées », « Planning ») s
 
 ### Répartir avant de composer
 
-Une zone de l’écran porte une responsabilité, et une seule : l’entrée du menu mène à un domaine, un onglet fixe porte un usage, un onglet ouvert montre un élément, le contenu fait le travail de l’onglet, le panneau de droite sert ce que l’utilisateur fait à côté du contenu (son usage déclaré), la barre du haut porte les actions. Le pourquoi et le quand de chaque zone : PLACEMENT.md, section 2. Une page qui fait plusieurs choses ne les empile donc pas : chacune va dans sa zone. Décidez des zones avant d’écrire un bloc (layout-rules, « Vue d’ensemble d’abord », D-404).
+Une zone de l’écran porte une responsabilité, et une seule : l’entrée du menu mène à un domaine, un onglet fixe porte un usage, un onglet ouvert montre un élément, le contenu fait le travail de l’onglet, le panneau de droite sert ce que l’utilisateur fait à côté du contenu (son usage déclaré), la barre du haut porte les onglets, le bandeau les filtres et les actions du contenu. Le pourquoi et le quand de chaque zone : PLACEMENT.md, section 2 (zones et catalogue, générés depuis `coquille.json`). Une page qui fait plusieurs choses ne les empile donc pas : chacune va dans sa zone. Décidez des zones avant d’écrire un bloc (layout-rules, « Vue d’ensemble d’abord », D-404).
 
-| La demande contient… | Sa place | Pas |
+<!-- coquille:repartir:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
+| La demande contient… | Sa zone | Ce qu’on pose |
 |---|---|---|
-| Deux usages d’un même domaine (poser des questions, gérer les documents) | Deux onglets fixes de l’entrée (`place_page`, `kind: "tab"`) | Deux blocs l’un sous l’autre |
-| Une collection (documents, factures, tâches) | Une `ListPage` sur toute la page : recherche, filtres, compteur | Une `List` dans un bloc |
-| L’élément sélectionné : sa fiche, une source citée, un PDF | Le panneau de droite, usage détail (`Drawer`) | Un bloc de détail à côté de la liste |
-| Un assistant, des outils, un aperçu ou l’activité de l’objet affiché | Le panneau de droite avec cet usage (section 6), ou une zone du `Workspace` de la page si elle partage son état (recette `Atelier`) | Un bloc de plus sous le contenu |
-| Un élément à lire en entier (un PDF, un ticket) | Un onglet ouvert (`views.open`) : `DetailPage`, `DocumentViewer` | Un aperçu dans un bloc |
-| Une action de la page (ajouter, importer, actualiser, exporter) | L’en-tête du gabarit (`actions`) ; pour une `Page`, la barre du haut (`useTopBarActions`) ou la barre d’outils | Un bloc qui ne porte qu’une action |
-| Des fichiers à importer | Ajout par l’en-tête ou dépôt sur la page : une action « Ajouter des PDF » (`files.pick`), et `useFileDrop` de `@alfred/sdk`, dont `isDraggingFiles` va au gabarit (SDK.md, section 9) | Un bloc `FileUpload`, une zone de dépôt dessinée dans la page |
-| Une question et sa réponse | Un onglet `ChatPage` : la saisie en bas, les réponses et leurs sources dans le relevé | Un champ de texte et un bloc « Réponse » |
-| Des exemples (questions types, premiers pas) | L’état vide de la zone : `suggestions` de l’`EmptyState`, quatre au plus ; ils partent avec lui | Un bloc permanent |
-| Des chiffres clés, des listes courtes de même rang | Une `PageGrid` : côte à côte, sur un écran | Une pile de `PageSection` |
-| Un état durable (modèle à installer, données d’exemple) | Un `Alert` en tête du contenu | Un bandeau, un bloc à part |
-| Ce qui attend l’utilisateur (non lus, échecs à reprendre) | Le compteur de l’entrée du menu (`badge.set`) | Un chiffre dans un titre de bloc |
+| Un nouveau domaine de travail que l’utilisateur rouvrira | Menu | Entrée du menu : une icône, un libellé |
+| Aller d’un clic à quelques objets suivis, toujours les mêmes | Menu | Sous-entrées, sans icône, sur un niveau |
+| Retrouver sous son nom une notion créée par l’utilisateur, et ses éléments | Menu | Section du menu, repliable |
+| Montrer ce qui attend l’utilisateur (non lus, échecs à reprendre) | Menu | Compteur de l’entrée du menu |
+| Un autre usage du domaine, ou une autre façon de voir ses données | Barre du haut | Onglet fixe : une page du module par vue (cinq au plus) |
+| Ouvrir un élément pour le lire ou le traiter en entier | Barre du haut | Onglet fermable au nom de l’élément ; la page rend sa `DetailPage` |
+| Relire des données qui changent hors d’Alfred | Barre du haut | `Action` `kind: "refresh"` passée au gabarit, qui la monte dans la barre du haut |
+| Chercher, filtrer, choisir une période ou un mode d’affichage | Bandeau gris | À gauche du bandeau : `search` et `filters` de `ListPage` ; `SearchInput`, `Select`, `SegmentedControl` dans la `toolbar` de `Page` |
+| Créer, importer, exporter, tout replier : agir sur ce que montre le contenu | Bandeau gris | À droite du bandeau : des `Action` dans `actions` du gabarit, une seule `primary` |
+| Des éléments de même nature à chercher, filtrer, ouvrir | Contenu | `ListPage` sur toute la page, une ligne par élément |
+| Lire ou traiter un élément en entier (un ticket, un document) | Contenu | `DetailPage` avec `back`, dans l’onglet ouvert |
+| Poser des questions et lire des réponses (à l’IA, sur des documents) | Contenu | Page agent sans TSX, ou `ChatPage` |
+| Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique | Contenu | `Page` avec `PageGrid` et `PageSection` ; chiffres clés en `Card variant="metric"` |
+| Une saisie de plus de six champs, en sections | Contenu | `FormPage` |
+| Un objet produit avec son assistant, qui partagent l’état de la page (présentation, rapport) | Contenu | `Workspace` de la page : l’objet ou la conversation au centre, l’autre à droite (recette `Atelier`) |
+| Des exemples, l’aide au départ, l’action quand il n’y a rien | Contenu | État vide de la zone (`empty`, `suggestions` de l’`EmptyState`, quatre au plus) |
+| Un état durable de la page (lecture seule, compte à relier, données d’exemple) | Contenu | `Alert` en tête du contenu, ou du bloc concerné |
+| Recevoir des fichiers glissés depuis le Finder | Contenu | Dépôt sur toute la page ; l’action « Ajouter… » dans le bandeau |
+| Voir ou modifier les propriétés de l’élément choisi, sans quitter sa tâche | Panneau de droite | Panneau `detail` : un `Drawer` (`header`, `sections`), affiché quand la page publie un élément choisi |
+| Parler à un agent de ce que la page montre, l’objet restant l’essentiel | Panneau de droite | Panneau `assistant` : `AgentConversation` dans un `Drawer` |
+| Régler l’objet affiché (inspecteur, calques, légende, options d’affichage) | Panneau de droite | Panneau `tools` : sections de `Drawer`, un réglage par ligne |
+| Voir à côté le rendu de ce que la page produit ou édite | Panneau de droite | Panneau `preview` : `ArtifactPreview`, `DocumentViewer` ou `Markdown` dans un `Drawer` |
+| Suivre l’historique, les commentaires, le journal de l’objet affiché | Panneau de droite | Panneau `activity` : `EventTimeline`, `List` ou `LogViewer` dans un `Drawer` |
+| Montrer l’aperçu du travail de l’agent à droite d’une conversation d’Alfred | Panneau de droite | Vue de conversation : un `Drawer` du module |
+| Garder sous les yeux des terminaux, des journaux, des sorties | Zone du bas | Zone `bottom` du `Workspace` de la page, un onglet chacun, `display="fixed"` |
+| Créer, renommer, inviter : six champs au plus | Fenêtre | Fenêtre de formulaire, ouverte par une `Action` |
+| Confirmer une action irréversible | Fenêtre | `Action` `danger` ou `confirm`, ou `useConfirm` |
+| Voir un contenu ou faire un choix sans quitter la page | Fenêtre | `Modal`, pied « Annuler » puis l’action |
+| Garder un élément à côté pendant un autre travail (journal, console) | Fenêtre | Une page seule, dans sa fenêtre du système |
+| Dire le résultat d’une action, quand il ne se voit pas à l’écran | Messages | Toast, gardé au centre de notifications |
+| Signaler un événement de fond (un import fini, un ticket assigné) | Messages | Notification, sous la cloche |
+| Une préférence du module, qui change rarement | Réglages | Page des Réglages : `Page` sans `width`, `PageSection`, réglages appliqués tout de suite |
+<!-- coquille:repartir:fin -->
 
 Le contenu garde ce qui reste, sur toute la largeur. Une page composée tient ses informations clés sur un écran : une fenêtre de 1440 × 900, panneau ouvert (la page y a 928 × 862 px). Une colonne étroite centrée ne sert qu’à lire un texte (`DetailPage`, `width="text"`) ou à converser (`ChatPage`).
 
 **Exemple : une base documentaire** (des PDF indexés, des questions en langage courant). À ne pas faire : une `Page` de 760 px qui empile « Poser une question », des questions d’exemple, une zone de dépôt, la liste des documents et la réponse. À faire : une responsabilité par zone.
 - Onglet « Questions », le premier : une `ChatPage`. On pose une question en bas, on lit la réponse et ses sources dans le relevé ; les questions d’exemple sont dans l’état vide du relevé (`suggestions` de l’`EmptyState`).
 - Panneau de droite de « Questions » : un clic sur une source l’ouvre là, avec le passage cité puis le PDF à la page citée (`DocumentViewer` avec `page`). Les sources d’une réponse sont des puces (`SourceList`, dans `sources` de `ChatMessage`). Le relevé reste visible à côté.
-- Onglet « Documents » : une `ListPage` (nom, état, pages, date d’ajout ; recherche, filtre d’état), « Ajouter des PDF » en action principale de l’en-tête, le document sélectionné dans son panneau de droite (état, passages, « Ouvrir », « Relancer l’indexation », « Supprimer »).
+- Onglet « Documents » : une `ListPage` (nom, état, pages, date d’ajout ; recherche, filtre d’état), « Ajouter des PDF » en action principale, à droite du bandeau, le document sélectionné dans son panneau de droite (état, passages, « Ouvrir », « Relancer l’indexation », « Supprimer »).
 - Toute la page, dans les deux onglets : un PDF glissé depuis le Finder s’ajoute aux documents (`useFileDrop`, et `isDraggingFiles` de la `ListPage` ou de la `ChatPage`).
 
 PLACEMENT.md, section 11.4, détaille ce cas ; la recette `KnowledgeBase` le montre en entier.
@@ -125,7 +149,7 @@ Une recette est écrite pour la coquille de socle-ui (`AppShell`). Dans Alfred, 
 |---|---|
 | Onglet fixe : une vue de la barre du haut (`views`) | Un onglet fixe de la section : une page par vue (`place_page`, `kind: "tab"`) |
 | Onglet ouvert : un élément ouvert en entier (vue fermable) | `views.open({ id, label, params })` ; la page lit `usePageContext()?.view` |
-| Barre du haut : les actions de la page (`ActionBar` zone `topbar`) | `useTopBarActions` ; une `ListPage` garde ses actions dans son en-tête |
+| Barre du haut : les actions de la page (`ActionBar` zone `topbar`) | `actions` du gabarit : Actualiser monte dans la barre du haut, les autres vont à droite du bandeau (D-575) ; `useTopBarActions` seulement pour une page sans `ListPage` ni `Page` |
 | Panneau de droite : la vue détail (`detail`, un `Drawer`) | La page du panneau (`kind: "panel"`) : un `Drawer` à sa racine, qui lit `useSelection()` ; la page publie sa sélection (`shell.publish`) |
 | Le panneau ouvert par la page (`isDetailOpen`) | `shell.setPanelVisible(true)` ; la largeur (`detailWidth`, `detailExpandable`) reste le choix de l’utilisateur |
 | Sous-entrées de la sidebar : naviguer par objet (`children` de `Sidebar.Item`) | `menu.setEntries` (SDK.md, section 8) |
@@ -180,9 +204,9 @@ La zone fixe la forme. La page ne choisit rien :
 
 | Zone | Où | Action `primary` | Icônes visibles | Reste |
 |---|---|---|---|---|
-| `topbar` | `useTopBarActions` (barre du haut d’Alfred) | Première icône ; sans icône, bouton à texte | 3, puis selon la place | « … » |
-| `header` | `actions` de `ListPage` et de `DetailPage` | Bouton à texte, à droite | 3 | « … » |
-| `toolbar` | `actions` de `Page`, actions groupées d’une sélection | Bouton à texte, à droite | 3 | « … » |
+| `topbar` | Actualiser (`kind: "refresh"`) remis par `ListPage` ou `Page` ; `useTopBarActions` pour une page sans ces gabarits | Première icône ; sans icône, bouton à texte | 3, puis selon la place | « … » |
+| `toolbar` (à droite du bandeau) | `actions` de `ListPage` et de `Page`, actions groupées d’une sélection | Bouton à texte, à droite | 3 | « … » |
+| `header` | `actions` de `DetailPage` | Bouton à texte, à droite | 3 | « … » |
 | `section` | `actions` de `PageSection`, en-tête et sections de `Drawer` | Bouton secondaire `sm` | 2 | « … » |
 | `row` | `rowActions` de `ListPage`, actions d’un nœud de `TreeView` | Sans effet | 1 | « … » |
 | `empty` | État vide | Bouton à texte, seul | 0 | rien |
@@ -192,7 +216,7 @@ La zone fixe la forme. La page ne choisit rien :
 - Les gabarits ne notifient pas l’échec d’une action : passer `onActionError={notifyActionError}` (de `@alfred/sdk`) à `ListPage`, `DetailPage` et `Drawer`. Alfred affiche « « Supprimer » n’a pas abouti » avec la cause. `onActionDone` sert à recharger les données.
 - Après une écriture qui réussit, notifier seulement si le résultat ne se voit pas : `shell.notify({ title: "Tâche supprimée", tone: "success" })`.
 
-**Barre du haut.** `useTopBarActions(actions)` de `@alfred/sdk` place des actions de la page dans la barre du haut d’Alfred (zone `topbar`). Elle confirme une action `danger` ou `confirm`, montre l’attente et notifie l’échec. À réserver à une `Page` composée, qui n’a pas d’en-tête ; une `ListPage` ou une `DetailPage` garde ses actions dans son en-tête. Un panneau n’en a pas. `useTopBarSummary` est retiré (D-253) : il reste pour les pages anciennes et ne fait rien ; ne plus l’écrire.
+**Barre du haut.** `useTopBarActions(actions)` de `@alfred/sdk` place des actions de la page dans la barre du haut d’Alfred (zone `topbar`). Elle confirme une action `danger` ou `confirm`, montre l’attente et notifie l’échec. Avec `ListPage` et `Page`, ne l’écris pas : passe les `actions` au gabarit ; il monte Actualiser et range les autres à droite de son bandeau (socle-ui D-561, D-575). Le hook sert seulement à une page sans ces gabarits ; une `DetailPage` garde ses actions dans son en-tête, un panneau garde les siennes. `useTopBarSummary` est retiré (D-253) : il reste pour les pages anciennes et ne fait rien ; ne plus l’écrire.
 
 ## 5. `ListPage` — une collection
 
@@ -219,7 +243,7 @@ La zone fixe la forme. La page ne choisit rien :
 
 | Option | Rôle |
 |---|---|
-| `title`, `description` | En-tête de la page. |
+| `title`, `description` | Nom et phrase de la liste. Pas d’en-tête : le titre affiché est celui de la barre du haut, la description ne s’affiche pas (D-561). |
 | `rows` | Lignes, chacune avec un `id` texte. `undefined` pendant le premier chargement. |
 | `columns` | `{ id, label, value?, sortable?, type, statuses, currency, decimals, durationUnit }` : `id` est lu dans la ligne, sauf si `value(row)` est donné ; le `type` décide du format, de l’alignement, de la largeur et du tri (section 11). |
 | `layout`, `item` | `"list"` quand chaque élément se lit seul ; `"grid"` pour des vignettes, quand on reconnaît les éléments à leur image (recette `Catalog`) ; `item: { title, subtitle, meta, status }` nomme les colonnes de chaque pièce. |
@@ -227,7 +251,7 @@ La zone fixe la forme. La page ne choisit rien :
 | `advanceOnRemove` | File de tri : quand la ligne sélectionnée quitte `rows` (traitée), la sélection passe à la suivante à l’écran (recette `TriageQueue`). |
 | `search` | Recherche dans la barre (vrai par défaut). `{ label: "les tâches", text: (row) => … }`. Sans casse ni accents, chaque mot doit apparaître. |
 | `filters` | Trois au plus : `{ id, label, allLabel, options: [{ id, label }], value?: (row) => clé }`. |
-| `actions`, `rowActions` | Actions de la page (zone `header`) et d’une ligne (zone `row`). L’action `primary` revient dans l’état vide. |
+| `actions`, `rowActions` | Actions de la collection, à droite du bandeau (Actualiser, `kind: "refresh"`, monte dans la barre du haut ; D-575), et d’une ligne (zone `row`). L’action `primary` revient dans l’état vide. |
 | `selectionMode="multiple"`, `selectionActions` | Cases à cocher et actions groupées sur la sélection. |
 | `selectedId`, `onSelect`, `onOpen` | Sélection (clic, flèches) et ouverture (double-clic, Entrée). |
 | `pagination` | `{ mode: "more" \| "pages", pageSize }` ; « Afficher plus » de 50 par défaut. |
@@ -238,6 +262,7 @@ La zone fixe la forme. La page ne choisit rien :
 | `storageId` | Clé de mémorisation des filtres et du tri. |
 
 - Pas de rendu de cellule libre, pas de largeur de colonne : le type décide.
+- Une ligne par élément (socle-ui D-646) : la précision d’un élément suit son nom, en plus pâle, et se coupe la première ; le texte entier est dans l’infobulle. `ListPage` le fait seule. Hors d’elle, `List` et `Table` aussi ; deux lignes seulement si l’utilisateur le demande (`lines="two"` sur `List`, `rowDescriptionPlacement="below"` sur `Table`).
 - Pas de bouton « Actualiser » automatique : une `Action` avec l’icône `RefreshCw` si les données changent hors d’Alfred.
 - Une ligne sélectionnée se publie pour le panneau : `onSelect={(row) => { setChoisie(row?.id ?? null); void shell.publish(row?.id ?? null); }}`.
 
@@ -379,7 +404,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 2.19.1
+### Catalogue de socle-ui 2.20.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -962,12 +987,12 @@ Une page écrite avant socle-ui ne compile plus : `@alfred/ui` est refusée. La 
 - [ ] Chaque chose est à sa place selon PLACEMENT.md (entrée du menu, onglet, panneau, fenêtre, action, message) ; un doute a été posé en question à l’utilisateur.
 - [ ] La page part de la recette la plus proche (section 2, « Partir d’une recette ») ; sa capture ressemble à celle de la recette.
 - [ ] Le gabarit correspond à ce que la page montre (section 2) ; `Page` seulement si aucun ne convient.
-- [ ] Vue d’ensemble (règle 11) : un usage par onglet ; les actions dans la barre du haut ou l’en-tête ; l’élément sélectionné au panneau ; le contenu sur toute la largeur ; les blocs courts côte à côte (`PageGrid`) ; aucun bloc qui ne porte qu’une action ; les exemples dans l’état vide.
+- [ ] Vue d’ensemble (règle 11) : un usage par onglet ; les filtres et les actions du contenu dans le bandeau, Actualiser dans la barre du haut ; l’élément sélectionné au panneau ; le contenu sur toute la largeur ; les blocs courts côte à côte (`PageGrid`) ; aucun bloc qui ne porte qu’une action ; les exemples dans l’état vide.
 - [ ] Chaque composant vient du catalogue (section 8), sous son nom actuel ; sa spec a été lue.
 - [ ] `check` rend `"ok": true`, sans remarque `design`, sans avertissement `designWarnings` ni remarque `review`, sauf ce que demande une préférence de l’utilisateur (`designPreferences`).
 - [ ] Toutes les actions sont des `Action` avec `id` et `onPress` ; une seule `primary` par zone ; une icône pour chaque action courante ; `danger` avec un `confirm` qui nomme l’objet.
 - [ ] `onActionError={notifyActionError}` sur chaque gabarit qui porte des actions.
-- [ ] Une page qui reçoit des fichiers : ajout par l’en-tête (`files.pick`) ou dépôt sur la page (`useFileDrop`, `isDraggingFiles` sur le gabarit) ; aucun bloc de dépôt.
+- [ ] Une page qui reçoit des fichiers : ajout par une action du gabarit (`files.pick`) ou dépôt sur la page (`useFileDrop`, `isDraggingFiles` sur le gabarit) ; aucun bloc de dépôt.
 - [ ] Les colonnes et les champs ont le bon `type` ; les états ont un `StatusMap` partagé.
 - [ ] Le panneau lit `useSelection()` ; la page publie sa sélection ; le panneau n’existe pas sans sélection. Une écriture dans la base appelle `announceChange()` ; une écriture chez un service déclare `touches` ou `entity`.
 - [ ] Une donnée d’un service vient d’un état (`useAlfredState`) avec un `maxAge` métier ; aucune fonction appelée à l’ouverture ; une lecture en échec se voit dans son bloc.

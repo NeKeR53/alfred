@@ -604,6 +604,30 @@ export const useAgents = create<AgentState>((set, get) => {
       void startTurn(id, next.message, next.id).catch(() => undefined);
       return;
     }
+    // `alfred verify` obligatoire : une page modifiée dans ce tour sans vérification réussie renvoie l’agent au travail
+    // (`verify_gate.rs`). Pas quand l’agent attend une réponse de l’utilisateur ; trois relances au plus par demande.
+    if (status === "done" && !question) {
+      const gate = await invoke<{ text: string | null }>("agents.verifyGate.gate", { conversation: id }).catch(
+        // Une erreur laisse le tour finir : l’encart « Non vérifié » reste le dernier rempart, et la console le dit.
+        (error: unknown) => console.error("verify obligatoire", error),
+      );
+      if (gate?.text && (get().runtime[id]?.status ?? "idle") === "idle") {
+        const text = messages().agent.store.verifyGateText;
+        void startTurn(id, {
+          text,
+          attachments: [],
+          contexts: [
+            {
+              id: `verify-${Date.now()}`,
+              title: messages().agent.store.verifyGateTitle,
+              text: gate.text,
+              hidden: true,
+            },
+          ],
+        }).catch(() => undefined);
+        return;
+      }
+    }
     // La réponse à une demande dictée est lue, si la voix le prévoit ; un tour suivant dicté la coupera. Lue au fil
     // de l’eau pendant le tour, il ne reste qu’à dire la fin ; arrivée d’un bloc, elle est lue entière.
     const streamed = finished ? finishReading(id, finished, status) : false;
@@ -1248,7 +1272,13 @@ export const useAgents = create<AgentState>((set, get) => {
     const opening = ensureSession(current(id) ?? conversation, turn.id);
     opening.catch(() => undefined);
     // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit.
-    const start = await startSnapshot();
+    // État du code au début de la demande : à la fin, `alfred verify` est exigé pour chaque page modifiée.
+    const [start] = await Promise.all([
+      startSnapshot(),
+      invoke("agents.verifyGate.begin", { conversation: id }).catch((error: unknown) =>
+        console.error("verify obligatoire", error),
+      ),
+    ]);
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await opening;

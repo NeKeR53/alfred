@@ -90,6 +90,8 @@ export const agent: typeof reference = {
     systemAwaitsAnswer: (title: string) => `${title}: espero su respuesta`,
     systemAwaitsApproval: (title: string) => `${title}: espero su autorización`,
     systemError: (title: string) => `${title}: me he detenido por un error`,
+    verifyGateTitle: "Verificación obligatoria",
+    verifyGateText: "Alfred reenvía al agente: una página modificada debe pasar `alfred verify`.",
     systemDone: (title: string) => `${title}: hecho`,
     analysisTitle: "Análisis / salida de herramienta",
     sendStopped: "El envío se detuvo mientras se abría la sesión.",

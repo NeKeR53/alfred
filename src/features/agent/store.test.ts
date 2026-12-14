@@ -273,6 +273,37 @@ describe("conversation d’agent · un tour", () => {
     expect(conversation(id).turns.map((turn) => turn.status)).toEqual(["done", "done"]);
   });
 
+  it("verify obligatoire : une page modifiée sans « Vérifié » renvoie l’agent au travail, avec la consigne d’Alfred", async () => {
+    const gates = ["Vérification obligatoire : lance `alfred verify factures/factures`.", null];
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "agents.verifyGate.gate") {
+        commands.push([command, args]);
+        return { text: gates.shift() ?? null };
+      }
+      return base(command, args);
+    });
+    const id = start();
+    await useAgents.getState().send(id, message("Crée la page Factures"));
+    sessions[0].emit({ type: "message", itemId: "m1", content: "C’est fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    // La coquille relance l’agent : un tour de plus, avec la consigne en contexte caché.
+    await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
+    expect(called("agents.verifyGate.begin")).toEqual([{ conversation: id }, { conversation: id }]);
+    expect(lastTurn(id).user.contexts[0]).toMatchObject({
+      hidden: true,
+      text: expect.stringContaining("alfred verify"),
+    });
+    await vi.waitFor(() => expect(sessions[0].session.send).toHaveBeenCalledTimes(2));
+    expect(sessions[0].session.send.mock.calls[1][0]).toContain("lance `alfred verify factures/factures`");
+    sessions[0].emit({ type: "message", itemId: "m2", content: "Vérifié : …", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    // Vérifié : plus de relance.
+    expect(conversation(id).turns).toHaveLength(2);
+    expect(called("agents.verifyGate.gate")).toHaveLength(2);
+  });
+
   it("met en file un message écrit pendant que l’agent répond et l’envoie à la fin du tour", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));
