@@ -496,13 +496,25 @@ fn forget(state: &AppState, handle: &str) {
 
 /// Ouvre une session et rend sa poignée.
 pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppResult<Value> {
-    let provider: Provider = arg(args, "provider")?;
+    let mut provider: Provider = arg(args, "provider")?;
     let mut options: StartOptions = serde_json::from_value(args.clone())
         .map_err(|error| AppError::new(format!("Options d’agent invalides : {error}")))?;
     options.validate()?;
     // Module secret : ni la conversation qu’il a lancée, ni son appel unique ne s’ouvrent sur un modèle public.
     // Le périmètre compte aussi les fonctions d’autres modules accordées à la conversation.
     let scope = options.conversation.as_deref().and_then(|conversation| crate::agent_tools::scope_of(state, conversation));
+    // Conversation d’une page : ce que son module impose (autorisation, harnais, modèle, effort) passe devant le
+    // choix de l’interface ; une autorisation plus large n’est prise qu’avec l’accord de l’utilisateur.
+    if let (false, Some(scope)) = (options.one_shot, &scope) {
+        crate::module_agent::apply(
+            state,
+            &scope.module,
+            &mut provider,
+            &mut options.model,
+            &mut options.effort,
+            &mut options.autonomy,
+        )?;
+    }
     let granted = scope.iter().flat_map(|scope| {
         std::iter::once(scope.module.clone())
             .chain(scope.functions.iter().filter_map(|reference| reference.split_once('/').map(|(module, _)| module.to_string())))

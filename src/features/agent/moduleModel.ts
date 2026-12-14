@@ -1,21 +1,29 @@
 /**
  * Modèle réglé pour un module : le harnais, le modèle et l’effort de ses pages agent et de ses appels au modèle
- * (`ai.oneShot`, `ai.startAgent`), en place de « Pages et fonctions » (Réglages → Agent). Préférence
- * `agents.module.<module>`. Un module secret n’a que des modèles secrets (`ai_secret.rs`) : la règle passe par
+ * (`ai.oneShot`, `ai.startAgent`), en place de « Pages et fonctions » (Réglages → Agent), et l’autorisation de
+ * l’agent de ses pages. Préférence `agents.module.<module>` : `{ provider?, model?, effort?, autonomy? }`. Un module secret n’a que des modèles secrets (`ai_secret.rs`) : la règle passe par
  * `ModuleRule`, et le cœur la vérifie de nouveau à l’ouverture de chaque session.
  */
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { invoke } from "../../lib/native";
 import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/secret";
+import type { Autonomy } from "./harness/types";
 import type { ModuleRule } from "./pageModel";
 import type { ModelChoice } from "./panel/agentPreferences";
 
 export const moduleModelKey = (module: string) => `agents.module.${module}`;
 
+/** Ce qui est gardé dans `agents.module.<module>`. */
+interface Stored extends Partial<ModelChoice> {
+  autonomy?: Autonomy;
+}
+
 interface ModuleModelsState {
   /** Choix lus, par module ; `null` : « Comme les pages ». */
   values: Record<string, ModelChoice | null>;
+  /** Autorisation de l’agent des pages, par module ; `null` : celle que prévoit la page. */
+  autonomies: Record<string, Autonomy | null>;
   /** Lecture en échec, par module : dite à l’écran, jamais prise pour « Comme les pages ». */
   errors: Record<string, string>;
   load: (module: string) => Promise<ModelChoice | null>;
@@ -23,12 +31,26 @@ interface ModuleModelsState {
   refresh: (module: string) => void;
   /** Enregistre aussitôt ; un échec remet la valeur précédente et remonte l’erreur. */
   save: (module: string, value: ModelChoice | null) => Promise<void>;
+  /** Enregistre l’autorisation, avec le modèle ; un échec remet la valeur précédente et remonte l’erreur. */
+  saveAutonomy: (module: string, autonomy: Autonomy | null) => Promise<void>;
+}
+
+/** Le choix du modèle et l’autorisation d’une valeur lue ; un ancien choix sans autorisation reste valable. */
+function split(value: Stored | null | undefined): { choice: ModelChoice | null; autonomy: Autonomy | null } {
+  const { autonomy, ...choice } = value ?? {};
+  return { choice: choice.provider ? (choice as ModelChoice) : null, autonomy: autonomy ?? null };
+}
+
+function joined(choice: ModelChoice | null, autonomy: Autonomy | null): Stored | null {
+  if (!choice && !autonomy) return null;
+  return { ...(choice ?? {}), ...(autonomy ? { autonomy } : {}) };
 }
 
 const reading = new Map<string, Promise<ModelChoice | null>>();
 
 export const useModuleModels = create<ModuleModelsState>((set, get) => ({
   values: {},
+  autonomies: {},
   errors: {},
   refresh(module) {
     get()
@@ -46,10 +68,14 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
       const key = moduleModelKey(module);
       pending = invoke<Record<string, unknown>>("settings.getMany", { keys: [key] })
         .then((read) => {
-          const value = (read?.[key] as ModelChoice | null | undefined) ?? null;
+          const { choice, autonomy } = split(read?.[key] as Stored | null | undefined);
           const { [module]: _failed, ...errors } = get().errors;
-          set({ values: { ...get().values, [module]: value }, errors });
-          return value;
+          set({
+            values: { ...get().values, [module]: choice },
+            autonomies: { ...get().autonomies, [module]: autonomy },
+            errors,
+          });
+          return choice;
         })
         .finally(() => reading.delete(module));
       reading.set(module, pending);
@@ -60,9 +86,25 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
     const previous = get().values[module] ?? null;
     set({ values: { ...get().values, [module]: value } });
     try {
-      await invoke("settings.set", { key: moduleModelKey(module), value });
+      await invoke("settings.set", {
+        key: moduleModelKey(module),
+        value: joined(value, get().autonomies[module] ?? null),
+      });
     } catch (error) {
       set({ values: { ...get().values, [module]: previous } });
+      throw error;
+    }
+  },
+  async saveAutonomy(module, autonomy) {
+    const previous = get().autonomies[module] ?? null;
+    set({ autonomies: { ...get().autonomies, [module]: autonomy } });
+    try {
+      await invoke("settings.set", {
+        key: moduleModelKey(module),
+        value: joined(get().values[module] ?? null, autonomy),
+      });
+    } catch (error) {
+      set({ autonomies: { ...get().autonomies, [module]: previous } });
       throw error;
     }
   },

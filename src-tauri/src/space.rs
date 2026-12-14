@@ -165,6 +165,10 @@ pub struct ModuleManifest {
     /// que soit le poste qui l’installe. Vide ou `public` : aucune contrainte.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub confidentiality: String,
+    /// Agent des pages imposé par le créateur : autorisation, harnais, modèle, effort (`module_agent`). Il passe
+    /// devant le choix de l’utilisateur ; une autorisation plus large attend son accord.
+    #[serde(skip_serializing_if = "crate::module_agent::ModuleAgent::is_empty")]
+    pub agent: crate::module_agent::ModuleAgent,
 }
 
 /// Une capacité d’IA dont un module a besoin (`ai` de `module.json`).
@@ -1006,6 +1010,9 @@ pub struct ModuleSummary {
     pub setup: Option<SetupDecl>,
     /// Tables partagées en équipe (`sync.tables`).
     pub sync: Vec<String>,
+    /// Agent des pages imposé par le module (`agent` de `module.json`) ; absent : rien d’imposé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::module_agent::ModuleAgent>,
     /// Empreinte du code du module (chemins, tailles, dates de ses fichiers) : ses pages ne se rechargent que
     /// quand elle change, pas quand le menu ou un autre module change.
     pub code: String,
@@ -1140,6 +1147,7 @@ fn summaries(modules: &[ModuleManifest], hidden: &dyn Fn(&str) -> bool, code: im
             schedules: module.schedules.clone(),
             setup: module.setup.clone(),
             sync: module.sync.tables.clone(),
+            agent: (!module.agent.is_empty()).then(|| module.agent.clone()),
             code: code(&module.id),
         })
         .collect()
@@ -1877,6 +1885,9 @@ impl Space {
                 problems.push(Problem { module: module.id.clone(), message });
             }
             for message in crate::skill_modules::problems(module) {
+                problems.push(Problem { module: module.id.clone(), message });
+            }
+            for message in crate::module_agent::problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }
