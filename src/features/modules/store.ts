@@ -117,6 +117,8 @@ export interface ModuleCli {
   state: "ok" | "missing" | "outdated" | "unknownVersion";
   /** Commande d’installation pour ce système ; Alfred ne la lance jamais. */
   install: string | null;
+  /** Commandes d’installation déclarées, par système (`mac`, `windows`, `linux`). */
+  installs: Record<string, string>;
   allow: string[];
   fromSkill: boolean;
 }

@@ -27,7 +27,7 @@ import { useModuleSetup } from "../../setup/useModuleSetup";
 import { errorMessage } from "../api";
 import { useModuleContentSections } from "../ModuleContents";
 import { moduleActions, useModules } from "../store";
-import { useModuleCliSection } from "./ModuleCliSection";
+import { useModuleCliUsageSection } from "./ModuleCliSection";
 
 const NO_MODULES: ModuleSummary[] = [];
 
@@ -178,7 +178,7 @@ export function useModulePageSections(moduleId: string): SettingsSection[] {
   const features = useModuleFeaturesSection(moduleId);
   const setup = useModuleSetupSection(moduleId);
   const folders = useModuleFoldersSection(moduleId);
-  const cli = useModuleCliSection(moduleId);
+  const cli = useModuleCliUsageSection(moduleId);
   const content = useModuleContent(moduleId);
   if (content.editing) return content.editing;
   // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
