@@ -21,6 +21,7 @@ use crate::state::AppState;
 pub const MAX_RELANCES: u8 = 3;
 
 /// Ce qu’un tour a trouvé en commençant.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Turn {
     space: String,
     /// Empreinte du code de chaque module (`code_fingerprint`).
@@ -83,8 +84,15 @@ fn module_prints(space: &Space) -> HashMap<String, String> {
 /// ne le remet pas à zéro.
 pub fn begin(space: &Space, conversation: &str) {
     let root = space.root.to_string_lossy().into_owned();
+    // Pages encore à vérifier d’une demande précédente : un message mis en file pendant le travail, ou la réponse à
+    // une question finale, ouvre un nouveau tour avant la relance. L’état de départ est gardé, pour que la fin de ce
+    // tour exige toujours leur `verify`.
+    let carried = !pending(space, conversation).is_empty();
     let Ok(mut turns) = turns().lock() else { return };
-    if let Some(turn) = turns.get_mut(conversation).filter(|turn| turn.follow_up && turn.space == root) {
+    if let Some(turn) = turns.get_mut(conversation).filter(|turn| turn.space == root && (turn.follow_up || carried)) {
+        if !turn.follow_up {
+            turn.relances = 0;
+        }
         turn.follow_up = false;
         return;
     }
@@ -198,10 +206,50 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
         begin(&space, &conversation);
         Ok(Value::Null)
     };
-    match command {
-        "agents.verifyGate.begin" => Some(run(false)),
-        "agents.verifyGate.gate" => Some(run(true)),
-        _ => None,
+    let gate_it = match command {
+        "agents.verifyGate.begin" => false,
+        "agents.verifyGate.gate" => true,
+        _ => return None,
+    };
+    let file = state.data_dir.join("verify-gate.json");
+    restore(&file);
+    let result = run(gate_it);
+    save(&file);
+    Some(result)
+}
+
+/// Ce que la vérification obligatoire attend survit à un redémarrage d’Alfred (`pnpm tauri dev` relance le binaire à
+/// chaque modification) : sinon une page modifiée juste avant serait oubliée.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Stored {
+    turns: HashMap<String, Turn>,
+    verified: HashMap<String, (String, bool)>,
+}
+
+fn restore(file: &std::path::Path) {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        let Some(stored) = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok()) else { return };
+        if let Ok(mut turns) = turns().lock() {
+            for (id, turn) in stored.turns {
+                turns.entry(id).or_insert(turn);
+            }
+        }
+        if let Ok(mut verified) = verified().lock() {
+            for (key, value) in stored.verified {
+                verified.entry(key).or_insert(value);
+            }
+        }
+    });
+}
+
+fn save(file: &std::path::Path) {
+    let stored = Stored {
+        turns: turns().lock().map(|turns| turns.clone()).unwrap_or_default(),
+        verified: verified().lock().map(|verified| verified.clone()).unwrap_or_default(),
+    };
+    if let Ok(bytes) = serde_json::to_vec(&stored) {
+        let _ = std::fs::write(file, bytes);
     }
 }
 
@@ -251,7 +299,19 @@ mod tests {
         assert!(gate(&space, "c1").is_some(), "verify sur un code plus ancien");
 
         // Trois relances au plus par demande : ensuite, le tour s’arrête.
+        begin(&space, "c1");
         assert_eq!(gate(&space, "c1"), None);
         assert_eq!(pending(&space, "c1").len(), 1, "la page reste à vérifier : l’encart le dit");
+
+        // Un nouveau message de l’utilisateur (file d’attente, réponse à une question) ne fait pas oublier la page :
+        // la demande suivante la réclame encore, avec trois nouvelles relances.
+        begin(&space, "c1");
+        assert!(gate(&space, "c1").expect("relance").contains("Relance 1 sur 3"));
+        begin(&space, "c1");
+        record(&space, &reference, &crate::space::code_fingerprint(&space.module_dir(module)), true);
+        assert_eq!(gate(&space, "c1"), None);
+        // Tout est vérifié : la demande suivante repart de l’état du moment.
+        begin(&space, "c1");
+        assert_eq!(gate(&space, "c1"), None);
     }
 }
