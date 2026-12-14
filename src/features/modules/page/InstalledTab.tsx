@@ -586,7 +586,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             return {
               id: need.key,
               title: need.label,
-              // Le statut d’un élément de `List` se place sur sa deuxième ligne : elle nomme le service relié.
+              // Le sous-titre nomme le service relié ; le statut suit, sur la même ligne (socle-ui D-645).
               subtitle: client ? client.label || client.id : m.noService,
               status: client ? ACCOUNT_STATUS[client.status] : { label: m.toLink, tone: "pending" as const },
             };
