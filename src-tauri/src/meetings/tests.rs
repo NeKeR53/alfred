@@ -81,7 +81,7 @@ async fn a_missing_transcriber_is_told_not_hidden() {
 }
 
 fn voice(id: &str, name: &str, embedding: Vec<f32>) -> store::Voice {
-    store::Voice { id: id.into(), name: name.into(), embedding, samples: 1 }
+    store::Voice { id: id.into(), name: name.into(), embedding, samples: 1, source_meeting: None, source_speaker: None }
 }
 
 #[test]
@@ -161,12 +161,62 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
     assert_eq!(meeting["speakers"][0]["name"], "Locuteur 1");
     let voices = voices(&state).unwrap();
     assert_eq!(voices.as_array().unwrap().len(), 1);
-    // Nommer à nouveau « marie » complète la même voix.
+    // Nommer à nouveau « marie » garde la même voix, et son empreinte devient celle de ce locuteur : le dernier
+    // nommage fait foi, sans moyenne.
     name_speaker(&state, second, 1, "marie", true).unwrap();
-    assert_eq!(store::voices(&db(&state).unwrap()).unwrap()[0].samples, 2);
+    let stored = store::voices(&db(&state).unwrap()).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].samples, 2);
+    assert_eq!(stored[0].id, voices[0]["id"].as_str().unwrap());
+    assert!(diarize::cluster::cosine(&stored[0].embedding, &[0.95, 0.05, 0.12]) > 0.9999, "{:?}", stored[0].embedding);
+    assert_eq!((stored[0].source_meeting.as_deref(), stored[0].source_speaker), (Some(second), Some(1)));
     store::forget_voice(&db(&state).unwrap(), voices[0]["id"].as_str().unwrap()).unwrap();
     apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), Names::Fresh, true).unwrap();
     assert_eq!(get(&state, second).unwrap()["speakers"][1]["name"], "Locuteur 2");
+}
+
+/// Une voix nommée pendant l’enregistrement prend, à la fin, l’empreinte finale de son locuteur (plus sûre que celle
+/// du direct). Nommée ensuite dans une réunion plus récente, elle prend celle-là ; relancer la séparation de la
+/// première réunion ne l’écrase pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_overwrite_a_newer_naming() {
+    let (_dir, state) = state();
+    let older = "20261211-090000-111111";
+    let newer = "20261212-090000-222222";
+    for id in [older, newer] {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, id, 0, 5_000, "Bonjour.").unwrap();
+        store::add_segment(&db, id, 5_000, 10_000, "Réponse.").unwrap();
+        std::fs::create_dir_all(dir(&state, id)).unwrap();
+    }
+    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let two = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![a, b] };
+    let stored = || store::voices(&db(&state).unwrap()).unwrap().remove(0);
+    // En direct : Marie est nommée sur une empreinte prise tôt.
+    let live = vec![0.8, 0.6, 0.0];
+    apply_diarization(&state, older, &two(live.clone(), vec![0.0, 0.0, 1.0]), Names::KeepNumbers, false).unwrap();
+    name_speaker(&state, older, 0, "Marie", true).unwrap();
+    assert!(diarize::cluster::cosine(&stored().embedding, &live) > 0.9999);
+    // Séparation finale, renumérotée : Marie est le locuteur 2, avec une empreinte sur tout le son.
+    let last = vec![0.95, 0.31, 0.0];
+    apply_diarization(&state, older, &two(vec![0.0, 0.0, 1.0], last.clone()), Names::Inherit, true).unwrap();
+    let voice = stored();
+    assert!(diarize::cluster::cosine(&voice.embedding, &last) > 0.9999, "{:?}", voice.embedding);
+    assert_eq!((voice.source_meeting.as_deref(), voice.source_speaker, voice.samples), (Some(older), Some(1), 1));
+    let log = std::fs::read_to_string(dir(&state, older).join("separation.log")).unwrap();
+    assert!(log.contains("Empreinte de « Marie » remplacée (empreinte finale du locuteur 2)"), "{log}");
+    // Nommée de nouveau dans une réunion plus récente : cette empreinte fait foi.
+    let recent = vec![1.0, 0.0, 0.05];
+    apply_diarization(&state, newer, &two(recent.clone(), vec![0.0, 0.0, 1.0]), Names::Fresh, true).unwrap();
+    name_speaker(&state, newer, 0, "Marie", true).unwrap();
+    assert_eq!(stored().source_meeting.as_deref(), Some(newer));
+    // Relancer la vieille réunion garde le nom de Marie, mais pas son empreinte d’alors.
+    apply_diarization(&state, older, &two(vec![0.0, 0.0, 1.0], vec![0.9, 0.43, 0.0]), Names::Inherit, true).unwrap();
+    assert_eq!(get(&state, older).unwrap()["speakers"][1]["name"], "Marie");
+    let voice = stored();
+    assert!(diarize::cluster::cosine(&voice.embedding, &recent) > 0.9999, "{:?}", voice.embedding);
+    assert_eq!((voice.source_meeting.as_deref(), voice.source_speaker, voice.samples), (Some(newer), Some(0), 2));
 }
 
 /// Pendant l’enregistrement : une voix nommée garde son nom aux passes suivantes, une voix déjà enregistrée est

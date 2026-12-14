@@ -534,8 +534,48 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     store::replace_speakers(&mut db, id, &speakers, &assignments, finished)?;
     if finished {
         diarize::journal(&dir(state, id), &format!("Locuteurs enregistrés ({} sur {count}) : {}", speakers.len(), report.join(" ; ")));
+        refresh_named_voices(state, &db, id, &speakers)?;
     }
     Ok(())
+}
+
+/// À la fin de la séparation d’une réunion : une voix nommée en dernier dans cette réunion prend l’empreinte finale de
+/// son locuteur (sur tout le son, plus sûre que celle du direct, prise après quelques secondes). Une voix nommée depuis
+/// dans une autre réunion n’est pas touchée : relancer une vieille réunion n’écrase pas un nommage plus récent.
+fn refresh_named_voices(state: &AppState, db: &rusqlite::Connection, id: &str, speakers: &[store::Speaker]) -> AppResult<()> {
+    for mut voice in store::voices(db)?.into_iter().filter(|voice| voice.source_meeting.as_deref() == Some(id)) {
+        // Le locuteur qui porte la voix et a le plus parlé (une même voix peut être scindée en deux locuteurs).
+        let Some(speaker) = speakers
+            .iter()
+            .filter(|s| s.voice.as_deref() == Some(voice.id.as_str()) && !s.embedding.is_empty())
+            .max_by_key(|s| s.speech_ms)
+        else {
+            diarize::journal(&dir(state, id), &format!("Empreinte de « {} » gardée : aucun locuteur ne porte plus ce nom.", voice.name));
+            continue;
+        };
+        let mut embedding = speaker.embedding.clone();
+        diarize::cluster::normalize(&mut embedding);
+        diarize::journal(&dir(state, id), &replaced_line(&voice, &embedding, &format!("empreinte finale du locuteur {}", speaker.speaker + 1)));
+        voice.embedding = embedding;
+        voice.source_speaker = Some(speaker.speaker);
+        store::save_voice(db, &voice)?;
+    }
+    Ok(())
+}
+
+/// La ligne du journal d’un remplacement d’empreinte : la voix, l’ancienne source et la similarité entre l’ancienne
+/// empreinte et la nouvelle.
+fn replaced_line(voice: &store::Voice, embedding: &[f32], why: &str) -> String {
+    let source = match (&voice.source_meeting, voice.source_speaker) {
+        (Some(meeting), Some(speaker)) => format!("réunion {meeting}, locuteur {}", speaker + 1),
+        (Some(meeting), None) => format!("réunion {meeting}"),
+        _ => "inconnue (moyenne d’avant)".to_string(),
+    };
+    format!(
+        "Empreinte de « {} » remplacée ({why}) ; ancienne source : {source} ; similarité ancienne / nouvelle : {:.2}",
+        voice.name,
+        diarize::cluster::cosine(&voice.embedding, embedding)
+    )
 }
 
 /// Le nom proposé à un locuteur d’une nouvelle séparation, et la décision, pour le journal.
@@ -1096,22 +1136,29 @@ fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: 
         store::set_speaker(&db, id, speaker, None, None)?;
     } else if remember {
         let embedding = embedding.ok_or_else(|| AppError::new("Ce locuteur n’a pas d’empreinte de voix (séparation faite par un service distant) : son nom est gardé pour cette réunion seulement."))?;
+        // Le dernier nommage fait foi : l’empreinte de la voix devient celle de ce locuteur, sans moyenne avec les
+        // précédentes. Nommer de nouveau dans une réunion récente corrige une empreinte abîmée.
+        let mut embedding = embedding;
+        diarize::cluster::normalize(&mut embedding);
         let voices = store::voices(&db)?;
         let voice = match voices.into_iter().find(|voice| voice.name.to_lowercase() == name.to_lowercase()) {
             Some(mut voice) => {
-                let weight = voice.samples as f32;
-                let mut mean: Vec<f32> = voice.embedding.iter().zip(&embedding).map(|(a, b)| a * weight + b).collect();
-                diarize::cluster::normalize(&mut mean);
-                voice.embedding = mean;
+                diarize::journal(&dir(state, id), &replaced_line(&voice, &embedding, &format!("nommée sur le locuteur {}", speaker + 1)));
+                voice.embedding = embedding;
                 voice.samples += 1;
                 voice.name = name.to_string();
+                voice.source_meeting = Some(id.to_string());
+                voice.source_speaker = Some(speaker);
                 voice
             }
-            None => {
-                let mut embedding = embedding;
-                diarize::cluster::normalize(&mut embedding);
-                store::Voice { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), embedding, samples: 1 }
-            }
+            None => store::Voice {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: name.to_string(),
+                embedding,
+                samples: 1,
+                source_meeting: Some(id.to_string()),
+                source_speaker: Some(speaker),
+            },
         };
         store::save_voice(&db, &voice)?;
         store::set_speaker(&db, id, speaker, Some(name), Some(&voice.id))?;
