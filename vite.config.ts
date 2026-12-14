@@ -90,7 +90,22 @@ export default defineConfig({
   server: {
     port: 14730,
     strictPort: true,
-    watch: { ignored: ["**/src-tauri/**"] },
+    // Les worktrees des agents (`.claude/worktrees/<branche>`) sont des copies du dépôt : les surveiller faisait
+    // recharger l’app de développement à chaque branche créée, et leur `tsconfig.json` vidait le cache de Vite, qui
+    // recompilait ensuite chaque page à sa visite suivante.
+    watch: { ignored: ["**/src-tauri/**", "**/.claude/**"] },
+    // Les pages chargées à part (`lazy`) sont compilées dès le lancement de `pnpm tauri dev`, pas au premier clic :
+    // sans cela, la première visite de Plugins attendait la compilation de ses 27 fichiers par Babel et React Compiler
+    // (2 s sur Linux, 0,3 s pour Activité ; 30 ms et 4 ms une fois précompilées). `tauri dev` compile le cœur Rust
+    // pendant ce temps : la fenêtre s’ouvre sur des pages prêtes. Sans effet sur la release (`vite build`).
+    warmup: {
+      clientFiles: [
+        "./src/features/modules/page/ModulesView.tsx",
+        "./src/features/activity/ActivityPage.tsx",
+        "./src/shell/SettingsModal.tsx",
+        "./src/shell/welcome/Accueil.tsx",
+      ],
+    },
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
 });

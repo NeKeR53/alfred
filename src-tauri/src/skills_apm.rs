@@ -46,6 +46,11 @@ const PREVIOUS: &str = "apm-previous";
 const UPDATES_FILE: &str = "apm-updates.json";
 /// Une commande d’APM qui ne finit pas (réseau bloqué) est arrêtée.
 const TIMEOUT: Duration = Duration::from_secs(600);
+/// L’installation d’APM par uv (téléchargement de Python et d’apm-cli) : arrêtée passé ce délai.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Après l’arrêt d’un arbre, le temps laissé aux sorties pour se fermer : un descendant qui les garderait ouvertes ne
+/// retient pas la réponse.
+const DRAIN: Duration = Duration::from_secs(2);
 /// Vérification des mises à jour : une fois par jour au plus.
 const DAILY: Duration = Duration::from_secs(86_400);
 
@@ -90,14 +95,116 @@ fn home_for(state: &AppState, cwd: &Path) -> PathBuf {
         .unwrap_or_else(|| apm_home(state))
 }
 
+/// Version la plus ancienne d’APM dont Alfred connaît les commandes et le verrou.
+pub const APM_MINIMUM: &str = "0.40.0";
+/// Chemin d’APM réglé par l’utilisateur, dans les données d’Alfred.
+const PATH_FILE: &str = "program.txt";
+
+/// D’où vient l’APM utilisé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// Chemin réglé dans Alfred.
+    Configured,
+    /// APM installé sur le poste par l’utilisateur (PATH ou dossier habituel d’un installeur).
+    Desk,
+    /// APM installé par Alfred, pour lui seul (uv, dans ses données).
+    Alfred,
+}
+
+impl Origin {
+    fn key(self) -> &'static str {
+        match self {
+            Origin::Configured => "configured",
+            Origin::Desk => "desk",
+            Origin::Alfred => "alfred",
+        }
+    }
+}
+
+/// Dossiers où les installeurs d’APM posent `apm`, en plus du PATH : script officiel et uv/pipx (`~/.local/bin`),
+/// Homebrew, Scoop, et le dossier des programmes de l’utilisateur sous Windows.
+fn desk_dirs(windows: bool, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = env(if windows { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) {
+        dirs.push(home.join(".local").join("bin"));
+        dirs.push(home.join(".apm").join("bin"));
+        if windows {
+            dirs.push(home.join("scoop").join("shims"));
+        }
+    }
+    if windows {
+        if let Some(local) = env("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.push(local.join("Programs").join("apm"));
+            dirs.push(local.join("Programs").join("apm").join("bin"));
+            dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
+        }
+    } else {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    dirs
+}
+
+/// Choix de l’APM : le chemin réglé s’il existe, puis celui du poste (PATH, puis dossiers habituels), puis celui
+/// qu’Alfred a installé pour lui seul.
+fn locate(configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
+    if let Some(configured) = configured.filter(|file| file.is_file()) {
+        return Some((configured, Origin::Configured));
+    }
+    if let Some(found) = crate::python::env::find_program("apm", path, windows, extra) {
+        return Some((found, Origin::Desk));
+    }
+    own.is_file().then(|| (own.to_path_buf(), Origin::Alfred))
+}
+
+fn configured_path(state: &AppState) -> Option<PathBuf> {
+    let text = fs::read_to_string(tool_root(state).join(PATH_FILE)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| PathBuf::from(text))
+}
+
+fn own_program(state: &AppState) -> PathBuf {
+    tool_root(state).join("bin").join(if cfg!(windows) { "apm.exe" } else { "apm" })
+}
+
+fn located(state: &AppState) -> Option<(PathBuf, Origin)> {
+    let windows = cfg!(windows);
+    let extra = desk_dirs(windows, |name| std::env::var(name).ok());
+    locate(configured_path(state), crate::agents::search_path(), windows, &extra, &own_program(state))
+}
+
 /// Programme `apm` et ses premiers arguments. Les tests le remplacent par un faux (`testing::fake`).
 fn program(state: &AppState) -> Option<(PathBuf, Vec<String>)> {
     #[cfg(test)]
     if let Some(fake) = testing::fake_for(&state.data_dir) {
         return Some(fake);
     }
-    let bin = tool_root(state).join("bin").join(if cfg!(windows) { "apm.exe" } else { "apm" });
-    bin.is_file().then(|| (bin, Vec::new()))
+    located(state).map(|(bin, _)| (bin, Vec::new()))
+}
+
+/// Règle le chemin d’APM (vide : le retire). Le programme doit répondre à `--version`.
+fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
+    let file = tool_root(state).join(PATH_FILE);
+    let path = path.trim().trim_matches('"');
+    if path.is_empty() {
+        let _ = fs::remove_file(&file);
+        forget_version(state);
+        return Ok(json!({ "saved": false }));
+    }
+    let program = PathBuf::from(path);
+    if !program.is_file() {
+        return Err(AppError::new(format!("Aucun fichier à « {path} ». Donnez le chemin complet d’apm{}.", if cfg!(windows) { ".exe" } else { "" })));
+    }
+    let mut command = Command::new(&program);
+    command.arg("--version").env("NO_COLOR", "1");
+    let (status, stdout, stderr) = supervised(state, command, Duration::from_secs(30), "APM")?;
+    if !status.success() {
+        return Err(AppError::new(format!("Ce programme ne répond pas comme APM : {}", plain(&format!("{stdout}\n{stderr}")))));
+    }
+    fs::create_dir_all(tool_root(state))?;
+    fs::write(&file, path)?;
+    forget_version(state);
+    Ok(json!({ "saved": true }))
 }
 
 /// Résultat d’une commande d’APM.
@@ -160,36 +267,126 @@ fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
             }
         }
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+    let (status, stdout, stderr) = supervised(state, command, TIMEOUT, "APM")?;
+    let output = plain(&format!("{stdout}\n{stderr}"));
+    Ok(Run { ok: status.success(), output })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Processus d’APM et d’uv : délai, annulation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Annulations demandées : chaque « Annuler » l’avance d’un cran. Une commande partie avant un « Annuler » s’arrête,
+/// qu’elle tourne déjà ou qu’elle attende son tour (`exclusive`).
+/// Compté par dossier de données d’Alfred (une instance ; plusieurs en test).
+static CANCELS: std::sync::Mutex<BTreeMap<PathBuf, u64>> = std::sync::Mutex::new(BTreeMap::new());
+/// Processus d’APM et d’uv en cours, par numéro : « Annuler » arrête chacun avec tout son arbre.
+static RUNNING: std::sync::Mutex<Vec<(u64, PathBuf, crate::process_tree::OwnedProcess)>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    /// Compte des annulations au moment où la demande de la page est arrivée (`handle`). Hors d’une demande, le
+    /// compte est pris au lancement du processus.
+    static ASKED_AT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn cancels(data_dir: &Path) -> u64 {
+    CANCELS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(data_dir).copied().unwrap_or(0)
+}
+
+fn cancelled_error() -> AppError {
+    AppError::with_detail("Annulé : APM a été arrêté. Rien n’a changé dans l’espace de travail.", json!({ "cancelled": true }))
+}
+
+/// Arrête toute commande d’APM ou d’uv en cours ou en attente, avec ses descendants.
+fn cancel(data_dir: &Path) -> usize {
+    *CANCELS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(data_dir.to_path_buf()).or_default() += 1;
+    let stopped: Vec<_> = {
+        let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (mine, others) = std::mem::take(&mut *running).into_iter().partition(|(_, dir, _)| dir == data_dir);
+        *running = others;
+        mine
+    };
+    for (_, _, process) in &stopped {
+        let _ = process.terminate();
     }
-    let mut child = command.spawn().map_err(|error| AppError::new(format!("APM ne démarre pas : {error}")))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let readers = [
-        std::thread::spawn(move || read_all(stdout.as_mut())),
-        std::thread::spawn(move || read_all(stderr.as_mut())),
-    ];
+    stopped.len()
+}
+
+/// Lance `command` sans entrée (aucune question ne peut l’attendre), lit ses sorties et l’arrête, avec tout son arbre,
+/// passé `limit` ou sur « Annuler ». La réponse n’attend jamais un descendant resté en vie.
+fn supervised(
+    state: &AppState,
+    mut command: Command,
+    limit: Duration,
+    who: &str,
+) -> AppResult<(std::process::ExitStatus, String, String)> {
+    let data_dir = state.data_dir.as_path();
+    let asked_at = ASKED_AT.with(|cell| cell.get()).unwrap_or_else(|| cancels(data_dir));
+    if cancels(data_dir) != asked_at {
+        return Err(cancelled_error());
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (mut child, process) =
+        crate::process_tree::spawn(&mut command).map_err(|error| AppError::new(format!("{who} ne démarre pas : {error}")))?;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, data_dir.to_path_buf(), process));
+    let take = |id: u64| {
+        let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        running.iter().position(|(entry, ..)| *entry == id).map(|index| running.remove(index).2)
+    };
+    let (sender, receiver) = std::sync::mpsc::channel::<(usize, String)>();
+    for (index, stream) in [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)]
+        .into_iter()
+        .enumerate()
+    {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let mut stream = stream;
+            let _ = sender.send((index, read_all(stream.as_mut())));
+        });
+    }
+    drop(sender);
     let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
+    let ended = loop {
+        match child.try_wait() {
+            // Arrêté par « Annuler » : c’est une annulation, pas un échec d’APM.
+            Ok(Some(_)) if cancels(data_dir) != asked_at => break Err(cancelled_error()),
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {}
+            Err(error) => break Err(AppError::new(format!("{who} : {error}"))),
         }
-        if started.elapsed() > TIMEOUT {
+        let stop = if cancels(data_dir) != asked_at {
+            Some(cancelled_error())
+        } else if started.elapsed() > limit {
+            Some(AppError::new(format!(
+                "{who} n’a pas répondu en {} min : arrêté. Vérifiez la connexion au réseau (proxy compris), puis réessayez.",
+                limit.as_secs() / 60
+            )))
+        } else {
+            None
+        };
+        if let Some(error) = stop {
+            if let Some(process) = take(id) {
+                let _ = process.terminate();
+            }
             let _ = child.kill();
             let _ = child.wait();
-            break None;
+            break Err(error);
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let text: Vec<String> = readers.into_iter().map(|reader| reader.join().unwrap_or_default()).collect();
-    let output = plain(&format!("{}\n{}", text[0], text[1]));
-    match status {
-        None => Err(AppError::new(format!("APM n’a pas répondu en {} min : commande arrêtée.", TIMEOUT.as_secs() / 60))),
-        Some(status) => Ok(Run { ok: status.success(), output }),
+    take(id);
+    let mut texts = [String::new(), String::new()];
+    let deadline = Instant::now() + if ended.is_ok() { Duration::from_secs(10) } else { DRAIN };
+    for _ in 0..2 {
+        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((index, text)) => texts[index] = text,
+            Err(_) => break,
+        }
     }
+    let [stdout, stderr] = texts;
+    Ok((ended?, stdout, stderr))
 }
 
 fn read_all(stream: Option<&mut impl Read>) -> String {
@@ -216,11 +413,42 @@ fn scan_blocked(run: &Run) -> bool {
 }
 
 /// État d’APM pour la page : installé ou non, uv présent, jetons enregistrés, mises à jour en attente.
+/// Version de l’APM utilisé, gardée pour la vie de l’app : `apm --version` coûte cher (un Python qui démarre, lent
+/// sous Windows) et les onglets Skills et Marketplaces lisent l’état à chaque ouverture. La clé est le dossier de
+/// données et le programme : un autre chemin réglé ou un APM installé ensuite se relit (`forget_version`).
+static VERSIONS: std::sync::Mutex<BTreeMap<(PathBuf, PathBuf), Option<String>>> = std::sync::Mutex::new(BTreeMap::new());
+#[cfg(test)]
+static VERSION_RUNS: std::sync::Mutex<BTreeMap<PathBuf, usize>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn version_of(state: &AppState, bin: &Path) -> Option<String> {
+    let key = (state.data_dir.clone(), bin.to_path_buf());
+    if let Some(known) = VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key) {
+        return known.clone();
+    }
+    #[cfg(test)]
+    {
+        *VERSION_RUNS.lock().unwrap().entry(state.data_dir.clone()).or_default() += 1;
+    }
+    let version = run(state, &state.data_dir, &["--version"])
+        .ok()
+        .filter(|run| run.ok)
+        .map(|run| run.output.rsplit(' ').next().unwrap_or_default().trim().to_string());
+    VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key, version.clone());
+    version
+}
+
+/// Oublie les versions lues pour ces données : le chemin réglé a changé, ou un APM vient d’être installé.
+fn forget_version(state: &AppState) {
+    VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(dir, _), _| dir != &state.data_dir);
+}
+
 fn status(state: &AppState, space: &Space) -> Value {
     let installed = program(state).is_some();
-    let version = installed.then(|| run(state, &state.data_dir, &["--version"]).ok()).flatten().map(|run| {
-        run.output.rsplit(' ').next().unwrap_or_default().trim().to_string()
-    });
+    let (path, origin) = match located(state) {
+        Some((path, origin)) => (Some(path.to_string_lossy().into_owned()), Some(origin.key())),
+        None => (None, None),
+    };
+    let version = program(state).and_then(|(bin, _)| version_of(state, &bin));
     let tokens: serde_json::Map<String, Value> = HOSTS
         .iter()
         .map(|(host, _, label, url)| {
@@ -228,9 +456,15 @@ fn status(state: &AppState, space: &Space) -> Value {
             (host.to_string(), json!({ "label": label, "saved": saved, "createUrl": url }))
         })
         .collect();
+    let too_old = version.as_deref().and_then(semver).zip(semver(APM_MINIMUM)).is_some_and(|(have, need)| have < need);
     json!({
         "installed": installed,
         "version": version,
+        "path": path,
+        "origin": origin,
+        "configured": configured_path(state).map(|path| path.to_string_lossy().into_owned()),
+        "minimum": APM_MINIMUM,
+        "tooOld": too_old,
         "uv": crate::python::env::uv().is_some(),
         "tokens": tokens,
         "updates": read_updates(space),
@@ -253,19 +487,15 @@ fn setup(state: &AppState) -> AppResult<Value> {
         .args(["tool", "install", "--force", &format!("apm-cli=={APM_VERSION}")])
         .env("UV_TOOL_DIR", root.join("tools"))
         .env("UV_TOOL_BIN_DIR", root.join("bin"))
-        .env("PATH", crate::agents::search_path())
-        .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let output = command.output().map_err(|error| AppError::new(format!("uv ne démarre pas : {error}")))?;
-    if !output.status.success() {
-        let text = plain(&String::from_utf8_lossy(&output.stderr));
+        .env("UV_NO_PROGRESS", "1")
+        .env("PATH", crate::agents::search_path());
+    let (status, _, stderr) = supervised(state, command, SETUP_TIMEOUT, "L’installation d’APM")?;
+    if !status.success() {
+        let text = plain(&stderr);
         let tail: Vec<&str> = text.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(AppError::new(format!("Installation d’APM impossible : {}", tail.join("\n"))));
     }
+    forget_version(state);
     crate::functions::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
     Ok(json!({ "installed": program(state).is_some() }))
 }
@@ -1281,9 +1511,24 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         if command == "skillsApm.setToken" {
             return set_token(state, &arg::<String>(args, "host")?, &arg::<String>(args, "token")?).await;
         }
+        // « Annuler » ne passe ni par l’espace ni par la file d’APM : il répond tout de suite.
+        if command == "skillsApm.cancel" {
+            let data_dir = state.data_dir.clone();
+            let stopped = tokio::task::spawn_blocking(move || cancel(&data_dir)).await.unwrap_or(0);
+            return Ok(json!({ "stopped": stopped }));
+        }
         let space = state.space()?;
         let (state2, args, command) = (state.clone(), args.clone(), command.to_string());
+        let asked_at = cancels(&state.data_dir);
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
+            struct Asked;
+            impl Drop for Asked {
+                fn drop(&mut self) {
+                    ASKED_AT.with(|cell| cell.set(None));
+                }
+            }
+            ASKED_AT.with(|cell| cell.set(Some(asked_at)));
+            let _asked = Asked;
             let state = state2.as_ref();
             let _work = matches!(
                 command.as_str(),
@@ -1293,6 +1538,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             match command.as_str() {
                 "skillsApm.status" => Ok((status(state, &space), false)),
                 "skillsApm.setup" => Ok((setup(state)?, false)),
+                "skillsApm.setPath" => Ok((set_path(state, &arg::<String>(&args, "path")?)?, false)),
                 "skillsApm.marketplaces" => {
                     Ok((marketplaces(state, &space, opt_arg::<bool>(&args, "refresh")?.unwrap_or(false))?, false))
                 }
@@ -1360,6 +1606,18 @@ pub mod testing {
         std::fs::write(&script, FAKE.replace("@REMOTE@", &remote.to_string_lossy().replace('\\', "/"))).unwrap();
         let mut args = python.args.clone();
         args.push(script.to_string_lossy().to_string());
+        FAKES.lock().unwrap().get_or_insert_with(HashMap::new).insert(data_dir.to_path_buf(), (python.program, args));
+        true
+    }
+
+    /// Un APM qui ne répond jamais : il lance un descendant qui garde ses sorties ouvertes, puis attend.
+    pub fn fake_silent(data_dir: &Path) -> bool {
+        let Some(python) = crate::scripts::interpreter(crate::scripts::Runtime::Python) else { return false };
+        let mut args = python.args.clone();
+        args.extend([
+            "-c".to_string(),
+            "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\ntime.sleep(120)".to_string(),
+        ]);
         FAKES.lock().unwrap().get_or_insert_with(HashMap::new).insert(data_dir.to_path_buf(), (python.program, args));
         true
     }
@@ -1563,6 +1821,114 @@ mod tests {
             return None;
         }
         Some((state, dir, remote))
+    }
+
+    /// APM ne répond pas (réseau bloqué, question en attente) : « Annuler » l’arrête, lui et ses descendants, et la
+    /// demande de la page répond aussitôt, même si un descendant gardait ses sorties ouvertes. Une demande suivante
+    /// n’est pas annulée.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancel_stops_an_apm_that_never_answers() {
+        let (state, _dir) = test_state();
+        if !super::testing::fake_silent(&state.data_dir) {
+            eprintln!("Python absent : test sauté.");
+            return;
+        }
+        let started = Instant::now();
+        let pending = {
+            let state = state.clone();
+            tokio::spawn(async move { invoke(&state, "skillsApm.install", json!({ "source": "a/lent" })).await })
+        };
+        // Attend que le faux APM tourne, puis l’annule.
+        while !RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir) {
+            assert!(started.elapsed() < Duration::from_secs(20), "APM ne démarre pas");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let cancelled_at = Instant::now();
+        let stopped = invoke(&state, "skillsApm.cancel", json!({})).await.unwrap();
+        assert_eq!(stopped["stopped"], 1);
+        let error = tokio::time::timeout(Duration::from_secs(15), pending).await.expect("la demande répond").unwrap().unwrap_err();
+        assert!(error.message.starts_with("Annulé"), "{}", error.message);
+        assert!(cancelled_at.elapsed() < Duration::from_secs(10), "{:?}", cancelled_at.elapsed());
+        assert!(!RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir));
+
+        // Une nouvelle demande n’hérite pas de l’annulation : elle lance APM (ici encore muet), puis s’annule à son tour.
+        let again = {
+            let state = state.clone();
+            tokio::spawn(async move { invoke(&state, "skillsApm.install", json!({ "source": "a/lent" })).await })
+        };
+        while !RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        invoke(&state, "skillsApm.cancel", json!({})).await.unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(15), again).await.unwrap().unwrap().unwrap_err();
+        assert!(error.message.starts_with("Annulé"), "{}", error.message);
+    }
+
+    /// L’APM du poste passe avant celui qu’Alfred installe pour lui seul ; un chemin réglé passe avant tout ; sans
+    /// rien, aucun APM (la fenêtre guide l’utilisateur).
+    #[test]
+    fn the_apm_of_the_desk_comes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let windows = cfg!(windows);
+        let name = if windows { "apm.exe" } else { "apm" };
+        let make = |folder: &str| {
+            let path = dir.path().join(folder);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join(name), "").unwrap();
+            path
+        };
+        let own = make("alfred/bin").join(name);
+        let on_path = make("path-bin");
+        let usual = make("local-bin");
+        let separator = if windows { ";" } else { ":" };
+        let path_var = format!("{}{separator}{}", dir.path().join("vide").display(), on_path.display());
+
+        assert_eq!(locate(None, &path_var, windows, &[usual.clone()], &own), Some((on_path.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, &[usual.clone()], &own), Some((usual.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
+        let chosen = make("ailleurs").join(name);
+        assert_eq!(locate(Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
+        // Un chemin réglé qui n’existe plus est ignoré ; sans rien, pas d’APM.
+        assert_eq!(locate(Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
+        let windows_dirs = desk_dirs(true, |name| match name {
+            "USERPROFILE" => Some("C:/Users/lea".into()),
+            "LOCALAPPDATA" => Some("C:/Users/lea/AppData/Local".into()),
+            _ => None,
+        });
+        assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/scoop/shims")));
+        assert!(windows_dirs.contains(&PathBuf::from("C:/Users/lea/AppData/Local/Microsoft/WinGet/Links")));
+    }
+
+    /// Les onglets lisent l’état d’APM à chaque ouverture : `apm --version` ne part qu’une fois.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_version_of_apm_is_read_once() {
+        let Some((state, _dir, _remote)) = setup() else { return };
+        let first = invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        let second = invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        assert_eq!(first["version"], second["version"]);
+        assert_eq!(VERSION_RUNS.lock().unwrap().get(&state.data_dir).copied(), Some(1));
+        // Un chemin réglé autrement : la version se relit.
+        forget_version(&state);
+        invoke(&state, "skillsApm.status", json!({})).await.unwrap();
+        assert_eq!(VERSION_RUNS.lock().unwrap().get(&state.data_dir).copied(), Some(2));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_path_to_apm_is_checked_then_kept() {
+        let (state, dir) = test_state();
+        let refused = invoke(&state, "skillsApm.setPath", json!({ "path": dir.path().join("absent").to_string_lossy() })).await.unwrap_err();
+        assert!(refused.message.contains("Aucun fichier"), "{}", refused.message);
+        let Some(python) = crate::scripts::interpreter(crate::scripts::Runtime::Python) else { return };
+        if !python.args.is_empty() {
+            return;
+        }
+        // Un programme qui répond à --version : Python lui-même.
+        invoke(&state, "skillsApm.setPath", json!({ "path": python.program.to_string_lossy() })).await.unwrap();
+        assert_eq!(configured_path(&state), Some(python.program.clone()));
+        assert_eq!(located(&state).map(|(_, origin)| origin), Some(Origin::Configured));
+        invoke(&state, "skillsApm.setPath", json!({ "path": "" })).await.unwrap();
+        assert_eq!(configured_path(&state), None);
     }
 
     #[test]

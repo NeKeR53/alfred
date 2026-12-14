@@ -5,7 +5,8 @@
  *
  * Chemin de chargement : la fenêtre s’ouvre tout de suite ; l’état d’APM (lecture locale) puis les catalogues (cache
  * d’APM, réseau seulement s’il manque) arrivent ensuite. Une erreur reste affichée dans la fenêtre, avec le texte
- * d’APM ; rien ne se ferme pendant une installation.
+ * d’APM. Pendant un travail d’APM, la fenêtre ne se ferme pas, mais « Annuler » l’arrête tout de suite (APM ou uv et
+ * leurs descendants) : la fenêtre redevient fermable. Le cœur arrête aussi APM passé son délai.
  */
 import { Download, ExternalLink, KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -14,7 +15,7 @@ import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { openExternal } from "../../lib/native";
 import { errorMessage } from "../modules/api";
-import { type ApmHost, type ApmInstalled, apmApi, startApm, useApm } from "./apm";
+import { type ApmHost, type ApmInstalled, type ApmStatus, apmApi, startApm, useApm } from "./apm";
 import { openSkill } from "./model";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -22,7 +23,7 @@ const icon = { size: 16, "aria-hidden": true } as const;
 type Mode = "marketplace" | "repo";
 
 export interface Outcome {
-  tone: "success" | "danger" | "warning";
+  tone: "success" | "danger" | "warning" | "info";
   title: string;
   text: string;
   skill?: string;
@@ -52,8 +53,9 @@ export function installedOutcome(source: string, result: ApmInstalled): Outcome 
 }
 
 export function failedOutcome(error: unknown): Outcome {
-  const detail = (error as { detail?: { scan?: boolean } } | undefined)?.detail;
+  const detail = (error as { detail?: { scan?: boolean; cancelled?: boolean } } | undefined)?.detail;
   const t = messages().skills;
+  if (detail?.cancelled) return { tone: "info", title: t.cancelled, text: errorMessage(error) };
   return detail?.scan
     ? { tone: "danger", title: t.scanRefused, text: t.scanRefusedText(errorMessage(error)) }
     : { tone: "danger", title: t.installFailed, text: errorMessage(error) };
@@ -129,6 +131,14 @@ function TokenFields({ busy }: { busy: boolean }) {
   );
 }
 
+/** Quel APM sert, et sa version : « APM 0.40.1 · APM de ce poste · /usr/local/bin/apm ». */
+export function apmLine(status: ApmStatus): string {
+  const origins = messages().skills.apmOrigins;
+  return [`APM ${status.version ?? ""}`.trim(), status.origin ? origins[status.origin] : null, status.path]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const status = useApm((state) => state.status);
   const failure = useApm((state) => state.failure);
@@ -140,7 +150,9 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const [repo, setRepo] = useState("");
   const [skills, setSkills] = useState("");
   const [newMarket, setNewMarket] = useState("");
+  const [apmPath, setApmPath] = useState("");
   const [busy, setBusy] = useState<string>();
+  const [cancelling, setCancelling] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const t = useT().skills;
@@ -175,7 +187,15 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       setOutcome(failedOutcome(error));
     } finally {
       setBusy(undefined);
+      setCancelling(false);
     }
+  };
+  const cancel = () => {
+    setCancelling(true);
+    apmApi.cancel().catch((error: unknown) => {
+      setCancelling(false);
+      setOutcome({ tone: "danger", title: t.cancelFailed, text: errorMessage(error) });
+    });
   };
 
   const setup = () =>
@@ -184,6 +204,16 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       await useApm.getState().loadStatus();
       return { tone: "success", title: t.apmInstalled, text: t.apmInstalledText };
     });
+  const usePath = (event?: FormEvent) => {
+    event?.preventDefault();
+    const path = apmPath.trim();
+    if (!path) return;
+    void run("path", async () => {
+      await apmApi.setPath(path);
+      await useApm.getState().loadStatus();
+      return { tone: "success", title: t.apmFound, text: t.apmInstalledText };
+    });
+  };
   const install = (source: string, names: string[]) =>
     run(`install:${source}:${names.join(",")}`, async () =>
       installedOutcome(source, await apmApi.install(source, names)),
@@ -242,10 +272,27 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     body = (
       <Stack gap="md">
         <Text>{t.apmIntro}</Text>
+        <form onSubmit={usePath}>
+          <Stack gap="md">
+            <TextInput
+              label={t.apmPath}
+              value={apmPath}
+              onChange={setApmPath}
+              placeholder={navigator.userAgent.includes("Windows") ? "C:\\…\\apm.exe" : "/usr/local/bin/apm"}
+              description={t.apmPathHint}
+              autoComplete="off"
+            />
+            <Row gap="sm">
+              <Button type="submit" variant="primary" isPending={busy === "path"} isDisabled={!apmPath.trim()}>
+                {t.useThisApm}
+              </Button>
+            </Row>
+          </Stack>
+        </form>
         {status.uv ? null : <Alert tone="warning">{t.uvMissing}</Alert>}
         <Row gap="sm">
           <Button
-            variant="primary"
+            variant="subtle"
             icon={<Download {...icon} />}
             onPress={() => void setup()}
             isPending={busy === "setup"}
@@ -259,6 +306,12 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   } else {
     body = (
       <Stack gap="md">
+        <Text tone="muted">{apmLine(status)}</Text>
+        {status.tooOld ? (
+          <Alert tone="warning" title={t.apmTooOld}>
+            {t.apmTooOldText(status.version ?? "", status.minimum ?? "")}
+          </Alert>
+        ) : null}
         <SegmentedControl
           label={t.source}
           value={mode}
@@ -381,6 +434,13 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       title={t.addTitle}
       description={t.addDescription}
       isBusy={busy !== undefined}
+      footer={
+        busy !== undefined ? (
+          <Button variant="secondary" onPress={cancel} isPending={cancelling}>
+            {t.cancel}
+          </Button>
+        ) : undefined
+      }
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

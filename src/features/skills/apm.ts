@@ -36,6 +36,12 @@ export interface ApmUpdate {
 export interface ApmStatus {
   installed: boolean;
   version?: string | null;
+  /** Programme APM utilisé, et d’où il vient : chemin réglé, APM du poste, ou installé par Alfred pour lui seul. */
+  path?: string | null;
+  origin?: "configured" | "desk" | "alfred" | null;
+  configured?: string | null;
+  minimum?: string;
+  tooOld?: boolean;
   uv: boolean;
   tokens: Record<ApmHost, { label: string; saved: boolean; createUrl: string }>;
   updates: {
@@ -111,6 +117,10 @@ export const useApm = create<ApmState>((set) => ({
 
 export const apmApi = {
   setup: () => invoke<{ installed: boolean }>("skillsApm.setup"),
+  /** Règle le chemin d’APM (vide : le retire) ; le cœur vérifie qu’il répond. */
+  setPath: (path: string) => invoke<{ saved: boolean }>("skillsApm.setPath", { path }),
+  /** Arrête APM ou uv en cours (et ce qui attend son tour), avec leurs descendants : la demande en cours répond « Annulé ». */
+  cancel: () => invoke<{ stopped: number }>("skillsApm.cancel"),
   install: (source: string, skills: string[] = []) => invoke<ApmInstalled>("skillsApm.install", { source, skills }),
   addMarketplace: async (source: string) => {
     const result = await invoke<{ marketplaces: ApmMarketplace[] }>("skillsApm.addMarketplace", { source });

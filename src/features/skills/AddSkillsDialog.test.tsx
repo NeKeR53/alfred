@@ -105,10 +105,71 @@ it("installe APM d’un clic quand il manque", async () => {
   };
   replies["skillsApm.marketplaces"] = () => marketplaces;
   renderDialog();
-  await user.click(await screen.findByRole("button", { name: "Installer APM" }));
+  await user.click(await screen.findByRole("button", { name: "Installer APM pour Alfred seulement" }));
   expect(await screen.findByText("APM est installé")).toBeInTheDocument();
   expect(calls.some((call) => call.command === "skillsApm.setup")).toBe(true);
   expect(await screen.findByRole("radiogroup", { name: "Source des skills" })).toBeInTheDocument();
+});
+
+it("annule une installation d’APM qui ne répond jamais : la fenêtre redevient fermable", async () => {
+  const user = userEvent.setup();
+  let reject: (error: unknown) => void = () => {};
+  replies["skillsApm.status"] = () => status(false);
+  replies["skillsApm.setup"] = () =>
+    new Promise((_, fail) => {
+      reject = fail;
+    });
+  replies["skillsApm.cancel"] = () => {
+    reject({
+      message: "Annulé : APM a été arrêté. Rien n’a changé dans l’espace de travail.",
+      detail: { cancelled: true },
+    });
+    return { stopped: 1 };
+  };
+  renderDialog();
+  await user.click(await screen.findByRole("button", { name: "Installer APM pour Alfred seulement" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Fermer" })).toBeDisabled();
+  await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
+  expect(await screen.findByText("Annulé")).toBeInTheDocument();
+  expect(calls.some((call) => call.command === "skillsApm.cancel")).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Fermer" })).toBeEnabled();
+  expect(within(dialog).queryByRole("button", { name: "Annuler" })).not.toBeInTheDocument();
+});
+
+it("prend l’APM du poste par son chemin, puis dit lequel sert", async () => {
+  const user = userEvent.setup();
+  let path: string | null = null;
+  replies["skillsApm.status"] = () => ({
+    ...status(path !== null),
+    path,
+    origin: path ? "configured" : null,
+  });
+  replies["skillsApm.setPath"] = (args) => {
+    path = String(args.path);
+    return { saved: true };
+  };
+  replies["skillsApm.marketplaces"] = () => marketplaces;
+  renderDialog();
+  await user.type(await screen.findByRole("textbox", { name: /Chemin d’APM/ }), "C:\\outils\\apm.exe");
+  await user.click(screen.getByRole("button", { name: "Utiliser cet APM" }));
+  expect(await screen.findByText("APM 0.40.1 · chemin réglé · C:\\outils\\apm.exe")).toBeInTheDocument();
+  expect(calls.find((call) => call.command === "skillsApm.setPath")?.args).toEqual({ path: "C:\\outils\\apm.exe" });
+});
+
+it("dit qu’un APM trop ancien doit être mis à jour", async () => {
+  replies["skillsApm.status"] = () => ({
+    ...status(true),
+    version: "0.30.0",
+    tooOld: true,
+    minimum: "0.40.0",
+    origin: "desk",
+    path: "/usr/local/bin/apm",
+  });
+  replies["skillsApm.marketplaces"] = () => marketplaces;
+  renderDialog();
+  expect(await screen.findByText("APM trop ancien")).toBeInTheDocument();
+  expect(screen.getByText("APM 0.30.0 · APM de ce poste · /usr/local/bin/apm")).toBeInTheDocument();
 });
 
 it("garde le choix de la source quand les marketplaces ne répondent jamais", async () => {
