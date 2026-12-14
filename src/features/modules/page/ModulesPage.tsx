@@ -15,7 +15,7 @@ import { type ModulesTab, openModules, useModulesPage } from "./open";
 // Une notification (partage en échec) ouvre la fiche du module.
 openModulesHook.current = (module) => openModules({ module });
 
-const TABS: ModulesTab[] = ["mine", "installed", "catalog", "skills"];
+const TABS: ModulesTab[] = ["mine", "installed", "skills", "accounts", "catalog"];
 
 /**
  * Contenu de la page Modules : chargé à la première visite, monté seulement affiché, et seul l’onglet ouvert se
@@ -60,8 +60,10 @@ export function useModulesViews(): TabItem[] {
   return [
     { id: "mine", label: c.mine },
     { id: "installed", label: c.installed },
-    { id: "catalog", label: c.marketplaces },
+    // Les skills (et leurs marketplaces APM, avec les dépendances des modules) et les comptes : la création, ici.
     { id: "skills", label: c.dependencies },
+    { id: "accounts", label: t.modules.tabs.accounts },
+    { id: "catalog", label: c.marketplaces },
   ];
 }
 

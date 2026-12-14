@@ -290,7 +290,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
 
   const main = (
     <ListPage<SkillRow>
-      title={t.modules.creator.dependencies}
+      title={t.modules.creator.tabs.dependencies}
       description={apm ? (apm.installed ? apmLine(apm) : t.modules.creator.noApm) : undefined}
       storageId="plugins/skills"
       rows={rows}

@@ -342,17 +342,24 @@ const plugin = (module: string, name: string) =>
     status: { label: "Actif", tone: "success" },
   }) as unknown as ModuleOverview;
 
-it("groupe Modules des Réglages : le Catalogue, l’Activité, puis une page par module ; rien de la création", async () => {
+it("groupe Modules des Réglages : Skills, Marketplaces, l’Activité, puis une page par module ; rien de la création", async () => {
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
   const labels = [...nav.querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(labels.slice(labels.indexOf("Catalogue"))).toEqual(["Catalogue", "Activité", "CRM", "Réunions"]);
-  for (const label of ["Modules installés", "Skills", "Comptes et clés", "Marketplaces"])
+  expect(labels.slice(labels.indexOf("Skills"))).toEqual(["Skills", "Marketplaces", "Activité", "CRM", "Réunions"]);
+  for (const label of ["Modules installés", "Mes modules", "Comptes et clés"])
     expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
-  // Le Catalogue : la liste des marketplaces, sur toute la rubrique.
-  expect(await screen.findByRole("region", { name: "Catalogue" })).toBeInTheDocument();
+  // Les marketplaces de modules et de skills, sur toute la rubrique.
+  expect(await screen.findByRole("region", { name: "Marketplaces" })).toBeInTheDocument();
   expect(useModulesPage.getState().tab).toBe("catalog");
+});
+
+it("profil utilisateur : les skills, à activer ou couper, sont dans les Réglages", async () => {
+  useShell.setState({ profile: "user", activeTab: { [SETTINGS_SECTION]: "plugins:skills" } });
+  renderSettings();
+  expect(await screen.findByRole("region", { name: "Skills" })).toBeInTheDocument();
+  expect(useModulesPage.getState().tab).toBe("skills");
 });
 
 it("profil utilisateur : un module s’ouvre sur sa page des Réglages, jamais sur Plugins", () => {

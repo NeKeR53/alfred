@@ -54,7 +54,7 @@ export const modules: typeof reference = {
     marketplaces: "Marketplace",
   },
   creator: {
-    tabs: { mine: "I miei moduli", installed: "Installati", marketplaces: "Marketplace", dependencies: "Dipendenze" },
+    tabs: { mine: "I miei moduli", installed: "Installati", marketplaces: "Marketplace", dependencies: "Skill" },
     mine: {
       search: "i miei moduli",
       empty: "Nessun modulo creato qui",

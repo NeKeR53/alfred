@@ -98,11 +98,11 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Page en cours de création")).toBeVisible();
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
-  // La page Plugins, au pied de la barre latérale : quatre onglets fixes ; un module s’ouvre au centre, sans fiche.
+  // La page Plugins, au pied de la barre latérale : cinq onglets fixes ; un module s’ouvre au centre, sans fiche.
   await user.click(within(footer).getByRole("row", { name: "Plugins" }));
   // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
   expect(await screen.findByRole("heading", { name: "Mes modules" }, { timeout: 5000 })).toBeVisible();
-  for (const tab of ["Mes modules", "Installés", "Marketplaces", "Dépendances"])
+  for (const tab of ["Mes modules", "Installés", "Skills", "Comptes et clés", "Marketplaces"])
     expect(screen.getByRole("tab", { name: tab })).toBeVisible();
   const mine = screen.getByRole("grid", { name: /^Mes modules/ });
   const [first] = within(mine).getAllByRole("row").slice(1);
@@ -113,8 +113,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(screen.queryByRole("button", { name: /panneau de droite/i })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
   expect(await screen.findByText("Aucun marketplace")).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Dépendances" }));
-  expect(await screen.findByRole("heading", { name: "Dépendances" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Skills" }));
+  expect(await screen.findByRole("heading", { name: "Skills" })).toBeVisible();
 
   // Retour à la page Agent, puis les Réglages : une fenêtre par-dessus l’app, rubriques dans sa barre latérale.
   await user.click(within(footer).getByRole("row", { name: "Agent" }));
@@ -135,7 +135,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Voix",
     "Raccourcis",
     "Accès",
-    "Catalogue",
+    "Skills",
+    "Marketplaces",
     "Activité",
     "Notes",
     "Suivi",

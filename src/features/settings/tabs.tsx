@@ -9,6 +9,7 @@ import {
   Mic,
   Palette,
   ShieldCheck,
+  Sparkles,
   Store,
 } from "lucide-react";
 import { type AlfredMessages, useT } from "../../i18n";
@@ -93,11 +94,21 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       useSections: useAccessSections,
       keywords: keywords.access,
     },
+    // Tout profil : les skills (installés, APM ou globaux, à activer ou couper) et les marketplaces de modules et de
+    // skills. Seule la création d’un module reste au créateur, dans Plugins.
     {
-      id: "plugins:catalog",
-      label: tabs.catalog,
+      id: "plugins:skills",
+      label: tabs.skills,
       group: "modules",
       groupTitle: t.modules.settings.groupTitle,
+      icon: icon(Sparkles),
+      content: () => <PluginsRubric tab="skills" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:catalog",
+      label: tabs.marketplaces,
+      group: "modules",
       icon: icon(Store),
       content: () => <PluginsRubric tab="catalog" />,
       keywords: keywords.plugins,
