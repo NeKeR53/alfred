@@ -51,15 +51,18 @@ export function useTracked(): {
   const items = useMemo(
     () =>
       automations || states || jobs || syncs || kept
-        ? tracked({
-            automations: automations ? unify(automations, runs, labels.automations) : undefined,
-            refreshers: states?.refreshers,
-            jobs,
-            syncs,
-            kept,
-            runs,
-            modules,
-          }, labels.activity)
+        ? tracked(
+            {
+              automations: automations ? unify(automations, runs, labels.automations) : undefined,
+              refreshers: states?.refreshers,
+              jobs,
+              syncs,
+              kept,
+              runs,
+              modules,
+            },
+            labels.activity,
+          )
         : undefined,
     [automations, runs, states, jobs, syncs, kept, modules, labels],
   );

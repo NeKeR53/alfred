@@ -83,7 +83,10 @@ function formatTemplate(text) {
       at += 1;
     } else if (char === "{") {
       const close = text.indexOf("}", at);
-      const name = text.slice(at + 1, close).split(":")[0].trim();
+      const name = text
+        .slice(at + 1, close)
+        .split(":")[0]
+        .trim();
       out += `{${name === "" ? position++ : name}}`;
       at = close;
     } else out += char;
