@@ -294,14 +294,16 @@ fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<
     let refused = || AppError::new("Ce dossier n’est pas un skill connu d’Alfred.");
     let parent = dir.parent().ok_or_else(refused)?;
     let parent = parent.canonicalize().map_err(|_| refused())?;
-    let known = std::iter::once(space.root.join(SKILLS_DIR))
+    // Le chemin rendu est celui que donne la liste (`racine/nom`) : sous Windows, un chemin reçu peut mêler « / » et
+    // « \ » et ne serait pas reconnu comme le même skill.
+    let root = std::iter::once(space.root.join(SKILLS_DIR))
         .chain(skill_roots(&space.root, home))
-        .filter_map(|root| root.canonicalize().ok())
-        .any(|root| root == parent);
-    if !known || dir.file_name().is_none() || !dir.join(SKILL_FILE).is_file() {
+        .find(|root| root.canonicalize().is_ok_and(|root| root == parent));
+    let (Some(root), Some(name)) = (root, dir.file_name()) else { return Err(refused()) };
+    if !dir.join(SKILL_FILE).is_file() {
         return Err(refused());
     }
-    Ok(dir.to_path_buf())
+    Ok(root.join(name))
 }
 
 /// Fiche d’un skill : son `SKILL.md` (coupé au-delà de 256 Kio) et ses fichiers (500 au plus), sans liens symboliques.
