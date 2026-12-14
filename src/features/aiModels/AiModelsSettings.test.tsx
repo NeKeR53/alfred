@@ -489,3 +489,14 @@ it("un module sans choix à lui suit le réglage général et le nomme : Parakee
   expect(within(dialog).getByText("Aujourd’hui : Parakeet Ultra, sur cet ordinateur.")).toBeInTheDocument();
   expect(within(dialog).queryByText(/Whisper|par défaut/)).not.toBeInTheDocument();
 });
+
+it("ne montre d’abord que le réglage par défaut ; le détail est sous « Avancé »", async () => {
+  const user = userEvent.setup();
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  renderSections(useAiModelsSections, "Modèles d’IA", { fold: true });
+  expect(await screen.findByRole("heading", { name: "Par défaut" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Par fonctionnalité" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Avancé" }));
+  for (const title of ["Par fonctionnalité", "Modèles secrets", "Par module", "Téléchargement des modèles locaux"])
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+});

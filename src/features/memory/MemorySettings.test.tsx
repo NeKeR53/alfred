@@ -151,3 +151,13 @@ it("résume l’état de la mémoire en une phrase", () => {
   const paused = { ...overview, settings: { ...overview.settings, enabled: true, paused: true } };
   expect(describeMemory(paused)).toBe("En pause : rien n’est noté.");
 });
+
+it("replie le réglage par module et le rangement sous « Avancé »", async () => {
+  const user = userEvent.setup();
+  renderSections(useMemorySections, "Mémoire", { fold: true });
+  const advanced = await screen.findByRole("button", { name: "Avancé" });
+  expect(screen.queryByRole("heading", { name: "Rangement quotidien" })).toBeNull();
+  await user.click(advanced);
+  expect(await screen.findByRole("heading", { name: "Par module" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Rangement quotidien" })).toBeInTheDocument();
+});

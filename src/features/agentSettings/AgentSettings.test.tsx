@@ -345,3 +345,14 @@ it("s’affiche tout de suite quand la lecture des skills ne répond jamais", as
   expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
   expect(screen.queryByRole("grid", { name: "Skills de l’espace de travail" })).toBeNull();
 });
+
+it("replie les agents installés et l’éditeur de texte sous « Avancé »", async () => {
+  const user = userEvent.setup();
+  renderSections(useAgentSections, "Agent", { fold: true });
+  expect(await screen.findByRole("heading", { name: "Autonomie" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Agents installés" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Éditeur de texte" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Avancé" }));
+  expect(await screen.findByRole("heading", { name: "Agents installés" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Éditeur de texte" })).toBeInTheDocument();
+});

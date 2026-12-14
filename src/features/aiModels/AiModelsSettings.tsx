@@ -454,7 +454,16 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
   };
 
   if (only !== undefined) return [moduleSection];
-  return [defaultSection, featureSection, secretSection, moduleSection, downloadSection];
+  // L’essentiel reste visible ; le détail (par fonctionnalité, modèles secrets, par module, téléchargements) est
+  // replié sous « Avancé ».
+  const advanced = (section: SettingsSection): SettingsSection => ({ ...section, advanced: true });
+  return [
+    defaultSection,
+    advanced(featureSection),
+    advanced(secretSection),
+    advanced(moduleSection),
+    advanced(downloadSection),
+  ];
 }
 
 /**
