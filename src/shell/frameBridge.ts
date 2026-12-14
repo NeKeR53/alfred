@@ -961,6 +961,10 @@ export async function handleFrameRequest(
       return invoke("frame.meetings.voiceSample", { ...pick(params, ["id", "speaker"]), subject });
     case "meetings.forgetVoice":
       return invoke("frame.meetings.forgetVoice", { ...pick(params, ["voice"]), subject });
+    case "meetings.knownVoiceSample":
+      return invoke("frame.meetings.knownVoiceSample", { ...pick(params, ["voice"]), subject });
+    case "meetings.renameVoice":
+      return invoke("frame.meetings.renameVoice", { ...pick(params, ["voice", "name"]), subject });
     case "meetings.setSummary":
       return invoke("frame.meetings.setSummary", { ...pick(params, ["id", "summary"]), subject });
     case "meetings.export":
