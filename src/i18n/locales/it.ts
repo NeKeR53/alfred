@@ -277,7 +277,7 @@ export const it: AlfredMessages = {
     plugins: "Plugin",
     activityTrack: "Monitoraggio",
     activityHistory: "Cronologia",
-    conversations: "Conversazioni",
+    alfredConversations: "Alfred",
     newConversation: "Nuova conversazione",
     openOtherFolder: "Apri un’altra cartella…",
     createSpace: "Crea uno spazio di lavoro…",

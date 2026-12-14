@@ -324,7 +324,7 @@ describe("zone dans le menu de gauche", () => {
         agentZone={{ rows, onOpen: vi.fn(), onAction: vi.fn(), onNew }}
       />,
     );
-    const header = await screen.findByRole("row", { name: /^Conversations/ });
+    const header = await screen.findByRole("row", { name: /^Alfred/ });
     await user.click(within(hoverRow(header)).getByRole("button", { name: "Nouvelle conversation", hidden: true }));
     expect(onNew).toHaveBeenCalledTimes(1);
   });

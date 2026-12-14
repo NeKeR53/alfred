@@ -16,6 +16,7 @@ import { AppShell } from "./shell/AppShell";
 import { useAgentZone } from "./shell/agentZone";
 import { useNewConversationShortcut } from "./shell/newConversationShortcut";
 import { PageWindow, pageWindowReference } from "./shell/PageWindow";
+import { usePageConversationZones } from "./shell/pageConversationZones";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
 import { usePerformanceMonitor } from "./shell/performance/PerformanceMonitorHost";
 import { ShellServices } from "./shell/services";
@@ -66,6 +67,7 @@ export function App() {
   const updates = useModuleUpdates();
   const agentSummary = useAgentSummary();
   const agentZone = useAgentZone();
+  const pageConversations = usePageConversationZones();
   const agentTitle = useAgentTitle();
   const t = useT();
   const tabs = useMemo(
@@ -131,6 +133,7 @@ export function App() {
         agentDetail={<ConversationTracking withList={false} />}
         agentSummary={agentSummary}
         agentZone={agentZone}
+        pageConversations={pageConversations}
         agentAvailable={agentAvailable}
         settingsTabs={tabs}
         renderAgentPanel={(conversation, close) => <AgentPanel conversationId={conversation} onClose={close} />}

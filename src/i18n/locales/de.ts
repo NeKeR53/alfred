@@ -282,7 +282,7 @@ export const de: AlfredMessages = {
     plugins: "Plugins",
     activityTrack: "Verfolgung",
     activityHistory: "Verlauf",
-    conversations: "Unterhaltungen",
+    alfredConversations: "Alfred",
     newConversation: "Neue Unterhaltung",
     openOtherFolder: "Anderen Ordner öffnen…",
     createSpace: "Arbeitsbereich erstellen…",
