@@ -70,7 +70,12 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "No se ha guardado la elección del módulo",
   modulesTitle: "Por módulo",
   modulesDescription:
-    "Un módulo puede recomendar un modelo: pasa por delante del ajuste de la función. Usted puede sustituirlo.",
+    "Un módulo puede recomendar un modelo: pasa por delante del ajuste de la función. Usted puede sustituirlo. Cada módulo tiene también su página en Ajustes, grupo «Módulos».",
+  moduleSettings: "Ajustes del módulo…",
+  moduleFeaturesTitle: "Funciones de IA",
+  moduleFeaturesDescription:
+    "Los modelos de sus funciones (transcripción, lectura de imágenes…). El módulo puede recomendar uno: pasa por delante del ajuste general.",
+  moduleFeaturesEmpty: "Este módulo no usa ninguna función de IA.",
   modulesEmpty: "Ningún módulo instalado usa un modelo de IA.",
   modulesReadFailed: "No se han podido leer los modelos de los módulos",
   free: {
@@ -132,15 +137,15 @@ export const aiModels: typeof reference = {
       secretData: "Datos secretos",
       declared: "Impuesto por el módulo: sus datos solo pasan por modelos secretos.",
       stamped: "Sus datos solo pasan por modelos marcados como secretos.",
-      agents: "Agentes y llamadas",
+      agents: "Asistente y modelo",
       notSecret: (model: string) => `${model} no es secreto: elija un modelo secreto.`,
-      agentsDescription: "Para sus páginas de agente y sus llamadas al modelo, en lugar de «Páginas y funciones».",
+      agentsDescription:
+        "El asistente que responde en las páginas de este módulo, y su modelo. Por defecto, el mismo que en el resto.",
       sameAsPages: "Como las páginas",
       title: "Modelos de IA",
       secretDescription:
         "Módulo secreto: solo se proponen los modelos marcados como secretos, y Alfred rechaza los demás.",
-      publicDescription:
-        "El modelo de este módulo. Sus funciones de IA se configuran en Ajustes → Modelos de IA, «Por módulo».",
+      publicDescription: "El modelo de este módulo, y si sus datos son secretos.",
       readFailed: "No se han podido leer los modelos de IA del módulo",
     },
   },

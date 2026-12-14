@@ -12,6 +12,9 @@ export const functions = {
   // Ligne d’une fonction
   tags: {
     toValidate: "À valider",
+    fromModule: "Module",
+    fromSkill: (skill: string) => `Skill ${skill}`,
+    fromAgent: "Gardé par l’agent",
     write: "Écriture",
     missing: "Pas encore écrite",
     noInterpreter: "Interpréteur absent",

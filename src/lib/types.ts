@@ -203,6 +203,8 @@ export interface ResolvedFunction {
   examples?: number;
   /** Script gardé par l’agent (Code Mode) : il ne tourne qu’accepté par l’utilisateur. */
   kept?: "toValidate" | "accepted";
+  /** Skill qui apporte la fonction (`alfred.skill.json`) ; absent, elle vient du `module.json` du module. */
+  skill?: string | null;
 }
 
 export type FunctionRuntime = "ts" | "bash" | "pwsh" | "python";

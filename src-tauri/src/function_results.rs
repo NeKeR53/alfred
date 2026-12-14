@@ -369,6 +369,7 @@ mod tests {
             tests: Vec::new(),
             examples: 0,
             kept: None,
+            skill: None,
         };
         let functions = [
             declared("jira/lister-tickets", Some(crate::space::Effect::Read)),

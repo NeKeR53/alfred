@@ -13,6 +13,9 @@ export const functions: typeof reference = {
   },
   tags: {
     toValidate: "Zu genehmigen",
+    fromModule: "Modul",
+    fromSkill: (skill: string) => `Skill ${skill}`,
+    fromAgent: "Vom Agenten behalten",
     write: "Schreiben",
     missing: "Noch nicht geschrieben",
     noInterpreter: "Interpreter fehlt",

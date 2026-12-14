@@ -71,7 +71,12 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "Die Wahl des Moduls wurde nicht gespeichert",
   modulesTitle: "Pro Modul",
   modulesDescription:
-    "Ein Modul kann ein Modell empfehlen: Es hat Vorrang vor der Einstellung der Funktion. Sie können es ersetzen.",
+    "Ein Modul kann ein Modell empfehlen: Es hat Vorrang vor der Einstellung der Funktion. Sie können es ersetzen. Jedes Modul hat außerdem eine eigene Seite in den Einstellungen, Gruppe „Module“.",
+  moduleSettings: "Moduleinstellungen…",
+  moduleFeaturesTitle: "KI-Funktionen",
+  moduleFeaturesDescription:
+    "Die Modelle seiner Funktionen (Transkription, Bilder lesen…). Das Modul kann eines empfehlen: Es hat Vorrang vor der allgemeinen Einstellung.",
+  moduleFeaturesEmpty: "Dieses Modul nutzt keine KI-Funktion.",
   modulesEmpty: "Kein installiertes Modul nutzt ein KI-Modell.",
   modulesReadFailed: "Die Modelle der Module konnten nicht gelesen werden",
   free: {
@@ -134,15 +139,15 @@ export const aiModels: typeof reference = {
       secretData: "Geheime Daten",
       declared: "Vom Modul vorgegeben: Seine Daten laufen nur über geheime Modelle.",
       stamped: "Seine Daten laufen nur über als geheim gekennzeichnete Modelle.",
-      agents: "Agenten und Aufrufe",
+      agents: "Assistent und Modell",
       notSecret: (model: string) => `${model} ist nicht geheim: Wählen Sie ein geheimes Modell.`,
-      agentsDescription: "Für seine Agentenseiten und Modellaufrufe, anstelle von „Seiten und Funktionen“.",
+      agentsDescription:
+        "Der Assistent, der in den Seiten dieses Moduls antwortet, und sein Modell. Standardmäßig derselbe wie überall sonst.",
       sameAsPages: "Wie die Seiten",
       title: "KI-Modelle",
       secretDescription:
         "Geheimes Modul: Nur als geheim gekennzeichnete Modelle werden angeboten, und Alfred lehnt die anderen ab.",
-      publicDescription:
-        "Das Modell dieses Moduls. Seine KI-Funktionen werden unter Einstellungen → KI-Modelle, „Pro Modul“, eingestellt.",
+      publicDescription: "Das Modell dieses Moduls, und ob seine Daten geheim sind.",
       readFailed: "Die KI-Modelle des Moduls konnten nicht gelesen werden",
     },
   },

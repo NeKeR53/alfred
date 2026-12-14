@@ -334,7 +334,7 @@ export const es: AlfredMessages = {
       deleteMessage:
         "Su archivo y su entrada se quitan del módulo. La eliminación se puede deshacer desde el historial del espacio de trabajo.",
       delete: "Eliminar",
-      configureModule: "Configurar el módulo…",
+      configureModule: "Ajustes del módulo…",
       renameMenu: "Renombrar…",
       changeIcon: "Cambiar el icono…",
       moveUp: "Subir",

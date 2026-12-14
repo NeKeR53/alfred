@@ -1035,6 +1035,9 @@ pub struct ResolvedFunction {
     /// Script gardé par l’agent (`kept_scripts.rs`) : `toValidate` ou `accepted`. Rempli pour l’interface.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// Skill qui apporte la fonction (`alfred.skill.json`, `skill_modules`) ; absent, elle vient du `module.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2042,6 +2045,11 @@ impl Space {
                     tests: function.tests.clone(),
                     examples: function.examples.len(),
                     kept: None,
+                    skill: module
+                        .skill_link
+                        .as_ref()
+                        .filter(|link| link.files.contains_key(&function.id))
+                        .and(module.skill.clone()),
                 });
             }
         }

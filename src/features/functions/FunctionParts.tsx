@@ -72,10 +72,13 @@ function isScript(fn: ResolvedFunction): boolean {
   return (fn.runtime ?? "ts") !== "ts";
 }
 
-/** Étiquettes d’une fonction : seulement ce qui mérite l’attention (langage d’un script, écriture, tests, état). */
+/** Étiquettes d’une fonction : sa provenance, puis ce qui mérite l’attention (langage d’un script, écriture, tests, état). */
 function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined): SettingTag[] {
   const t = messages().functions.tags;
-  const tags: SettingTag[] = [];
+  // D’où vient la fonction : le module.json, le skill du module, ou un script gardé par l’agent.
+  const tags: SettingTag[] = [
+    { label: fn.kept ? t.fromAgent : fn.skill ? t.fromSkill(fn.skill) : t.fromModule, tone: "neutral" },
+  ];
   if (fn.kept === "toValidate") tags.push({ label: t.toValidate, tone: "warning" });
   if (isScript(fn)) tags.push({ label: RUNTIME_LABELS[fn.runtime], tone: "neutral" });
   if (fn.effect !== "read") tags.push({ label: t.write, tone: "neutral" });

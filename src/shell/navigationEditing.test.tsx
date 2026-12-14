@@ -10,7 +10,7 @@ import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
 import { useMenuZones } from "./menuZones";
 import { applyLayoutChange } from "./navigationEditing";
-import { type FullLayout, project, setModuleHidden } from "./navigationLayout";
+import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
@@ -202,20 +202,20 @@ describe("réorganisation de la navigation", () => {
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "section:suivi/principal": { label: "Projets" } });
   });
 
-  it("ouvre les Réglages sur la fiche du module de la section, et seulement s’il est connu", async () => {
+  it("ouvre la page du module de la section dans les Réglages, et seulement s’il est connu", async () => {
     const user = userEvent.setup();
     renderShell();
     let menu = await openSectionMenu(user, "Clients");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items[0]).toHaveTextContent("Configurer le module…");
+    expect(items[0]).toHaveTextContent("Réglages du module…");
     await user.click(items[0]);
-    expect(useShell.getState().view).toEqual({ kind: "modules" });
-    expect(useModulesPage.getState().installed).toBe("crm");
+    expect(useShell.getState().view).toEqual({ kind: "settings" });
+    expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:crm");
 
     // « Suivi » n’a pas de module dans l’espace : pas de fiche à ouvrir.
     act(() => useShell.getState().setView({ kind: "section", id: "suivi/principal" }));
     menu = await openSectionMenu(user, "Suivi");
-    expect(within(menu).queryByRole("menuitem", { name: /Configurer le module/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /Réglages du module/ })).not.toBeInTheDocument();
   });
 
   it("change l’icône dans une grille, avec une recherche", async () => {

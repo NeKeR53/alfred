@@ -1,28 +1,38 @@
 /**
- * Réglages d’un module, ouverts depuis sa fiche (« Comptes et pages… ») : ses pages et leurs onglets, les comptes de
- * ses services (ajout, connexion OAuth, approbation, plusieurs comptes), ses fonctions et leurs tests, ses données
- * d’exemple. C’est l’éditeur de l’ancienne rubrique Modules, dans `SettingsPage` (modale `xl`) : la fiche du panneau
- * de détail montre l’état, ces réglages se modifient ici.
+ * Page d’un module dans Réglages (groupe « Modules », une entrée par module) : tous ses réglages au même endroit.
+ * D’abord son modèle d’IA (harnais, modèle et effort de ses agents, données secrètes), puis les modèles de ses
+ * fonctionnalités d’IA, ses pages, les comptes de ses services, ses données d’exemple, ses fonctions avec leur
+ * provenance (module, skill, agent), et enfin son skill et sa mise en route. Le menu « … » d’une section du menu, la
+ * fiche du module dans Plugins et la vue d’ensemble des modèles d’IA ouvrent cette page (`openModuleSettings`).
  */
-import { Boxes, Cpu } from "lucide-react";
-import { useState } from "react";
-import { Modal, SettingsPage, type SettingsSection } from "socle-ui";
+import { useEffect, useState } from "react";
+import type { Setting, SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { isModuleHidden } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
 import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
+import { useModuleFeaturesSection } from "../../aiModels/AiModelsSettings";
 import { useModuleAiSection } from "../../aiModels/secretSettings";
 import { accountEditorHeading } from "../../clients/AccountEditor";
 import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
+import { openOnboarding } from "../../setup/Onboarding";
 import { useModuleContentSections } from "../ModuleContents";
+import { useModules } from "../store";
+import { openModules } from "./open";
 
 const NO_MODULES: ModuleSummary[] = [];
 
-/** Sections des réglages d’un module ; l’édition d’un compte remplace la liste tant qu’elle dure. */
-export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
+/** Préfixe des entrées de module dans les Réglages : `module:<id>`. */
+export const MODULE_SETTINGS_PREFIX = "module:";
+
+/**
+ * Pages, comptes, données d’exemple et fonctions d’un module ; l’édition d’un compte remplace la liste tant qu’elle
+ * dure (`editing`).
+ */
+function useModuleContent(moduleId: string): { sections: SettingsSection[]; editing: boolean } {
   const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
@@ -42,7 +52,7 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
   if (editing) {
     const { client, instance } = editing;
     const pages = instance ? accountPagesSection(snapshot, client, instance) : null;
-    return [
+    const sections: SettingsSection[] = [
       {
         id: "account",
         ...accountEditorHeading(client, client.simple ? client.instances[0] : instance),
@@ -59,58 +69,82 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
       },
       ...(pages ? [pages] : []),
     ];
+    return { sections, editing: true };
   }
-  if (sections.length > 0) return sections;
-  return [{ id: "empty", title: t.modules.settings.accountsAndPages, emptyMessage: t.modules.settings.empty }];
+  if (sections.length > 0) return { sections, editing: false };
+  return {
+    sections: [{ id: "empty", title: t.modules.settings.contents, emptyMessage: t.modules.settings.empty }],
+    editing: false,
+  };
 }
 
-function Content({ module }: { module: string }) {
+/** Pages, comptes, données d’exemple et fonctions d’un module (sans ses modèles d’IA ni sa mise en route). */
+export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
+  return useModuleContent(moduleId).sections;
+}
+
+/** Son skill (et d’où il vient), puis sa mise en route et sa fiche dans Plugins. */
+function useModuleSetupSection(moduleId: string): SettingsSection {
   const t = useT();
-  const sections = useModuleSettingsSections(module);
+  const m = t.modules.settings;
+  const overview = useModules((state) => state.overview);
+  const entry = overview?.find((candidate) => candidate.module === moduleId);
+  // La fiche des modules se lit en fond si la page Plugins ne l’a pas encore lue.
+  useEffect(() => {
+    if (!useModules.getState().overview) void useModules.getState().reload();
+  }, []);
+  const skill = entry?.skill;
+  const rows: Setting[] = [
+    ...(skill
+      ? [
+          {
+            id: "skill",
+            type: "item" as const,
+            label: m.skill(skill.name),
+            description: [m.skillHint, skill.source ? m.skillSource(skill.source) : null, ...skill.problems]
+              .filter(Boolean)
+              .join(" "),
+            tags: skill.problems.length ? [{ label: m.skillToCheck, tone: "warning" as const }] : [],
+            actions: [
+              {
+                id: "open",
+                label: m.openSkill,
+                onPress: () => openModules({ tab: "skills", entry: `space:${skill.name}` }),
+              },
+            ],
+          },
+        ]
+      : []),
+    {
+      id: "onboarding",
+      type: "item",
+      label: m.onboarding,
+      description: m.onboardingHint,
+      actions: [{ id: "configure", label: m.configure, onPress: () => openOnboarding(moduleId, "intro") }],
+    },
+    {
+      id: "plugins",
+      type: "item",
+      label: m.card,
+      description: m.cardHint,
+      actions: [{ id: "open", label: m.openCard, onPress: () => openModules({ module: moduleId }) }],
+    },
+  ];
+  return { id: "setup", title: m.setupTitle, settings: rows };
+}
+
+/**
+ * Toutes les sections de la page d’un module dans Réglages. Pendant l’édition d’un compte, l’éditeur prend toute la
+ * page, comme avant.
+ */
+export function useModulePageSections(moduleId: string): SettingsSection[] {
   // Modèles d’IA du module : ses données secrètes ou non, et le modèle de ses agents (mêmes menus que Réglages → Agent).
-  const ai = useModuleAiSection(module, useAgentChoiceRow());
-  const [selected, setSelected] = useState("module");
-  return (
-    <SettingsPage
-      groups={[
-        {
-          id: "module",
-          categories: [
-            {
-              id: "module",
-              label: t.modules.settings.accountsAndPages,
-              icon: <Boxes size={16} aria-hidden="true" />,
-              sections,
-            },
-            {
-              id: "ai",
-              label: t.modules.settings.aiModels,
-              icon: <Cpu size={16} aria-hidden="true" />,
-              keywords: t.modules.settings.aiKeywords,
-              sections: [ai],
-            },
-          ],
-        },
-      ]}
-      selectedId={selected}
-      onSelectionChange={setSelected}
-    />
-  );
-}
-
-/** Modale `xl` des réglages d’un module. */
-export function ModuleSettingsDialog({ module, onClose }: { module: ModuleSummary; onClose: () => void }) {
-  const t = useT();
-  return (
-    <Modal
-      isOpen
-      size="xl"
-      title={t.modules.settings.title(module.name)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <Content module={module.id} />
-    </Modal>
-  );
+  const ai = useModuleAiSection(moduleId, useAgentChoiceRow());
+  const features = useModuleFeaturesSection(moduleId);
+  const setup = useModuleSetupSection(moduleId);
+  const content = useModuleContent(moduleId);
+  if (content.editing) return content.sections;
+  // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
+  const hasFeatures = (features.settings?.length ?? 0) > 0 || Boolean(features.content) || features.isLoading;
+  return [ai, ...(hasFeatures ? [features] : []), ...content.sections, setup];
 }

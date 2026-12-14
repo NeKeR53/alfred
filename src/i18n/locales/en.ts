@@ -333,7 +333,7 @@ export const en: AlfredMessages = {
       deleteMessage:
         "Its file and its entry are removed from the module. The deletion can still be undone from the workspace history.",
       delete: "Delete",
-      configureModule: "Configure the module…",
+      configureModule: "Module settings…",
       renameMenu: "Rename…",
       changeIcon: "Change the icon…",
       moveUp: "Move up",

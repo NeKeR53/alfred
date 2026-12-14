@@ -345,7 +345,7 @@ export const fr = {
       deleteMessage:
         "Son fichier et son entrée sont retirés du module. La suppression reste annulable par l’historique de l’espace de travail.",
       delete: "Supprimer",
-      configureModule: "Configurer le module…",
+      configureModule: "Réglages du module…",
       renameMenu: "Renommer…",
       changeIcon: "Changer l’icône…",
       moveUp: "Monter",

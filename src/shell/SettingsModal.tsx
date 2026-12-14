@@ -1,13 +1,14 @@
 /**
  * Réglages d’Alfred : `SettingsPage` de Socle dans un `Dialog` `xl` (D-015). Les rubriques intégrées viennent de
- * `settingsTabs` ; les pages de l’espace de travail placées dans les Réglages suivent, dans leur propre groupe, et
- * s’affichent dans le contenu libre de leur rubrique.
+ * `settingsTabs` ; puis le groupe « Modules », une entrée par module installé (`module:<id>`) avec tous ses réglages ;
+ * puis les pages de l’espace de travail placées dans les Réglages, dans leur propre groupe, qui s’affichent dans le
+ * contenu libre de leur rubrique.
  *
  * Une rubrique décrit ses sections par un crochet (`useSections`) : seul celui de la rubrique ouverte tourne, dans
  * un hôte remonté à chaque changement de rubrique. Les autres rubriques gardent leur libellé et leurs mots-clés pour
  * la recherche de la navigation.
  */
-import { FileText } from "lucide-react";
+import { Boxes, FileText } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   EmptyState,
@@ -18,14 +19,17 @@ import {
   type SettingsSection,
   Stack,
 } from "socle-ui";
+import { MODULE_SETTINGS_PREFIX, useModulePageSections } from "../features/modules/page/ModuleSettings";
 import { messages, useT } from "../i18n";
-import type { ResolvedPage } from "../lib/types";
+import type { ModuleSummary, ResolvedPage } from "../lib/types";
 import { SETTINGS_SECTION } from "./navigationLayout";
 import { PageFrame } from "./PageFrame";
 import { useShell } from "./store";
 import type { BuiltInTab } from "./types";
 
 const SPACE_PAGES = "pages";
+const MODULES = "modules";
+const NO_MODULES: ModuleSummary[] = [];
 
 /** Une rubrique sans `useSections` : son rendu libre, en une seule section sans titre. */
 const fallbackSections = (id: string, content: ReactNode): SettingsSection[] => [{ id, content }];
@@ -81,7 +85,12 @@ function spacePageContent(page: ResolvedPage) {
 }
 
 /** Groupes de la navigation : chaque rubrique sans ses sections ; celles de la rubrique ouverte sont ajoutées. */
-function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[], spacePages: string): SettingsGroup[] {
+function buildGroups(
+  tabs: BuiltInTab[],
+  modules: ModuleSummary[],
+  pages: ResolvedPage[],
+  titles: { modules: string; spacePages: string; moduleKeywords: string[] },
+): SettingsGroup[] {
   const groups: SettingsGroup[] = [];
   for (const tab of tabs) {
     const category: SettingsCategory = {
@@ -96,10 +105,25 @@ function buildGroups(tabs: BuiltInTab[], pages: ResolvedPage[], spacePages: stri
     if (last && last.id === name) last.categories.push(category);
     else groups.push({ id: name, title: tab.groupTitle, categories: [category] });
   }
+  if (modules.length) {
+    groups.push({
+      id: MODULES,
+      title: titles.modules,
+      categories: [...modules]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((module) => ({
+          id: `${MODULE_SETTINGS_PREFIX}${module.id}`,
+          label: module.name || module.id,
+          icon: <Boxes size={16} aria-hidden="true" />,
+          keywords: [module.id, ...titles.moduleKeywords],
+          sections: [],
+        })),
+    });
+  }
   if (pages.length) {
     groups.push({
       id: SPACE_PAGES,
-      title: spacePages,
+      title: titles.spacePages,
       categories: pages.map((page) => ({
         id: page.reference,
         label: page.title,
@@ -134,6 +158,12 @@ function SettingsSections({
 }
 
 type DescribedProps = Omit<HostProps, "tab" | "page">;
+
+/** Page d’un module : ses sections, tous ses réglages. */
+function ModuleSettingsHost({ module, ...props }: DescribedProps & { module: string }) {
+  const sections = useModulePageSections(module);
+  return <SettingsSections {...props} sections={sections} />;
+}
 type UseSections = NonNullable<BuiltInTab["useSections"]>;
 
 /**
@@ -156,6 +186,8 @@ function describedHost(useSections: UseSections) {
 
 /** Hôte de la rubrique ouverte : une rubrique décrite appelle son crochet, les autres donnent leur rendu libre. */
 function SettingsHost({ tab, page, ...props }: HostProps) {
+  if (props.selectedId.startsWith(MODULE_SETTINGS_PREFIX))
+    return <ModuleSettingsHost {...props} module={props.selectedId.slice(MODULE_SETTINGS_PREFIX.length)} />;
   if (tab?.useSections) {
     const Described = describedHost(tab.useSections);
     return <Described {...props} />;
@@ -170,10 +202,13 @@ function SettingsHost({ tab, page, ...props }: HostProps) {
 
 export function SettingsModal({
   tabs,
+  modules = NO_MODULES,
   pages,
   onClose,
 }: {
   tabs: BuiltInTab[];
+  /** Modules installés : chacun a sa page dans le groupe « Modules ». */
+  modules?: ModuleSummary[];
   /** Pages de l’espace de travail placées dans les Réglages. */
   pages: ResolvedPage[];
   onClose: () => void;
@@ -182,9 +217,16 @@ export function SettingsModal({
   const active = useShell((state) => state.activeTab[SETTINGS_SECTION]);
   const setActiveTab = useShell((state) => state.setActiveTab);
   const visiblePages = useMemo(() => pages.filter((page) => !page.hidden), [pages]);
+  const modulesTitle = t.modules.settings.groupTitle;
+  const moduleKeywords = t.modules.settings.aiKeywords;
   const groups = useMemo(
-    () => buildGroups(tabs, visiblePages, t.shell.spacePages),
-    [tabs, visiblePages, t.shell.spacePages],
+    () =>
+      buildGroups(tabs, modules, visiblePages, {
+        modules: modulesTitle,
+        spacePages: t.shell.spacePages,
+        moduleKeywords,
+      }),
+    [tabs, modules, visiblePages, modulesTitle, t.shell.spacePages, moduleKeywords],
   );
   const ids = groups.flatMap((group) => group.categories.map((category) => category.id));
   const selectedId = active && ids.includes(active) ? active : (ids[0] ?? "");

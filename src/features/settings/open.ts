@@ -23,9 +23,9 @@ export function openSettings(tab: string) {
   shell.setActiveTab(SETTINGS_SECTION, tab);
 }
 
-/** Ouvre la fiche d’un module, dans la page Plugins (onglet Modules). */
+/** Ouvre la page d’un module dans les Réglages (groupe « Modules ») : tous ses réglages au même endroit. */
 export function openModuleSettings(module: string) {
-  openModules({ module });
+  openSettings(`module:${module}`);
 }
 
 /** Ouvre les marketplaces branchés (sources de modules et de skills) : onglet Marketplaces de la page Plugins. */

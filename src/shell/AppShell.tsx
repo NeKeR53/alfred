@@ -1038,6 +1038,7 @@ export function AppShell({
         <Suspense fallback={null}>
           <SettingsModal
             tabs={settingsTabs}
+            modules={snapshot.modules}
             pages={snapshot.settingsPages}
             onClose={() => useShell.getState().closeSettings()}
           />

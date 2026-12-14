@@ -11,6 +11,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { SettingsModal } from "../../shell/SettingsModal";
 import { useShell } from "../../shell/store";
 import { useModulesPage } from "../modules/page/open";
@@ -44,14 +45,14 @@ it("s’ouvre sur Général quand aucune rubrique n’est demandée", () => {
   expect(screen.queryByText("Rubrique Modules")).not.toBeInTheDocument();
 });
 
-it("ouvre la rubrique demandée ; la fiche d’un module et le catalogue s’ouvrent dans la page Modules", () => {
+it("ouvre la rubrique demandée ; les réglages d’un module ont leur page dans Réglages, le catalogue s’ouvre dans Plugins", () => {
   openSettings("appearance");
   render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
   expect(screen.getByText("Rubrique Apparence et menu")).toBeInTheDocument();
 
   openModuleSettings("crm");
-  expect(useShell.getState().view).toEqual({ kind: "modules" });
-  expect(useModulesPage.getState()).toMatchObject({ tab: "installed", installed: "crm" });
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:crm");
 
   openMarketplaces();
   expect(useModulesPage.getState().tab).toBe("catalog");

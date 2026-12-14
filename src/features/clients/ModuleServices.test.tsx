@@ -334,11 +334,11 @@ function renderModules(
   return renderSections(useFocusedSettings, "Modules");
 }
 
-/** Module dont les réglages (« Comptes, pages et fonctions… » de sa fiche) sont ouverts. */
+/** Module dont la page de Réglages est ouverte. */
 const focus = create<{ id: string }>(() => ({ id: "" }));
 const useFocusedSettings = () => useModuleSettingsSections(focus((state) => state.id));
 
-/** Ouvre les réglages d’un module, comme « Comptes, pages et fonctions… » de sa fiche. */
+/** Ouvre la page d’un module dans les Réglages. */
 async function openModule(_user: ReturnType<typeof userEvent.setup>, name: string) {
   const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.name === name);
   act(() => focus.setState({ id: module?.id ?? name }));

@@ -340,7 +340,7 @@ export const de: AlfredMessages = {
       deleteMessage:
         "Ihre Datei und ihr Eintrag werden aus dem Modul entfernt. Das Löschen lässt sich über den Verlauf des Arbeitsbereichs rückgängig machen.",
       delete: "Löschen",
-      configureModule: "Modul konfigurieren…",
+      configureModule: "Moduleinstellungen…",
       renameMenu: "Umbenennen…",
       changeIcon: "Symbol ändern…",
       moveUp: "Nach oben",

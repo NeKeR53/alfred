@@ -5,6 +5,7 @@ import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import { openModuleSettings } from "../settings/open";
 import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
 import { describeSource, useModelSource } from "../space/ModelSourceSection";
@@ -146,7 +147,7 @@ function describeStep(step: AiSetupStep): string {
  * `ai.moduleProviders` se lisent en parallèle, chacun en un appel ; une section attend la sienne, les autres
  * s’affichent. Une lecture en échec le dit dans sa section ; l’avancement d’un téléchargement vient du cœur (`ai:local`).
  */
-export function useAiModelsSections(): SettingsSection[] {
+export function useAiModelsSections(only?: string): SettingsSection[] {
   const [providers, setProviders] = useLastKnown<AiProviders | undefined>("ia/fournisseurs", undefined);
   const [locals, setLocals] = useLastKnown<LocalModels[] | undefined>("ia/modeles-locaux", undefined);
   const [modules, setModules] = useLastKnown<ModuleProviders["modules"] | undefined>("ia/modules", undefined);
@@ -324,46 +325,52 @@ export function useAiModelsSections(): SettingsSection[] {
   };
 
   // Par module.
-  const moduleRows: Setting[] = (modules ?? []).flatMap((module) =>
-    module.steps.map(
-      (step): Setting => ({
-        id: `module-${module.module}-${step.capability}`,
-        type: "item",
-        label: `${module.name}${step.secret ? m.secretSuffix : ""} · ${step.label}`,
-        description: describeStep(step),
-        tags: [
-          step.state === "ready"
-            ? { label: m.tags.ready, tone: "success" }
-            : { label: step.optional ? m.tags.optional : m.tags.toConfigure, tone: "warning" },
-        ],
-        actions: [
-          {
-            id: "configure",
-            label: m.configureAction,
-            onPress: () =>
-              run(() => configureModule(openForm, step, module.name, localOf(step.capability)), m.moduleNotSaved),
-          },
-          ...(step.provider && step.provider !== "local"
-            ? [
-                {
-                  id: "test",
-                  label: m.test,
-                  onPress: () => test({ capability: step.capability, module: step.module }),
-                },
-              ]
-            : []),
-        ],
-      }),
-    ),
-  );
+  const moduleRows: Setting[] = (modules ?? [])
+    .filter((module) => only === undefined || module.module === only)
+    .flatMap((module) =>
+      module.steps.map(
+        (step): Setting => ({
+          id: `module-${module.module}-${step.capability}`,
+          type: "item",
+          label: only ? step.label : `${module.name}${step.secret ? m.secretSuffix : ""} · ${step.label}`,
+          description: describeStep(step),
+          tags: [
+            step.state === "ready"
+              ? { label: m.tags.ready, tone: "success" }
+              : { label: step.optional ? m.tags.optional : m.tags.toConfigure, tone: "warning" },
+          ],
+          actions: [
+            {
+              id: "configure",
+              label: m.configureAction,
+              onPress: () =>
+                run(() => configureModule(openForm, step, module.name, localOf(step.capability)), m.moduleNotSaved),
+            },
+            ...(step.provider && step.provider !== "local"
+              ? [
+                  {
+                    id: "test",
+                    label: m.test,
+                    onPress: () => test({ capability: step.capability, module: step.module }),
+                  },
+                ]
+              : []),
+            // Depuis la vue d’ensemble : tous les réglages du module, sur sa page.
+            ...(only
+              ? []
+              : [{ id: "module", label: m.moduleSettings, onPress: () => openModuleSettings(module.module) }]),
+          ],
+        }),
+      ),
+    );
   const moduleSection: SettingsSection = {
     id: "modules",
-    title: m.modulesTitle,
-    description: m.modulesDescription,
+    title: only ? m.moduleFeaturesTitle : m.modulesTitle,
+    description: only ? m.moduleFeaturesDescription : m.modulesDescription,
     statusColumn: true,
     isLoading: !modules && !errors.modules,
     settings: moduleRows,
-    emptyMessage: m.modulesEmpty,
+    emptyMessage: only ? m.moduleFeaturesEmpty : m.modulesEmpty,
     content: errors.modules ? (
       <Alert tone="danger" title={m.modulesReadFailed}>
         {errors.modules}
@@ -446,5 +453,14 @@ export function useAiModelsSections(): SettingsSection[] {
     ) : undefined,
   };
 
+  if (only !== undefined) return [moduleSection];
   return [defaultSection, featureSection, secretSection, moduleSection, downloadSection];
+}
+
+/**
+ * Les fonctionnalités d’IA d’un module (transcription, recherche par le sens…), pour sa page de Réglages : les mêmes
+ * lignes que « Par module » de Réglages → Modèles d’IA, sans le nom du module.
+ */
+export function useModuleFeaturesSection(module: string): SettingsSection {
+  return useAiModelsSections(module)[0] as SettingsSection;
 }

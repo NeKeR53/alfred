@@ -536,6 +536,10 @@ mod tests {
         assert_eq!(space.function_path("accueil", &manifest.functions[0]), skill.join("scripts/saluer.py"));
         assert_eq!(function_dir(&space, &manifest, "saluer"), skill);
         assert!(problems(&manifest).is_empty(), "{:?}", problems(&manifest));
+        // L’interface montre d’où vient la fonction : du skill, pas du module.json.
+        let snapshot = space.snapshot().unwrap();
+        let saluer = snapshot.functions.iter().find(|function| function.reference == "accueil/saluer").unwrap();
+        assert_eq!(saluer.skill.as_deref(), Some("bonjour"));
         // Réécrit (une autre modification du module) : rien du skill n’entre dans module.json.
         space.write_module(&manifest).unwrap();
         let written: Value = serde_json::from_str(&fs::read_to_string(space.module_dir("accueil").join("module.json")).unwrap()).unwrap();

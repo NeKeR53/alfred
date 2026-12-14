@@ -335,7 +335,7 @@ export const it: AlfredMessages = {
       deleteMessage:
         "Il suo file e la sua voce vengono tolti dal modulo. L’eliminazione resta annullabile dalla cronologia dello spazio di lavoro.",
       delete: "Elimina",
-      configureModule: "Configura il modulo…",
+      configureModule: "Impostazioni del modulo…",
       renameMenu: "Rinomina…",
       changeIcon: "Cambia l’icona…",
       moveUp: "Sposta su",

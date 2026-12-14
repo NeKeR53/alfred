@@ -2,7 +2,17 @@
  * Onglet Modules de la page Plugins (recette « Liste et fiche ») : les modules de l’espace en tableau, et la fiche
  * du module choisi dans le panneau de détail, en sections fixes, dans le même ordre pour tous.
  */
-import { Activity, Download, FolderX, KeyRound, Link2, Plus, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
+import {
+  Activity,
+  Download,
+  FolderX,
+  KeyRound,
+  Link2,
+  Plus,
+  RefreshCw,
+  Settings2,
+  SquareArrowOutUpRight,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type Action,
@@ -25,6 +35,7 @@ import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { openActivity } from "../../activity/open";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
+import { openModuleSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
 import { ModuleExportDialog } from "../../space/ModuleDataDialog";
 import { elementPolicyText, type UpdatePolicy, usePolicies } from "../../updates/policy";
@@ -35,7 +46,6 @@ import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
 import { availableRowId, catalogHeader, catalogSections, InstallFlow, inSpace, inSpaceStatuses } from "./available";
 import { AddMarketplaceDialog, ShareLinkDialog } from "./dialogs";
-import { ModuleSettingsDialog } from "./ModuleSettings";
 import { openModules, useModulesPage } from "./open";
 import { installedSummary } from "./summary";
 
@@ -44,7 +54,7 @@ const NO_MODULES: ModuleSummary[] = [];
 
 type Opened =
   | { kind: "update"; module: string }
-  | { kind: "uninstall" | "publish" | "merge" | "split" | "export" | "share" | "settings"; module: ModuleSummary }
+  | { kind: "uninstall" | "publish" | "merge" | "split" | "export" | "share"; module: ModuleSummary }
   | { kind: "updateAll" }
   | { kind: "publishMany" };
 
@@ -308,15 +318,6 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     const imported = module.origin.kind === "marketplace";
     const local = !imported;
     return [
-      ...(summary
-        ? [
-            {
-              id: "settings",
-              label: m.settings,
-              onPress: () => setOpened({ kind: "settings", module: summary }),
-            },
-          ]
-        : []),
       { id: "configure", label: m.configure, onPress: () => openOnboarding(module.module, "intro") },
       ...(imported
         ? [
@@ -772,6 +773,13 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       status: module.status,
       actions: [
         ...(primary ? [primary] : []),
+        // Tous les réglages du module : sa page dans Réglages.
+        {
+          id: "settings",
+          label: m.settings,
+          icon: <Settings2 {...icon} />,
+          onPress: () => openModuleSettings(module.module),
+        },
         ...(open ? [{ id: "open", label: m.openPage, icon: <SquareArrowOutUpRight {...icon} />, onPress: open }] : []),
         ...menuActions(module, summary),
       ],
@@ -869,9 +877,6 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       ) : null}
       {opened?.kind === "export" ? (
         <ModuleExportDialog modules={modules} initial={opened.module.id} onClose={() => setOpened(null)} />
-      ) : null}
-      {opened?.kind === "settings" ? (
-        <ModuleSettingsDialog module={opened.module} onClose={() => setOpened(null)} />
       ) : null}
       {opened?.kind === "share" ? <ShareLinkDialog module={opened.module} onClose={() => setOpened(null)} /> : null}
       {opened?.kind === "updateAll" ? (

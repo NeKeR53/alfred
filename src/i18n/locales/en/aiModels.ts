@@ -69,7 +69,12 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "The module choice was not saved",
   modulesTitle: "By module",
   modulesDescription:
-    "A module can recommend a model: it takes precedence over the feature setting. You can replace it.",
+    "A module can recommend a model: it takes precedence over the feature setting. You can replace it. Each module also has its own page in Settings, “Modules” group.",
+  moduleSettings: "Module settings…",
+  moduleFeaturesTitle: "AI features",
+  moduleFeaturesDescription:
+    "The models of its features (transcription, reading images…). The module can recommend one: it takes precedence over the general setting.",
+  moduleFeaturesEmpty: "This module uses no AI feature.",
   modulesEmpty: "No installed module uses an AI model.",
   modulesReadFailed: "The module models could not be read",
   free: {
@@ -131,13 +136,14 @@ export const aiModels: typeof reference = {
       secretData: "Secret data",
       declared: "Required by the module: its data only goes through secret models.",
       stamped: "Its data only goes through models marked secret.",
-      agents: "Agents and calls",
+      agents: "Assistant and model",
       notSecret: (model: string) => `${model} is not secret: choose a secret model.`,
-      agentsDescription: "For its agent pages and its model calls, instead of “Pages and functions”.",
+      agentsDescription:
+        "The assistant that answers in this module’s pages, and its model. By default, the same as everywhere else.",
       sameAsPages: "Same as pages",
       title: "AI models",
       secretDescription: "Secret module: only models marked secret are offered, and Alfred refuses the others.",
-      publicDescription: "This module’s model. Its AI features are set in Settings → AI models, “By module”.",
+      publicDescription: "This module’s model, and whether its data is secret.",
       readFailed: "The module’s AI models could not be read",
     },
   },
