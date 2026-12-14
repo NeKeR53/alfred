@@ -6,10 +6,10 @@
 import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
+import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { messages, useT } from "../i18n";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
-import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";

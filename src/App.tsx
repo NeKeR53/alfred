@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
-import { useAgentDetailOpen } from "./features/agent/conversationViews";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
+import { useAgentDetailOpen } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";

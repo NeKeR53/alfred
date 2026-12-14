@@ -22,7 +22,11 @@ export function ConversationViewPanel({ conversation, view }: { conversation: st
   }, [conversation, view.data]);
   if (!page)
     return (
-      <EmptyState title={t.agent.views.missing(view.title)} description={t.agent.views.missingDescription} size="compact" />
+      <EmptyState
+        title={t.agent.views.missing(view.title)}
+        description={t.agent.views.missingDescription}
+        size="compact"
+      />
     );
   return (
     <PageFrame

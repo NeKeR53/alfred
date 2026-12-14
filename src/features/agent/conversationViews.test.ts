@@ -29,7 +29,8 @@ beforeEach(() => {
   native.onNativeEvent.mockReturnValue(() => undefined);
   native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     commands.push([command, args]);
-    if (command === "agentModules.bind") return { module: args?.module, instructions: "Consignes du module presentations" };
+    if (command === "agentModules.bind")
+      return { module: args?.module, instructions: "Consignes du module presentations" };
     if (command === "space.turnStart") return { tree: null, reason: "pas de git" };
     return null;
   });
@@ -83,7 +84,11 @@ describe("vue de conversation", () => {
       title: "Aperçu",
       data: { fichier: "f_1" },
     });
-    expect(conversation(id).view).toMatchObject({ view: "presentations/apercu", title: "Aperçu", data: { fichier: "f_1" } });
+    expect(conversation(id).view).toMatchObject({
+      view: "presentations/apercu",
+      title: "Aperçu",
+      data: { fichier: "f_1" },
+    });
     expect(selectionOf(viewHost(id))).toEqual({ fichier: "f_1" });
 
     await answerViewRequest({
@@ -116,7 +121,13 @@ describe("vue de conversation", () => {
     const id = start("presentations");
     await answerViewRequest({ action: "open", conversation: id, view: "presentations/apercu", title: "Aperçu" });
     await sendFromView(
-      { kind: "panel", module: "presentations", reference: "presentations/apercu", host: viewHost(id), conversation: id },
+      {
+        kind: "panel",
+        module: "presentations",
+        reference: "presentations/apercu",
+        host: viewHost(id),
+        conversation: id,
+      },
       "Refais la diapositive 3",
     );
     const turn = conversation(id).turns.at(-1)!;
