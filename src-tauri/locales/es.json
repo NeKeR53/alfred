@@ -144,6 +144,8 @@
   "`agent` invalide : {error}": "`agent` no válido: {error}",
   "`ai[].recommended` de « {0} »": "`ai[].recommended` de «{0}»",
   "`app` vaut « explorer », « editor » ou « terminal », pas « {other} ».": "`app` vale «explorer», «editor» o «terminal», no «{other}».",
+  "`args` : chaque argument est un texte.": "`args`: cada argumento es un texto.",
+  "`args` : une liste d’arguments est attendue, par exemple [\"--titre\", \"Bilan\"].": "`args`: se espera una lista de argumentos, por ejemplo [\"--titulo\", \"Balance\"].",
   "`args` est une liste de chaînes.": "`args` es una lista de cadenas.",
   "`confidentiality` « {0} » inconnu : « public » (par défaut) ou « secret ».": "`confidentiality` «{0}» desconocido: «public» (por defecto) o «secret».",
   "`cwd.folder` : l’identifiant d’un dossier accordé.": "`cwd.folder`: el identificador de una carpeta concedida.",

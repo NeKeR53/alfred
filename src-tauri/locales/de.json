@@ -144,6 +144,8 @@
   "`agent` invalide : {error}": "Ungültiger `agent`: {error}",
   "`ai[].recommended` de « {0} »": "`ai[].recommended` von „{0}“",
   "`app` vaut « explorer », « editor » ou « terminal », pas « {other} ».": "`app` ist „explorer“, „editor“ oder „terminal“, nicht „{other}“.",
+  "`args` : chaque argument est un texte.": "`args`: jedes Argument ist ein Text.",
+  "`args` : une liste d’arguments est attendue, par exemple [\"--titre\", \"Bilan\"].": "`args`: eine Liste von Argumenten wird erwartet, zum Beispiel [\"--titel\", \"Bilanz\"].",
   "`args` est une liste de chaînes.": "`args` ist eine Liste von Zeichenketten.",
   "`confidentiality` « {0} » inconnu : « public » (par défaut) ou « secret ».": "unbekannte `confidentiality` „{0}“: „public“ (Standard) oder „secret“.",
   "`cwd.folder` : l’identifiant d’un dossier accordé.": "`cwd.folder`: die Kennung eines gewährten Ordners.",

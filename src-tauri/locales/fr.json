@@ -150,6 +150,8 @@
   "`agent` invalide : {error}",
   "`ai[].recommended` de « {0} »",
   "`app` vaut « explorer », « editor » ou « terminal », pas « {other} ».",
+  "`args` : chaque argument est un texte.",
+  "`args` : une liste d’arguments est attendue, par exemple [\"--titre\", \"Bilan\"].",
   "`args` est une liste de chaînes.",
   "`confidentiality` « {0} » inconnu : « public » (par défaut) ou « secret ».",
   "`cwd.folder` : l’identifiant d’un dossier accordé.",
