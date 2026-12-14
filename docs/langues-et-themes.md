@@ -113,25 +113,38 @@ oblige les cinq langues à avoir les mêmes clés. Sans nom traduit, Alfred affi
 
 ## Ce qui reste en français
 
-Voir la section « Écrans pas encore traduits » ci-dessous. Ils montrent le français dans toutes les langues tant que
-leurs textes ne sont pas passés par `useT()`.
+Tous les écrans d’Alfred passent par `useT()`, et les textes du cœur Rust par `src-tauri/locales/`. Ce qui reste en
+français est listé ci-dessous.
 
 ### Écrans traduits
 
 - Coquille : menu de gauche, barre du haut, pages et sections, conversations, état « aucun agent », fenêtres de page.
 - Palette de commandes, raccourcis clavier.
-- Réglages : fenêtre et onglets, Général (espaces de travail, historique des réglages, sauvegardes), Apparence et
-  thèmes, Raccourcis.
+- Réglages : tous les onglets (Général, Apparence et menu, Agent, Modèles d’IA, Mémoire, Voix, Raccourcis, Accès).
 - Accueil et premier lancement (les cinq étapes et l’écran « Quel espace ouvrir ? »).
-- Dates et nombres de toute l’application : ils suivent la langue choisie.
-
-### Écrans pas encore traduits
-
-- Réglages : Menu (ordre et sections), Agent, Modèles d’IA, Mémoire, Voix, Accès.
 - Panneau de l’agent : fil, saisie, tâches, choix du harnais, conversations archivées.
 - Activité (Suivi, Historique), automatisations, tâches de fond, relevés planifiés, webhooks, états.
-- Modules : marketplace, catalogue, compétences, clients et leurs instances, configuration d’un module, mises à jour,
-  partage d’équipe, coffre des secrets.
+- Modules et marketplaces, compétences, clients et leurs instances, configuration d’un module, mises à jour, partage
+  d’équipe, coffre des secrets.
 - Moniteur de performance.
-- Textes venant du cœur Rust : les messages d’erreur (`AppError`, environ 1 200 textes) restent en français. Les
-  notifications système prennent leur titre côté JavaScript.
+- Textes du cœur Rust montrés à l’utilisateur : messages d’erreur (`AppError`), erreurs des tâches de fond et des tests
+  de relevés, libellés d’état des modules, messages d’attente du menu (1 007 textes).
+- Dates et nombres de toute l’application : ils suivent la langue choisie.
+
+### Encore en français
+
+- Les données de l’espace : noms des modules, des pages et des sections, pages de réglages d’un module
+  (« Préférences du suivi »). Elles appartiennent à l’espace, pas à Alfred.
+- Libellés renvoyés par le cœur hors des erreurs : libellés des clients (`clients.rs`), sessions (`sessions.rs`), coffre
+  (`vault.rs`), zones du menu, OAuth, fichiers de modèles (`model_files.rs`), une partie de `marketplace.rs` et de
+  `automations.rs`. Pour les traduire : les passer par `crate::i18n::tr`, puis `node scripts/rust-messages.mjs`.
+- Erreurs gardées sur le disque, sauf celles des tâches de fond : journal des automatisations, des webhooks et des
+  relevés planifiés. Elles sont écrites en français et relues telles quelles.
+- Valeurs insérées dans un texte traduit quand elles sont elles-mêmes des mots français (`{kind}`, `{what}`).
+- Deux écrans reconnaissent une erreur du cœur à son texte français : « Quel espace ouvrir ? » (`SpaceChoice.tsx`,
+  « n’est plus un espace de travail ») et la configuration d’un module (`SetupFlow`, résultat du dernier test). Dans une
+  autre langue, ils montrent le message traduit du cœur au lieu de leur propre message.
+- Éditeur de thème de socle-ui : les noms des thèmes prêts sous les pastilles de couleur (« Neutre », « Forêt »…).
+  À corriger dans socle-ui.
+- Volontairement en français : journaux techniques, messages pour les développeurs, textes envoyés à l’agent
+  (`agent_tools.rs`, `design_lint.rs`, délégation, mode code).
