@@ -100,7 +100,9 @@ function findHouseCss(): string[] {
   for (const path of all.filter((file) => /\.(ts|tsx)$/.test(file))) {
     const allowed = ALLOWED[path]?.rules ?? [];
     code(readFileSync(join(ROOT, path), "utf8")).forEach((line, index) => {
-      for (const css of line.matchAll(/(?:from\s+|import\s*\(\s*|^import\s+)["']([^"']+\.(?:css|scss|sass|less))["']/g)) {
+      for (const css of line.matchAll(
+        /(?:from\s+|import\s*\(\s*|^import\s+)["']([^"']+\.(?:css|scss|sass|less))["']/g,
+      )) {
         if (!ALLOWED_CSS_IMPORTS.has(css[1])) found.push(`${path}:${index + 1} : import de « ${css[1]} »`);
       }
       for (const { rule, test, message, tsxOnly } of RULES) {
@@ -133,11 +135,12 @@ describe("aucun CSS maison", () => {
     const samples: Record<Rule, string> = {
       stylesheet: "",
       "css-import": "",
-      "jsx-style": '<Stack style={{ borderRadius: 12 }}>',
+      "jsx-style": "<Stack style={{ borderRadius: 12 }}>",
       "dom-style": 'node.style.borderRadius = "12px";',
       "style-library": 'import styled from "styled-components";',
       "html-tag": '<div role="alert">',
-      color: 'const pastille = "#e8e8e8";',
+      // Assemblée en deux morceaux : le littéral entier déclencherait la règle biome « couleur en dur ».
+      color: `const pastille = "#${"e8e8e8"}";`,
     };
     for (const { rule, test } of RULES) expect(test.test(samples[rule]), rule).toBe(true);
     expect(RULES[0].test.test('new Intl.NumberFormat("fr", { style: "percent" })')).toBe(false);

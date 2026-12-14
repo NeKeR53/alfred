@@ -30,35 +30,35 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
   const on = inExampleMode(snapshot, module.id);
   const without = functions.filter((fn) => !fn.examples);
   return (
-      <Stack gap="sm">
-        <Toggle
-          isSelected={on}
-          isDisabled={saving}
-          onChange={(wanted) => {
-            setSaving(true);
-            setExampleMode(module.id, wanted)
-              .catch((error: unknown) =>
-                notify({
-                  title: wanted ? t.modules.examples.notOn : t.modules.examples.notOff,
-                  description: error instanceof Error ? error.message : String(error),
-                  tone: "error",
-                }),
-              )
-              .finally(() => setSaving(false));
-          }}
-        >
-          {t.modules.examples.toggle}
-        </Toggle>
+    <Stack gap="sm">
+      <Toggle
+        isSelected={on}
+        isDisabled={saving}
+        onChange={(wanted) => {
+          setSaving(true);
+          setExampleMode(module.id, wanted)
+            .catch((error: unknown) =>
+              notify({
+                title: wanted ? t.modules.examples.notOn : t.modules.examples.notOff,
+                description: error instanceof Error ? error.message : String(error),
+                tone: "error",
+              }),
+            )
+            .finally(() => setSaving(false));
+        }}
+      >
+        {t.modules.examples.toggle}
+      </Toggle>
+      <Text size="meta" tone="muted">
+        {t.modules.examples.hint}
+      </Text>
+      {without.length > 0 ? (
         <Text size="meta" tone="muted">
-          {t.modules.examples.hint}
+          {without.length === 1
+            ? t.modules.examples.missingOne(without[0]?.id ?? "")
+            : t.modules.examples.missingMany(without.length)}
         </Text>
-        {without.length > 0 ? (
-          <Text size="meta" tone="muted">
-            {without.length === 1
-              ? t.modules.examples.missingOne(without[0]?.id ?? "")
-              : t.modules.examples.missingMany(without.length)}
-          </Text>
-        ) : null}
-      </Stack>
+      ) : null}
+    </Stack>
   );
 }
