@@ -1,26 +1,22 @@
 /**
  * Sections du menu de gauche pour les conversations des pages (`origin.agent`) : une section par page qui en a, titrée
  * par la page, sous la zone Alfred. Mêmes lignes que la zone Alfred (`agentZone.ts`) ; les conversations sur un
- * document de la page (`origin.document`) se rangent sous un nœud par document, comme dans la liste de la page.
+ * document de la page (`origin.document`) en portent le titre en gris. Un seul niveau sous la section : ni nœud de
+ * document, ni délégué rangé sous sa coordinatrice (il la suit, « Délégué de … » en gris).
  * Comme les sections par produit de OneApp : sections dans l’ordre alphabétique des pages, conversations dans l’ordre
  * choisi (`agentOrder`, comme la zone Alfred) ; une page sans conversation n’a pas de section.
  *
  * Un clic ouvre la page et lui demande de montrer la conversation (`openPageConversation`). Ces conversations restent
  * hors de la zone Alfred, de la page Agent, de la palette et de la pastille (`pageOrigin.ts`).
  */
-import {
-  type ConversationNode,
-  conversationTree,
-  familyState,
-  type RowState,
-} from "../features/agent/conversationTree";
+import { type ConversationNode, conversationTree, delegateRole } from "../features/agent/conversationTree";
 import type { ConversationHeader } from "../features/agent/model";
 import { isPageConversation } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { type ConversationState, conversationState } from "../features/agent/summary";
-import { messages, useT } from "../i18n";
+import { useT } from "../i18n";
 import type { Snapshot } from "../lib/types";
-import { byOrder, conversationRow, failed, lastActivity, STATUS } from "./agentZone";
+import { byOrder, conversationRow, failed, lastActivity } from "./agentZone";
 import { findPage } from "./navigationLayout";
 import { revealInPage } from "./pageReveal";
 import { type AgentOrder, useShell } from "./store";
@@ -39,35 +35,31 @@ function owner<T extends Header>(header: T, byId: ReadonlyMap<string, T>): T | u
   return undefined;
 }
 
-/** Nœud d’un document : ses conversations en enfants, sans leurs délégués (pas de troisième niveau, D-056). */
-function documentRow(reference: string, id: string, title: string, members: ConversationNode[]): ConversationRow {
-  const children = members.map((node) => {
-    const { children: _children, summary: _summary, expanded: _expanded, ...row } = conversationRow(node, false);
-    return row;
-  });
-  const states = members.map(familyState);
-  const shown: ConversationState =
-    states.find((state) => state === "attention") ??
-    states.find((state) => state === "error") ??
-    states.find((state) => state === "working" || state === "waiting") ??
-    "idle";
-  const signs = children.map((row) => row.state);
-  const state: RowState =
-    (["question", "error", "running"] as const).find((wanted) => signs.includes(wanted)) ?? "idle";
-  return {
-    id: documentRowId(reference, id),
-    label: title || messages().agent.newConversation,
-    status: STATUS[shown],
-    state,
-    details: messages().agent.conversationCount(members.length),
-    document: id,
-    children,
-    expanded: true,
-  };
+/** Même nom, aux majuscules, accents et espaces près : « Présentation » et « presentation ». */
+const sameName = (left: string, right: string) =>
+  left.trim().localeCompare(right.trim(), undefined, { sensitivity: "base" }) === 0;
+
+/**
+ * Ligne d’une conversation de page, sans enfant : une section de page n’a qu’un niveau sous son titre. La coordinatrice
+ * garde l’état de ses délégués (`familyState`) ; chaque délégué suit sa coordinatrice, avec « Délégué de … » en gris.
+ */
+function flatRow(node: ConversationNode, meta: string | undefined): ConversationRow {
+  const {
+    children: _children,
+    summary: _summary,
+    expanded: _expanded,
+    meta: _meta,
+    ...row
+  } = conversationRow(node, false);
+  return meta ? { ...row, meta } : row;
 }
 
-/** Identifiant de la ligne d’un document dans le menu. */
-export const documentRowId = (reference: string, document: string) => `${reference}\u0000${document}`;
+/** Document de la conversation en gris, sauf s’il porte le nom de la page : la section le dit déjà. */
+function documentLabel(node: ConversationNode, sectionTitle: string): string | undefined {
+  if (node.delegateOf) return node.delegateOf;
+  const document = node.header.origin?.document?.title;
+  return document && !sameName(document, sectionTitle) ? document : undefined;
+}
 
 /** Sections des pages qui ont des conversations commencées et non archivées, dans l’ordre alphabétique des pages. */
 export function pageConversationSections(
@@ -89,33 +81,17 @@ export function pageConversationSections(
   return [...pages]
     .map(([reference, { title, nodes }]): PageConversationSection => {
       nodes.sort(byOrder(agentOrder));
-      const documents = new Map<string, { title: string; members: ConversationNode[] }>();
-      const order: Array<ConversationNode | string> = [];
-      for (const node of nodes) {
-        const document = node.header.origin?.document;
-        if (!document) {
-          order.push(node);
-          continue;
-        }
-        const known = documents.get(document.id);
-        if (known) known.members.push(node);
-        else {
-          documents.set(document.id, { title: document.title, members: [node] });
-          order.push(document.id);
-        }
-      }
       const current = snapshot ? findPage(snapshot, reference)?.page.title : undefined;
+      const sectionTitle = current || title || reference;
       return {
         reference,
-        title: current || title || reference,
-        rows: order.map((entry) => {
-          if (typeof entry !== "string") return conversationRow(entry, false);
-          const { title: documentTitle, members } = documents.get(entry) as {
-            title: string;
-            members: ConversationNode[];
-          };
-          return documentRow(reference, entry, documentTitle, members);
-        }),
+        title: sectionTitle,
+        rows: nodes.flatMap((node) => [
+          flatRow(node, documentLabel(node, sectionTitle)),
+          ...node.delegates.map((delegate) =>
+            flatRow(delegate, delegateRole(delegate.header, headers) ?? delegate.delegateOf),
+          ),
+        ]),
         updatedAt: Math.max(...nodes.map(lastActivity)),
       };
     })
