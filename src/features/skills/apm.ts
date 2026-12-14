@@ -111,6 +111,8 @@ export const useApm = create<ApmState>((set) => ({
 
 export const apmApi = {
   setup: () => invoke<{ installed: boolean }>("skillsApm.setup"),
+  /** Arrête APM ou uv en cours (et ce qui attend son tour), avec leurs descendants : la demande en cours répond « Annulé ». */
+  cancel: () => invoke<{ stopped: number }>("skillsApm.cancel"),
   install: (source: string, skills: string[] = []) => invoke<ApmInstalled>("skillsApm.install", { source, skills }),
   addMarketplace: async (source: string) => {
     const result = await invoke<{ marketplaces: ApmMarketplace[] }>("skillsApm.addMarketplace", { source });

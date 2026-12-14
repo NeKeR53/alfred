@@ -111,6 +111,32 @@ it("installe APM d’un clic quand il manque", async () => {
   expect(await screen.findByRole("radiogroup", { name: "Source des skills" })).toBeInTheDocument();
 });
 
+it("annule une installation d’APM qui ne répond jamais : la fenêtre redevient fermable", async () => {
+  const user = userEvent.setup();
+  let reject: (error: unknown) => void = () => {};
+  replies["skillsApm.status"] = () => status(false);
+  replies["skillsApm.setup"] = () =>
+    new Promise((_, fail) => {
+      reject = fail;
+    });
+  replies["skillsApm.cancel"] = () => {
+    reject({
+      message: "Annulé : APM a été arrêté. Rien n’a changé dans l’espace de travail.",
+      detail: { cancelled: true },
+    });
+    return { stopped: 1 };
+  };
+  renderDialog();
+  await user.click(await screen.findByRole("button", { name: "Installer APM" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Fermer" })).toBeDisabled();
+  await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
+  expect(await screen.findByText("Annulé")).toBeInTheDocument();
+  expect(calls.some((call) => call.command === "skillsApm.cancel")).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Fermer" })).toBeEnabled();
+  expect(within(dialog).queryByRole("button", { name: "Annuler" })).not.toBeInTheDocument();
+});
+
 it("garde le choix de la source quand les marketplaces ne répondent jamais", async () => {
   const user = userEvent.setup();
   replies["skillsApm.status"] = () => status(true);

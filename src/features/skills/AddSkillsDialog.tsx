@@ -5,7 +5,8 @@
  *
  * Chemin de chargement : la fenêtre s’ouvre tout de suite ; l’état d’APM (lecture locale) puis les catalogues (cache
  * d’APM, réseau seulement s’il manque) arrivent ensuite. Une erreur reste affichée dans la fenêtre, avec le texte
- * d’APM ; rien ne se ferme pendant une installation.
+ * d’APM. Pendant un travail d’APM, la fenêtre ne se ferme pas, mais « Annuler » l’arrête tout de suite (APM ou uv et
+ * leurs descendants) : la fenêtre redevient fermable. Le cœur arrête aussi APM passé son délai.
  */
 import { Download, ExternalLink, KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -21,7 +22,7 @@ const icon = { size: 16, "aria-hidden": true } as const;
 type Mode = "marketplace" | "repo";
 
 export interface Outcome {
-  tone: "success" | "danger" | "warning";
+  tone: "success" | "danger" | "warning" | "info";
   title: string;
   text: string;
   skill?: string;
@@ -53,7 +54,8 @@ export function installedOutcome(source: string, result: ApmInstalled): Outcome 
 }
 
 export function failedOutcome(error: unknown): Outcome {
-  const detail = (error as { detail?: { scan?: boolean } } | undefined)?.detail;
+  const detail = (error as { detail?: { scan?: boolean; cancelled?: boolean } } | undefined)?.detail;
+  if (detail?.cancelled) return { tone: "info", title: "Annulé", text: errorMessage(error) };
   return detail?.scan
     ? {
         tone: "danger",
@@ -153,6 +155,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
   const [skills, setSkills] = useState("");
   const [newMarket, setNewMarket] = useState("");
   const [busy, setBusy] = useState<string>();
+  const [cancelling, setCancelling] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
@@ -186,7 +189,15 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       setOutcome(failedOutcome(error));
     } finally {
       setBusy(undefined);
+      setCancelling(false);
     }
+  };
+  const cancel = () => {
+    setCancelling(true);
+    apmApi.cancel().catch((error: unknown) => {
+      setCancelling(false);
+      setOutcome({ tone: "danger", title: "Annulation impossible", text: errorMessage(error) });
+    });
   };
 
   const setup = () =>
@@ -403,6 +414,13 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       title="Ajouter des skills"
       description="Des skills téléchargés par APM, depuis un marketplace ou un dépôt git. Ils arrivent inactifs."
       isBusy={busy !== undefined}
+      footer={
+        busy !== undefined ? (
+          <Button variant="secondary" onPress={cancel} isPending={cancelling}>
+            Annuler
+          </Button>
+        ) : undefined
+      }
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

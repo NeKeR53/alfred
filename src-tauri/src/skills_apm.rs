@@ -46,6 +46,11 @@ const PREVIOUS: &str = "apm-previous";
 const UPDATES_FILE: &str = "apm-updates.json";
 /// Une commande d’APM qui ne finit pas (réseau bloqué) est arrêtée.
 const TIMEOUT: Duration = Duration::from_secs(600);
+/// L’installation d’APM par uv (téléchargement de Python et d’apm-cli) : arrêtée passé ce délai.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Après l’arrêt d’un arbre, le temps laissé aux sorties pour se fermer : un descendant qui les garderait ouvertes ne
+/// retient pas la réponse.
+const DRAIN: Duration = Duration::from_secs(2);
 /// Vérification des mises à jour : une fois par jour au plus.
 const DAILY: Duration = Duration::from_secs(86_400);
 
@@ -160,36 +165,126 @@ fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
             }
         }
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+    let (status, stdout, stderr) = supervised(state, command, TIMEOUT, "APM")?;
+    let output = plain(&format!("{stdout}\n{stderr}"));
+    Ok(Run { ok: status.success(), output })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Processus d’APM et d’uv : délai, annulation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Annulations demandées : chaque « Annuler » l’avance d’un cran. Une commande partie avant un « Annuler » s’arrête,
+/// qu’elle tourne déjà ou qu’elle attende son tour (`exclusive`).
+/// Compté par dossier de données d’Alfred (une instance ; plusieurs en test).
+static CANCELS: std::sync::Mutex<BTreeMap<PathBuf, u64>> = std::sync::Mutex::new(BTreeMap::new());
+/// Processus d’APM et d’uv en cours, par numéro : « Annuler » arrête chacun avec tout son arbre.
+static RUNNING: std::sync::Mutex<Vec<(u64, PathBuf, crate::process_tree::OwnedProcess)>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    /// Compte des annulations au moment où la demande de la page est arrivée (`handle`). Hors d’une demande, le
+    /// compte est pris au lancement du processus.
+    static ASKED_AT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn cancels(data_dir: &Path) -> u64 {
+    CANCELS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(data_dir).copied().unwrap_or(0)
+}
+
+fn cancelled_error() -> AppError {
+    AppError::with_detail("Annulé : APM a été arrêté. Rien n’a changé dans l’espace de travail.", json!({ "cancelled": true }))
+}
+
+/// Arrête toute commande d’APM ou d’uv en cours ou en attente, avec ses descendants.
+fn cancel(data_dir: &Path) -> usize {
+    *CANCELS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(data_dir.to_path_buf()).or_default() += 1;
+    let stopped: Vec<_> = {
+        let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (mine, others) = std::mem::take(&mut *running).into_iter().partition(|(_, dir, _)| dir == data_dir);
+        *running = others;
+        mine
+    };
+    for (_, _, process) in &stopped {
+        let _ = process.terminate();
     }
-    let mut child = command.spawn().map_err(|error| AppError::new(format!("APM ne démarre pas : {error}")))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let readers = [
-        std::thread::spawn(move || read_all(stdout.as_mut())),
-        std::thread::spawn(move || read_all(stderr.as_mut())),
-    ];
+    stopped.len()
+}
+
+/// Lance `command` sans entrée (aucune question ne peut l’attendre), lit ses sorties et l’arrête, avec tout son arbre,
+/// passé `limit` ou sur « Annuler ». La réponse n’attend jamais un descendant resté en vie.
+fn supervised(
+    state: &AppState,
+    mut command: Command,
+    limit: Duration,
+    who: &str,
+) -> AppResult<(std::process::ExitStatus, String, String)> {
+    let data_dir = state.data_dir.as_path();
+    let asked_at = ASKED_AT.with(|cell| cell.get()).unwrap_or_else(|| cancels(data_dir));
+    if cancels(data_dir) != asked_at {
+        return Err(cancelled_error());
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (mut child, process) =
+        crate::process_tree::spawn(&mut command).map_err(|error| AppError::new(format!("{who} ne démarre pas : {error}")))?;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, data_dir.to_path_buf(), process));
+    let take = |id: u64| {
+        let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        running.iter().position(|(entry, ..)| *entry == id).map(|index| running.remove(index).2)
+    };
+    let (sender, receiver) = std::sync::mpsc::channel::<(usize, String)>();
+    for (index, stream) in [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)]
+        .into_iter()
+        .enumerate()
+    {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let mut stream = stream;
+            let _ = sender.send((index, read_all(stream.as_mut())));
+        });
+    }
+    drop(sender);
     let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
+    let ended = loop {
+        match child.try_wait() {
+            // Arrêté par « Annuler » : c’est une annulation, pas un échec d’APM.
+            Ok(Some(_)) if cancels(data_dir) != asked_at => break Err(cancelled_error()),
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {}
+            Err(error) => break Err(AppError::new(format!("{who} : {error}"))),
         }
-        if started.elapsed() > TIMEOUT {
+        let stop = if cancels(data_dir) != asked_at {
+            Some(cancelled_error())
+        } else if started.elapsed() > limit {
+            Some(AppError::new(format!(
+                "{who} n’a pas répondu en {} min : arrêté. Vérifiez la connexion au réseau (proxy compris), puis réessayez.",
+                limit.as_secs() / 60
+            )))
+        } else {
+            None
+        };
+        if let Some(error) = stop {
+            if let Some(process) = take(id) {
+                let _ = process.terminate();
+            }
             let _ = child.kill();
             let _ = child.wait();
-            break None;
+            break Err(error);
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let text: Vec<String> = readers.into_iter().map(|reader| reader.join().unwrap_or_default()).collect();
-    let output = plain(&format!("{}\n{}", text[0], text[1]));
-    match status {
-        None => Err(AppError::new(format!("APM n’a pas répondu en {} min : commande arrêtée.", TIMEOUT.as_secs() / 60))),
-        Some(status) => Ok(Run { ok: status.success(), output }),
+    take(id);
+    let mut texts = [String::new(), String::new()];
+    let deadline = Instant::now() + if ended.is_ok() { Duration::from_secs(10) } else { DRAIN };
+    for _ in 0..2 {
+        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((index, text)) => texts[index] = text,
+            Err(_) => break,
+        }
     }
+    let [stdout, stderr] = texts;
+    Ok((ended?, stdout, stderr))
 }
 
 fn read_all(stream: Option<&mut impl Read>) -> String {
@@ -253,16 +348,11 @@ fn setup(state: &AppState) -> AppResult<Value> {
         .args(["tool", "install", "--force", &format!("apm-cli=={APM_VERSION}")])
         .env("UV_TOOL_DIR", root.join("tools"))
         .env("UV_TOOL_BIN_DIR", root.join("bin"))
-        .env("PATH", crate::agents::search_path())
-        .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let output = command.output().map_err(|error| AppError::new(format!("uv ne démarre pas : {error}")))?;
-    if !output.status.success() {
-        let text = plain(&String::from_utf8_lossy(&output.stderr));
+        .env("UV_NO_PROGRESS", "1")
+        .env("PATH", crate::agents::search_path());
+    let (status, _, stderr) = supervised(state, command, SETUP_TIMEOUT, "L’installation d’APM")?;
+    if !status.success() {
+        let text = plain(&stderr);
         let tail: Vec<&str> = text.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(AppError::new(format!("Installation d’APM impossible : {}", tail.join("\n"))));
     }
@@ -1281,9 +1371,24 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         if command == "skillsApm.setToken" {
             return set_token(state, &arg::<String>(args, "host")?, &arg::<String>(args, "token")?).await;
         }
+        // « Annuler » ne passe ni par l’espace ni par la file d’APM : il répond tout de suite.
+        if command == "skillsApm.cancel" {
+            let data_dir = state.data_dir.clone();
+            let stopped = tokio::task::spawn_blocking(move || cancel(&data_dir)).await.unwrap_or(0);
+            return Ok(json!({ "stopped": stopped }));
+        }
         let space = state.space()?;
         let (state2, args, command) = (state.clone(), args.clone(), command.to_string());
+        let asked_at = cancels(&state.data_dir);
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
+            struct Asked;
+            impl Drop for Asked {
+                fn drop(&mut self) {
+                    ASKED_AT.with(|cell| cell.set(None));
+                }
+            }
+            ASKED_AT.with(|cell| cell.set(Some(asked_at)));
+            let _asked = Asked;
             let state = state2.as_ref();
             let _work = matches!(
                 command.as_str(),
@@ -1360,6 +1465,18 @@ pub mod testing {
         std::fs::write(&script, FAKE.replace("@REMOTE@", &remote.to_string_lossy().replace('\\', "/"))).unwrap();
         let mut args = python.args.clone();
         args.push(script.to_string_lossy().to_string());
+        FAKES.lock().unwrap().get_or_insert_with(HashMap::new).insert(data_dir.to_path_buf(), (python.program, args));
+        true
+    }
+
+    /// Un APM qui ne répond jamais : il lance un descendant qui garde ses sorties ouvertes, puis attend.
+    pub fn fake_silent(data_dir: &Path) -> bool {
+        let Some(python) = crate::scripts::interpreter(crate::scripts::Runtime::Python) else { return false };
+        let mut args = python.args.clone();
+        args.extend([
+            "-c".to_string(),
+            "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\ntime.sleep(120)".to_string(),
+        ]);
         FAKES.lock().unwrap().get_or_insert_with(HashMap::new).insert(data_dir.to_path_buf(), (python.program, args));
         true
     }
@@ -1563,6 +1680,48 @@ mod tests {
             return None;
         }
         Some((state, dir, remote))
+    }
+
+    /// APM ne répond pas (réseau bloqué, question en attente) : « Annuler » l’arrête, lui et ses descendants, et la
+    /// demande de la page répond aussitôt, même si un descendant gardait ses sorties ouvertes. Une demande suivante
+    /// n’est pas annulée.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancel_stops_an_apm_that_never_answers() {
+        let (state, _dir) = test_state();
+        if !super::testing::fake_silent(&state.data_dir) {
+            eprintln!("Python absent : test sauté.");
+            return;
+        }
+        let started = Instant::now();
+        let pending = {
+            let state = state.clone();
+            tokio::spawn(async move { invoke(&state, "skillsApm.install", json!({ "source": "a/lent" })).await })
+        };
+        // Attend que le faux APM tourne, puis l’annule.
+        while !RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir) {
+            assert!(started.elapsed() < Duration::from_secs(20), "APM ne démarre pas");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let cancelled_at = Instant::now();
+        let stopped = invoke(&state, "skillsApm.cancel", json!({})).await.unwrap();
+        assert_eq!(stopped["stopped"], 1);
+        let error = tokio::time::timeout(Duration::from_secs(15), pending).await.expect("la demande répond").unwrap().unwrap_err();
+        assert!(error.message.starts_with("Annulé"), "{}", error.message);
+        assert!(cancelled_at.elapsed() < Duration::from_secs(10), "{:?}", cancelled_at.elapsed());
+        assert!(!RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir));
+
+        // Une nouvelle demande n’hérite pas de l’annulation : elle lance APM (ici encore muet), puis s’annule à son tour.
+        let again = {
+            let state = state.clone();
+            tokio::spawn(async move { invoke(&state, "skillsApm.install", json!({ "source": "a/lent" })).await })
+        };
+        while !RUNNING.lock().unwrap().iter().any(|(_, dir, _)| dir == &state.data_dir) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        invoke(&state, "skillsApm.cancel", json!({})).await.unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(15), again).await.unwrap().unwrap().unwrap_err();
+        assert!(error.message.starts_with("Annulé"), "{}", error.message);
     }
 
     #[test]
