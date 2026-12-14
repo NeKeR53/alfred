@@ -366,7 +366,7 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
   const moduleSection: SettingsSection = {
     id: "modules",
     title: only ? m.moduleFeaturesTitle : m.modulesTitle,
-    description: only ? m.moduleFeaturesDescription : m.modulesDescription,
+    description: only ? undefined : m.modulesDescription,
     statusColumn: true,
     isLoading: !modules && !errors.modules,
     settings: moduleRows,

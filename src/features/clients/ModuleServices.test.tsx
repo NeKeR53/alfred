@@ -887,14 +887,11 @@ it("range la fiche par la hiérarchie : menu, puis chaque service avec ses compt
   );
   await openModule(user, "Dev");
 
-  // Chaque groupe est un titre de section, avec sa phrase d’explication, au-dessus de ses éléments.
-  for (const [title, explanation] of [
-    ["Pages", /Vos pages faites à partir de ce module/],
-    ["Comptes", /partagés par les pages qui s’en servent/],
-  ] as const) {
-    const heading = screen.getByRole("heading", { name: title, level: 3 });
-    expect(within(heading.closest("section") as HTMLElement).getByText(explanation)).toBeInTheDocument();
-  }
+  // Chaque groupe est un titre de section, sans phrase qui répète son titre.
+  for (const title of ["Pages", "Comptes"])
+    expect(screen.getByRole("heading", { name: title, level: 3 })).toBeInTheDocument();
+  expect(screen.queryByText(/Vos pages faites à partir de ce module/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/partagés par les pages qui s’en servent/)).not.toBeInTheDocument();
 
   // La page d’abord : l’entrée avec son icône dans sa couleur, comme dans le menu de gauche, ses onglets en retrait,
   // et le panneau de l’onglet qui en a un.

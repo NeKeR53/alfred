@@ -6,7 +6,7 @@
  * sa fiche (`ModuleCreation`). Le menu « … » d’une section du menu, la fiche du module et la vue d’ensemble des
  * modèles d’IA ouvrent cette page (`openModuleSettings`).
  */
-import { FolderPlus, Play, Trash2 } from "lucide-react";
+import { FolderPlus, Play, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
@@ -23,6 +23,7 @@ import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
+import { useModuleSetup } from "../../setup/useModuleSetup";
 import { errorMessage } from "../api";
 import { useModuleContentSections } from "../ModuleContents";
 import { moduleActions, useModules } from "../store";
@@ -92,7 +93,8 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
 /**
  * Dossiers de l’ordinateur accordés au module (`folders.rs`, gardés dans la base d’Alfred, hors de l’espace) : l’agent
  * de ses pages y lit et y écrit sans demande, et nulle part ailleurs. L’utilisateur les choisit dans le sélecteur du
- * système ; un dossier retiré vaut dès la conversation suivante.
+ * système ; un dossier retiré vaut dès la conversation suivante. Le bouton d’ajout est l’action de la section, à côté
+ * de son titre ; une liste vide tient en un mot.
  */
 function useModuleFoldersSection(moduleId: string): SettingsSection {
   const t = useT();
@@ -115,7 +117,7 @@ function useModuleFoldersSection(moduleId: string): SettingsSection {
   return {
     id: "folders",
     title: m.foldersTitle,
-    description: failure && !folders ? failure : m.foldersHint,
+    description: failure && !folders ? failure : undefined,
     // La seule action de la section : un bouton direct, pas un menu « … ».
     actions: [
       { id: "add", label: m.addFolder, icon: <FolderPlus {...icon} />, primary: true, onPress: () => void add() },
@@ -139,25 +141,27 @@ function useModuleFoldersSection(moduleId: string): SettingsSection {
   };
 }
 
-/** Mise en route : reprendre le parcours de configuration du module, en un bouton. */
+/**
+ * Mise en route, en tête de page : un seul bouton, nommé d’après ce qui reste à faire (« Configurer Clever Cloud ») ;
+ * il ouvre le parcours sur cette étape. Tout est prêt : « Reconfigurer », depuis le début. L’état vient de la lecture
+ * partagée de la configuration (`useModuleSetup`) : tant qu’elle n’a pas répondu, « Configurer ».
+ */
 function useModuleSetupSection(moduleId: string): SettingsSection {
   const m = useT().modules.settings;
+  const setup = useModuleSetup().of(moduleId);
+  const step = setup?.steps.find((candidate) => !candidate.optional && candidate.state !== "ready");
+  const model = setup?.aiSteps?.find((candidate) => !candidate.optional && candidate.state !== "ready");
+  const next = step?.label ?? model?.label;
+  const ready = setup?.ready === true && !next;
   return {
     id: "setup",
-    settings: [
+    actions: [
       {
-        id: "onboarding",
-        type: "item",
-        label: m.onboarding,
-        description: m.onboardingHint,
-        actions: [
-          {
-            id: "configure",
-            label: m.configure,
-            icon: <Play {...icon} />,
-            onPress: () => openOnboarding(moduleId, "intro"),
-          },
-        ],
+        id: "configure",
+        label: ready ? m.reconfigure : next ? m.configureNext(next) : m.configureModule,
+        icon: ready ? <RotateCcw {...icon} /> : <Play {...icon} />,
+        primary: !ready,
+        onPress: () => (ready ? openOnboarding(moduleId, "intro") : openOnboarding(moduleId, "resume", step?.key)),
       },
     ],
   };
@@ -177,5 +181,5 @@ export function useModulePageSections(moduleId: string): SettingsSection[] {
   if (content.editing) return content.editing;
   // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
   const hasFeatures = (features.settings?.length ?? 0) > 0 || Boolean(features.content) || features.isLoading;
-  return [ai, ...(hasFeatures ? [features] : []), ...content.usage, folders, setup];
+  return [setup, ai, ...(hasFeatures ? [features] : []), ...content.usage, folders];
 }

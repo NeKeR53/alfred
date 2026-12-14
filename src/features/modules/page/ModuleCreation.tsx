@@ -58,11 +58,9 @@ export function skillLeftovers(
 
 /** Automatisations du module : planifications et webhooks, suivis dans Activité. */
 function automationsSection(t: AlfredMessages, module: ModuleSummary): SettingsSection {
-  const c = t.modules.creation;
   const count = module.schedules.length + module.webhooks.length;
   return {
     id: "automations",
-    description: c.automationsHint,
     emptyMessage: t.modules.catalog.noAutomation,
     actions: count
       ? [
@@ -158,11 +156,10 @@ function useSkillsSection(moduleId: string): SettingsSection {
       id: `skills:${name}`,
       type: "item" as const,
       label: m.skill(name),
-      description: c.otherSkillHint,
       actions: [open(name)],
     })),
   ];
-  return { id: "skills", description: c.skillsHint, emptyMessage: c.noSkill, settings: rows };
+  return { id: "skills", emptyMessage: c.noSkill, settings: rows };
 }
 
 /** Rubriques de la vue Création, avec leurs sections ; l’édition d’un compte prend la rubrique Pages. */

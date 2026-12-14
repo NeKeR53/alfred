@@ -143,8 +143,37 @@ it("chaque module a son entrée dans le groupe « Modules » des Réglages, par 
   expect(crm.compareDocumentPosition(reunions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it("la page d’un module ne montre que l’usage : modèle d’IA, fonctionnalités, dossiers et mise en route", async () => {
+/** L’action d’une section : directe, ou dans son menu « … » quand la place manque. */
+async function pressSectionAction(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, name: string) {
+  const direct = within(scope).queryByRole("button", { name });
+  if (direct) return user.click(direct);
+  await user.click(within(scope).getAllByRole("button", { name: "Plus d'actions" })[0]);
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
+/** Configuration du module Réunions : un compte à configurer, ou rien. */
+function mockSetup(waiting: boolean) {
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command !== "modules.setup") return base(command, args as never);
+    const step = { key: "reunions/cloud", module: "reunions", label: "Clever Cloud", optional: false };
+    return {
+      modules: [
+        {
+          module: "reunions",
+          name: "Réunions",
+          ready: !waiting,
+          steps: [{ ...step, state: waiting ? "missing" : "ready" }],
+          aiSteps: [],
+        },
+      ],
+    };
+  });
+}
+
+it("la page d’un module ne montre que l’usage : mise en route, modèle d’IA, fonctionnalités, dossiers", async () => {
   const user = userEvent.setup();
+  mockSetup(true);
   openModuleSettings("reunions");
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:reunions");
   renderSettings();
@@ -156,16 +185,40 @@ it("la page d’un module ne montre que l’usage : modèle d’IA, fonctionnali
   expect(await screen.findByText("Fonctionnalités d’IA")).toBeInTheDocument();
   expect(await screen.findByText("Transcription des réunions")).toBeInTheDocument();
   expect(screen.queryByText(/Réunions · Transcription/)).not.toBeInTheDocument();
-  expect(screen.getByText("Dossiers de l’ordinateur")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
+  // Plus de descriptions qui répètent les libellés.
+  expect(screen.queryByText(/Reprendre les étapes/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/lit et écrit dans ces dossiers/)).not.toBeInTheDocument();
 
   // Rien de ce qui sert à fabriquer le module : ni fonctions, ni skill, ni pages.
   expect(screen.queryByText("Skill bonjour")).not.toBeInTheDocument();
   expect(screen.queryByText("resumer")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Pages" })).not.toBeInTheDocument();
 
-  // La mise en route, d’un bouton direct.
-  await pressRowAction(user, "Mise en route", "Configurer…");
-  expect(useOnboarding.getState().module).toBe("reunions");
+  // La mise en route : un seul bouton, en tête de page, nommé d’après ce qui reste à faire ; il ouvre cette étape.
+  expect(screen.queryByText("Mise en route")).not.toBeInTheDocument();
+  // La mise en route vient avant le modèle d’IA ; son action est directe, ou dans le menu « … » de sa section.
+  const secret = screen.getByText("Données secrètes");
+  const direct = screen.queryByRole("button", { name: "Configurer Clever Cloud" });
+  const trigger = direct ?? screen.getAllByRole("button", { name: "Plus d'actions" })[0];
+  expect(trigger.compareDocumentPosition(secret) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  if (direct) await user.click(direct);
+  else {
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: "Configurer Clever Cloud" }));
+  }
+  expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "resume", step: "reunions/cloud" });
+});
+
+it("tout est prêt : « Reconfigurer » reprend le parcours du début", async () => {
+  const user = userEvent.setup();
+  mockSetup(false);
+  openModuleSettings("reunions");
+  renderSettings();
+  expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(/Configurer/)).not.toBeInTheDocument());
+  await pressSectionAction(user, document.body, "Reconfigurer");
+  expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "intro" });
 });
 
 it("un module sans fonctionnalité d’IA n’en montre pas la section", async () => {
@@ -258,16 +311,11 @@ it("la page d’un module donne des dossiers à l’agent de ses pages : ajout p
   vi.mocked(pickFolder).mockResolvedValue("/Users/a/Rapports");
   openModuleSettings("reunions");
   renderSettings();
-  expect(await screen.findByText("Dossiers de l’ordinateur")).toBeInTheDocument();
-  expect(await screen.findByText(/Aucun dossier/)).toBeInTheDocument();
-  // L’action de la section : directe, ou dans son menu « … » quand la place manque.
-  const section = screen.getByRole("heading", { name: "Dossiers de l’ordinateur" }).closest("section") as HTMLElement;
-  const direct = within(section).queryByRole("button", { name: "Ajouter un dossier" });
-  if (direct) await user.click(direct);
-  else {
-    await user.click(within(section).getAllByRole("button", { name: "Plus d'actions" })[0]);
-    await user.click(await screen.findByRole("menuitem", { name: "Ajouter un dossier" }));
-  }
+  expect(await screen.findByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
+  // Liste vide : un seul mot, sans description ; le bouton d’ajout est l’action de la section, à côté du titre.
+  expect(await screen.findByText("Aucun dossier.")).toBeInTheDocument();
+  const section = screen.getByRole("heading", { name: "Dossiers" }).closest("section") as HTMLElement;
+  await pressSectionAction(user, section, "Ajouter un dossier");
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.grant", { module: "reunions", path: "/Users/a/Rapports" });
   expect(await screen.findByText("/Users/a/Rapports")).toBeInTheDocument();
   await pressRowAction(user, "Rapports", "Retirer");

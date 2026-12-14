@@ -277,7 +277,6 @@ export function useModuleAiSection(module: string, choiceRow: AgentChoiceRow | n
   return {
     id: "module-ai",
     title: t.title,
-    description: secret ? t.secretDescription : t.publicDescription,
     isLoading: !listing && !error,
     settings: rows,
     content:

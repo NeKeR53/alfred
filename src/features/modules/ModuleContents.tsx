@@ -133,7 +133,6 @@ export function useModuleContentSections({
     sections.push({
       id: "pages",
       title: t.modules.contents.pages,
-      description: t.modules.contents.pagesHint,
       content: (
         <ModuleUserPages
           module={module}
@@ -152,14 +151,12 @@ export function useModuleContentSections({
     usage.push({
       id: "services",
       title: t.modules.contents.accounts,
-      description: t.modules.contents.accountsHint,
       emptyMessage: loadingText,
     });
   } else if (overview && shownNeeds.length > 0) {
     usage.push({
       id: "services",
       title: t.modules.contents.accounts,
-      description: t.modules.contents.accountsHint,
     });
     for (const key of shownNeeds) {
       const need = overview.needs.find((candidate) => candidate.key === key);

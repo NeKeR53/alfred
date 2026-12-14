@@ -32,19 +32,17 @@ export const modules: typeof reference = {
     giveSkill: "Dare all’agente",
     takeSkill: "Togliere all’agente",
     skillNotChanged: "Lo skill non è stato cambiato",
-    onboarding: "Avvio",
-    onboardingHint: "Ripeti i passaggi di configurazione del modulo: account, modelli di IA, cartelle.",
-    configure: "Configura…",
+    configureModule: "Configura",
+    configureNext: (what: string) => `Configura ${what}`,
+    reconfigure: "Riconfigura",
     card: "Scheda in Plugins",
     cardHint: "Versione, aggiornamenti, pubblicazione, condivisione e rimozione del modulo.",
     openCard: "Apri la scheda",
     groupTitle: "Moduli",
-    foldersTitle: "Cartelle del computer",
-    foldersHint:
-      "L’agente delle pagine di questo modulo legge e scrive in queste cartelle senza chiederle nulla, e da nessun’altra parte.",
+    foldersTitle: "Cartelle",
     addFolder: "Aggiungi una cartella",
     foldersPick: "Cartella per questo modulo",
-    noFolder: "Nessuna cartella. L’agente della pagina scrive solo nella sua cartella di lavoro, con il suo consenso.",
+    noFolder: "Nessuna cartella.",
     removeFolder: "Rimuovi",
     folderNotAdded: "Cartella non aggiunta",
     folderNotRemoved: "Cartella non rimossa",
@@ -83,11 +81,7 @@ export const modules: typeof reference = {
     undescribed: "Non descritta",
     undescribedHint:
       "Nessun alfred.skill.json descrive questo script: Alfred non ne conosce né l’ingresso né l’effetto.",
-    automationsHint: "Ciò che il modulo avvia da solo: a un’ora fissa, o alla chiamata di un webhook.",
-    skillsHint: "Lo skill del modulo, poi gli altri skill che l’agente delle sue pagine segue.",
-    mainSkillHint:
-      "Il modulo si basa su questo skill: le sue funzioni vengono da lì. Alfred non modifica mai la sua cartella.",
-    otherSkillHint: "L’agente delle pagine del modulo può seguirlo.",
+    mainSkillHint: "Origine delle funzioni del modulo.",
     noSkill: "Nessuno skill.",
   },
   contents: {
@@ -101,10 +95,7 @@ export const modules: typeof reference = {
     usedBy: (names: string, count: number) =>
       `Anche ${names} lo ${plural(count, "usa", "usano")}, tramite questo modulo.`,
     pages: "Pagine",
-    pagesHint:
-      "Le tue pagine create da questo modulo, ognuna con le sue schede e i loro account. Aggiungine quante vuoi, con altri account.",
     accounts: "Account",
-    accountsHint: "Gli account di ogni servizio, creati una volta e condivisi dalle pagine che li usano.",
     dependencyService: (module: string) => `Servizio di ${module}, installato con questo modulo.`,
   },
   access: {

@@ -71,8 +71,6 @@ export const aiModels = {
     "Un module peut recommander un modèle : il passe devant le réglage de la fonctionnalité. Vous pouvez le remplacer. Chaque module a aussi sa page dans Réglages, groupe « Modules ».",
   moduleSettings: "Réglages du module…",
   moduleFeaturesTitle: "Fonctionnalités d’IA",
-  moduleFeaturesDescription:
-    "Les modèles de ses fonctionnalités (transcription, lecture des images…). Le module peut en recommander un : il passe devant le réglage général.",
   moduleFeaturesEmpty: "Ce module n’utilise aucune fonctionnalité d’IA.",
   modulesEmpty: "Aucun module installé n’utilise de modèle d’IA.",
   modulesReadFailed: "Les modèles des modules n’ont pas pu être lus",
@@ -133,17 +131,13 @@ export const aiModels = {
     tag: "Secret",
     module: {
       secretData: "Données secrètes",
-      declared: "Imposé par le module : ses données ne passent que par des modèles secrets.",
-      stamped: "Ses données ne passent que par des modèles estampillés secrets.",
+      declared: "Imposé par le module.",
+      stamped: "Modèles secrets seulement.",
       agents: "Assistant et modèle",
       notSecret: (model: string) => `${model} n’est pas secret : choisissez un modèle secret.`,
-      agentsDescription:
-        "L’assistant qui répond dans les pages de ce module, et son modèle. Par défaut, le même que partout ailleurs.",
+      agentsDescription: "Par défaut, comme partout.",
       sameAsPages: "Comme les pages",
       title: "Modèles d’IA",
-      secretDescription:
-        "Module secret : seuls les modèles estampillés secrets sont proposés, et Alfred refuse les autres.",
-      publicDescription: "Le modèle de ce module, et si ses données sont secrètes.",
       readFailed: "Les modèles d’IA du module n’ont pas pu être lus",
     },
   },

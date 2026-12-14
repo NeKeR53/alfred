@@ -32,19 +32,17 @@ export const modules: typeof reference = {
     giveSkill: "Dem Agenten geben",
     takeSkill: "Dem Agenten entziehen",
     skillNotChanged: "Der Skill wurde nicht geändert",
-    onboarding: "Einrichtung",
-    onboardingHint: "Die Einrichtungsschritte des Moduls erneut durchlaufen: Konten, KI-Modelle, Ordner.",
-    configure: "Konfigurieren…",
+    configureModule: "Einrichten",
+    configureNext: (what: string) => `${what} einrichten`,
+    reconfigure: "Neu einrichten",
     card: "Steckbrief in Plugins",
     cardHint: "Version, Updates, Veröffentlichung, Freigabe und Entfernen des Moduls.",
     openCard: "Steckbrief öffnen",
     groupTitle: "Module",
-    foldersTitle: "Ordner auf diesem Computer",
-    foldersHint:
-      "Der Agent der Seiten dieses Moduls liest und schreibt in diesen Ordnern ohne Rückfrage, und nirgendwo sonst.",
+    foldersTitle: "Ordner",
     addFolder: "Ordner hinzufügen",
     foldersPick: "Ordner für dieses Modul",
-    noFolder: "Kein Ordner. Der Seiten-Agent schreibt nur in seinem Arbeitsordner, mit Ihrer Zustimmung.",
+    noFolder: "Kein Ordner.",
     removeFolder: "Entfernen",
     folderNotAdded: "Ordner nicht hinzugefügt",
     folderNotRemoved: "Ordner nicht entfernt",
@@ -82,11 +80,7 @@ export const modules: typeof reference = {
     undescribed: "Nicht beschrieben",
     undescribedHint:
       "Keine alfred.skill.json beschreibt dieses Skript: Alfred kennt weder seine Eingabe noch seine Wirkung.",
-    automationsHint: "Was das Modul selbst startet: zu fester Zeit oder beim Aufruf eines Webhooks.",
-    skillsHint: "Der Skill des Moduls, dann die anderen Skills, denen der Agent seiner Seiten folgt.",
-    mainSkillHint:
-      "Das Modul baut auf diesem Skill auf: seine Funktionen kommen daher. Alfred ändert seinen Ordner nie.",
-    otherSkillHint: "Der Agent der Modulseiten kann ihm folgen.",
+    mainSkillHint: "Quelle der Funktionen des Moduls.",
     noSkill: "Kein Skill.",
   },
   contents: {
@@ -100,10 +94,7 @@ export const modules: typeof reference = {
     usedBy: (names: string, count: number) =>
       `${names} ${plural(count, "nutzt", "nutzen")} ihn ebenfalls, über dieses Modul.`,
     pages: "Seiten",
-    pagesHint:
-      "Ihre Seiten aus diesem Modul, jede mit ihren Tabs und deren Konten. Fügen Sie so viele hinzu, wie Sie möchten, mit anderen Konten.",
     accounts: "Konten",
-    accountsHint: "Die Konten jedes Dienstes, einmal angelegt und von den Seiten geteilt, die sie nutzen.",
     dependencyService: (module: string) => `Dienst von ${module}, mit diesem Modul installiert.`,
   },
   access: {
