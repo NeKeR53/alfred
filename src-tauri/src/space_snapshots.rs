@@ -18,7 +18,7 @@ use crate::space::LOCAL_DIR;
 
 /// Raison donnée quand l’espace n’a pas de dépôt git.
 pub const NO_GIT: &str =
-    "L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.";
+    crate::i18n::fr("L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.");
 
 /// Le dépôt qui contient l’espace, et le chemin de l’espace dans ce dépôt (`""` s’il en est la racine).
 struct Repo<'a> {

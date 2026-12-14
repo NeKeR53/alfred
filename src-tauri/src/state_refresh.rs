@@ -487,7 +487,7 @@ fn finish(state: &Arc<AppState>, target: &StateTarget, reference: &str, started:
         crate::states::mark_checked(&target.key, started);
     }
     if let Err(error) = &outcome {
-        crate::functions::journal(state, "function", reference, false, None, &format!("Rafraîchissement de {} en échec : {}", target.name(), error.message), None);
+        crate::functions::journal(state, "function", reference, false, None, &crate::i18n::fr(format!("Rafraîchissement de {} en échec : {}", target.name(), error.message)), None);
     }
     // Une place s’est libérée : la lecture suivante part sans attendre le prochain passage.
     wake().notify_one();

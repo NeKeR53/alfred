@@ -85,13 +85,16 @@ const hostOf = (url: string | null | undefined) => {
   }
 };
 
-/** Raison d’un échec gardé par Alfred, d’après son message (le dernier test n’en garde que le texte). */
-export function reasonOf(message: string): FailureReason {
+/**
+ * Raison d’un échec gardé par Alfred. Le cœur la garde avec le dernier test (`reason`) ; un test plus ancien n’a que
+ * son message, traduit : seul le code HTTP entre parenthèses, le même dans toutes les langues, s’y lit.
+ */
+export function reasonOf(lastTest: { message: string; reason?: FailureReason | null }): FailureReason {
+  if (lastTest.reason) return lastTest.reason;
+  const { message } = lastTest;
   if (/\(401\)/.test(message)) return "refused";
   if (/\(403\)/.test(message)) return "forbidden";
   if (/\((404|405)\)/.test(message)) return "notFound";
-  if (/certificat|certificate/i.test(message)) return "certificate";
-  if (/^(Connexion au service impossible|Délai dépassé)/.test(message)) return "unreachable";
   return "error";
 }
 
@@ -401,7 +404,7 @@ export function SetupFlow({
       const failure =
         failures[key] ??
         (state === "failed" && option.instance.lastTest
-          ? { reason: reasonOf(option.instance.lastTest.message), message: option.instance.lastTest.message }
+          ? { reason: reasonOf(option.instance.lastTest), message: option.instance.lastTest.message }
           : undefined);
       const badge = checking === key ? t.checking : t.cardStates[state];
       const name =

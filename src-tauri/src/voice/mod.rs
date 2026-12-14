@@ -71,6 +71,22 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Co
         .map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
+/// Les messages de `VoiceError` tels que `voice_error` les rend (majuscule, point final) : relevés dans `fr.json`
+/// pour être traduits. `error.rs` les écrit dans ses attributs, que le relevé ne lit pas.
+#[allow(dead_code)]
+fn voice_error_texts(value: &str, program: &str) -> [String; 8] {
+    [
+        crate::i18n::fr(format!("Réglages vocaux invalides : {value}.")),
+        crate::i18n::fr(format!("Modèle de dictée introuvable : {value}.")),
+        crate::i18n::fr(format!("Impossible de lancer {program} : {value}.")),
+        crate::i18n::fr(format!("Transcription impossible : {value}.")),
+        crate::i18n::fr(format!("Micro indisponible : {value}.")),
+        crate::i18n::fr(format!("Synthèse vocale impossible : {value}.")),
+        crate::i18n::fr("Aucune écoute en cours.".to_string()),
+        crate::i18n::fr("Moteur vocal arrêté.".to_string()),
+    ]
+}
+
 fn voice_error(error: VoiceError) -> AppError {
     let text = error.to_string();
     let mut chars = text.chars();
@@ -137,7 +153,7 @@ pub struct DictationChoice {
 
 /// Le message d’un modèle choisi mais absent : il nomme ce modèle et dit où le télécharger.
 pub fn missing_model_message(label: &str) -> String {
-    format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages → Modèles d’IA, Transcription de la parole.")
+    crate::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages → Modèles d’IA, Transcription de la parole."))
 }
 
 /// Le modèle de transcription choisi, présent ou non. Rien de choisi : une erreur qui dit où choisir.
@@ -208,7 +224,10 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
             match events.recv().await {
                 Ok(event) => match relay.upgrade() {
                     Some(state) => {
-                        state.emit(EVENT, serde_json::to_value(&event).unwrap_or(Value::Null))
+                        // Une erreur du moteur part dans la langue de l’utilisateur.
+                        let mut value = serde_json::to_value(&event).unwrap_or(Value::Null);
+                        crate::i18n::translate_fields(&mut value, &["message", "error"]);
+                        state.emit(EVENT, value)
                     }
                     None => return,
                 },
@@ -341,8 +360,8 @@ fn set_owner(value: Option<String>) {
 
 fn describe(owner: &str) -> String {
     match owner.strip_prefix("page:") {
-        Some(page) => format!("la page {page}"),
-        None => "la page Agent".into(),
+        Some(page) => crate::i18n::fr(format!("la page {page}")),
+        None => crate::i18n::fr("la page Agent").into(),
     }
 }
 
@@ -643,7 +662,7 @@ async fn page_owner(state: &Arc<AppState>, args: &Value, microphone: bool) -> Ap
         if !effective_config(state)?.dictation {
             return Err(AppError::new(DICTATION_BLOCKED));
         }
-        permissions::ensure(state, &subject, "voice:microphone", "le micro").await?;
+        permissions::ensure(state, &subject, "voice:microphone", crate::i18n::fr("le micro")).await?;
     }
     Ok(subject.key())
 }

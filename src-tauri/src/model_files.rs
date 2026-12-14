@@ -190,11 +190,11 @@ pub fn short_revision(revision: &str) -> String {
 /// Un modèle installé qu’Alfred ne sait pas charger (configuration, noms ou formes de tenseurs) : une version plus
 /// récente au format changé. `detail` dit ce qui manque.
 pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> String {
-    format!(
+    crate::i18n::fr(format!(
         "la version {} du modèle {} n’est pas prise en charge par cette version d’Alfred ({detail}). Une mise à jour d’Alfred est nécessaire.",
         short_revision(&installed.revision),
         spec.repo
-    )
+    ))
 }
 
 /// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
@@ -279,15 +279,15 @@ pub struct Source {
 /// son propre champ, pour ne jamais finir dans un message).
 pub fn normalize_endpoint(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('/');
-    let parsed = url::Url::parse(text).map_err(|_| format!("« {text} » n’est pas une adresse web (https://…)."))?;
+    let parsed = url::Url::parse(text).map_err(|_| crate::i18n::fr(format!("« {text} » n’est pas une adresse web (https://…).")))?;
     if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
-        return Err(format!("« {text} » n’est pas une adresse web (https://…)."));
+        return Err(crate::i18n::fr(format!("« {text} » n’est pas une adresse web (https://…).")));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("L’adresse ne doit pas contenir d’identifiant ni de mot de passe : mettez le jeton dans son champ.".into());
+        return Err(crate::i18n::fr("L’adresse ne doit pas contenir d’identifiant ni de mot de passe : mettez le jeton dans son champ.").into());
     }
     if parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err("L’adresse ne doit contenir ni « ? » ni « # ».".into());
+        return Err(crate::i18n::fr("L’adresse ne doit contenir ni « ? » ni « # ».").into());
     }
     Ok(text.to_string())
 }
@@ -323,7 +323,7 @@ pub fn host(endpoint: &str) -> String {
             Some(port) => format!("{host}:{port}"),
             None => host.to_string(),
         }))
-        .unwrap_or_else(|| "la source des modèles".to_string())
+        .unwrap_or_else(|| crate::i18n::fr("la source des modèles").to_string())
 }
 
 fn env(name: &str) -> Option<String> {
@@ -399,9 +399,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// Un refus du serveur, en français.
 fn status_failure(status: reqwest::StatusCode, what: &str, host: &str) -> String {
     match status.as_u16() {
-        401 | 403 => format!("{host} refuse l’accès ({status}) : jeton manquant ou refusé. Renseignez le jeton dans Réglages → Modèles d’IA, « Téléchargement des modèles locaux »."),
-        404 => format!("{what} est absent de {host} (404). Vérifiez l’adresse de la source et que le miroir donne accès à ce modèle."),
-        _ => format!("{host} a répondu {status} pour {what}."),
+        401 | 403 => crate::i18n::fr(format!("{host} refuse l’accès ({status}) : jeton manquant ou refusé. Renseignez le jeton dans Réglages → Modèles d’IA, « Téléchargement des modèles locaux ».")),
+        404 => crate::i18n::fr(format!("{what} est absent de {host} (404). Vérifiez l’adresse de la source et que le miroir donne accès à ce modèle.")),
+        _ => crate::i18n::fr(format!("{host} a répondu {status} pour {what}.")),
     }
 }
 
@@ -414,7 +414,7 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
         return certificate_failure(host);
     }
     if failure.is_timeout() {
-        return format!("{host} ne répond pas (délai dépassé).");
+        return crate::i18n::fr(format!("{host} ne répond pas (délai dépassé)."));
     }
     if failure.is_decode() || failure.is_body() {
         return format!("{host} a interrompu ou mal formé sa réponse pour {what}.");
@@ -423,11 +423,11 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
 }
 
 pub(crate) fn certificate_failure(host: &str) -> String {
-    format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).")
+    crate::i18n::fr(format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows)."))
 }
 
 fn unreachable_failure(host: &str) -> String {
-    format!("{host} est injoignable. Vérifiez l’adresse de la source et la connexion au réseau.")
+    crate::i18n::fr(format!("{host} est injoignable. Vérifiez l’adresse de la source et la connexion au réseau."))
 }
 
 pub(crate) fn certificate_refused(error: &(dyn std::error::Error + 'static)) -> bool {
@@ -485,7 +485,7 @@ pub async fn fetch(
     progress: impl Fn(u64, u64) + Send + Sync + 'static,
 ) -> AppResult<String> {
     if env_true(env("HF_HUB_OFFLINE")) {
-        return Err(error("la variable HF_HUB_OFFLINE interdit les téléchargements de Hugging Face.".into()));
+        return Err(error(crate::i18n::fr("la variable HF_HUB_OFFLINE interdit les téléchargements de Hugging Face.").into()));
     }
     let source = source(state)?;
     // Ni réglage ni variable : le fichier de `huggingface-cli login`.
@@ -524,7 +524,7 @@ async fn download_with_library(
         .await
         .map_err(|failure| error(library_failure(&failure, spec, &host)))?;
     if let Some(file) = spec.files.iter().find(|file| !snapshot.join(file).is_file()) {
-        return Err(error(format!("{file} est absent du modèle {} sur {host} : cette version du modèle n’est pas prise en charge par Alfred.", spec.repo)));
+        return Err(error(crate::i18n::fr(format!("{file} est absent du modèle {} sur {host} : cette version du modèle n’est pas prise en charge par Alfred.", spec.repo))));
     }
     verify_snapshot(spec, cache, &snapshot).await.map_err(error)?;
     Ok(snapshot.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
@@ -570,7 +570,7 @@ impl hf_hub::progress::ProgressHandler for LibraryProgress {
 /// Un échec de la bibliothèque, en français, sans jeton.
 fn library_failure(failure: &hf_hub::HFError, spec: &ModelSpec, host: &str) -> String {
     use hf_hub::HFError;
-    let what = format!("le modèle {}", spec.repo);
+    let what = crate::i18n::fr(format!("le modèle {}", spec.repo));
     match failure {
         HFError::AuthRequired { context } | HFError::Forbidden { context } | HFError::Http { context } | HFError::RateLimited { context, .. } => {
             let status = reqwest::StatusCode::from_u16(context.status.as_u16()).unwrap_or(reqwest::StatusCode::BAD_GATEWAY);
@@ -579,13 +579,13 @@ fn library_failure(failure: &hf_hub::HFError, spec: &ModelSpec, host: &str) -> S
         HFError::RepoNotFound { .. } | HFError::RevisionNotFound { .. } | HFError::EntryNotFound { .. } => {
             status_failure(reqwest::StatusCode::NOT_FOUND, &what, host)
         }
-        HFError::Io(failure) => format!("écriture impossible dans le cache des modèles ({failure})."),
-        HFError::CacheLockTimeout { .. } => "un autre programme télécharge déjà ce modèle. Réessayez quand il a fini.".into(),
+        HFError::Io(failure) => crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")),
+        HFError::CacheLockTimeout { .. } => crate::i18n::fr("un autre programme télécharge déjà ce modèle. Réessayez quand il a fini.").into(),
         other if certificate_refused(other) => certificate_failure(host),
-        HFError::Request { source, .. } if source.is_timeout() => format!("{host} ne répond pas (délai dépassé)."),
+        HFError::Request { source, .. } if source.is_timeout() => crate::i18n::fr(format!("{host} ne répond pas (délai dépassé).")),
         HFError::Request { .. } => unreachable_failure(host),
-        HFError::Xet { .. } => format!("{host} a interrompu le téléchargement de {what}. Réessayez."),
-        other => format!("{host} n’a pas répondu comme attendu pour {what} ({other})."),
+        HFError::Xet { .. } => crate::i18n::fr(format!("{host} a interrompu le téléchargement de {what}. Réessayez.")),
+        other => crate::i18n::fr(format!("{host} n’a pas répondu comme attendu pour {what} ({other}).")),
     }
 }
 
@@ -597,12 +597,12 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
     let files: Vec<(String, PathBuf)> = spec.files.iter().map(|file| (file.to_string(), snapshot.join(file))).collect();
     tokio::task::spawn_blocking(move || {
         for (file, path) in files {
-            let digest = sha256_of(&path).map_err(|failure| format!("lecture impossible dans le cache des modèles ({failure})."))?;
+            let digest = sha256_of(&path).map_err(|failure| crate::i18n::fr(format!("lecture impossible dans le cache des modèles ({failure}).")))?;
             let expected = std::fs::canonicalize(&path).ok().and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
             if expected.is_some_and(|expected| expected != digest) {
                 let _ = std::fs::canonicalize(&path).map(std::fs::remove_file);
                 let _ = std::fs::remove_file(&path);
-                return Err(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez."));
+                return Err(crate::i18n::fr(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez.")));
             }
             if cfg!(windows) {
                 let copy = blobs.join(&digest);
@@ -614,7 +614,7 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
         Ok(())
     })
     .await
-    .map_err(|failure| format!("contrôle du modèle interrompu : {failure}"))?
+    .map_err(|failure| crate::i18n::fr(format!("contrôle du modèle interrompu : {failure}")))?
 }
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
@@ -658,7 +658,7 @@ impl Client<'_> {
             .user_agent(format!("alfred/{}; hf-hub/0.5.0", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|failure| request_failure(&failure, "le modèle", &host))?;
+            .map_err(|failure| request_failure(&failure, crate::i18n::fr("le modèle"), &host))?;
         Ok(Client { http, token, source, host })
     }
 
@@ -667,7 +667,7 @@ impl Client<'_> {
         let same_host = url::Url::parse(&self.source.endpoint).is_ok_and(|base| base.host_str() == url.host_str() && base.port_or_known_default() == url.port_or_known_default());
         if let Some(token) = self.token.as_deref().filter(|_| same_host) {
             let value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|_| "le jeton contient des caractères interdits.".to_string())?;
+                .map_err(|_| crate::i18n::fr("le jeton contient des caractères interdits.").to_string())?;
             request = request.header(reqwest::header::AUTHORIZATION, value);
         }
         request.send().await.map_err(|failure| request_failure(&failure, what, &self.host))
@@ -675,7 +675,7 @@ impl Client<'_> {
 
     /// GET en suivant au plus 10 redirections. `Ok(Err(statut))` : la source refuse.
     async fn follow(&self, address: &str, what: &str) -> Result<Result<Fetched, reqwest::StatusCode>, String> {
-        let mut url = url::Url::parse(address).map_err(|_| format!("adresse illisible pour {what}."))?;
+        let mut url = url::Url::parse(address).map_err(|_| crate::i18n::fr(format!("adresse illisible pour {what}.")))?;
         let (mut linked_etag, mut linked_size, mut etag) = (None, None, None);
         for _ in 0..10 {
             let response = self.get(&url, what).await?;
@@ -686,7 +686,7 @@ impl Client<'_> {
             let status = response.status();
             if status.is_redirection() {
                 let location = header("location").ok_or_else(|| format!("{} redirige {what} sans adresse.", self.host))?;
-                url = url.join(&location).map_err(|_| format!("{} redirige {what} vers une adresse illisible.", self.host))?;
+                url = url.join(&location).map_err(|_| crate::i18n::fr(format!("{} redirige {what} vers une adresse illisible.", self.host)))?;
                 continue;
             }
             if !status.is_success() {
@@ -694,13 +694,13 @@ impl Client<'_> {
             }
             return Ok(Ok(Fetched { response, linked_etag, linked_size, etag }));
         }
-        Err(format!("{} redirige {what} trop de fois.", self.host))
+        Err(crate::i18n::fr(format!("{} redirige {what} trop de fois.", self.host)))
     }
 
     /// Première étape de `snapshot_download` : la liste des fichiers de la dernière révision. Avec `?blobs=true`
     /// (empreintes des fichiers LFS), puis sans, pour un miroir qui ne le prend pas.
     async fn listing(&self, spec: &ModelSpec) -> Result<Listing, String> {
-        let what = format!("le modèle {}", spec.repo);
+        let what = crate::i18n::fr(format!("le modèle {}", spec.repo));
         let base = format!("{}/api/models/{}/revision/main", self.source.endpoint, spec.repo);
         let mut refused = reqwest::StatusCode::NOT_FOUND;
         for address in [format!("{base}?blobs=true"), base] {
@@ -708,7 +708,7 @@ impl Client<'_> {
                 Ok(fetched) => {
                     let body = fetched.response.bytes().await.map_err(|failure| request_failure(&failure, &what, &self.host))?;
                     return serde_json::from_slice(&body)
-                        .map_err(|_| format!("{} n’a pas répondu comme un dépôt Hugging Face pour {what} (liste des fichiers illisible).", self.host));
+                        .map_err(|_| crate::i18n::fr(format!("{} n’a pas répondu comme un dépôt Hugging Face pour {what} (liste des fichiers illisible).", self.host)));
                 }
                 Err(status) if matches!(status.as_u16(), 401 | 403) => return Err(status_failure(status, &what, &self.host)),
                 Err(status) => refused = status,
@@ -735,18 +735,18 @@ async fn download(
     let listing = client.listing(spec).await.map_err(error)?;
     let revision = listing.sha.trim().to_string();
     if !valid_revision(&revision) {
-        return Err(error(format!("{} annonce une révision illisible pour le modèle {}.", client.host, spec.repo)));
+        return Err(error(crate::i18n::fr(format!("{} annonce une révision illisible pour le modèle {}.", client.host, spec.repo))));
     }
     let mut announced = Vec::with_capacity(spec.files.len());
     for file in spec.files {
         let sibling = listing.siblings.iter().find(|sibling| sibling.rfilename == *file);
         let Some(sibling) = sibling else {
-            return Err(error(format!(
+            return Err(error(crate::i18n::fr(format!(
                 "{file} est absent de la révision {} du modèle {} sur {} : cette version du modèle n’est pas prise en charge par Alfred.",
                 short_revision(&revision),
                 spec.repo,
                 client.host
-            )));
+            ))));
         };
         let lfs = sibling.lfs.as_ref();
         announced.push(Announced {
@@ -770,7 +770,7 @@ async fn download(
             let same_size = std::fs::metadata(&blob).is_ok_and(|meta| meta.is_file() && announced[index].size.is_none_or(|size| size == meta.len()));
             if same_size {
                 let target = dir.join(file);
-                let io = |failure: std::io::Error| error(format!("écriture impossible dans le cache des modèles ({failure})."));
+                let io = |failure: std::io::Error| error(crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(io)?;
                 }
@@ -787,7 +787,7 @@ async fn download(
     }
     // Noté seulement une fois tous les fichiers en place : c’est la révision installée.
     let refs = spec.model_cache(cache).join("refs");
-    let io = |failure: std::io::Error| error(format!("écriture impossible dans le cache des modèles ({failure})."));
+    let io = |failure: std::io::Error| error(crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
     std::fs::create_dir_all(&refs).map_err(io)?;
     std::fs::write(refs.join("main.incomplete"), &revision).map_err(io)?;
     std::fs::rename(refs.join("main.incomplete"), refs.join("main")).map_err(io)?;
@@ -835,7 +835,7 @@ async fn fetch_file(
     };
     let expected_sha = announced.sha256.clone().or_else(|| linked_etag.as_deref().and_then(sha256_like));
     let expected_size = announced.size.or(linked_size).or(response.content_length());
-    let io = |failure: std::io::Error| format!("écriture impossible dans le cache des modèles ({failure}).");
+    let io = |failure: std::io::Error| crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure})."));
     tokio::fs::create_dir_all(blobs).await.map_err(io)?;
     let partial = blobs.join(format!("{}.incomplete", file.replace(['/', '\\'], "_")));
     let mut out = tokio::fs::File::create(&partial).await.map_err(io)?;
@@ -862,13 +862,13 @@ async fn fetch_file(
     if let Some(expected) = &expected_sha {
         if digest != *expected {
             let _ = tokio::fs::remove_file(&partial).await;
-            return Err(format!(
+            return Err(crate::i18n::fr(format!(
                 "le fichier {file} reçu de {host} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez."
-            ));
+            )));
         }
     } else if let Some(size) = expected_size.filter(|size| *size != received) {
         let _ = tokio::fs::remove_file(&partial).await;
-        return Err(format!("le fichier {file} reçu de {host} est incomplet ({received} octets sur {size}) : fichier écarté. Réessayez."));
+        return Err(crate::i18n::fr(format!("le fichier {file} reçu de {host} est incomplet ({received} octets sur {size}) : fichier écarté. Réessayez.")));
     }
     // Le nom du contenu, comme la bibliothèque Python : `X-Linked-Etag` (fichiers LFS), sinon `ETag`, sinon l’empreinte.
     let name = linked_etag
@@ -947,7 +947,7 @@ pub fn write_system_roots(path: &Path) -> std::io::Result<usize> {
         log::warn!("certificat du système illisible : {error}");
     }
     if found.certs.is_empty() {
-        return Err(std::io::Error::other("aucun certificat racine trouvé dans le système"));
+        return Err(std::io::Error::other(crate::i18n::fr("aucun certificat racine trouvé dans le système")));
     }
     write_pem(path, found.certs.iter().map(|cert| cert.as_ref()))
 }

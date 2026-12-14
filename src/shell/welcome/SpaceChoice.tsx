@@ -10,10 +10,13 @@ export type SpaceMode = "create" | "open";
 
 const errorText = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
-/** Le message du backend parle d’un espace « déplacé ou supprimé » de la liste : ici, on ouvre un dossier choisi. */
+/**
+ * Le message du cœur parle d’un espace « déplacé ou supprimé » de la liste : ici, on ouvre un dossier choisi. Le cas
+ * se reconnaît à son code (`detail.code`), pas à son texte, traduit dans la langue de l’utilisateur.
+ */
 function openError(failure: unknown): string {
-  const message = errorText(failure);
-  return message.includes("n’est plus un espace de travail") ? messages().welcome.notASpace : message;
+  const code = (failure as { detail?: { code?: string } } | undefined)?.detail?.code;
+  return code === "notASpace" ? messages().welcome.notASpace : errorText(failure);
 }
 
 function separatorOf(path: string | null | undefined) {

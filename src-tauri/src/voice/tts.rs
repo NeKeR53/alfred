@@ -118,11 +118,11 @@ impl Speaker for SystemSpeaker {
             if output.status.success() {
                 Ok(())
             } else {
-                Err(VoiceError::Speech(format!(
+                Err(VoiceError::Speech(crate::i18n::fr(format!(
                     "{program} a échoué ({}) : {}",
                     output.status,
                     String::from_utf8_lossy(&output.stderr).trim()
-                )))
+                ))))
             }
         })
     }
@@ -193,7 +193,7 @@ impl KokoroWorker {
         let input = child
             .stdin
             .take()
-            .ok_or_else(|| VoiceError::Speech("entrée Kokoro indisponible".into()))?;
+            .ok_or_else(|| VoiceError::Speech(crate::i18n::fr("entrée Kokoro indisponible").into()))?;
         let output = child
             .stdout
             .take()
@@ -222,11 +222,11 @@ impl KokoroWorker {
             .next_line()
             .await
             .map_err(io)?
-            .ok_or_else(|| VoiceError::Speech("Kokoro s'est arrêté".into()))?;
+            .ok_or_else(|| VoiceError::Speech(crate::i18n::fr("Kokoro s'est arrêté").into()))?;
         Ok(match reply.strip_prefix("erreur ") {
             Some(message) => Err(message.to_string()),
             None if reply == "ok" => Ok(()),
-            None => Err(format!("réponse inattendue : {reply}")),
+            None => Err(crate::i18n::fr(format!("réponse inattendue : {reply}"))),
         })
     }
 }
@@ -400,11 +400,11 @@ impl QwenProcess {
         let input = child
             .stdin
             .take()
-            .ok_or_else(|| VoiceError::Speech("entrée de Qwen indisponible".into()))?;
+            .ok_or_else(|| VoiceError::Speech(crate::i18n::fr("entrée de Qwen indisponible").into()))?;
         let output = child
             .stdout
             .take()
-            .ok_or_else(|| VoiceError::Speech("sortie de Qwen indisponible".into()))?;
+            .ok_or_else(|| VoiceError::Speech(crate::i18n::fr("sortie de Qwen indisponible").into()))?;
         tokio::spawn(async move {
             let mut lines = BufReader::new(output).lines();
             let mut load_error: Option<String> = None;
@@ -432,7 +432,7 @@ impl QwenProcess {
             }
             // Processus terminé : les phrases en attente échouent, la suivante le relance, sur le processeur seul : une
             // panne du pilote graphique est la cause la plus probable.
-            let message = load_error.unwrap_or_else(|| "le processus s'est arrêté".into());
+            let message = load_error.unwrap_or_else(|| crate::i18n::fr("le processus s'est arrêté").into());
             failed_on_gpu.store(true, Ordering::SeqCst);
             let mut reader_waiting = reader_waiting.lock().expect("verrou Qwen");
             died.store(true, Ordering::SeqCst);
@@ -502,7 +502,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                     if running.dead.load(Ordering::SeqCst) {
                         // Sorti entre-temps : la phrase va au suivant.
                         done = Some((id, sender));
-                        failure = Some(VoiceError::Speech(qwen_message("le processus s'est arrêté")));
+                        failure = Some(VoiceError::Speech(qwen_message(crate::i18n::fr("le processus s'est arrêté"))));
                         continue;
                     }
                     waiting.insert(id, sender);

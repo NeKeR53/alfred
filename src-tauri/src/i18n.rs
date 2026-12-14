@@ -195,6 +195,10 @@ fn translate_in(message: &str, table: &Table, depth: u8) -> String {
             return fill(&entry.translation, &found, table, depth);
         }
     }
+    // Un résumé « déclencheur → action » (journaux) : chaque côté se traduit seul.
+    if let Some((before, after)) = message.split_once(" → ") {
+        return format!("{} → {}", translate_in(before, table, depth + 1), translate_in(after, table, depth + 1));
+    }
     message.to_string()
 }
 
@@ -210,6 +214,43 @@ pub fn translate(message: &str) -> String {
 /// d’erreur, traduit dans la langue en cours.
 pub fn tr(french: &str) -> String {
     translate(french)
+}
+
+/// Un texte français relevé dans `fr.json` mais rendu tel quel : un libellé inséré dans un message (`{what}`, `{kind}`),
+/// traduit avec lui quand le message part vers l’interface, ou un libellé traduit plus tard par `tr`.
+pub const fn fr<T>(french: T) -> T {
+    french
+}
+
+/// Traduit, partout dans `value`, les textes rangés sous l’une des `keys` (un texte, ou une liste de textes) : des
+/// messages gardés en français (sur le disque, dans un détail d’erreur), montrés dans la langue en cours.
+pub fn translate_fields(value: &mut serde_json::Value, keys: &[&str]) {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if keys.contains(&key.as_str()) {
+                    match child {
+                        Value::String(text) => *text = translate(text),
+                        Value::Array(items) => {
+                            for item in items.iter_mut() {
+                                if let Value::String(text) = item {
+                                    *text = translate(text);
+                                } else {
+                                    translate_fields(item, keys);
+                                }
+                            }
+                        }
+                        other => translate_fields(other, keys),
+                    }
+                } else {
+                    translate_fields(child, keys);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| translate_fields(item, keys)),
+        _ => {}
+    }
 }
 
 /// Les gabarits de référence (`fr.json`).
@@ -288,6 +329,18 @@ mod tests {
         set_locale("xx");
         assert_eq!(locale(), "fr");
         assert_eq!(translate("La commande a été interrompue."), "La commande a été interrompue.");
+    }
+
+    #[test]
+    fn un_resume_garde_en_francais_se_lit_dans_la_langue_choisie() {
+        // Les journaux gardent leurs résumés en français ; ils sont traduits à la lecture, valeurs comprises.
+        let english = &tables()["en"];
+        assert_eq!(translate_in("exécution manuelle → outils/echo", english, 0), "manual run → outils/echo");
+        assert_eq!(translate_in("étape 2/6 outils/echo : réussie", english, 0), "step 2/6 outils/echo: succeeded");
+        assert_eq!(
+            translate_in("« Import » en échec à l’étape 3 : Accès au disque impossible : refusé", english, 0),
+            "“Import” failed at step 3: Disk access failed: refusé"
+        );
     }
 
     #[test]

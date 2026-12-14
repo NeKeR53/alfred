@@ -13,6 +13,7 @@ import { renderSections, renderWithSocle } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
 import { type ModuleSetup, remainingSummary, type SetupStep } from "./api";
 import { OnboardingHost, useOnboarding } from "./Onboarding";
+import { reasonOf } from "./SetupFlow";
 import { pageNeeds, SetupGate } from "./SetupGate";
 
 /**
@@ -469,4 +470,12 @@ it("l’agent ouvre l’onboarding d’un module : le panneau s’ouvre sur sa p
   expect(await screen.findByRole("heading", { name: "Configurer Boîte" })).toBeTruthy();
   expect(screen.getByText("Vos mails importants.")).toBeTruthy();
   expect(useOnboarding.getState()).toEqual({ module: "boite", start: "intro" });
+});
+
+it("lit la raison d’un échec dans son code, pas dans son texte traduit", () => {
+  expect(reasonOf({ message: "Could not connect to the service: timed out.", reason: "unreachable" })).toBe(
+    "unreachable",
+  );
+  expect(reasonOf({ message: "The service rejects authentication (401).", reason: null })).toBe("refused");
+  expect(reasonOf({ message: "Connexion au service impossible : délai dépassé." })).toBe("error");
 });

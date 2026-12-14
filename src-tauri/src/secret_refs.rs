@@ -197,7 +197,7 @@ pub fn describe_rules(rules: &[SealedRule]) -> String {
         .iter()
         .map(|rule| {
             let methods = if rule.methods.is_empty() { "*".to_string() } else { rule.methods.join(",") };
-            let fields = if rule.fields.is_empty() { "toute la réponse".to_string() } else { rule.fields.join(", ") };
+            let fields = if rule.fields.is_empty() { crate::i18n::fr("toute la réponse").to_string() } else { rule.fields.join(", ") };
             format!("{methods} {} : {fields}", rule.path)
         })
         .collect::<Vec<_>>()
@@ -480,7 +480,7 @@ fn reveal(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let subject = shown_subject(args)?;
     let reference: String = arg(args, "reference")?;
     let sealed = shown_value(state, reference.trim(), &subject.module)?;
-    journal(state, &subject, &format!("Valeur « {} » affichée (compte {}/{})", label_of(args)?, sealed.client, sealed.instance));
+    journal(state, &subject, &crate::i18n::fr(format!("Valeur « {} » affichée (compte {}/{})", label_of(args)?, sealed.client, sealed.instance)));
     Ok(json!({ "value": value_text(&sealed.value) }))
 }
 
@@ -529,7 +529,7 @@ fn write_env_file(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }
     write_private(&path, contents.as_bytes())?;
     let file = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-    journal(state, &subject, &format!("Fichier {file} enregistré ({})", names.join(", ")));
+    journal(state, &subject, &crate::i18n::fr(format!("Fichier {file} enregistré ({})", names.join(", "))));
     Ok(json!({ "written": names.len(), "name": file }))
 }
 

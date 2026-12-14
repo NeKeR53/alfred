@@ -333,7 +333,7 @@ fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": row.get::<_, String>(0)?, "title": row.get::<_, String>(1)?, "createdAt": row.get::<_, String>(2)?,
         "source": row.get::<_, String>(3)?, "status": row.get::<_, String>(4)?, "error": row.get::<_, Option<String>>(5)?,
-        "notice": row.get::<_, Option<String>>(6)?, "durationMs": row.get::<_, i64>(7)?,
+        "notice": row.get::<_, Option<String>>(6)?.map(|notice| crate::i18n::translate(&notice)), "durationMs": row.get::<_, i64>(7)?,
         "language": row.get::<_, String>(8)?, "diarized": row.get::<_, bool>(9)?,
         "summary": summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
         "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,

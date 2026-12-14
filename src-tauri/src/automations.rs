@@ -73,13 +73,13 @@ fn cron_field(text: &str, min: u32, max: u32, expression: &str, name: &str) -> A
             .parse::<u32>()
             .ok()
             .filter(|value| (min..=max).contains(value))
-            .ok_or_else(|| cron_error(expression, &format!("{name} « {value} » hors de {min} à {max}")))
+            .ok_or_else(|| cron_error(expression, &crate::i18n::fr(format!("{name} « {value} » hors de {min} à {max}"))))
     };
     for part in text.split(',') {
         let (range, step) = match part.split_once('/') {
             Some((range, step)) => {
                 let step = step.parse::<u32>().ok().filter(|step| *step > 0);
-                (range, step.ok_or_else(|| cron_error(expression, &format!("pas invalide pour {name}")))?)
+                (range, step.ok_or_else(|| cron_error(expression, &crate::i18n::fr(format!("pas invalide pour {name}"))))?)
             }
             None => (part, 1),
         };
@@ -93,7 +93,7 @@ fn cron_field(text: &str, min: u32, max: u32, expression: &str, name: &str) -> A
             (start, if part.contains('/') { max } else { start })
         };
         if start > end {
-            return Err(cron_error(expression, &format!("plage inversée pour {name}")));
+            return Err(cron_error(expression, &crate::i18n::fr(format!("plage inversée pour {name}"))));
         }
         let mut value = start;
         while value <= end {
@@ -117,14 +117,14 @@ impl Cron {
         };
         let fields: Vec<&str> = expanded.split_whitespace().collect();
         if fields.len() != 5 {
-            return Err(cron_error(expression, &format!("{} champs au lieu de 5", fields.len())));
+            return Err(cron_error(expression, &crate::i18n::fr(format!("{} champs au lieu de 5", fields.len()))));
         }
-        let (minutes, _) = cron_field(fields[0], 0, 59, expression, "la minute")?;
-        let (hours, _) = cron_field(fields[1], 0, 23, expression, "l’heure")?;
-        let (days, days_restricted) = cron_field(fields[2], 1, 31, expression, "le jour du mois")?;
-        let (months, _) = cron_field(fields[3], 1, 12, expression, "le mois")?;
+        let (minutes, _) = cron_field(fields[0], 0, 59, expression, crate::i18n::fr("la minute"))?;
+        let (hours, _) = cron_field(fields[1], 0, 23, expression, crate::i18n::fr("l’heure"))?;
+        let (days, days_restricted) = cron_field(fields[2], 1, 31, expression, crate::i18n::fr("le jour du mois"))?;
+        let (months, _) = cron_field(fields[3], 1, 12, expression, crate::i18n::fr("le mois"))?;
         // 0 et 7 valent tous deux dimanche.
-        let (weekdays, weekdays_restricted) = cron_field(fields[4], 0, 7, expression, "le jour de la semaine")?;
+        let (weekdays, weekdays_restricted) = cron_field(fields[4], 0, 7, expression, crate::i18n::fr("le jour de la semaine"))?;
         let weekdays = (weekdays | (weekdays >> 7)) & 0x7f;
         Ok(Self {
             minutes,
@@ -311,10 +311,10 @@ impl Action {
         match self {
             Self::Steps { steps } if steps.len() == 1 => steps[0].function.clone(),
             Self::Steps { steps } => {
-                format!("{} étapes : {}", steps.len(), steps.iter().map(|s| s.function.as_str()).collect::<Vec<_>>().join(" → "))
+                crate::i18n::fr(format!("{} étapes : {}", steps.len(), steps.iter().map(|s| s.function.as_str()).collect::<Vec<_>>().join(" → ")))
             }
-            Self::Script { function, .. } => format!("script {function}"),
-            Self::Agent { conversation: Some(_), .. } => "agent, conversation existante".into(),
+            Self::Script { function, .. } => crate::i18n::fr(format!("script {function}")),
+            Self::Agent { conversation: Some(_), .. } => crate::i18n::fr("agent, conversation existante").into(),
             Self::Agent { .. } => "agent".into(),
         }
     }
@@ -877,11 +877,11 @@ pub enum Origin {
 impl Origin {
     fn label(&self) -> String {
         match self {
-            Self::Cron => "planning".into(),
-            Self::Http => "appel HTTP".into(),
-            Self::Script(by) => format!("script {by}"),
-            Self::State(name) => format!("état {name}"),
-            Self::Manual => "exécution manuelle".into(),
+            Self::Cron => crate::i18n::fr("planning").into(),
+            Self::Http => crate::i18n::fr("appel HTTP").into(),
+            Self::Script(by) => crate::i18n::fr(format!("script {by}")),
+            Self::State(name) => crate::i18n::fr(format!("état {name}")),
+            Self::Manual => crate::i18n::fr("exécution manuelle").into(),
         }
     }
 }
@@ -926,7 +926,7 @@ fn kept_output(output: &Value) -> Value {
 
 /// Refus d’un passage : noté au Journal, pour que l’utilisateur comprenne pourquoi rien ne s’est passé.
 fn refuse(state: &AppState, id: &str, origin: &Origin, reason: &str) -> AppError {
-    crate::functions::journal(state, "automation", id, false, None, &format!("{} refusé : {reason}", origin.label()), None);
+    crate::functions::journal(state, "automation", id, false, None, &crate::i18n::fr(format!("{} refusé : {reason}", origin.label())), None);
     AppError::new(format!("Automatisation non lancée : {reason}."))
 }
 
@@ -955,11 +955,11 @@ async fn run_steps(state: &Arc<AppState>, automation: &Automation, steps: &[Step
     let mut context = Context { event, ..Context::default() };
     for (index, step) in steps.iter().enumerate() {
         let n = index + 1;
-        let head = format!("étape {n}/{total} {}", step.function);
+        let head = crate::i18n::fr(format!("étape {n}/{total} {}", step.function));
         if let Some(when) = &step.when {
             let condition = parse_condition(when, index)?;
             if !holds(&condition, &context) {
-                journal(true, Some(0), &format!("{head} : passée (« {when} » est faux)"), None);
+                journal(true, Some(0), &crate::i18n::fr(format!("{head} : passée (« {when} » est faux)")), None);
                 context.steps.push(Value::Null);
                 continue;
             }
@@ -971,13 +971,13 @@ async fn run_steps(state: &Arc<AppState>, automation: &Automation, steps: &[Step
         match result {
             Ok(output) => {
                 let detail = json!({ "step": n, "output": kept_output(&output) });
-                journal(true, duration, &format!("{head} : réussie"), Some(&detail));
+                journal(true, duration, &crate::i18n::fr(format!("{head} : réussie")), Some(&detail));
                 context.steps.push(output.clone());
                 context.prev = output;
             }
             Err(error) => {
                 let detail = json!({ "step": n, "error": error.message });
-                journal(false, duration, &format!("{head} : échec"), Some(&detail));
+                journal(false, duration, &crate::i18n::fr(format!("{head} : échec")), Some(&detail));
                 if step.on_error == OnError::Stop {
                     return Err(AppError::new(format!("Étape {n} ({}) : {}", step.function, error.message)));
                 }
@@ -989,7 +989,7 @@ async fn run_steps(state: &Arc<AppState>, automation: &Automation, steps: &[Step
         if let Some(stop) = &step.stop_if {
             let condition = parse_condition(stop, index + 1)?;
             if holds(&condition, &context) {
-                journal(true, Some(0), &format!("arrêt après l’étape {n} (« {stop} » est vrai)"), None);
+                journal(true, Some(0), &crate::i18n::fr(format!("arrêt après l’étape {n} (« {stop} » est vrai)")), None);
                 break;
             }
         }
@@ -1063,15 +1063,15 @@ fn conversation_problem(state: &AppState, space: &Space, id: &str) -> (String, O
         .flatten()
     });
     let Some(data) = row.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-        return (id.to_string(), Some(format!("la conversation « {id} » a été supprimée")));
+        return (id.to_string(), Some(crate::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
     let title = data["title"].as_str().unwrap_or(id).to_string();
     let problem = if data["archived"] == json!(true) {
-        Some(format!("la conversation « {title} » est archivée"))
+        Some(crate::i18n::fr(format!("la conversation « {title} » est archivée")))
     } else if data["autonomy"].as_str() != Some("workspace") {
-        Some(format!(
+        Some(crate::i18n::fr(format!(
             "la conversation « {title} » n’est pas en mode « Seulement dans son dossier » : passez-la dans ce mode, ou visez une conversation neuve"
-        ))
+        )))
     } else {
         None
     };
@@ -1200,13 +1200,13 @@ pub async fn run(
     let id = automation.id.as_str();
     let opened = state.space()?;
     if !automation.is_validated(&opened) {
-        return Err(refuse(state, id, &origin, "elle est à valider dans la page Activité"));
+        return Err(refuse(state, id, &origin, crate::i18n::fr("elle est à valider dans la page Activité")));
     }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
-        return Err(refuse(state, id, &origin, "elle est en pause"));
+        return Err(refuse(state, id, &origin, crate::i18n::fr("elle est en pause")));
     }
     let Some(slot) = Slot::take(space, id) else {
-        return Err(refuse(state, id, &origin, "le passage précédent n’est pas fini"));
+        return Err(refuse(state, id, &origin, crate::i18n::fr("le passage précédent n’est pas fini")));
     };
     record_run(state, space, id, "running", None, Some(&origin.label()));
     state.emit("automations:changed", Value::Null);
@@ -1226,6 +1226,7 @@ pub async fn run(
         }
     };
     let duration = Some(started.elapsed().as_millis() as u64);
+    // À la lecture, chaque côté de « → » se traduit (`i18n`).
     let summary = format!("{} → {}", origin.label(), automation.action.label());
     let mut detail = json!({ "trigger": origin.label() });
     if let Some(conversation) = &conversation {
@@ -1410,16 +1411,16 @@ async fn receive(
         .as_deref()
         .is_some_and(|secret| crate::webhooks::verified(secret, &headers, &query, &body));
     if !proven {
-        let _ = refuse(&state, &id, &Origin::Http, "preuve du secret absente ou invalide");
+        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("preuve du secret absente ou invalide"));
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
     if !automation.is_active(&space) {
-        let reason = if automation.is_validated(&space) { "elle est en pause" } else { "elle est à valider" };
+        let reason = if automation.is_validated(&space) { crate::i18n::fr("elle est en pause") } else { crate::i18n::fr("elle est à valider") };
         let _ = refuse(&state, &id, &Origin::Http, reason);
         return reply(StatusCode::FORBIDDEN, json!({ "error": "Automatisation inactive." }));
     }
     if is_running(&key, &id) {
-        let _ = refuse(&state, &id, &Origin::Http, "le passage précédent n’est pas fini");
+        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("le passage précédent n’est pas fini"));
         return reply(StatusCode::CONFLICT, json!({ "error": "Passage précédent en cours." }));
     }
     let event = crate::webhooks::input_of(&method, &headers, &query, &body);
@@ -1475,18 +1476,18 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "id": automation.id,
         "name": automation.name,
         "action": automation.action,
-        "summary": automation.action.label(),
+        "summary": crate::i18n::tr(&automation.action.label()),
         "trigger": automation.trigger,
         "enabled": automation.enabled,
         "status": status,
-        "problem": problem,
+        "problem": problem.as_deref().map(crate::i18n::translate),
         "createdBy": automation.created_by,
         "createdAt": automation.created_at,
         "running": is_running(&key, &automation.id),
         "lastRunAt": automation.last_run_at,
         "lastStatus": automation.last_status,
-        "lastError": automation.last_error,
-        "lastTrigger": automation.last_trigger,
+        "lastError": automation.last_error.as_deref().map(crate::i18n::translate),
+        "lastTrigger": automation.last_trigger.as_deref().map(crate::i18n::translate),
         "lastConversation": automation.last_conversation,
         "nextRunAt": next,
         "scriptFile": script_file(space, automation),
@@ -1494,7 +1495,7 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "target": match &automation.action {
             Action::Agent { conversation: Some(target), .. } => {
                 let (title, problem) = conversation_problem(state, space, target);
-                json!({ "id": target, "title": title, "problem": problem })
+                json!({ "id": target, "title": title, "problem": problem.as_deref().map(crate::i18n::translate) })
             }
             _ => Value::Null,
         },
@@ -1676,11 +1677,11 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     drop(db);
     let status = if automation.is_validated(&space) { "unchanged" } else { "toValidate" };
     if status == "toValidate" {
-        let title = format!("Automatisation « {} » à valider", automation.name);
+        let title = crate::i18n::fr(format!("Automatisation « {} » à valider", automation.name));
         crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
         state.emit(
             "agent:notice",
-            json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
+            json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle ne tournera qu’après votre accord, dans la page Activité.") }),
         );
     }
     state.emit("automations:changed", Value::Null);
@@ -1835,7 +1836,7 @@ async fn trigger_from_script(state: &Arc<AppState>, args: &Value) -> AppResult<V
     let automation = existing(&*lock_db(state)?, &key, &id)?;
     let origin = Origin::Script(subject.reference.clone());
     if automation.trigger != Trigger::Script {
-        return Err(refuse(state, &id, &origin, "elle ne se lance pas par un script (voir son déclencheur)"));
+        return Err(refuse(state, &id, &origin, crate::i18n::fr("elle ne se lance pas par un script (voir son déclencheur)")));
     }
     let event = args.get("event").cloned().filter(|event| !event.is_null());
     let event = json!({ "from": subject.reference, "data": event });

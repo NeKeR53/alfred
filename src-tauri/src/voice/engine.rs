@@ -237,11 +237,11 @@ fn speaker(config: &VoiceConfig) -> Result<Arc<dyn Speaker>, VoiceError> {
                 .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
         };
         let speaker = QwenSpeaker::new(QwenSettings {
-            program: std::env::current_exe().map_err(|error| VoiceError::Config(format!("exécutable d'Alfred introuvable : {error}")))?,
+            program: std::env::current_exe().map_err(|error| VoiceError::Config(crate::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?,
             flag: super::speech_worker::WORKER_FLAG.into(),
-            talker: required(&config.qwen_talker, "modèle de la voix")?,
-            codec: required(&config.qwen_codec, "codec de la voix")?,
-            reference: required(&config.qwen_reference, "échantillon de voix")?,
+            talker: required(&config.qwen_talker, crate::i18n::fr("modèle de la voix"))?,
+            codec: required(&config.qwen_codec, crate::i18n::fr("codec de la voix"))?,
+            reference: required(&config.qwen_reference, crate::i18n::fr("échantillon de voix"))?,
             reference_text: config.qwen_reference_text.clone(),
             language: qwen_language(&config.language).into(),
         });
@@ -258,8 +258,8 @@ fn speaker(config: &VoiceConfig) -> Result<Arc<dyn Speaker>, VoiceError> {
             .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
     };
     Ok(Arc::new(KokoroSpeaker::new(
-        required(&config.kokoro_python, "Python de Kokoro")?,
-        required(&config.kokoro_model, "modèle Kokoro")?,
+        required(&config.kokoro_python, crate::i18n::fr("Python de Kokoro"))?,
+        required(&config.kokoro_model, crate::i18n::fr("modèle Kokoro"))?,
         required(&config.kokoro_voices, "voix Kokoro")?,
         config.kokoro_voice.clone(),
     )))

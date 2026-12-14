@@ -135,7 +135,7 @@ fn update(state: &AppState, args: &Value) -> AppResult<Value> {
 fn apply(zones: &mut Zones, module: &str, page: &str, op: &str, args: &Value) -> AppResult<()> {
     match op {
         "setZone" => {
-            let title = opt_arg::<String>(args, "title")?.map(|title| clean_text(&title, "titre")).transpose()?;
+            let title = opt_arg::<String>(args, "title")?.map(|title| clean_text(&title, crate::i18n::fr("titre"))).transpose()?;
             let order = match opt_arg::<String>(args, "order")?.as_deref() {
                 None | Some("page") => "page".to_string(),
                 Some("user") => "user".to_string(),
@@ -213,11 +213,11 @@ fn parse_entry(module: &str, value: Value) -> AppResult<Entry> {
     };
     let mut entry: Entry = serde_json::from_value(value)
         .map_err(|error| AppError::new(format!("Entrée du menu invalide : {error}")))?;
-    entry.id = clean_text(&entry.id, "identifiant")?;
+    entry.id = clean_text(&entry.id, crate::i18n::fr("identifiant"))?;
     if entry.id.is_empty() {
         return Err(AppError::new("Une entrée du menu a un identifiant."));
     }
-    entry.label = clean_text(&entry.label, "libellé")?;
+    entry.label = clean_text(&entry.label, crate::i18n::fr("libellé"))?;
     if entry.label.is_empty() {
         return Err(AppError::new(format!("L’entrée « {} » du menu a un libellé.", entry.id)));
     }
@@ -254,8 +254,8 @@ fn parse_entry(module: &str, value: Value) -> AppResult<Entry> {
         return Err(AppError::new(format!("Une entrée du menu porte au plus {MAX_ACTIONS} actions.")));
     }
     for action in &mut entry.actions {
-        action.id = clean_text(&action.id, "action")?;
-        action.label = clean_text(&action.label, "libellé d’action")?;
+        action.id = clean_text(&action.id, crate::i18n::fr("action"))?;
+        action.label = clean_text(&action.label, crate::i18n::fr("libellé d’action"))?;
         if action.id.is_empty() || action.label.is_empty() || action.icon.is_empty() || action.icon.len() > 64 {
             return Err(AppError::new("Une action d’entrée a un identifiant, un libellé et une icône Lucide."));
         }

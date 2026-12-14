@@ -370,7 +370,17 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let space = space_key(state)?;
             let db = db(state)?;
             let filter = app_db::JournalFilter { kind: kind.as_deref(), subject: subject.as_deref(), module: module.as_deref() };
-            Ok(Value::Array(app_db::read_journal_filtered(&db, &space, &filter, limit.unwrap_or(200).min(1000))?))
+            let mut entries = app_db::read_journal_filtered(&db, &space, &filter, limit.unwrap_or(200).min(1000))?;
+            // Résumés et erreurs sont gardés en français ; ils se montrent dans la langue de l’utilisateur.
+            for entry in &mut entries {
+                if let Some(summary) = entry["summary"].as_str() {
+                    entry["summary"] = json!(crate::i18n::translate(summary));
+                }
+                if let Some(error) = entry["detail"]["error"].as_str() {
+                    entry["detail"]["error"] = json!(crate::i18n::translate(error));
+                }
+            }
+            Ok(Value::Array(entries))
         })(),
         // Page Activité : les dernières exécutions de chaque élément qui tourne seul, pour sa courbe de durée.
         "journal.recentRuns" => (|| {

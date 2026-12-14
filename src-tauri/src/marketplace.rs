@@ -147,7 +147,10 @@ impl Drop for FreeClones {
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
     match command {
-        "marketplace.list" => list(state),
+        "marketplace.list" => list(state).map(|mut value| {
+            crate::i18n::translate_fields(&mut value, &["error"]);
+            value
+        }),
         "marketplace.add" => add(state, &arg::<String>(args, "url")?, opt_arg(args, "name")?),
         "marketplace.remove" => remove(state, &arg::<String>(args, "id")?),
         "marketplace.refresh" => refresh(state, opt_arg::<String>(args, "id")?.as_deref()),
@@ -164,7 +167,11 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
                 // Un marketplace injoignable garde son erreur dans la liste ; les autres sont vérifiés quand même.
                 refresh(state, None)?;
             }
-            updates(state)
+            // Raisons d’attente et blocages sont écrits en français : ils se montrent dans la langue de l’utilisateur.
+            updates(state).map(|mut value| {
+                crate::i18n::translate_fields(&mut value, &["blocked", "approval", "label", "error"]);
+                value
+            })
         }
         "marketplace.update" => {
             let space = state.space()?;
@@ -178,8 +185,14 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             Ok(updated)
         }
         "marketplace.updateAll" => update_all(state, opt_arg::<Vec<PlannedUpdate>>(args, "modules")?),
-        "marketplace.updatePlan" => update_plan(state),
-        "marketplace.publishPlan" => publish_plan(state, &arg::<String>(args, "marketplace")?),
+        "marketplace.updatePlan" => update_plan(state).map(|mut value| {
+            crate::i18n::translate_fields(&mut value, &["blocked", "approval", "label", "error", "message"]);
+            value
+        }),
+        "marketplace.publishPlan" => publish_plan(state, &arg::<String>(args, "marketplace")?).map(|mut value| {
+            crate::i18n::translate_fields(&mut value, &["blocked", "approval", "label", "error", "message"]);
+            value
+        }),
         "marketplace.pin" => pin(state, &arg::<String>(args, "module")?, arg(args, "pinned")?),
         "marketplace.detach" => detach(state, &arg::<String>(args, "module")?),
         "marketplace.allowEdits" => allow_edits(state, &arg::<String>(args, "module")?),
@@ -282,7 +295,7 @@ fn list(state: &AppState) -> AppResult<Value> {
     let mut marketplaces = load(state)?;
     for marketplace in &mut marketplaces {
         if marketplace.error.is_none() && !clone_dir(state, &marketplace.id).join(".git").exists() {
-            marketplace.error = Some("Le clone local est absent. Rafraîchir pour le recréer.".to_string());
+            marketplace.error = Some(crate::i18n::fr("Le clone local est absent. Rafraîchir pour le recréer.").to_string());
         }
     }
     Ok(serde_json::to_value(marketplaces)?)
@@ -1131,13 +1144,13 @@ fn accesses(manifest: &ModuleManifest) -> Vec<Access> {
     let label = |text: &str, id: &str| if text.trim().is_empty() { id.to_string() } else { text.trim().to_string() };
     let mut accesses = Vec::new();
     if let Some(base) = extended_module(manifest) {
-        accesses.push(Access { kind: "tables", id: base.to_string(), label: format!("lecture des données du module « {base} »") });
+        accesses.push(Access { kind: "tables", id: base.to_string(), label: crate::i18n::fr(format!("lecture des données du module « {base} »")) });
     }
     for requirement in &manifest.requires {
         accesses.push(Access {
             kind: "module",
             id: requirement.module.clone(),
-            label: format!("fonctions et clients du module {}", requirement.describe()),
+            label: crate::i18n::fr(format!("fonctions et clients du module {}", requirement.describe())),
         });
     }
     for client in &manifest.clients {
@@ -1155,9 +1168,9 @@ fn accesses(manifest: &ModuleManifest) -> Vec<Access> {
     }
     for schedule in &manifest.schedules {
         let cadence = match (&schedule.every_minutes, &schedule.every_seconds, &schedule.at) {
-            (Some(minutes), _, _) => format!(" (toutes les {minutes} min)"),
-            (None, Some(seconds), _) => format!(" (toutes les {seconds} s)"),
-            (None, None, Some(at)) => format!(" (chaque jour à {at})"),
+            (Some(minutes), _, _) => crate::i18n::fr(format!(" (toutes les {minutes} min)")),
+            (None, Some(seconds), _) => crate::i18n::fr(format!(" (toutes les {seconds} s)")),
+            (None, None, Some(at)) => crate::i18n::fr(format!(" (chaque jour à {at})")),
             (None, None, None) => String::new(),
         };
         accesses.push(Access {
@@ -1310,7 +1323,7 @@ fn release_modules(state: &AppState, space: &Space, ids: &[String]) -> crate::jo
     for id in &existing {
         let dir = space.module_dir(id);
         crate::scripts::stop_under(&dir, std::time::Duration::from_secs(5));
-        crate::python::kernel::kernels().stop_under(&dir, "Module remplacé ou retiré.");
+        crate::python::kernel::kernels().stop_under(&dir, crate::i18n::fr("Module remplacé ou retiré."));
     }
     crate::jobs::wait_idle(&existing, std::time::Duration::from_secs(10));
     hold
@@ -1490,10 +1503,10 @@ fn imported_origin(marketplace: &Marketplace, clone: &Path, id: &str, version: &
 fn fresh(state: &AppState, marketplace: &Marketplace, action: &str) -> AppResult<()> {
     refresh(state, Some(&marketplace.id)).map(|_| ()).map_err(|error| {
         AppError {
-            message: format!(
+            message: crate::i18n::fr(format!(
                 "{action} impossible : le marketplace « {} » n’a pas pu être rafraîchi. Rien n’a changé. {}",
                 marketplace.name, error.message
-            ),
+            )),
             ..error
         }
     })
@@ -1518,7 +1531,7 @@ fn install(state: &AppState, marketplace_id: &str, module_id: &str, seen: Option
             "Un module « {module_id} » existe déjà dans l’espace de travail. Le retirer avant d’importer celui-ci."
         )));
     }
-    fresh(state, &marketplace, "Import")?;
+    fresh(state, &marketplace, crate::i18n::fr("Import"))?;
     let clone = clone_dir(state, &marketplace.id);
     let source = clone.join(module_id);
     if !source.join(MODULE_FILE).is_file() {
@@ -1551,7 +1564,7 @@ fn install(state: &AppState, marketplace_id: &str, module_id: &str, seen: Option
         &mut |_| {},
     )?;
     let message =
-        format!("Import du module {} v{}{}", display_name(&manifest), manifest.version, steps_summary(&steps));
+        crate::i18n::fr(format!("Import du module {} v{}{}", display_name(&manifest), manifest.version, steps_summary(&steps)));
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "version": manifest.version, "dependencies": steps }))
@@ -1722,14 +1735,14 @@ fn broken_message(space: Option<&Space>, module: &str, version: &str, broken: &[
                 .find(|requirement| requirement.module == module)
                 .map(|requirement| requirement.describe())
                 .unwrap_or_default();
-            format!("« {} » demande {wanted}", display_name(dependent))
+            crate::i18n::fr(format!("« {} » demande {wanted}", display_name(dependent)))
         })
         .collect();
-    Some(format!(
+    Some(crate::i18n::fr(format!(
         "{name} v{version} est une nouvelle version majeure : {}. Mettre d’abord à jour {} vers une version qui accepte la v{version}.",
         who.join(", "),
-        if broken.len() > 1 { "ces modules" } else { "ce module" }
-    ))
+        if broken.len() > 1 { crate::i18n::fr("ces modules") } else { crate::i18n::fr("ce module") }
+    )))
 }
 
 fn steps_summary(steps: &[DependencyStep]) -> String {
@@ -1737,7 +1750,7 @@ fn steps_summary(steps: &[DependencyStep]) -> String {
         return String::new();
     }
     let items: Vec<String> = steps.iter().map(|step| format!("{} v{}", step.name, step.version)).collect();
-    format!(" (avec {})", items.join(", "))
+    crate::i18n::fr(format!(" (avec {})", items.join(", ")))
 }
 
 /// Où en est la source d’un module installé.
@@ -1919,7 +1932,7 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
     let marketplaces = load(state)?;
     if wanted.fetch {
         if let Some(marketplace) = marketplaces.iter().find(|marketplace| same_url(&marketplace.url, &origin.marketplace)) {
-            fresh(state, marketplace, "Mise à jour")?;
+            fresh(state, marketplace, crate::i18n::fr("Mise à jour"))?;
         }
     }
     let (marketplace, dir, available) = match source_of(state, &marketplaces, module_id, &origin) {
@@ -1974,12 +1987,12 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
         return Err(error);
     }
     promote_previous(space, module_id, &kept)?;
-    let message = format!(
+    let message = crate::i18n::fr(format!(
         "Mise à jour du module {} v{current} → v{}{}",
         display_name(&available),
         available.version,
         steps_summary(&steps)
-    );
+    ));
     journal(state, space, module_id, &message);
     Ok(json!({ "module": module_id, "name": display_name(&available), "from": current, "to": available.version, "dependencies": steps }))
 }
@@ -2178,7 +2191,7 @@ fn rollback(state: &AppState, module_id: &str) -> AppResult<Value> {
     let _ = remove_tree(&previous);
     let _ = fs::remove_file(previous_origin_file(&space, module_id));
     update_policy::hold_after_rollback(&space, "modules", module_id, policy)?;
-    let message = format!("Retour du module {} à la version d’avant : v{} → v{}", display_name(&manifest), current.version, saved.version);
+    let message = crate::i18n::fr(format!("Retour du module {} à la version d’avant : v{} → v{}", display_name(&manifest), current.version, saved.version));
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "from": current.version, "to": saved.version }))
@@ -2213,14 +2226,14 @@ fn approval_reasons(installed_dir: &Path, installed: &ModuleManifest, available_
         }
     }
     for step in steps.iter().filter(|step| step.action == "install") {
-        reasons.push(format!("module ajouté : {}", step.name));
+        reasons.push(crate::i18n::fr(format!("module ajouté : {}", step.name)));
     }
     reasons.sort();
     reasons.dedup();
     // Une nouvelle version majeure (version sémantique de `module.json`) attend toujours l’accord, même sans
     // fonction changée : elle peut casser ce qui s’appuie sur le module.
     if is_major_step(&available.version, &installed.version) {
-        reasons.insert(0, format!("nouvelle version majeure {}", available.version));
+        reasons.insert(0, crate::i18n::fr(format!("nouvelle version majeure {}", available.version)));
     }
     reasons
 }
@@ -2270,7 +2283,7 @@ pub(crate) fn auto_update(state: &AppState) -> AppResult<Value> {
         match update_one(state, &space, module, &wanted) {
             Ok(result) => applied.push(result),
             Err(error) => {
-                journal(state, &space, module, &format!("Mise à jour automatique impossible : {}", error.message));
+                journal(state, &space, module, &crate::i18n::fr(format!("Mise à jour automatique impossible : {}", error.message)));
                 failed.push(json!({ "module": module, "name": entry["name"], "message": error.message }));
             }
         }
@@ -2279,7 +2292,8 @@ pub(crate) fn auto_update(state: &AppState) -> AppResult<Value> {
         let module = item["module"].as_str().unwrap_or_default();
         let known = read_auto(&space)["waiting"].as_array().is_some_and(|list| list.iter().any(|old| old["module"] == module && old["to"] == item["to"]));
         if !known {
-            journal(state, &space, module, &format!("Mise à jour automatique en attente de votre accord : {}", item["approval"]));
+            let reasons = item["approval"].to_string();
+            journal(state, &space, module, &crate::i18n::fr(format!("Mise à jour automatique en attente de votre accord : {reasons}")));
         }
     }
     let saved = json!({ "applied": applied, "waiting": waiting, "failed": failed, "checkedAt": now_seconds() });
@@ -2326,7 +2340,7 @@ fn detach(state: &AppState, module_id: &str) -> AppResult<Value> {
     origin.pinned = false;
     origin.edited = false;
     write_origin(&space, module_id, &origin)?;
-    journal(state, &space, module_id, &format!("Détachement du module {}", display_name(&manifest)));
+    journal(state, &space, module_id, &crate::i18n::fr(format!("Détachement du module {}", display_name(&manifest))));
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id }))
 }
@@ -2350,7 +2364,7 @@ pub(crate) fn allow_edits(state: &AppState, module_id: &str) -> AppResult<Value>
     }
     origin.edited = true;
     write_origin(&space, module_id, &origin)?;
-    let message = format!("Modification sur place du module {} autorisée", display_name(&manifest));
+    let message = crate::i18n::fr(format!("Modification sur place du module {} autorisée", display_name(&manifest)));
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);
     Ok(json!({ "module": module_id, "edited": true }))
@@ -2420,7 +2434,7 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
     // Ses services et leurs comptes partent avec lui, sauf ceux qu’un autre module utilise encore.
     crate::clients::forget_unused(state, &space)?;
 
-    let message = format!("Retrait du module {}", display_name(&manifest));
+    let message = crate::i18n::fr(format!("Retrait du module {}", display_name(&manifest)));
     journal(state, &space, module_id, &message);
     // Ici et dans cet espace, pas à la réception d’un événement : perdu, il laisserait les données ; en retard, il
     // viserait l’espace ouvert entre-temps.
@@ -2439,6 +2453,11 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
 // ---------------------------------------------------------------------------------------------------------------
 // Publication
 // ---------------------------------------------------------------------------------------------------------------
+
+/// Problèmes d’un détail d’erreur : le message dans la langue de l’utilisateur (le détail n’est pas traduit seul).
+fn translated_problems(problems: &[Problem]) -> Vec<Problem> {
+    problems.iter().map(|problem| Problem { message: crate::i18n::translate(&problem.message), ..problem.clone() }).collect()
+}
 
 /// Ce qui empêche de publier, à l’endroit exact où le corriger. Ne porte jamais la valeur fautive elle-même.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -2563,19 +2582,19 @@ fn has_known_token(line: &str) -> bool {
 fn scan_line(line: &str, local_paths: &[String]) -> Vec<&'static str> {
     let mut found = Vec::new();
     if local_paths.iter().any(|path| line.contains(path.as_str())) {
-        found.push("Chemin absolu de ce poste (dossier de l’espace de travail ou dossier personnel).");
+        found.push(crate::i18n::fr("Chemin absolu de ce poste (dossier de l’espace de travail ou dossier personnel)."));
     } else if has_user_path(line) || has_windows_user_path(line) {
-        found.push("Chemin absolu d’un poste (/Users/… ou C:\\Users\\…).");
+        found.push(crate::i18n::fr("Chemin absolu d’un poste (/Users/… ou C:\\Users\\…)."));
     }
     if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-        found.push("Clé privée (bloc PEM).");
+        found.push(crate::i18n::fr("Clé privée (bloc PEM)."));
     }
     if has_bearer_token(line) {
-        found.push("Jeton écrit en clair après « Bearer ».");
+        found.push(crate::i18n::fr("Jeton écrit en clair après « Bearer »."));
     } else if has_literal_secret(line) {
-        found.push("Valeur écrite en clair dans un champ de mot de passe, de secret ou de jeton.");
+        found.push(crate::i18n::fr("Valeur écrite en clair dans un champ de mot de passe, de secret ou de jeton."));
     } else if has_known_token(line) {
-        found.push("Jeton d’accès reconnaissable à son préfixe.");
+        found.push(crate::i18n::fr("Jeton d’accès reconnaissable à son préfixe."));
     }
     found
 }
@@ -2621,7 +2640,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
         }
         let file = format!("pages/{}.tsx", page.id);
         if !dir.join(&file).is_file() {
-            let message = format!("La page « {} » est déclarée mais son fichier n’existe pas.", page.title);
+            let message = crate::i18n::fr(format!("La page « {} » est déclarée mais son fichier n’existe pas.", page.title));
             problems.push(Problem { file, line: None, column: None, message });
         }
     }
@@ -2629,14 +2648,14 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
         // Fonction du skill : son script est dans le dossier du skill, et part avec lui.
         if let Some(path) = crate::skill_modules::function_file(manifest, &function.id) {
             if !path.is_file() {
-                let message = format!("La fonction « {} » du skill est déclarée mais son fichier n’existe pas.", function.id);
+                let message = crate::i18n::fr(format!("La fonction « {} » du skill est déclarée mais son fichier n’existe pas.", function.id));
                 problems.push(Problem { file: path.to_string_lossy().to_string(), line: None, column: None, message });
             }
             continue;
         }
         let file = format!("functions/{}", function.file_name());
         if !dir.join(&file).is_file() {
-            let message = format!("La fonction « {} » est déclarée mais son fichier n’existe pas.", function.id);
+            let message = crate::i18n::fr(format!("La fonction « {} » est déclarée mais son fichier n’existe pas.", function.id));
             problems.push(Problem { file, line: None, column: None, message });
         }
     }
@@ -2648,7 +2667,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
             file: format!("{}/{file}", crate::libraries::DIR),
             line: None,
             column: None,
-            message: "Fichier de librairie modifié ou absent : réinstaller les librairies du module.".to_string(),
+            message: crate::i18n::fr("Fichier de librairie modifié ou absent : réinstaller les librairies du module.").to_string(),
         });
     }
     // Fichiers du module, puis ceux du skill qui partira avec lui (`.skill/<nom>/`) : la copie livrée qu’un module
@@ -2679,7 +2698,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
                     file: file.clone(),
                     line: diagnostic.line,
                     column: diagnostic.column,
-                    message: format!("Ne compile pas : {}", diagnostic.message),
+                    message: crate::i18n::fr(format!("Ne compile pas : {}", diagnostic.message)),
                 });
             }
         }
@@ -2701,7 +2720,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     for (index, line) in notes.lines().enumerate() {
         for message in scan_line(line, &paths) {
             problems.push(Problem {
-                file: "Notes de version".to_string(),
+                file: crate::i18n::tr("Notes de version"),
                 line: Some(index as u32 + 1),
                 column: None,
                 message: message.to_string(),
@@ -2842,12 +2861,12 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
             } else {
                 "Publication bloquée : un problème à corriger avant de partager ce module.".to_string()
             },
-            json!({ "problems": problems }),
+            json!({ "problems": translated_problems(&problems) }),
         ));
     }
 
     let clone = clone_dir(state, &marketplace.id);
-    fresh(state, &marketplace, "Publication")?;
+    fresh(state, &marketplace, crate::i18n::fr("Publication"))?;
     // Qui installe le module doit pouvoir installer ses dépendances depuis le même marketplace.
     let requires: Vec<space::Requirement> = match &pinned_requires {
         Some(requires) => serde_json::from_value(requires.clone()).unwrap_or_else(|_| manifest.requires.clone()),
@@ -2863,11 +2882,11 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
             file: MODULE_FILE.to_string(),
             line: None,
             column: None,
-            message: format!(
+            message: crate::i18n::fr(format!(
                 "Dépendance {} absente du marketplace « {} » (ou en version trop ancienne) : la publier d’abord.",
                 requirement.describe(),
                 marketplace.name
-            ),
+            )),
         })
         .collect();
     if !missing.is_empty() {
@@ -2878,7 +2897,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
             } else {
                 "Publication bloquée : une dépendance à publier d’abord.".to_string()
             },
-            json!({ "problems": missing }),
+            json!({ "problems": translated_problems(&missing) }),
         ));
     }
     let release =
@@ -2925,7 +2944,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     })?;
     // Le seul commit d’Alfred dans l’espace : le fichier verrouillé, rien d’autre, pour que l’équipe sache quelle
     // version est publiée.
-    let message = format!("Publication du module {name} v{version} sur {}", marketplace.name);
+    let message = crate::i18n::fr(format!("Publication du module {name} v{version} sur {}", marketplace.name));
     git::commit_path(&space.root, module_lock::LOCK_FILE, &message)?;
     journal(state, &space, module_id, &message);
     state.emit("space:changed", Value::Null);

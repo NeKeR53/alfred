@@ -153,10 +153,10 @@ fn host_import(path: &str) -> Option<Result<&'static str, String>> {
         ("react-dom", "" | "react-dom") => "react-dom",
         ("react-dom", "client") => "react-dom/client",
         _ => {
-            return Some(Err(format!(
+            return Some(Err(crate::i18n::fr(format!(
                 "La librairie importe « {package}{rest} », qu’Alfred ne fournit pas : seuls {} sont disponibles.",
                 HOST_IMPORTS.join(", ")
-            )))
+            ))))
         }
     };
     Some(Ok(name))
@@ -427,7 +427,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
                 "« {package} » arrive en plusieurs versions ({list}) : demander la même version que celle qu’attendent les autres librairies, souvent la plus récente."
             )));
         }
-        warnings.push(format!("« {package} » est présent en plusieurs versions ({list})."));
+        warnings.push(crate::i18n::fr(format!("« {package} » est présent en plusieurs versions ({list}).")));
     }
 
     // Écriture à côté, puis échange : une installation ratée laisse l’ancienne en place.

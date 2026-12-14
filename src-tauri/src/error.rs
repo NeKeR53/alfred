@@ -43,19 +43,19 @@ impl std::error::Error for AppError {}
 
 impl From<std::io::Error> for AppError {
     fn from(error: std::io::Error) -> Self {
-        Self::new(format!("Accès au disque impossible : {error}"))
+        Self::new(crate::i18n::fr(format!("Accès au disque impossible : {error}")))
     }
 }
 
 impl From<serde_json::Error> for AppError {
     fn from(error: serde_json::Error) -> Self {
-        Self::new(format!("Format JSON invalide : {error}"))
+        Self::new(crate::i18n::fr(format!("Format JSON invalide : {error}")))
     }
 }
 
 impl From<rusqlite::Error> for AppError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::new(format!("Base de données : {error}"))
+        Self::new(crate::i18n::fr(format!("Base de données : {error}")))
     }
 }
 
