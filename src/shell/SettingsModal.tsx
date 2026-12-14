@@ -148,11 +148,14 @@ function SettingsSections({
   groups,
   selectedId,
   sections,
+  content,
   onSelect,
-}: Omit<HostProps, "tab" | "page"> & { sections: SettingsSection[] }) {
+}: Omit<HostProps, "tab" | "page"> & { sections: SettingsSection[]; content?: ReactNode }) {
   const filled = groups.map((group) => ({
     ...group,
-    categories: group.categories.map((category) => (category.id === selectedId ? { ...category, sections } : category)),
+    categories: group.categories.map((category) =>
+      category.id === selectedId ? { ...category, sections, ...(content === undefined ? {} : { content }) } : category,
+    ),
   }));
   return <SettingsPage groups={filled} selectedId={selectedId} onSelectionChange={onSelect} />;
 }
@@ -188,6 +191,7 @@ function describedHost(useSections: UseSections) {
 function SettingsHost({ tab, page, ...props }: HostProps) {
   if (props.selectedId.startsWith(MODULE_SETTINGS_PREFIX))
     return <ModuleSettingsHost {...props} module={props.selectedId.slice(MODULE_SETTINGS_PREFIX.length)} />;
+  if (tab?.content) return <SettingsSections {...props} sections={[]} content={tab.content()} />;
   if (tab?.useSections) {
     const Described = describedHost(tab.useSections);
     return <Described {...props} />;

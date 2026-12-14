@@ -336,7 +336,9 @@ describe("réorganisation de la navigation", () => {
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
     expect(await screen.findByText("Module CRM partagé désactivé")).toBeInTheDocument();
     await pressRowAction(userEvent.setup(), "Clients", "Ouvrir la fiche du module CRM partagé");
-    expect(useShell.getState().view).toEqual({ kind: "modules" });
+    // La fiche s’ouvre dans les Réglages, rubrique Modules installés du groupe Plugins.
+    expect(useShell.getState().view).toEqual({ kind: "settings" });
+    expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:installed");
     expect(useModulesPage.getState().installed).toBe("crm");
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
   });

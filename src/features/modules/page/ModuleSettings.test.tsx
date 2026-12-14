@@ -162,7 +162,8 @@ it("la page d’un module réunit son modèle d’IA, ses fonctionnalités d’I
   // Mise en route et fiche dans Plugins, depuis la même page.
   expect(screen.getByText("Skill et mise en route")).toBeInTheDocument();
   await pressRowAction(user, "Fiche dans Plugins", "Ouvrir la fiche");
-  expect(useShell.getState().view).toEqual({ kind: "modules" });
+  // Sans quitter les Réglages : la rubrique Modules installés, sur la fiche du module.
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:installed");
   expect(useModulesPage.getState().installed).toBe("reunions");
 });
 
@@ -238,4 +239,42 @@ it("la page d’un module donne des dossiers à l’agent de ses pages : ajout p
   expect(await screen.findByText("/Users/a/Rapports")).toBeInTheDocument();
   await pressRowAction(user, "Rapports", "Retirer");
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.revoke", { module: "reunions", folder: "rapports" });
+});
+
+const plugin = (module: string, name: string) =>
+  ({
+    module,
+    name,
+    version: "1.0.0",
+    description: "",
+    readOnly: false,
+    hidden: false,
+    origin: { kind: "local" },
+    setup: { ready: true, left: 0, total: 0 },
+    update: null,
+    publications: [],
+    share: null,
+    status: { label: "Actif", tone: "success" },
+  }) as unknown as ModuleOverview;
+
+it("les listes de Plugins sont dans les Réglages : une rubrique pleine par liste, avec sa fiche", async () => {
+  const user = userEvent.setup();
+  useModules.setState({
+    overview: [plugin("reunions", "Réunions"), plugin("crm", "CRM")],
+  });
+  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:installed" } });
+  renderSettings();
+  const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
+  expect(within(nav).getByText("Plugins")).toBeInTheDocument();
+  for (const label of ["Modules installés", "Skills", "Comptes et clés", "Marketplaces"])
+    expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
+  // La liste de la page Plugins, sur toute la rubrique ; l’onglet suit la rubrique.
+  const region = await screen.findByRole("region", { name: "Modules installés" });
+  await user.click(await within(region).findByText("CRM"));
+  expect(useModulesPage.getState().tab).toBe("installed");
+  // Un clic ouvre la fiche du module, dans la zone de droite de la rubrique.
+  await waitFor(() => expect(useModulesPage.getState().installed).toBe("crm"));
+  expect(await screen.findByRole("region", { name: "Panneau de droite" })).toBeInTheDocument();
+  await user.click(within(nav).getByRole("button", { name: "Comptes et clés" }));
+  await waitFor(() => expect(useModulesPage.getState().tab).toBe("accounts"));
 });

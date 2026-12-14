@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
 
 export type ModulesTab = "installed" | "catalog" | "skills" | "accounts";
@@ -37,7 +38,10 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
     ...(options.entry && tab !== "installed" ? { [tab]: options.entry } : {}),
   }));
   const shell = useShell.getState();
-  // Ouverte depuis les Réglages : ils se ferment, la page passe devant.
-  if (shell.view.kind === "settings") shell.closeSettings();
+  // Depuis les Réglages, on y reste : la même liste est dans leur groupe Plugins (rubrique `plugins:<onglet>`).
+  if (shell.view.kind === "settings") {
+    shell.setActiveTab(SETTINGS_SECTION, `plugins:${tab}`);
+    return;
+  }
   shell.setView({ kind: "modules" });
 }

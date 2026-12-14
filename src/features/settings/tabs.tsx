@@ -1,4 +1,18 @@
-import { Bot, Brain, Cpu, FolderOpen, Keyboard, ListTodo, Mic, Palette, ShieldCheck } from "lucide-react";
+import {
+  Bot,
+  Brain,
+  Cpu,
+  FolderOpen,
+  Keyboard,
+  KeyRound,
+  ListTodo,
+  Mic,
+  Package,
+  Palette,
+  ShieldCheck,
+  Sparkles,
+  Store,
+} from "lucide-react";
 import { type AlfredMessages, useT } from "../../i18n";
 import { fr } from "../../i18n/locales/fr";
 import { useShortcutSections } from "../../shell/ShortcutSettings";
@@ -7,6 +21,8 @@ import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useAiModelsSections } from "../aiModels/AiModelsSettings";
 import { useMemorySections } from "../memory/MemorySettings";
+import { PLUGINS_LABEL } from "../modules/page/open";
+import { PluginsRubric } from "../modules/page/PluginsSettings";
 import { useNavigationSections } from "../navigation/NavigationSettings";
 import { useAppearanceSections, useSpaceSections } from "../space/SpaceSettings";
 import { useVoiceSections } from "../voice/VoiceSettings";
@@ -28,7 +44,8 @@ function useAppearanceAndMenuSections() {
  * « À faire » d’abord (ce qui manque, chaque ligne avec son bouton ; les Réglages s’ouvrent dessus), puis Général
  * (les espaces de travail, les sauvegardes, l’historique), Apparence et menu, Agent, Modèles d’IA (tous les modèles,
  * par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers de
- * l’ordinateur). Activité a sa page dans la barre latérale. Les pages de l’espace de travail placées dans les Réglages
+ * l’ordinateur). Puis le groupe Plugins : modules installés, skills, comptes et clés, marketplaces, chacun en rubrique
+ * pleine (la liste et sa fiche). Activité a sa page dans la barre latérale. Les pages de l’espace de travail placées dans les Réglages
  * suivent. Libellés et mots-clés dans la langue de l’interface.
  */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
@@ -77,6 +94,39 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       icon: icon(ShieldCheck),
       useSections: useAccessSections,
       keywords: keywords.access,
+    },
+    {
+      id: "plugins:installed",
+      label: tabs.installed,
+      group: "plugins",
+      groupTitle: PLUGINS_LABEL,
+      icon: icon(Package),
+      content: () => <PluginsRubric tab="installed" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:skills",
+      label: tabs.skills,
+      group: "plugins",
+      icon: icon(Sparkles),
+      content: () => <PluginsRubric tab="skills" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:accounts",
+      label: tabs.accounts,
+      group: "plugins",
+      icon: icon(KeyRound),
+      content: () => <PluginsRubric tab="accounts" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:catalog",
+      label: tabs.marketplaces,
+      group: "plugins",
+      icon: icon(Store),
+      content: () => <PluginsRubric tab="catalog" />,
+      keywords: keywords.plugins,
     },
   ];
 }
