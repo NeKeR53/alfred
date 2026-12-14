@@ -8,13 +8,14 @@ import {
   PlanTracker,
   type PlanTrackerStep,
 } from "socle-ui";
+import { messages, useT } from "../../../i18n";
 import type { PlanStep } from "../harness";
 import type { ConversationRuntime } from "../model";
 
-const STEP_STATE: Record<PlanStep["status"], { label: string; icon: typeof Circle }> = {
-  pending: { label: "À faire", icon: Circle },
-  inProgress: { label: "En cours", icon: CircleDot },
-  completed: { label: "Faite", icon: CircleCheck },
+const STEP_ICON: Record<PlanStep["status"], typeof Circle> = {
+  pending: Circle,
+  inProgress: CircleDot,
+  completed: CircleCheck,
 };
 
 /**
@@ -23,16 +24,16 @@ const STEP_STATE: Record<PlanStep["status"], { label: string; icon: typeof Circl
  * lecteurs d’écran ; le texte de l’étape en titre. Sans trait entre les étapes (`dividers={false}`, D-400).
  */
 function PlanSteps({ steps }: { steps: readonly PlanStep[] }) {
+  const t = useT();
   const items: ListItemData[] = steps.map((step, index) => {
-    const state = STEP_STATE[step.status];
-    const Icon = state.icon;
+    const Icon = STEP_ICON[step.status];
     return {
       id: String(index),
       title: step.text,
-      visual: <Icon size={16} role="img" aria-label={state.label} />,
+      visual: <Icon size={16} role="img" aria-label={t.agent.plan.steps[step.status]} />,
     };
   });
-  return <List label="Étapes du plan" items={items} selectionMode="none" leading="icon" dividers={false} />;
+  return <List label={t.agent.plan.label} items={items} selectionMode="none" leading="icon" dividers={false} />;
 }
 
 /** Section « Plan » du panneau de la conversation, avec le compte des étapes faites ; rien sans plan. */
@@ -41,8 +42,11 @@ export function planSection(plan: readonly PlanStep[] | undefined): DetailSectio
   const done = plan.filter((step) => step.status === "completed").length;
   return {
     id: "conversation-plan",
-    title: "Plan",
-    summary: { label: `${done} sur ${plan.length}`, tone: done === plan.length ? "success" : "neutral" },
+    title: messages().agent.plan.title,
+    summary: {
+      label: messages().agent.plan.done(done, plan.length),
+      tone: done === plan.length ? "success" : "neutral",
+    },
     content: <PlanSteps steps={plan} />,
   };
 }

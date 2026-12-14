@@ -7,6 +7,7 @@
 import { ExternalLink, X } from "lucide-react";
 import { useEffect } from "react";
 import { Drawer } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
@@ -71,12 +72,15 @@ async function startAgent(identity: FrameIdentity, options: Record<string, unkno
     }).catch(() => undefined);
   try {
     const result = await runAgent(identity, options, instruction, model);
-    void record(true, `Conversation d’agent via ${modelSummary(model)}`, result.conversationId);
+    void record(true, messages().agent.journal.agentConversation(modelSummary(model)), result.conversationId);
     return result.value;
   } catch (error) {
     void record(
       false,
-      `Conversation d’agent via ${modelSummary(model)} : ${error instanceof Error ? error.message : String(error)}`,
+      messages().agent.journal.agentConversationFailed(
+        modelSummary(model),
+        error instanceof Error ? error.message : String(error),
+      ),
     );
     throw error;
   }
@@ -160,7 +164,7 @@ async function runAgent(
         : [
             {
               id: crypto.randomUUID(),
-              title: `Contexte de ${title}`,
+              title: messages().agent.contextOf(title),
               text: typeof context === "string" ? context : JSON.stringify(context, null, 2),
             },
           ],
@@ -233,6 +237,7 @@ export function bindPageAi() {
 
 /** Conversation d’agent dans le panneau de droite d’une page. */
 export function AgentPanel({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
+  const t = useT();
   const conversation = useAgents((state) => state.loaded[conversationId]);
   const runtime = useAgents((state) => state.runtime[conversationId]) ?? idle;
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
@@ -253,11 +258,11 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
               actions: [
                 {
                   id: "open",
-                  label: "Ouvrir dans la page Agent",
+                  label: t.agent.openInAgentPage,
                   icon: <ExternalLink size={15} />,
                   onPress: () => void show(conversationId),
                 },
-                { id: "close", label: "Fermer la conversation", icon: <X size={15} />, onPress: onClose },
+                { id: "close", label: t.agent.closeConversation, icon: <X size={15} />, onPress: onClose },
               ],
             }
           : undefined
@@ -267,7 +272,7 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
           ? [
               {
                 id: "agent-panel-conversation",
-                title: "Conversation",
+                title: t.agent.conversation,
                 content: (
                   <>
                     <Transcript conversation={conversation} runtime={runtime} />

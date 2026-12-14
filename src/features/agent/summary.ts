@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { messages } from "../../i18n";
 import type { AgentSummary } from "../../shell/types";
 import type { ConversationHeader, ConversationRuntime } from "./model";
 import { useAgents } from "./store";
@@ -10,14 +11,13 @@ import { useAgents } from "./store";
  */
 export type ConversationState = "attention" | "error" | "working" | "waiting" | "done" | "idle";
 
-export const CONVERSATION_STATE_LABEL: Record<ConversationState, string> = {
-  attention: "Réponse attendue",
-  error: "En échec",
-  working: "Au travail",
-  waiting: "En attente",
-  done: "À consulter",
-  idle: "En veille",
-};
+const STATES: readonly ConversationState[] = ["attention", "error", "working", "waiting", "done", "idle"];
+
+/** Libellé de chaque état, dans la langue en cours au moment de la lecture. */
+export const CONVERSATION_STATE_LABEL = Object.defineProperties(
+  {} as Record<ConversationState, string>,
+  Object.fromEntries(STATES.map((state) => [state, { enumerable: true, get: () => messages().agent.states[state] }])),
+);
 
 /** État d’une conversation d’après son en-tête (statut du dernier tour compris) et sa session vivante. */
 export function conversationState(

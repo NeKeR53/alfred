@@ -5,8 +5,9 @@
  * Un message en train de partir quitte la pile : le relevé le montre, en pointillés.
  */
 import { MessageQueue } from "socle-ui";
+import { messages } from "../../i18n";
 import { mentionReferences } from "./lib/composerReferences";
-import { ATTACHMENTS_ONLY_TEXT, type QueuedMessage } from "./model";
+import type { QueuedMessage } from "./model";
 
 /**
  * Aperçu d’un message en file, comme dans OneApp : son texte, « Texte collé » pour un collage seul, sinon le texte
@@ -14,8 +15,8 @@ import { ATTACHMENTS_ONLY_TEXT, type QueuedMessage } from "./model";
  */
 export function queuedPreview(message: QueuedMessage["message"]): string {
   if (message.text.trim()) return message.text;
-  if (message.contexts.length) return "Texte collé";
-  return message.attachments.length ? ATTACHMENTS_ONLY_TEXT : message.text;
+  if (message.contexts.length) return messages().agent.composer.pasted;
+  return message.attachments.length ? messages().agent.attachmentsOnly : message.text;
 }
 
 /** Comme dans OneApp, un message avec pièces jointes ou texte collé ne se reprend pas dans la saisie. */

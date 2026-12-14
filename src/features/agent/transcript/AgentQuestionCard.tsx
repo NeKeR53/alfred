@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 import { Button, ChoicePrompt } from "socle-ui";
+import { useT } from "../../../i18n";
 import type { ApprovalRequest } from "../harness";
 import type { AgentQuestion } from "./agentQuestions";
 
@@ -23,14 +24,15 @@ export function AgentQuestionCard({
   onAnswer: (text: string) => void;
   onRespond: (optionId: string) => void;
 }) {
+  const t = useT();
   const [folded, setFolded] = useState(false);
   const text = permission?.title ?? question?.question;
   if (!text) return null;
-  const kind = permission ? "Autorisation demandée" : "Question de l’agent";
+
   if (folded)
     return (
       <Button size="sm" variant="subtle" icon={<ChevronUp size={14} />} onPress={() => setFolded(false)}>
-        {`${kind} en attente`}
+        {permission ? t.agent.question.pendingApproval : t.agent.question.pendingQuestion}
       </Button>
     );
   return (
@@ -56,7 +58,7 @@ export function AgentQuestionCard({
         />
       )}
       <Button size="sm" variant="subtle" icon={<ChevronDown size={14} />} onPress={() => setFolded(true)}>
-        Replier la question
+        {t.agent.question.fold}
       </Button>
     </>
   );

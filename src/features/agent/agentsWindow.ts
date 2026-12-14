@@ -12,6 +12,7 @@
  * Le transport passe par les événements Tauri d’une fenêtre à l’autre ; hors de Tauri (navigateur de test, pont de
  * développement), par un `BroadcastChannel`.
  */
+import { messages } from "../../i18n";
 import { inTauri, toError } from "../../lib/native";
 import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
@@ -29,7 +30,8 @@ const BYE_EVENT = "agents-window:bye";
 /** La principale vient de (re)démarrer : les fenêtres secondaires se présentent de nouveau. */
 const READY_EVENT = "agents-window:ready";
 const EVENTS = [STATE_EVENT, ACTION_EVENT, REPLY_EVENT, HELLO_EVENT, BYE_EVENT, READY_EVENT];
-const NO_MAIN = "La fenêtre principale d’Alfred ne répond pas.";
+/** La fenêtre principale ne répond pas : message montré, et reconnu comme tel dans `loadError`. */
+const noMain = () => messages().agent.window.noMain;
 /** Rythme maximal des publications : une réponse diffusée ne doit pas inonder la deuxième fenêtre. */
 const PUBLISH_MS = 60;
 
@@ -292,7 +294,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
       waiting.set(id, { resolve, reject });
       void send(ACTION_EVENT, { id, action, args }).then((sent) => {
         // Pas partie : l’appelant l’apprend, et l’action n’est jamais faite ici à la place de la principale.
-        if (sent === false && waiting.delete(id)) reject(new Error(NO_MAIN));
+        if (sent === false && waiting.delete(id)) reject(new Error(noMain()));
       });
     });
   const forwarders: Record<string, unknown> = {};
@@ -308,7 +310,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
       settle = resolve;
       void send(HELLO_EVENT, {}).then((sent) => {
         if (sent !== false) return;
-        useAgents.setState({ loadError: NO_MAIN });
+        useAgents.setState({ loadError: noMain() });
         resolve();
       });
     });
@@ -328,7 +330,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
     });
     // Prête ou en échec : la principale a répondu. Encore en chargement, sa suite arrive.
     const { ready: loaded, loadError } = useAgents.getState();
-    if (loaded || (loadError && loadError !== NO_MAIN)) settle?.();
+    if (loaded || (loadError && loadError !== noMain())) settle?.();
   };
   const reload = () => {
     settle?.();
@@ -347,7 +349,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
     load: hello,
     retryLoad: async () => {
       // Elle a répondu par un échec de lecture : c’est elle qui relit.
-      if (useAgents.getState().loadError !== NO_MAIN)
+      if (useAgents.getState().loadError !== noMain())
         void call("retryLoad", []).catch((error) => console.warn("Conversations non chargées :", error));
       await reload();
     },
@@ -386,7 +388,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
       return result;
     },
     editQueued: (id: string, queuedId: string, text: string) => {
-      if (!text.trim()) throw new Error("Saisissez un message.");
+      if (!text.trim()) throw new Error(messages().agent.store.typeMessage);
       void call("editQueued", [id, queuedId, text]);
     },
     // La file se lit ici ; le message est retiré dans la principale.
@@ -402,7 +404,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
       if (name === STATE_EVENT) receive(payload as StatePatch);
       if (name === READY_EVENT) {
         // La principale a redémarré : elle ne répondra plus aux demandes d’avant.
-        for (const pending of waiting.values()) pending.reject(new Error(NO_MAIN));
+        for (const pending of waiting.values()) pending.reject(new Error(noMain()));
         waiting.clear();
         if (asked) void reload();
       }
@@ -428,7 +430,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
 
 /** Ouvre (ou ramène) la fenêtre Agent détachée. */
 export async function openAgentsWindow(): Promise<void> {
-  if (!inTauri) throw new Error("La fenêtre Agent ne s’ouvre que dans l’application Alfred.");
+  if (!inTauri) throw new Error(messages().agent.window.desktopOnly);
   const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
   try {
     await tauriInvoke("alfred_open_agents_window");

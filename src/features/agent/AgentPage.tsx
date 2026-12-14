@@ -1,6 +1,7 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { type Action, ActionBar, EmptyState, NotificationCenter, Stack } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
@@ -13,9 +14,6 @@ import type { ConversationHeader } from "./model";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
-
-/** Nom affiché tant qu’aucune conversation n’est ouverte (chargement, échec de lecture). */
-const NO_CONVERSATION = "Conversations";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -31,14 +29,15 @@ export function useArchiveConversation() {
   const archive = useAgents((state) => state.archive);
   const unarchive = useAgents((state) => state.unarchive);
   return (id: string, title: string) => {
+    const t = messages();
     void archive(id).catch((error) =>
-      notify({ title: "Conversation non archivée", description: errorText(error), tone: "error" }),
+      notify({ title: t.agent.page.notArchived, description: errorText(error), tone: "error" }),
     );
     notify({
-      title: "Conversation archivée",
-      description: `${title} · retrouvez-la dans Réglages, onglet Agent.`,
+      title: t.agent.page.archived,
+      description: t.agent.page.archivedDescription(title),
       tone: "info",
-      action: { label: "Annuler", run: () => void unarchive(id) },
+      action: { label: t.common.cancel, run: () => void unarchive(id) },
     });
   };
 }
@@ -70,6 +69,7 @@ export function ConversationTracking({ withList = true }: { withList?: boolean }
 
 /** Actions de la conversation ouverte : dans la barre du haut, ou dans l’en-tête de la fenêtre Agent détachée. */
 function useConversationActions({ detached, onRename }: { detached: boolean; onRename: () => void }): Action[] {
+  const t = useT();
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const open = useAgents((state) => state.open);
   const create = useAgents((state) => state.create);
@@ -82,7 +82,7 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     try {
       await invoke("agentWorkspace.openEditor", { command: textEditor.command, path: conversation.cwd });
     } catch (error) {
-      notify({ title: "Ouverture dans l’éditeur impossible", description: errorText(error), tone: "error" });
+      notify({ title: t.agent.page.editorFailed, description: errorText(error), tone: "error" });
     }
   };
   const openInExplorer = async () => {
@@ -90,7 +90,7 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     try {
       await invoke("agentWorkspace.openExplorer", { path: conversation.cwd });
     } catch (error) {
-      notify({ title: "Ouverture impossible", description: errorText(error), tone: "error" });
+      notify({ title: t.agent.openFailed, description: errorText(error), tone: "error" });
     }
   };
 
@@ -100,14 +100,14 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
   return [
     {
       id: "new",
-      label: "Nouvelle conversation",
+      label: t.agent.newConversation,
       icon: <Bot size={16} />,
       isDisabled: draft !== undefined,
       onPress: () => void open(create().id),
     },
     {
       id: "editor",
-      label: "Ouvrir le dossier dans l’éditeur",
+      label: t.agent.page.openInEditor,
       icon: <Code2 size={15} />,
       isHidden: !conversation,
       isDisabled: !conversation?.cwd || !textEditor,
@@ -115,7 +115,7 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     },
     {
       id: "explorer",
-      label: "Ouvrir le dossier dans l’explorateur",
+      label: t.agent.page.openInExplorer,
       icon: <FolderOpen size={15} />,
       isHidden: !conversation,
       isDisabled: !conversation?.cwd,
@@ -123,39 +123,39 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     },
     {
       id: "archive",
-      label: `Archiver ${conversation?.title ?? ""}`,
+      label: t.agent.archiveNamed(conversation?.title ?? ""),
       icon: <Archive size={16} />,
       isHidden: !conversation?.started,
       onPress: () => conversation && archiveConversation(conversation.id, conversation.title),
     },
     {
       id: "window",
-      label: "Ouvrir la page Agent dans une fenêtre",
+      label: t.agent.page.openWindow,
       icon: <AppWindow size={15} />,
       isHidden: detached || !inTauri,
-      onPress: () => void openAgentsWindow().catch(failed("Fenêtre Agent non ouverte")),
+      onPress: () => void openAgentsWindow().catch(failed(t.agent.page.windowNotOpened)),
     },
     {
       id: "rename",
-      label: "Renommer",
+      label: t.common.rename,
       shortcut: "F2",
       isHidden: !conversation?.started,
       onPress: onRename,
     },
     {
       id: "unread",
-      label: "Marquer comme non lue",
+      label: t.agent.page.markUnread,
       isHidden: !conversation?.started,
       onPress: () => conversation && void markUnread(conversation.id),
     },
     {
       // Une coordinatrice confie des tâches à d’autres agents ; un délégué ne délègue pas.
       id: "coordinator",
-      label: conversation?.coordinator ? "Ne plus répartir le travail" : "Répartir le travail entre des agents",
+      label: conversation?.coordinator ? t.agent.page.stopDelegating : t.agent.page.delegate,
       isHidden: !conversation || Boolean(conversation.parent),
       onPress: () =>
         conversation &&
-        void setCoordinator(conversation.id, !conversation.coordinator).catch(failed("Répartition impossible")),
+        void setCoordinator(conversation.id, !conversation.coordinator).catch(failed(t.agent.page.delegateFailed)),
     },
   ];
 }
@@ -165,27 +165,31 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
  * avant que la conversation soit chargée.
  */
 export function useAgentTitle(): string {
+  // Nom affiché tant qu’aucune conversation n’est ouverte (chargement, échec de lecture).
+  const t = useT();
   return useAgents((state) => {
     const { activeId } = state;
-    if (!activeId) return NO_CONVERSATION;
+    if (!activeId) return t.agent.conversations;
     const title = state.loaded[activeId]?.title ?? state.headers.find((header) => header.id === activeId)?.title;
-    return title || NO_CONVERSATION;
+    return title || t.agent.conversations;
   });
 }
 
 /** Actions de la page Agent dans la barre du haut de la fenêtre principale ; le nom s’y change dans un formulaire. */
 export function AgentTopBarActions() {
+  const t = useT();
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const rename = useRenameConversation(conversation);
   // F2 par défaut, comme « Renommer {titre} » dans OneApp.
   useShortcut("renameConversation", conversation?.started ? () => void rename() : undefined);
   const actions = useConversationActions({ detached: false, onRename: () => void rename() });
-  return <ActionBar actions={actions} zone="topbar" subject="la conversation" />;
+  return <ActionBar actions={actions} zone="topbar" subject={t.agent.theConversation} />;
 }
 
 /** Page Agent : la conversation ouverte ; ses détails vont dans le panneau de détail (`ConversationTracking`). */
 /** `detached` : la page Agent seule, dans sa fenêtre (`agentsWindow.ts`). */
 export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
+  const t = useT();
   const spacePath = useShell((state) => state.snapshot?.path);
   const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
@@ -201,7 +205,7 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   /** Sans état d’erreur dans le magasin, l’échec reste signalé par une notification. */
   const reportLoad = (error: unknown) => {
     if (!useAgents.getState().loadError)
-      notify({ title: "Conversations non chargées", description: errorText(error), tone: "error" });
+      notify({ title: t.agent.conversationsNotLoaded, description: errorText(error), tone: "error" });
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: les conversations sont celles de l’espace ouvert.
@@ -225,12 +229,12 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   }, [ready, activeId, visible, open, create]);
 
   return (
-    <Stack as="section" aria-label="Agent" direction="row" align="stretch" fill>
+    <Stack as="section" aria-label={t.agent.agent} direction="row" align="stretch" fill>
       {/* Colonne de la conversation ; dans la fenêtre détachée, son titre et ses actions au-dessus, et le suivi des
         conversations à côté (fenêtre Agent détachée : pas d’AppShell). */}
       <AgentChat
         conversation={conversation}
-        title={NO_CONVERSATION}
+        title={t.agent.conversations}
         actions={actions}
         // Fenêtre principale : le nom et les actions sont dans la barre du haut (AppShell), sans second en-tête.
         header={detached}
@@ -241,13 +245,8 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
         renaming={renaming}
         onRenamingChange={setRenaming}
         toolbarEnd={<NotificationCenter />}
-        {...(detached ? { aside: <ConversationTracking />, asideLabel: "Suivi des conversations" } : {})}
-        empty={
-          <EmptyState
-            title="Que puis-je faire pour vous ?"
-            description="Dites-moi ce dont vous avez besoin : je le mets en place et je vous dis où le trouver."
-          />
-        }
+        {...(detached ? { aside: <ConversationTracking />, asideLabel: t.agent.page.tracking } : {})}
+        empty={<EmptyState title={t.agent.page.emptyTitle} description={t.agent.page.emptyDescription} />}
       />
     </Stack>
   );

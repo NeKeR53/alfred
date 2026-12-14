@@ -1,4 +1,5 @@
 import { Accordion, Button, Card } from "socle-ui";
+import { useT } from "../../../i18n";
 import { Row, Stack, Text } from "../../../kit";
 import { conversationFileName, conversationFilePath, isPdfDocument } from "../lib/conversationFileKinds";
 import { PdfPreview } from "./PdfPreview";
@@ -9,6 +10,7 @@ import { useConversationResources } from "./resources";
  * l’ouverture avec l’application du système, l’enregistrement d’une copie et l’aperçu d’un PDF.
  */
 function ConversationFile({ reference }: { reference: string }) {
+  const t = useT();
   const { files } = useConversationResources();
   const label = conversationFileName(reference);
   const folder = conversationFilePath(reference).split(/[\\/]/).slice(0, -1).join("/");
@@ -22,17 +24,21 @@ function ConversationFile({ reference }: { reference: string }) {
         ) : null}
         {files ? (
           <Row gap="sm">
-            <Button size="sm" aria-label={`Ouvrir ${label}`} onPress={() => files.open(reference)}>
-              Ouvrir
+            <Button size="sm" aria-label={t.agent.files.openNamed(label)} onPress={() => files.open(reference)}>
+              {t.common.open}
             </Button>
-            <Button size="sm" aria-label={`Enregistrer… une copie de ${label}`} onPress={() => files.save(reference)}>
-              Enregistrer…
+            <Button size="sm" aria-label={t.agent.files.saveCopyOf(label)} onPress={() => files.save(reference)}>
+              {t.agent.files.saveAs}
             </Button>
           </Row>
         ) : null}
         {files && isPdfDocument(reference) ? (
-          <Accordion title="Aperçu">
-            <PdfPreview label={`Aperçu de ${label}`} source={reference} generate={() => files.read(reference)} />
+          <Accordion title={t.agent.files.preview}>
+            <PdfPreview
+              label={t.agent.files.previewOf(label)}
+              source={reference}
+              generate={() => files.read(reference)}
+            />
           </Accordion>
         ) : null}
       </Stack>

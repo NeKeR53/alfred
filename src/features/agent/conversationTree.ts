@@ -8,10 +8,14 @@
  * - La coordinatrice montre l’état de ses délégués : l’un travaille, elle est « au travail » ; l’un attend une
  *   réponse, elle l’attend aussi. Elle reste dépliée tant que c’est le cas.
  */
+import { messages } from "../../i18n";
 import type { ConversationHeader } from "./model";
-import { CONVERSATION_STATE_LABEL, type ConversationState } from "./summary";
+import type { ConversationState } from "./summary";
 
-/** Fin du titre d’un délégué (`delegation.ts`) ; sous sa coordinatrice, sa place le dit déjà. */
+/**
+ * Fin du titre d’un délégué (`delegation.ts`) ; sous sa coordinatrice, sa place le dit déjà. Marque enregistrée dans le
+ * titre et toujours retirée à l’affichage : elle ne se traduit pas.
+ */
 export const DELEGATE_SUFFIX = " · délégué";
 
 export interface ConversationNode {
@@ -28,7 +32,7 @@ export interface ConversationNode {
 
 /** Titre d’une conversation, sans « · délégué » pour un délégué (un délégué renommé garde son titre). */
 export function conversationLabel(header: Pick<ConversationHeader, "title" | "parent">): string {
-  const title = header.title || "Nouvelle conversation";
+  const title = header.title || messages().agent.newConversation;
   if (!header.parent || !title.endsWith(DELEGATE_SUFFIX)) return title;
   return title.slice(0, -DELEGATE_SUFFIX.length).trim() || title;
 }
@@ -40,7 +44,7 @@ export function delegateRole(
 ): string | undefined {
   if (!header.parent) return undefined;
   const coordinator = known.find((candidate) => candidate.id === header.parent);
-  return coordinator ? `Délégué de ${coordinator.title}` : "Délégué";
+  return coordinator ? messages().agent.tree.delegateOf(coordinator.title) : messages().agent.tree.delegate;
 }
 
 /**
@@ -110,8 +114,6 @@ export function delegatesActive(node: ConversationNode): boolean {
   return node.delegates.some((delegate) => isWorking(delegate.state) || delegate.state === "attention");
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
-
 /**
  * Ligne résumé d’une coordinatrice repliée : le nombre de délégués, puis ceux qui attendent une réponse, ceux au
  * travail et ceux en échec (« 3 délégués · 1 réponse attendue · 2 au travail »). Les non-lus, Socle les ajoute.
@@ -123,11 +125,12 @@ export function delegatesSummary(node: ConversationNode): string | undefined {
   const attention = count((state) => state === "attention");
   const working = count(isWorking);
   const failed = count((state) => state === "error");
+  const t = messages().agent.tree;
   return [
-    plural(node.delegates.length, "délégué", "délégués"),
-    attention ? plural(attention, "réponse attendue", "réponses attendues") : "",
-    working ? `${working} ${CONVERSATION_STATE_LABEL.working.toLowerCase()}` : "",
-    failed ? `${failed} ${CONVERSATION_STATE_LABEL.error.toLowerCase()}` : "",
+    t.delegates(node.delegates.length),
+    attention ? t.awaitingAnswers(attention) : "",
+    working ? t.working(working) : "",
+    failed ? t.failed(failed) : "",
   ]
     .filter(Boolean)
     .join(" · ");

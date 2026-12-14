@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DocumentViewer, EmptyState, Skeleton, SkeletonGroup } from "socle-ui";
+import { messages, useT } from "../../../i18n";
 import { notify } from "../../../shell/notifications";
 
 /** Charge pdf.js et son worker, à la demande : le premier aperçu seul paie le chargement. */
@@ -28,6 +29,7 @@ export function PdfPreview({
   source: string;
   generate: () => Promise<Uint8Array>;
 }) {
+  const t = useT();
   const [state, setState] = useState<{ source: string; bytes?: Uint8Array; failed?: boolean }>();
   const generateLatest = useLatest(generate);
 
@@ -44,8 +46,8 @@ export function PdfPreview({
           setState({ source, failed: true });
           notify({
             tone: "error",
-            title: "Aperçu PDF indisponible",
-            description: cause instanceof Error ? cause.message : "Le PDF n’a pas pu être lu.",
+            title: messages().agent.pdf.unavailable,
+            description: cause instanceof Error ? cause.message : messages().agent.pdf.notRead,
           });
         },
       );
@@ -57,10 +59,10 @@ export function PdfPreview({
   }, [generateLatest, source]);
 
   if (state?.failed && state.source === source)
-    return <EmptyState size="compact" title="Aperçu PDF indisponible" description="Le fichier n’a pas pu être lu." />;
+    return <EmptyState size="compact" title={t.agent.pdf.unavailable} description={t.agent.pdf.fileNotRead} />;
   if (!state?.bytes)
     return (
-      <SkeletonGroup label="Lecture du PDF…">
+      <SkeletonGroup label={t.agent.pdf.reading}>
         <Skeleton shape="rect" height={360} />
       </SkeletonGroup>
     );

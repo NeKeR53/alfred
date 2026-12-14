@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { messages } from "../../../i18n";
+import { intlLocale } from "../../../i18n/format";
 import { invoke } from "../../../lib/native";
 import { effortLabel } from "../effort";
 import { type HarnessModel, listModels, PROVIDER_LABEL, type Provider } from "../harness";
@@ -122,7 +124,7 @@ export function useHarnessCatalog(provider: Provider, cwd: string, enabled = tru
         active &&
         setCatalog({
           models: [],
-          error: `Liste des modèles indisponible : ${failure instanceof Error ? failure.message : String(failure)}`,
+          error: messages().agent.choice.listUnavailable(failure instanceof Error ? failure.message : String(failure)),
         }),
     );
     return () => {
@@ -140,6 +142,8 @@ export function useHarnessModels(provider: Provider, cwd: string) {
 /** Libellé court du choix, comme « gpt-6.1 · élevé » dans OneApp. */
 export function modelChoiceLabel(choice: ModelChoice, models: readonly HarnessModel[]): string {
   const model = choice.model ? (models.find(({ id }) => id === choice.model)?.name ?? choice.model) : undefined;
-  const effort = choice.effort ? effortLabel(choice.effort).toLocaleLowerCase("fr") : undefined;
-  return [model ?? `${PROVIDER_LABEL[choice.provider]} · modèle par défaut`, effort].filter(Boolean).join(" · ");
+  const effort = choice.effort ? effortLabel(choice.effort).toLocaleLowerCase(intlLocale()) : undefined;
+  return [model ?? `${PROVIDER_LABEL[choice.provider]} · ${messages().agent.defaultModel}`, effort]
+    .filter(Boolean)
+    .join(" · ");
 }

@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo } from "react";
 import { ImageThumbnail } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { mermaidRenderer } from "socle-ui/mermaid";
+import { useT } from "../../../i18n";
 import { followLink } from "../files";
 import { fileFromLink, linkAgentFiles } from "../lib/agentFileLinks";
 import { chatImageUrl, isLocalImageReference } from "../lib/chatImages";
@@ -15,6 +16,7 @@ import { useConversationResources } from "./resources";
  * de fichier s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
  */
 export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: string; cwd: string }) {
+  const t = useT();
   const { loadImage } = useConversationResources();
   const onLinkPress = useCallback(
     (href: string) => {
@@ -29,9 +31,13 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
     (src: string, alt: string) => {
       if (loadImage && isLocalImageReference(src)) return <LoadedImage reference={src} alt={alt} load={loadImage} />;
       const url = chatImageUrl(src);
-      return url ? <ImageThumbnail src={url} alt={alt || "Image"} /> : <span>{alt || "Image indisponible"}</span>;
+      return url ? (
+        <ImageThumbnail src={url} alt={alt || t.agent.files.image} />
+      ) : (
+        <span>{alt || t.agent.files.imageUnavailable}</span>
+      );
     },
-    [loadImage],
+    [loadImage, t],
   );
   const linked = useMemo(() => linkAgentFiles(text), [text]);
   return (

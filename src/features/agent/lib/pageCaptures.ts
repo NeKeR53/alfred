@@ -1,3 +1,4 @@
+import { messages } from "../../../i18n";
 import type { Turn, TurnItem } from "../model";
 
 /** Capture d’écran d’une page prise par l’agent avec `page_screenshot`, montrée en vignette dans le tour. */
@@ -90,7 +91,10 @@ export function pageCaptures(turn: Pick<Turn, "items">): PageCapture[] {
       typeof details?.capture === "string" ? details.capture : (captureInText(item.content ?? "") ?? item.images?.[0]);
     if (!image) return [];
     const page = typeof details?.page === "string" ? details.page : "";
-    const title = typeof details?.title === "string" && details.title.trim() ? details.title.trim() : page || "Page";
+    const title =
+      typeof details?.title === "string" && details.title.trim()
+        ? details.title.trim()
+        : page || messages().agent.files.page;
     return [{ id: item.id, image, page: page || title, title, fullPage: details?.fullPage === true }];
   });
 }
@@ -122,5 +126,5 @@ export function captureGroups(captures: readonly PageCapture[]): CaptureGroup[] 
 
 /** Légende discrète d’une vignette : le nom de la page, et « page entière » le cas échéant. */
 export function captureCaption(capture: Pick<PageCapture, "title" | "fullPage">): string {
-  return capture.fullPage ? `${capture.title} · page entière` : capture.title;
+  return capture.fullPage ? messages().agent.files.fullPage(capture.title) : capture.title;
 }

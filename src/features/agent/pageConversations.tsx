@@ -1,6 +1,7 @@
 /** Conversations d’une page (page agent, ou emplacement d’une page) : lesquelles, et l’encart d’un harnais disparu. */
 import type { ReactNode } from "react";
 import { Alert } from "socle-ui";
+import { useT } from "../../i18n";
 import { PROVIDER_LABEL, useInstalledProviders } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
 import { agentModel } from "./pageModel";
@@ -22,6 +23,7 @@ export function pageConversations(headers: readonly ConversationHeader[], refere
 
 /** Conversation commencée dont le harnais a disparu : elle garde son historique, l’utilisateur choisit de continuer. */
 export function useHarnessAlert(conversation: Conversation | undefined, choice?: ModelChoice): ReactNode {
+  const t = useT();
   const installed = useInstalledProviders();
   const defaults = useAgents((state) => state.defaults);
   const update = useAgents((state) => state.update);
@@ -31,7 +33,7 @@ export function useHarnessAlert(conversation: Conversation | undefined, choice?:
     <Alert
       tone="warning"
       action={{
-        label: `Continuer avec ${PROVIDER_LABEL[replacement.provider]}`,
+        label: t.agent.harness.continueWith(PROVIDER_LABEL[replacement.provider]),
         onPress: () =>
           update(conversation.id, {
             provider: replacement.provider,
@@ -40,7 +42,7 @@ export function useHarnessAlert(conversation: Conversation | undefined, choice?:
           }),
       }}
     >
-      {`${PROVIDER_LABEL[conversation.provider]}, utilisé par cette conversation, n’est plus installé.`}
+      {t.agent.harness.gone(PROVIDER_LABEL[conversation.provider])}
     </Alert>
   );
 }

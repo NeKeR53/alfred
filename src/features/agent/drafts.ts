@@ -7,6 +7,7 @@
  * « Réessayer » ou « Supprimer le brouillon ». Une pièce jointe disparue du disque est retirée au chargement.
  */
 import { create } from "zustand";
+import { messages } from "../../i18n";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { MAX_ATTACHMENTS, type PreparedAttachment } from "./files";
@@ -106,7 +107,7 @@ function failureMessage(error: unknown, fallback: string) {
 }
 
 function reportSave(message: string) {
-  notify({ title: "Brouillon non enregistré", description: message, tone: "error" });
+  notify({ title: messages().agent.drafts.notSaved, description: message, tone: "error" });
 }
 
 /** Valeurs enregistrées illisibles, gardées telles quelles : une écriture ne les efface pas. */
@@ -168,7 +169,7 @@ async function write(): Promise<void> {
     // Le prochain vidage réessaiera.
     dirty = true;
     for (const id of ids) changed.add(id);
-    reportSave(failureMessage(error, "Impossible d’enregistrer le brouillon."));
+    reportSave(failureMessage(error, messages().agent.drafts.saveFailed));
     throw error;
   }
 }
@@ -218,7 +219,7 @@ async function dropMissingAttachments(drafts: Record<string, ComposerDraft>): Pr
     }
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_STATS, queue.length) }, worker));
-  if (missing) reportSave(`${missing} pièce(s) jointe(s) introuvable(s) ont été retirées du brouillon.`);
+  if (missing) reportSave(messages().agent.drafts.missingAttachments(missing));
 }
 
 export const useComposerDrafts = create<DraftsState>((set, get) => ({
@@ -247,7 +248,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
             unreadableRaw[id] = value;
           }
         }
-        if (unreadable.length) reportSave("Un brouillon sauvegardé n’a pas pu être relu.");
+        if (unreadable.length) reportSave(messages().agent.drafts.unreadable);
         // Ce qui a été tapé pendant le chargement l’emporte sur l’enregistré.
         const drafts = { ...loaded, ...get().drafts };
         for (const [id, seed] of seeds) if (!unreadable.includes(id)) drafts[id] = seed(drafts[id] ?? blankDraft);
@@ -259,7 +260,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
         void dropMissingAttachments(loaded);
       } catch (error) {
         set({ loadError: true });
-        reportSave(failureMessage(error, "Impossible de charger les brouillons."));
+        reportSave(failureMessage(error, messages().agent.drafts.loadFailed));
       } finally {
         loading = undefined;
       }

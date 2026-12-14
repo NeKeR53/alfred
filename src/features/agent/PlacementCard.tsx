@@ -1,21 +1,11 @@
 import { type FormEvent, useMemo, useState } from "react";
 import { Button, Card, RadioButtonGroup, Select, TextInput } from "socle-ui";
+import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { type PlaceTarget, SECTION_COLORS } from "../../lib/types";
 import { useShell } from "../../shell/store";
 
 type Kind = PlaceTarget["kind"];
-
-const COLOR_LABEL: Record<(typeof SECTION_COLORS)[number], string> = {
-  steel: "Acier",
-  blue: "Bleu",
-  violet: "Violet",
-  pink: "Rose",
-  red: "Rouge",
-  orange: "Orange",
-  green: "Vert",
-  teal: "Sarcelle",
-};
 
 /**
  * Carte posée dans la conversation quand l’agent a une page à créer : l’utilisateur choisit où elle ira (menu,
@@ -30,6 +20,8 @@ export function PlacementCard({
   onSubmit: (result: { title: string; icon?: string; target: PlaceTarget }) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
+  const p = t.agent.placement;
   const snapshot = useShell((state) => state.snapshot);
   const sections = useMemo(() => snapshot?.sections ?? [], [snapshot]);
   const hosts = useMemo(
@@ -67,51 +59,46 @@ export function PlacementCard({
   };
 
   return (
-    <Card title="Où placer cette page ?">
-      <form aria-label="Emplacement de la nouvelle page" onSubmit={submit}>
+    <Card title={p.title}>
+      <form aria-label={p.formLabel} onSubmit={submit}>
         <Stack gap="sm">
           {typeof payload.description === "string" && payload.description ? (
             <Text tone="muted" size="meta">
               {payload.description}
             </Text>
           ) : null}
-          <TextInput label="Titre de la page" value={title} onChange={setTitle} isRequired />
-          <RadioButtonGroup label="Emplacement" value={kind} onChange={(value) => setKind(value as Kind)}>
-            <RadioButtonGroup.Option value="menu">Nouvelle entrée du menu de gauche</RadioButtonGroup.Option>
+          <TextInput label={p.pageTitle} value={title} onChange={setTitle} isRequired />
+          <RadioButtonGroup label={p.location} value={kind} onChange={(value) => setKind(value as Kind)}>
+            <RadioButtonGroup.Option value="menu">{p.menu}</RadioButtonGroup.Option>
             <RadioButtonGroup.Option value="tab" isDisabled={!sections.length}>
-              Onglet d’une section existante
+              {p.tab}
             </RadioButtonGroup.Option>
             <RadioButtonGroup.Option value="panel" isDisabled={!hosts.length}>
-              Panneau de droite d’une page existante
+              {p.panel}
             </RadioButtonGroup.Option>
-            <RadioButtonGroup.Option value="settings">Onglet des Réglages</RadioButtonGroup.Option>
+            <RadioButtonGroup.Option value="settings">{p.settings}</RadioButtonGroup.Option>
           </RadioButtonGroup>
           {kind === "menu" ? (
             <>
-              <TextInput label="Nom dans le menu" value={label} onChange={setLabel} isRequired />
-              <TextInput
-                label="Icône"
-                description="Nom Lucide, par exemple list-checks."
-                value={icon}
-                onChange={setIcon}
-              />
+              <TextInput label={p.menuName} value={label} onChange={setLabel} isRequired />
+              <TextInput label={p.icon} description={p.iconDescription} value={icon} onChange={setIcon} />
               <Select
-                label="Couleur"
+                label={p.color}
                 value={color}
                 onChange={(value) => value && setColor(value)}
-                options={SECTION_COLORS.map((name) => ({ id: name, label: COLOR_LABEL[name] }))}
+                options={SECTION_COLORS.map((name) => ({ id: name, label: p.colors[name] }))}
               />
             </>
           ) : kind === "tab" ? (
             <Select
-              label="Section"
+              label={p.section}
               value={section}
               onChange={(value) => value && setSection(value)}
               options={sections.map((candidate) => ({ id: candidate.id, label: candidate.label }))}
             />
           ) : kind === "panel" ? (
             <Select
-              label="Page"
+              label={p.page}
               value={host}
               onChange={(value) => value && setHost(value)}
               options={hosts.map(({ page, section: owner }) => ({
@@ -121,9 +108,9 @@ export function PlacementCard({
             />
           ) : null}
           <Row gap="sm" justify="end">
-            <Button onPress={onCancel}>Annuler</Button>
+            <Button onPress={onCancel}>{t.common.cancel}</Button>
             <Button type="submit" variant="primary" isDisabled={!title.trim()}>
-              Placer la page
+              {p.submit}
             </Button>
           </Row>
         </Stack>

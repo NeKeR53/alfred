@@ -5,6 +5,8 @@
  * est validée ; si elle est invalide, le modèle est relancé une fois avec la liste des écarts. Un modèle des pages qui
  * ne répond pas cède la place à celui de l’agent, et le journal le dit.
  */
+
+import { messages } from "../../i18n";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
@@ -208,16 +210,23 @@ export async function oneShot(request: OneShotRequest, caller: string, module = 
       const silent = !(error instanceof Error && error.message === SCHEMA_ERROR);
       // Un module secret ne se rabat que sur un modèle secret.
       if (!silent || page.fallback || sameModel(page, agent) || (rule.allow && !rule.allow(agent))) throw error;
-      fallback = `${modelSummary(page)}, réglé pour les pages, n’a pas répondu (${error instanceof Error ? error.message : String(error)}) : ${modelSummary(agent)}, celui de l’agent, a pris le relais`;
+      fallback = messages().agent.journal.pageModelSilent(
+        modelSummary(page),
+        error instanceof Error ? error.message : String(error),
+        modelSummary(agent),
+      );
       used = agent;
       value = await structuredAnswer(agent, cwd, request, module);
     }
-    void record(true, `Appel unique via ${modelSummary(used)}`);
+    void record(true, messages().agent.journal.oneShot(modelSummary(used)));
     return value;
   } catch (error) {
     void record(
       false,
-      `Appel unique via ${modelSummary(used)} : ${error instanceof Error ? error.message : String(error)}`,
+      messages().agent.journal.oneShotFailed(
+        modelSummary(used),
+        error instanceof Error ? error.message : String(error),
+      ),
     );
     throw error;
   }

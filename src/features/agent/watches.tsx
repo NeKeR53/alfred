@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { Alert } from "socle-ui";
+import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
 import { invoke, onNativeEvent } from "../../lib/native";
@@ -90,6 +91,7 @@ const time = (ms: number) =>
 
 /** « Relance à la fin de … · au plus tard … », au-dessus de la saisie : un `Alert` par relance, qu’on peut annuler. */
 export function WatchLines({ conversationId }: { conversationId: string }) {
+  const t = useT();
   const watches = useWatches(conversationId);
   if (!watches.length) return null;
   return (
@@ -98,11 +100,11 @@ export function WatchLines({ conversationId }: { conversationId: string }) {
         <Alert
           key={watch.id}
           action={{
-            label: "Annuler la relance",
+            label: t.agent.watches.cancel,
             onPress: () => void invoke("agents.watches.cancel", { id: watch.id }).catch(() => undefined),
           }}
         >
-          {`Relance à la fin de ${watch.label} · au plus tard ${time(watch.deadline)}`}
+          {t.agent.watches.line(watch.label, time(watch.deadline))}
         </Alert>
       ))}
     </Stack>

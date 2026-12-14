@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
+import { messages } from "../../../i18n";
 import { activityItems } from "../Activities";
 import type { AgentTask, TaskActivity } from "../harness";
 import type { ConversationHeader } from "../model";
@@ -125,8 +126,8 @@ export function tasksSection(
   }));
   return {
     id: "conversation-tasks",
-    title: "Tâches en arrière-plan",
-    summary: running.length ? { label: `${running.length} en cours`, tone: "info" } : undefined,
+    title: messages().agent.tasks.background,
+    summary: running.length ? { label: messages().agent.tasks.runningCount(running.length), tone: "info" } : undefined,
     content: (
       <BackgroundTasks
         tasks={items}

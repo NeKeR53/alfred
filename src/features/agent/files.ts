@@ -1,4 +1,5 @@
 /** Fichiers échangés avec un agent : joindre (sélecteur de fichiers, dépôt, collage) et ouvrir ce qu’il cite. */
+import { messages } from "../../i18n";
 import { invoke, openExternal } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { isAgentFileReference } from "./lib/agentFileLinks";
@@ -7,14 +8,16 @@ import type { Attachment } from "./model";
 /** Comme OneApp : 16 pièces jointes au plus par message, 20 Mo chacune. */
 export const MAX_ATTACHMENTS = 16;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-export const ATTACHMENT_LIMIT_MESSAGE = "Joignez au plus 16 fichiers de 20 Mo chacun.";
+/** Refus d’un lot trop lourd, dans la langue en cours ; la constante garde le libellé du chargement (français). */
+const attachmentLimitMessage = () => messages().agent.attachmentLimit;
+export const ATTACHMENT_LIMIT_MESSAGE = attachmentLimitMessage();
 /** Une vignette plus lourde que 2 Mo n’est pas gardée : le nom du fichier suffit. */
 const MAX_PREVIEW_LENGTH = 2 * 1024 * 1024;
 
 /** Refuse un lot qui dépasse les limites, avant toute copie. */
 export function checkAttachmentLimits(files: readonly { size: number | null }[]) {
   if (files.length > MAX_ATTACHMENTS || files.some((file) => (file.size ?? 0) > MAX_ATTACHMENT_BYTES))
-    throw new Error(ATTACHMENT_LIMIT_MESSAGE);
+    throw new Error(attachmentLimitMessage());
 }
 
 /** Pièce jointe de la saisie, avec la vignette d’une image. */
@@ -76,7 +79,7 @@ function toBase64(buffer: ArrayBuffer): string {
 
 /** Enregistre un contenu sans chemin (image collée, fichier déposé depuis le navigateur) dans le dossier d’échange. */
 export async function saveBlob(conversation: string, file: File): Promise<PreparedAttachment> {
-  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(ATTACHMENT_LIMIT_MESSAGE);
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(attachmentLimitMessage());
   const saved = await invoke<{ path: string; name: string }>("files.saveExchange", {
     conversation,
     name: file.name || `collage-${Date.now()}.png`,
@@ -100,7 +103,7 @@ export async function attachmentFromPath(path: string): Promise<Attachment | und
 
 /** Fichiers déposés depuis le système : 16 au plus, 20 Mo chacun, vignettes comprises. */
 export async function attachmentsFromPaths(paths: readonly string[]): Promise<PreparedAttachment[]> {
-  if (paths.length > MAX_ATTACHMENTS) throw new Error(ATTACHMENT_LIMIT_MESSAGE);
+  if (paths.length > MAX_ATTACHMENTS) throw new Error(attachmentLimitMessage());
   // Les fichiers déposés ensemble se lisent en un appel.
   const stats = await invoke<FileStat[]>("files.statMany", { paths });
   const files = stats.filter((stat) => stat.exists && !stat.isDirectory);
@@ -117,7 +120,7 @@ export async function followLink(href: string, cwd: string) {
     else if (isAgentFileReference(href)) await invoke("files.open", { path: href, base: cwd });
   } catch (error) {
     notify({
-      title: "Ouverture impossible",
+      title: messages().agent.openFailed,
       description: error instanceof Error ? error.message : String(error),
       tone: "error",
     });

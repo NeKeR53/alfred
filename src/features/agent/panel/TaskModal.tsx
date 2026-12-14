@@ -12,6 +12,7 @@ import {
   Skeleton,
   WorkStatus,
 } from "socle-ui";
+import { messages, useT } from "../../../i18n";
 import { formatDuration } from "../../journal/lines";
 import { type Activity, activityItems } from "../Activities";
 import type { AgentTask, TaskActivity } from "../harness";
@@ -72,6 +73,7 @@ function useTaskOutput(conversationId: string, task: AgentTask) {
 
 /** Console d’une commande : ce qui a été lancé, puis sa sortie, suivie en direct. */
 function CommandConsole({ conversation, task }: { conversation: Conversation; task: AgentTask }) {
+  const t = useT();
   const output = useTaskOutput(conversation.id, task);
   // Une commande qui bloque la réponse est une activité du fil : sa sortie y arrive au fil de l’eau.
   const activity = task.itemId
@@ -87,17 +89,17 @@ function CommandConsole({ conversation, task }: { conversation: Conversation; ta
   return (
     <>
       {command ? (
-        <Code block label="Commande">
+        <Code block label={t.agent.tasks.command}>
           {command}
         </Code>
       ) : null}
       {output.error ? <Alert tone="warning">{output.error}</Alert> : null}
       <LogViewer
-        label={`Sortie de ${task.title}`}
+        label={t.agent.tasks.outputOf(task.title)}
         lines={lines}
         live={running}
         wrap
-        empty={running ? undefined : <EmptyState title="Aucune sortie" />}
+        empty={running ? undefined : <EmptyState title={t.agent.tasks.noOutput} />}
       />
     </>
   );
@@ -113,11 +115,12 @@ function AgentCourse({
   task: AgentTask;
   activities?: readonly TaskActivity[];
 }) {
+  const t = useT();
   const running = task.status === "running";
   return (
     <>
       {task.detail ? (
-        <Accordion title="Mission" defaultExpanded={!activities.length && !task.result}>
+        <Accordion title={t.agent.tasks.mission} defaultExpanded={!activities.length && !task.result}>
           <AgentMarkdown text={task.detail} cwd={conversation.cwd} />
         </Accordion>
       ) : null}
@@ -131,15 +134,16 @@ function AgentCourse({
       {task.result ? (
         <AgentMarkdown text={task.result} cwd={conversation.cwd} />
       ) : running || activities.length ? null : (
-        <EmptyState title="Aucun déroulé" description="Ce sous-agent n’a appelé aucun outil et n’a rien rendu." />
+        <EmptyState title={t.agent.tasks.noCourse} description={t.agent.tasks.noCourseDescription} />
       )}
-      {running ? <WorkStatus label="Au travail" startedAt={task.startedAt} /> : null}
+      {running ? <WorkStatus label={t.agent.states.working} startedAt={task.startedAt} /> : null}
     </>
   );
 }
 
 /** Délégué : sa conversation, telle qu’elle avance, en lecture. */
 function DelegateConversation({ id }: { id: string }) {
+  const t = useT();
   const conversation = useAgents((state) => state.loaded[id]);
   const runtime = useAgents((state) => state.runtime[id]) ?? IDLE;
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
@@ -153,9 +157,9 @@ function DelegateConversation({ id }: { id: string }) {
     );
   return loadError ? (
     <EmptyState
-      title="Conversation illisible"
+      title={t.agent.tasks.unreadable}
       description={loadError}
-      action={<Button onPress={() => void ensureLoaded(id)}>Réessayer</Button>}
+      action={<Button onPress={() => void ensureLoaded(id)}>{t.common.retry}</Button>}
     />
   ) : (
     <Skeleton shape="rect" height={240} />
@@ -165,12 +169,10 @@ function DelegateConversation({ id }: { id: string }) {
 const IDLE = { status: "idle" as const, approvals: [], questions: [], queued: [] };
 
 function taskState(task: AgentTask): string {
-  const kind = task.kind === "agent" ? "Agent" : "Commande";
-  if (task.status === "running") return `${kind} · En cours`;
-  const label =
-    task.kind === "agent"
-      ? { completed: "Terminé", failed: "En échec", stopped: "Arrêté" }[task.status]
-      : { completed: "Terminée", failed: "En échec", stopped: "Arrêtée" }[task.status];
+  const t = messages().agent.tasks;
+  const kind = task.kind === "agent" ? t.agentKind : t.command;
+  if (task.status === "running") return `${kind} · ${t.running}`;
+  const label = (task.kind === "agent" ? t.agentStatus : t.commandStatus)[task.status];
   return `${kind} · ${label} · ${formatDuration((task.endedAt ?? task.startedAt) - task.startedAt)}`;
 }
 
@@ -190,6 +192,7 @@ export function TaskModal({
   onOpenConversation: (id: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const delegate = delegateOf(task);
   const [stopping, setStopping] = useState(false);
   const stoppable = task.stoppable && task.status === "running";
@@ -212,7 +215,7 @@ export function TaskModal({
                 void onStop().finally(() => setStopping(false));
               }}
             >
-              Arrêter
+              {t.agent.tasks.stop}
             </Button>
           ) : null}
           {delegate ? (
@@ -222,11 +225,11 @@ export function TaskModal({
                 onOpenConversation(delegate);
               }}
             >
-              Ouvrir la conversation
+              {t.agent.tasks.openConversation}
             </Button>
           ) : null}
           <Button variant="primary" onPress={onClose}>
-            Fermer
+            {t.common.close}
           </Button>
         </>
       }

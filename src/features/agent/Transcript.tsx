@@ -20,6 +20,7 @@ import {
   WorkStatus,
   WorkSummary,
 } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { Activities, type Activity, hasActivityOutput } from "./Activities";
@@ -151,7 +152,7 @@ export function producedFiles(turn: Turn): string[] {
 function contextLine(conversation: Conversation): string {
   const forkedFrom = (conversation as Conversation & { forkedFrom?: { title: string } }).forkedFrom;
   const origin = conversation.origin?.title ?? forkedFrom?.title;
-  return `${origin ? `Depuis ${origin} · ` : ""}${formatDateTimeShort(conversation.createdAt)}`;
+  return `${origin ? messages().agent.transcript.from(origin) : ""}${formatDateTimeShort(conversation.createdAt)}`;
 }
 
 /** Horodatage court d’un message, au bout de sa rangée d’actions. */
@@ -172,6 +173,7 @@ const AssistantEntry = memo(function AssistantEntry({
   onQuote: (text: string) => void;
   onFork?: () => void;
 }) {
+  const t = useT();
   const shown = withoutAgentQuestion(content);
   const citedImages = useMemo(() => referencedLocalImages(shown), [shown]);
   const citedFiles = useMemo(() => referencedLocalFiles(shown), [shown]);
@@ -185,8 +187,8 @@ const AssistantEntry = memo(function AssistantEntry({
       }
     >
       <AgentMarkdown text={shown} cwd={cwd} />
-      <ConversationImages images={citedImages} label="Images citées" />
-      <ConversationFiles files={citedFiles} label="Fichiers cités" />
+      <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
+      <ConversationFiles files={citedFiles} label={t.agent.transcript.citedFiles} />
     </ChatMessage>
   );
 });
@@ -230,15 +232,14 @@ const Entries = memo(function Entries({
 
 /** État du travail en cours, repris de `currentWorkActivity` de OneApp. */
 export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
-  if (runtime.approvals.length) return "Autorisation requise";
-  if (runtime.status === "connecting") return "Connexion en cours";
+  const t = messages().agent.transcript;
+  if (runtime.approvals.length) return t.approvalRequired;
+  if (runtime.status === "connecting") return t.connecting;
   const latest = turn.items.at(-1);
-  if (latest?.kind === "message") return "Rédaction en cours";
+  if (latest?.kind === "message") return t.writing;
   if (latest?.kind === "activity" && !["completed", "failed", "cancelled", "stopped"].includes(latest.status))
-    return latest.activityKind === "analysis"
-      ? "Réflexion en cours"
-      : `Outil en cours : ${latest.title || "Exécution"}`;
-  return "Travail en cours";
+    return latest.activityKind === "analysis" ? t.thinking : t.toolRunning(latest.title || t.toolFallback);
+  return t.working;
 }
 
 /**
@@ -248,7 +249,7 @@ export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
 export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
   const label = runningLabel(turn, runtime);
   const count = turnToolCount(turn);
-  return count ? `${label} · ${count} ${count > 1 ? "appels" : "appel"} d’outils` : label;
+  return count ? messages().agent.transcript.withToolCalls(label, count) : label;
 }
 
 type ChangedFile = { path: string; added: number | null; removed: number | null };
@@ -341,6 +342,7 @@ function useStableSummaries(summaries: Map<string, Turn[]>): Map<string, Turn[]>
  * l’annulation propre à Alfred, qui défait toute la suite.
  */
 function ChangeSummary({ conversationId, turns }: { conversationId: string; turns: Turn[] }) {
+  const t = useT();
   const undoTurns = useAgents((state) => state.undoTurns);
   const spacePath = useShell((state) => state.snapshot?.path);
   const confirm = useConfirm();
@@ -356,9 +358,9 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
   const openFile = (path: string) => void followLink(path, spacePath ?? "");
   const undo = async () => {
     const accepted = await confirm({
-      title: "Annuler cette modification ?",
-      message: `Les fichiers modifiés par ${turns.length > 1 ? "ces messages" : "ce tour"} reprennent leur état d’avant. Si l’un d’eux a changé depuis, rien n’est annulé. Rien n’est commité dans le dépôt git de l’espace.`,
-      confirmLabel: "Annuler la modification",
+      title: t.agent.transcript.undoTitle,
+      message: t.agent.transcript.undoMessage(turns.length > 1),
+      confirmLabel: t.agent.transcript.undoConfirm,
     });
     if (!accepted) return;
     try {
@@ -368,21 +370,21 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
       );
     } catch (error) {
       notify({
-        title: "Annulation impossible",
+        title: t.agent.transcript.undoFailed,
         description: error instanceof Error ? error.message : String(error),
         tone: "error",
       });
     }
   };
   return (
-    <section aria-label="Bilan des modifications">
+    <section aria-label={t.agent.transcript.changesLabel}>
       <Card
         title={
           files.length
-            ? `${files.length} fichier${files.length > 1 ? "s" : ""} de l’espace de travail modifié${files.length > 1 ? "s" : ""}`
+            ? t.agent.transcript.changedFiles(files.length)
             : blocked
-              ? "Annulation impossible"
-              : "L’espace de travail a été modifié"
+              ? t.agent.transcript.undoFailed
+              : t.agent.transcript.workspaceChanged
         }
         actions={
           blocked
@@ -390,7 +392,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
             : [
                 {
                   id: "undo",
-                  label: "Annuler cette modification",
+                  label: t.agent.transcript.undoAction,
                   icon: <Undo2 size={14} />,
                   onPress: () => void undo(),
                 },
@@ -401,7 +403,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
         {complete ? <DiffStat added={added} removed={removed} /> : null}
         {files.length ? (
           // Un fichier par ligne, avec ses compteurs.
-          <Stack as="ul" aria-label="Fichiers modifiés">
+          <Stack as="ul" aria-label={t.agent.transcript.changedFilesList}>
             {visible.map(({ path, added: fileAdded, removed: fileRemoved }) => (
               <Stack as="li" key={path} direction="row" align="baseline" justify="between" gap={12} padding={{ y: 4 }}>
                 <Link onPress={() => openFile(path)}>{path}</Link>
@@ -421,9 +423,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
             icon={expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             onPress={() => setExpanded(!expanded)}
           >
-            {expanded
-              ? "Afficher moins"
-              : `Afficher ${files.length - 3} fichier${files.length - 3 > 1 ? "s" : ""} de plus`}
+            {expanded ? t.agent.transcript.showLess : t.agent.transcript.showMore(files.length - 3)}
           </Button>
         ) : null}
       </Card>
@@ -448,6 +448,7 @@ function UserBubble({
   meta: ReactNode;
   actions: ReactNode;
 }) {
+  const t = useT();
   const { attachments, text, references } = message;
   // Un contexte caché (pour l’agent seul) ne s’affiche pas dans le relevé.
   const contexts = message.contexts.filter((context) => !context.hidden);
@@ -466,7 +467,7 @@ function UserBubble({
   const body = !text ? null : mentions.length ? (
     <MentionText text={text} references={mentions} />
   ) : isLongChatText(text) ? (
-    <AttachmentChip kind="text" name="Message" text={text} />
+    <AttachmentChip kind="text" name={t.agent.transcript.messageChip} text={text} />
   ) : (
     <AgentMarkdown text={text} cwd={cwd} />
   );
@@ -496,6 +497,7 @@ const UserEntry = memo(function UserEntry({
   onResend?: () => void;
   onFork?: () => void;
 }) {
+  const t = useT();
   const delivery = turnDelivery(turn);
   // Pas encore pris par le modèle (envoi, ou reçu par le harnais qui le donnera à la prochaine étape) ou non envoyé :
   // l’état reste visible sous la bulle.
@@ -514,7 +516,7 @@ const UserEntry = memo(function UserEntry({
       meta={
         delivery.status === "received" ? (
           // Reçu par l’agent, pas encore lu : il le prendra à la prochaine étape (bulle en pointillés, D-443 de Socle).
-          "Reçu · pris à la prochaine étape"
+          t.agent.transcript.receivedNextStep
         ) : (
           <>
             {deliveryLabel(delivery.status)} · <Time value={delivery.startedAt} />
@@ -531,7 +533,10 @@ const UserEntry = memo(function UserEntry({
  * Les messages qui attendent restent dans la pile, pas dans le relevé.
  */
 function LeavingEntry({ cwd, item }: { cwd: string; item: QueuedMessage }) {
-  return <UserBubble message={item.message} cwd={cwd} delivery="sending" actions={null} meta="Envoi en cours" />;
+  const t = useT();
+  return (
+    <UserBubble message={item.message} cwd={cwd} delivery="sending" actions={null} meta={t.agent.delivery.sending} />
+  );
 }
 
 /**
@@ -567,6 +572,7 @@ const TurnView = memo(function TurnView({
 }) {
   // Comme OneApp, seul un tour terminé se replie derrière son résumé ; un tour en cours, arrêté ou en erreur montre
   // tout son travail. La réponse finale reste visible sous le résumé.
+  const t = useT();
   const completed = turn.status === "done";
   const final = useMemo(() => finalMessage(turn), [turn]);
   const blocks = useMemo(
@@ -578,8 +584,8 @@ const TurnView = memo(function TurnView({
     [final],
   );
   const onResend = useMemo(
-    () => (resend ? () => void resend(conversationId, turn.id).catch(report("Message non relancé")) : undefined),
-    [resend, conversationId, turn.id],
+    () => (resend ? () => void resend(conversationId, turn.id).catch(report(t.agent.transcript.notResent)) : undefined),
+    [resend, conversationId, turn.id, t],
   );
   const forkFrom = useCallback(
     (from: "user" | "reply") =>
@@ -589,8 +595,8 @@ const TurnView = memo(function TurnView({
           const forked = result as { id?: string; draft?: UserMessage } | undefined;
           if (forked?.id && forked.draft) return restoreMessageDraft(forked.id, forked.draft);
         })
-        .catch(report("Reprise impossible")),
-    [fork, conversationId, turn.id],
+        .catch(report(t.agent.transcript.forkFailed)),
+    [fork, conversationId, turn.id, t],
   );
   const onForkUser = useMemo(() => (fork ? () => forkFrom("user") : undefined), [fork, forkFrom]);
   const onFork = useMemo(() => (fork ? () => forkFrom("reply") : undefined), [fork, forkFrom]);
@@ -621,17 +627,17 @@ const TurnView = memo(function TurnView({
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
           {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} {...entryProps} /> : null}
-          <ConversationImages images={images} label="Images du tour" />
-          <ConversationFiles files={files} label="Fichiers du tour" />
+          <ConversationImages images={images} label={t.agent.transcript.turnImages} />
+          <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />
         </>
       )}
       {/* Comme OneApp : l’arrêt et l’erreur ne se lisent qu’en bas de la conversation, tant qu’elle en reste là. */}
       {last && turn.status === "cancelled" ? (
         <Alert tone="warning" announce>
-          Exécution arrêtée · Travail non terminé
+          {t.agent.transcript.stopped}
         </Alert>
       ) : last && turn.error ? (
-        <Alert tone="danger" action={{ label: "Réessayer le message", onPress: onRetry }}>
+        <Alert tone="danger" action={{ label: t.agent.transcript.retryMessage, onPress: onRetry }}>
           {turn.error}
         </Alert>
       ) : null}
@@ -642,10 +648,11 @@ const TurnView = memo(function TurnView({
 
 /** Verdict de la vérification du tour (`Alert` de Socle) : « Vérifié » en succès, « Non vérifié » en alerte. */
 function VerificationNote({ verification }: { verification: TurnVerification }) {
+  const t = useT();
   return (
     <Alert
       tone={verification.verified ? "success" : "warning"}
-      title={verification.verified ? "Vérifié" : "Non vérifié"}
+      title={verification.verified ? t.agent.transcript.verified : t.agent.transcript.notVerified}
     >
       {verification.text}
     </Alert>
@@ -682,6 +689,7 @@ export function ConversationQuestion({
   runtime: ConversationRuntime;
 }) {
   const send = useAgents((state) => state.send);
+  const t = useT();
   const answerApproval = useAgents((state) => state.answerApproval);
   const question = agentQuestion(conversation, runtime);
   const permission = runtime.approvals[0];
@@ -693,9 +701,11 @@ export function ConversationQuestion({
       question={question}
       permission={permission as ApprovalRequest | undefined}
       disabled={!permission && runtime.status !== "idle"}
-      onAnswer={(text) => void send(id, { text, attachments: [], contexts: [] }).catch(report("Message non envoyé"))}
+      onAnswer={(text) =>
+        void send(id, { text, attachments: [], contexts: [] }).catch(report(t.agent.transcript.notSent))
+      }
       onRespond={(optionId) =>
-        permission && void answerApproval(id, permission.id, optionId).catch(report("Réponse non transmise"))
+        permission && void answerApproval(id, permission.id, optionId).catch(report(t.agent.transcript.answerNotSent))
       }
     />
   );
@@ -717,6 +727,7 @@ export function Transcript({
   /** Ligne de contexte en tête du relevé (« Depuis {origine} · {date} »), le modèle en infobulle. */
   context?: { modelLabel?: string };
 }) {
+  const t = useT();
   const retry = useAgents((state) => state.retry);
   const resend = useAgents((state) => (state as unknown as TurnActions).resend);
   const fork = useAgents((state) => (state as unknown as TurnActions).fork);
@@ -742,8 +753,8 @@ export function Transcript({
   );
   const onOpenFile = useCallback((path: string) => void followLink(path, cwd), [cwd]);
   const onRetry = useCallback(
-    () => void retry(conversationId).catch(report("Message non envoyé")),
-    [retry, conversationId],
+    () => void retry(conversationId).catch(report(t.agent.transcript.notSent)),
+    [retry, conversationId, t],
   );
   const resources = useMemo<ConversationResources>(
     () => ({
@@ -762,14 +773,14 @@ export function Transcript({
 
   return (
     <ChatTranscript
-      label={`Conversation de ${conversation.title}`}
+      label={t.agent.conversationOf(conversation.title)}
       context={context ? contextLine(conversation) : undefined}
       contextDetail={context?.modelLabel}
       // Une conversation ouverte part du bas ; un envoi de l’utilisateur l’y recolle, même s’il était remonté.
       followKey={`${conversationId}:${sent}`}
       // Position de lecture gardée par conversation : en revenant d’une page, au même endroit, ou en bas (D-397).
       scrollKey={conversationId}
-      announce={settled && lastTurn?.status === "done" ? "Réponse terminée" : ""}
+      announce={settled && lastTurn?.status === "done" ? t.agent.transcript.answerDone : ""}
     >
       <ErrorBoundary resetKey={conversationId}>
         <ConversationResourcesContext.Provider value={resources}>

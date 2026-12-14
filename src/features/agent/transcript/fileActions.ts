@@ -2,6 +2,7 @@
  * Fichiers et images d’une conversation, repris de `agentConversationFiles` de OneApp : ouverture avec l’application
  * du système, copie enregistrée à l’emplacement choisi, lecture bornée pour l’aperçu d’un PDF.
  */
+import { messages } from "../../../i18n";
 import { inTauri, invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { followLink } from "../files";
@@ -9,7 +10,7 @@ import { imageDataUrl } from "../lib/chatImages";
 import { conversationFileName, conversationFilePath } from "../lib/conversationFileKinds";
 
 function requireDesktop() {
-  if (!inTauri) throw new Error("Les fichiers de l’agent s’ouvrent dans l’application de bureau.");
+  if (!inTauri) throw new Error(messages().agent.files.desktopOnly);
 }
 
 function bytesOf(base64: string): Uint8Array {
@@ -40,7 +41,10 @@ export function suggestedCopyName(reference: string): string {
 export async function saveConversationFile(cwd: string, reference: string): Promise<boolean> {
   requireDesktop();
   const { save } = await import("@tauri-apps/plugin-dialog");
-  const destination = await save({ title: "Enregistrer une copie", defaultPath: suggestedCopyName(reference) });
+  const destination = await save({
+    title: messages().agent.files.saveCopy,
+    defaultPath: suggestedCopyName(reference),
+  });
   if (!destination) return false;
   const inline = imageDataUrl(reference);
   await invoke(
@@ -54,15 +58,15 @@ export async function saveConversationFile(cwd: string, reference: string): Prom
 
 /** Actions des cartes de fichiers, avec leur notification d’échec ou de réussite. */
 export function conversationFileActions(cwd: string) {
+  const t = messages().agent.files;
   const failure = (title: string) => (error: unknown) =>
     notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
   return {
     open: (reference: string) => void followLink(conversationFilePath(reference), cwd),
     save: (reference: string) =>
       void saveConversationFile(cwd, reference).then(
-        (saved) =>
-          saved && notify({ title: "Copie enregistrée", description: "Le fichier a été enregistré.", tone: "success" }),
-        failure("Enregistrement impossible"),
+        (saved) => saved && notify({ title: t.copySaved, description: t.copySavedDescription, tone: "success" }),
+        failure(t.saveFailed),
       ),
     read: (reference: string) => readConversationFile(cwd, reference),
   };

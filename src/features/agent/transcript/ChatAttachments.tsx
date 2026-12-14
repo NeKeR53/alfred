@@ -1,4 +1,5 @@
 import { AttachmentChip, AttachmentList, ImageGallery } from "socle-ui";
+import { useT } from "../../../i18n";
 import { imageFileType } from "../lib/chatImages";
 import type { Attachment } from "../model";
 import { useLoadedImages } from "./LoadedImage";
@@ -15,6 +16,7 @@ function attachmentImageType(attachment: Attachment): string | undefined {
  * `AttachmentChip`.
  */
 export function ChatAttachments({ attachments }: { attachments: readonly Attachment[] }) {
+  const t = useT();
   const { loadImage } = useConversationResources();
   const images = attachments.filter((attachment) => attachmentImageType(attachment));
   const files = attachments.filter((attachment) => !attachmentImageType(attachment));
@@ -26,7 +28,7 @@ export function ChatAttachments({ attachments }: { attachments: readonly Attachm
     <>
       {images.length ? (
         <ImageGallery
-          label="Images jointes"
+          label={t.agent.files.attachedImages}
           shape="square"
           images={images.map((image) => ({ id: image.path, alt: image.name, ...source(image.path) }))}
         />

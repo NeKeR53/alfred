@@ -1,10 +1,11 @@
 import { ImageGallery } from "socle-ui";
+import { messages } from "../../../i18n";
 import { imageDataUrl } from "../lib/chatImages";
 import { useLoadedImages } from "./LoadedImage";
 import { useConversationResources } from "./resources";
 
 function imageName(reference: string) {
-  return reference.split(/[\\/]/).at(-1) || "Image";
+  return reference.split(/[\\/]/).at(-1) || messages().agent.files.image;
 }
 
 /**

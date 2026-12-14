@@ -3,6 +3,7 @@
  * section « Dans les pages » (préférence `agents.pageModel`), sinon celui de l’agent. Un harnais réglé pour les pages
  * qui n’est plus installé cède la place à celui de l’agent, et le choix est expliqué (`fallback`).
  */
+import { messages } from "../../i18n";
 import { AlfredError } from "../../lib/native";
 import { ALL_PROVIDERS, installedOf, usableProvider, useHarnesses } from "./harness/installed";
 import { PROVIDER_LABEL, type Provider } from "./harness/types";
@@ -31,7 +32,10 @@ export function pageModelOf(defaults: AgentDefaults, setting: ModelChoice | null
   if (installed && !installed.includes(setting.provider))
     return {
       ...agent,
-      fallback: `${PROVIDER_LABEL[setting.provider]}, réglé pour les pages, n’est plus installé : ${PROVIDER_LABEL[agent.provider]}, celui de l’agent, le remplace`,
+      fallback: messages().agent.pageModel.pageHarnessGone(
+        PROVIDER_LABEL[setting.provider],
+        PROVIDER_LABEL[agent.provider],
+      ),
     };
   if (!setting.model) return { provider: setting.provider, ...(defaults.models[setting.provider] ?? {}) };
   return { provider: setting.provider, model: setting.model, ...(setting.effort ? { effort: setting.effort } : {}) };
@@ -82,35 +86,34 @@ export function pageAgentModelOf(
   rule: ModuleRule = {},
 ): PageModel {
   const installed = installedOf(useHarnesses.getState().probes);
+  const t = messages().agent.pageModel;
   let absent: string | undefined;
   for (const [choice, reason] of [
-    [saved, "choisi pour cette page"],
-    [rule.choice, "réglé pour ce module"],
-    [declared, "prévu par la page"],
+    [saved, t.chosenForPage],
+    [rule.choice, t.setForModule],
+    [declared, t.declaredByPage],
   ] as const) {
     if (!choice) continue;
     // Le module qui ne nomme qu’un harnais prend le modèle réglé pour lui ; « Par défaut » choisi reste le défaut.
     const model =
       choice === declared && !choice.model ? { ...(defaults.models[choice.provider] ?? {}), ...choice } : choice;
     if (rule.allow && !rule.allow(model)) {
-      absent ??= `${modelSummary(model)}, ${reason}, n’est pas un modèle secret`;
+      absent ??= t.notSecret(modelSummary(model), reason);
       continue;
     }
     if (!installed || installed.includes(choice.provider)) {
       return {
         ...model,
-        ...(absent ? { fallback: `${absent} : ${PROVIDER_LABEL[choice.provider]} le remplace` } : {}),
+        ...(absent ? { fallback: t.replacedBy(absent, PROVIDER_LABEL[choice.provider]) } : {}),
       };
     }
-    absent ??= `${PROVIDER_LABEL[choice.provider]}, ${reason}, n’est pas installé`;
+    absent ??= t.notInstalled(PROVIDER_LABEL[choice.provider], reason);
   }
   const page = pageModelOf(defaults, setting);
   if (!absent) return page;
   return {
     ...page,
-    fallback: installed?.length
-      ? `${absent} : ${PROVIDER_LABEL[page.provider]} le remplace`
-      : `${absent}, et aucun autre harnais non plus`,
+    fallback: installed?.length ? t.replacedBy(absent, PROVIDER_LABEL[page.provider]) : t.noOtherHarness(absent),
   };
 }
 
@@ -144,5 +147,5 @@ export function sameModel(left: ModelChoice, right: ModelChoice): boolean {
 
 /** « Claude Code · sonnet », ou « Claude Code · modèle par défaut ». */
 export function modelSummary(choice: ModelChoice): string {
-  return `${PROVIDER_LABEL[choice.provider]} · ${choice.model ?? "modèle par défaut"}`;
+  return `${PROVIDER_LABEL[choice.provider]} · ${choice.model ?? messages().agent.defaultModel}`;
 }

@@ -3,6 +3,7 @@
  * voit son tour arrêté, au lieu de rester « en cours » sans fin. Aucune limite tant qu’un outil ou une commande
  * s’exécute, ni pendant qu’une demande d’accord ou une question attend l’utilisateur.
  */
+import { messages } from "../../i18n";
 import type { Turn } from "./model";
 
 /** Durées de silence du CLI au-delà desquelles un tour est considéré comme interrompu. */
@@ -39,7 +40,7 @@ export function silenceLimit(turn: Turn, watch: SilenceWatch = DEFAULT_SILENCE_W
 /** Message du tour arrêté par la surveillance. */
 export function silenceMessage(silenceMs: number, writing: boolean): string {
   const minutes = Math.max(1, Math.round(silenceMs / 60_000));
-  return `Le CLI ne donne plus signe de vie depuis ${minutes} min${writing ? " au milieu de sa réponse" : ""}. Le tour a été arrêté ; relancez la tâche.`;
+  return messages().agent.silence(minutes, writing);
 }
 
 /** Tour suivi par la surveillance. */

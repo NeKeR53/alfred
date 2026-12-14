@@ -4,6 +4,7 @@
  */
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { type Action, Alert, ChatPage, ChatTranscript, InlineEdit, Skeleton, SkeletonGroup } from "socle-ui";
+import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
 import { Composer } from "./Composer";
@@ -20,7 +21,7 @@ const idle: ConversationRuntime = { status: "idle", approvals: [], questions: []
 
 export function AgentChat({
   conversation,
-  title = "Agent",
+  title,
   actions = [],
   header = true,
   git,
@@ -71,6 +72,7 @@ export function AgentChat({
   aside?: ReactNode;
   asideLabel?: string;
 }) {
+  const t = useT();
   const surface = useRef<HTMLDivElement>(null);
   const withinSurface = useCallback(() => surface.current, []);
   const spacePath = useShell((state) => state.snapshot?.path);
@@ -85,8 +87,8 @@ export function AgentChat({
     <span data-agent-title="">
       <InlineEdit
         key={conversation?.id}
-        label="Nom de la conversation"
-        value={conversation?.title ?? title}
+        label={t.agent.conversationName}
+        value={conversation?.title ?? title ?? t.agent.agent}
         isDisabled={!conversation?.started}
         isEditing={renaming}
         onEditingChange={onRenamingChange}
@@ -116,7 +118,7 @@ export function AgentChat({
           <Alert
             tone="danger"
             action={{
-              label: "Réessayer la sauvegarde",
+              label: t.agent.chat.retrySave,
               onPress: () => void retrySave(),
             }}
           >
@@ -150,7 +152,7 @@ export function AgentChat({
     loading && !loadError ? (
       <ChatTranscript
         empty={
-          <SkeletonGroup label="Chargement des conversations…">
+          <SkeletonGroup label={t.agent.chat.loading}>
             <Skeleton width="60%" />
             <Skeleton />
             <Skeleton width="80%" />
@@ -161,8 +163,8 @@ export function AgentChat({
     ) : loadError ? (
       <ChatTranscript
         empty={
-          <Alert tone="danger" action={{ label: "Réessayer", onPress: onRetryLoad }}>
-            L’historique des agents n’a pas pu être chargé.
+          <Alert tone="danger" action={{ label: t.common.retry, onPress: onRetryLoad }}>
+            {t.agent.chat.loadFailed}
           </Alert>
         }
       />
@@ -178,14 +180,14 @@ export function AgentChat({
         }}
       />
     ) : (
-      <ChatTranscript label={conversation ? `Conversation de ${conversation.title}` : undefined} empty={empty} />
+      <ChatTranscript label={conversation ? t.agent.conversationOf(conversation.title) : undefined} empty={empty} />
     );
   const container = embedded === "container";
   return (
     <ChatPage
       rootRef={surface}
       layout={container ? "container" : "page"}
-      actionsLabel="la conversation"
+      actionsLabel={t.agent.theConversation}
       // Fenêtre principale : le nom et les actions sont dans la barre du haut ; dans un cadre, la barre est toujours là.
       actions={header || container ? actions : undefined}
       title={header || container ? titleEdit : undefined}

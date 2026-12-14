@@ -2,6 +2,7 @@
 import { Archive, Bot, ExternalLink, Pencil } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
+import { useT } from "../../i18n";
 import { AlfredError, invoke } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
@@ -145,6 +146,7 @@ function useOwned(identity: FrameIdentity, conversation: string | undefined) {
 }
 
 function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; slot: AgentSlot; shown: boolean }) {
+  const t = useT();
   const id = slot.conversation ?? "";
   const ready = useAgents((state) => state.ready);
   const loadError = useAgents((state) => state.loadError);
@@ -166,9 +168,9 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
   useEffect(() => {
     if (!ready)
       void loaded().catch((error) =>
-        notify({ title: "Conversations non chargées", description: errorText(error), tone: "error" }),
+        notify({ title: t.agent.conversationsNotLoaded, description: errorText(error), tone: "error" }),
       );
-  }, [ready]);
+  }, [ready, t]);
   useEffect(() => {
     if (ready && owned.owned && known) void ensureLoaded(id);
   }, [ready, owned.owned, known, id, ensureLoaded]);
@@ -225,35 +227,29 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
           ?.onPress?.(),
     }));
     return setAgentPageBar(slotPage(identity), { title: barTitle, actions });
-  }, [topbar, shown, owned.owned, barTitle, started, id]);
+  }, [topbar, shown, owned.owned, barTitle, started, id, t]);
 
-  if (owned.error) return <EmptyState size="compact" title="Conversation non vérifiée" description={owned.error} />;
+  if (owned.error) return <EmptyState size="compact" title={t.agent.slot.notVerified} description={owned.error} />;
   if (owned.owned === false || (ready && owned.owned && !known))
-    return (
-      <EmptyState
-        size="compact"
-        title="Conversation introuvable"
-        description="Elle n’est pas à cette page, ou n’existe plus."
-      />
-    );
+    return <EmptyState size="compact" title={t.agent.slot.notFound} description={t.agent.slot.notFoundDescription} />;
   const actions: Action[] = [
     {
       id: "open",
-      label: "Ouvrir dans la page Agent",
+      label: t.agent.openInAgentPage,
       icon: <ExternalLink size={15} />,
       isHidden: !conversation?.started,
       onPress: () => void show(id),
     },
     {
       id: "archive",
-      label: `Archiver ${conversation?.title ?? ""}`,
+      label: t.agent.archiveNamed(conversation?.title ?? ""),
       icon: <Archive size={16} />,
       isHidden: !conversation?.started,
       onPress: () => conversation && archive(id, conversation.title),
     },
     {
       id: "rename",
-      label: topbar ? "Renommer la conversation" : "Renommer",
+      label: topbar ? t.agent.renameConversation : t.common.rename,
       ...(topbar ? { shortcut: "F2" } : {}),
       isHidden: !conversation?.started,
       onPress: () => (topbar ? void latest.current() : setRenaming(true)),
@@ -263,7 +259,7 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
   return (
     <AgentChat
       conversation={conversation}
-      title="Conversation"
+      title={t.agent.conversation}
       actions={actions}
       header={!topbar}
       git={git}
@@ -275,18 +271,18 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
       shown={shown}
       quiet
       embedded={slot.fill ? "page" : "container"}
-      placeholder="Posez votre question…"
-      alerts={problem ? <EmptyState size="compact" title="Dossier à accorder" description={problem} /> : alert}
+      placeholder={t.agent.modulePage.placeholder}
+      alerts={problem ? <EmptyState size="compact" title={t.agent.slot.folderToGrant} description={problem} /> : alert}
       empty={
         <EmptyState
-          title={conversation?.origin?.title ?? "Conversation"}
-          description="Posez votre question."
+          title={conversation?.origin?.title ?? t.agent.conversation}
+          description={t.agent.modulePage.askQuestion}
           suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
             id: String(index),
             label: text,
             onPress: () =>
               void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
-                notify({ title: "Message non envoyé", description: errorText(error), tone: "error" }),
+                notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
               ),
           }))}
         />
@@ -296,17 +292,18 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
 }
 
 function RenameModal({ header, onClose }: { header: ConversationHeader; onClose: () => void }) {
+  const t = useT();
   const rename = useAgents((state) => state.rename);
   const [title, setTitle] = useState(header.title);
   return (
     <Modal
       isOpen
       onOpenChange={(open) => !open && onClose()}
-      title="Renommer la conversation"
+      title={t.agent.renameConversation}
       size="sm"
       footer={
         <>
-          <Button onPress={onClose}>Annuler</Button>
+          <Button onPress={onClose}>{t.common.cancel}</Button>
           <Button
             variant="primary"
             isDisabled={!title.trim()}
@@ -315,12 +312,12 @@ function RenameModal({ header, onClose }: { header: ConversationHeader; onClose:
               onClose();
             }}
           >
-            Renommer
+            {t.common.rename}
           </Button>
         </>
       }
     >
-      <TextInput label="Nom" value={title} onChange={setTitle} maxLength={MAX_TITLE_LENGTH} autoFocus />
+      <TextInput label={t.agent.slot.name} value={title} onChange={setTitle} maxLength={MAX_TITLE_LENGTH} autoFocus />
     </Modal>
   );
 }
@@ -334,6 +331,7 @@ function SlotList({
   slot: AgentSlot;
   onAction: (action: { open?: string; create?: true }) => void;
 }) {
+  const t = useT();
   const headers = useAgents((state) => state.headers);
   const ready = useAgents((state) => state.ready);
   const archive = useArchiveConversation();
@@ -365,17 +363,17 @@ function SlotList({
     () => candidates.filter((header) => own?.has(header.id)).slice(0, SHOWN_CONVERSATIONS),
     [candidates, own],
   );
-  if (error && !own) return <EmptyState size="compact" title="Conversations non lues" description={error} />;
+  if (error && !own) return <EmptyState size="compact" title={t.agent.slot.notRead} description={error} />;
   return (
     <Stack fill scroll>
       {slot.canCreate ? (
         <ActionBar
           zone="section"
-          subject="les conversations"
+          subject={t.agent.theConversations}
           actions={[
             {
               id: "new",
-              label: "Nouvelle conversation",
+              label: t.agent.newConversation,
               icon: <Bot size={16} />,
               onPress: () => onAction({ create: true }),
             },
@@ -386,12 +384,12 @@ function SlotList({
         conversations={listed}
         known={headers}
         activeId={slot.selected ?? null}
-        title="Conversations"
+        title={t.agent.conversations}
         orderKey="agent-slot"
         onOpen={(id) => onAction({ open: id })}
         onArchive={(header) => archive(header.id, header.title)}
         rowActions={(header) => [
-          { id: "rename", label: "Renommer", icon: <Pencil size={14} />, onPress: () => setRenaming(header) },
+          { id: "rename", label: t.common.rename, icon: <Pencil size={14} />, onPress: () => setRenaming(header) },
         ]}
       />
       {renaming ? <RenameModal header={renaming} onClose={() => setRenaming(undefined)} /> : null}

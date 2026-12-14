@@ -1,4 +1,5 @@
 import { ActivityGroup, type ActivityItem, type ActivityKind } from "socle-ui";
+import { messages } from "../../i18n";
 import type { ActivityAction } from "./harness";
 import { isAgentFileReference } from "./lib/agentFileLinks";
 import { activityImageOutput } from "./lib/chatImages";
@@ -18,7 +19,7 @@ export type Activity = Extract<TurnItem, { kind: "activity" }>;
  * soit le texte de la commande (Codex) ou ses paramètres JSON.
  */
 function activityTitle(activity: Activity): string {
-  const title = activity.title || "Outil";
+  const title = activity.title || messages().agent.activity.tool;
   if (!/^(?:command|commande|exec_command|terminal|shell|run command)$/i.test(title.trim()) || !activity.detail)
     return title;
   try {
@@ -62,6 +63,23 @@ function activityKind(activity: Activity): ActivityKind {
   return "other";
 }
 
+/**
+ * Verbes français des titres qu’Alfred compose (« Exécuté npm test ») et de ceux qu’il reconnaît, affichés dans la langue
+ * en cours. Le titre reste en français pour être reconnu ; seul le verbe montré change.
+ */
+const SHOWN_VERB: Record<string, "ran" | "read" | "edited" | "searched" | "listed"> = {
+  exécuté: "ran",
+  lu: "read",
+  modifié: "edited",
+  recherché: "searched",
+  listé: "listed",
+};
+
+function shownVerb(verb: string): string {
+  const key = SHOWN_VERB[verb.toLowerCase()];
+  return key ? messages().agent.activity.verbs[key] : verb;
+}
+
 /** Verbe en tête d’un titre (« Exécuté npm test », « Read src/a.ts ») : il se sépare de l’objet, en chasse fixe. */
 const LEADING_VERB =
   /^(Exécuté|Lu|Lire|Read|Modifié|Modified|Edited|Écrit|Recherché|Searched|Listé|Ran|Run)\s+([\s\S]+)$/i;
@@ -71,7 +89,7 @@ export function activityItem(activity: Activity, onOpenFile?: (path: string) => 
   const title =
     activityTitle(activity)
       .replace(/\s*\n\s*/g, " ")
-      .trim() || "Outil";
+      .trim() || messages().agent.activity.tool;
   const split = LEADING_VERB.exec(title);
   const stopped = ["cancelled", "stopped"].includes(activity.status as string);
   const output = activityImageOutput(activity.content ?? "");
@@ -82,7 +100,7 @@ export function activityItem(activity: Activity, onOpenFile?: (path: string) => 
   return {
     id: activity.id,
     kind: activityKind(activity),
-    verb: openable && fileTitle ? fileTitle[1] : split ? split[1] : title,
+    verb: openable && fileTitle ? shownVerb(fileTitle[1]) : split ? shownVerb(split[1]) : title,
     object: openable ?? split?.[2],
     ...(openable && onOpenFile ? { onObjectPress: () => onOpenFile(openable) } : {}),
     status: activity.status === "failed" ? "error" : stopped ? "stopped" : isRunning(activity) ? "running" : "done",
@@ -93,12 +111,13 @@ export function activityItem(activity: Activity, onOpenFile?: (path: string) => 
 
 /** Images et fichiers produits par l’outil, sous le texte de sa sortie. */
 function activityAttachments(activity: Activity, images: readonly string[]) {
-  const title = activity.title || "l’outil";
+  const t = messages().agent.activity;
+  const title = activity.title || t.theTool;
   if (!images.length && !activity.files?.length) return undefined;
   return (
     <>
-      <ConversationImages images={images} label={`Images de ${title}`} />
-      {activity.files?.length ? <ConversationFiles files={activity.files} label={`Fichiers de ${title}`} /> : null}
+      <ConversationImages images={images} label={t.imagesOf(title)} />
+      {activity.files?.length ? <ConversationFiles files={activity.files} label={t.filesOf(title)} /> : null}
     </>
   );
 }
@@ -116,8 +135,9 @@ function fileActions(activity: Activity): ActivityAction[] {
   return Array.from(new Map(actions.map((action) => [JSON.stringify(action), action])).values());
 }
 
-const ACTION_VERB = { read: "Lu", edit: "Modifié", search: "Recherché" } as const;
-const actionVerb = (action: ActivityAction) => ACTION_VERB[action.type as keyof typeof ACTION_VERB] ?? "Listé";
+const ACTION_VERB = { read: "read", edit: "edited", search: "searched" } as const;
+const actionVerb = (action: ActivityAction) =>
+  messages().agent.activity.verbs[ACTION_VERB[action.type as keyof typeof ACTION_VERB] ?? "listed"];
 const actionFile = (action: ActivityAction) =>
   action.type === "read" || action.type === "edit" ? action.path?.split(/[\\/]/).pop() || action.path : action.path;
 const actionLines = (action: ActivityAction) =>

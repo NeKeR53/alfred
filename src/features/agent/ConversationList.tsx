@@ -1,6 +1,7 @@
 import { Archive } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, type DetailSection, DiffStat, Drawer, PropertyRow, type TreeNode, TreeView } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { invoke } from "../../lib/native";
 import type { Commit, FileLines } from "../../lib/types";
@@ -110,18 +111,12 @@ export function gitTotals(git: GitChanges) {
 
 /** Résumé compact des changements Git sous la saisie, repris de `AgentGitSummaryPill` de OneApp. */
 export function GitSummaryPill({ git }: { git: GitChanges }) {
+  const t = useT();
   const { count, additions, deletions, incomplete } = gitTotals(git);
   if (!count) return null;
   return (
-    <span
-      role="status"
-      title={
-        incomplete
-          ? "Certains dépôts sont indisponibles ou la liste est limitée ; ces chiffres sont partiels."
-          : undefined
-      }
-    >
-      {count} fichier{count > 1 ? "s" : ""} modifié{count > 1 ? "s" : ""}{" "}
+    <span role="status" title={incomplete ? t.agent.git.partial : undefined}>
+      {t.agent.git.changedFiles(count)}{" "}
       {additions !== undefined && deletions !== undefined ? <DiffStat added={additions} removed={deletions} /> : null}
     </span>
   );
@@ -129,7 +124,7 @@ export function GitSummaryPill({ git }: { git: GitChanges }) {
 
 /** Valeur d’une ligne de modifications : lignes ajoutées et retirées, sinon le nombre de fichiers. */
 function changesValue(files: number, lines?: { added: number; removed: number }) {
-  return lines ? <DiffStat {...lines} /> : `${files} fichier${files > 1 ? "s" : ""}`;
+  return lines ? <DiffStat {...lines} /> : messages().agent.git.files(files);
 }
 
 type TurnLines = Record<string, FileLines>;
@@ -176,6 +171,7 @@ function useMissingLines(conversation?: Conversation) {
  * photos de l’espace (ou, pour un tour plus ancien, dans son commit).
  */
 function SpaceChanges({ conversation }: { conversation: Conversation }) {
+  const t = useT();
   const recovered = useMissingLines(conversation);
   const files = [...new Set(conversation.turns.flatMap((turn) => turn.changedFiles ?? []))];
   if (!files.length) return null;
@@ -188,7 +184,7 @@ function SpaceChanges({ conversation }: { conversation: Conversation }) {
     { added: 0, removed: 0 },
   );
   return (
-    <PropertyRow label="Faites par l’agent" value={changesValue(files.length, counted.length ? totals : undefined)} />
+    <PropertyRow label={t.agent.git.byAgent} value={changesValue(files.length, counted.length ? totals : undefined)} />
   );
 }
 
@@ -197,23 +193,24 @@ function SpaceChanges({ conversation }: { conversation: Conversation }) {
  * puis ce que les tours de la conversation ont changé dans l’espace (sans commit).
  */
 function ChangedFiles({ conversation, git }: { conversation: Conversation; git: GitChanges }) {
+  const t = useT();
   const changed = git.groups.filter((group) => group.summary?.files.length);
   const unavailable = git.groups.filter((group) => group.error).length;
   const pending = git.loading
-    ? "Lecture de l’état Git…"
+    ? t.agent.git.reading
     : changed.length
       ? undefined
       : unavailable
-        ? `${unavailable} dépôt${unavailable > 1 ? "s" : ""} indisponible${unavailable > 1 ? "s" : ""}.`
-        : "Aucune";
+        ? t.agent.git.unavailable(unavailable)
+        : t.agent.git.none;
   return (
     <>
-      <PropertyRow label="Dossier de travail" value={conversation.cwd} />
-      {pending !== undefined ? <PropertyRow label="Non commitées" value={pending} /> : null}
+      <PropertyRow label={t.agent.git.workFolder} value={conversation.cwd} />
+      {pending !== undefined ? <PropertyRow label={t.agent.git.uncommitted} value={pending} /> : null}
       {changed.map(({ path, summary }) => (
         <PropertyRow
           key={path}
-          label="Non commitées"
+          label={t.agent.git.uncommitted}
           value={changesValue(
             summary?.files.length ?? 0,
             summary?.additions != null && summary.deletions != null
@@ -272,7 +269,7 @@ export function ConversationList({
   onArchive,
   onOpen,
   rowActions,
-  title = "Suivi des conversations",
+  title,
   orderKey = "agent-suivi",
   withList = true,
 }: {
@@ -301,6 +298,7 @@ export function ConversationList({
 }) {
   // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
   useShowsPlanInPanel(active?.id);
+  const t = useT();
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
   const stopTask = useAgents((state) => state.stopTask);
@@ -324,7 +322,7 @@ export function ConversationList({
     if (!active) return;
     await stopTask(active.id, taskId).catch((error: unknown) => {
       notify({
-        title: "Tâche non arrêtée",
+        title: t.agent.list.taskNotStopped,
         description: error instanceof Error ? error.message : String(error),
         tone: "error",
       });
@@ -350,9 +348,7 @@ export function ConversationList({
   const treeNode = (node: ConversationNode): TreeNode => ({
     id: node.header.id,
     // Un délégué resté en haut dit de qui il est le délégué ; sous sa coordinatrice, sa place le dit.
-    label: node.delegateOf
-      ? `${node.label} · ${node.delegateOf.charAt(0).toLowerCase()}${node.delegateOf.slice(1)}`
-      : node.label,
+    label: node.delegateOf ? t.agent.tree.withRole(node.label, node.delegateOf) : node.label,
     meta: conversationMeta(node, now),
     ...(node.delegates.length ? { children: node.delegates.map(treeNode) } : {}),
   });
@@ -360,15 +356,15 @@ export function ConversationList({
     {
       // Un seul arbre : la méta donne l’état, le résumé ce qui demande l’utilisateur, sinon ce qui travaille.
       id: "agent-conversations",
-      title: "Conversations",
+      title: t.agent.conversations,
       summary: attention.length
-        ? { label: `${attention.length} à traiter`, tone: "warning" }
+        ? { label: t.agent.list.toHandle(attention.length), tone: "warning" }
         : working.length
-          ? `${working.length} au travail`
+          ? t.agent.tree.working(working.length)
           : undefined,
       content: (
         <TreeView
-          aria-label="Conversations"
+          aria-label={t.agent.conversations}
           nodes={tree.map(treeNode)}
           selectionMode="single"
           selectedIds={activeId ? [activeId] : []}
@@ -385,7 +381,7 @@ export function ConversationList({
                   ...(rowActions?.(header) ?? []),
                   {
                     id: "archive",
-                    label: `Archiver ${conversationLabel(header)}`,
+                    label: t.agent.archiveNamed(conversationLabel(header)),
                     icon: <Archive size={14} />,
                     onPress: () => onArchive(header),
                   },
@@ -409,7 +405,7 @@ export function ConversationList({
         ...(plan ? [plan] : []),
         {
           id: "conversation-changes",
-          title: "Modifications",
+          title: t.agent.list.changes,
           content: <ChangedFiles conversation={active} git={git} />,
         },
         // Ce que l’agent a lancé en arrière-plan vient après ce qu’il prévoit et ce qu’il a changé.
@@ -421,11 +417,11 @@ export function ConversationList({
     return (
       <>
         <Drawer
-          header={{ title: "Détails de la conversation" }}
+          header={{ title: t.agent.list.details }}
           sections={detailSections}
           reorderable
           orderKey="agent-conversation"
-          emptyMessage="Aucune conversation ouverte."
+          emptyMessage={t.agent.list.noneOpen}
         />
         {taskModal}
       </>
@@ -435,11 +431,11 @@ export function ConversationList({
   return (
     <>
       <Drawer
-        header={{ title }}
+        header={{ title: title ?? t.agent.page.tracking }}
         sections={conversations.length ? [...listSection, ...detailSections] : []}
         reorderable
         orderKey={orderKey}
-        emptyMessage="Aucune conversation."
+        emptyMessage={t.agent.list.none}
       />
       {taskModal}
     </>

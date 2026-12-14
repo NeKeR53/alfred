@@ -1,3 +1,4 @@
+import { messages } from "../../../i18n";
 import type { Turn, TurnItem } from "../model";
 
 /**
@@ -43,26 +44,30 @@ function booleanField(content: string, key: string): boolean | undefined {
 const plain = (text: string) => text.replace(/`/g, "").trim();
 
 /** Ce que `check` signale encore, d’après les champs de son rapport (sortie JSON entière seulement). */
-const CHECK_FIELDS: Record<string, string> = {
-  pages: "pages",
-  runtimeErrors: "erreurs d’exécution",
-  functions: "fonctions",
-  tests: "tests",
-  files: "fichiers",
-  migrations: "migrations",
-  structure: "structure",
-  clients: "services",
-  webhooks: "webhooks",
-  schedules: "planifications",
-  events: "événements",
-};
+const CHECK_FIELDS = [
+  "pages",
+  "runtimeErrors",
+  "functions",
+  "tests",
+  "files",
+  "migrations",
+  "structure",
+  "clients",
+  "webhooks",
+  "schedules",
+  "events",
+] as const;
+
+const isCheckField = (key: string): key is (typeof CHECK_FIELDS)[number] =>
+  (CHECK_FIELDS as readonly string[]).includes(key);
 
 function checkProblems(content: string): string[] {
   const start = content.indexOf("{");
   if (start < 0) return [];
   try {
     const report = JSON.parse(content.slice(start)) as Record<string, unknown>;
-    return Object.keys(report).flatMap((key) => (CHECK_FIELDS[key] ? [CHECK_FIELDS[key]] : []));
+    const fields = messages().agent.verification.fields;
+    return Object.keys(report).flatMap((key) => (isCheckField(key) ? [fields[key]] : []));
   } catch {
     return [];
   }
@@ -89,7 +94,11 @@ export function turnVerification(turn: Pick<Turn, "status" | "items" | "changedF
       if (verified === undefined && !report) continue;
       return {
         verified: verified === true,
-        text: report ? `${withoutPrefix(report)}.` : verified ? "Page vérifiée." : "La vérification a échoué.",
+        text: report
+          ? `${withoutPrefix(report)}.`
+          : verified
+            ? messages().agent.verification.pageVerified
+            : messages().agent.verification.failed,
         source: "verify",
       };
     }
@@ -103,12 +112,11 @@ export function turnVerification(turn: Pick<Turn, "status" | "items" | "changedF
     return {
       verified: false,
       text: ok
-        ? "Check sans erreur, mais la page n’a pas été vue à l’écran (pas d’alfred verify)."
-        : `Check signale encore des problèmes${problems.length ? ` : ${problems.join(", ")}` : ""}.`,
+        ? messages().agent.verification.checkOk
+        : messages().agent.verification.checkProblems(problems.join(", ")),
       source: "check",
     };
   }
-  if (turn.changedFiles?.length)
-    return { verified: false, text: "L’agent a modifié l’espace sans vérifier son travail." };
+  if (turn.changedFiles?.length) return { verified: false, text: messages().agent.verification.unverified };
   return undefined;
 }

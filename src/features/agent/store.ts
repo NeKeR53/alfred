@@ -5,6 +5,7 @@
  * remplacée par une session neuve qui reçoit l’historique dans ses consignes, comme dans OneApp.
  */
 import { create } from "zustand";
+import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -37,6 +38,7 @@ import {
   compactForStorage,
   conversationTitle,
   finalQuestion,
+  InvalidConversationError,
   lastAssistantText,
   MAX_QUEUED_MESSAGES,
   outgoingText,
@@ -257,10 +259,12 @@ export const IDLE_SESSION_MS = 10 * 60_000;
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
 const SELECTED_KEY = "alfred.agents.selected";
-const LOAD_ERROR =
-  "Impossible de charger les conversations enregistrées. Vos données sont conservées ; réessayez le chargement.";
-const INTERRUPTED_AT_CLOSE =
-  "Cette tâche a été interrompue à la fermeture d’Alfred. Reprenez-la explicitement pour continuer.";
+const loadError = () => messages().agent.store.loadError;
+
+/** Titre d’une conversation neuve, dans la langue en cours ; celui des autres langues reste reconnu. */
+export const newConversationTitle = () => messages().agent.newConversation;
+const isNewConversationTitle = (title: string) =>
+  ALFRED_LOCALES.some((locale) => alfredMessages(locale.id).agent.newConversation === title);
 
 /** États d’une activité close : une autre reste ouverte jusqu’à la fin du tour. */
 const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
@@ -450,7 +454,7 @@ export const useAgents = create<AgentState>((set, get) => {
     } catch (error) {
       failedSaves.add(id);
       // La cause native est gardée : sans elle, l’échec ne peut pas être diagnostiqué.
-      set({ saveError: `Les conversations n’ont pas pu être enregistrées : ${message(error)}` });
+      set({ saveError: messages().agent.store.saveError(message(error)) });
       return false;
     }
   };
@@ -502,19 +506,20 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!conversation || conversation.archived || announced.has(key)) return;
     announced.add(key);
     const scope = PROVIDER_LABEL[conversation.provider];
+    const t = messages().agent.store;
     notify({
       tone: kind === "attention" ? "warning" : kind === "done" ? "success" : "error",
       title:
         kind === "attention"
-          ? `${conversation.title} attend votre réponse`
+          ? t.awaitsAnswer(conversation.title)
           : kind === "done"
-            ? `${conversation.title} a terminé`
-            : `${conversation.title} s’est arrêté`,
+            ? t.finished(conversation.title)
+            : t.stopped(conversation.title),
       description: kind === "done" ? scope : (message ?? scope),
       source: scope,
       ...(kind === "attention" ? { duration: null } : {}),
       dedupeKey: key,
-      action: { label: kind === "attention" ? "Répondre" : "Ouvrir", run: () => void get().show(id) },
+      action: { label: kind === "attention" ? t.answer : messages().common.open, run: () => void get().show(id) },
     });
   };
 
@@ -600,12 +605,13 @@ export const useAgents = create<AgentState>((set, get) => {
       if (reply && voice?.enabled !== false && voice?.readReplies !== false) void useVoice.getState().read(reply);
     }
     const title = get().loaded[id]?.title ?? conversation.title;
-    if (finished && question) announceSystem("attention", id, `${title} : j’attends votre réponse`, question);
+    if (finished && question)
+      announceSystem("attention", id, messages().agent.store.systemAwaitsAnswer(title), question);
     else if (finished && status !== "cancelled") {
       announceSystem(
         status === "error" ? "error" : "done",
         id,
-        status === "error" ? `${title} : je me suis arrêté sur une erreur` : `${title} : c’est fait`,
+        status === "error" ? messages().agent.store.systemError(title) : messages().agent.store.systemDone(title),
         plainText(lastAssistantText(finished)) || undefined,
       );
     }
@@ -904,7 +910,7 @@ export const useAgents = create<AgentState>((set, get) => {
                   kind: "activity",
                   id: event.itemId,
                   activityKind: "analysis",
-                  title: "Analyse / sortie d’outil",
+                  title: messages().agent.store.analysisTitle,
                   status: "running",
                 };
           const content = boundedActivityContent((base.content ?? "") + event.content, base.activityKind);
@@ -938,7 +944,7 @@ export const useAgents = create<AgentState>((set, get) => {
       case "approval": {
         patchRuntime(id, (runtime) => ({ ...runtime, approvals: [...runtime.approvals, event.request] }));
         const title = current(id)?.title ?? "Alfred";
-        announceSystem("attention", id, `${title} : j’attends votre accord`, event.request.title);
+        announceSystem("attention", id, messages().agent.store.systemAwaitsApproval(title), event.request.title);
         if (!isViewed(id)) announce("attention", id, event.request.title);
         return;
       }
@@ -1114,8 +1120,7 @@ export const useAgents = create<AgentState>((set, get) => {
         reference: conversation.origin.reference,
         conversation: conversation.id,
       });
-      if (generations.get(conversation.id) !== generation)
-        throw new Error("L’envoi a été arrêté pendant l’ouverture de la session.");
+      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
       pageInstructions = granted.instructions;
       // Le dossier prévu par la page suit sa déclaration ; celui qu’a choisi l’utilisateur reste le sien.
       const { cwd, origin } = conversation;
@@ -1160,7 +1165,7 @@ export const useAgents = create<AgentState>((set, get) => {
     // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
     if (generations.get(conversation.id) !== generation) {
       void session.close().catch(() => undefined);
-      throw new Error("L’envoi a été arrêté pendant l’ouverture de la session.");
+      throw new Error(messages().agent.store.sendStopped);
     }
     sessions.set(conversation.id, { session, signature: wanted });
     return session;
@@ -1182,8 +1187,7 @@ export const useAgents = create<AgentState>((set, get) => {
     };
     itemTurns.set(id, new Map());
     patchConversation(id, (latest) => {
-      const title =
-        first && latest.title === "Nouvelle conversation" ? conversationTitle(userMessage.text) : latest.title;
+      const title = first && isNewConversationTitle(latest.title) ? conversationTitle(userMessage.text) : latest.title;
       const siblings = get()
         .headers.filter((header) => header.id !== id && header.started)
         .map((header) => header.title);
@@ -1301,7 +1305,7 @@ export const useAgents = create<AgentState>((set, get) => {
       defaults = saved;
       titling = savedTitling ?? null;
     } catch {
-      if (loadedSpace === spacePath) set({ loadError: LOAD_ERROR });
+      if (loadedSpace === spacePath) set({ loadError: loadError() });
       return;
     }
     // Un autre espace a été ouvert pendant la lecture : sa liste ne s’affiche pas par-dessus.
@@ -1433,7 +1437,7 @@ export const useAgents = create<AgentState>((set, get) => {
         if (saved === null || saved === undefined) return;
         conversation = validateConversation(saved);
       } catch (error) {
-        set({ loadError: error instanceof Error && /invalide/.test(error.message) ? error.message : LOAD_ERROR });
+        set({ loadError: error instanceof InvalidConversationError ? error.message : loadError() });
         return;
       }
       if (current(id)) return;
@@ -1444,7 +1448,7 @@ export const useAgents = create<AgentState>((set, get) => {
               ...turn,
               status: "cancelled" as const,
               endedAt: turn.endedAt ?? Date.now(),
-              error: turn.error ?? INTERRUPTED_AT_CLOSE,
+              error: turn.error ?? messages().agent.store.interruptedAtClose,
             }
           : turn,
       );
@@ -1471,7 +1475,7 @@ export const useAgents = create<AgentState>((set, get) => {
       const now = Date.now();
       const conversation: Conversation = {
         id: options.id ?? newId(),
-        title: (options.title && cleanConversationTitle(options.title)) || "Nouvelle conversation",
+        title: (options.title && cleanConversationTitle(options.title)) || newConversationTitle(),
         provider,
         model: options.model ?? preset.model,
         effort: options.effort ?? preset.effort,
@@ -1568,7 +1572,7 @@ export const useAgents = create<AgentState>((set, get) => {
       )
         return;
       if (runtime.queued.length >= MAX_QUEUED_MESSAGES)
-        throw new Error(`La file contient déjà ${MAX_QUEUED_MESSAGES} messages.`);
+        throw new Error(messages().agent.store.queueFull(MAX_QUEUED_MESSAGES));
       const busy = runtime.status !== "idle" || conversation.turns.at(-1)?.status === "running";
       // Le relevé se recolle en bas pour montrer le message envoyé.
       set((state) => ({ follow: { ...state.follow, [id]: (state.follow[id] ?? 0) + 1 } }));
@@ -1602,7 +1606,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async resend(id, turnId) {
       const turn = current(id)?.turns.find((candidate) => candidate.id === turnId);
-      if (!turn) throw new Error("Ce message n’existe plus.");
+      if (!turn) throw new Error(messages().agent.store.messageGone);
       await get().send(id, structuredClone(turn.user));
     },
 
@@ -1610,7 +1614,7 @@ export const useAgents = create<AgentState>((set, get) => {
       await get().ensureLoaded(id);
       const source = current(id);
       const index = source?.turns.findIndex((turn) => turn.id === turnId) ?? -1;
-      if (!source || index < 0) throw new Error("Ce message n’existe plus.");
+      if (!source || index < 0) throw new Error(messages().agent.store.messageGone);
       const history = structuredClone(source.turns.slice(0, from === "user" ? index : index + 1)).map((turn) =>
         turn.status === "running" ? { ...turn, status: "cancelled" as const, endedAt: Date.now() } : turn,
       );
@@ -1620,7 +1624,7 @@ export const useAgents = create<AgentState>((set, get) => {
         effort: source.effort,
         cwd: source.cwd,
         autonomy: source.autonomy,
-        title: `${source.title} · reprise`,
+        title: messages().agent.store.forkTitle(source.title),
         ...(source.origin ? { origin: source.origin } : {}),
       });
       // Comme OneApp, un titre déjà porté (deuxième reprise du même fil) est confié au modèle de nommage.
@@ -1650,8 +1654,8 @@ export const useAgents = create<AgentState>((set, get) => {
         useShell.getState().showPageConversation(source.origin.reference, created.id, source.id);
       if (!source.origin?.agent || useShell.getState().view.kind === "agent") await get().open(created.id);
       notify({
-        title: "Nouvelle conversation",
-        description: `Reprise de ${source.title} à partir de ce message.`,
+        title: newConversationTitle(),
+        description: messages().agent.store.forkDescription(source.title),
         tone: "success",
       });
       return { id: created.id, ...(from === "user" ? { draft: structuredClone(source.turns[index].user) } : {}) };
@@ -1685,7 +1689,7 @@ export const useAgents = create<AgentState>((set, get) => {
     },
 
     editQueued(id, queuedId, text) {
-      if (!text.trim()) throw new Error("Saisissez un message.");
+      if (!text.trim()) throw new Error(messages().agent.store.typeMessage);
       setQueue(id, (queued) =>
         queued.map((item) =>
           item.id === queuedId && !item.sending ? { ...item, message: { ...item.message, text } } : item,
@@ -1708,13 +1712,13 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async stopTask(id, taskId) {
       const session = sessions.get(id)?.session;
-      if (!session?.stopTask) throw new Error("Cet agent ne sait pas arrêter une tâche seule. Interrompez sa réponse.");
+      if (!session?.stopTask) throw new Error(messages().agent.store.cannotStopTask);
       await session.stopTask(taskId);
     },
 
     async taskOutput(id, taskId, known) {
       const session = sessions.get(id)?.session;
-      if (!session?.taskOutput) throw new Error("La session de l’agent est fermée.");
+      if (!session?.taskOutput) throw new Error(messages().agent.store.sessionClosed);
       return session.taskOutput(taskId, known);
     },
 
@@ -1793,11 +1797,8 @@ export const useAgents = create<AgentState>((set, get) => {
         if (undone.size) forget();
       }
       notify({
-        title: "Modification annulée",
-        description:
-          commits.length > 1
-            ? "L’espace de travail est revenu à son état d’avant ces messages."
-            : "L’espace de travail est revenu à son état d’avant ce tour.",
+        title: messages().agent.store.undone,
+        description: messages().agent.store.undoneDescription(commits.length > 1),
         tone: "success",
       });
     },
@@ -1865,8 +1866,8 @@ export function bindAgentQuestions() {
     };
     const title = useAgents.getState().loaded[question.conversation]?.title ?? "Alfred";
     void notifySystem(
-      `${title} : j’attends votre réponse`,
-      question.kind === "placement" ? "Où dois-je placer la nouvelle page ?" : undefined,
+      messages().agent.store.systemAwaitsAnswer(title),
+      question.kind === "placement" ? messages().agent.store.wherePlacePage : undefined,
     );
     useAgents.setState((state) => {
       const runtime = state.runtime[question.conversation] ?? idleRuntime;
@@ -1885,7 +1886,7 @@ export function bindAgentQuestions() {
     });
     const { activeId } = useAgents.getState();
     if (activeId !== question.conversation || useShell.getState().view.kind !== "agent") {
-      engine.announce("attention", question.conversation, "Choisir où placer la page.");
+      engine.announce("attention", question.conversation, messages().agent.store.choosePlacement);
     }
   });
   // Une question tranchée ailleurs (autre fenêtre, délai dépassé) disparaît de toutes les conversations.
@@ -1916,7 +1917,7 @@ async function startSnapshot(): Promise<Pick<Turn, "snapshot" | "undoUnavailable
     const result = await invoke<{ tree: string | null; reason?: string }>("space.turnStart");
     return result.tree ? { snapshot: { before: result.tree } } : { undoUnavailable: result.reason };
   } catch (error) {
-    return { undoUnavailable: `Ce tour ne pourra pas être annulé : ${message(error)}` };
+    return { undoUnavailable: messages().agent.store.cannotUndoLater(message(error)) };
   }
 }
 
@@ -1940,6 +1941,6 @@ async function endSnapshot(turn: Turn): Promise<Partial<Turn>> {
       ),
     };
   } catch (error) {
-    return { snapshot: undefined, undoUnavailable: `Ce tour ne peut pas être annulé : ${message(error)}` };
+    return { snapshot: undefined, undoUnavailable: messages().agent.store.cannotUndo(message(error)) };
   }
 }

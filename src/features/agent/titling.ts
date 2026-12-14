@@ -3,6 +3,7 @@
  * conversation est remplacé par un titre court qu’un modèle tire du premier message. Le modèle de nommage est réglé à
  * part (Réglages › Agent), sinon c’est le modèle par défaut. Un échec garde le titre ; il n’y a pas de nouvel essai.
  */
+import { ALFRED_LOCALES, alfredMessages } from "../../i18n";
 import type { Provider } from "./harness/types";
 
 const GENERIC_TITLES = new Set([
@@ -14,6 +15,8 @@ const GENERIC_TITLES = new Set([
   "assistant",
   "analyse",
   "mission",
+  // Titre d’une conversation neuve dans chaque langue de l’interface.
+  ...ALFRED_LOCALES.map((locale) => alfredMessages(locale.id).agent.newConversation.toLowerCase()),
 ]);
 
 /** Délai laissé au modèle de nommage. */

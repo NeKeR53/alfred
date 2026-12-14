@@ -7,6 +7,7 @@
  * - `failed` : il n’a pas pu être remis au harnais ;
  * - `cancelled` : arrêté avant que l’agent ne réponde.
  */
+import { messages } from "../../../i18n";
 import { localDateTime } from "../../../i18n/format";
 
 export type Delivery = { startedAt: number; status: "sending" | "received" | "sent" | "failed" | "cancelled" };
@@ -17,14 +18,6 @@ export function formatDateTimeShort(value: number): string {
   return dateTimeShort.format(value);
 }
 
-const LABELS: Record<Delivery["status"], string> = {
-  sending: "Envoi en cours",
-  received: "Reçu",
-  sent: "Envoyé",
-  failed: "Non envoyé",
-  cancelled: "Interrompu",
-};
-
 export function deliveryLabel(status: Delivery["status"]): string {
-  return LABELS[status];
+  return messages().agent.delivery[status];
 }

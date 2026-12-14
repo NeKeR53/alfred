@@ -1,5 +1,6 @@
 /** Modèle d’une conversation d’agent, tel qu’Alfred l’affiche et l’enregistre. */
 
+import { messages } from "../../i18n";
 import type { FileLines } from "../../lib/types";
 import type {
   ActivityAction,
@@ -247,7 +248,7 @@ export function outgoingText(message: UserMessage): string {
 export function preparedMessage(message: UserMessage): UserMessage {
   const text = message.text.trim();
   if (!text && !message.attachments.length && !message.contexts.length && !message.references?.length)
-    throw new Error("Saisissez un message.");
+    throw new Error(messages().agent.store.typeMessage);
   if (text || message.contexts.length || message.references?.length) return message;
   return { ...message, text: ATTACHMENTS_ONLY_TEXT };
 }
@@ -256,7 +257,7 @@ export function preparedMessage(message: UserMessage): UserMessage {
 export const MAX_ACTIVITY_CONTENT = 32_000;
 /** Même règle à l’enregistrement, plus serrée : le détail complet reste dans le harnais. */
 const MAX_STORED_ACTIVITY_CONTENT = 4000;
-const OMITTED_ACTIVITY_START = "[… début de la sortie omis …]\n";
+const omittedActivityStart = () => `${messages().agent.omittedStart}\n`;
 
 /**
  * Une commande ou un outil peut produire des mégaoctets de sortie : gardée en entier, elle était recopiée à chaque
@@ -269,7 +270,8 @@ export function boundedActivityContent(
   limit = MAX_ACTIVITY_CONTENT,
 ): string {
   if (activityKind === "file" || content.length <= limit) return content;
-  return OMITTED_ACTIVITY_START + content.slice(-(limit - OMITTED_ACTIVITY_START.length));
+  const omitted = omittedActivityStart();
+  return omitted + content.slice(-(limit - omitted.length));
 }
 
 /** Relevé compact à enregistrer : les sorties d’outils longues sont tronquées, le détail reste dans le harnais. */
@@ -298,7 +300,7 @@ export function compactForStorage(conversation: Conversation): Conversation {
 export function conversationTitle(text: string): string {
   const line = text.split("\n").find((item) => item.trim()) ?? "";
   const cleaned = line.replace(/\s+/g, " ").trim();
-  return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned || "Nouvelle conversation";
+  return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned || messages().agent.newConversation;
 }
 
 /**
@@ -507,13 +509,15 @@ function validTurn(value: unknown): boolean {
   );
 }
 
+/** Historique ou conversation enregistrée illisible : son message se montre tel quel. */
+export class InvalidConversationError extends Error {}
+
 /** Liste des en-têtes relue au chargement : une seule entrée invalide refuse tout, comme l’historique de OneApp. */
 export function validateHeaders(value: unknown): ConversationHeader[] {
   if (!Array.isArray(value) || !value.every(validHeader))
-    throw new Error("L’historique des conversations est invalide. Aucune conversation n’a été chargée.");
+    throw new InvalidConversationError(messages().agent.invalidHistory);
   const ids = new Set(value.map((header) => (header as ConversationHeader).id));
-  if (ids.size !== value.length)
-    throw new Error("L’historique des conversations est invalide. Aucune conversation n’a été chargée.");
+  if (ids.size !== value.length) throw new InvalidConversationError(messages().agent.invalidHistory);
   return value as ConversationHeader[];
 }
 
@@ -529,10 +533,10 @@ function validPlan(value: unknown): boolean {
 /** Conversation complète relue sur le disque. Un plan illisible est oublié : il ne ferme pas la conversation. */
 export function validateConversation(value: unknown): Conversation {
   if (!validHeader(value) || !Array.isArray((value as Record<string, unknown>).turns))
-    throw new Error("Cette conversation enregistrée est invalide : elle n’a pas été ouverte.");
+    throw new InvalidConversationError(messages().agent.invalidConversation);
   const turns = (value as { turns: unknown[] }).turns;
   if (!turns.every(validTurn) || new Set(turns.map((turn) => (turn as Turn).id)).size !== turns.length)
-    throw new Error("Cette conversation enregistrée est invalide : elle n’a pas été ouverte.");
+    throw new InvalidConversationError(messages().agent.invalidConversation);
   const conversation = value as Conversation;
   if (conversation.plan !== undefined && !validPlan(conversation.plan)) {
     const { plan: _plan, ...rest } = conversation;

@@ -1,5 +1,6 @@
 import type { Key } from "react";
 import { ChatOptionButton, DropdownMenu } from "socle-ui";
+import { messages, useT } from "../../../i18n";
 import { effortLabel } from "../effort";
 import { ALL_PROVIDERS, type HarnessModel, PROVIDER_LABEL, type Provider, useInstalledProviders } from "../harness";
 import { type ModelChoice, shownModelsOf, useHarnessCatalog, usePreferences } from "./agentPreferences";
@@ -23,7 +24,7 @@ function modelName(choice: ModelChoice, models: readonly HarnessModel[]): string
 
 /** « Élevé » ; au défaut, « Effort par défaut » (D-450). */
 export function effortChipLabel(effort: string | undefined): string {
-  return effort ? effortLabel(effort) : "Effort par défaut";
+  return effort ? effortLabel(effort) : messages().agent.choice.defaultEffort;
 }
 
 /**
@@ -65,6 +66,8 @@ export function AgentChoice({
   /** « Choisir les modèles affichés… », en pied du menu des modèles. */
   onChooseShown?: () => void;
 }) {
+  const t = useT();
+  const c = t.agent.choice;
   const { shownModels } = usePreferences();
   // Seuls les harnais installés sont proposés ; celui du choix reste affiché même s’il ne l’est plus.
   const installed = useInstalledProviders();
@@ -105,14 +108,12 @@ export function AgentChoice({
           if (next !== undefined) pick(next);
         }}
       >
-        <DropdownMenu.Item id={keyOf(provider)} label="Par défaut" />
+        <DropdownMenu.Item id={keyOf(provider)} label={c.byDefault} />
         {missing ? <DropdownMenu.Item id={keyOf(provider, selected)} label={selected} /> : null}
         {choices.map((model) => (
           <DropdownMenu.Item key={model.id} id={keyOf(provider, model.id)} label={model.name} />
         ))}
-        {error ? (
-          <DropdownMenu.Item id={`${provider}#erreur`} label="Liste des modèles" disabledReason={error} />
-        ) : null}
+        {error ? <DropdownMenu.Item id={`${provider}#erreur`} label={c.modelList} disabledReason={error} /> : null}
       </DropdownMenu.Section>
     );
   };
@@ -121,40 +122,40 @@ export function AgentChoice({
   return (
     <>
       <DropdownMenu
-        label="Modèle de l’agent"
+        label={c.model}
         placement="top end"
-        trigger={<ChatOptionButton label={name} aria-label={`${name} : modèle de l’agent`} isDisabled={disabled} />}
+        trigger={<ChatOptionButton label={name} aria-label={c.modelLabel(name)} isDisabled={disabled} />}
       >
         {providerLocked ? section(value.provider) : providers.map(section)}
         {providerLocked && others.length ? (
-          <DropdownMenu.Section title="Autres harnais">
+          <DropdownMenu.Section title={c.otherHarnesses}>
             {others.map((provider) => (
               <DropdownMenu.Item
                 key={provider}
                 id={`${provider}#fixe`}
                 label={PROVIDER_LABEL[provider]}
-                disabledReason="Nouvelle conversation pour changer de harnais."
+                disabledReason={c.harnessLocked}
               />
             ))}
           </DropdownMenu.Section>
         ) : null}
         {onChooseShown ? <DropdownMenu.Separator /> : null}
-        {onChooseShown ? <DropdownMenu.Item label="Choisir les modèles affichés…" onAction={onChooseShown} /> : null}
+        {onChooseShown ? <DropdownMenu.Item label={c.chooseShown} onAction={onChooseShown} /> : null}
       </DropdownMenu>
       {efforts.length ? (
         <DropdownMenu
-          label="Effort"
+          label={c.effort}
           placement="top end"
           trigger={
             <ChatOptionButton
               label={effortChipLabel(value.effort)}
-              aria-label={`${effortChipLabel(value.effort)} : effort`}
+              aria-label={c.effortLabel(effortChipLabel(value.effort))}
               isDisabled={disabled}
             />
           }
         >
           <DropdownMenu.Section
-            title="Effort"
+            title={c.effort}
             selectionMode="single"
             selectedKeys={[value.effort ?? DEFAULT_EFFORT]}
             onSelectionChange={(keys) => {
@@ -164,7 +165,7 @@ export function AgentChoice({
               onChange(next === DEFAULT_EFFORT ? rest : { ...rest, effort: String(next) });
             }}
           >
-            <DropdownMenu.Item id={DEFAULT_EFFORT} label="Par défaut" />
+            <DropdownMenu.Item id={DEFAULT_EFFORT} label={c.byDefault} />
             {efforts.map((effort) => (
               <DropdownMenu.Item key={effort} id={effort} label={effortLabel(effort)} />
             ))}

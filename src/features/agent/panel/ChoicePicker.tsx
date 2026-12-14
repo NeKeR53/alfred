@@ -1,4 +1,5 @@
 import { ChatOptionButton, DropdownMenu } from "socle-ui";
+import { useT } from "../../../i18n";
 
 export type PickerChoice = { value: string; label: string };
 
@@ -25,6 +26,7 @@ export function ChoicePicker({
   placement?: "above" | "below";
   align?: "start" | "end";
 }) {
+  const t = useT();
   const current = choices.find((choice) => choice.value === value);
   const label = current?.label ?? placeholder;
   return (
@@ -32,7 +34,11 @@ export function ChoicePicker({
       label={name}
       placement={`${placement === "above" ? "top" : "bottom"} ${align}`}
       trigger={
-        <ChatOptionButton label={label} aria-label={`${label} : ${name}`} isDisabled={disabled || !choices.length} />
+        <ChatOptionButton
+          label={label}
+          aria-label={t.agent.choice.pickerLabel(label, name)}
+          isDisabled={disabled || !choices.length}
+        />
       }
     >
       <DropdownMenu.Section

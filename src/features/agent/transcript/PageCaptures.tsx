@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ImageGallery } from "socle-ui";
+import { useT } from "../../../i18n";
 import { captureCaption, captureGroups, type PageCapture, SHOWN_CAPTURES_PER_PAGE } from "../lib/pageCaptures";
 import { useLoadedImages } from "./LoadedImage";
 import { useConversationResources } from "./resources";
@@ -10,6 +11,7 @@ import { useConversationResources } from "./resources";
  * capture plus ancienne est lue quand la vue agrandie l’atteint.
  */
 export function PageCaptures({ captures }: { captures: readonly PageCapture[] }) {
+  const t = useT();
   const { loadImage, files } = useConversationResources();
   const groups = useMemo(() => captureGroups(captures), [captures]);
   const byId = useMemo(() => new Map(captures.map((capture) => [capture.id, capture])), [captures]);
@@ -20,7 +22,7 @@ export function PageCaptures({ captures }: { captures: readonly PageCapture[] })
   if (!groups.length) return null;
   return (
     <ImageGallery
-      label="Captures de l’agent"
+      label={t.agent.files.agentCaptures}
       shape="page"
       visible={SHOWN_CAPTURES_PER_PAGE}
       groups={groups.map((group) => ({

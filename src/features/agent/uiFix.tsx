@@ -8,6 +8,7 @@
 import { Crosshair } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { IconButton, RegionPicker } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import type { ResolvedPage } from "../../lib/types";
 import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appScreenshot";
 import { notify } from "../../shell/notifications";
@@ -28,7 +29,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Capture illisible."));
+    image.onerror = () => reject(new Error(messages().agent.uiFix.unreadable));
     image.src = url;
   });
 }
@@ -40,7 +41,7 @@ async function annotate(url: string, rect: Rect | null, scale = 1): Promise<Blob
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canevas indisponible.");
+  if (!context) throw new Error(messages().agent.uiFix.noCanvas);
   context.drawImage(image, 0, 0);
   if (rect) {
     // Le dessin de la capture suit les tokens Socle : voile et cadre de l’élément.
@@ -57,7 +58,7 @@ async function annotate(url: string, rect: Rect | null, scale = 1): Promise<Blob
     context.strokeRect(x - 1.5 * scale, y - 1.5 * scale, w + 3 * scale, h + 3 * scale);
   }
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Capture non encodée."))), "image/png"),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(messages().agent.uiFix.notEncoded))), "image/png"),
   );
 }
 
@@ -67,6 +68,8 @@ function failure(title: string, error: unknown) {
 
 /** Bouton de la barre du haut et calque de sélection posé sur la page. */
 export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<HTMLElement | null> }) {
+  const t = useT();
+  const u = t.agent.uiFix;
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   // Le calque de sélection : il est exclu de la description de l’élément.
   const pickerLayer = useRef<HTMLDivElement | null>(null);
@@ -95,7 +98,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
       setPhase({ kind: "selecting", shot, url });
     } catch (error) {
       setPhase({ kind: "idle" });
-      failure("Capture impossible", error);
+      failure(u.captureFailed, error);
     }
   };
 
@@ -109,7 +112,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
       const agents = useAgents.getState();
       if (!agents.ready) await agents.load();
       const conversation = useAgents.getState().create({
-        title: `Corriger · ${page.title}`,
+        title: u.conversationTitle(page.title),
         origin: { reference: page.reference, title: page.title },
       });
       const [attachment, brief] = await Promise.all([
@@ -122,7 +125,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
         contexts: [
           {
             id: crypto.randomUUID(),
-            title: rect ? `Élément à corriger · ${page.title}` : `Page à corriger · ${page.title}`,
+            title: rect ? u.elementContext(page.title) : u.pageContext(page.title),
             text: fixContext(page, shot, rect, region, attachment.path, brief),
             // Pour l’agent seul : l’utilisateur ne voit que la capture (demande d’Alexandre).
             hidden: true,
@@ -137,7 +140,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
       // Page Agent, pas le panneau de droite de la page : la capture y est lisible en grand (demande d’Alexandre).
       await useAgents.getState().show(conversation.id);
     } catch (error) {
-      failure("Conversation non ouverte", error);
+      failure(u.notOpened, error);
     } finally {
       release();
       setPhase({ kind: "idle" });
@@ -149,7 +152,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
     <>
       <IconButton
         icon={<Crosshair size={15} />}
-        label="Corriger un élément avec l’agent"
+        label={u.button}
         isPending={busy}
         isDisabled={page.missing}
         onPress={() => void start()}
@@ -160,9 +163,9 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
           src={phase.url}
           width={phase.shot.width}
           height={phase.shot.height}
-          label="Encadrer l’élément à corriger"
-          hint="Encadrez l’élément à corriger"
-          wholeLabel="Toute la fenêtre"
+          label={u.pickerLabel}
+          hint={u.pickerHint}
+          wholeLabel={u.wholeWindow}
           onLayer={(element) => {
             pickerLayer.current = element;
           }}

@@ -9,6 +9,7 @@
 import { Archive, Bot, ExternalLink } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, Alert, EmptyState, Stack } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import type { AgentPageDecl, ResolvedPage } from "../../lib/types";
 import { setAgentPageBar } from "../../shell/agentPageBar";
@@ -31,7 +32,7 @@ import { useRenameConversation } from "./useRenameConversation";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const reportLoad = (error: unknown) => {
   if (!useAgents.getState().loadError)
-    notify({ title: "Conversations non chargées", description: errorText(error), tone: "error" });
+    notify({ title: messages().agent.conversationsNotLoaded, description: errorText(error), tone: "error" });
 };
 
 /** Autonomie initiale : accord à chaque action, sauf mode « espace de travail ». Jamais l’autonomie totale. */
@@ -67,6 +68,7 @@ interface Prepared {
 }
 
 export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: boolean }) {
+  const t = useT();
   const { reference, title } = page;
   const decl = page.agent as AgentPageDecl;
   const spacePath = useShell((state) => state.snapshot?.path);
@@ -132,7 +134,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
 
   /** L’utilisateur choisit le dossier dans le sélecteur du système : c’est son accord, sous le nom qu’attend la page. */
   const grantFolder = async () => {
-    const path = await pickFolder(`Dossier de « ${title} »`);
+    const path = await pickFolder(t.agent.modulePage.folderOf(title));
     if (!path || !decl.folder) return;
     try {
       await invoke("frame.folders.grantPicked", {
@@ -142,7 +144,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
       });
       setAttempt((count) => count + 1);
     } catch (error) {
-      notify({ title: "Dossier non accordé", description: errorText(error), tone: "error" });
+      notify({ title: t.agent.modulePage.folderNotGranted, description: errorText(error), tone: "error" });
     }
   };
 
@@ -208,35 +210,35 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     const actions: Action[] = [
       {
         id: "new",
-        label: "Nouvelle conversation",
+        label: t.agent.newConversation,
         icon: <Bot size={16} />,
         isDisabled: !canStart,
         onPress: () => latest.current.newDraft(),
       },
       {
         id: "open",
-        label: "Ouvrir dans la page Agent",
+        label: t.agent.openInAgentPage,
         icon: <ExternalLink size={15} />,
         isHidden: !started,
         onPress: () => conversationId && void show(conversationId),
       },
       {
         id: "archive",
-        label: `Archiver ${conversationTitle ?? ""}`,
+        label: t.agent.archiveNamed(conversationTitle ?? ""),
         icon: <Archive size={16} />,
         isHidden: !started,
         onPress: () => conversationId && archive(conversationId, conversationTitle ?? ""),
       },
       {
         id: "rename",
-        label: "Renommer la conversation",
+        label: t.agent.renameConversation,
         shortcut: "F2",
         isHidden: !started,
         onPress: () => void latest.current.rename(),
       },
     ];
     return setAgentPageBar(reference, { title: conversationTitle, actions });
-  }, [shown, reference, conversationId, conversationTitle, started, canStart]);
+  }, [shown, reference, conversationId, conversationTitle, started, canStart, t]);
 
   const harnessAlert = useHarnessAlert(conversation, choice);
   const asking = useRef(false);
@@ -244,7 +246,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     if (!draft || asking.current) return;
     asking.current = true;
     void send(draft.id, { text, attachments: [], contexts: [] })
-      .catch((error) => notify({ title: "Message non envoyé", description: errorText(error), tone: "error" }))
+      .catch((error) => notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }))
       .finally(() => {
         asking.current = false;
       });
@@ -261,15 +263,15 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         loadError={Boolean(loadError)}
         onRetryLoad={() => void load().catch(reportLoad)}
         shown={shown}
-        placeholder="Posez votre question…"
+        placeholder={t.agent.modulePage.placeholder}
         alerts={
           problem ? (
             <Alert
               tone="warning"
               action={
                 inTauri && prepared?.problem && decl.folder
-                  ? { label: "Choisir le dossier", onPress: () => void grantFolder() }
-                  : { label: "Vérifier à nouveau", onPress: () => setAttempt((count) => count + 1) }
+                  ? { label: t.agent.modulePage.chooseFolder, onPress: () => void grantFolder() }
+                  : { label: t.agent.modulePage.checkAgain, onPress: () => setAttempt((count) => count + 1) }
               }
             >
               {problem}
@@ -277,13 +279,13 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
           ) : harnessAlert ? (
             harnessAlert
           ) : draft && choice.fallback && preferences !== "loading" ? (
-            <Alert>{`${choice.fallback}. Vous pouvez choisir un autre modèle sous la saisie.`}</Alert>
+            <Alert>{t.agent.modulePage.fallback(choice.fallback)}</Alert>
           ) : undefined
         }
         empty={
           <EmptyState
             title={title}
-            description={page.description || "Posez votre question."}
+            description={page.description || t.agent.modulePage.askQuestion}
             suggestions={decl.suggestions?.map((text, index) => ({
               id: String(index),
               label: text,
@@ -298,6 +300,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
 
 /** Panneau de droite d’une page agent : ses conversations précédentes, puis les détails de celle qui est ouverte. */
 export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
+  const t = useT();
   const { headers, id, conversation } = useCurrent(page.reference);
   const showPageConversation = useShell((state) => state.showPageConversation);
   const archive = useArchiveConversation();
@@ -316,8 +319,8 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
       git={git}
       title={
         mine.length > shown.length
-          ? `${SHOWN_CONVERSATIONS} dernières conversations sur ${mine.length}`
-          : "Conversations de la page"
+          ? t.agent.modulePage.lastConversations(SHOWN_CONVERSATIONS, mine.length)
+          : t.agent.modulePage.pageConversations
       }
       orderKey="agent-page"
       onOpen={(next) => showPageConversation(page.reference, next)}

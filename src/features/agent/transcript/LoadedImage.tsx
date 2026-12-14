@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ImageSource, ImageThumbnail } from "socle-ui";
+import { useT } from "../../../i18n";
 import { imageDataUrl } from "../lib/chatImages";
 
 type Loaded = { url?: string; failed?: boolean };
@@ -62,6 +63,7 @@ export function LoadedImage({
   load: (reference: string) => Promise<string>;
   onSave?: () => void;
 }) {
+  const t = useT();
   const { source } = useLoadedImages([reference], load);
-  return <ImageThumbnail alt={alt || "Image"} {...source(reference)} onDownload={onSave} />;
+  return <ImageThumbnail alt={alt || t.agent.files.image} {...source(reference)} onDownload={onSave} />;
 }

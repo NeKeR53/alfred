@@ -3,6 +3,7 @@
  * envoyer, orienter, répondre à un accord, interrompre, fermer — et reçoit des événements normalisés : elle ne parle
  * plus aucun protocole, n’écrit jamais sur l’entrée d’un CLI et ne voit ni jeton, ni mot de passe, ni sortie brute.
  */
+import { messages } from "../../../i18n";
 import { inTauri, invoke, onNativeEvent, toError } from "../../../lib/native";
 import { isSecondaryWindow } from "../../../shell/pageWindowMode";
 import type {
@@ -203,8 +204,8 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
 
 /** Claude Code n’expose pas de catalogue : ce sont les alias que le CLI accepte, plus le modèle par défaut du compte. */
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-const CLAUDE_MODELS: HarnessModel[] = [
-  { id: "default", name: "Modèle par défaut du compte", efforts: CLAUDE_EFFORTS },
+const claudeModels = (): HarnessModel[] => [
+  { id: "default", name: messages().agent.accountDefaultModel, efforts: CLAUDE_EFFORTS },
   { id: "fable", name: "Fable", efforts: CLAUDE_EFFORTS },
   { id: "opus", name: "Opus", efforts: CLAUDE_EFFORTS },
   { id: "sonnet", name: "Sonnet", efforts: CLAUDE_EFFORTS },
@@ -213,7 +214,7 @@ const CLAUDE_MODELS: HarnessModel[] = [
 
 /** Catalogue des modèles du CLI installé, lu par Rust (Codex, OpenCode). */
 export async function listNativeModels(provider: Provider, cwd: string): Promise<HarnessModel[]> {
-  if (provider === "claude") return CLAUDE_MODELS;
+  if (provider === "claude") return claudeModels();
   const models = await invoke<HarnessModel[] | null>("agents.models", { provider, cwd });
   return Array.isArray(models) ? models : [];
 }

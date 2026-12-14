@@ -13,6 +13,7 @@ import {
   type MentionReference,
   type MentionTrigger,
 } from "socle-ui";
+import { ALFRED_LOCALES, alfredMessages, messages, useT } from "../../i18n";
 import { inTauri, pickFolder } from "../../lib/native";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
@@ -48,12 +49,7 @@ import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
 import { WatchLines } from "./watches";
 
-const AUTONOMY_LABEL: Record<Autonomy, string> = {
-  ask: "Libre dans ses dossiers",
-  auto: "Autonomie totale",
-  strict: "Accord à chaque action",
-  workspace: "Seulement dans son dossier",
-};
+const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
 
 function failure(title: string, error: unknown) {
   notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
@@ -75,17 +71,19 @@ function ConversationOptions({
   responding: boolean;
   status?: ReactNode;
 }) {
+  const t = useT();
+  const c = t.agent.composer;
   const update = useAgents((state) => state.update);
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   const started = conversation.turns.length > 0;
   // Page agent dont le dossier n’est pas encore connu : il se vérifie au premier message.
   const folder = !conversation.cwd
-    ? "Dossier de la page"
+    ? c.pageFolder
     : conversation.cwd === spaceDir
-      ? "Dossier de l’espace de travail"
+      ? c.spaceFolder
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
-    <ChatOptions label="Réglages de la conversation" start={status}>
+    <ChatOptions label={c.settings} start={status}>
       <AgentChoice
         value={{ provider: conversation.provider, model: conversation.model, effort: conversation.effort }}
         cwd={conversation.cwd || spaceDir}
@@ -104,10 +102,10 @@ function ConversationOptions({
         }}
       />
       <ChoicePicker
-        name="Autonomie de l’agent"
+        name={c.autonomyName}
         value={conversation.autonomy}
-        choices={(Object.keys(AUTONOMY_LABEL) as Autonomy[]).map((value) => ({ value, label: AUTONOMY_LABEL[value] }))}
-        placeholder="Autonomie"
+        choices={AUTONOMIES.map((value) => ({ value, label: c.autonomies[value] }))}
+        placeholder={c.autonomy}
         disabled={locked || responding}
         align="end"
         onChange={(value) => update(conversation.id, { autonomy: value as Autonomy })}
@@ -115,10 +113,10 @@ function ConversationOptions({
       <ChatOptionButton
         icon={<FolderOpen size={13} />}
         label={folder}
-        aria-label={`${folder} : dossier de travail ${conversation.cwd}`}
+        aria-label={c.folderLabel(folder, conversation.cwd)}
         isDisabled={locked || responding || !inTauri || started}
         onPress={async () => {
-          const selected = await pickFolder("Dossier de travail de la conversation");
+          const selected = await pickFolder(c.pickFolder);
           if (selected) update(conversation.id, { cwd: selected });
         }}
       />
@@ -129,10 +127,15 @@ function ConversationOptions({
 /** Les collages se numérotent dans l’ordre, comme les cartes « Texte collé N » de OneApp : en retirer un renumérote les suivants. */
 export function numberPastes(pastes: ComposerDraft["pastes"]): ComposerDraft["pastes"] {
   let index = 0;
-  return pastes.map((paste) =>
-    paste.title.startsWith("Texte collé") ? { ...paste, title: `Texte collé ${++index}` } : paste,
-  );
+  return pastes.map((paste) => (isPasteTitle(paste.title) ? { ...paste, title: pasteTitle(++index) } : paste));
 }
+
+/** Titre d’un collage numéroté, dans la langue en cours. */
+const pasteTitle = (index: number) => `${messages().agent.composer.pasted} ${index}`;
+
+/** Collage numéroté, quelle que soit la langue où il a été nommé. */
+const isPasteTitle = (title: string) =>
+  ALFRED_LOCALES.some((locale) => title.startsWith(alfredMessages(locale.id).agent.composer.pasted));
 
 function isMention(reference: ComposerReference): reference is ComposerReferenceMention {
   const { id, offset } = reference as Partial<ComposerReferenceMention>;
@@ -172,10 +175,10 @@ export function mergeIntoDraft(message: UserMessage | ComposerDraft, current: Co
 }
 
 /** Déclencheurs de la saisie : `/` commandes et skills, `$` skills, `@` fichiers du dossier de travail. */
-const TRIGGERS: { char: string; label: string; kind: ReferenceKind }[] = [
-  { char: "/", label: "Skill ou commande", kind: "command" },
-  { char: "$", label: "Skill", kind: "skill" },
-  { char: "@", label: "Fichier du dossier", kind: "file" },
+const TRIGGERS: { char: string; kind: ReferenceKind }[] = [
+  { char: "/", kind: "command" },
+  { char: "$", kind: "skill" },
+  { char: "@", kind: "file" },
 ];
 
 const referenceId = (reference: ComposerReference) => `${reference.kind}:${reference.path}`;
@@ -189,7 +192,7 @@ function referenceIcon(item: ComposerReference) {
 /** Détail à droite de la suggestion, comme dans OneApp : le dossier du fichier, sinon « Skill » ou « Commande ». */
 function referenceDetail(item: ComposerReference) {
   if (item.kind === "file") return item.name.replace(/\/$/, "").split(/[\\/]/).slice(0, -1).join("/") || ".";
-  return item.kind === "skill" ? "Skill" : "Commande";
+  return item.kind === "skill" ? messages().agent.composer.skill : messages().agent.composer.command;
 }
 
 /** Pastille de `MentionInput` d’une référence du brouillon ; la clé de la pastille est l’identifiant de la référence. */
@@ -224,7 +227,7 @@ export function Composer({
   responding,
   compact = false,
   status,
-  placeholder = "Que puis-je mettre en place pour vous ?",
+  placeholder,
   onDraggingChange,
   quiet = false,
   dropWithin,
@@ -247,6 +250,8 @@ export function Composer({
   /** Fichiers survolés : la page couvre sa zone de dépôt, comme celle de OneApp. */
   onDraggingChange?: (dragging: boolean) => void;
 }) {
+  const t = useT();
+  const c = t.agent.composer;
   const send = useAgents((state) => state.send);
   const cancel = useAgents((state) => state.cancel);
   const unqueue = useAgents((state) => state.unqueue);
@@ -390,7 +395,7 @@ export function Composer({
             };
           }),
         )
-        .catch((error) => failure("Fichier non joint", error))
+        .catch((error) => failure(messages().agent.composer.notAttached, error))
         .finally(() => setPendingAttachments((count) => count - 1));
     },
     [conversationId, update],
@@ -431,9 +436,9 @@ export function Composer({
 
   const triggers = useMemo<MentionTrigger[]>(
     () =>
-      TRIGGERS.map(({ char, label, kind }) => ({
+      TRIGGERS.map(({ char, kind }) => ({
         char,
-        label,
+        label: c.triggers[kind],
         load: async (query) => {
           try {
             const found = await loadComposerReferences(cwd, conversation.provider, kind, query);
@@ -448,12 +453,12 @@ export function Composer({
             });
           } catch (error) {
             // Comme dans OneApp, la cause de l’échec part en notification ; la liste dit seulement de réessayer.
-            failure("Recherche de ressources", error);
+            failure(c.searchFailed, error);
             throw error;
           }
         },
       })),
-    [cwd, conversation.provider],
+    [cwd, conversation.provider, c],
   );
 
   // Pendant une réponse, comme dans OneApp : Entrée envoie tout de suite, ⌘/Ctrl+Entrée met le message en file.
@@ -495,7 +500,7 @@ export function Composer({
       await delivery;
     } catch (error) {
       update(conversationId, (now) => mergeIntoDraft({ ...current, text, references }, now));
-      failure("Message non envoyé", error);
+      failure(messages().agent.transcript.notSent, error);
     }
   };
 
@@ -504,45 +509,39 @@ export function Composer({
   const removeAttachment = (path: string) =>
     patch(conversationId, { attachments: draft.attachments.filter((item) => item.path !== path) });
   const dictating =
-    dictation === "listening"
-      ? partial || "Je vous écoute…"
-      : dictation === "transcribing"
-        ? "Transcription…"
-        : undefined;
+    dictation === "listening" ? partial || c.listening : dictation === "transcribing" ? c.transcribing : undefined;
 
   return (
     <>
       {draftsLoadError ? (
-        <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void retryDrafts() }}>
-          Les brouillons n’ont pas pu être chargés. Réessayez avant de saisir un message.
+        <Alert tone="danger" action={{ label: t.common.retry, onPress: () => void retryDrafts() }}>
+          {c.draftsNotLoaded}
         </Alert>
       ) : draftUnreadable ? (
-        <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void retryDrafts() }}>
-          Le brouillon enregistré de cette conversation est illisible.{" "}
+        <Alert tone="danger" action={{ label: t.common.retry, onPress: () => void retryDrafts() }}>
+          {c.draftUnreadable}{" "}
           <Link
-            onPress={() =>
-              void discardUnreadable(conversationId).catch((error) => failure("Brouillon non supprimé", error))
-            }
+            onPress={() => void discardUnreadable(conversationId).catch((error) => failure(c.draftNotDeleted, error))}
           >
-            Supprimer le brouillon
+            {c.deleteDraft}
           </Link>
         </Alert>
       ) : null}
       <WatchLines conversationId={conversationId} />
       <ChatComposer
         ref={composer}
-        label={`Message à ${conversation.title}`}
+        label={c.messageTo(conversation.title)}
         value={live.text}
         references={live.mentions}
         onChange={type}
         onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
-        placeholder={dictating ?? (conversation.turns.length ? "Répondre à l’agent…" : placeholder)}
+        placeholder={dictating ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder))}
         runningPlaceholder={dictating}
         triggers={triggers}
         isRunning={responding}
         onStop={() => void cancel(conversationId)}
         canResume={canResume}
-        onResume={() => void retry(conversationId).catch((error) => failure("Message non envoyé", error))}
+        onResume={() => void retry(conversationId).catch((error) => failure(t.agent.transcript.notSent, error))}
         isPending={attaching}
         isDisabled={locked}
         hasAttachments={pieces > 0}
@@ -554,7 +553,7 @@ export function Composer({
               ...previous.pastes,
               {
                 id: crypto.randomUUID(),
-                title: `Texte collé ${previous.pastes.filter((item) => item.title.startsWith("Texte collé")).length + 1}`,
+                title: pasteTitle(previous.pastes.filter((item) => isPasteTitle(item.title)).length + 1),
                 text: pasted,
               },
             ],
@@ -569,12 +568,12 @@ export function Composer({
               try {
                 editQueued(conversationId, item.id, text);
               } catch (error) {
-                failure("Message non modifié", error);
+                failure(c.notEdited, error);
               }
             }}
             onRemove={(item) => unqueue(conversationId, item.id)}
             onSendNow={(item) =>
-              void sendQueuedNow(conversationId, item.id).catch((error) => failure("Message non envoyé", error))
+              void sendQueuedNow(conversationId, item.id).catch((error) => failure(t.agent.transcript.notSent, error))
             }
             onReorder={(ids) => reorderQueued(conversationId, ids)}
           />
