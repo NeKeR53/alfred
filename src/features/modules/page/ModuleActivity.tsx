@@ -20,8 +20,7 @@ import type { ModuleSummary } from "../../../lib/types";
 import { useRetain } from "../../../shell/domainStore";
 import { automationActions, setAutomationEnabled } from "../../activity/actions";
 import { openActivity } from "../../activity/open";
-import { relativeTime } from "../../activity/track";
-import { useNow } from "../../activity/useNow";
+import { when } from "../../automations/ModuleAutomations";
 import type { Automation } from "../../automations/model";
 import { automationsStore, useAutomations } from "../../automations/store";
 import { useJobsSection } from "../../jobs/ModuleJobs";
@@ -114,11 +113,11 @@ export async function chooseCadence(item: ScheduleItem, next: Cadence | null): P
 }
 
 /** Dernière exécution, en clair. */
-function lastRun(t: Labels, automation: Automation, now: number): string {
+function lastRun(t: Labels, automation: Automation): string {
   if (automation.running) return t.running;
   if (!automation.lastRunAt) return t.never;
-  const when = relativeTime(new Date(automation.lastRunAt).getTime(), now);
-  return automation.lastStatus === "error" ? t.failed(when, automation.lastError ?? "") : t.succeeded(when);
+  const at = when(automation.lastRunAt);
+  return automation.lastStatus === "error" ? t.failed(at, automation.lastError ?? "") : t.succeeded(at);
 }
 
 /** Section d’une planification : la pause, le rythme, la dernière exécution, et les actions de la page Activité. */
@@ -128,7 +127,6 @@ function scheduleSection(
   automation: Automation | undefined,
   item: ScheduleItem | undefined,
   pending: string | null,
-  now: number,
 ): SettingsSection {
   const declared: Cadence = {
     everyMinutes: declaration.everyMinutes ?? null,
@@ -147,7 +145,7 @@ function scheduleSection(
     };
   const current: Cadence = { everyMinutes: item.everyMinutes, everySeconds: item.everySeconds, at: item.at };
   const moduleCadence = item.declared ?? current;
-  const next = automation.nextRunAt ? relativeTime(new Date(automation.nextRunAt).getTime(), now) : null;
+  const next = automation.nextRunAt ? when(automation.nextRunAt) : null;
   const settings: Setting[] = [
     {
       id: "active",
@@ -170,7 +168,7 @@ function scheduleSection(
     ...(item.declared
       ? [{ id: "planned", type: "info" as const, label: t.planned, value: capitalized(cadence(item.declared)) }]
       : []),
-    { id: "last", type: "info", label: t.lastRun, value: lastRun(t, automation, now) },
+    { id: "last", type: "info", label: t.lastRun, value: lastRun(t, automation) },
     ...(automation.problem
       ? [{ id: "problem", type: "info" as const, label: t.toFix, value: automation.problem }]
       : []),
@@ -193,7 +191,6 @@ function webhookSection(
   declaration: ModuleSummary["webhooks"][number],
   automation: Automation | undefined,
   pending: string | null,
-  now: number,
 ): SettingsSection {
   const title = declaration.description || declaration.id;
   if (!automation)
@@ -209,7 +206,7 @@ function webhookSection(
       openJournal: () => openActivity({ history: automation.journal }),
     }).filter((action) => action.id !== "module"),
     settings: [
-      { id: "last", type: "info", label: t.lastCall, value: lastRun(t, automation, now) },
+      { id: "last", type: "info", label: t.lastCall, value: lastRun(t, automation) },
       { id: "url", type: "info", label: t.address, value: automation.url ?? serverStopped },
       ...(automation.problem
         ? [{ id: "problem", type: "info" as const, label: t.toFix, value: automation.problem }]
@@ -219,7 +216,7 @@ function webhookSection(
 }
 
 /** Valeurs que le module fait relire : l’âge maximal de chacune, et où en est sa relecture. */
-function useStatesSection(module: string, t: Labels, now: number): SettingsSection | null {
+function useStatesSection(module: string, t: Labels): SettingsSection | null {
   useRetain(statesStore);
   const data = statesStore.useStore((state) => state.data);
   const declared = (data?.freshness ?? []).filter((row) => row.module === module);
@@ -237,7 +234,7 @@ function useStatesSection(module: string, t: Labels, now: number): SettingsSecti
         : failed?.lastError
           ? failed.lastError
           : last
-            ? t.stateRead(relativeTime(last, now))
+            ? t.stateRead(when(new Date(last).toISOString()))
             : t.stateIdle;
       return {
         id: `state:${row.state}`,
@@ -274,8 +271,7 @@ export function useModuleActivitySections(module: ModuleSummary): SettingsSectio
   const t = labels.modules.creation.activity;
   const { automations, data, error } = useAutomations(module.id);
   const jobs = useJobsSection(module.id);
-  const now = useNow();
-  const states = useStatesSection(module.id, t, now);
+  const states = useStatesSection(module.id, t);
   const pending = error ? labels.automations.notRead(error) : null;
   const find = (key: string) => automations?.find((automation) => automation.key === key);
   const sections: SettingsSection[] = [
@@ -286,7 +282,6 @@ export function useModuleActivitySections(module: ModuleSummary): SettingsSectio
         find(`schedule:${module.id}/${declaration.id}`),
         data?.schedules.find((item) => item.module === module.id && item.id === declaration.id),
         pending,
-        now,
       ),
     ),
     ...module.webhooks.map((declaration) =>
@@ -296,15 +291,14 @@ export function useModuleActivitySections(module: ModuleSummary): SettingsSectio
         declaration,
         find(`webhook:${module.id}/${declaration.id}`),
         pending,
-        now,
       ),
     ),
     ...(states ? [states] : []),
     ...(jobs ? [withoutNeutralTags(jobs)] : []),
   ];
   const overview: SettingsSection = {
+    // Sans titre : la section porte celui de la rubrique, « Activité ».
     id: "activity",
-    title: t.overview,
     ...(sections.length === 0 ? { emptyMessage: t.nothing } : {}),
     settings:
       sections.length === 0

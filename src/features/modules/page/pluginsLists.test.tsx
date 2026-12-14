@@ -230,7 +230,7 @@ it("un clic sur un module ouvre sa fiche dans le panneau de droite ; la liste re
   await user.click(await screen.findByRole("row", { name: /Factures PDF/ }));
   const panel = await screen.findByRole("complementary", { name: "Détail" }, { timeout: 5000 });
   expect(await within(panel).findByRole("heading", { name: "Factures PDF" }, { timeout: 5000 })).toBeInTheDocument();
-  for (const label of ["Pages", "Fonctions", "Automatisations", "Skills", "Version"])
+  for (const label of ["Pages", "Fonctions", "Activité", "Skills", "Version"])
     expect(within(panel).getByRole("button", { name: label })).toBeInTheDocument();
   // Les actions du module en tête du panneau.
   expect(within(panel).getByRole("group", { name: "Actions sur Factures PDF" })).toBeInTheDocument();

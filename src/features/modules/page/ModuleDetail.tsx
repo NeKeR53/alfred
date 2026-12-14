@@ -43,21 +43,31 @@ function Detail({ module, overview }: { module: ModuleSummary; overview: ModuleO
   const hasTests = own.some((fn) => (fn.tests ?? []).length > 0);
   const [verifying, setVerifying] = useState(false);
 
-  const entries: Array<{ section: SettingsSection; title: string; collapsed: boolean }> = categories.flatMap(
-    (category) => [
+  const entries: Array<{ section: SettingsSection; title: string; category: string; collapsed: boolean }> =
+    categories.flatMap((category) => [
       ...category.sections.map((section) => ({
         section,
         title: category.label,
+        category: category.id,
         collapsed: COLLAPSED.has(category.id),
       })),
-      ...(category.id === "skills" && cli ? [{ section: cli, title: cli.title ?? "", collapsed: false }] : []),
-    ],
-  );
-  const sections = toDetail(entries).map((section, index) => ({
-    ...section,
-    id: `${index}:${section.id}`,
-    ...(entries[index]?.collapsed ? { defaultCollapsed: true } : {}),
-  }));
+      ...(category.id === "skills" && cli
+        ? [{ section: cli, title: cli.title ?? "", category: category.id, collapsed: false }]
+        : []),
+    ]);
+  // Un identifiant stable par section (rubrique et section) : une section qui arrive après une lecture ne décale pas
+  // les autres, qui gardent leur repli.
+  const seen = new Map<string, number>();
+  const sections = toDetail(entries).map((section, index) => {
+    const base = `${entries[index]?.category ?? ""}:${section.id}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return {
+      ...section,
+      id: count ? `${base}#${count}` : base,
+      ...(entries[index]?.collapsed ? { defaultCollapsed: true } : {}),
+    };
+  });
 
   const where = overview
     ? overview.origin?.kind === "marketplace"

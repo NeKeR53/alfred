@@ -112,8 +112,8 @@ it("montre ce que le module lance et règle la pause, le rythme et l’âge des 
   const section = await screen.findByRole("region", { name: "Relance des impayés" });
   const active = await within(section).findByRole("switch", { name: "Active" });
   expect(active).toBeChecked();
-  expect(within(section).getByText(/Prochaine exécution dans 12 minutes/)).toBeInTheDocument();
-  expect(within(section).getByText(/Réussie, il y a 3 minutes/)).toBeInTheDocument();
+  expect(within(section).getByText(/^Prochaine exécution : .*\d\d:\d\d\.$/)).toBeInTheDocument();
+  expect(within(section).getByText(/^Réussie, .*\d\d:\d\d$/)).toBeInTheDocument();
   expect(within(section).getByText("Celui du module : toutes les 15 minutes")).toBeInTheDocument();
 
   // Toutes les heures au lieu de tous les quarts d’heure : gardé par le cœur, sans réécrire le module.
