@@ -123,6 +123,14 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 - `webhooks[].function`, `schedules[].function` : identifiant d’une fonction **du même module**, sans préfixe.
 - `schedules` : `everyMinutes` (au moins 1), `everySeconds` (au moins 5) **ou** `at` (« HH:MM », heure locale, une fois par jour), un seul des trois ; `input` est passé à la fonction (`{}` par défaut).
 
+### Outils en ligne de commande : le champ `cli`
+
+```json
+"cli": { "gws": { "command": "gws", "version": ">=0.4", "install": { "mac": "brew install gws", "windows": "winget install gws" }, "allow": ["gmail", "drive"] } }
+```
+
+Les programmes du poste dont le module dépend ; ses pages les appellent par `cli("gws", [...])` (SDK.md, section 16). `command` : le nom du programme, sans chemin (par défaut la clé). `version` : `>=0.4`, `^1.2`, `~1.2` ou `1.2.3`, comparée à `--version`. `install` (`mac`, `windows`, `linux`) : montrée et copiée dans les Réglages du module, jamais lancée. `allow` (facultatif) : les premiers arguments permis. Les Réglages du module montrent chaque outil (trouvé ou non, version) ; l’utilisateur y choisit le programme s’il n’est pas trouvé, gardé par Alfred, pas dans `module.json`. `check` signale dans `cliProblems` un outil introuvable ou trop vieux, sans bloquer. L’agent d’une conversation du module lance ces outils (bornés à `allow`) sans demande, et nulle part ailleurs. Un skill déclare les siens dans `alfred.skill.json`, même forme : ils s’ajoutent au module.
+
 ### Module au-dessus d’un skill : le champ `skill`
 
 `"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Une page faite à partir du skill va dans ce module (`place_page --skill <nom>`), jamais dans un module à part.
@@ -149,6 +157,7 @@ Pour préciser une fonction (entrée JSON, `effect`, tests), décris-la dans `sk
 - `"kernel": true` (python seulement) : le script définit `def main(input):` et tourne dans le noyau Python du module qui s’appuie sur le skill, au lieu d’un processus neuf par appel (moins d’une milliseconde au lieu de 40 environ). Même environnement uv, mêmes accès (`import alfred`, comptes du module), le dossier du skill comme dossier de travail ; ses fichiers voisins s’importent. Un script changé est relu au prochain appel. Le script garde un bloc `if __name__ == "__main__":` qui lit le JSON de stdin et écrit `main(...)` sur stdout : hors d’Alfred, le skill le lance seul. `check` signale un script sans ce bloc dans `skillWarnings`, sans bloquer.
 - `python` : comme dans `module.json` ; ignoré si le module a le sien.
 - `needs` : les services du skill. Chacun devient un client du module (`clients`), sauf si le module en déclare déjà un de cet `id`.
+- `cli` : les outils en ligne de commande du skill, forme de `module.json` ; un outil du module de même nom passe avant.
 
 Rien de cela ne s’écrit dans `module.json` : Alfred l’ajoute à la lecture. Une fonction du module de même `id` passe avant celle du skill. Un script ne reçoit aucun secret : il joint ses services par `import alfred`, avec les comptes du module. `check` signale dans `structure` un skill absent, un `alfred.skill.json` illisible, un champ inconnu ou une fonction refusée (`file` hors du dossier du skill, `runtime` absent). Un skill dont un module se sert ne peut pas être retiré.
 

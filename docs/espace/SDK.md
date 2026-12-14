@@ -1734,6 +1734,29 @@ export async function versionDePandoc() {
 }
 ```
 
+### Outils déclarés par le module : `cli`
+
+Un module qui dépend d’un outil en ligne de commande (`gws`, `gh`, `az`) le déclare dans `"cli"` de son `module.json` (guide `module-json`), ou son skill dans `alfred.skill.json`. Ses pages l’appellent alors directement, sans fonction ni accord à demander :
+
+```ts
+cli(name: string, args?: string[], options?: { stdin?: string; json?: boolean; timeout?: number }):
+  Promise<{ code: number | null; stdout: string; stderr: string }>;
+// avec json: true, la sortie standard lue comme du JSON
+```
+
+- `name` : la clé de `"cli"`, jamais un autre programme. Alfred trouve le programme (PATH de connexion, dossiers usuels, ou celui que l’utilisateur a choisi dans les Réglages du module). Sans shell : `args` passent tels quels. Avec `allow`, le premier argument doit en faire partie.
+- Un code non nul ne rejette pas la promesse, sauf avec `json: true` (message : la dernière ligne de stderr). Rejet aussi : outil non déclaré ou introuvable (avec sa commande d’installation), commande hors `allow`, délai dépassé (60 s par défaut, 600 au plus).
+- Environnement réduit, sans secret : l’outil garde sa propre connexion (son dossier de configuration, sous `HOME`). Lancé dans le dossier du module. Chaque appel va au journal (`kind: "cli"`).
+- Un appel qui lit un service suit les règles des lectures (section 3) : jamais à l’ouverture de la page, dans un état partagé ou sur un geste.
+
+```ts
+import { cli } from "@alfred/sdk";
+
+export async function derniersCourriels() {
+  return cli<{ messages: { id: string; subject: string }[] }>("gws", ["gmail", "list", "--max", "10", "--json"], { json: true });
+}
+```
+
 ## 17. Données partagées en équipe : `sync`
 
 Pour que les membres d’une équipe travaillent sur les mêmes lignes, chacun chez soi (un carnet de contacts, un suivi de commandes), nomme les tables à partager dans `module.json` :

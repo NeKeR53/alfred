@@ -872,6 +872,9 @@ export async function handleFrameRequest(
       return invoke("frame.channels.write", { ...pick(params, ["channel", "text", "data"]), subject });
     case "channels.close":
       return invoke("frame.channels.close", { ...pick(params, ["channel"]), subject });
+    // Outils en ligne de commande du module : sans shell, seulement ceux qu’il déclare (`module_cli`).
+    case "cli.run":
+      return invoke("frame.cli.run", { ...pick(params, ["name", "args", "stdin", "json", "timeout"]), subject });
     // Noyau Python du module : objets créés et appelés par la page, libérés quand son cadre se ferme (`holder`).
     case "python.create":
       return invoke("frame.python.create", {

@@ -108,6 +108,9 @@ pub struct StartOptions {
     /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
     pub skill_scripts: Vec<String>,
+    /// Outils en ligne de commande du module de la conversation (`gws gmail`) : lancés sans demande.
+    #[serde(skip)]
+    pub cli_commands: Vec<String>,
     /// Conversation d’une page d’un module bâti sur un skill : ses consignes donnent le skill
     /// (`skill_modules::page_guide`), et le harnais ne charge pas le guide de l’espace (AGENTS.md, CLAUDE.md) de son
     /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
@@ -189,6 +192,7 @@ impl StartOptions {
             .map(|(_, dir)| dir.to_string_lossy().to_string())
             .collect();
         self.skill_scripts = crate::skill_modules::agent_skill_scripts(&space.root, &manifest);
+        self.cli_commands = crate::module_cli::agent_commands(state, &space, &manifest);
         self.work_dirs = crate::folders::list(state, module)
             .unwrap_or_default()
             .into_iter()

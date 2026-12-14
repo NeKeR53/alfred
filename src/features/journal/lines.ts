@@ -33,6 +33,7 @@ export const JOURNAL_KINDS = [
   "job",
   "sync",
   "python",
+  "cli",
   "git",
   "module",
   "event",

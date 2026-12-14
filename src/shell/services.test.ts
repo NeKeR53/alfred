@@ -12,7 +12,7 @@ vi.mock("../lib/native", async (original) => ({
 
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
 
-const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource } = await import("./services");
+const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource, withinHidden } = await import("./services");
 const { useShell } = await import("./store");
 
 describe("demande d’accord", () => {
@@ -46,15 +46,26 @@ describe("capture demandée par l’agent", () => {
     expect(calls.map((call) => call.command)).toEqual(["ui.claim"]);
   });
 
-  it("échoue tout de suite dans une fenêtre masquée, au lieu d’attendre le délai du cœur", async () => {
+  it("dans une fenêtre masquée, laisse passer une fenêtre visible, puis essaie quand même", async () => {
     vi.useFakeTimers();
     calls.length = 0;
     const claimed = claimCapture("r2", () => true);
     await vi.advanceTimersByTimeAsync(1500);
-    expect(await claimed).toBe(false);
+    expect(await claimed).toBe(true);
     vi.useRealTimers();
-    expect(calls.map((call) => call.command)).toEqual(["ui.claim", "ui.resolve"]);
-    expect(calls[1]?.args).toEqual({ requestId: "r2", error: HIDDEN_WINDOW });
+    expect(calls.map((call) => call.command)).toEqual(["ui.claim"]);
+  });
+
+  it("borne la capture d’une fenêtre masquée, au lieu d’attendre le délai du cœur", async () => {
+    vi.useFakeTimers();
+    const never = new Promise<string>(() => undefined);
+    const hidden = withinHidden(never, 12_000, () => true);
+    const failed = expect(hidden).rejects.toThrow(HIDDEN_WINDOW);
+    await vi.advanceTimersByTimeAsync(12_000);
+    await failed;
+    vi.useRealTimers();
+    expect(await withinHidden(Promise.resolve("image"), 12_000, () => true)).toBe("image");
+    expect(await withinHidden(Promise.resolve("image"), 1, () => false)).toBe("image");
   });
 
   it("laisse la demande à une autre fenêtre qui l’a prise", async () => {

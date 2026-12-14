@@ -108,6 +108,10 @@ pub struct ModuleManifest {
     /// fonctions. L’agent d’une page ne voit que `skill` et ces skills-là (`skill_modules::agent_skills`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Outils en ligne de commande dont le module dépend, que ses pages appellent (`module_cli`). Ceux du skill du
+    /// module s’y ajoutent à la lecture.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cli: std::collections::BTreeMap<String, crate::module_cli::CliDecl>,
     /// Ce que le skill a ajouté en mémoire ; jamais écrit.
     #[serde(skip)]
     pub skill_link: Option<crate::skill_modules::SkillLink>,
@@ -1954,6 +1958,12 @@ impl Space {
             }
             for message in crate::skill_modules::problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });
+            }
+            let from_skill = |tool: &String| module.skill_link.as_ref().is_some_and(|link| link.cli.contains(tool));
+            for (tool, decl) in module.cli.iter().filter(|(tool, _)| !from_skill(tool)) {
+                for message in crate::module_cli::declaration_problems("module.json", tool, decl) {
+                    problems.push(Problem { module: module.id.clone(), message });
+                }
             }
             for message in crate::module_agent::problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });

@@ -105,6 +105,22 @@ export interface GrantedFolder {
   grantedBy: "user" | "agent";
 }
 
+/** Outil en ligne de commande d’un module (`module_cli.rs`) : trouvé ou non sur ce poste, et sa version. */
+export interface ModuleCli {
+  name: string;
+  command: string;
+  path: string | null;
+  /** Le programme a été choisi par l’utilisateur. */
+  chosen: boolean;
+  version: string | null;
+  expected: string | null;
+  state: "ok" | "missing" | "outdated" | "unknownVersion";
+  /** Commande d’installation pour ce système ; Alfred ne la lance jamais. */
+  install: string | null;
+  allow: string[];
+  fromSkill: boolean;
+}
+
 /** Environnement Python d’un module. */
 export interface PythonEnv {
   module: string;
@@ -147,7 +163,8 @@ export type ModulesPart =
   | "catalog"
   | "accounts"
   | "python"
-  | "folders";
+  | "folders"
+  | "cli";
 
 interface ModulesState {
   /** `undefined` avant la première lecture. */
@@ -161,6 +178,8 @@ interface ModulesState {
   python: PythonEnv[];
   /** Dossiers accordés, par module, pour les fiches ouvertes. */
   folders: Record<string, GrantedFolder[]>;
+  /** Outils en ligne de commande, par module, pour les fiches ouvertes. Lus à l’ouverture (chacun lance `--version`). */
+  cli: Record<string, ModuleCli[]>;
   /** Lecture en cours, avec des données déjà là. */
   loading: boolean;
   /** Dernier échec de lecture, ou `undefined` ; les parties lues restent affichées. */
@@ -179,6 +198,8 @@ interface ModulesState {
   loadCatalog: () => Promise<void>;
   /** Lit les dossiers accordés à un module (fiche ouverte) ; relus ensuite avec le reste. */
   loadFolders: (module: string) => Promise<void>;
+  /** Lit l’état des outils en ligne de commande d’un module (fiche ouverte). */
+  loadCli: (module: string) => Promise<void>;
   addMarketplace: (url: string) => Promise<Marketplace>;
   removeMarketplace: (id: string) => Promise<void>;
 }
@@ -207,6 +228,8 @@ export const moduleActions = {
   revokeFolder: (module: string, folder: string) => invoke("folders.revoke", { module, folder }),
   /** Dossier choisi par l’utilisateur dans le sélecteur du système : c’est son accord. */
   grantFolder: (module: string, path: string) => invoke<GrantedFolder>("folders.grant", { module, path }),
+  /** Programme d’un outil choisi par l’utilisateur dans le sélecteur du système, ou `null` pour l’oublier. */
+  chooseCli: (module: string, name: string, path: string | null) => invoke("cli.choose", { module, name, path }),
   testAccount: (client: string, instance?: string) => testClient(client, instance),
   deleteAccount: (client: string, instance?: string) =>
     instance ? deleteInstance(client, instance) : deleteClient(client),
@@ -227,6 +250,7 @@ const ORDER: ModulesPart[] = [
   "publications",
   "python",
   "folders",
+  "cli",
 ];
 
 /** Les échecs après la lecture d’une partie, et celui à montrer. */
@@ -317,6 +341,7 @@ export const useModules = create<ModulesState>((set, get) => ({
   accounts: undefined,
   python: [],
   folders: {},
+  cli: {},
   loading: false,
   error: undefined,
   failures: {},
@@ -383,6 +408,17 @@ export const useModules = create<ModulesState>((set, get) => ({
       (await readPart("marketplaces", request, marketplaceApi.list, (list) => ({ marketplaces: list }))) ??
       get().marketplaces;
     if (marketplaces) await readCatalog(marketplaces, request);
+  },
+
+  async loadCli(module) {
+    try {
+      const tools = await invoke<ModuleCli[]>("cli.list", { module });
+      set((state) => ({ cli: { ...state.cli, [module]: tools }, ...withFailure(state.failures, "cli", undefined) }));
+    } catch (failure) {
+      // Les outils connus restent ; l’échec se voit.
+      const text = errorMessage(failure);
+      set((state) => withFailure(state.failures, "cli", text));
+    }
   },
 
   async loadFolders(module) {
@@ -519,6 +555,7 @@ function forgetModules() {
     accounts: undefined,
     python: [],
     folders: {},
+    cli: {},
     loading: false,
     error: undefined,
     failures: {},

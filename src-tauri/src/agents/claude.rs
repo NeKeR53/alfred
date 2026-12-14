@@ -847,7 +847,11 @@ impl Claude {
             one_shot: options.one_shot,
             json_schema: options.output_schema.clone(),
             sandbox: options.autonomy == Autonomy::Workspace,
-            skill_commands: crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            skill_commands: [
+                crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+                crate::skills::prefix_commands(&options.cli_commands),
+            ]
+            .concat(),
             without_project: options.without_space_guide,
             without_skills: options.page_skills_only,
             read_dirs: options.skill_dirs.clone(),

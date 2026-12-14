@@ -62,6 +62,8 @@ export interface FrameLogQuery {
   module?: string | null;
   levels?: FrameLogLevel[] | null;
   limit?: number | null;
+  /** Seulement les lignes écrites à partir de cet instant (ms depuis 1970) : `verify` ne lit que son propre essai. */
+  since?: number | null;
 }
 
 /** Dernières lignes, les plus récentes à la fin, filtrées par page, module et niveau. */
@@ -71,6 +73,7 @@ export function readFrameLogs(query: FrameLogQuery): FrameLogEntry[] {
     .filter(([page]) => (!query.page || page === query.page) && (!query.module || page.startsWith(`${query.module}/`)))
     .flatMap(([, list]) => list)
     .filter((entry) => !query.levels?.length || query.levels.includes(entry.level))
+    .filter((entry) => typeof query.since !== "number" || entry.at >= query.since)
     .sort((a, b) => a.at - b.at);
   return entries.slice(-limit);
 }

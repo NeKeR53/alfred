@@ -53,6 +53,8 @@ pub struct SkillLink {
     /// Fonctions qu’Alfred a déduites des scripts du skill, sans description écrite : elles reçoivent `args` comme
     /// arguments de la ligne de commande et `stdin` comme entrée standard, comme on lance le script à la main.
     pub inferred: std::collections::BTreeSet<String>,
+    /// Outils en ligne de commande ajoutés au module (`cli` de `alfred.skill.json`).
+    pub cli: Vec<String>,
 }
 
 impl SkillLink {
@@ -69,6 +71,7 @@ struct SkillManifest {
     functions: Vec<SkillFunction>,
     python: PythonDecl,
     needs: Vec<SkillNeed>,
+    cli: BTreeMap<String, crate::module_cli::CliDecl>,
     #[serde(flatten)]
     unknown: serde_json::Map<String, Value>,
 }
@@ -163,6 +166,24 @@ pub fn page_guide(space: &Space, module: &str, functions: &[String]) -> Option<S
             "Fonctions d’Alfred offertes, et elles seules (toute autre est refusée) :\n{}\nAppelle-en une, dans tous les terminaux (sh, PowerShell, cmd) : `alfred call {first} --champ \"valeur\"` (une option par champ). `alfred run` en enchaîne plusieurs. Ne lance pas les scripts d’un skill toi-même : Alfred joint les comptes du module, demande l’accord avant une écriture et note l’appel au journal.",
             lines.join("\n")
         ),
+    };
+    // Outils en ligne de commande du module (`cli`) : l’agent les lance lui-même, bornés à `allow`.
+    let cli: Vec<String> = manifest
+        .cli
+        .iter()
+        .map(|(name, decl)| {
+            let program = decl.program(name);
+            if decl.allow.is_empty() {
+                format!("`{program} …`")
+            } else {
+                decl.allow.iter().map(|first| format!("`{program} {first} …`")).collect::<Vec<_>>().join(", ")
+            }
+        })
+        .collect();
+    let tools = if cli.is_empty() {
+        tools
+    } else {
+        format!("{tools}\n\nOutils en ligne de commande du module, que tu lances toi-même sans demande, sans enchaînement ni redirection : {}.", cli.join(", "))
     };
     Some(format!(
         "Skills de ce module, et eux seuls : {}. Aucun autre skill n’est à ta disposition.\n\n{}\n\n{tools}\n\nRègle : réponds avec ces skills et ces fonctions. Ne cherche aucun guide général (ni AGENTS.md, ni CLAUDE.md, ni `alfred guide`), ne lance ni `alfred check` ni `alfred verify`, n’explore pas l’espace de travail. Seule exception : l’utilisateur te demande de modifier le module lui-même.",
@@ -292,7 +313,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     };
     for field in declared.unknown.keys() {
         link.problems.push(format!(
-            "{SKILL_MANIFEST} du skill « {name} » : champ inconnu « {field} » (attendus : functions, python, needs)."
+            "{SKILL_MANIFEST} du skill « {name} » : champ inconnu « {field} » (attendus : functions, python, needs, cli)."
         ));
     }
     for SkillFunction { mut decl, file } in declared.functions {
@@ -335,6 +356,13 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
         manifest.functions.push(decl);
     }
     infer_functions(&name, &dir, manifest, &mut link);
+    for (tool, decl) in declared.cli {
+        if !manifest.cli.contains_key(&tool) {
+            link.problems.extend(crate::module_cli::declaration_problems(&format!("Skill « {name} »"), &tool, &decl));
+            link.cli.push(tool.clone());
+            manifest.cli.insert(tool, decl);
+        }
+    }
     for need in declared.needs {
         if !valid_id(&need.id) {
             link.problems.push(format!("Skill « {name} » : identifiant de besoin invalide « {} ».", need.id));
@@ -362,6 +390,7 @@ pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifes
     let mut written = manifest.clone();
     written.functions.retain(|function| !link.files.contains_key(&function.id));
     written.clients.retain(|client| !link.clients.contains(&client.id));
+    written.cli.retain(|tool, _| !link.cli.contains(tool));
     if link.python {
         written.python = PythonDecl::default();
     }

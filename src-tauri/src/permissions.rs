@@ -65,8 +65,13 @@ fn is_granted(state: &AppState, space: &str, key: &str, resource: &str) -> AppRe
     app_db::is_granted(&db, space, key, resource)
 }
 
+/// Refus de l’utilisateur (ou question restée sans réponse) : `detail.refused` le distingue d’une panne, pour que la
+/// page ne le compte pas comme une erreur d’exécution.
 fn refused(subject: &Subject, label: &str) -> AppError {
-    AppError::new(format!("Accès refusé : {} n’a pas le droit d’utiliser {label}.", subject.reference))
+    AppError::with_detail(
+        format!("Accès refusé : {} n’a pas le droit d’utiliser {label}.", subject.reference),
+        json!({ "refused": true }),
+    )
 }
 
 /// Vérifie que `subject` a accès à `resource` (par exemple `client:jira`) ; sinon pose la question à l’utilisateur
