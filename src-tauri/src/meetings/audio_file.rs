@@ -38,6 +38,26 @@ pub fn read_range(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String>
     Ok(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect())
 }
 
+/// Lit les échantillons `[start, end)` d’une piste (`channel` 0 : micro, 1 : son du système) des pistes d’un
+/// enregistrement (`tracks.wav` : stéréo 16 bits, en-tête de 44 octets), même en cours d’écriture.
+pub fn read_channel(path: &Path, channel: usize, start: u64, end: u64) -> Result<Vec<f32>, String> {
+    let mut file = File::open(path).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
+    let end = end.min(track_samples(path));
+    if end <= start {
+        return Ok(Vec::new());
+    }
+    file.seek(SeekFrom::Start(HEADER + start * 4)).map_err(|error| error.to_string())?;
+    let mut bytes = vec![0u8; ((end - start) * 4) as usize];
+    file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
+    let at = channel.min(1) * 2;
+    Ok(bytes.chunks_exact(4).map(|b| f32::from(i16::from_le_bytes([b[at], b[at + 1]])) / 32_768.0).collect())
+}
+
+/// Nombre d’échantillons de chaque piste des pistes d’un enregistrement (`tracks.wav`) ; 0 sans fichier.
+pub fn track_samples(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|meta| meta.len().saturating_sub(HEADER) / 4).unwrap_or(0)
+}
+
 /// L’énergie (moyenne des carrés) du micro et du son du système, par images de `frame` échantillons, dans les pistes
 /// d’un enregistrement (`tracks.wav` : stéréo 16 bits, micro à gauche, son du système à droite, en-tête de 44 octets),
 /// à partir de l’image `first`. Seules les images complètes déjà écrites : le fichier peut être en cours d’écriture.
@@ -254,6 +274,14 @@ mod tests {
         assert_eq!(read_energies(&path, 1, 270).unwrap(), energies[1..].to_vec());
         assert!(read_energies(&path, 3, 270).unwrap().is_empty());
         assert!(read_energies(&dir.path().join("absent.wav"), 0, 270).unwrap().is_empty());
+        // Chaque piste se lit seule, échantillon par échantillon, même en cours d’écriture.
+        assert_eq!(track_samples(&path), 270 * 3 + 100);
+        let mic = read_channel(&path, 0, 260, 280).unwrap();
+        let system = read_channel(&path, 1, 260, 280).unwrap();
+        assert_eq!((mic.len(), system.len()), (20, 20));
+        assert!(mic[..10].iter().all(|v| (v - 0.5).abs() < 1e-3) && mic[10..].iter().all(|v| *v == 0.0), "{mic:?}");
+        assert!(system[..10].iter().all(|v| *v == 0.0) && system[10..].iter().all(|v| (v - 0.25).abs() < 1e-3), "{system:?}");
+        assert_eq!(read_channel(&path, 1, 900, 2_000).unwrap().len(), 10);
         writer.finalize().unwrap();
     }
 

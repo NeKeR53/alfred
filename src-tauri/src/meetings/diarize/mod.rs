@@ -139,10 +139,13 @@ impl Models {
         Ok(data.to_vec())
     }
 
-    /// `{"wav", "from", "to"}` : les fenêtres qui commencent entre `from` et `to` (secondes).
+    /// `{"wav", "from", "to", "channel"}` : les fenêtres qui commencent entre `from` et `to` (secondes). Sans
+    /// `channel`, `wav` est un son mono ; avec, `wav` sont les pistes d’un enregistrement (`tracks.wav`) et `channel` la
+    /// piste lue ([`MIC`] ou [`SYSTEM`]).
     fn answer(&self, args: &Value) -> AppResult<Value> {
         let wav = PathBuf::from(args["wav"].as_str().ok_or_else(|| AppError::new("wav manquant"))?);
         let (from, to) = (args["from"].as_f64().unwrap_or(0.0), args["to"].as_f64().unwrap_or(0.0));
+        let channel = args["channel"].as_u64().map(|c| c as usize);
         let mut starts = Vec::new();
         let mut start = (from / STEP).ceil() * STEP;
         while start < to {
@@ -153,7 +156,12 @@ impl Models {
             .iter()
             .map(|s| {
                 let first = (s * 16_000.0) as u64;
-                let mut samples = super::audio_file::read_range(&wav, first, first + WINDOW_SAMPLES as u64).map_err(model_error)?;
+                let last = first + WINDOW_SAMPLES as u64;
+                let mut samples = match channel {
+                    Some(channel) => super::audio_file::read_channel(&wav, channel, first, last),
+                    None => super::audio_file::read_range(&wav, first, last),
+                }
+                .map_err(model_error)?;
                 samples.resize(WINDOW_SAMPLES, 0.0);
                 Ok(samples)
             })
@@ -311,6 +319,120 @@ fn tracks_of(wav: &Path) -> PathBuf {
     wav.with_file_name("tracks.wav")
 }
 
+/// Piste du micro (à gauche) et du son du système (à droite) dans `tracks.wav`.
+pub const MIC: usize = 0;
+pub const SYSTEM: usize = 1;
+
+/// Les fenêtres qui commencent entre `from` et `upper` (secondes), par tranches de [`SPAN`] : `channel` absent, celles
+/// du son mono `wav` ; sinon celles d’une piste des pistes `wav`. `ask` calcule une tranche (le processus de
+/// diarisation, ou les modèles d’un test) ; `each` reçoit la fin de chaque tranche. Rend les fenêtres-locuteurs (source
+/// inconnue) et le nombre de fenêtres.
+fn windows_between(
+    ask: &mut dyn FnMut(&Value) -> AppResult<Value>,
+    wav: &Path,
+    channel: Option<usize>,
+    from: f64,
+    upper: f64,
+    each: &mut dyn FnMut(f64),
+) -> AppResult<(Vec<LocalSpeaker>, usize)> {
+    let (mut out, mut windows, mut from) = (Vec::new(), 0, from);
+    while from < upper {
+        let to = (from + SPAN).min(upper);
+        let mut args = json!({ "wav": wav, "from": from, "to": to });
+        if let Some(channel) = channel {
+            args["channel"] = json!(channel);
+        }
+        let reply = ask(&args)?;
+        windows += reply["windows"].as_array().map_or(0, Vec::len);
+        out.extend(locals_of(&reply));
+        each(to);
+        from = to;
+    }
+    Ok((out, windows))
+}
+
+/// Toutes les fenêtres d’un son, jusqu’à `upper` (secondes) : avec des pistes (`stereo`), celles du son du système
+/// d’abord, puis celles du micro s’il y a des voix dans la visio ; sinon celles du son mélangé `wav`. `progress` reçoit
+/// la part faite, de 0 à 1, sur un son de `duration` secondes.
+fn all_windows(
+    ask: &mut dyn FnMut(&Value) -> AppResult<Value>,
+    wav: &Path,
+    stereo: bool,
+    upper: f64,
+    duration: f64,
+    progress: &(dyn Fn(f32) + Send + Sync),
+) -> AppResult<(Vec<LocalSpeaker>, Tracks)> {
+    let share = |from: f32, part: f32| move |to: f64| progress(from + part * (to / duration.max(1e-9)).min(1.0) as f32);
+    if stereo {
+        let tracks = tracks_of(wav);
+        let (system, _) = windows_between(ask, &tracks, Some(SYSTEM), 0.0, upper, &mut share(0.0, 0.4))?;
+        if system_speaks(&system) {
+            let (mic, _) = windows_between(ask, &tracks, Some(MIC), 0.0, upper, &mut share(0.4, 0.6))?;
+            return Ok(join_tracks(mic, system));
+        }
+    }
+    let start = if stereo { 0.4 } else { 0.0 };
+    let (mono, _) = windows_between(ask, wav, None, 0.0, upper, &mut share(start, 1.0 - start))?;
+    Ok((mono, Tracks { stereo, ..Tracks::default() }))
+}
+
+/// Le son du système a des voix : au moins une de ses fenêtres-locuteurs a une empreinte. Sinon (réunion sans visio,
+/// son du système muet ou refusé), les voix se séparent sur le son mélangé, comme avant les pistes.
+pub fn system_speaks(system: &[LocalSpeaker]) -> bool {
+    system.iter().any(|local| local.embedding.is_some())
+}
+
+/// Ce que la séparation a vu des pistes, pour le journal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tracks {
+    /// Les pistes existent (enregistrement, pas import).
+    pub stereo: bool,
+    /// Les voix se séparent piste par piste : le son du système a des voix.
+    pub per_track: bool,
+    /// Fenêtres-locuteurs du micro, dont l’écho retiré, et du son du système.
+    pub mic: usize,
+    pub echoes: usize,
+    pub system: usize,
+}
+
+impl Tracks {
+    pub fn describe(&self) -> String {
+        if self.per_track {
+            format!(
+                "séparation par piste : micro {} fenêtres-locuteurs ({} écho retirées), son du système {}",
+                self.mic, self.echoes, self.system
+            )
+        } else if self.stereo {
+            "son mélangé (aucune voix dans le son du système)".to_string()
+        } else {
+            "son mélangé (pas de pistes)".to_string()
+        }
+    }
+}
+
+/// Les fenêtres des deux pistes réunies, sur le même axe du temps : chacune prend la source de sa piste (une voix du
+/// micro et une du son du système ne se regroupent jamais), et l’écho de la visio dans le micro est retiré
+/// ([`cluster::drop_echoes`]). Le micro se regroupe ensuite en autant de voix qu’il en entend : plusieurs personnes
+/// peuvent parler dans la salle.
+pub fn join_tracks(mut mic: Vec<LocalSpeaker>, mut system: Vec<LocalSpeaker>) -> (Vec<LocalSpeaker>, Tracks) {
+    mic.iter_mut().for_each(|local| local.source = Source::Mic);
+    system.iter_mut().for_each(|local| local.source = Source::System);
+    let echoes = cluster::drop_echoes(&mut mic, &system);
+    let tracks = Tracks { stereo: true, per_track: true, mic: mic.len(), echoes, system: system.len() };
+    mic.extend(system);
+    (mic, tracks)
+}
+
+/// Le nombre de locuteurs de chaque source, pour le journal : « micro 1, son du système 2 ».
+fn by_source(sources: &[Source]) -> String {
+    let count = |kind: Source| sources.iter().filter(|s| **s == kind).count();
+    let mut parts = vec![format!("micro {}", count(Source::Mic)), format!("son du système {}", count(Source::System))];
+    if count(Source::Unknown) > 0 {
+        parts.push(format!("inconnue {}", count(Source::Unknown)));
+    }
+    parts.join(", ")
+}
+
 /// Une séparation complète, avec ce qu’il faut pour le journal de la réunion.
 pub struct Separation {
     pub diarization: Diarization,
@@ -383,7 +505,7 @@ pub fn journal(dir: &Path, line: &str) {
 }
 
 /// La ligne du journal d’une séparation complète : locuteurs, temps de parole et source de chacun.
-fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_groups: Option<usize>, elapsed: std::time::Duration, levels: &str) {
+fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_groups: Option<usize>, elapsed: std::time::Duration, levels: &str, tracks: &Tracks) {
     let count = separation.diarization.embeddings.len();
     let mut speech = vec![0f64; count];
     for turn in &separation.diarization.turns {
@@ -397,12 +519,14 @@ fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_group
     journal(
         dir,
         &format!(
-            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. Pistes : {levels}. {}. Similarité des empreintes moyennes : {}",
+            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. {}, locuteurs par source : {}. Pistes : {levels}. {}. Similarité des empreintes moyennes : {}",
             separation.locals,
             separation.embeddings,
             separation.groups_before,
             max_groups.map_or("inconnu".to_string(), |m| m.to_string()),
             elapsed.as_secs_f64(),
+            tracks.describe(),
+            by_source(&separation.sources),
             speakers.join(" ; "),
             similarities(&separation.diarization.embeddings)
         ),
@@ -586,24 +710,20 @@ impl Diarizer for Local {
             }
             let started = std::time::Instant::now();
             let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
-            let mut locals = Vec::new();
-            let mut from = 0.0;
-            while from < (duration - WINDOW).max(0.0) + STEP {
-                let to = from + SPAN;
-                let state = self.state.clone();
-                let args = json!({ "wav": wav, "from": from, "to": to });
-                let reply = crate::blocking::run(move || call(&state, &args))?;
-                locals.extend(locals_of(&reply));
-                progress((to / duration).min(1.0) as f32);
-                from = to;
-            }
+            let upper = (duration - WINDOW).max(0.0) + STEP;
+            let state = self.state.clone();
+            let mut ask = |args: &Value| crate::blocking::run(|| call(&state, args));
+            let stereo = super::audio_file::track_samples(&tracks_of(wav)) > 0;
+            let (mut locals, tracks) = all_windows(&mut ask, wav, stereo, upper, duration, progress)?;
             let (wav, dir) = (wav.to_path_buf(), wav.parent().map(Path::to_path_buf).unwrap_or_default());
             Ok(crate::blocking::run(move || {
                 let energies = super::audio_file::read_energies(&tracks_of(&wav), 0, FRAME_SAMPLES).unwrap_or_default();
-                assign_sources(&mut locals, &energies);
+                if !tracks.per_track {
+                    assign_sources(&mut locals, &energies);
+                }
                 let separation = separate(locals, duration, participants);
                 let levels = track_levels(&energies);
-                journal_separation(&dir, &format!("Séparation complète ({})", wav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), &separation, participants, started.elapsed(), &levels);
+                journal_separation(&dir, &format!("Séparation complète ({})", wav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), &separation, participants, started.elapsed(), &levels, &tracks);
                 separation.diarization
             }))
         })
@@ -615,18 +735,28 @@ impl Diarizer for Local {
 /// [`Live::finish`] calcule les dernières fenêtres puis regroupe toutes les fenêtres à neuf : la séparation finale ne
 /// recalcule aucune empreinte, mais ne garde rien des erreurs des passes en direct.
 pub struct Live {
-    state: Arc<AppState>,
+    /// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
+    ask: Box<dyn FnMut(&Value) -> AppResult<Value> + Send>,
     wav: PathBuf,
     /// Début de la prochaine fenêtre à calculer, en secondes.
     next: f64,
     tracker: cluster::Tracker,
     /// Énergie du micro et du son du système, image par image, lue au fil de l’eau dans `tracks.wav`.
     energies: Vec<(f32, f32)>,
+    /// Toutes les fenêtres-locuteurs du son du système : l’écho du micro se reconnaît contre elles.
+    system: Vec<LocalSpeaker>,
+    /// Ce que la séparation a vu des pistes. Tant que le son du système n’a pas de voix, les voix se séparent sur le
+    /// son mélangé ; dès qu’il en a, le micro est calculé depuis le début et les voix se séparent par piste.
+    tracks: Tracks,
 }
 
 impl Live {
     pub fn new(state: Arc<AppState>, wav: PathBuf) -> Self {
-        Self { state, wav, next: 0.0, tracker: cluster::Tracker::default(), energies: Vec::new() }
+        Self::with(Box::new(move |args: &Value| call(&state, args)), wav)
+    }
+
+    fn with(ask: Box<dyn FnMut(&Value) -> AppResult<Value> + Send>, wav: PathBuf) -> Self {
+        Self { ask, wav, next: 0.0, tracker: cluster::Tracker::default(), energies: Vec::new(), system: Vec::new(), tracks: Tracks::default() }
     }
 
     /// Le nombre de participants, s’il est connu : la séparation ne rend pas plus de locuteurs.
@@ -640,24 +770,75 @@ impl Live {
 
     /// Calcule les fenêtres complètes encore à faire, puis la source de chacune. Rend le nombre de fenêtres calculées.
     fn compute(&mut self, finished: bool) -> AppResult<usize> {
-        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
+        let tracks = tracks_of(&self.wav);
+        let stereo = super::audio_file::track_samples(&tracks) > 0;
+        // Les pistes sont écrites en même temps que le son mélangé : on s’arrête au plus court des deux.
+        let samples = super::audio_file::samples(&self.wav);
+        let samples = if stereo { samples.min(super::audio_file::track_samples(&tracks)) } else { samples };
+        let duration = samples as f64 / 16_000.0;
         // Une fenêtre ne se calcule qu’entière : elle commence au plus tard à `duration - WINDOW`.
         let upper = if finished { (duration - WINDOW).max(0.0) + STEP } else { duration - WINDOW + 1e-6 };
-        let mut windows = 0;
-        while self.next < upper {
-            let to = (self.next + SPAN).min(upper);
-            let reply = call(&self.state, &json!({ "wav": self.wav, "from": self.next, "to": to }))?;
-            windows += reply["windows"].as_array().map_or(0, Vec::len);
-            self.tracker.add(locals_of(&reply));
-            self.next = to;
+        if self.next >= upper {
+            if finished {
+                self.read_energies();
+            }
+            return Ok(0);
         }
-        if windows > 0 || finished {
-            let read = super::audio_file::read_energies(&tracks_of(&self.wav), self.energies.len() as u64, FRAME_SAMPLES).unwrap_or_default();
-            self.energies.extend(read);
+        let (from, dir) = (self.next, self.dir());
+        let ask = &mut *self.ask;
+        self.tracks.stereo = stereo;
+        let windows = if !stereo {
+            let (mono, windows) = windows_between(&mut *ask, &self.wav, None, from, upper, &mut |_| {})?;
+            self.tracker.add(mono);
+            windows
+        } else {
+            let (mut system, windows) = windows_between(&mut *ask, &tracks, Some(SYSTEM), from, upper, &mut |_| {})?;
+            system.iter_mut().for_each(|local| local.source = Source::System);
+            self.system.extend(system.iter().cloned());
+            if self.tracks.per_track {
+                let (mut mic, _) = windows_between(&mut *ask, &tracks, Some(MIC), from, upper, &mut |_| {})?;
+                mic.iter_mut().for_each(|local| local.source = Source::Mic);
+                // L’écho se reconnaît contre le son du système de ce moment, fenêtres d’avant comprises.
+                let near = self.system.partition_point(|local| local.window_start < from - 2.0 * WINDOW);
+                self.tracks.echoes += cluster::drop_echoes(&mut mic, &self.system[near..]);
+                self.tracks.mic += mic.len();
+                self.tracks.system += system.len();
+                self.tracker.add(mic);
+                self.tracker.add(system);
+            } else if system_speaks(&self.system) {
+                // Les premières voix de la visio : le micro est calculé depuis le début, et toutes les fenêtres sont
+                // remplacées par celles des deux pistes.
+                let started = std::time::Instant::now();
+                let (mic, mic_windows) = windows_between(&mut *ask, &tracks, Some(MIC), 0.0, upper, &mut |_| {})?;
+                let (joined, counts) = join_tracks(mic, self.system.clone());
+                self.tracks = counts;
+                self.tracker.replace(joined);
+                journal(
+                    &dir,
+                    &format!(
+                        "Voix dans le son du système à {duration:.0} s : séparation par piste, micro calculé depuis le début ({mic_windows} fenêtres, {:.1} s)",
+                        started.elapsed().as_secs_f64()
+                    ),
+                );
+            } else {
+                let (mono, _) = windows_between(&mut *ask, &self.wav, None, from, upper, &mut |_| {})?;
+                self.tracker.add(mono);
+            }
+            windows
+        };
+        self.next = upper;
+        self.read_energies();
+        Ok(windows)
+    }
+
+    /// Lit la suite de l’énergie des pistes (journal) ; sur le son mélangé, la source de chaque fenêtre en dépend.
+    fn read_energies(&mut self) {
+        let read = super::audio_file::read_energies(&tracks_of(&self.wav), self.energies.len() as u64, FRAME_SAMPLES).unwrap_or_default();
+        self.energies.extend(read);
+        if !self.tracks.per_track {
             // Toutes les fenêtres : le son du système a pu commencer après les premières.
             assign_sources(self.tracker.locals_mut(), &self.energies);
         }
-        Ok(windows)
     }
 
     /// Une passe, sur ce fil (bloquant). `finished` : le son est complet, les dernières fenêtres sont complétées de
@@ -678,7 +859,7 @@ impl Live {
         journal(
             &self.dir(),
             &format!(
-                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. Pistes : {}. Groupes : {}. Similarité des locuteurs suivis : {}",
+                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. {}, locuteurs suivis par source : {}. Pistes : {}. Groupes : {}. Similarité des locuteurs suivis : {}",
                 pass.embeddings,
                 pass.groups_before,
                 pass.groups_after,
@@ -689,6 +870,8 @@ impl Live {
                 sources[1],
                 sources[2],
                 started.elapsed().as_secs_f64(),
+                self.tracks.describe(),
+                by_source(self.tracker.kinds()),
                 track_levels(&self.energies),
                 pass.matches.iter().enumerate().map(|(g, m)| m.describe(g)).collect::<Vec<_>>().join(" ; "),
                 similarities(&diarization.embeddings)
@@ -707,7 +890,7 @@ impl Live {
         let participants = self.tracker.max_groups;
         let separation = separate(self.tracker.into_locals(), duration, participants);
         let levels = track_levels(&self.energies);
-        journal_separation(&dir, "Séparation finale", &separation, participants, started.elapsed(), &levels);
+        journal_separation(&dir, "Séparation finale", &separation, participants, started.elapsed(), &levels, &self.tracks);
         Ok(separation.diarization)
     }
 }
@@ -785,6 +968,76 @@ mod tests {
         // Sans pistes (import) : de même.
         classify_sources(&mut locals, &[]);
         assert!(locals.iter().all(|l| l.source == Source::Unknown));
+    }
+
+    /// Un faux processus de diarisation : une fenêtre par pas de 2 s. Le son du système a une voix distante (ou rien
+    /// qu’un bruit sans empreinte) ; le micro, la voix de la personne au micro, l’écho de la voix distante et une
+    /// personne de la salle qui parle surtout en même temps que la visio ; le son mélangé, une seule voix.
+    fn fake_worker(system_voice: bool, calls: &mut Vec<Option<u64>>) -> impl FnMut(&Value) -> AppResult<Value> + '_ {
+        move |args: &Value| {
+            let channel = args["channel"].as_u64();
+            calls.push(channel);
+            let locals = match channel {
+                Some(1) if system_voice => json!([{ "ranges": [[150, 300]], "exclusive": 2.5, "embedding": [0.0, 1.0, 0.0, 0.0] }]),
+                Some(1) => json!([{ "ranges": [[150, 160]], "exclusive": 0.1, "embedding": null }]),
+                Some(_) => json!([
+                    { "ranges": [[0, 150]], "exclusive": 2.5, "embedding": [1.0, 0.0, 0.0, 0.0] },
+                    { "ranges": [[180, 330]], "exclusive": 2.5, "embedding": [0.0, 0.0, 1.0, 0.0] },
+                    { "ranges": [[154, 304]], "exclusive": 2.5, "embedding": [0.1, 1.0, 0.0, 0.1] }
+                ]),
+                None => json!([{ "ranges": [[0, 300]], "exclusive": 3.0, "embedding": [1.0, 0.0, 0.0, 0.0] }]),
+            };
+            let (from, to) = (args["from"].as_f64().unwrap(), args["to"].as_f64().unwrap());
+            let mut windows = Vec::new();
+            let mut start = (from / STEP).ceil() * STEP;
+            while start < to {
+                windows.push(json!({ "start": start, "frames": 589, "locals": locals }));
+                start += STEP;
+            }
+            Ok(json!({ "windows": windows }))
+        }
+    }
+
+    #[test]
+    fn voices_are_separated_track_by_track_and_the_microphone_can_hold_several_people() {
+        let (duration, wav) = (40.0, Path::new("/réunion/audio.wav"));
+        let upper = (duration - WINDOW).max(0.0) + STEP;
+        let mut calls = Vec::new();
+        let (locals, tracks) = all_windows(&mut fake_worker(true, &mut calls), wav, true, upper, duration, &|_| {}).unwrap();
+        // Le son du système d’abord, puis le micro ; jamais le son mélangé.
+        assert_eq!(calls, vec![Some(1), Some(0)]);
+        assert!(tracks.per_track);
+        assert_eq!((tracks.mic, tracks.system, tracks.echoes), (48, 16, 16));
+        assert!(tracks.describe().contains("16 écho retirées"), "{}", tracks.describe());
+        let separation = separate(locals, duration, None);
+        // Deux voix au micro (la personne au micro et une personne de la salle), une dans la visio ; l’écho ne fait
+        // pas de voix de plus.
+        let mut sources = separation.sources.clone();
+        sources.sort_by_key(|s| *s as usize);
+        assert_eq!(sources, vec![Source::Mic, Source::Mic, Source::System]);
+        // Le nombre de participants reste global : deux, et jamais le micro avec la visio.
+        let capped = separate(all_windows(&mut fake_worker(true, &mut Vec::new()), wav, true, upper, duration, &|_| {}).unwrap().0, duration, Some(2));
+        let mut capped_sources = capped.sources.clone();
+        capped_sources.sort_by_key(|s| *s as usize);
+        assert_eq!(capped_sources, vec![Source::Mic, Source::System]);
+    }
+
+    #[test]
+    fn without_voices_in_the_system_sound_the_mixed_sound_is_separated_as_before() {
+        let (duration, wav) = (40.0, Path::new("/réunion/audio.wav"));
+        let upper = (duration - WINDOW).max(0.0) + STEP;
+        let mut calls = Vec::new();
+        let (locals, tracks) = all_windows(&mut fake_worker(false, &mut calls), wav, true, upper, duration, &|_| {}).unwrap();
+        assert_eq!(calls, vec![Some(1), None]);
+        assert!(!tracks.per_track && tracks.stereo);
+        assert_eq!(tracks.describe(), "son mélangé (aucune voix dans le son du système)");
+        assert!(locals.iter().all(|l| l.source == Source::Unknown));
+        assert_eq!(separate(locals, duration, None).diarization.embeddings.len(), 1);
+        // Sans pistes (import) : le son mélangé seul.
+        let mut calls = Vec::new();
+        let (_, tracks) = all_windows(&mut fake_worker(true, &mut calls), wav, false, upper, duration, &|_| {}).unwrap();
+        assert_eq!(calls, vec![None]);
+        assert_eq!(tracks.describe(), "son mélangé (pas de pistes)");
     }
 
     #[test]

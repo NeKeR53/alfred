@@ -72,6 +72,72 @@ pub const MERGE_SIMILAR: f32 = 0.8;
 /// jamais, même pour respecter un nombre de participants.
 pub const CANNOT_LINK: f32 = 2.0;
 
+/// Une voix du micro est l’écho du son du système (sans casque, la visio sort des haut-parleurs et revient dans le
+/// micro) quand plus de cette part de ses images actives tombe pendant la parole du son du système…
+pub const ECHO_OVERLAP: f32 = 0.5;
+/// … et que son empreinte ressemble au moins à ce point (similarité cosinus) à celle d’une voix du son du système qui
+/// parle en même temps. Sinon, c’est une personne de la salle qui parle en même temps que la visio : elle reste.
+pub const ECHO_SIMILAR: f32 = 0.6;
+/// Retard toléré entre une voix du son du système et son écho dans le micro, en secondes (sortie audio, haut-parleurs,
+/// réverbération de la pièce).
+pub const ECHO_DELAY: f64 = 0.3;
+
+/// L’image de la réunion (pas de [`FRAME_STEP`]) de l’image `i` d’une fenêtre qui commence à `window_start` : le même
+/// calcul que pour le vote de [`turns`].
+fn frame_at(window_start: f64, i: usize) -> i64 {
+    ((window_start + FRAME_CENTER + i as f64 * FRAME_STEP) / FRAME_STEP) as i64
+}
+
+/// Retire l’écho des voix du micro : une fenêtre-locuteur du micro qui parle surtout pendant la parole du son du
+/// système ([`ECHO_OVERLAP`], d’après l’activité de la segmentation, pas le volume) et dont l’empreinte ressemble à
+/// une voix du son du système de ce moment ([`ECHO_SIMILAR`]) perd son empreinte : elle ne compte ni dans le
+/// regroupement ni dans le vote des tours. Rend le nombre de fenêtres-locuteurs retirées.
+pub fn drop_echoes(mic: &mut [Local], system: &[Local]) -> usize {
+    let delay = (ECHO_DELAY / FRAME_STEP).round() as i64;
+    let Some(last) = system.iter().map(|l| frame_at(l.window_start, l.active.len())).max() else { return 0 };
+    let size = (last + delay + 1).max(0) as usize;
+    // Images où le son du système parle, prolongées du retard de l’écho.
+    let mut speaking = vec![false; size];
+    for local in system {
+        for (i, _) in local.active.iter().enumerate().filter(|(_, a)| **a) {
+            let g = frame_at(local.window_start, i);
+            for f in g.max(0)..=(g + delay).min(size as i64 - 1) {
+                speaking[f as usize] = true;
+            }
+        }
+    }
+    let mut voices: Vec<&Local> = system.iter().filter(|l| l.embedding.is_some()).collect();
+    voices.sort_by(|a, b| a.window_start.total_cmp(&b.window_start));
+    let mut dropped = 0;
+    for local in mic.iter_mut() {
+        let Some(embedding) = &local.embedding else { continue };
+        let frames: Vec<i64> = local.active.iter().enumerate().filter(|(_, a)| **a).map(|(i, _)| frame_at(local.window_start, i)).collect();
+        let (Some(&first), Some(&end)) = (frames.first(), frames.last()) else { continue };
+        let shared = frames.iter().filter(|&&g| g >= 0 && (g as usize) < size && speaking[g as usize]).count();
+        if shared as f32 <= ECHO_OVERLAP * frames.len() as f32 {
+            continue;
+        }
+        // Les voix du son du système des fenêtres voisines qui parlent pendant celle-ci.
+        let span = local.active.len() as f64 * FRAME_STEP;
+        let from = voices.partition_point(|v| v.window_start < local.window_start - span);
+        let echo = voices[from..]
+            .iter()
+            .take_while(|v| v.window_start <= local.window_start + span)
+            .filter(|v| {
+                v.active.iter().enumerate().any(|(i, a)| {
+                    let g = frame_at(v.window_start, i);
+                    *a && g + delay >= first && g <= end
+                })
+            })
+            .any(|v| v.embedding.as_ref().is_some_and(|e| cosine(embedding, e) >= ECHO_SIMILAR));
+        if echo {
+            local.embedding = None;
+            dropped += 1;
+        }
+    }
+    dropped
+}
+
 pub fn normalize(vector: &mut [f32]) {
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 0.0 {
@@ -245,21 +311,24 @@ pub fn merge_close(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Sou
 ///
 /// Le nombre de participants (`max_groups`) ne compte que les groupes qui restent après le rattachement des petits
 /// groupes : appliqué pendant la liaison moyenne, il réunissait deux vraies voix pour garder un groupe de quelques
-/// empreintes isolées, rattaché ensuite (mesuré : deux participants donnés, un seul locuteur trouvé).
+/// empreintes isolées, rattaché ensuite (mesuré : deux participants donnés, un seul locuteur trouvé). Il s’applique
+/// aussi après la fusion des groupes proches : un groupe de trop est d’abord une même voix scindée.
 pub fn regroup(embeddings: &[Vec<f32>], speech: &[f32], sources: &[Source], max_groups: Option<usize>) -> (Vec<usize>, usize) {
     let mut labels = agglomerate(embeddings, sources, DISTANCE_THRESHOLD, None);
     absorb_small(&mut labels, embeddings, speech, sources, MIN_SPEECH);
-    if let Some(max) = max_groups {
-        cap_groups(&mut labels, embeddings, sources, max.max(1));
-    }
     let before = labels.iter().copied().max().map_or(0, |m| m + 1);
     merge_close(&mut labels, embeddings, sources);
+    if let Some(max) = max_groups {
+        cap_groups(&mut labels, embeddings, speech, sources, max.max(1));
+    }
     (labels, before)
 }
 
-/// Fusionne les deux groupes aux empreintes moyennes les plus proches (jamais le micro avec le son du système) tant
-/// qu’il y a plus de `max` groupes.
-pub fn cap_groups(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Source], max: usize) {
+/// Tant qu’il y a plus de `max` groupes, le groupe qui parle le moins (en secondes de parole seule) rejoint le groupe
+/// compatible dont l’empreinte moyenne est la plus proche (jamais le micro avec le son du système). Fusionner d’abord
+/// les deux groupes les plus proches réunissait deux vraies voix de la visio pour garder un reste d’écho du micro
+/// (mesuré : trois participants donnés, une voix distante perdue).
+pub fn cap_groups(labels: &mut [usize], embeddings: &[Vec<f32>], speech: &[f32], sources: &[Source], max: usize) {
     loop {
         let count = labels.iter().copied().max().map_or(0, |m| m + 1);
         if count <= max {
@@ -267,17 +336,20 @@ pub fn cap_groups(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Sour
         }
         let centroids = centroids(labels, embeddings, count);
         let kinds = group_sources(labels, sources, count);
-        let mut best: Option<(f32, usize, usize)> = None;
-        for a in 0..count {
-            for b in a + 1..count {
-                let similarity = cosine(&centroids[a], &centroids[b]);
-                if !kinds[a].conflicts(kinds[b]) && best.is_none_or(|(s, _, _)| similarity > s) {
-                    best = Some((similarity, a, b));
-                }
-            }
+        let mut total = vec![0f32; count];
+        for (label, s) in labels.iter().zip(speech) {
+            total[*label] += s;
         }
-        let Some((_, a, b)) = best else { break };
-        labels.iter_mut().filter(|label| **label == b).for_each(|label| *label = a);
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_by(|&a, &b| total[a].total_cmp(&total[b]));
+        let merge = order.iter().find_map(|&small| {
+            (0..count)
+                .filter(|&other| other != small && !kinds[small].conflicts(kinds[other]))
+                .max_by(|&a, &b| cosine(&centroids[small], &centroids[a]).total_cmp(&cosine(&centroids[small], &centroids[b])))
+                .map(|into| (small, into))
+        });
+        let Some((small, into)) = merge else { break };
+        labels.iter_mut().filter(|label| **label == small).for_each(|label| *label = into);
         renumber(labels);
     }
 }
@@ -547,6 +619,18 @@ impl Tracker {
         &mut self.locals
     }
 
+    /// Remplace toutes les fenêtres-locuteurs (passage du son mélangé aux deux pistes) : les numéros suivis restent, la
+    /// passe suivante regroupe tout à neuf.
+    pub fn replace(&mut self, locals: Vec<Local>) {
+        self.locals = locals;
+        self.labels.clear();
+    }
+
+    /// La source de chaque locuteur suivi ; l’indice est son numéro.
+    pub fn kinds(&self) -> &[Source] {
+        &self.kinds
+    }
+
     /// Toutes les fenêtres-locuteurs vues depuis le début : la séparation finale les regroupe à neuf.
     pub fn into_locals(self) -> Vec<Local> {
         self.locals
@@ -695,6 +779,32 @@ mod tests {
 
     fn around(base: &[f32], noise: f32, seed: u32) -> Vec<f32> {
         base.iter().enumerate().map(|(i, v)| v + noise * (((i as u32).wrapping_mul(2_654_435_761u32) ^ seed) % 1000) as f32 / 1000.0).collect()
+    }
+
+    #[test]
+    fn an_echo_of_the_system_sound_is_dropped_but_a_person_in_the_room_stays() {
+        let frames = 589;
+        let active = |from: usize, to: usize| -> Vec<bool> { (0..frames).map(|i| i >= from && i < to).collect() };
+        let local = |start: f64, from: usize, to: usize, embedding: Vec<f32>, source: Source| Local { window_start: start, active: active(from, to), exclusive: 4.0, embedding: Some(embedding), source };
+        let distant = [1.0, 0.3, 0.0, 0.0, 0.2, 0.0];
+        let room = [0.0, 0.0, 1.0, 0.4, 0.0, 0.3];
+        let system = vec![local(0.0, 100, 400, distant.to_vec(), Source::System)];
+        let mut mic = vec![
+            // L’écho : la voix distante, un peu en retard et colorée.
+            local(0.0, 106, 410, around(&distant, 0.3, 1), Source::Mic),
+            // Une personne de la salle qui parle en même temps que la visio.
+            local(0.0, 120, 380, room.to_vec(), Source::Mic),
+            // Une voix proche de la voix distante, mais quand la visio se tait.
+            local(0.0, 450, 580, around(&distant, 0.3, 2), Source::Mic),
+            // L’écho vu par la fenêtre suivante (2 s plus tard) : comparé aux voix des fenêtres voisines.
+            local(2.0, 0, 285, around(&distant, 0.3, 3), Source::Mic),
+        ];
+        assert_eq!(drop_echoes(&mut mic, &system), 2);
+        assert_eq!(mic.iter().map(|l| l.embedding.is_some()).collect::<Vec<_>>(), vec![false, true, true, false]);
+        // Sans son du système, rien n’est retiré.
+        let mut alone = vec![local(0.0, 100, 400, distant.to_vec(), Source::Mic)];
+        assert_eq!(drop_echoes(&mut alone, &[]), 0);
+        assert!(alone[0].embedding.is_some());
     }
 
     #[test]
