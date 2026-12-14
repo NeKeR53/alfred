@@ -65,22 +65,33 @@ function claim(requestId: string): Promise<boolean> {
   return invoke<boolean>("ui.claim", { requestId }).catch(() => false);
 }
 
-/** Une fenêtre masquée ou réduite ne dessine pas ses cadres : une capture y attendrait jusqu’au délai du cœur. */
+/**
+ * Une fenêtre masquée ou réduite peut ne plus dessiner ses cadres : la capture y est essayée quand même (la webview
+ * n’est pas suspendue, `backgroundThrottling: "disabled"`), mais bornée, pour ne pas faire attendre l’agent jusqu’au
+ * délai du cœur (25 s, 90 s pour l’examen de `check`).
+ */
 export const HIDDEN_WINDOW =
-  "La fenêtre d’Alfred est masquée ou réduite : aucune page ne s’y dessine, la capture est impossible. Continue sans capture et dis-le à l’utilisateur ; ne réessaie pas.";
+  "La fenêtre d’Alfred est masquée ou réduite et la page ne s’y est pas dessinée à temps : capture impossible. Continue sans capture et dis-le à l’utilisateur ; ne réessaie pas.";
+
+const isHidden = () => document.visibilityState === "hidden";
 
 /**
- * Prend une demande de capture. Une fenêtre masquée laisse d’abord sa chance à une fenêtre visible ; si elle la prend
- * quand même, elle répond tout de suite par `HIDDEN_WINDOW` au lieu de faire attendre l’agent 25 s (capture) ou 90 s
- * (examen de `check`) pour rien. `true` : la demande est à traiter ici.
+ * Prend une demande de capture. Une fenêtre masquée laisse d’abord sa chance à une fenêtre visible, puis la traite
+ * elle-même : sa capture passe par `withinHidden`. `true` : la demande est à traiter ici.
  */
-export async function claimCapture(requestId: string, hidden = () => document.visibilityState === "hidden") {
+export async function claimCapture(requestId: string, hidden = isHidden) {
   if (hidden()) await new Promise((done) => setTimeout(done, 1500));
-  const claimed = await claim(requestId);
-  if (!claimed) return false;
-  if (!hidden()) return true;
-  await reject(requestId, new Error(HIDDEN_WINDOW));
-  return false;
+  return claim(requestId);
+}
+
+/** Dans une fenêtre masquée, le travail a `ms` pour aboutir ; au-delà, il échoue avec `HIDDEN_WINDOW`. */
+export function withinHidden<T>(work: Promise<T>, ms = 12_000, hidden = isHidden): Promise<T> {
+  if (!hidden()) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(HIDDEN_WINDOW)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 let bound = false;
@@ -160,7 +171,9 @@ function bind() {
     const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
     // Une seule interface capture la page, même si plusieurs fenêtres sont ouvertes.
     if (!(await claimCapture(request.requestId))) return;
-    capturePage(request.page, undefined, { examples: request.examples === true, selection: chosen(request) }).then(
+    withinHidden(
+      capturePage(request.page, undefined, { examples: request.examples === true, selection: chosen(request) }),
+    ).then(
       (snapshot) => resolve(request.requestId, snapshot),
       (error) => reject(request.requestId, error),
     );
@@ -176,17 +189,19 @@ function bind() {
     };
     if (!(await claimCapture(request.requestId))) return;
     if (request.mockup) {
-      screenshotMockup(request.mockup, chosen(request)).then(
+      withinHidden(screenshotMockup(request.mockup, chosen(request))).then(
         (image) => resolve(request.requestId, image),
         (error) => reject(request.requestId, error),
       );
       return;
     }
-    screenshotPage(request.page, {
-      fullPage: request.fullPage === true,
-      examples: request.examples === true,
-      selection: chosen(request),
-    }).then(
+    withinHidden(
+      screenshotPage(request.page, {
+        fullPage: request.fullPage === true,
+        examples: request.examples === true,
+        selection: chosen(request),
+      }),
+    ).then(
       (image) => resolve(request.requestId, image),
       (error) => reject(request.requestId, error),
     );
@@ -195,7 +210,9 @@ function bind() {
   onNativeEvent("agent:pagePress", async (payload) => {
     const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
     if (!(await claimCapture(request.requestId))) return;
-    pressPrimaryAction(request.page, { examples: request.examples === true, selection: chosen(request) }).then(
+    withinHidden(
+      pressPrimaryAction(request.page, { examples: request.examples === true, selection: chosen(request) }),
+    ).then(
       (result) => resolve(request.requestId, result),
       (error) => reject(request.requestId, error),
     );
@@ -207,7 +224,7 @@ function bind() {
       pages?: { page: string; examples?: boolean; panel?: boolean }[];
     };
     if (!(await claimCapture(request.requestId))) return;
-    reviewPages(Array.isArray(request.pages) ? request.pages : []).then(
+    withinHidden(reviewPages(Array.isArray(request.pages) ? request.pages : []), 60_000).then(
       (reviews) => resolve(request.requestId, reviews),
       (error) => reject(request.requestId, error),
     );
