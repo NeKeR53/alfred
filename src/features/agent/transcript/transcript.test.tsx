@@ -441,6 +441,42 @@ describe("relevé", () => {
     expect(within(files).getByText("Aperçu")).toBeInTheDocument();
   });
 
+  it("montre l’aperçu d’un classeur cité, lu sur place par le moteur Office de Socle", async () => {
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+    const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    zip.file("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+    zip.file(
+      "xl/workbook.xml",
+      `<workbook xmlns="${S}" xmlns:r="${R}"><sheets><sheet name="Ventes" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      `<worksheet xmlns="${S}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Nord</t></is></c><c r="B1"><v>134</v></c></row></sheetData></worksheet>`,
+    );
+    const base64 = await zip.generateAsync({ type: "base64" });
+    native.invoke.mockImplementation(async (command: string) => (command === "files.read" ? { base64 } : undefined));
+    render(
+      <Transcript
+        conversation={conversation([
+          turn("t1", { items: [{ kind: "message", id: "m", content: "Fait : `ventes.xlsx`." }] }),
+        ])}
+        runtime={idle}
+      />,
+    );
+    const files = screen.getByRole("region", { name: "Fichiers cités" });
+    fireEvent.click(within(files).getByText("Aperçu"));
+    expect(await within(files).findByRole("cell", { name: "Nord" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(files).getByRole("cell", { name: "134" })).toBeInTheDocument();
+    expect(within(files).getByRole("columnheader", { name: "B" })).toBeInTheDocument();
+    expect(native.invoke).toHaveBeenCalledWith("files.read", expect.objectContaining({ path: "ventes.xlsx" }));
+  });
+
   it("donne l’état d’une image jointe et permet de réessayer", async () => {
     native.invoke.mockRejectedValueOnce(new Error("absente"));
     native.invoke.mockResolvedValue({ dataUrl: "data:image/png;base64,iVBORw0KGgo=" });

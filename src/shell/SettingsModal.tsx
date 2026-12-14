@@ -106,10 +106,12 @@ function buildGroups(
     else groups.push({ id: name, title: tab.groupTitle, categories: [category] });
   }
   if (modules.length) {
-    groups.push({
-      id: MODULES,
-      title: titles.modules,
-      categories: [...modules]
+    // Le Catalogue et l’Activité ouvrent déjà le groupe « Modules » : les pages des modules les suivent.
+    const opened = groups.find((group) => group.id === MODULES);
+    const group: SettingsGroup = opened ?? { id: MODULES, title: titles.modules, categories: [] };
+    if (!opened) groups.push(group);
+    group.categories.push(
+      ...[...modules]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((module) => ({
           id: `${MODULE_SETTINGS_PREFIX}${module.id}`,
@@ -118,7 +120,7 @@ function buildGroups(
           keywords: [module.id, ...titles.moduleKeywords],
           sections: [],
         })),
-    });
+    );
   }
   if (pages.length) {
     groups.push({

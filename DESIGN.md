@@ -146,7 +146,7 @@ import { Row, Stack, Text } from "@alfred/kit";               // écart et texte
 ```
 
 - **`socle-ui`** : tous les composants et gabarits. Avant d’employer un composant, lire ses options (section 8 et sa spec), une fois par conversation ; un nom ou une option absente n’existe pas.
-- **`@alfred/sdk`** : base, fonctions, fichiers, coquille, état retenu (`usePageState`), chargement (`useAsync`) et moteurs (`loadTerminal`, `loadPdf`). Référence : SDK.md.
+- **`@alfred/sdk`** : base, fonctions, fichiers, coquille, état retenu (`usePageState`), chargement (`useAsync`) et moteurs (`loadTerminal`, `loadPdf`, `loadOffice`). Référence : SDK.md.
 - **Code Python du module** (`import alfred`) : il ne dessine rien. Une page qui lance un travail Python long montre sa progression en lisant le canal que le code publie (`alfred.channels.open("nom")` → `useChannel("<module>:nom")`), par exemple dans une `ProgressBar` ; la fin se dit par une notification (`alfred.notify`). Référence : SDK.md, section 2, « SDK Python ».
 - **`@alfred/kit`** : de petits composants d’Alfred, là où socle-ui n’a rien :
   - `Stack` (`gap` : `none`, `xs`, `sm`, `md`, `lg`) empile des blocs ;
@@ -339,7 +339,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 | Un journal horodaté | `LogViewer` ★ `label` | `lines`, `live`, `fill`. |
 | Une console interactive | `Terminal` ★ `label` | `engine={loadTerminal}`, `{...useTerminalConnection(canal)}`. |
 | Ce qui a changé entre deux textes | `DiffView` ★ `label` | `before` et `after`, ou `patch`. |
-| Un PDF ou une image à lire | `DocumentViewer` ★ `label` | `data`, `loadPdf={loadPdf}` ; `page` l’ouvre à une page (une source citée). Une image seule, en vignette : `ImageThumbnail`. |
+| Un PDF, une image, un document Word, une présentation ou un classeur à lire | `DocumentViewer` ★ `label` | `data`, `loadPdf={loadPdf}`, `loadOffice={loadOffice}` ; `page` l’ouvre à une page (une source citée). Une image seule, en vignette : `ImageThumbnail`. |
 | Les sources d’une réponse | `SourceList` | `sources` (`id`, `title`, `detail` « p. 12 », `excerpt`), `onOpen`, `currentId` ; dans `sources` de `ChatMessage`. |
 | Un HTML reçu (courriel) | `HtmlContent` ★ `label` | Nettoie le HTML. |
 | Du Markdown à lire, à écrire | `Markdown` (`socle-ui/markdown`), `MarkdownEditor` ★ `label` (`socle-ui/markdown-editor`) | Jamais une `TextArea` pour du Markdown. |
@@ -367,7 +367,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 2.17.0
+### Catalogue de socle-ui 2.18.1
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -405,7 +405,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `DatePicker` | Composant | `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention. `DateRangePicker` saisit une période : du 3 au 24 novembre. | `docs/alfred/socle/specs/DatePicker.md` |
 | `DescriptionList` | Composant | Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale. | `docs/alfred/socle/specs/DescriptionList.md` |
 | `DiffView` | Composant | Différences entre deux versions d'un texte (code, Markdown, configuration), ou lecture d'un diff unifié (`git diff`, `diff -u`). `DiffStat` montre seul les compteurs « +12 −3 » (D-290). | `docs/alfred/socle/specs/DiffView.md` |
-| `DocumentViewer` | Composant | Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js) ou image (D-310). | `docs/alfred/socle/specs/DocumentViewer.md` |
+| `DocumentViewer` | Composant | Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image (D-310), document Word (.docx), présentation PowerPoint (.pptx) ou classeur (.xlsx, .ods), dessinés par le moteur `socle-ui/office` (D-645). | `docs/alfred/socle/specs/DocumentViewer.md` |
 | `DragHandle` | Composant | Poignée qui déplace un élément dans une vue que l'app dessine : une carte d'un tableau en colonnes, une ligne d'une liste ordonnée par l'app. On la glisse à la souris ou au doigt, ou on la saisit au clavier. Socle ne déplace rien : l'app suit le pointeur, choisit la place et enregistre ; la poignée porte l'apparence, le clavier et les annonces (D-492). | `docs/alfred/socle/specs/DragHandle.md` |
 | `DropdownMenu` | Composant | Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ». Il s'ouvre aussi au clic droit sur une zone (menu contextuel), au point du clic (D-327). | `docs/alfred/socle/specs/DropdownMenu.md` |
 | `EmptyState` | Composant | Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément. | `docs/alfred/socle/specs/EmptyState.md` |
@@ -505,7 +505,7 @@ const ouvrir = async () => setCanal((await functions.call<{ canal: string }>("do
 <Terminal label={`Console de ${conteneur}`} engine={loadTerminal} {...useTerminalConnection(canal)} fill />
 ```
 
-**Document.** `const fichier = await files.read(id)` rend `{ info, data }` (base64) ; décoder en octets et passer `data={octets} name={fichier.info.name} loadPdf={loadPdf}`.
+**Document.** `const fichier = await files.read(id)` rend `{ info, data }` (base64) ; décoder en octets et passer `data={octets} name={fichier.info.name} loadPdf={loadPdf} loadOffice={loadOffice}`.
 
 **Librairies npm.** Seulement pour ce que socle-ui ne fait pas : graphique autre que barres, lignes et petite courbe (`Chart`, `Sparkline`), carte, calendrier, éditeur de texte riche. `check` refuse une librairie que socle-ui couvre (xterm, diff, éditeur ou rendu Markdown, pdf.js, grille, arbre, toasts, React Aria, Radix…) et nomme le composant à prendre. Une librairie reçoit un conteneur (`<div ref={ref} />`, seul HTML admis) et les tokens de socle-ui pour ses couleurs, lus avec `getComputedStyle(document.documentElement).getPropertyValue("--accent")` : `--fg`, `--fg-2`, `--fg-3`, `--surface`, `--surface-side`, `--line`, `--accent`, `--success`, `--warning`, `--danger`. Elle se redessine quand `usePageContext()?.theme` change.
 

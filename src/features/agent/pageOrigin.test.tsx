@@ -1,10 +1,10 @@
-import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
 import { agentZoneRows } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
 import type { Conversation, ConversationHeader } from "./model";
-import { isPageConversation, listedConversations } from "./pageOrigin";
+import { listedConversations } from "./pageOrigin";
 import { AgentPageWithTracking, findConversationTitle, render } from "./socle.test-helper";
 import { useAgents } from "./store";
 import { useAgentSummary } from "./summary";
@@ -56,7 +56,7 @@ const header = (source: Conversation): ConversationHeader => {
   return rest;
 };
 const page = { reference: "docs/questions", title: "Questions", agent: true };
-// La plus récente est une conversation de page : elle ne doit pas s’ouvrir d’elle-même.
+// La plus récente est une conversation de page : elle est listée comme les autres.
 const all = [
   conversation("libre", 1),
   conversation("lancee", 2, { origin: { reference: "docs/x", title: "X" } }),
@@ -83,16 +83,9 @@ beforeEach(() => {
   useAgents.setState({ loaded: {}, headers: [], runtime: {}, activeId: null, ready: false, load: realLoad });
 });
 
-describe("conversations de page hors des listes globales", () => {
-  it("les conversations de page et leurs délégués ; une tâche lancée par une page (`startAgent`) reste listée", () => {
-    const headers = all.map(header);
-    const byId = new Map(headers.map((item) => [item.id, item]));
-    expect(headers.filter((item) => isPageConversation(item, byId)).map((item) => item.id)).toEqual([
-      "page",
-      "delegue",
-      "archivee",
-    ]);
-    expect(listedConversations(headers).map((item) => item.id)).toEqual(["libre", "lancee"]);
+describe("conversations de page dans les listes globales", () => {
+  it("les conversations de page et leurs délégués sont listées, comme les autres ; l’archivée non", () => {
+    expect(listedConversations(all.map(header)).map((item) => item.id)).toEqual(["libre", "lancee", "page", "delegue"]);
   });
 
   it("un délégué dont la coordinatrice n’existe plus, ou un cycle, reste lisible", () => {
@@ -102,32 +95,21 @@ describe("conversations de page hors des listes globales", () => {
     expect(listedConversations([orphan, left, right])).toHaveLength(3);
   });
 
-  it("menu et pastille", () => {
+  it("menu (zone Alfred) et pastille", () => {
     const rows = agentZoneRows(all.map(header), () => "idle");
-    expect(rows.map((row) => row.id)).toEqual(["lancee", "libre"]);
+    expect(rows.map((row) => row.id)).toEqual(["page", "lancee", "libre"]);
+    expect(rows[0]?.children?.map((row) => row.id)).toEqual(["delegue"]);
     useAgents.setState({ headers: all.map(header) });
-    expect(renderHook(() => useAgentSummary()).result.current).toBeUndefined();
+    expect(renderHook(() => useAgentSummary()).result.current).toBeDefined();
   });
 
-  it("page Agent : ni listée ni ouverte d’elle-même, mais « Ouvrir dans la page Agent » l’affiche", async () => {
+  it("page Agent : la conversation de page est listée et s’ouvre comme les autres", async () => {
     render(<AgentPageWithTracking />);
-    await findConversationTitle("Titre lancee");
-    expect(screen.queryByText(/Titre page/)).toBeNull();
-    expect(screen.queryByText(/Titre delegue/)).toBeNull();
-    await act(() => useAgents.getState().show("page"));
     await findConversationTitle("Titre page");
     expect(await screen.findByText("Question page")).toBeInTheDocument();
-    expect(within(document.body).queryByRole("row", { name: /Titre page/ })).toBeNull();
-    // Archivée, elle laisse la place à une conversation listée.
+    // Archivée, elle laisse la place à une autre conversation listée.
     await act(() => useAgents.getState().archive("page"));
-    await waitFor(() => expect(useAgents.getState().activeId).toBe("lancee"));
-  });
-
-  it("marquée non lue, elle cède la place à une conversation listée", async () => {
-    render(<AgentPageWithTracking />);
-    await findConversationTitle("Titre lancee");
-    await act(() => useAgents.getState().show("libre"));
-    await act(() => useAgents.getState().markUnread("libre"));
-    expect(useAgents.getState().activeId).toBe("lancee");
+    await waitFor(() => expect(useAgents.getState().activeId).not.toBe("page"));
+    expect(useAgents.getState().activeId).toBeTruthy();
   });
 });

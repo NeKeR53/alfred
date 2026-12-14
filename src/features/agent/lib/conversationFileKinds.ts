@@ -38,8 +38,9 @@ export function isConversationDocument(reference: string): boolean {
   return isAgentFileReference(reference) && documentPattern.test(conversationFilePath(reference));
 }
 
-export function isPdfDocument(reference: string): boolean {
-  return /\.pdf$/i.test(conversationFilePath(reference));
+/** Documents que l’aperçu montre : PDF, Word, PowerPoint et classeurs (DocumentViewer de socle-ui). */
+export function hasDocumentPreview(reference: string): boolean {
+  return /\.(?:pdf|docx|docm|pptx|pptm|xlsx|xlsm|ods)$/i.test(conversationFilePath(reference));
 }
 
 /** Documents cités par leur chemin dans le texte d’un agent, une seule fois chacun. */

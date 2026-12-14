@@ -361,10 +361,10 @@ export const agent: typeof reference = {
     done: (done: number, total: number) => `${done} von ${total}`,
   },
   pdf: {
-    unavailable: "PDF-Vorschau nicht verfügbar",
-    notRead: "Das PDF konnte nicht gelesen werden.",
+    unavailable: "Vorschau nicht verfügbar",
+    notRead: "Das Dokument konnte nicht gelesen werden.",
     fileNotRead: "Die Datei konnte nicht gelesen werden.",
-    reading: "PDF wird gelesen…",
+    reading: "Dokument wird gelesen…",
   },
   files: {
     attachedImages: "Angehängte Bilder",

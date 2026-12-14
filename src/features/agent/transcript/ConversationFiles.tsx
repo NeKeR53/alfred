@@ -1,13 +1,13 @@
 import { Accordion, Button, Card } from "socle-ui";
 import { useT } from "../../../i18n";
 import { Row, Stack, Text } from "../../../kit";
-import { conversationFileName, conversationFilePath, isPdfDocument } from "../lib/conversationFileKinds";
-import { PdfPreview } from "./PdfPreview";
+import { conversationFileName, conversationFilePath, hasDocumentPreview } from "../lib/conversationFileKinds";
+import { DocumentPreview } from "./PdfPreview";
 import { useConversationResources } from "./resources";
 
 /**
  * Fichier produit ou cité par l’agent, repris de `ConversationFile` de OneApp : une `Card` à son nom, son dossier,
- * l’ouverture avec l’application du système, l’enregistrement d’une copie et l’aperçu d’un PDF.
+ * l’ouverture avec l’application du système, l’enregistrement d’une copie et l’aperçu d’un PDF, d’un document Word, d’une présentation ou d’un classeur.
  */
 function ConversationFile({ reference }: { reference: string }) {
   const t = useT();
@@ -32,10 +32,11 @@ function ConversationFile({ reference }: { reference: string }) {
             </Button>
           </Row>
         ) : null}
-        {files && isPdfDocument(reference) ? (
+        {files && hasDocumentPreview(reference) ? (
           <Accordion title={t.agent.files.preview}>
-            <PdfPreview
+            <DocumentPreview
               label={t.agent.files.previewOf(label)}
+              name={label}
               source={reference}
               generate={() => files.read(reference)}
             />
