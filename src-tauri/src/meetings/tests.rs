@@ -96,6 +96,42 @@ fn recorded_voices_are_recognized_once_each_above_the_threshold() {
     assert_eq!(names[3].as_ref().map(|n| n.1.as_str()), Some("Paul"));
 }
 
+/// Avec les personnes présentes (seuil 0,5), une voix enregistrée ne va encore qu’à un locuteur : l’interlocuteur,
+/// proche de la voix d’Alexandre, ne prend pas son nom.
+#[test]
+fn an_expected_voice_still_goes_to_one_speaker_only() {
+    let voices = vec![voice("v1", "Alexandre", vec![1.0, 0.0, 0.0])];
+    let speakers = vec![vec![0.95, 0.3, 0.0], vec![0.6, 0.8, 0.0]];
+    let names = recognize(&voices, &speakers, EXPECTED_VOICE_MATCH);
+    assert_eq!(names[0].as_ref().map(|n| n.1.as_str()), Some("Alexandre"));
+    assert_eq!(names[1], None);
+}
+
+fn heir_names(heirs: &[Option<Heir>]) -> Vec<Option<String>> {
+    heirs.iter().map(|h| h.as_ref().and_then(|h| h.name.as_ref()).map(|n| n.0.clone())).collect()
+}
+
+/// Deux voix au même micro, nommées en direct ; la séparation finale renumérote. Chaque nom va à sa voix, un pour
+/// un : l’interlocuteur, à 0,69 du nom d’Alexandre, ne le prend pas (avant : 0,6 suffisait, et deux locuteurs
+/// pouvaient hériter du même nom).
+#[test]
+fn names_follow_their_voices_one_to_one_after_a_new_separation() {
+    let named: Vec<store::NamedSpeaker> = vec![("Alexandre".into(), Some("v1".into()), vec![0.9, 0.436, 0.0])];
+    // Locuteur 1 : l’interlocuteur ; locuteur 2 : Alexandre (0,9).
+    let speakers = vec![vec![0.3, 0.954, 0.0], vec![1.0, 0.0, 0.0]];
+    let heirs = inherit_names(&named, &speakers, 2);
+    assert_eq!(heir_names(&heirs), vec![None, Some("Alexandre".to_string())]);
+    assert!(heirs[0].as_ref().unwrap().how.contains("non repris"), "{heirs:?}");
+    // Deux noms, deux voix : chacun le sien, même quand l’un est proche des deux.
+    let named: Vec<store::NamedSpeaker> = vec![("Alexandre".into(), None, vec![1.0, 0.0, 0.0]), ("Karim".into(), None, vec![0.3, 0.954, 0.0])];
+    let speakers = vec![vec![0.62, 0.785, 0.0], vec![0.98, 0.2, 0.0]];
+    assert_eq!(heir_names(&inherit_names(&named, &speakers, 2)), vec![Some("Karim".to_string()), Some("Alexandre".to_string())]);
+    // Une même voix scindée en deux locuteurs (0,9 et plus) garde son nom des deux côtés.
+    let named: Vec<store::NamedSpeaker> = vec![("Alexandre".into(), None, vec![1.0, 0.0, 0.0])];
+    let speakers = vec![vec![0.95, 0.31, 0.0], vec![0.9, 0.0, 0.436]];
+    assert_eq!(heir_names(&inherit_names(&named, &speakers, 2)), vec![Some("Alexandre".to_string()), Some("Alexandre".to_string())]);
+}
+
 /// Diarisation appliquée, locuteur nommé et mémorisé, reconnu à la réunion suivante, puis oublié.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() {

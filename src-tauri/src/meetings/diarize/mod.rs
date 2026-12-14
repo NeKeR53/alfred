@@ -397,15 +397,31 @@ fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_group
     journal(
         dir,
         &format!(
-            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. Pistes : {levels}. {}",
+            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. Pistes : {levels}. {}. Similarité des empreintes moyennes : {}",
             separation.locals,
             separation.embeddings,
             separation.groups_before,
             max_groups.map_or("inconnu".to_string(), |m| m.to_string()),
             elapsed.as_secs_f64(),
-            speakers.join(" ; ")
+            speakers.join(" ; "),
+            similarities(&separation.diarization.embeddings)
         ),
     );
+}
+
+/// La similarité cosinus de chaque paire d’empreintes moyennes, pour le journal : « 1-2 0.31, 1-3 0.12, … ».
+pub fn similarities(embeddings: &[Vec<f32>]) -> String {
+    let mut pairs = Vec::new();
+    for (i, a) in embeddings.iter().enumerate() {
+        for (j, b) in embeddings.iter().enumerate().skip(i + 1) {
+            pairs.push(format!("{}-{} {:.2}", i + 1, j + 1, cluster::cosine(a, b)));
+        }
+    }
+    if pairs.is_empty() {
+        "aucune paire".to_string()
+    } else {
+        pairs.join(", ")
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -662,7 +678,7 @@ impl Live {
         journal(
             &self.dir(),
             &format!(
-                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. Pistes : {}",
+                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. Pistes : {}. Groupes : {}. Similarité des locuteurs suivis : {}",
                 pass.embeddings,
                 pass.groups_before,
                 pass.groups_after,
@@ -673,7 +689,9 @@ impl Live {
                 sources[1],
                 sources[2],
                 started.elapsed().as_secs_f64(),
-                track_levels(&self.energies)
+                track_levels(&self.energies),
+                pass.matches.iter().enumerate().map(|(g, m)| m.describe(g)).collect::<Vec<_>>().join(" ; "),
+                similarities(&diarization.embeddings)
             ),
         );
         Ok(Some(diarization))

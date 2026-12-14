@@ -465,8 +465,8 @@ pub enum Names {
     Fresh,
     /// Les numéros viennent de la séparation en direct, stables : un locuteur nommé garde son nom par son numéro.
     KeepNumbers,
-    /// Une séparation complète renumérote : chaque locuteur prend le nom du locuteur nommé dont l’empreinte est la plus
-    /// proche (au moins [`diarize::cluster::SAME_SPEAKER`]). Deux locuteurs peuvent hériter du même nom.
+    /// Une séparation complète renumérote : chaque nom va au locuteur dont l’empreinte est la plus proche (voir
+    /// [`inherit_names`]).
     Inherit,
 }
 
@@ -495,7 +495,14 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
             let named: std::collections::HashMap<i64, (String, Option<String>)> = store::speaker_names(&db, id)?.into_iter().collect();
             (0..count).map(|s| named.get(&(s as i64)).cloned()).collect()
         }
-        Names::Inherit => inherit_names(&store::named_speakers(&db, id)?, &diarization.embeddings, count),
+        Names::Inherit => {
+            let inherited = inherit_names(&store::named_speakers(&db, id)?, &diarization.embeddings, count);
+            if finished {
+                let lines: Vec<String> = inherited.iter().enumerate().filter_map(|(s, heir)| heir.as_ref().map(|h| h.describe(s))).collect();
+                diarize::journal(&dir(state, id), &format!("Noms repris : {}", if lines.is_empty() { "aucun".to_string() } else { lines.join(" ; ") }));
+            }
+            inherited.into_iter().map(|heir| heir.and_then(|h| h.name)).collect()
+        }
     };
     // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois ; les autres locuteurs sont
     // comparés aux voix enregistrées.
@@ -531,20 +538,69 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     Ok(())
 }
 
-/// Le nom repris par chaque locuteur d’une nouvelle séparation : celui du locuteur nommé dont l’empreinte est la plus
-/// proche, au moins [`diarize::cluster::SAME_SPEAKER`]. Plusieurs locuteurs peuvent reprendre le même nom.
-pub fn inherit_names(named: &[store::NamedSpeaker], embeddings: &[Vec<f32>], count: usize) -> Vec<Option<(String, Option<String>)>> {
-    (0..count)
-        .map(|s| {
-            let embedding = embeddings.get(s)?;
-            named
-                .iter()
-                .map(|(name, voice, print)| (name, voice, diarize::cluster::cosine(embedding, print)))
-                .filter(|(_, _, similarity)| *similarity >= diarize::cluster::SAME_SPEAKER)
-                .max_by(|a, b| a.2.total_cmp(&b.2))
-                .map(|(name, voice, _)| (name.clone(), voice.clone()))
-        })
-        .collect()
+/// Le nom proposé à un locuteur d’une nouvelle séparation, et la décision, pour le journal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heir {
+    /// `(nom, voix enregistrée)` repris, ou rien.
+    pub name: Option<(String, Option<String>)>,
+    /// Le locuteur nommé le plus proche et la similarité.
+    pub nearest: String,
+    pub similarity: f32,
+    pub how: &'static str,
+}
+
+impl Heir {
+    fn describe(&self, speaker: usize) -> String {
+        format!("locuteur {} : {} « {} » ({:.2})", speaker + 1, self.how, self.nearest, self.similarity)
+    }
+}
+
+/// Les noms repris par les locuteurs d’une nouvelle séparation, un pour un : les paires locuteur / locuteur nommé
+/// les plus proches d’abord, au moins [`diarize::cluster::SAME_SPEAKER`]. Un second locuteur ne reprend un nom déjà
+/// donné qu’à partir de [`diarize::cluster::SAME_SPEAKER_AGAIN`] (la même voix scindée) : une autre personne, même
+/// proche, ne prend pas le nom de la première. Rend, par locuteur, la décision (le plus proche, même refusé).
+pub fn inherit_names(named: &[store::NamedSpeaker], embeddings: &[Vec<f32>], count: usize) -> Vec<Option<Heir>> {
+    use diarize::cluster::{cosine, SAME_SPEAKER, SAME_SPEAKER_AGAIN};
+    let similarity = |s: usize, n: usize| embeddings.get(s).filter(|e| !e.is_empty()).map(|e| cosine(e, &named[n].2));
+    let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+    for s in 0..count {
+        for n in 0..named.len() {
+            if let Some(value) = similarity(s, n).filter(|v| *v >= SAME_SPEAKER) {
+                pairs.push((value, s, n));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let heir = |n: usize, value: f32, given: bool, how: &'static str| Heir {
+        name: given.then(|| (named[n].0.clone(), named[n].1.clone())),
+        nearest: named[n].0.clone(),
+        similarity: value,
+        how,
+    };
+    let mut out: Vec<Option<Heir>> = vec![None; count];
+    let mut given = vec![false; named.len()];
+    for (value, s, n) in pairs {
+        if out[s].is_none() && !given[n] {
+            given[n] = true;
+            out[s] = Some(heir(n, value, true, "nom repris"));
+        }
+    }
+    for (s, slot) in out.iter_mut().enumerate() {
+        if slot.is_some() {
+            continue;
+        }
+        let nearest = (0..named.len()).filter_map(|n| similarity(s, n).map(|v| (n, v))).max_by(|a, b| a.1.total_cmp(&b.1));
+        *slot = nearest.map(|(n, value)| {
+            if value >= SAME_SPEAKER_AGAIN {
+                heir(n, value, true, "nom repris une seconde fois (même voix)")
+            } else if value >= SAME_SPEAKER {
+                heir(n, value, false, "nom déjà donné, non repris ; plus proche")
+            } else {
+                heir(n, value, false, "aucun nom ; plus proche")
+            }
+        });
+    }
+    out
 }
 
 /// Les voix enregistrées reconnues parmi les locuteurs : chaque voix va au plus à un locuteur, le plus proche
