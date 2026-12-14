@@ -103,6 +103,8 @@ impl AppState {
         crate::process_tree::start(data_dir);
         let app_db = Connection::open(data_dir.join("alfred.sqlite"))?;
         crate::app_db::migrate(&app_db)?;
+        // Langue des messages du cœur : celle que l’utilisateur a choisie pour l’interface.
+        crate::i18n::apply_setting(crate::app_db::get_setting(&app_db, crate::i18n::SETTING)?.as_ref());
         let (events, _) = broadcast::channel(1024);
         Ok(Arc::new(Self {
             data_dir: data_dir.to_path_buf(),

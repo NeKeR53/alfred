@@ -2836,10 +2836,12 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     if !problems.is_empty() {
         let count = problems.len();
         return Err(AppError::with_detail(
-            format!(
-                "Publication bloquée : {count} problème{} à corriger avant de partager ce module.",
-                if count > 1 { "s" } else { "" }
-            ),
+            // Deux messages et pas un « s » ajouté : chaque langue a sa règle du pluriel (`i18n`).
+            if count > 1 {
+                format!("Publication bloquée : {count} problèmes à corriger avant de partager ce module.")
+            } else {
+                "Publication bloquée : un problème à corriger avant de partager ce module.".to_string()
+            },
             json!({ "problems": problems }),
         ));
     }
@@ -2871,7 +2873,11 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     if !missing.is_empty() {
         let count = missing.len();
         return Err(AppError::with_detail(
-            format!("Publication bloquée : {count} dépendance{} à publier d’abord.", if count > 1 { "s" } else { "" }),
+            if count > 1 {
+                format!("Publication bloquée : {count} dépendances à publier d’abord.")
+            } else {
+                "Publication bloquée : une dépendance à publier d’abord.".to_string()
+            },
             json!({ "problems": missing }),
         ));
     }

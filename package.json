@@ -5,7 +5,7 @@
   "packageManager": "pnpm@12.3.4",
   "type": "module",
   "scripts": {
-    "check": "node scripts/gen-design-components.mjs --check && biome check . && eslint src && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
+    "check": "node scripts/gen-design-components.mjs --check && node scripts/rust-messages.mjs --check && biome check . && eslint src && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
     "check:fix": "biome check --write .",
     "design:gen": "node scripts/gen-design-components.mjs",
     "test": "vitest run",

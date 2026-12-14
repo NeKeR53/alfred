@@ -495,7 +495,7 @@ async fn run_now(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         .ok_or_else(|| AppError::new("Cette planification est déjà en cours d’exécution."))?;
     Ok(match run(state, key, module, declaration, true, slot).await {
         Ok(output) => json!({ "ok": true, "output": output }),
-        Err(error) => json!({ "ok": false, "error": error.message }),
+        Err(error) => json!({ "ok": false, "error": crate::i18n::translate(&error.message) }),
     })
 }
 

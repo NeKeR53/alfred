@@ -441,10 +441,10 @@ impl Space {
                 // Sans compte à lui, sauf si l’utilisateur a choisi celui d’un autre service du même type.
                 Ok(client) if client.instances.is_empty() && !tab.accounts.get(&need).is_some_and(|value| value.contains('/')) => {
                     if follows && waiting.is_none() {
-                        waiting = Some(format!(
+                        waiting = Some(crate::i18n::tr(&format!(
                             "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages → Modules, fiche du module, puis le choisir pour cette page.",
                             client.label
-                        ));
+                        )));
                     }
                 }
                 Ok(client) => {
@@ -462,9 +462,9 @@ impl Space {
                         }
                         Some((value, _)) => {
                             if waiting.is_none() {
-                                waiting = Some(format!(
+                                waiting = Some(crate::i18n::tr(&format!(
                                     "Le compte « {value} » choisi pour cette page n’existe plus. Choisir un autre compte dans Réglages → Modules, fiche du module."
-                                ));
+                                )));
                             }
                             None
                         }
@@ -475,10 +475,10 @@ impl Space {
                         }
                         None if follows => {
                             if waiting.is_none() {
-                                waiting = Some(format!(
+                                waiting = Some(crate::i18n::tr(&format!(
                                     "Le service « {} » a plusieurs comptes : choisir celui de cette page dans Réglages → Modules, fiche du module.",
                                     client.label
-                                ));
+                                )));
                             }
                             None
                         }

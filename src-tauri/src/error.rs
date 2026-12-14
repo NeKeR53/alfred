@@ -1,12 +1,24 @@
+use serde::ser::SerializeStruct;
 use serde::Serialize;
 
-/// Erreur renvoyée à l’interface : un message en français, affichable tel quel.
-#[derive(Debug, Clone, Serialize)]
+/// Erreur renvoyée à l’interface : un message écrit en français, traduit dans la langue de l’utilisateur quand il
+/// part vers l’interface ou une page (`crate::i18n`). Dans le cœur (journaux, tests), il reste en français.
+#[derive(Debug, Clone)]
 pub struct AppError {
     pub message: String,
-    /// Détail technique (sortie de commande, diagnostics), jamais un secret.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Détail technique (sortie de commande, diagnostics), jamais un secret. Jamais traduit.
     pub detail: Option<serde_json::Value>,
+}
+
+impl Serialize for AppError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("AppError", if self.detail.is_some() { 2 } else { 1 })?;
+        state.serialize_field("message", &crate::i18n::translate(&self.message))?;
+        if let Some(detail) = &self.detail {
+            state.serialize_field("detail", detail)?;
+        }
+        state.end()
+    }
 }
 
 pub type AppResult<T> = Result<T, AppError>;

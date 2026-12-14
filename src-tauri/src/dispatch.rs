@@ -98,6 +98,10 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let value = args.get("value").cloned().unwrap_or(Value::Null);
             let db = lock_db(&state)?;
             app_db::set_setting(&db, &key, &value)?;
+            // La langue de l’interface est aussi celle des messages du cœur.
+            if key == crate::i18n::SETTING {
+                crate::i18n::apply_setting(Some(&value));
+            }
             Ok(Value::Null)
         }
 

@@ -58,7 +58,8 @@ fn row_to_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "progress": row.get::<_, Option<f64>>(8)?,
         "message": row.get::<_, Option<String>>(9)?,
         "result": parse(row.get(10)?),
-        "error": row.get::<_, Option<String>>(11)?,
+        // Enregistrée en français ; montrée dans la langue de l’utilisateur.
+        "error": row.get::<_, Option<String>>(11)?.map(|error| crate::i18n::translate(&error)),
         "attempts": row.get::<_, i64>(12)?,
         "cancelRequested": row.get::<_, i64>(13)? != 0,
         "startedBy": row.get::<_, String>(14)?,
@@ -429,7 +430,7 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
                         &format!("« {title} » en échec à l’étape {} : {}", step + 1, error.message),
                         Some(&json!({ "job": id, "error": error.message })),
                     );
-                    state.emit("jobs:finished", json!({ "id": id, "status": "failed", "title": title, "module": module, "error": error.message }));
+                    state.emit("jobs:finished", json!({ "id": id, "status": "failed", "title": title, "module": module, "error": crate::i18n::translate(&error.message) }));
                     return Ok(());
                 }
                 state.emit("jobs:changed", json!({ "id": id }));

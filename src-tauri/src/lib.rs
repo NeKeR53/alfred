@@ -35,6 +35,7 @@ mod function_results;
 mod function_tests;
 mod functions;
 mod git;
+mod i18n;
 mod git_network;
 mod jobs;
 mod kept_scripts;

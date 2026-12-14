@@ -29,7 +29,13 @@ Le code :
 
 ## Ajouter un libellé
 
-1. Écrire le texte dans `src/i18n/locales/fr.ts`, dans la rubrique de l’écran (ou en créer une).
+Les libellés sont rangés par rubrique (un écran ou un groupe d’écrans). Les premières rubriques (`common`,
+`appearance`, `welcome`, `shell`, `settings`, `palette`, `shortcuts`, `space`, `backups`, `spaceActions`) sont dans le
+fichier de la langue (`src/i18n/locales/fr.ts`). Les autres ont un fichier par langue :
+`src/i18n/locales/<langue>/<rubrique>.ts` (`fr/aiModels.ts`, `en/aiModels.ts`…), inscrit dans `<langue>.ts`.
+
+1. Écrire le texte en français dans la rubrique de l’écran (ou en créer une : un fichier `fr/<rubrique>.ts`, la même
+   chose dans chaque langue, puis l’inscrire dans chaque `<langue>.ts`).
    - Un texte avec une valeur est une fonction : `deleteTitle: (name: string) => \`Supprimer « ${name} » ?\``.
    - Un pluriel s’écrit dans la fonction, selon la règle de la langue (`plural(count, "jour", "jours")`).
 2. L’employer :
@@ -37,7 +43,7 @@ Le code :
    - hors d’un composant (store, notification) : `messages().rubrique.cle`.
 3. Dates et nombres : `src/i18n/format.ts` (`formatDate`, `formatNumber`, `formatList`, `localDateTime`…). Jamais
    `"fr-FR"` en dur.
-4. Ajouter la même clé, avec les mêmes arguments, dans `en.ts`, `es.ts`, `it.ts` et `de.ts`.
+4. Ajouter la même clé, avec les mêmes arguments, dans chaque autre langue (`en`, `es`, `it`, `de`).
    `src/i18n/locales.test.ts` échoue tant qu’une langue n’a pas exactement les clés et les arguments du français.
 
 Si une langue n’a pas encore une clé, l’écran montre le texte français. Le test oblige quand même à la traduire avant
@@ -50,10 +56,38 @@ propres libellés.
 
 1. Dans socle-ui : ajouter la langue à `SOCLE_LOCALES` et ses libellés (voir sa doc), publier une version.
 2. Dans Alfred : monter `SOCLE_UI_REF` (`.github/workflows/ci.yml`), puis `node scripts/socle-fetch.mjs && pnpm install`.
-3. Copier `src/i18n/locales/en.ts` en `src/i18n/locales/<code>.ts`. Renommer la constante. Mettre l’étiquette
-   BCP 47 dans `locale` (par exemple `pt-PT`). Traduire chaque texte, en adaptant les fonctions de pluriel.
+3. Copier `src/i18n/locales/en.ts` en `src/i18n/locales/<code>.ts` et le dossier `en/` en `<code>/`. Renommer la
+   constante, corriger les imports. Mettre l’étiquette BCP 47 dans `locale` (par exemple `pt-PT`). Traduire chaque
+   texte, en adaptant les fonctions de pluriel.
 4. L’inscrire dans `src/i18n/locales/index.ts` (`ALFRED_LOCALES`).
 5. `npx vitest run src/i18n` : le test vérifie que chaque langue de socle-ui est inscrite et complète.
+6. Le cœur : copier `src-tauri/locales/en.json` en `<code>.json`, le traduire, l’ajouter à `LANGUAGES` dans
+   `src-tauri/src/i18n.rs`. `cargo test i18n` vérifie qu’il est complet.
+
+## Textes du cœur (Rust)
+
+Les messages que le cœur montre à l’utilisateur (erreurs surtout) s’écrivent en français dans le code, comme avant :
+`AppError::new(format!("Le module « {id} » est introuvable."))`. Un texte montré hors d’une erreur (état d’une page,
+notification) passe par `crate::i18n::tr(…)`.
+
+- `src-tauri/locales/fr.json` : la liste de ces textes, relevée dans le code. Un `{}` sans nom devient `{0}`, `{1}`…
+- `src-tauri/locales/<langue>.json` : pour chaque texte français, sa traduction, avec les mêmes valeurs entre
+  accolades (leur place peut changer). `{{` et `}}` sont des accolades du texte.
+- La traduction se fait au dernier moment : quand une erreur part vers l’interface ou une page (`AppError` sérialisée),
+  ou par `tr`. Dans le cœur (journaux, tests), le message reste en français. Un message composé est reconnu à son
+  gabarit ; une valeur qui est elle-même un message connu (une erreur imbriquée) est traduite aussi. Un texte absent
+  d’une langue reste en français.
+- La langue est celle de l’interface (`appearance.locale`) : lue au démarrage du cœur, changée par `settings.set`.
+
+Après avoir ajouté ou changé un message dans le code :
+
+1. `node scripts/rust-messages.mjs` : met `fr.json` à jour (`pnpm check` échoue tant qu’il ne l’est pas).
+2. `node scripts/rust-messages.mjs --missing en` : les textes que l’anglais n’a pas encore ; les traduire dans
+   `en.json`, puis de même pour `es`, `it`, `de`.
+3. `cargo test i18n` : chaque langue a exactement les textes de `fr.json`, avec les mêmes valeurs.
+
+Ne sont pas relevés, et restent en français : les journaux (`log::…`, `eprintln!`), les messages des tests, les
+consignes écrites pour l’agent (prompts), le `detail` technique d’une erreur.
 
 La langue apparaît alors dans Réglages › Apparence et dans la palette de commandes (« Langue : … »). Son nom vient de
 socle-ui (`SOCLE_LOCALES[].label`).
