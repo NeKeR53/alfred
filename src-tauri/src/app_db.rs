@@ -30,6 +30,12 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
          CREATE TABLE IF NOT EXISTS agent_scopes (
            conversation TEXT PRIMARY KEY, module TEXT NOT NULL, functions TEXT NOT NULL);",
     )?;
+    // En-tête de chaque conversation (elle sans ses tours), écrit avec elle : lister les conversations ne relit plus
+    // tout leur historique. Vide pour une ligne d’avant, rempli à la lecture suivante (`conversations::list`).
+    let has_header: bool = db.prepare("SELECT 1 FROM pragma_table_info('conversations') WHERE name = 'header'")?.exists([])?;
+    if !has_header {
+        db.execute_batch("ALTER TABLE conversations ADD COLUMN header TEXT;")?;
+    }
     crate::meetings::store::migrate(db)?;
     Ok(())
 }

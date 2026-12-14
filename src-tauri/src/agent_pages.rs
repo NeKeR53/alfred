@@ -421,7 +421,8 @@ pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str
         let Some(next) = rename(base) else { continue };
         let next = copy.map(|copy| format!("{next}@{copy}")).unwrap_or(next);
         db.execute(
-            "UPDATE conversations SET data = json_set(data, '$.origin.reference', ?3)
+            "UPDATE conversations SET data = json_set(data, '$.origin.reference', ?3),
+                    header = json_set(header, '$.origin.reference', ?3)
              WHERE space = ?1 AND json_extract(data, '$.origin.reference') = ?2 AND json_extract(data, '$.origin.agent') = 1",
             rusqlite::params![key, reference, next],
         )?;

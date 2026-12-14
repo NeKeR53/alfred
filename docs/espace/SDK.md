@@ -937,7 +937,7 @@ Conversations par document : une page qui ouvre des documents (notes, contrats, 
 
 `AgentSpec` : `instruction`, `functions`, `folder`, `provider`, `model`, `effort`, `mode` (`"accord"` par défaut, `"espace-de-travail"`), `suggestions` (4 au plus). Exemple et placements : `guides/page.md`.
 
-Alfred pose la vue au-dessus du cadre : la page ne la dessine pas, ne lit pas la saisie, ne donne aucun accord. Une page ne voit que ses conversations. `ai.sendToAgent` et `ai.watch` refusent ces conversations : l’utilisateur seul y parle. `onOpen` de `AgentConversation` reçoit la conversation née de « Repartir d’ici ». Huit emplacements par page au plus. Pas depuis une fonction.
+Alfred pose la vue au-dessus du cadre : la page ne la dessine pas, ne lit pas la saisie, ne donne aucun accord. Une page ne voit que ses conversations. `ai.sendToAgent` et `ai.watch` refusent ces conversations : l’utilisateur seul y parle. `onOpen` de `AgentConversation` reçoit l’autre conversation à montrer : née de « Repartir d’ici » ou de « Nouvelle conversation » (même agent, même document), ou reprise dans « Conversations de la page », l’historique rangé par document que la vue offre toujours ; `onOpenDocument` reçoit alors le document à rouvrir. Huit emplacements par page au plus. Pas depuis une fonction.
 
 ### `voice` : lire à voix haute et dicter
 
