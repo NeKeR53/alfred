@@ -3172,7 +3172,9 @@ export {
   AgentConversationList,
   type AgentSpec,
   agents,
+  type ConversationDocument,
   type PageConversation,
   type SlotHeight,
   useAgentConversations,
+  useDocumentConversation,
 } from "./agentSlots";

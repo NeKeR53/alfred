@@ -108,6 +108,25 @@ export interface TurnSnapshot {
   after?: string;
 }
 
+/** Document d’une page auquel une conversation est liée : identifiant propre à la page, et titre montré. */
+export interface PageDocument {
+  id: string;
+  title: string;
+}
+
+/** Longueur maximale de l’identifiant et du titre d’un document de page. */
+export const MAX_DOCUMENT_TEXT = 200;
+
+/** Document donné par une page ; mal formé, il est refusé (`undefined`). Sans titre, l’identifiant en sert. */
+export function pageDocumentOf(value: unknown): PageDocument | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const source = value as Record<string, unknown>;
+  const id = typeof source.id === "string" ? source.id.trim() : "";
+  if (!id || id.length > MAX_DOCUMENT_TEXT) return undefined;
+  const title = typeof source.title === "string" && source.title.trim() ? source.title.trim() : id;
+  return { id, title: title.slice(0, MAX_DOCUMENT_TEXT) };
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -137,6 +156,11 @@ export interface Conversation {
     cwd?: string;
     /** Questions d’exemple d’une conversation placée par une page. */
     suggestions?: string[];
+    /**
+     * Document de la page sur lequel porte la conversation (`agents.create` avec `document`) : la page retrouve ses
+     * conversations par document, et rouvre le document avec la conversation. Identifiant et titre donnés par la page.
+     */
+    document?: PageDocument;
   };
   /** Conversation coordinatrice : elle confie des tâches à d’autres agents (outils de délégation). */
   coordinator?: boolean;
@@ -439,7 +463,8 @@ function validHeader(value: unknown): boolean {
         isString(origin.title) &&
         optional(origin.agent, (flag) => typeof flag === "boolean") &&
         optional(origin.cwd, isString) &&
-        optional(origin.suggestions, (list) => Array.isArray(list) && list.every(isString)),
+        optional(origin.suggestions, (list) => Array.isArray(list) && list.every(isString)) &&
+        optional(origin.document, (document) => isObject(document) && isText(document.id) && isString(document.title)),
     ) &&
     optional(value.lastStatus, (status) => TURN_STATUSES.has(String(status))) &&
     optional(value.pendingQuestion, isString) &&

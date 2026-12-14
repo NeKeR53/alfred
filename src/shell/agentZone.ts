@@ -1,6 +1,6 @@
 /**
  * Zone de la page Agent dans le menu de gauche, sur le modèle de la section Agents de OneApp : les conversations
- * non archivées, réponse attendue et échec en tête, puis la plus récemment créée d’abord. Chacune porte son état en
+ * non archivées et hors conversations de page (`pageOrigin.ts`), réponse attendue et échec en tête, puis la plus récemment créée d’abord. Chacune porte son état en
  * pastille et trois actions au survol : Renommer (dans la ligne), Ouvrir dans une fenêtre, Archiver.
  *
  * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état, se trie
@@ -17,6 +17,7 @@ import {
 } from "../features/agent/conversationTree";
 import { PROVIDER_LABEL } from "../features/agent/harness/types";
 import type { ConversationHeader } from "../features/agent/model";
+import { listedConversations } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { messages, useT } from "../i18n";
@@ -64,8 +65,7 @@ export function agentZoneRows(
   stateOf: (header: ConversationHeader) => ConversationState,
   windowAction = true,
 ): ConversationRow[] {
-  const visible = headers.filter((header) => !header.archived && header.started);
-  return conversationTree(visible, stateOf, headers)
+  return conversationTree(listedConversations(headers), stateOf, headers)
     .map((node) => ({ node, state: familyState(node) }))
     .sort(
       (left, right) => RANK[left.state] - RANK[right.state] || right.node.header.createdAt - left.node.header.createdAt,

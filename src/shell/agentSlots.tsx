@@ -35,6 +35,13 @@ export interface AgentSlot {
   selected?: string;
   fill: boolean;
   canCreate: boolean;
+  /** Liste : les conversations de ce document de la page seulement ; absent, toutes, rangées par document. */
+  document?: string;
+  /**
+   * Conversation tenue par Alfred pour le document ouvert (`AgentConversation` avec `agent`) : la vue offre
+   * « Nouvelle conversation » et l’historique des conversations de la page.
+   */
+  managed?: boolean;
   /**
    * Seule conversation de la page, en pleine page : son nom et ses actions vont dans la barre du haut, sans bandeau
    * à elle. Posé par la coquille, jamais par la page.
@@ -86,6 +93,8 @@ export function parseSlot(
       selected: text(source.selected),
       fill: source.height === "fill",
       canCreate: source.canCreate === true,
+      ...(typeof source.document === "string" && source.document.length <= 200 ? { document: source.document } : {}),
+      ...(source.kind === "conversation" && source.managed === true ? { managed: true } : {}),
     },
     geometry: { rect, visible, covered },
   };
@@ -206,7 +215,7 @@ export function AgentSlots({
   slots: ReadonlyMap<string, { slot: AgentSlot; geometry: SlotGeometry }>;
   shown: boolean;
   container: HTMLElement | null;
-  onAction: (slot: string, action: { open?: string; create?: true }) => void;
+  onAction: (slot: string, action: { open?: string; document?: string; create?: true }) => void;
 }) {
   const [, resized] = useState(0);
   useEffect(() => {

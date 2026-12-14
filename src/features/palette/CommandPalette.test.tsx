@@ -119,6 +119,25 @@ describe("palette de commandes", () => {
     expect(screen.queryByRole("option", { name: /suivi\/brouillon/ })).not.toBeInTheDocument();
   });
 
+  it("propose les conversations, sauf celles d’une page et leurs délégués", async () => {
+    const user = userEvent.setup();
+    const header = (id: string, patch: Partial<ConversationHeader> = {}) =>
+      ({ id, title: `Contrats ${id}`, started: true, archived: false, updatedAt: 1, ...patch }) as ConversationHeader;
+    useAgents.setState({
+      headers: [
+        header("libre"),
+        header("page", { origin: { reference: "suivi/taches", title: "Tâches", agent: true } }),
+        header("delegue", { parent: "page" }),
+      ],
+    });
+    render(<CommandPalette />);
+    open();
+    await user.type(search(), "contrats");
+    expect(await screen.findByRole("option", { name: /Contrats libre/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Contrats (page|delegue)/ })).toBeNull();
+    useAgents.setState({ headers: [] });
+  });
+
   it("lance directement une fonction sans entrée requise et notifie son résultat", async () => {
     const user = userEvent.setup();
     render(<CommandPalette />);
