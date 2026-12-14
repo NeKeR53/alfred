@@ -58,7 +58,7 @@ export const modules: typeof reference = {
       mine: "Meine Module",
       installed: "Installiert",
       marketplaces: "Marketplaces",
-      dependencies: "Abhängigkeiten",
+      dependencies: "Skills",
     },
     mine: {
       search: "meine Module",

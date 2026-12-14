@@ -54,7 +54,7 @@ export const modules = {
   },
   /** Page Plugins du créateur : ses modules, les installés, les marketplaces, les dépendances. */
   creator: {
-    tabs: { mine: "Mes modules", installed: "Installés", marketplaces: "Marketplaces", dependencies: "Dépendances" },
+    tabs: { mine: "Mes modules", installed: "Installés", marketplaces: "Marketplaces", dependencies: "Skills" },
     mine: {
       search: "mes modules",
       empty: "Aucun module créé ici",

@@ -88,7 +88,7 @@ beforeEach(() => {
 it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fiche avec le SKILL.md", async () => {
   const user = userEvent.setup();
   renderTab();
-  const grid = await screen.findByRole("grid", { name: /Dépendances/ });
+  const grid = await screen.findByRole("grid", { name: /^Skills/ });
   const space = within(grid).getByRole("row", { name: /pptx-maison/ });
   expect(space).toHaveTextContent("Espace de travail");
   expect(within(space).getByRole("switch", { name: "Activer pptx-maison" })).toBeChecked();
@@ -114,7 +114,7 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
 it("bascule un skill par l’interrupteur de sa ligne, sans ouvrir la fiche, et revient si le cœur refuse", async () => {
   const user = userEvent.setup();
   renderTab();
-  const grid = await screen.findByRole("grid", { name: /Dépendances/ });
+  const grid = await screen.findByRole("grid", { name: /^Skills/ });
   const toggle = within(grid).getByRole("switch", { name: "Activer pptx-maison" });
   let refuse!: (error: Error) => void;
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
@@ -170,7 +170,7 @@ it("s’affiche tout de suite quand la lecture des skills ne répond jamais", as
   list = "hang";
   renderTab();
   // Le titre, la description et l’action d’import sont là ; la liste attend en squelettes.
-  expect(await screen.findByRole("heading", { name: "Dépendances" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Skills" })).toBeInTheDocument();
   expect(screen.queryByRole("row", { name: /pptx-maison/ })).toBeNull();
 });
 

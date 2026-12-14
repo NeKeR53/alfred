@@ -50,12 +50,12 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
     ...(options.entry && tab !== "mine" && tab !== "installed" ? { [tab]: options.entry } : {}),
   }));
   const shell = useShell.getState();
-  // Les Réglages n’ont que le Catalogue et la page d’usage de chaque module ; le reste est la création, sur la page
-  // Plugins, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
+  // Les Réglages ont les Skills, les Marketplaces et la page d’usage de chaque module ; le reste est la création, sur la
+  // page Plugins, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
   const creator = shell.profile === "creator";
-  if (tab === "catalog" && (shell.view.kind === "settings" || !creator)) {
+  if ((tab === "catalog" || tab === "skills") && (shell.view.kind === "settings" || !creator)) {
     if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
-    shell.setActiveTab(SETTINGS_SECTION, "plugins:catalog");
+    shell.setActiveTab(SETTINGS_SECTION, `plugins:${tab}`);
     return;
   }
   if (!creator) {

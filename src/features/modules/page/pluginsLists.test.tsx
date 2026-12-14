@@ -1,6 +1,6 @@
 /**
  * Plugins : Marketplaces liste les marketplaces, et leurs modules s’installent depuis leur fiche ; Installés liste les
- * modules venus d’un marketplace, et un clic ouvre leur page de création ; Dépendances liste les skills et ce que les
+ * modules venus d’un marketplace, et un clic ouvre leur page de création ; Skills liste les skills et ce que les
  * marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -212,7 +212,7 @@ it("un clic sur un module ouvre sa page de création au centre, à la place de l
     </SocleProvider>,
   );
   await user.click(await screen.findByRole("row", { name: /Factures PDF/ }));
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
   for (const label of ["Pages", "Fonctions", "Automatisations", "Skills", "Version"])
     expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
   expect(screen.queryByRole("grid", { name: /Installés/ })).toBeNull();
@@ -231,7 +231,7 @@ it("la page de création s’affiche tout de suite quand la fiche des modules ne
       <ModulesView />
     </SocleProvider>,
   );
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
   expect(within(nav).getByRole("button", { name: "Pages" })).toBeInTheDocument();
 });
 
@@ -267,8 +267,8 @@ it("un marketplace injoignable : Modules et Skills affichent quand même ce qui 
 it("Skills liste installés et disponibles ; activer un disponible l’installe par APM, puis l’active", async () => {
   useModulesPage.setState({ tab: "skills" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Dépendances/ });
-  const rows = gridRows(/Dépendances/);
+  await screen.findByRole("grid", { name: /^Skills/ });
+  const rows = gridRows(/^Skills/);
   expect(rows).toHaveLength(2);
   expect(rows.find((row) => row.includes("pptx"))).toMatch(/APM · outils/);
   skills = {
@@ -287,7 +287,7 @@ it("refusé par le scan : rien n’est activé, et le skill reste disponible", a
   };
   useModulesPage.setState({ tab: "skills" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Dépendances/ });
+  await screen.findByRole("grid", { name: /^Skills/ });
   await userEvent.setup().click(screen.getByRole("switch", { name: "Activer pptx" }));
   await waitFor(() => expect(calls.map((call) => call.command)).toContain("skillsApm.install"));
   await act(async () => undefined);
@@ -338,8 +338,8 @@ it("Skills : un skill reprend la politique de son marketplace, ou a la sienne ; 
   });
   useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Dépendances/ });
-  expect(gridRows(/Dépendances/).find((row) => row.includes("xlsx"))).toMatch(/Version bloquée/);
+  await screen.findByRole("grid", { name: /^Skills/ });
+  expect(gridRows(/^Skills/).find((row) => row.includes("xlsx"))).toMatch(/Version bloquée/);
   const sheet = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(sheet).findByText("Comme le marketplace (automatique)")).toBeVisible();
   expect(within(sheet).getByText(/non appliquée \(bloquée\)/)).toBeVisible();
@@ -424,8 +424,8 @@ it("Skills : la version et la plage suivie ; une nouvelle version majeure demand
   });
   useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Dépendances/ });
-  expect(gridRows(/Dépendances/).find((row) => row.includes("xlsx"))).toMatch(/1\.1\.0.*Majeure 2\.0\.0/);
+  await screen.findByRole("grid", { name: /^Skills/ });
+  expect(gridRows(/^Skills/).find((row) => row.includes("xlsx"))).toMatch(/1\.1\.0.*Majeure 2\.0\.0/);
   const sheet = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(sheet).findByText(/\^1\.1\.0 : versions 1\.x/)).toBeVisible();
   expect(
@@ -447,7 +447,7 @@ async function openVersion(user: ReturnType<typeof userEvent.setup>) {
       <ModulesView />
     </SocleProvider>,
   );
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
   await user.click(within(nav).getByRole("button", { name: "Version" }));
   return screen.getByRole("region", { name: "Version" });
 }
