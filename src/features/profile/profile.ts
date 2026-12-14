@@ -1,6 +1,6 @@
 /**
- * Profil de la personne (préférence `shell.profile`) : `user` se sert des pages de ses modules et de leurs agents ;
- * `creator` a en plus l’agent Alfred, Activité et Plugins. Tant que la préférence n’est pas lue : `user`.
+ * Profil de la personne (préférence `shell.profile`) : `user` se sert d’Alfred et des pages de ses modules ;
+ * `creator` a en plus Plugins et Activité. Tant que la préférence n’est pas lue : `user`.
  */
 import { type Profile, useShell } from "../../shell/store";
 

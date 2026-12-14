@@ -9,7 +9,6 @@ import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
 import { CommandPalette } from "./features/palette/CommandPalette";
-import { useIsCreator } from "./features/profile/profile";
 import { buildSettingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
 import { useT } from "./i18n";
@@ -82,9 +81,7 @@ export function App() {
   // Raccourci et moniteur de la fenêtre principale seulement, une fois l’espace ouvert (ni accueil, ni fenêtre
   // détachée). Des hooks, pas des composants hôtes vides : rien de plus n’est monté sur chaque page.
   const mainShell = snapshot !== undefined && !isAgentsWindow() && !pageWindowReference() && screen === "shell";
-  // Profil utilisateur : pas d’agent Alfred, donc pas de nouvelle conversation Alfred au clavier.
-  const creator = useIsCreator();
-  useNewConversationShortcut(mainShell && agentAvailable && creator ? agentZone.onNew : undefined);
+  useNewConversationShortcut(mainShell && agentAvailable ? agentZone.onNew : undefined);
   const monitor = usePerformanceMonitor();
 
   if (snapshot === undefined) return null;

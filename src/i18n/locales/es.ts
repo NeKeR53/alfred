@@ -309,9 +309,6 @@ export const es: AlfredMessages = {
     toRead: (count: number) => `${count} por revisar`,
     renameNamed: (label: string) => `Renombrar «${label}»`,
     sectionActions: (label: string) => `Acciones de la sección ${label}`,
-    userEmptyTitle: "Aún no hay módulos",
-    userEmptyDescription: "Añada un módulo: sus páginas y su agente aparecerán a la izquierda.",
-    userEmptyAction: "Añadir un módulo",
     noAgentTitle: "Ningún agente instalado",
     noAgentDescription:
       "Alfred se construye hablando con un agente. Instale Claude Code, Codex u OpenCode en este ordenador e inicie sesión en un terminal: aparecerá aquí.",
@@ -504,9 +501,9 @@ export const es: AlfredMessages = {
       title: "Perfil",
       description: "Lo que ve en Alfred.",
       user: "Usuario",
-      userDescription: "Las páginas de sus módulos y sus agentes.",
+      userDescription: "Alfred y las páginas de sus módulos.",
       creator: "Creador",
-      creatorDescription: "Además: el agente Alfred, Actividad y Plugins, para crear módulos.",
+      creatorDescription: "Además: Plugins y Actividad, para crear módulos.",
     },
     tabs: {
       todo: "Pendiente",

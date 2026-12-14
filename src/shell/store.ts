@@ -81,8 +81,8 @@ const AGENT_ORDER_KEY = "shell.agentOrder";
 const PROFILE_KEY = "shell.profile";
 
 /**
- * Profil de la personne : `user` se sert des pages de ses modules et de leurs agents ; `creator` a en plus l’agent
- * Alfred, Activité et Plugins (création des modules). Gardé d’une fois à l’autre ; `user` par défaut.
+ * Profil de la personne : `user` se sert d’Alfred et des pages de ses modules ; `creator` a en plus Plugins et
+ * Activité (création des modules) et les conversations rangées par page. Gardé d’une fois à l’autre ; `user` par défaut.
  */
 export type Profile = "user" | "creator";
 const isProfile = (value: unknown): value is Profile => value === "user" || value === "creator";

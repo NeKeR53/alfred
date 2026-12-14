@@ -1,9 +1,9 @@
 /**
- * Profil utilisateur : ni l’agent Alfred, ni Plugins, ni Activité ; les pages de ses modules, et la première s’affiche.
- * Le profil se choisit dans Réglages → Général ; Créateur ramène Agent, Plugins et Activité.
+ * Profil utilisateur : Alfred et les pages de ses modules, ni Plugins ni Activité (la création des modules).
+ * Le profil se choisit dans Réglages → Général ; Créateur ajoute Plugins et Activité.
  */
 import "./support/dom";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { App } from "../src/App";
@@ -13,19 +13,19 @@ import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 import { findNavigation } from "./support/shell";
 
-it("profil utilisateur : les pages de ses modules seulement ; Créateur, dans Général, ramène Agent, Plugins et Activité", async () => {
-  useShell.setState({ profile: "user", view: { kind: "agent" } });
+it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créateur, dans Général, les ajoute", async () => {
+  useShell.setState({ profile: "user", view: { kind: "modules" } });
   const backend = new FakeBackend().install();
   backend.withSpace("/Users/lea/Maison", "Maison", builtModules());
   const user = userEvent.setup();
   render(<App />);
 
   const navigation = await findNavigation();
-  const first = await within(navigation).findByRole("row", { name: "Suivi" });
-  await waitFor(() => expect(first).toHaveAttribute("aria-selected", "true"));
-  for (const name of ["Agent", "Plugins", "Activité"])
-    expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
-  expect(screen.queryByText("Que puis-je faire pour vous ?")).not.toBeInTheDocument();
+  await within(navigation).findByRole("row", { name: "Suivi" });
+  // Plugins demandé : Alfred s’affiche à sa place.
+  expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
+  expect(await screen.findByRole("row", { name: "Agent" })).toBeInTheDocument();
+  for (const name of ["Plugins", "Activité"]) expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });

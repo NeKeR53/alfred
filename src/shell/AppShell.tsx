@@ -704,16 +704,12 @@ export function AppShell({
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.
   const fallback = sections[0];
-  // Profil utilisateur : ni Agent (Alfred), ni Plugins, ni Activité ; la première section s’affiche à leur place,
-  // sinon l’accueil vide de l’utilisateur (sur la vue Agent).
+  // Profil utilisateur : Alfred, mais ni Plugins ni Activité (la création des modules) ; Alfred à leur place.
   const creator = useIsCreator();
-  const creatorOnly = !creator && (wanted.kind === "agent" || wanted.kind === "modules" || wanted.kind === "activity");
+  const creatorOnly = !creator && (wanted.kind === "modules" || wanted.kind === "activity");
+  const asked: View = creatorOnly ? { kind: "agent" } : wanted;
   const effective: View =
-    ((wanted.kind === "agent" && agentAvailable === false) || creatorOnly) && fallback
-      ? { kind: "section", id: fallback.id }
-      : creatorOnly
-        ? { kind: "agent" }
-        : wanted;
+    asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
   const shownSection =
     effective.kind === "section" ? sections.find((section) => section.id === effective.id) : undefined;
 
@@ -920,7 +916,7 @@ export function AppShell({
       selectedId={selectedId}
       onSelectionChange={select}
       // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
-      footer={creator ? [agentItem, modulesItem, activityItem] : []}
+      footer={creator ? [agentItem, modulesItem, activityItem] : [agentItem]}
       workspace={
         <Sidebar.Workspace
           workspaces={spaceList(recent, snapshot).map((space) => ({ id: space.path, name: space.name }))}
@@ -949,7 +945,7 @@ export function AppShell({
       {(snapshot.createdSections ?? []).map((created) =>
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
-      {creator && agentAvailable === true && agentZone?.rows.length ? (
+      {agentAvailable === true && agentZone?.rows.length ? (
         <Sidebar.Section
           id="agent-conversations"
           title={t.shell.alfredConversations}
@@ -971,55 +967,42 @@ export function AppShell({
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
-      {pageConversations?.sections.map((section) => (
-        <Sidebar.Section
-          key={section.reference}
-          id={`page-conversations:${section.reference}`}
-          title={section.title}
-          limit={PAGE_CONVERSATIONS_VISIBLE}
-          actions={[orderAction]}
-        >
-          {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
-        </Sidebar.Section>
-      ))}
+      {/* Les sections de conversations par page : profil créateur seulement (l’utilisateur n’a que Alfred). */}
+      {creator &&
+        pageConversations?.sections.map((section) => (
+          <Sidebar.Section
+            key={section.reference}
+            id={`page-conversations:${section.reference}`}
+            title={section.title}
+            limit={PAGE_CONVERSATIONS_VISIBLE}
+            actions={[orderAction]}
+          >
+            {section.rows.map((row) => conversationItem(row, pageConversations, navId.pageConversation))}
+          </Sidebar.Section>
+        ))}
     </Sidebar>
   );
 
-  const agentPage = !creator ? (
-    <EmptyState
-      title={t.shell.userEmptyTitle}
-      description={t.shell.userEmptyDescription}
-      action={
-        <Button
-          onPress={() => {
-            const shell = useShell.getState();
-            shell.setView({ kind: "settings" });
-            shell.setActiveTab(SETTINGS_SECTION, "plugins:catalog");
-          }}
-        >
-          {t.shell.userEmptyAction}
-        </Button>
-      }
-    />
-  ) : agentAvailable === null ? null : agentAvailable ? (
-    agent
-  ) : (
-    <EmptyState
-      title={t.shell.noAgentTitle}
-      description={t.shell.noAgentDescription}
-      action={
-        <Button
-          onPress={() => {
-            const shell = useShell.getState();
-            shell.setView({ kind: "settings" });
-            shell.setActiveTab(SETTINGS_SECTION, "agents");
-          }}
-        >
-          {t.shell.checkInSettings}
-        </Button>
-      }
-    />
-  );
+  const agentPage =
+    agentAvailable === null ? null : agentAvailable ? (
+      agent
+    ) : (
+      <EmptyState
+        title={t.shell.noAgentTitle}
+        description={t.shell.noAgentDescription}
+        action={
+          <Button
+            onPress={() => {
+              const shell = useShell.getState();
+              shell.setView({ kind: "settings" });
+              shell.setActiveTab(SETTINGS_SECTION, "agents");
+            }}
+          >
+            {t.shell.checkInSettings}
+          </Button>
+        }
+      />
+    );
 
   const onAgent = effective.kind === "agent";
   const onModules = effective.kind === "modules";
@@ -1050,7 +1033,7 @@ export function AppShell({
         pageHue={pageHue}
         pageTitle={
           onAgent
-            ? (creator && agentAvailable && agentTitle) || t.shell.agent
+            ? (agentAvailable && agentTitle) || t.shell.agent
             : onModules
               ? t.shell.plugins
               : onActivity
@@ -1076,7 +1059,7 @@ export function AppShell({
             frame.actions
           ) : (
             <>
-              {onAgent && agentAvailable && creator ? agentActions : null}
+              {onAgent && agentAvailable ? agentActions : null}
               {notificationCenter}
             </>
           )
@@ -1093,7 +1076,7 @@ export function AppShell({
                 ? "activity"
                 : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
           detail: onAgent
-            ? agentAvailable && creator
+            ? agentAvailable
               ? agentDetail
               : undefined
             : onModules
