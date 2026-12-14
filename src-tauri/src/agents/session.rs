@@ -494,6 +494,17 @@ fn forget(state: &AppState, handle: &str) {
     }
 }
 
+/// Conversation tenue à un module (page, page agent, ou Alfred sur un module par `agentModules.bind`, `only` ou non) :
+/// seuls les skills de ce module, ni ceux de l’espace ni ceux du harnais ; ses skills, ses scripts et ses dossiers
+/// accordés sans demande ; et sans le guide de l’espace quand le module est bâti sur un skill.
+fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::app_db::AgentScope>) {
+    options.page_skills_only = !options.one_shot && scope.is_some();
+    options.without_space_guide = options.page_skills_only && scope.is_some_and(|scope| skill_based(state, &scope.module));
+    if let (true, Some(scope)) = (options.page_skills_only, scope) {
+        options.allow_page_skills(state, &scope.module);
+    }
+}
+
 /// Ouvre une session et rend sa poignée.
 pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppResult<Value> {
     let mut provider: Provider = arg(args, "provider")?;
@@ -521,11 +532,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     });
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
-    options.page_skills_only = !options.one_shot && scope.is_some();
-    options.without_space_guide = options.page_skills_only && scope.as_ref().is_some_and(|scope| skill_based(state, &scope.module));
-    if let (true, Some(scope)) = (options.page_skills_only, &scope) {
-        options.allow_page_skills(state, &scope.module);
-    }
+    apply_scope(state, &mut options, scope.as_ref());
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
@@ -949,6 +956,35 @@ mod tests {
         let mut next = StartOptions::default();
         next.allow_page_skills(&state, "meteo");
         assert!(next.work_dirs.is_empty());
+    }
+
+    /// Une conversation d’Alfred liée à un module (`agentModules.bind`, périmètre `only: false`) reçoit les mêmes
+    /// règles qu’une page : skills du module seuls, harnais coupés, skills et dossiers accordés sans demande.
+    #[tokio::test]
+    async fn a_conversation_bound_to_a_module_gets_the_rules_of_a_page() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join("skills").join("meteo");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
+        std::fs::write(skill.join("scripts/outil.py"), "print(2)\n").unwrap();
+        crate::skill_modules::create_module(&space, "meteo").unwrap();
+        let rapports = dir.path().join("Rapports");
+        std::fs::create_dir_all(&rapports).unwrap();
+        crate::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports })).await.unwrap();
+        crate::clients::testing::invoke(&state, "agentModules.bind", json!({ "conversation": "c1", "module": "meteo" })).await.unwrap();
+        let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
+        assert!(!scope.only);
+        let mut options = StartOptions { conversation: Some("c1".into()), ..StartOptions::default() };
+        apply_scope(&state, &mut options, Some(&scope));
+        assert!(options.page_skills_only && options.without_space_guide);
+        assert!(options.skill_dirs.iter().any(|dir| dir.ends_with("meteo")), "{:?}", options.skill_dirs);
+        assert!(options.skill_scripts.iter().any(|script| script.ends_with("outil.py")), "{:?}", options.skill_scripts);
+        assert_eq!(options.work_dirs.len(), 1);
+        // Une conversation libre d’Alfred garde tout.
+        let mut free = StartOptions::default();
+        apply_scope(&state, &mut free, None);
+        assert!(!free.page_skills_only && !free.without_space_guide && free.skill_dirs.is_empty());
     }
 }
 

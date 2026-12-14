@@ -487,8 +487,9 @@ export function Composer({
     };
   }, [attach, setDragging, dropWithin]);
 
-  // Conversation d’une page : ses `$` et `/` ne proposent que les skills de son module.
-  const page = conversation.origin ? conversation.id : undefined;
+  // Conversation d’une page, ou d’Alfred sur un module : ses `$` et `/` ne proposent que les skills de ce module.
+  const scopedId = conversation.origin || conversation.module ? conversation.id : undefined;
+  const scopedModule = conversation.module;
   const triggers = useMemo<MentionTrigger[]>(
     () =>
       TRIGGERS.map(({ char, kind }) => ({
@@ -496,7 +497,13 @@ export function Composer({
         label: c.triggers[kind],
         load: async (query) => {
           try {
-            const found = await loadComposerReferences(cwd, conversation.provider, kind, query, page);
+            const found = await loadComposerReferences(
+              cwd,
+              conversation.provider,
+              kind,
+              query,
+              scopedId ? { conversation: scopedId, module: scopedModule } : undefined,
+            );
             return found.map((item) => {
               catalog.current.set(referenceId(item), item);
               return {
@@ -513,7 +520,7 @@ export function Composer({
           }
         },
       })),
-    [cwd, conversation.provider, c, page],
+    [cwd, conversation.provider, c, scopedId, scopedModule],
   );
 
   // Pendant une réponse, comme dans OneApp : Entrée envoie tout de suite, ⌘/Ctrl+Entrée met le message en file.

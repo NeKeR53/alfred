@@ -147,16 +147,23 @@ export function codexSkills(cwd: string): Promise<ComposerReference[]> {
   return invoke<ComposerReference[]>("agents.skills", { cwd });
 }
 
-function skillCatalog(cwd: string, provider: Provider, page?: string): Promise<ComposerReference[]> {
-  // Conversation d’une page : seuls les skills de son module, lus par le cœur, quel que soit le harnais.
-  if (page)
-    return cached(`skill\n${page}`, () =>
+/** Conversation tenue à un module : celle d’une page, ou d’Alfred sur un module choisi. */
+export interface ModuleScope {
+  conversation: string;
+  module?: string;
+}
+
+function skillCatalog(cwd: string, provider: Provider, scoped?: ModuleScope): Promise<ComposerReference[]> {
+  // Conversation tenue à un module : seuls les skills de ce module, lus par le cœur, quel que soit le harnais.
+  if (scoped)
+    return cached(`skill\n${scoped.conversation}\n${scoped.module ?? ""}`, () =>
       invoke<ComposerReference[]>("composer.references", {
         cwd,
         provider,
         kind: "skill",
         query: "",
-        conversation: page,
+        conversation: scoped.conversation,
+        ...(scoped.module ? { module: scoped.module } : {}),
       }),
     );
   return cached(`skill\n${provider}\n${cwd}`, () =>
@@ -173,19 +180,20 @@ function commandCatalog(cwd: string, provider: Provider): Promise<ComposerRefere
 }
 
 /**
- * Références proposées à la saisie. `page` : identifiant d’une conversation lancée par une page ; `$` et `/` n’y
- * proposent que les skills de son module, ni les commandes ni les autres skills du harnais.
+ * Références proposées à la saisie. `scoped` : conversation tenue à un module (page, ou Alfred sur un module) ; `$` et
+ * `/` n’y proposent que les skills de ce module, ni les commandes ni les autres skills du harnais.
  */
 export async function loadComposerReferences(
   cwd: string,
   provider: Provider,
   kind: ReferenceKind,
   query: string,
-  page?: string,
+  scoped?: ModuleScope,
 ): Promise<ComposerReference[]> {
   if (kind === "file") return invoke<ComposerReference[]>("composer.references", { cwd, provider, kind, query });
   const limit = query ? 50 : Number.POSITIVE_INFINITY;
-  if (kind === "skill" || page) return filterComposerReferences(await skillCatalog(cwd, provider, page), query, limit);
+  if (kind === "skill" || scoped)
+    return filterComposerReferences(await skillCatalog(cwd, provider, scoped), query, limit);
   const [commands, skills] = await Promise.all([commandCatalog(cwd, provider), skillCatalog(cwd, provider)]);
   return filterComposerReferences([...commands, ...skills], query, limit);
 }

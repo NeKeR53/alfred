@@ -242,11 +242,39 @@ describe("références d’une conversation de page", () => {
     for (const provider of ["claude", "codex", "opencode"] as const) {
       clearReferenceCatalogs();
       for (const kind of ["skill", "command"] as const) {
-        const found = await loadComposerReferences("/projet", provider, kind, "", "page-1");
+        const found = await loadComposerReferences("/projet", provider, kind, "", { conversation: "page-1" });
         expect(found.map((item) => item.name)).toEqual(["pptx"]);
       }
     }
     expect(native.invoke).not.toHaveBeenCalledWith("agents.skills", expect.anything());
     expect(native.invoke).not.toHaveBeenCalledWith("composer.references", expect.objectContaining({ kind: "command" }));
+  });
+
+  it("une conversation d’Alfred sur un module ne propose que ses skills ; sans module, tout reste", async () => {
+    native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) =>
+      command === "composer.references" && args.module === "pptx"
+        ? [{ kind: "skill", name: "pptx", path: "/e/skills/pptx/SKILL.md" }]
+        : [{ kind: "skill", name: "autre", path: "/s/autre/SKILL.md" }],
+    );
+    const bound = { ...conversation, id: "alfred-1", module: "pptx" };
+    const user = userEvent.setup();
+    const { unmount } = render(<Composer conversation={bound} responding={false} />);
+    await user.click(await editor());
+    await user.keyboard("$");
+    const listed = await screen.findByRole("listbox");
+    expect(await within(listed).findByRole("option", { name: /pptx/ })).toBeInTheDocument();
+    expect(within(listed).queryByRole("option", { name: /autre/ })).not.toBeInTheDocument();
+    expect(native.invoke).toHaveBeenCalledWith("composer.references", {
+      cwd: "/projet",
+      provider: "claude",
+      kind: "skill",
+      query: "",
+      conversation: "alfred-1",
+      module: "pptx",
+    });
+    unmount();
+    clearReferenceCatalogs();
+    const free = await loadComposerReferences("/projet", "claude", "skill", "");
+    expect(free.map((item) => item.name)).toEqual(["autre"]);
   });
 });

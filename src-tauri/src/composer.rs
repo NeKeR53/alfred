@@ -61,11 +61,16 @@ pub async fn handle(
             let query: String = arg(args, "query")?;
             // Conversation d’une page : `$` et `/` ne proposent que les skills de son module, comme l’agent les voit
             // (`agents::session`, `page_skills_only`) ; ni les commandes ni les skills du harnais.
+            // Conversation d’Alfred sur un module (`module`, fixé par Ctrl+N) : de même, avant même sa première session.
             let conversation: Option<String> = crate::error::opt_arg(args, "conversation")?;
-            if let Some(scope) = conversation.as_deref().and_then(|conversation| crate::agent_tools::scope_of(state, conversation)) {
-                if kind != "file" {
-                    return Ok(serde_json::to_value(page_skills(state, &scope.module))?);
-                }
+            let module: Option<String> = crate::error::opt_arg::<String>(args, "module")?.filter(|module| crate::space::valid_id(module));
+            let scoped = conversation
+                .as_deref()
+                .and_then(|conversation| crate::agent_tools::scope_of(state, conversation))
+                .map(|scope| scope.module)
+                .or(module);
+            if let (Some(module), false) = (scoped, kind == "file") {
+                return Ok(serde_json::to_value(page_skills(state, &module))?);
             }
             if !["claude", "codex", "opencode"].contains(&provider.as_str())
                 || !["file", "command", "skill"].contains(&kind.as_str())
@@ -372,6 +377,9 @@ mod tests {
                 assert_eq!(found[0]["description"], "Présentations");
             }
         }
+        // Conversation d’Alfred sur le module, avant sa première session (pas encore de périmètre) : de même.
+        let bound = serde_json::json!({ "cwd": cwd, "provider": "codex", "kind": "command", "query": "", "conversation": "neuve", "module": "pptx" });
+        assert_eq!(names(handle(&state, "composer.references", &bound).await.unwrap().unwrap()), ["pptx"]);
         let free = serde_json::json!({ "cwd": cwd, "provider": "claude", "kind": "skill", "query": "", "conversation": "libre" });
         assert!(names(handle(&state, "composer.references", &free).await.unwrap().unwrap()).contains(&"local".to_string()));
         drop(dir);
