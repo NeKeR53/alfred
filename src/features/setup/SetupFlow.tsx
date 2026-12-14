@@ -64,6 +64,7 @@ import {
   primaryTabs,
   sectionChoices,
 } from "./flow";
+import { useGiveSkill } from "./giveSkill";
 
 const INTRO = "intro";
 const PAGES = "pages";
@@ -214,6 +215,8 @@ export function SetupFlow({
     () => (setup && snapshot ? flowSteps(setup, snapshot, overview) : undefined),
     [setup, snapshot, overview],
   );
+  // Arrivé au bout, le skill que le module a livré est donné à l’agent.
+  const givenSkill = useGiveSkill(setup?.module, current === DONE);
 
   useEffect(() => {
     if (current || !setup || !snapshot || (overview === undefined && !services.error)) return;
@@ -745,6 +748,7 @@ export function SetupFlow({
             {t.leftAfter}
           </Alert>
         ) : null}
+        {givenSkill ? <Text>{t.skillGiven(setup.name, givenSkill)}</Text> : null}
         {entries.length > 0 ? (
           <MenuPreview snapshot={snapshot} highlighted={new Set(entries.map((entry) => entry.id))} />
         ) : null}
