@@ -654,7 +654,7 @@ mod tests {
         }
         let names: Vec<String> =
             crate::agent_tools::tools(&state, "c1").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["plan"]);
+        assert_eq!(names, ["view", "plan"]);
         // Le périmètre survit à la base : mêmes fonctions, mêmes entrées, même restriction.
         let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
         assert!(scope.only && scope.functions == ["fichiers/chercher"] && scope.inputs["fichiers/chercher"]["dossier"] == "a");
