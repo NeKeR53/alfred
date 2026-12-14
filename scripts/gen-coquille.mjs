@@ -72,15 +72,26 @@ export function blocks(coquille) {
     )
     .join("\n");
 
-  return { zones, catalogue, repartir, panneau, court };
+  const { interdits: no } = coquille;
+  const interdits = [
+    `**Jamais de cartes.** ${no.pourquoi} \`check\` refuse :`,
+    ...no.composants.map((item) => `- \`${item.nom}\` : ${cell(item.raison)}. À la place : ${item.aLaPlace}.`),
+    ...no.options.map(
+      (item) =>
+        `- \`${item.composant}\` avec \`${item.option}\` : ${cell(item.raison)}. À la place : ${item.aLaPlace}.`,
+    ),
+    ...no.recettes.map((item) => `- la recette \`${item.nom}\` : ${cell(item.raison)}. À la place : ${item.aLaPlace}.`),
+  ].join("\n");
+
+  return { zones, catalogue, repartir, panneau, court, interdits };
 }
 
 /** Les guides et les blocs qu’ils portent. */
 export const TARGETS = {
-  "docs/espace/PLACEMENT.md": ["zones", "catalogue"],
-  "DESIGN.md": ["repartir"],
-  "docs/espace/guides/page.md": ["panneau"],
-  "docs/espace/guides/regles-page.md": ["court"],
+  "docs/espace/PLACEMENT.md": ["zones", "catalogue", "interdits"],
+  "DESIGN.md": ["repartir", "interdits"],
+  "docs/espace/guides/page.md": ["panneau", "interdits"],
+  "docs/espace/guides/regles-page.md": ["court", "interdits"],
 };
 
 /** Le texte du guide, ses blocs remplacés par ceux de la coquille. */

@@ -21,6 +21,43 @@ pub struct Coquille {
     /// Sortes de place de `place_page` : vérifiées contre son schéma par `tests/coquille.test.ts`.
     #[allow(dead_code)]
     pub placements: Vec<String>,
+    pub interdits: Interdits,
+}
+
+/// Ce qu’Alfred refuse dans une page, même si socle-ui le propose : les cartes et ce qui y ressemble (décision
+/// d’Alexandre, 14 décembre 2026 : « aucune carte, nulle part »).
+#[derive(Debug, Deserialize)]
+pub struct Interdits {
+    pub composants: Vec<Interdit>,
+    pub options: Vec<OptionInterdite>,
+    pub recettes: Vec<Interdit>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Interdit {
+    pub nom: String,
+    pub raison: String,
+    #[serde(rename = "aLaPlace")]
+    pub a_la_place: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OptionInterdite {
+    pub composant: String,
+    pub option: String,
+    pub raison: String,
+    #[serde(rename = "aLaPlace")]
+    pub a_la_place: String,
+}
+
+/// Composant de socle-ui refusé dans une page (`Card`, `StatusTiles`).
+pub fn forbidden_component(name: &str) -> Option<&'static Interdit> {
+    get().interdits.composants.iter().find(|item| item.nom == name)
+}
+
+/// Recette de socle-ui écartée (`Dashboard`, `TrackingBoard`).
+pub fn forbidden_recipe(name: &str) -> Option<&'static Interdit> {
+    get().interdits.recettes.iter().find(|item| item.nom.eq_ignore_ascii_case(name))
 }
 
 /// Une zone de la coquille : sa responsabilité et les éléments du catalogue qu’elle reçoit.

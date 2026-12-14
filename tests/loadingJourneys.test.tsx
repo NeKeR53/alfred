@@ -4,7 +4,7 @@
  * parcours tient dans un budget d’appels. Un budget ne se relève pas.
  */
 import "./support/dom";
-import { act, configure, render, screen, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
@@ -116,7 +116,11 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
   // Création → tableau de bord : ce que le cœur sait, sans attendre les marketplaces ni Python.
   await user.click(footer().getByRole("row", { name: "Création" }));
   expect(await screen.findByRole("tab", { name: "Tableau de bord" })).toBeVisible();
-  expect(await screen.findByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
+  expect(
+    await within(await screen.findByRole("grid", { name: "Modules développés ici" })).findByRole("row", {
+      name: "Suivi",
+    }),
+  ).toBeVisible();
   expect(useModules.getState().accounts).toBeDefined();
   expect(useModules.getState().checking).toBe(true);
 
@@ -170,7 +174,7 @@ it("préférences et compteurs illisibles : rien n’est perdu, rien n’est éc
   expect(useModules.getState().error).toBeUndefined();
 });
 
-it("tableau de bord du créateur : git, tests et check muets, les cartes s’affichent et la page répond", async () => {
+it("tableau de bord du créateur : git, tests et check muets, une ligne par module, la page répond", async () => {
   const mute = ({ command }: Call) => ["modules.creatorStatus", "functions.tests", "modules.check"].includes(command);
   const backend = backendWith({ mute }, builtModules());
   useModulesPage.setState({ tab: "dashboard", opened: null });
@@ -179,18 +183,19 @@ it("tableau de bord du créateur : git, tests et check muets, les cartes s’aff
   render(<App />);
   await findNavigation();
   await user.click(await footer().findByRole("row", { name: "Création" }));
-  // Les cartes viennent de la fiche des modules : elles n’attendent ni git ni les tests.
+  // Les lignes viennent de la fiche des modules : elles n’attendent ni git ni les tests. Jamais de cartes.
   expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true })).toBeVisible();
-  expect(await screen.findByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
-  expect(screen.getByRole("heading", { level: 3, name: "Notes" })).toBeVisible();
-  // Les pastilles en attente le disent, sans valeur inventée.
-  expect(screen.getAllByRole("img", { name: /Git.*Lecture de l’état git/ }).length).toBeGreaterThan(0);
-  // Une seule lecture git pour tous les modules, pas une par carte.
+  const table = await screen.findByRole("grid", { name: "Modules développés ici" });
+  const suivi = await within(table).findByRole("row", { name: "Suivi" });
+  expect(within(table).getByRole("row", { name: "Notes" })).toBeVisible();
+  // Les états en attente le disent, sans valeur inventée.
+  expect(within(suivi).getByText("Lecture de l’état git")).toBeVisible();
+  // Une seule lecture git pour tous les modules, pas une par ligne.
   expect(backend.calls.filter((call) => call.command === "modules.creatorStatus")).toHaveLength(1);
-  // check muet : la carte le dit en cours, la page répond toujours (le premier « … » est celui de la barre).
-  await user.click(screen.getAllByRole("button", { name: "Plus d'actions" })[1] as HTMLElement);
+  // check muet : la ligne le dit en cours, la page répond toujours.
+  fireEvent.contextMenu(within(suivi).getAllByRole("gridcell")[0] as HTMLElement);
   await user.click(await screen.findByRole("menuitem", { name: "Lancer check" }));
-  expect(await screen.findByRole("img", { name: /check.*check en cours/ })).toBeVisible();
+  expect(await within(suivi).findByText(/check en cours/)).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Installés" }));
   expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
 });

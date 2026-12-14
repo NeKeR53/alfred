@@ -1,6 +1,7 @@
-import { lazy, type ReactNode, Suspense, useLayoutEffect } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
 import { useAccountsTab } from "./AccountsTab";
 import { useCatalogTab } from "./CatalogTab";
+import { readCreatorStatus } from "./creatorStatus";
 import { type ModulesList, useModulesTab } from "./InstalledTab";
 import { useModulesDetail, useModulesPage } from "./open";
 import { useSkillsTab } from "./SkillsTab";
@@ -69,7 +70,12 @@ function Accounts() {
  */
 export default function ModulesView({ inSettings = false }: { inSettings?: boolean }) {
   const tab = useModulesPage((state) => state.tab);
-  if (tab === "dashboard" && !inSettings)
+  const dashboard = tab === "dashboard" && !inSettings;
+  // L’état git et les tests se lisent dès l’ouverture, pendant que le tableau de bord se charge : il s’affiche avec.
+  useEffect(() => {
+    if (dashboard) void readCreatorStatus();
+  }, [dashboard]);
+  if (dashboard)
     return (
       <>
         <Suspense fallback={null}>

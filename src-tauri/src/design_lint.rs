@@ -313,6 +313,30 @@ impl Lint<'_> {
         let name = self.socle_name(&local).map(str::to_string).unwrap_or_else(|| local.clone());
         let from_socle = self.socle.contains_key(&local);
 
+        // Jamais de cartes (`coquille.json`, « interdits ») : `Card`, `StatusTiles`, une `PageSection` encadrée.
+        if from_socle {
+            if let Some(item) = crate::coquille::forbidden_component(&name) {
+                self.report(
+                    start,
+                    format!(
+                        "Jamais de cartes : `<{local}>` refusé. {}. À la place : {} (docs/alfred/guides/regles-page.md, « Jamais de cartes »).",
+                        item.raison, item.a_la_place
+                    ),
+                );
+            }
+            for item in crate::coquille::get().interdits.options.iter().filter(|item| item.composant == name) {
+                if let Some(found) = attribute(opening, &item.option) {
+                    self.report(
+                        found.span.start,
+                        format!(
+                            "Jamais de cartes : `{}` sur `<{local}>` refusé. {}. À la place : {}.",
+                            item.option, item.raison, item.a_la_place
+                        ),
+                    );
+                }
+            }
+        }
+
         for forbidden in ["style", "className"] {
             if let Some(found) = attribute(opening, forbidden) {
                 let what = if from_socle { "un composant de socle-ui" } else { "une page" };
@@ -1556,15 +1580,12 @@ export default function Suivi() {
         assert!(!is_warning(found[0].split_once(": ").unwrap().1));
 
         let acceptee = r#"
-import { Card, Page, PageSection, Sparkline } from "socle-ui";
+import { Page, PageSection, Sparkline } from "socle-ui";
 export default function Suivi() {
   return (
     <Page>
       <PageSection title="Import">
         <Sparkline values={durees} formatValue={minutes} fromZero label="Durée des 12 dernières exécutions" />
-      </PageSection>
-      <PageSection title="Ventes">
-        <Card variant="metric" label="Commandes" value="1 284" trend={semaines} trendLabel="Commandes sur 12 semaines" />
       </PageSection>
     </Page>
   );
@@ -1918,7 +1939,7 @@ export default function Ticket() {
     #[test]
     fn la_pile_compte_les_rangees_de_la_grille_et_les_composants_du_fichier() {
         let grille = r#"
-import { Card, Page, PageGrid, PageSection } from "socle-ui";
+import { Page, PageGrid, PageSection } from "socle-ui";
 import { Row } from "@alfred/kit";
 export default function Accueil() {
   return (
@@ -1928,7 +1949,7 @@ export default function Accueil() {
         <PageSection title="B" />
         <PageSection title="C" />
       </PageGrid>
-      <Page.Grid columns={4}><Card title="1" /><Card title="2" /><Card title="3" /><Card title="4" /></Page.Grid>
+      <Page.Grid columns={4}><PageSection title="1" /><PageSection title="2" /><PageSection title="3" /><PageSection title="4" /></Page.Grid>
       <Row><PageSection title="Gauche" /><PageSection title="Droite" /></Row>
     </Page>
   );
@@ -2367,4 +2388,29 @@ export default function Maquette() {
         );
         assert!(!found.iter().any(|message| message.contains("refusé")), "{found:?}");
     }
+    #[test]
+    fn jamais_de_cartes() {
+        // Décision d’Alexandre, 14 décembre 2026 : ni `Card`, ni tuiles de chiffres, ni `PageSection framed`.
+        let page = r#"
+import { Card, Page, PageSection, StatusTiles, Table } from "socle-ui";
+export default function Suivi() {
+  return (
+    <Page title="Suivi">
+      <StatusTiles tiles={[]} />
+      <PageSection title="Modules" framed>
+        <Card title="Module">x</Card>
+      </PageSection>
+      <PageSection title="Factures"><Table label="Factures" columns={[]} rows={[]} /></PageSection>
+    </Page>
+  );
+}
+"#;
+        let found: Vec<_> = lint(page, Placement::Page).into_iter().filter(|f| f.message.contains("Jamais de cartes")).collect();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.iter().all(|f| !is_warning(&f.message)), "{found:?}");
+        for name in ["StatusTiles", "framed", "Card"] {
+            assert!(found.iter().any(|f| f.message.contains(name)), "{name} : {found:?}");
+        }
+    }
+
 }

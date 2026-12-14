@@ -56,7 +56,7 @@ La coquille d’Alfred a neuf zones. Chacune a une responsabilité et une liste 
 | **Menu** | Les domaines de travail de l’espace, et les objets que l’utilisateur suit. Le menu est la carte de l’espace : une entrée par vue ou par élément le rendrait illisible. | `entree-menu`, `sous-entrees`, `section-menu`, `compteur` | Une vue d’un domaine (un onglet fixe), un élément de liste à parcourir, un réglage, du contenu de travail | `Sidebar` (zone `sidebar` d’AppShell) ; D-002, D-021, D-056 |
 | **Barre du haut** | Le nom de l’entrée, ses onglets, l’action de l’app pour la vue. Les onglets et l’action de la vue sont toujours au même endroit, sans prendre de hauteur au contenu. | `onglet-fixe`, `onglet-ouvert`, `actualiser` | Recherche, filtres, résumé, état, actions du contenu (créer, importer, exporter), actions sur un élément précis | zone `topbar` d’AppShell, `TopBarActionsProvider` ; D-021, D-253, D-561, D-575 |
 | **Bandeau gris** | Choisir ce que montre le contenu, et agir sur lui. Ce qui choisit ce qu’on voit et ce qui agit dessus se lisent d’un trait, juste au-dessus du contenu, sur toutes les pages. | `recherche-filtres`, `actions-contenu` | Une action entre deux filtres, un filtre à droite, les actions d’un élément précis | bandeau de `ListPage` et de `Page` sous `TopBarActionsProvider` (comme `contentBar` d’AppShell) ; D-533, D-553, D-575 |
-| **Contenu** | Le travail de l’onglet, et lui seul : l’objet principal, sur toute la largeur. Une seule tâche prend toute la largeur ; le reste va dans les autres zones. | `liste`, `element-ouvert`, `conversation`, `synthese`, `formulaire-long`, `objet-et-assistant`, `etat-vide`, `etat-durable`, `depot-fichiers` | Un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action | zone `main` d’AppShell, zone `center` d’un `Workspace` ; D-217, D-404, D-598 |
+| **Contenu** | Le travail de l’onglet, et lui seul : l’objet principal, sur toute la largeur. Une seule tâche prend toute la largeur ; le reste va dans les autres zones. | `liste`, `element-ouvert`, `conversation`, `synthese`, `formulaire-long`, `objet-et-assistant`, `etat-vide`, `etat-durable`, `depot-fichiers` | Un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action, une carte, un bloc encadré, une rangée de tuiles de chiffres ou de pastilles d’état en haut de page (« Jamais de cartes ») | zone `main` d’AppShell, zone `center` d’un `Workspace` ; D-217, D-404, D-598 |
 | **Panneau de droite** | Ce que l’utilisateur fait à côté du contenu : un seul usage, déclaré. Le contenu reste visible et garde la place principale ; le panneau le complète. | `panneau-detail`, `panneau-assistant`, `panneau-outils`, `panneau-apercu`, `panneau-activite`, `vue-conversation` | Le contenu principal, un formulaire, « Sélectionnez… », la configuration d’un compte, une action destructrice sans confirmation | zone `right` d’un `Workspace` (zone `detail` d’AppShell), `Drawer` ; D-018, D-598, D-648 |
 | **Zone du bas** | Ce qui se surveille pendant le travail, sous le contenu. On surveille une sortie sans quitter le travail, et sans le pousser. | `journal-bas` | L’objet principal, des réglages | zone `bottom` d’un `Workspace` posé par la page ; D-598, D-605 |
 | **Fenêtre** | Un geste court qui se termine, puis rend le travail tel quel. Elle passe devant le travail, puis le rend tel quel. | `saisie-courte`, `confirmation`, `apercu-modal`, `fenetre-a-part` | Une page entière, une navigation | `Modal`, `useOpenForm`, `useConfirm` ; D-124, D-197 |
@@ -102,7 +102,7 @@ Pour chaque partie de la demande, prends la ligne de son besoin : elle dit l’�
 | `liste` | Des éléments de même nature à chercher, filtrer, ouvrir | `ListPage` sur toute la page, une ligne par élément | `ListPage` | D-173, D-646 |
 | `element-ouvert` | Lire ou traiter un élément en entier (un ticket, un document) | `DetailPage` avec `back`, dans l’onglet ouvert | `DetailPage`, `DocumentViewer` | D-210 |
 | `conversation` | Poser des questions et lire des réponses (à l’IA, sur des documents) | Page agent sans TSX, ou `ChatPage` | `place_page --agent`, `ChatPage`, `AgentConversation` | D-382 |
-| `synthese` | Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique | `Page` avec `PageGrid` et `PageSection` ; chiffres clés en `Card variant="metric"` | `Page` | D-217, D-403, D-404 |
+| `synthese` | Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique | `Page` avec `PageGrid` et `PageSection` sans cadre : un tableau (`Table`), une liste (`List`) ou un graphique (`Chart`) ; jamais de tuiles de chiffres | `Page` | D-217, D-403, D-404 |
 | `formulaire-long` | Une saisie de plus de six champs, en sections | `FormPage` | `FormPage` | D-022, D-190 |
 | `objet-et-assistant` | Un objet produit avec son assistant, qui partagent l’état de la page (présentation, rapport) | `Workspace` de la page : l’objet ou la conversation au centre, l’autre à droite (recette `Atelier`) | `Workspace`, `ArtifactPreview`, `AgentConversation` | D-595, D-597, D-598 |
 | `etat-vide` | Des exemples, l’aide au départ, l’action quand il n’y a rien | État vide de la zone (`empty`, `suggestions` de l’`EmptyState`, quatre au plus) | `empty` du gabarit | D-166, D-176 |
@@ -148,6 +148,17 @@ Pour chaque partie de la demande, prends la ligne de son besoin : elle dit l’�
 |---|---|---|---|---|
 | `preference` | Une préférence du module, qui change rarement | Page des Réglages : `Page` sans `width`, `PageSection`, réglages appliqués tout de suite | `place_page`, `{"kind":"settings"}` | D-007, D-200 |
 <!-- coquille:catalogue:fin -->
+
+### Jamais de cartes
+
+<!-- coquille:interdits:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
+**Jamais de cartes.** Décision d’Alexandre, 14 décembre 2026 : aucune carte, nulle part. Le contenu d’une page est un contenu, un tableau ou une liste ; pas de carrés bordés aux coins arrondis, pas de tuiles de chiffres en haut de page. `check` refuse :
+- `Card` : Carré bordé aux coins de 12 px ; un chiffre clé se lit dans une ligne d’un tableau ou d’une liste. À la place : `Table`, `List` ou une ligne de `ListPage`.
+- `StatusTiles` : Rangée de tuiles d’état : un tableau de bord en cartes. À la place : une colonne d’état (`type: "status"`) de `ListPage` ou de `Table`.
+- `PageSection` avec `framed` : Bloc encadré aux coins de 12 px, comme une carte. À la place : `PageSection` sans cadre.
+- la recette `Dashboard` : Rangée de `Card variant="metric"` en haut de page. À la place : `ListDetail`, ou `aucune (raison)` avec `Table` et `Chart`.
+- la recette `TrackingBoard` : Grille de `PageSection framed`, un bloc par élément suivi. À la place : `ListDetail` : une ligne par élément suivi, son détail dans le panneau.
+<!-- coquille:interdits:fin -->
 
 ## 3. L’arbre de décision
 
@@ -397,8 +408,8 @@ Demande : « Ajoute une synthèse de mes factures. »
 
 - **Onglet fixe** « Synthèse » de l’entrée Factures : une autre vue du même domaine. Pas une nouvelle entrée du menu.
 - **Gabarit** `Page` : aucun autre ne convient (D-217). Dans `toolbar`, en bandeau (`toolbarAppearance="band"`, D-532), un `SegmentedControl` de période (« Mois », « Trimestre », « Année »), qui s’applique tout de suite.
-- **Chiffres clés** : une `Card` `variant="metric"` par chiffre qui mène quelque part (« À encaisser », « En retard », « Encaissé ce mois »), avec `onPress` qui ouvre la liste (`shell.navigate`), côte à côte dans une `PageGrid`. Pas de chiffre sans action, pas de mur de cartes.
-- **Blocs**, côte à côte dans une seconde `PageGrid` : `PageSection` « Factures en retard » avec une `Table` et son `empty` (« Aucune facture en retard ») ; `PageSection` « Encaissements » avec un graphique par une librairie npm, aux couleurs `--chart-1` à `--chart-8` (principes de Socle, D-338). Toute la synthèse tient sur un écran.
+- **Pas de tuiles de chiffres** : « À encaisser », « En retard », « Encaissé ce mois » sont des lignes d’un tableau, pas des cartes (section 2, « Jamais de cartes »).
+- **Blocs**, côte à côte dans une `PageGrid`, sans cadre : `PageSection` « Totaux » avec une `Table` compacte (Montant à encaisser, En retard, Encaissé ce mois ; un clic ouvre la liste) ; `PageSection` « Factures en retard » avec une `Table` et son `empty` (« Aucune facture en retard ») ; `PageSection` « Encaissements » avec un graphique par une librairie npm, aux couleurs `--chart-1` à `--chart-8` (principes de Socle, D-338). Toute la synthèse tient sur un écran.
 - **Actions** : « Exporter » dans `actions` de `Page` : à droite du bandeau gris, après la période.
 
 ```tsx
@@ -408,12 +419,10 @@ const bloc = factures.error && !factures.data ? "error" : factures.loading ? "lo
   toolbarAppearance="band"
   toolbar={<SegmentedControl label="Période" options={PERIODES} value={periode} onChange={setPeriode} />}
   actions={[{ id: "exporter", label: "Exporter en CSV", icon: <Download size={16} />, onPress: exporter }]}>
-  <PageGrid columns={3}>
-    <Card variant="metric" label="À encaisser" value={formatMontant(total)} onPress={() => void shell.navigate("factures/liste")} />
-    <Card variant="metric" label="En retard" value={String(retard.length)} onPress={() => void shell.navigate("factures/relances")} />
-    <Card variant="metric" label="Encaissé ce mois" value={formatMontant(encaisse)} onPress={() => void shell.navigate("factures/liste")} />
-  </PageGrid>
   <PageGrid>
+    <PageSection title="Totaux" state={bloc} onRetry={factures.reload}>
+      <Table density="compact" … onAction={(id) => void shell.navigate(id === "retard" ? "factures/relances" : "factures/liste")} />
+    </PageSection>
     <PageSection title="Factures en retard" state={bloc} onRetry={factures.reload} empty={retard.length ? undefined : { title: "Aucune facture en retard" }}>
       <Table … />
     </PageSection>
@@ -424,7 +433,7 @@ const bloc = factures.error && !factures.data ? "error" : factures.loading ? "lo
 </Page>
 ```
 
-Vérifie les options exactes de `SegmentedControl`, `Card`, `PageGrid` et `Table` dans leur spec (`docs/alfred/socle/specs/`).
+Vérifie les options exactes de `SegmentedControl`, `PageGrid` et `Table` dans leur spec (`docs/alfred/socle/specs/`).
 
 ### 11.4 Une base documentaire : questionner et gérer les documents
 

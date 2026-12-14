@@ -335,7 +335,7 @@ mod tests {
             .iter()
             .filter_map(|(relative, _)| relative.strip_prefix("recipes/")?.strip_suffix(".md"))
             .collect();
-        for name in ["KnowledgeBase", "Dashboard", "TriageQueue", "ListDetail", "Catalog"] {
+        for name in ["KnowledgeBase", "TriageQueue", "ListDetail", "Catalog"] {
             assert!(names.contains(&name), "recette {name} absente de socle-ui {}", crate::socle_ui::VERSION);
         }
         for name in names {
@@ -366,17 +366,17 @@ mod tests {
         // Les pages livrées sortaient plates : l’agent ne partait presque jamais d’une recette et jugeait ses
         // captures sur la seule mise en page. Le guide toujours chargé, le guide d’une page et le guide de placement
         // portent désormais la recette déclarée, les composants riches, l’UI d’abord, l’auto-revue et la proposition.
-        for expected in ["**Une page réussie**", "`// Recette : Dashboard`", "UI d’abord", "`selfReview`", "une seule question"] {
+        for expected in ["**Une page réussie**", "`// Recette : ListDetail`", "UI d’abord", "`selfReview`", "une seule question"] {
             assert!(GUIDE.contains(expected), "AGENTS.md n’a pas « {expected} »");
         }
         let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
         for expected in [
             "**Pars de la recette la plus proche.**",
-            "`// Recette : Dashboard`",
+            "`// Recette : ListDetail`",
             "**UI d’abord.**",
             "## Des pages qui ont du relief",
             "`PageSection framed`",
-            "`Card variant=\"metric\"`",
+            "**Jamais de cartes.**",
             "7 bis. **Auto-revue visuelle, obligatoire avant de rendre la main.**",
             "`examples: true`",
             "`compareWith`",

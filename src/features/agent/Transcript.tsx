@@ -5,7 +5,6 @@ import {
   AttachmentChip,
   AttachmentList,
   Button,
-  Card,
   ChatMessage,
   ChatTranscript,
   DiffStat,
@@ -15,6 +14,7 @@ import {
   Link,
   MentionText,
   MessageActions,
+  Text as SocleText,
   Stack,
   useConfirm,
   WorkStatus,
@@ -378,27 +378,22 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
   };
   return (
     <Stack as="section" aria-label={t.agent.transcript.changesLabel}>
-      <Card
-        title={
-          files.length
-            ? t.agent.transcript.changedFiles(files.length)
-            : blocked
-              ? t.agent.transcript.undoFailed
-              : t.agent.transcript.workspaceChanged
-        }
-        actions={
-          blocked
-            ? []
-            : [
-                {
-                  id: "undo",
-                  label: t.agent.transcript.undoAction,
-                  icon: <Undo2 size={14} />,
-                  onPress: () => void undo(),
-                },
-              ]
-        }
-      >
+      {/* Pas de carte (`coquille.json`, « jamais de cartes ») : un titre, l’annulation à côté, puis les fichiers. */}
+      <Stack gap={8}>
+        <Stack direction="row" justify="between" align="center" gap={12}>
+          <SocleText as="h3">
+            {files.length
+              ? t.agent.transcript.changedFiles(files.length)
+              : blocked
+                ? t.agent.transcript.undoFailed
+                : t.agent.transcript.workspaceChanged}
+          </SocleText>
+          {blocked ? null : (
+            <Button size="sm" variant="subtle" icon={<Undo2 size={14} />} onPress={() => void undo()}>
+              {t.agent.transcript.undoAction}
+            </Button>
+          )}
+        </Stack>
         {blocked}
         {complete ? <DiffStat added={added} removed={removed} /> : null}
         {files.length ? (
@@ -426,7 +421,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
             {expanded ? t.agent.transcript.showLess : t.agent.transcript.showMore(files.length - 3)}
           </Button>
         ) : null}
-      </Card>
+      </Stack>
     </Stack>
   );
 }

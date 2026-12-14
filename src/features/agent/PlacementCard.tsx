@@ -1,5 +1,5 @@
 import { type FormEvent, useMemo, useState } from "react";
-import { Button, Card, RadioButtonGroup, Select, TextInput } from "socle-ui";
+import { Button, RadioButtonGroup, Select, Text as SocleText, TextInput } from "socle-ui";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { PANEL_ROLES, type PanelRole, type PlaceTarget, SECTION_COLORS } from "../../lib/types";
@@ -63,7 +63,8 @@ export function PlacementCard({
   };
 
   return (
-    <Card title={p.title}>
+    <Stack gap="sm">
+      <SocleText as="h3">{p.title}</SocleText>
       <form aria-label={p.formLabel} onSubmit={submit}>
         <Stack gap="sm">
           {typeof payload.description === "string" && payload.description ? (
@@ -127,6 +128,6 @@ export function PlacementCard({
           </Row>
         </Stack>
       </form>
-    </Card>
+    </Stack>
   );
 }

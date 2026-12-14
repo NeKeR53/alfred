@@ -150,7 +150,6 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
     });
   return (
     <PageSection
-      framed
       title={t.activity.lastRuns}
       state={runs !== undefined ? "ready" : error ? "error" : "loading"}
       onRetry={() => void runsStore.refresh()}
@@ -328,14 +327,13 @@ function Track() {
   if (!visible || !scoped || (scoped.length === 0 && !complete)) {
     grid =
       errors.length > 0 && complete ? (
-        <PageSection framed title={t.title} state="error" onRetry={() => void refreshAll()} />
+        <PageSection title={t.title} state="error" onRetry={() => void refreshAll()} />
       ) : (
-        <PageSection framed title={t.title} state="loading" />
+        <PageSection title={t.title} state="loading" />
       );
   } else if (scoped.length === 0) {
     grid = (
       <PageSection
-        framed
         title={t.title}
         empty={{
           title: view.module ? t.emptyInModule(moduleName ?? "") : t.empty,
@@ -351,7 +349,6 @@ function Track() {
   } else if (visible.length === 0) {
     grid = (
       <PageSection
-        framed
         title={t.title}
         empty={{
           title: t.noneInState,
@@ -366,7 +363,6 @@ function Track() {
           {visible.map((item) => (
             <PageSection
               key={item.key}
-              framed
               title={item.title}
               description={item.description}
               isRefreshing={starting.has(item.key)}

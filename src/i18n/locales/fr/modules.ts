@@ -115,6 +115,9 @@ export const modules = {
     back: "Retour à la liste",
     /** Tableau de bord du créateur : l’état de chaque module développé ici. */
     dashboard: {
+      columns: { module: "Module", published: "Version et publication" },
+      itemName: { one: "module", other: "modules" },
+      search: "les modules",
       title: "Modules développés ici",
       filter: "Modules à montrer",
       filters: { all: "Tous", publish: "À publier", push: "À pousser", failing: "En échec" },

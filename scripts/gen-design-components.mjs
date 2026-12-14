@@ -21,6 +21,18 @@ const SHELL = new Set([
   "LoginPage",
 ]);
 
+/** Lancé depuis la racine du dépôt (`pnpm run check`, Vitest). */
+const ROOT = `${process.cwd()}/`;
+
+/** Refusés par Alfred (docs/espace/coquille.json, « interdits » : jamais de cartes) : hors du catalogue. */
+const FORBIDDEN = new Set(
+  JSON.parse(readFileSync(`${ROOT}docs/espace/coquille.json`, "utf8")).interdits.composants.map((item) => item.nom),
+);
+
+/** Le rôle tel que l’agent le lit : sans renvoi vers un composant refusé (« dans `Card variant="metric"` »). */
+const withoutForbidden = (role) =>
+  role.replace(/\s*\([^)`]*`(\w+)[^)]*\)/g, (match, name) => (FORBIDDEN.has(name) ? "" : match));
+
 function section(text, title) {
   const start = text.indexOf(`\n## ${title}`);
   if (start < 0) throw new Error(`AI.md : section « ${title} » introuvable`);
@@ -61,7 +73,8 @@ export function readVersion(ai) {
 export function catalogue(ai) {
   const rows = readExports(ai);
   const version = readVersion(ai);
-  const usable = rows.filter((row) => !row.names.some((name) => SHELL.has(name)));
+  const usable = rows.filter((row) => !row.names.some((name) => SHELL.has(name) || FORBIDDEN.has(name)));
+  const forbidden = rows.filter((row) => row.names.some((name) => FORBIDDEN.has(name)));
   const shell = rows.filter((row) => row.names.some((name) => SHELL.has(name)));
   const lines = [
     `${START} : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->`,
@@ -74,10 +87,15 @@ export function catalogue(ai) {
     "|---|---|---|---|",
     ...usable.map(
       (row) =>
-        `| ${row.names.map((name) => `\`${name}\``).join(", ")} | ${row.kind} | ${row.role} | ${row.spec ? `\`${row.spec}\`` : "—"} |`,
+        `| ${row.names.map((name) => `\`${name}\``).join(", ")} | ${row.kind} | ${withoutForbidden(row.role)} | ${row.spec ? `\`${row.spec}\`` : "—"} |`,
     ),
     "",
     `Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : ${shell
+      .flatMap((row) => row.names)
+      .map((name) => `\`${name}\``)
+      .join(", ")}.`,
+    "",
+    `Refusés par Alfred, jamais de cartes (section « Jamais de cartes ») : ${forbidden
       .flatMap((row) => row.names)
       .map((name) => `\`${name}\``)
       .join(", ")}.`,

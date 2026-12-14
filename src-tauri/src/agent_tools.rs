@@ -536,7 +536,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "page": { "type": "string", "description": "« module/page » rendu par `place_page`. Omis avant `place_page` : la page placée ensuite dans cette conversation reprend le plan." },
                 "main": { "type": "string", "description": "L’objet principal et son composant : « la présentation, en ArtifactPreview », « la liste des factures, en ListPage »." },
                 "secondary": { "type": "array", "items": { "type": "string" }, "description": "Les éléments secondaires et leur place : « l’assistant, AgentConversation en colonne latérale », « Publier, barre du haut », « sujets d’exemple, état vide »." },
-                "recipe": { "type": "string", "description": "Recette de départ (`Atelier`, `Dashboard`…) ou `aucune (raison)`." },
+                "recipe": { "type": "string", "description": "Recette de départ (`Atelier`, `ListDetail`…) ou `aucune (raison)`." },
                 "components": { "type": "array", "items": { "type": "string" }, "description": "Noms des composants que la page va importer (`Page`, `PageGrid`, `ArtifactPreview`, `AgentConversation`…)." },
                 "panel": { "enum": crate::page_recipes::panel_uses(), "description": "Le panneau de droite, choisi d’après ce que l’utilisateur fait à côté du contenu (guides/page.md, « Le panneau de droite ») : `detail` les propriétés de l’élément choisi ; `assistant` une conversation sur ce que la page montre ; `tools` les outils ou réglages de l’objet affiché ; `preview` l’aperçu de ce que la page produit ; `activity` l’historique, les commentaires, le journal ; `none` pas de panneau. Le détail n’est pas le défaut : prends-le seulement si l’utilisateur choisit des éléments et veut voir leurs propriétés." },
                 "panelReason": { "type": "string", "description": "Pourquoi ce panneau, en une phrase, avec `panel`." },
@@ -2112,7 +2112,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                         page.panel.as_ref().is_some_and(|panel| panel.panel_role.unwrap_or_default().is_detail());
                     if detail_panel && !module_publishes(&space.module_dir(&page.module)) {
                         design.push(crate::transpile::Diagnostic {
-                            message: "Panneau de détail sans sélection : refusé. Alfred n’affiche un panneau de détail (`role: \"detail\"`, le défaut) que quand la page publie l’élément choisi (`shell.publish(élément)` à la sélection, `shell.publish(null)` quand plus rien n’est choisi ; SDK.md, section 8). Si le panneau sert à autre chose qu’au détail de l’élément choisi, redéclare son usage (`place_page` avec `role` : `assistant`, `tools`, `preview` ou `activity`) ; s’il n’a rien à montrer, retire-le (`delete_page`) (guides/page.md, « Le panneau de droite »).".to_string(),
+                            message: "Panneau de détail sans sélection : refusé. Alfred n’affiche un panneau de détail (`role: \"detail\"`) que quand la page publie l’élément choisi (`shell.publish(élément)` à la sélection, `shell.publish(null)` quand plus rien n’est choisi ; SDK.md, section 8). Si le panneau sert à autre chose qu’au détail de l’élément choisi, redéclare son usage (`place_page` avec `role` : `assistant`, `tools`, `preview` ou `activity`) ; s’il n’a rien à montrer, retire-le (`delete_page`) (guides/page.md, « Le panneau de droite »).".to_string(),
                             line: Some(1),
                             column: Some(1),
                         });
@@ -3306,7 +3306,7 @@ mod tests {
         call(
             &state,
             "layout_plan",
-            json!({ "page": placed["page"], "main": "les encaissements du mois, en PageSection", "recipe": "Dashboard", "components": ["Page", "PageSection"] }),
+            json!({ "page": placed["page"], "main": "les encaissements du mois, en PageSection", "recipe": "ListDetail", "components": ["Page", "PageSection"] }),
         )
         .await
         .unwrap();
@@ -3328,7 +3328,7 @@ mod tests {
         // Sans recette déclarée, la page est refusée (erreur `design`) ; avec, plus rien.
         assert_eq!(checked["ok"], json!(false));
         assert!(checked["pages"].to_string().contains("Page sans recette : refusé"), "{checked:#}");
-        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nexport default function Page() {\n  return null;\n}\n")
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n")
             .unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
         assert_eq!(checked["ok"], json!(true), "{checked:#}");
@@ -3352,12 +3352,12 @@ mod tests {
         std::fs::write(panel["file"].as_str().unwrap(), "import { Drawer } from \"socle-ui\";\nexport default function P() {\n  return <Drawer header={{ title: \"Encaissement\" }} sections={[]} />;\n}\n").unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
         assert!(checked["pages"].to_string().contains("Panneau de détail sans sélection : refusé"), "{checked:#}");
-        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nimport { shell } from \"@alfred/sdk\";\nexport default function Page() {\n  shell.publish(null);\n  return null;\n}\n").unwrap();
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nimport { shell } from \"@alfred/sdk\";\nexport default function Page() {\n  shell.publish(null);\n  return null;\n}\n").unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
         assert!(!checked["pages"].to_string().contains("Panneau de détail sans sélection"), "{checked:#}");
         call(&state, "delete_page", json!({ "page": panel["page"] })).await.unwrap();
         // Un panneau qui a un autre usage que le détail (ici l’assistant) existe sans sélection publiée.
-        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nexport default function Page() {\n  return null;\n}\n")
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n")
             .unwrap();
         let panel = call(
             &state,
@@ -3801,7 +3801,7 @@ mod tests {
         let reference = placed["page"].as_str().unwrap().to_string();
         // `place_page` donne les recettes de socle-ui et demande de déclarer celle dont la page part.
         let recipes = placed["recipes"].as_array().expect("recettes");
-        assert!(recipes.iter().any(|recipe| recipe["recipe"] == "Dashboard" && recipe["when"].as_str().is_some_and(|when| !when.is_empty())));
+        assert!(recipes.iter().any(|recipe| recipe["recipe"] == "ListDetail" && recipe["when"].as_str().is_some_and(|when| !when.is_empty())));
         assert!(placed["next"].as_str().unwrap().contains("// Recette :"), "{placed}");
         assert!(call(&state, "page_screenshot", json!({ "page": reference })).await.is_err(), "page pas encore écrite");
         // Le titre, ou l’identifiant avec son module, au lieu de la référence : la même page.
@@ -3830,9 +3830,9 @@ mod tests {
         assert_eq!(parsed["selfReview"]["criteria"].as_array().map(Vec::len), Some(crate::page_recipes::CRITERIA.len()));
         assert!(parsed["selfReview"]["compareWith"].is_null(), "pas de recette déclarée : rien à comparer");
         assert!(parsed["selfReview"]["examples"].as_str().unwrap().contains("examples: true"));
-        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : Dashboard\nexport default function Page() {\n  return null;\n}\n").unwrap();
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n").unwrap();
         let reply = call(&state, "page_screenshot", json!({ "page": reference, "examples": true })).await.unwrap();
-        assert_eq!(reply["details"]["selfReview"]["compareWith"], "docs/alfred/socle/recipes/Dashboard-clair.png");
+        assert_eq!(reply["details"]["selfReview"]["compareWith"], "docs/alfred/socle/recipes/ListDetail-clair.png");
         assert!(reply["details"]["selfReview"]["examples"].is_null());
         assert_eq!(std::fs::read(&capture).unwrap(), b"\x89PNG\r\n\x1a\n");
         // Supprimer la conversation emporte ses captures.
@@ -3867,7 +3867,7 @@ mod tests {
         let recipes = call(&state, "mockup", json!({ "title": "Builds" })).await.unwrap();
         assert!(!recipes["recipes"].as_array().unwrap().is_empty());
         assert!(call(&state, "mockup", json!({ "title": "Builds", "code": "export default function (" })).await.unwrap_err().contains("ne compile pas"));
-        let code = "// Recette : Dashboard\nexport default function Page() {\n  return null;\n}\n";
+        let code = "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n";
         let shown = call(&state, "mockup", json!({ "title": "Builds", "code": code })).await.unwrap();
         assert_eq!(shown["details"]["page"], "maquette/builds");
         assert!(std::path::Path::new(shown["details"]["capture"].as_str().unwrap()).is_file());
@@ -4057,7 +4057,7 @@ mod tests {
         let zones = call(
             &state,
             "layout_plan",
-            json!({ "page": reference, "main": "les builds, en ListPage", "recipe": "TrackingBoard", "components": ["ListPage"],
+            json!({ "page": reference, "main": "les builds, en ListPage", "recipe": "ListDetail", "components": ["ListPage"],
                     "zones": { "centre": ["liste"], "bandeau": ["recherche-filtres", "actions-contenu"], "barre-du-haut": ["actualiser"] } }),
         )
         .await
@@ -4068,7 +4068,7 @@ mod tests {
         let refused = call(
             &state,
             "layout_plan",
-            json!({ "main": "x", "recipe": "Dashboard", "components": ["Page"], "zones": { "barre-du-haut": ["actions-contenu"] } }),
+            json!({ "main": "x", "recipe": "ListDetail", "components": ["Page"], "zones": { "barre-du-haut": ["actions-contenu"] } }),
         )
         .await
         .unwrap_err();
@@ -4114,7 +4114,7 @@ mod tests {
         let placed = call(&state, "place_page", json!({ "title": "Documents" })).await.unwrap();
         assert_eq!(placed["designPreferences"], Value::Null, "pas encore de préférences");
         let file = placed["file"].as_str().unwrap().to_string();
-        let page = "// Recette : Dashboard\nimport { Page, PageSection } from \"socle-ui\";\nexport default function P() {\n  return <Page><PageSection title=\"Documents indexés\" /></Page>;\n}\n";
+        let page = "// Recette : ListDetail\nimport { Page, PageSection } from \"socle-ui\";\nexport default function P() {\n  return <Page><PageSection title=\"Documents indexés\" /></Page>;\n}\n";
         std::fs::write(&file, page).unwrap();
         let reference = placed["page"].as_str().unwrap().to_string();
 

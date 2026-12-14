@@ -114,6 +114,9 @@ export const modules: typeof reference = {
     notFound: "This module is no longer in the workspace",
     back: "Back to the list",
     dashboard: {
+      columns: { module: "Module", published: "Version and publication" },
+      itemName: { one: "module", other: "modules" },
+      search: "the modules",
       title: "Modules developed here",
       filter: "Modules to show",
       filters: { all: "All", publish: "To publish", push: "To push", failing: "Failing" },

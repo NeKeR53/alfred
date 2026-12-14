@@ -1,19 +1,17 @@
 /**
- * Onglet « Tableau de bord » de la page Création : une carte par module développé dans l’espace (recette « Tableau
- * de suivi », cartes à pastilles d’état, D-540). Chaque carte dit sa version et où il est publié, ses écarts git, puis
- * quatre pastilles : version (publiée, à publier), git (à enregistrer, à pousser), tests des fonctions, `check`. Son
- * contenu en court suit. Un clic ouvre sa fiche dans le panneau de détail ; « … » porte son action principale (publier), `check`, la
- * vérification des fonctions et le menu du module. L’onglet remplace la liste « Mes modules » : pas deux listes.
+ * Onglet « Tableau de bord » de la page Création : une ligne par module développé dans l’espace (`ListPage`, jamais
+ * de cartes : Alfred n’en montre pas, `coquille.json`). Chaque ligne dit sa version et où il est publié, puis quatre
+ * colonnes d’état : version (publiée, à publier), git (à enregistrer, à pousser), tests des fonctions, `check`. Un
+ * clic ouvre sa fiche dans le panneau de détail ; « … » porte son action principale (publier), `check`, la vérification des
+ * fonctions et le menu du module. L’onglet remplace la liste « Mes modules » : pas deux listes.
  *
  * Chemin de chargement : la grille s’affiche avec `modules.overview` (local, gardé entre deux visites) et l’espace déjà
  * connu ; l’état git et les tests (`creatorStatus.ts`) remplissent leurs pastilles à leur arrivée. Une relecture garde
  * tout à l’écran ; une lecture qui ne répond pas laisse ses pastilles « Lecture » et rien d’autre n’attend.
  */
 import { useEffect, useState } from "react";
-import { Badge, Card, Page, PageGrid, PageSection, SegmentedControl, type StatusTile, StatusTiles } from "socle-ui";
-import { create } from "zustand";
+import { ListPage, type ListPageColumn, type StatusMap, type StatusTile } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
-import { Row, Stack, Text } from "../../../kit";
 import { onNativeEvent } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../../lib/types";
 import { useShell } from "../../../shell/store";
@@ -29,14 +27,23 @@ import {
   useCreatorStatus,
 } from "./creatorStatus";
 import { inList } from "./InstalledTab";
-import { useModuleMenu } from "./moduleMenu";
+import { useModuleMenu, withRowIcon } from "./moduleMenu";
 import { openModules } from "./open";
 
-type Filter = "all" | "publish" | "push" | "failing";
+/** Une ligne du tableau de bord : un module, ses faits et ses quatre états. */
+interface Row {
+  id: string;
+  name: string;
+  meta: string;
+  content: string;
+  version: string;
+  git: string;
+  tests: string;
+  check: string;
+  states: string[];
+  [key: string]: unknown;
+}
 type Tone = StatusTile["tone"];
-
-/** Filtre gardé par la page entre deux visites. */
-const useDashboardFilter = create<{ filter: Filter }>(() => ({ filter: "all" }));
 
 /** Comparaison de deux versions `x.y.z` : positif si `a` est plus récente. */
 export function compareVersions(a: string, b: string): number {
@@ -199,15 +206,13 @@ export default function DashboardTab() {
   const testsError = useCreatorStatus((state) => state.testsError);
   const reading = useCreatorStatus((state) => state.reading);
   const checks = useCreatorStatus((state) => state.checks);
-  const filter = useDashboardFilter((state) => state.filter);
   const [verifying, setVerifying] = useState<string>();
   const menu = useModuleMenu();
 
-  // La fiche des modules se lit si personne ne l’a lue ; l’état git et les tests suivent chacune de ses relectures
-  // (déjà groupées par le store des modules) et chaque test lancé.
+  // La fiche des modules se lit si personne ne l’a lue ; l’état git et les tests, lus à l’ouverture de la page
+  // (ModulesView), suivent chacune de ses relectures (déjà groupées par le store des modules) et chaque test lancé.
   useEffect(() => {
     if (!useModules.getState().overview) void useModules.getState().reload();
-    void readCreatorStatus();
     return useModules.subscribe((state, previous) => {
       if (state.updatedAt !== previous.updatedAt) void readCreatorStatus();
     });
@@ -235,115 +240,133 @@ export default function DashboardTab() {
       failing: testState.failed > 0 || check.failing,
     };
   });
-  const count = (key: "publish" | "push" | "failing") => states.filter((state) => state[key]).length;
-  const shown = filter === "all" ? states : states.filter((state) => state[filter]);
 
   const verified = verifying ? summaries?.find((summary) => summary.id === verifying) : undefined;
   const verifiedFunctions: ResolvedFunction[] = verifying
     ? (functions ?? []).filter((fn) => fn.module === verifying)
     : [];
 
-  const card = (state: ModuleState) => {
-    const module = state.overview;
-    const summary = summaries?.find((candidate) => candidate.id === module.module);
-    const where =
-      module.publications.map((p) => c.publication(p.marketplaceName, p.version)).join(", ") || c.notPublished;
-    const main = menu.primary(module);
-    const hasTests = (functions ?? []).some((fn) => fn.module === module.module && (fn.tests ?? []).length > 0);
-    return (
-      <Card
-        key={module.module}
-        title={module.name}
-        meta={
-          <Row gap="sm">
-            <Text as="span">{d.meta(module.version, where)}</Text>
-            {state.gaps.map((gap) => (
-              <Badge key={gap.id} tone={gap.tone}>
-                {gap.label}
-              </Badge>
-            ))}
-          </Row>
-        }
-        onPress={() => openModules({ tab: "dashboard", module: module.module })}
-        actions={[
-          ...(main ? [main] : []),
-          {
-            id: "check",
-            label: d.actions.check,
-            isDisabled: checks[module.module]?.running === true,
-            onPress: () => launchCheck(module),
-          },
-          ...(hasTests && summary
-            ? [{ id: "verify", label: d.actions.verify, onPress: () => setVerifying(module.module) }]
-            : []),
-          ...menu.menu(module),
-        ]}
-      >
-        <Stack gap="sm">
-          <StatusTiles tiles={state.tiles} />
-          <Text size="meta" tone="muted">
-            {contentLine(t, summary, module)}
-          </Text>
-        </Stack>
-      </Card>
-    );
-  };
-
-  const options = [
-    { value: "all", label: d.filters.all },
-    { value: "publish", label: d.filters.publish, meta: mine ? count("publish") : undefined },
-    { value: "push", label: d.filters.push, meta: status ? count("push") : undefined },
-    { value: "failing", label: d.filters.failing, meta: tests ? count("failing") : undefined },
+  // Une ligne par module, jamais une carte : les quatre états sont des colonnes, comparables d’un module à l’autre.
+  const tileColumns = ["version", "git", "tests", "check"] as const;
+  const rows: Row[] | undefined =
+    mine === undefined
+      ? undefined
+      : states.map((state) => {
+          const module = state.overview;
+          const summary = summaries?.find((candidate) => candidate.id === module.module);
+          const where =
+            module.publications.map((p) => c.publication(p.marketplaceName, p.version)).join(", ") || c.notPublished;
+          const cells = Object.fromEntries(
+            tileColumns.map((id) => {
+              const tile = state.tiles.find((candidate) => candidate.id === id);
+              return [id, tile ? (tile.running ?? tile.detail ?? "") : ""];
+            }),
+          );
+          return {
+            id: module.module,
+            name: module.name,
+            meta: d.meta(module.version, where),
+            content: contentLine(t, summary, module),
+            ...cells,
+            states: [
+              ...(state.publish ? ["publish"] : []),
+              ...(state.push ? ["push"] : []),
+              ...(state.failing ? ["failing"] : []),
+            ],
+          } as Row;
+        });
+  const statuses: StatusMap = Object.fromEntries(
+    states.flatMap((state) =>
+      state.tiles.map((tile) => {
+        const text = tile.running ?? tile.detail ?? "";
+        return [text, { label: text, tone: tile.running ? "neutral" : toneOf(tile.tone) }];
+      }),
+    ),
+  );
+  const columns: ListPageColumn<Row>[] = [
+    { id: "name", label: d.columns.module },
+    { id: "meta", label: d.columns.published },
+    ...tileColumns.map((id) => ({
+      id,
+      label: d.tiles[id === "version" ? "publication" : id],
+      type: "status" as const,
+      statuses,
+    })),
   ];
+  const moduleOf = (row: Row) => states.find((state) => state.overview.module === row.id);
 
   return (
-    <Page
-      toolbarAppearance="band"
-      toolbar={
-        <SegmentedControl
-          label={d.filter}
-          options={options}
-          value={filter}
-          onChange={(value) => useDashboardFilter.setState({ filter: value as Filter })}
-        />
-      }
-      actions={[
-        { id: "publish-many", label: t.modules.installed.publishMany, onPress: menu.publishMany },
-        {
-          id: "refresh",
-          kind: "refresh",
-          label: d.refresh,
-          isRefreshing: reading,
-          onPress: () => Promise.all([useModules.getState().reload(), readCreatorStatus(true)]).then(() => undefined),
-        },
-      ]}
-      footer={mine ? d.footer(mine.length) : undefined}
-    >
-      {mine === undefined ? (
-        <PageSection
-          framed
-          title={d.title}
-          state={overviewError ? "error" : "loading"}
-          onRetry={() => void useModules.getState().reload()}
-        />
-      ) : mine.length === 0 ? (
-        <PageSection framed title={d.title} empty={{ title: d.empty, description: d.emptyHint }} />
-      ) : shown.length === 0 ? (
-        <PageSection
-          framed
-          title={d.title}
-          empty={{
-            title: d.emptyFilter,
-            action: { id: "all", label: d.showAll, onPress: () => useDashboardFilter.setState({ filter: "all" }) },
-          }}
-        />
-      ) : (
-        <PageGrid columns="fill">{shown.map(card)}</PageGrid>
-      )}
+    <>
+      <ListPage<Row>
+        title={d.title}
+        storageId="creation/tableau-de-bord"
+        rows={rows}
+        columns={columns}
+        itemName={d.itemName}
+        search={{ label: d.search, text: (row) => `${row.name} ${row.content}` }}
+        filters={[
+          {
+            id: "states",
+            label: d.filter,
+            allLabel: d.filters.all,
+            options: [
+              { id: "publish", label: d.filters.publish },
+              { id: "push", label: d.filters.push },
+              { id: "failing", label: d.filters.failing },
+            ],
+            value: (row) => row.states,
+          },
+        ]}
+        selectedId={null}
+        onSelect={(row) => {
+          if (row) openModules({ tab: "dashboard", module: row.id });
+        }}
+        onOpen={(row) => openModules({ tab: "dashboard", module: row.id })}
+        rowActions={(row) => {
+          const state = moduleOf(row);
+          if (!state) return [];
+          const module = state.overview;
+          const main = menu.primary(module);
+          const hasTests = (functions ?? []).some((fn) => fn.module === module.module && (fn.tests ?? []).length > 0);
+          const summary = summaries?.find((candidate) => candidate.id === module.module);
+          return [
+            ...(main ? [withRowIcon(main)] : []),
+            {
+              id: "check",
+              label: d.actions.check,
+              isDisabled: checks[module.module]?.running === true,
+              onPress: () => launchCheck(module),
+            },
+            ...(hasTests && summary
+              ? [{ id: "verify", label: d.actions.verify, onPress: () => setVerifying(module.module) }]
+              : []),
+            ...menu.menu(module),
+          ];
+        }}
+        actions={[
+          { id: "publish-many", label: t.modules.installed.publishMany, onPress: menu.publishMany },
+          {
+            id: "refresh",
+            kind: "refresh",
+            label: d.refresh,
+            isRefreshing: reading,
+            onPress: () => Promise.all([useModules.getState().reload(), readCreatorStatus(true)]).then(() => undefined),
+          },
+        ]}
+        empty={{ title: d.empty, description: d.emptyHint }}
+        isLoading={reading && rows !== undefined}
+        hasError={overviewError !== undefined && rows === undefined}
+        onRetry={() => void useModules.getState().reload()}
+      />
       {menu.dialogs}
       {verified ? (
         <VerifyDialog module={verified} functions={verifiedFunctions} onClose={() => setVerifying(undefined)} />
       ) : null}
-    </Page>
+    </>
   );
+}
+
+/** Ton d’une pastille d’état, dans les tons d’un statut de colonne. */
+function toneOf(tone: Tone): StatusMap[string]["tone"] {
+  return tone === "success" ? "success" : tone === "warning" ? "warning" : tone === "danger" ? "danger" : "neutral";
 }

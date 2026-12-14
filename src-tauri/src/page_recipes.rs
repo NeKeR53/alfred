@@ -25,6 +25,10 @@ pub fn catalog() -> Vec<Recipe> {
         .iter()
         .filter_map(|(path, text)| {
             let name = path.strip_prefix("recipes/")?.strip_suffix(".md")?;
+            // Les recettes faites de cartes sont écartées (`coquille.json`, « interdits ») : l’agent ne les voit pas.
+            if crate::coquille::forbidden_recipe(name).is_some() {
+                return None;
+            }
             Some(parse(name, text))
         })
         .collect();
@@ -97,12 +101,19 @@ fn names() -> String {
 pub fn problem(source: &str) -> Option<String> {
     match declared(source) {
         Some(Declared::Recipe(_)) | Some(Declared::None) => None,
+        Some(Declared::Unknown(name)) if crate::coquille::forbidden_recipe(&name).is_some() => {
+            let item = crate::coquille::forbidden_recipe(&name)?;
+            Some(format!(
+                "Recette « {} » écartée par Alfred : refusé. {}. À la place : {} (jamais de cartes, docs/alfred/guides/regles-page.md).",
+                item.nom, item.raison, item.a_la_place
+            ))
+        }
         Some(Declared::Unknown(name)) => Some(format!(
             "Recette inconnue « {name} » : refusé. Recettes de socle-ui : {}. Ou `// Recette : aucune (raison)` quand aucune ne convient (docs/alfred/guides/page.md, étape 3).",
             names()
         )),
         None => Some(format!(
-            "Page sans recette : refusé. La page dit en première ligne de quelle recette de socle-ui elle part. Choisis la plus proche, lis sa fiche et regarde sa capture dans docs/alfred/socle/recipes/, reprends ses zones et ses composants, puis écris-la en première ligne : `// Recette : Dashboard`. Recettes : {}. `// Recette : aucune (raison)` seulement quand aucune ne convient (docs/alfred/guides/page.md, étape 3).",
+            "Page sans recette : refusé. La page dit en première ligne de quelle recette de socle-ui elle part. Choisis la plus proche, lis sa fiche et regarde sa capture dans docs/alfred/socle/recipes/, reprends ses zones et ses composants, puis écris-la en première ligne : `// Recette : ListDetail`. Recettes : {}. `// Recette : aucune (raison)` seulement quand aucune ne convient (docs/alfred/guides/page.md, étape 3).",
             names()
         )),
     }
@@ -334,6 +345,17 @@ impl LayoutPlan {
         if main.trim().is_empty() {
             return Err("`main` est vide : dis l’objet principal, ce que l’utilisateur regarde 80 % du temps (« la présentation, en ArtifactPreview »).".into());
         }
+        if let Some(item) = crate::coquille::forbidden_recipe(recipe.trim()) {
+            return Err(format!("Recette « {} » écartée par Alfred : {}. À la place : {}.", item.nom, item.raison, item.a_la_place));
+        }
+        let forbidden: Vec<String> = components
+            .iter()
+            .filter_map(|name| crate::coquille::forbidden_component(name.trim().trim_start_matches('<').trim_end_matches(['>', '/']).trim()))
+            .map(|item| format!("`{}` ({} ; à la place : {})", item.nom, item.raison, item.a_la_place))
+            .collect();
+        if !forbidden.is_empty() {
+            return Err(format!("Jamais de cartes : refusé. {}.", forbidden.join(" ; ")));
+        }
         if let Some(Declared::Unknown(name)) = declared(&format!("// Recette : {recipe}")) {
             return Err(format!("Recette inconnue « {name} ». Recettes de socle-ui : {}. Ou `aucune (raison)`.", names()));
         }
@@ -492,10 +514,14 @@ mod tests {
     #[test]
     fn lit_les_recettes_de_la_version_installee() {
         let recipes = catalog();
-        for name in ["Catalog", "Dashboard", "KnowledgeBase", "ListDetail", "TriageQueue"] {
+        for name in ["Catalog", "KnowledgeBase", "ListDetail", "TriageQueue"] {
             let recipe = recipes.iter().find(|recipe| recipe.name == name).unwrap_or_else(|| panic!("{name} manque"));
             assert!(!recipe.when.is_empty(), "{name} n’a pas de « Quand la prendre »");
             assert_ne!(recipe.title, name, "{name} : titre de la fiche non lu");
+        }
+        // Jamais de cartes : les recettes faites de cartes ne sont plus proposées.
+        for name in ["Dashboard", "TrackingBoard"] {
+            assert!(!recipes.iter().any(|recipe| recipe.name == name), "{name} proposée");
         }
         let listing = listing();
         let first = &listing[0];
@@ -505,15 +531,15 @@ mod tests {
 
     #[test]
     fn lit_la_recette_declaree() {
-        let dashboard = |source: &str| matches!(declared(source), Some(Declared::Recipe(r)) if r.name == "Dashboard");
-        assert!(dashboard("// Recette : Dashboard\nimport x from \"y\";"));
-        assert!(dashboard("import a from \"b\";\n// Recette : tableau de bord (vue des ventes)\n"));
-        assert!(dashboard("// Recette: Dashboard — chiffres clés"));
+        let list = |source: &str| matches!(declared(source), Some(Declared::Recipe(r)) if r.name == "ListDetail");
+        assert!(list("// Recette : ListDetail\nimport x from \"y\";"));
+        assert!(list("import a from \"b\";\n// Recette : ListDetail (vue des ventes)\n"));
+        assert!(list("// Recette: ListDetail — factures"));
         assert_eq!(declared("// Recette : aucune (éditeur de règles)"), Some(Declared::None));
         assert_eq!(declared("// Recette : Kanban"), Some(Declared::Unknown("Kanban".into())));
         assert_eq!(declared("import a from \"b\";\nexport default function P() {}"), None);
         // Seules les premières lignes comptent : un commentaire au milieu du code n’est pas une déclaration.
-        let late = format!("{}// Recette : Dashboard\n", "const a = 1;\n".repeat(20));
+        let late = format!("{}// Recette : ListDetail\n", "const a = 1;\n".repeat(20));
         assert_eq!(declared(&late), None);
     }
 
@@ -524,9 +550,11 @@ mod tests {
         let missing = problem("export default function P() {}").unwrap();
         assert!(missing.starts_with("Page sans recette : refusé"), "{missing}");
         assert!(!crate::design_lint::is_warning(&missing), "{missing}");
-        assert!(missing.contains("`Dashboard`") && missing.contains("// Recette :"), "{missing}");
+        assert!(missing.contains("`ListDetail`") && missing.contains("// Recette :"), "{missing}");
         let unknown = problem("// Recette : Kanban\n").unwrap();
         assert!(unknown.contains("« Kanban »"), "{unknown}");
+        let carded = problem("// Recette : Dashboard\n").unwrap();
+        assert!(carded.contains("écartée") && !crate::design_lint::is_warning(&carded), "{carded}");
     }
 
     #[test]

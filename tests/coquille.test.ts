@@ -150,3 +150,62 @@ describe("la coquille d’Alfred suit le socle installé", () => {
     expect([...cited].filter((name) => !names.has(name))).toEqual([]);
   });
 });
+
+// Décision d’Alexandre, 14 décembre 2026 : jamais de cartes. Les interdits de la coquille valent pour les pages de
+// l’agent (`check`) et pour Alfred lui-même ; un guide ne les propose plus en dehors du bloc qui les interdit.
+describe("jamais de cartes", () => {
+  const interdits = (
+    coquille as unknown as {
+      interdits: {
+        composants: { nom: string }[];
+        options: { composant: string; option: string }[];
+        recettes: { nom: string }[];
+      };
+    }
+  ).interdits;
+  const sources = (dir: string): string[] =>
+    readdirSync(`${process.cwd()}/${dir}`, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sources(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+
+  it("les interdits existent dans le socle", () => {
+    for (const { nom } of interdits.composants) expect(socle, nom).toHaveProperty(nom);
+    expect(interdits.composants.map((c) => c.nom)).toEqual(expect.arrayContaining(["Card", "StatusTiles"]));
+  });
+
+  it("Alfred n’utilise ni carte, ni tuiles de chiffres, ni section encadrée", () => {
+    const problems: string[] = [];
+    for (const file of sources("src")) {
+      const text = read(file);
+      for (const { nom } of interdits.composants)
+        if (new RegExp(String.raw`<${nom}[\s/>]|\b${nom}\s*[,}]`).test(text)) problems.push(`${file} : ${nom}`);
+      for (const { composant, option } of interdits.options)
+        if (new RegExp(String.raw`<${composant}\b[^>]*\b${option}\b`, "s").test(text))
+          problems.push(`${file} : ${composant} ${option}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("aucun guide ne propose une carte hors du bloc qui les interdit", () => {
+    const problems: string[] = [];
+    for (const file of guideFiles) {
+      // Le bloc généré qui les interdit, et la ligne du catalogue qui les dit refusés, les nomment.
+      const text = read(file)
+        .replace(/<!-- coquille:interdits:début[\s\S]*?<!-- coquille:interdits:fin -->/g, "")
+        .replace(/^Refusés par Alfred, jamais de cartes.*$/m, "");
+      for (const pattern of [
+        "Card variant=",
+        "PageSection framed",
+        "`framed`",
+        "Recette : Dashboard",
+        "Recette : TrackingBoard",
+        "<Card",
+        "StatusTiles",
+      ])
+        if (text.includes(pattern)) problems.push(`${file} : ${pattern}`);
+    }
+    expect(problems).toEqual([]);
+  });
+});

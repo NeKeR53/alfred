@@ -58,17 +58,27 @@ let pending: Promise<void> | null = null;
 export function readCreatorStatus(shown = false): Promise<void> {
   if (shown) useCreatorStatus.setState({ reading: true });
   if (pending) return pending;
+  // Les deux lectures se posent ensemble, en une seule mise à jour : la grille des modules se redessine une fois.
   const status = invoke<CreatorStatus>("modules.creatorStatus").then(
-    (value) => useCreatorStatus.setState({ status: value, statusError: undefined }),
-    (failure: unknown) => useCreatorStatus.setState({ statusError: errorMessage(failure) }),
+    (value): Partial<CreatorState> => ({ status: value, statusError: undefined }),
+    (failure: unknown): Partial<CreatorState> => ({ statusError: errorMessage(failure) }),
   );
   const tests = functionTestsApi.status().then(
-    (value) => useCreatorStatus.setState({ tests: value, testsError: undefined }),
-    (failure: unknown) => useCreatorStatus.setState({ testsError: errorMessage(failure) }),
+    (value): Partial<CreatorState> => ({ tests: value, testsError: undefined }),
+    (failure: unknown): Partial<CreatorState> => ({ testsError: errorMessage(failure) }),
   );
-  pending = Promise.all([status, tests]).then(() => {
+  pending = Promise.all([status, tests]).then(([git, read]) => {
     pending = null;
-    useCreatorStatus.setState({ reading: false });
+    // Une relecture qui ne change rien garde les valeurs d’avant : la grille ne se redessine pas pour rien.
+    const current = useCreatorStatus.getState();
+    const same = (key: "status" | "tests") => JSON.stringify(current[key]) === JSON.stringify({ ...git, ...read }[key]);
+    useCreatorStatus.setState({
+      ...git,
+      ...read,
+      ...(same("status") ? { status: current.status } : {}),
+      ...(same("tests") ? { tests: current.tests } : {}),
+      reading: false,
+    });
   });
   return pending;
 }

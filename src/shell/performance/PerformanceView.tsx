@@ -1,7 +1,7 @@
 import socleNames from "virtual:socle-component-names";
 import { Download, Eraser, ScanSearch } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { Alert, Card, Chart, Modal, Page, PageGrid, PageSection, SegmentedControl, Table } from "socle-ui";
+import { Alert, Chart, Modal, Page, PageGrid, PageSection, SegmentedControl, Table } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { intlLocale, localDateTime, localNumber } from "../../i18n/format";
 import { notify } from "../notifications";
@@ -225,11 +225,6 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
     .filter((event) => event.kind === "navigation")
     .slice(-50)
     .reverse();
-  const trend = (read: (sample: MonitorSample) => number | undefined) =>
-    samples
-      .slice(-60)
-      .map(read)
-      .filter((value): value is number => value !== undefined);
   const rising = (value: { delta: number; minutes: number } | undefined, format: (n: number) => string) =>
     value && value.delta !== 0
       ? {
@@ -246,46 +241,42 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
           {t.noRenderTimingsText}
         </Alert>
       ) : null}
-      <PageGrid columns={4}>
-        <Card
-          variant="metric"
-          label={t.heap}
-          value={current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable}
-          delta={rising(heapDrift, mb)}
-          trend={trend((sample) => sample.heapBytes)}
-          trendLabel={t.heapTrend}
-          isLoading={!current}
+      {/* Pas de tuiles de chiffres (`coquille.json`, « jamais de cartes ») : les mesures du moment, une par ligne. */}
+      <PageSection title={t.measuresTitle}>
+        <Table
+          label={t.measuresTitle}
+          columns={[
+            { id: "measure", label: t.measure },
+            { id: "value", label: t.value, align: "end" },
+            { id: "change", label: t.change },
+          ]}
+          rows={[
+            {
+              id: "heap",
+              measure: t.heap,
+              value:
+                current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable,
+              change: rising(heapDrift, mb)?.text ?? "",
+            },
+            {
+              id: "dom",
+              measure: t.domNodes,
+              value: current ? integer.format(current.domNodes) : "—",
+              change: rising(domDrift, integer.format)?.text ?? "",
+            },
+            {
+              id: "listeners",
+              measure: t.listeners,
+              value: capabilities.listeners ? integer.format(snapshot.listenerTotal) : t.unavailable,
+              change: rising(listenerDrift, integer.format)?.text ?? "",
+            },
+            { id: "blocked", measure: t.blocked, value: ms(blocked), change: t.reactRender(ms(rendered)) },
+          ]}
+          selectionMode="none"
         />
-        <Card
-          variant="metric"
-          label={t.domNodes}
-          value={current ? integer.format(current.domNodes) : "—"}
-          delta={rising(domDrift, integer.format)}
-          trend={trend((sample) => sample.domNodes)}
-          trendLabel={t.domTrend}
-          isLoading={!current}
-        />
-        <Card
-          variant="metric"
-          label={t.listeners}
-          value={capabilities.listeners ? integer.format(snapshot.listenerTotal) : t.unavailable}
-          delta={rising(listenerDrift, integer.format)}
-          trend={trend((sample) => sample.listeners)}
-          trendLabel={t.listenersTrend}
-          isLoading={!current}
-        />
-        <Card
-          variant="metric"
-          label={t.blocked}
-          value={ms(blocked)}
-          delta={{ text: t.reactRender(ms(rendered)), tone: "neutral", trend: "flat" }}
-          trend={trend((sample) => sample.blockedMs)}
-          trendLabel={t.blockedTrend}
-          isLoading={!current}
-        />
-      </PageGrid>
+      </PageSection>
       <PageGrid columns={2}>
-        <PageSection title={t.heapChartTitle} framed>
+        <PageSection title={t.heapChartTitle}>
           <Chart
             type="line"
             size="sm"
@@ -303,7 +294,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             formatValue={(value) => t.megabytes(decimal.format(value))}
           />
         </PageSection>
-        <PageSection title={t.domChartTitle} framed>
+        <PageSection title={t.domChartTitle}>
           <Chart
             type="line"
             size="sm"
@@ -316,7 +307,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             formatValue={(value) => integer.format(value)}
           />
         </PageSection>
-        <PageSection title={t.renderChartTitle} framed>
+        <PageSection title={t.renderChartTitle}>
           <Chart
             type="line"
             size="sm"
@@ -326,7 +317,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             formatValue={(value) => `${decimal.format(value)} ms`}
           />
         </PageSection>
-        <PageSection title={t.blockedChartTitle} framed>
+        <PageSection title={t.blockedChartTitle}>
           <Chart
             type="line"
             size="sm"

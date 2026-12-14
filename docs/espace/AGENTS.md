@@ -103,7 +103,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 - Un panneau de droite (`Drawer`) → `DESIGN-6.md`
 - Une page des Réglages, une liste gérée dans les Réglages → `DESIGN-7.md`
 - Une saisie, une modale, `FormPage` → `DESIGN-9.md`
-- Un tableau de bord, `DetailPage`, `ChatPage` → `DESIGN-10.md` et la recette `Dashboard`
+- Un tableau de bord, `DetailPage`, `ChatPage` → `DESIGN-10.md`
 - Des exemples complets de pages → `DESIGN-14.md`
 - Deux places possibles pour une page → `docs/alfred/PLACEMENT.md`, section 9 ; questions, proposition, construction → section 10
 - Une page riche (zones, relief, auto-revue, logo, notifications, recherche, menu) → `page.md`
@@ -123,7 +123,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 - Un bug (page qui plante ou affiche mal, fonction ou automatisation qui échoue) → `alfred guide deboguer` ; les preuves : `verify`, `page_logs`, `read_journal` (section 5)
 - Des données d’exemple, sans compte relié → `alfred run - --examples`
 
-**Une page réussie** : une seule question à la fois, puis une proposition ; `// Recette : Dashboard` ; zones strictes ; panneau seulement avec une sélection ; UI d’abord ; état partagé avec `maxAge` ; auto-revue (`selfReview`).
+**Une page réussie** : une seule question à la fois, puis une proposition ; `// Recette : ListDetail` ; aucune carte ; zones strictes ; panneau seulement avec une sélection ; UI d’abord ; état partagé avec `maxAge` ; auto-revue (`selfReview`).
 
 **Préférences de design.** Quand l’utilisateur corrige un rendu, écris la règle dans `docs/preferences-design.md` (format dans `page.md`) ; `place_page` et `check` te la rendent (`designPreferences`).
 

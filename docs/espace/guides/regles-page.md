@@ -10,13 +10,22 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
 - Menu : Un nouveau domaine de travail que l’utilisateur rouvrira (`entree-menu`) ; Aller d’un clic à quelques objets suivis, toujours les mêmes (`sous-entrees`) ; Retrouver sous son nom une notion créée par l’utilisateur, et ses éléments (`section-menu`) ; Montrer ce qui attend l’utilisateur (`compteur`). Jamais : une vue d’un domaine (un onglet fixe), un élément de liste à parcourir, un réglage, du contenu de travail.
 - Barre du haut : Un autre usage du domaine, ou une autre façon de voir ses données (`onglet-fixe`) ; Ouvrir un élément pour le lire ou le traiter en entier (`onglet-ouvert`) ; Relire des données qui changent hors d’Alfred (`actualiser`). Jamais : recherche, filtres, résumé, état, actions du contenu (créer, importer, exporter), actions sur un élément précis.
 - Bandeau gris : Chercher, filtrer, choisir une période ou un mode d’affichage (`recherche-filtres`) ; Créer, importer, exporter, tout replier : agir sur ce que montre le contenu (`actions-contenu`). Jamais : une action entre deux filtres, un filtre à droite, les actions d’un élément précis.
-- Contenu : Des éléments de même nature à chercher, filtrer, ouvrir (`liste`) ; Lire ou traiter un élément en entier (`element-ouvert`) ; Poser des questions et lire des réponses (`conversation`) ; Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique (`synthese`) ; Une saisie de plus de six champs, en sections (`formulaire-long`) ; Un objet produit avec son assistant, qui partagent l’état de la page (`objet-et-assistant`) ; Des exemples, l’aide au départ, l’action quand il n’y a rien (`etat-vide`) ; Un état durable de la page (`etat-durable`) ; Recevoir des fichiers glissés depuis le Finder (`depot-fichiers`). Jamais : un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action.
+- Contenu : Des éléments de même nature à chercher, filtrer, ouvrir (`liste`) ; Lire ou traiter un élément en entier (`element-ouvert`) ; Poser des questions et lire des réponses (`conversation`) ; Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique (`synthese`) ; Une saisie de plus de six champs, en sections (`formulaire-long`) ; Un objet produit avec son assistant, qui partagent l’état de la page (`objet-et-assistant`) ; Des exemples, l’aide au départ, l’action quand il n’y a rien (`etat-vide`) ; Un état durable de la page (`etat-durable`) ; Recevoir des fichiers glissés depuis le Finder (`depot-fichiers`). Jamais : un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action, une carte, un bloc encadré, une rangée de tuiles de chiffres ou de pastilles d’état en haut de page (« Jamais de cartes »).
 - Panneau de droite : Voir ou modifier les propriétés de l’élément choisi, sans quitter sa tâche (`panneau-detail`) ; Parler à un agent de ce que la page montre, l’objet restant l’essentiel (`panneau-assistant`) ; Régler l’objet affiché (`panneau-outils`) ; Voir à côté le rendu de ce que la page produit ou édite (`panneau-apercu`) ; Suivre l’historique, les commentaires, le journal de l’objet affiché (`panneau-activite`) ; Montrer l’aperçu du travail de l’agent à droite d’une conversation d’Alfred (`vue-conversation`). Jamais : le contenu principal, un formulaire, « Sélectionnez… », la configuration d’un compte, une action destructrice sans confirmation.
 - Zone du bas : Garder sous les yeux des terminaux, des journaux, des sorties (`journal-bas`). Jamais : l’objet principal, des réglages.
 - Fenêtre : Créer, renommer, inviter : six champs au plus (`saisie-courte`) ; Confirmer une action irréversible (`confirmation`) ; Voir un contenu ou faire un choix sans quitter la page (`apercu-modal`) ; Garder un élément à côté pendant un autre travail (`fenetre-a-part`). Jamais : une page entière, une navigation.
 - Messages : Dire le résultat d’une action, quand il ne se voit pas à l’écran (`resultat-action`) ; Signaler un événement de fond (`evenement`) ; Montrer ce qui attend l’utilisateur (`compteur`) ; Un état durable de la page (`etat-durable`). Jamais : un bandeau pleine largeur, un état ou un résumé dans la barre du haut.
 - Réglages : Une préférence du module, qui change rarement (`preference`). Jamais : le travail de tous les jours, les comptes d’un service, une entrée « Paramètres » dans le menu.
 <!-- coquille:court:fin -->
+
+<!-- coquille:interdits:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
+**Jamais de cartes.** Décision d’Alexandre, 14 décembre 2026 : aucune carte, nulle part. Le contenu d’une page est un contenu, un tableau ou une liste ; pas de carrés bordés aux coins arrondis, pas de tuiles de chiffres en haut de page. `check` refuse :
+- `Card` : Carré bordé aux coins de 12 px ; un chiffre clé se lit dans une ligne d’un tableau ou d’une liste. À la place : `Table`, `List` ou une ligne de `ListPage`.
+- `StatusTiles` : Rangée de tuiles d’état : un tableau de bord en cartes. À la place : une colonne d’état (`type: "status"`) de `ListPage` ou de `Table`.
+- `PageSection` avec `framed` : Bloc encadré aux coins de 12 px, comme une carte. À la place : `PageSection` sans cadre.
+- la recette `Dashboard` : Rangée de `Card variant="metric"` en haut de page. À la place : `ListDetail`, ou `aucune (raison)` avec `Table` et `Chart`.
+- la recette `TrackingBoard` : Grille de `PageSection framed`, un bloc par élément suivi. À la place : `ListDetail` : une ligne par élément suivi, son détail dans le panneau.
+<!-- coquille:interdits:fin -->
 
 
 - Objet principal (ce que l'utilisateur regarde 80 % du temps) → zone dominante : toute la page ou la colonne principale.
@@ -31,7 +40,7 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
   - aucun : rien ne sert à côté du contenu (lecture, formulaire, tableau de bord sans élément à choisir).
   Hors `detail`, le panneau s'affiche sans sélection. Plan : `--panel <usage ou none> --panel-reason "…"`.
 - Actions sur l'objet → `actions` du gabarit, une seule `primary` : à droite du bandeau gris ; Actualiser (`kind: "refresh"`) monte seul dans la barre du haut.
-- Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `Dashboard` ; suivi → `TrackingBoard` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
+- Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `aucune (raison)` avec `Table` et `Chart` ; suivi → `ListDetail` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
 - Un objet et son assistant = un seul usage, une seule page.
 - Composant absent (`missing`) : une phrase à l'utilisateur, puis le plus proche (`closest`).
 
@@ -68,7 +77,7 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
 - Statut : `Badge`, ou colonne `type: "status"` avec un `StatusMap` partagé dans `lib/`.
 - Date, montant, durée, nombre : `type` de la colonne ou du champ, sinon `FormattedValue`. La page ne formate rien.
 - Personne : `Avatar`. Avancement, quota : `ProgressBar`. Identifiant, commande : `Code`.
-- Chiffre clé : `Card variant="metric"` avec `onPress`, dans une `PageGrid`. Quatre au plus.
+- Chiffre clé : une ligne d’un tableau ou d’une liste, avec ce qu’il compte à l’ouverture ; jamais une tuile.
 - Jamais `Text`, `Stack` ou `Row` pour bâtir un bloc ou montrer une valeur typée.
 - Chaque composant vient du catalogue de socle-ui. Ses options : sa spec, `docs/alfred/socle/specs/<composant>.md`.
 - Options courantes :
@@ -91,7 +100,7 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
 
 - Jamais de retour anticipé sur un chargement (`if (x.loading) return …`, `loading ? <Spinner/> : …`).
 - L'état va sur chaque `PageSection` : `state={x.loading ? "loading" : "ready"}`. Jamais `<Page state="loading">`.
-- Relecture : `isLoading={x.refreshing}` sur `ListPage`, `Table`, `List`, `Drawer` ; `isRefreshing={x.refreshing}` sur `PageSection`, `Card`, `Page`, `DetailPage`.
+- Relecture : `isLoading={x.refreshing}` sur `ListPage`, `Table`, `List`, `Drawer` ; `isRefreshing={x.refreshing}` sur `PageSection`, `Page`, `DetailPage`.
 - Échec : `hasError={Boolean(x.error)}`, jamais `&& !x.data`. `state="error"` seulement sans valeur ; sinon l'âge en `footer` (`FormattedValue type="relative" value={x.checkedAt}`).
 - Aucun bandeau. Un état durable : `Alert` en tête du contenu ou du bloc.
 

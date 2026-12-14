@@ -72,7 +72,7 @@
         "etat-durable",
         "depot-fichiers"
       ],
-      "jamais": "Un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action",
+      "jamais": "Un deuxième gabarit, une liste et une fiche côte à côte, des onglets ou des boutons accolés pour faire des vues, un bloc qui ne porte qu’une action, une carte, un bloc encadré, une rangée de tuiles de chiffres ou de pastilles d’état en haut de page (« Jamais de cartes »)",
       "socle": "zone `main` d’AppShell, zone `center` d’un `Workspace`",
       "decisions": [
         "D-217",
@@ -301,7 +301,7 @@
     {
       "id": "synthese",
       "besoin": "Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique",
-      "element": "`Page` avec `PageGrid` et `PageSection` ; chiffres clés en `Card variant=\"metric\"`",
+      "element": "`Page` avec `PageGrid` et `PageSection` sans cadre : un tableau (`Table`), une liste (`List`) ou un graphique (`Chart`) ; jamais de tuiles de chiffres",
       "zone": "centre",
       "outil": "`Page`",
       "decisions": [
@@ -674,5 +674,40 @@
       "depuis": "D-575",
       "maintenant": "Les actions du contenu vont à droite du bandeau"
     }
-  ]
+  ],
+  "interdits": {
+    "pourquoi": "Décision d’Alexandre, 14 décembre 2026 : aucune carte, nulle part. Le contenu d’une page est un contenu, un tableau ou une liste ; pas de carrés bordés aux coins arrondis, pas de tuiles de chiffres en haut de page.",
+    "composants": [
+      {
+        "nom": "Card",
+        "raison": "Carré bordé aux coins de 12 px ; un chiffre clé se lit dans une ligne d’un tableau ou d’une liste",
+        "aLaPlace": "`Table`, `List` ou une ligne de `ListPage`"
+      },
+      {
+        "nom": "StatusTiles",
+        "raison": "Rangée de tuiles d’état : un tableau de bord en cartes",
+        "aLaPlace": "une colonne d’état (`type: \"status\"`) de `ListPage` ou de `Table`"
+      }
+    ],
+    "options": [
+      {
+        "composant": "PageSection",
+        "option": "framed",
+        "raison": "Bloc encadré aux coins de 12 px, comme une carte",
+        "aLaPlace": "`PageSection` sans cadre"
+      }
+    ],
+    "recettes": [
+      {
+        "nom": "Dashboard",
+        "raison": "Rangée de `Card variant=\"metric\"` en haut de page",
+        "aLaPlace": "`ListDetail`, ou `aucune (raison)` avec `Table` et `Chart`"
+      },
+      {
+        "nom": "TrackingBoard",
+        "raison": "Grille de `PageSection framed`, un bloc par élément suivi",
+        "aLaPlace": "`ListDetail` : une ligne par élément suivi, son détail dans le panneau"
+      }
+    ]
+  }
 }

@@ -75,23 +75,25 @@ export const HIDDEN_WINDOW =
 
 const isHidden = () => document.visibilityState === "hidden";
 
+/** Seule attente de la capture : laisser passer une fenêtre visible, ou borner celle d’une fenêtre masquée. */
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
 /**
  * Prend une demande de capture. Une fenêtre masquée laisse d’abord sa chance à une fenêtre visible, puis la traite
  * elle-même : sa capture passe par `withinHidden`. `true` : la demande est à traiter ici.
  */
 export async function claimCapture(requestId: string, hidden = isHidden) {
-  if (hidden()) await new Promise((done) => setTimeout(done, 1500));
+  if (hidden()) await pause(1500);
   return claim(requestId);
 }
 
 /** Dans une fenêtre masquée, le travail a `ms` pour aboutir ; au-delà, il échoue avec `HIDDEN_WINDOW`. */
 export function withinHidden<T>(work: Promise<T>, ms = 12_000, hidden = isHidden): Promise<T> {
   if (!hidden()) return work;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error(HIDDEN_WINDOW)), ms);
+  const late = pause(ms).then((): never => {
+    throw new Error(HIDDEN_WINDOW);
   });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  return Promise.race([work, late]);
 }
 
 let bound = false;

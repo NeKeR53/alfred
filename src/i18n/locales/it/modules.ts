@@ -119,6 +119,9 @@ export const modules: typeof reference = {
     notFound: "Questo modulo non è più nello spazio di lavoro",
     back: "Torna all’elenco",
     dashboard: {
+      columns: { module: "Modulo", published: "Versione e pubblicazione" },
+      itemName: { one: "modulo", other: "moduli" },
+      search: "i moduli",
       title: "Moduli sviluppati qui",
       filter: "Moduli da mostrare",
       filters: { all: "Tutti", publish: "Da pubblicare", push: "Da inviare", failing: "Con errori" },

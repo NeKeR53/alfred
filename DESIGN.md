@@ -96,7 +96,7 @@ Une zone de l’écran porte une responsabilité, et une seule : l’entrée du 
 | Des éléments de même nature à chercher, filtrer, ouvrir | Contenu | `ListPage` sur toute la page, une ligne par élément |
 | Lire ou traiter un élément en entier (un ticket, un document) | Contenu | `DetailPage` avec `back`, dans l’onglet ouvert |
 | Poser des questions et lire des réponses (à l’IA, sur des documents) | Contenu | Page agent sans TSX, ou `ChatPage` |
-| Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique | Contenu | `Page` avec `PageGrid` et `PageSection` ; chiffres clés en `Card variant="metric"` |
+| Une vue d’ensemble chiffrée, un tableau de bord, un éditeur, un graphique | Contenu | `Page` avec `PageGrid` et `PageSection` sans cadre : un tableau (`Table`), une liste (`List`) ou un graphique (`Chart`) ; jamais de tuiles de chiffres |
 | Une saisie de plus de six champs, en sections | Contenu | `FormPage` |
 | Un objet produit avec son assistant, qui partagent l’état de la page (présentation, rapport) | Contenu | `Workspace` de la page : l’objet ou la conversation au centre, l’autre à droite (recette `Atelier`) |
 | Des exemples, l’aide au départ, l’action quand il n’y a rien | Contenu | État vide de la zone (`empty`, `suggestions` de l’`EmptyState`, quatre au plus) |
@@ -118,6 +118,15 @@ Une zone de l’écran porte une responsabilité, et une seule : l’entrée du 
 | Une préférence du module, qui change rarement | Réglages | Page des Réglages : `Page` sans `width`, `PageSection`, réglages appliqués tout de suite |
 <!-- coquille:repartir:fin -->
 
+<!-- coquille:interdits:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
+**Jamais de cartes.** Décision d’Alexandre, 14 décembre 2026 : aucune carte, nulle part. Le contenu d’une page est un contenu, un tableau ou une liste ; pas de carrés bordés aux coins arrondis, pas de tuiles de chiffres en haut de page. `check` refuse :
+- `Card` : Carré bordé aux coins de 12 px ; un chiffre clé se lit dans une ligne d’un tableau ou d’une liste. À la place : `Table`, `List` ou une ligne de `ListPage`.
+- `StatusTiles` : Rangée de tuiles d’état : un tableau de bord en cartes. À la place : une colonne d’état (`type: "status"`) de `ListPage` ou de `Table`.
+- `PageSection` avec `framed` : Bloc encadré aux coins de 12 px, comme une carte. À la place : `PageSection` sans cadre.
+- la recette `Dashboard` : Rangée de `Card variant="metric"` en haut de page. À la place : `ListDetail`, ou `aucune (raison)` avec `Table` et `Chart`.
+- la recette `TrackingBoard` : Grille de `PageSection framed`, un bloc par élément suivi. À la place : `ListDetail` : une ligne par élément suivi, son détail dans le panneau.
+<!-- coquille:interdits:fin -->
+
 Le contenu garde ce qui reste, sur toute la largeur. Une page composée tient ses informations clés sur un écran : une fenêtre de 1440 × 900, panneau ouvert (la page y a 928 × 862 px). Une colonne étroite centrée ne sert qu’à lire un texte (`DetailPage`, `width="text"`) ou à converser (`ChatPage`).
 
 **Exemple : une base documentaire** (des PDF indexés, des questions en langage courant). À ne pas faire : une `Page` de 760 px qui empile « Poser une question », des questions d’exemple, une zone de dépôt, la liste des documents et la réponse. À faire : une responsabilité par zone.
@@ -137,10 +146,10 @@ Avant d’écrire une page, partez de la recette la plus proche : lisez sa fiche
 | La page… | Recette |
 |---|---|
 | cherche des réponses dans des documents, avec leurs sources | `KnowledgeBase` (base de connaissances) |
-| donne une vue d’ensemble chiffrée, sur un écran | `Dashboard` (tableau de bord) |
+| donne une vue d’ensemble chiffrée, sur un écran | `aucune (raison)` : `Page` avec `Table` et `Chart`, sans tuiles (`Dashboard` est écartée) |
 | traite des éléments un par un jusqu’à vider la file | `TriageQueue` (file de tri) |
 | montre une collection et la fiche de l’élément choisi | `ListDetail` (liste et fiche) |
-| surveille quelques éléments qui tournent seuls (jobs, déploiements, sauvegardes) : état, dernière exécution, actions | `TrackingBoard` (tableau de suivi) |
+| surveille quelques éléments qui tournent seuls (jobs, déploiements, sauvegardes) : état, dernière exécution, actions | `ListDetail` : une ligne par élément (`TrackingBoard` est écartée) |
 | montre des éléments qu’on reconnaît à leur image | `Catalog` (catalogue) |
 
 Une recette est écrite pour la coquille de socle-ui (`AppShell`). Dans Alfred, chaque zone a son équivalent :
@@ -156,7 +165,7 @@ Une recette est écrite pour la coquille de socle-ui (`AppShell`). Dans Alfred, 
 | Le compteur d’une entrée de la sidebar (`count`) | `badge.set(total)` |
 | Des fichiers déposés sur la page (`onDropFiles`) | `useFileDrop({ accept, onFiles })` de `@alfred/sdk`, et `isDraggingFiles` sur le gabarit : Alfred capte le dépôt, copie les fichiers dans ceux du module et les remet à `onFiles`. Jamais `onDropFiles` : le cadre ne voit pas le dépôt |
 | `AppShell`, `Sidebar` | Dessinés par Alfred : une page ne les rend jamais (règle 6) |
-| Le graphique d’un tableau de bord | `Chart` (barres, lignes) ; la tendance d’un chiffre clé : `Card variant="metric"` avec `trend` |
+| Le graphique d’un tableau de bord | `Chart` (barres, lignes) ; la tendance d’une ligne de tableau : `Sparkline` |
 
 Une page qui ne ressemble à aucune recette suit « Répartir avant de composer ».
 
@@ -367,8 +376,8 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 | Besoin | Composant | À retenir |
 |---|---|---|
 | Une collection entière | `ListPage` (section 5) | Pas une `Table` seule dans une `Page`. |
-| Des blocs côte à côte (chiffres clés, listes courtes de même rang) | `PageGrid` | `columns` : 2 (défaut), 3 ou 4. Les colonnes passent l’une sous l’autre quand la place manque. Jamais `Row` pour des blocs. |
-| Des éléments suivis un par un, côte à côte (jobs, déploiements, serveurs, comptes) | `PageSection` `framed` dans une `PageGrid` | Bloc encadré compact (D-423) : `title`, `description`, `actions`, et `footer` collé en bas (dernière exécution, `ProgressBar`). Jamais des `Stack` de `Text` alignés à la main. |
+| Des blocs côte à côte (listes courtes de même rang) | `PageGrid` | `columns` : 2 (défaut), 3 ou 4. Les colonnes passent l’une sous l’autre quand la place manque. Jamais `Row` pour des blocs. |
+| Des éléments suivis un par un (jobs, déploiements, serveurs, comptes) | `ListPage` | Une ligne par élément : colonnes d’état (`type: "status"`), dernière exécution (`relative`), détail dans le panneau. Jamais des blocs encadrés côte à côte, ni des `Stack` de `Text` alignés à la main. |
 | Une conversation : une question, sa réponse | `ChatPage`, avec `ChatTranscript`, `ChatMessage` et `ChatComposer` | Section 10. Les exemples dans `empty` du relevé. |
 | Un tableau dans un bloc | `Table` | `density="compact"`, `groupBy`, `rowActions`. |
 | Une liste qui se lit élément par élément | `List` ★ `label` | `items: [{ id, title, subtitle, meta, status, unread }]`. |
@@ -382,7 +391,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 | Du Markdown à lire, à écrire | `Markdown` (`socle-ui/markdown`), `MarkdownEditor` ★ `label` (`socle-ui/markdown-editor`) | Jamais une `TextArea` pour du Markdown. |
 | L’état d’un élément | `Badge` (libellé), `BadgeDot` (point nommé) | Tons `StatusTone` ; dans un gabarit, le `type: "status"` d’une colonne ou d’un champ. |
 | Une valeur typée hors gabarit | `FormattedValue` | `value`, `type`. La page ne formate rien. |
-| Un chiffre clé qui mène quelque part | `Card` `variant="metric"`, avec `onPress` | Pas de chiffre sans action, pas de mur de cartes (D-361). Une rangée de chiffres : une `PageGrid`. |
+| Des chiffres clés qui mènent quelque part | Une `Table` compacte, une ligne par chiffre, `onAction` vers la liste qu’il compte | Jamais de tuiles ni de cartes de chiffres. |
 | Un encart de message dans le contenu | `Alert` | Au-dessus de ce qu’il concerne ; une action au plus (D-355). |
 | Un avancement, un quota | `ProgressBar` ; `UsageRing` pour une jauge compacte | `label`, `value`, `max`. |
 | Les étapes d’un parcours | `ProgressIndicator` | `label`, `steps`, `current`. |
@@ -424,8 +433,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `Badge` | Composant | Montrer l'état d'un élément : « Terminé », « En retard », « À venir ». `Badge` montre un point et un libellé ; `BadgeDot` montre le point seul, nommé, quand le libellé ne tient pas. | `docs/alfred/socle/specs/Badge.md` |
 | `BulletList` | Composant | Une liste à puces en texte courant : des éléments d'une fiche, d'une modale. | `docs/alfred/socle/specs/BulletList.md` |
 | `Button` | Composant | Bouton avec un libellé, et une icône facultative. Il déclenche une action : envoyer un formulaire, confirmer, annuler, réessayer, exporter. | `docs/alfred/socle/specs/Button.md` |
-| `Card` | Composant | `Card` regroupe un contenu court qui forme un tout : un résumé, un chiffre clé, un élément d'une grille. Elle peut être entièrement cliquable quand elle a une seule action principale. | `docs/alfred/socle/specs/Card.md` |
-| `Chart` | Composant | `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution. `Sparkline` dessine la petite courbe d'un chiffre clé, sans axe (dans `Card variant="metric"`, option `trend`). | `docs/alfred/socle/specs/Chart.md` |
+| `Chart` | Composant | `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution. `Sparkline` dessine la petite courbe d'un chiffre clé, sans axe. | `docs/alfred/socle/specs/Chart.md` |
 | `ChatComposer` | Composant | Zone de saisie d'un chat avec un agent : écrire un message, citer des ressources (`@fichier`, `/commande`), joindre des fichiers, mettre un message en file pendant une réponse, arrêter l'agent. | `docs/alfred/socle/specs/ChatComposer.md` |
 | `ChatOptions` | Composant | Rangée de réglages sous `ChatComposer` : à gauche un état court, à droite les contrôles de la conversation (modèle, autonomie, jauge de contexte), en boutons texte. | `docs/alfred/socle/specs/ChatOptions.md` |
 | `ChatTranscript` | Composant | Zone défilante d'une conversation avec un agent : colonne centrée de 760 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`). Elle suit la réponse en cours tant que l'utilisateur est en bas (D-375). | `docs/alfred/socle/specs/ChatTranscript.md` |
@@ -486,7 +494,6 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `Spinner` | Composant | `Spinner` montre une attente courte et locale : une cellule, un panneau, une ligne qui se met à jour. C'est l'indicateur rotatif de `Button` et `SearchInput` (D-081), exposé. | `docs/alfred/socle/specs/Spinner.md` |
 | `SplitButton` | Composant | `SplitButton` lance une action par défaut et propose ses variantes dans un menu : « Enregistrer », puis « Enregistrer sous… » et « Enregistrer et fermer ». | `docs/alfred/socle/specs/SplitButton.md` |
 | `Stack` | Composant | Poser des blocs l'un sous l'autre ou côte à côte, avec un écart de l'échelle Socle, sans classe ni CSS de l'app : colonnes qui remplissent une zone, rangée de boutons, liste de lignes séparées. | `docs/alfred/socle/specs/Stack.md` |
-| `StatusTiles` | Composant | `StatusTiles` montre l'état d'un élément d'un coup d'œil, sur une rangée : quelques pastilles de largeur fixe (CI, dernière version, qualité), puis facultativement un segment par environnement. Dans une `Card` d'un tableau de cartes, les pastilles s'alignent d'une carte à l'autre. | `docs/alfred/socle/specs/StatusTiles.md` |
 | `Table` | Composant | Tableau de données : des éléments en lignes, leurs propriétés en colonnes, avec tri et sélection. Il sert dans la zone `list` du gabarit `ListPage` quand on compare plusieurs propriétés d'un élément à l'autre. | `docs/alfred/socle/specs/Table.md` |
 | `Tag` | Composant | `TagGroup` affiche une liste d'étiquettes interactives (`Tag`) : des mots-clés qu'on retire (étiquettes d'un ticket), ou des filtres qu'on choisit (« Urgent », « Client »). | `docs/alfred/socle/specs/Tag.md` |
 | `Terminal` | Composant | Terminal interactif : console d'un conteneur, d'un serveur ou d'un processus local. Il affiche ce que le programme écrit et lui envoie ce que l'utilisateur tape. | `docs/alfred/socle/specs/Terminal.md` |
@@ -511,6 +518,8 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `WindowFrame` | Gabarit | Cadre d'une fenêtre secondaire de l'app, ouverte sans barre de titre native : un log, une console, un document, un ticket détaché. Le même shell que la fenêtre principale, sans menu de gauche ni onglets (D-620) : la barre de titre (celle d'`AppShell` réduite au titre, D-020, D-422, D-458), un bandeau d'actions facultatif, puis le contenu accolé ; avec un `Workspace`, une zone droite et une zone du bas, affichables ou fixes. | `docs/alfred/socle/specs/WindowFrame.md` |
 
 Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : `SocleProvider`, `useSocle`, `Tabs`, `AppShell`, `NotificationCenter`, `Sidebar`, `LoginPage`, `SettingsPage`.
+
+Refusés par Alfred, jamais de cartes (section « Jamais de cartes ») : `Card`, `StatusTiles`.
 
 Anciens noms : ils marchent encore, mais `check` avertit et ils disparaîtront en socle-ui 2.0.0 (D-336). Écrire le nom actuel.
 
@@ -592,8 +601,8 @@ La promesse rend les valeurs, ou `null` si l’utilisateur ferme. `onSubmit` peu
 **`Page`, `PageSection` et `PageGrid`** : un tableau de bord, une synthèse, un éditeur.
 
 - `Page` : `toolbar` (contenu libre sur une ligne : `SearchInput`, `SegmentedControl` ou `Select` de période), `actions` (zone `toolbar`), `footer`, `width` (`full`, le défaut ; `text`, une colonne de 760 px, seulement pour un texte à lire : une note, une procédure), `fill` (le contenu prend la hauteur, pour un `LogViewer` ou un `Terminal` en `fill`), `state` (`ready`, `error` ; jamais `loading`, que `check` refuse : l’attente va sur chaque `PageSection`), `onRetry`, `isDraggingFiles` et `dropLabel` (dépôt de fichiers sur toute la page, avec `useFileDrop` : SDK.md, section 9).
-- `PageSection` : `title` (obligatoire), `description`, `actions` (zone `section`), `state` (`loading` seulement sans aucune valeur), `onRetry`, `empty: { title, description, action }`, `framed` (bloc encadré, pour des éléments suivis côte à côte), `footer` (pied collé en bas : dernière exécution, durée, ou l’âge d’une donnée qui n’a pas pu être relue).
-- `PageGrid` : `columns` (`2` par défaut, `3` ou `4`). Elle range ses enfants (`PageSection`, `Card`) côte à côte, en colonnes égales, à 24 px ; les blocs d’une ligne ont la même hauteur. Une colonne garde 240 px au moins : panneau ouvert ou fenêtre étroite, la grille prend moins de colonnes, puis une seule. Elle va dans le contenu de la `Page`, ou dans une `PageSection` pour une rangée de `Card` ; jamais dans une `DetailPage`, un `Drawer` ou une autre `PageGrid`.
+- `PageSection` : `title` (obligatoire), `description`, `actions` (zone `section`), `state` (`loading` seulement sans aucune valeur), `onRetry`, `empty: { title, description, action }`, `footer` (pied collé en bas : dernière exécution, durée, ou l’âge d’une donnée qui n’a pas pu être relue).
+- `PageGrid` : `columns` (`2` par défaut, `3` ou `4`). Elle range ses enfants (`PageSection`) côte à côte, en colonnes égales, à 24 px ; les blocs d’une ligne ont la même hauteur. Une colonne garde 240 px au moins : panneau ouvert ou fenêtre étroite, la grille prend moins de colonnes, puis une seule. Elle va dans le contenu de la `Page`, ou dans une `PageSection` pour une rangée de `Card` ; jamais dans une `DetailPage`, un `Drawer` ou une autre `PageGrid`.
 - Les informations clés tiennent sur un écran : ce qui demande une action (en retard, à traiter) en haut, côte à côte ; le détail ensuite. Pas de longue pile de `PageSection`.
 - Pas de titre de page : il est dans la barre du haut. Pas de cartes décoratives ni de chiffres sans action. Pas de bloc de texte seul (« À savoir ») : une précision va dans la `description` du bloc qu’elle concerne.
 
@@ -677,7 +686,7 @@ Les gabarits rendent chaque état. Une `Page` composée les rend par section. `u
 | Situation | Rendu |
 |---|---|
 | Premier chargement (aucune valeur gardée) | `rows={x.data}` encore `undefined` : squelettes de la `ListPage` ; `state={x.loading ? "loading" : "ready"}` sur la seule `PageSection` qui attend. Jamais toute la `Page` (`check` le refuse) |
-| Relecture | Les données restent ; barre fine : `isLoading={x.refreshing}` d’une `ListPage`, `Table`, `List` ou `Drawer` ; `isRefreshing={x.refreshing}` d’une `PageSection`, `Card variant="metric"`, `Page` ou `DetailPage` |
+| Relecture | Les données restent ; barre fine : `isLoading={x.refreshing}` d’une `ListPage`, `Table`, `List` ou `Drawer` ; `isRefreshing={x.refreshing}` d’une `PageSection`, `Page` ou `DetailPage` |
 | Collection vide | `empty` de `ListPage` : titre qui nomme l’absence, phrase qui dit à quoi sert la page, action `primary` |
 | Aucun résultat | Posé par `ListPage`, avec « Effacer la recherche » |
 | Échec de chargement | `hasError={Boolean(x.error)}` et `onRetry` : avec des lignes, `ListPage` les garde et dit « Résultats non mis à jour ». `state="error"` d’une `PageSection` seulement sans valeur ; avec une valeur gardée, son âge en `footer` (`<FormattedValue type="relative" value={x.checkedAt} />`) |
@@ -902,11 +911,11 @@ export default function Reglages() {
 
 ### 14.4 Page composée : `modules/suivi/pages/semaine.tsx`
 
-La semaine d’un coup d’œil : trois chiffres qui mènent à la liste, puis les deux listes qui demandent une action, côte à côte. Rien n’est caché derrière un choix d’affichage.
+La semaine d’un coup d’œil : les deux listes qui demandent une action, côte à côte, leur nombre dans le titre ; jamais de tuiles de chiffres. Rien n’est caché derrière un choix d’affichage.
 
 ```tsx
-import { shell, useAsync } from "@alfred/sdk";
-import { Card, List, Page, PageGrid, PageSection } from "socle-ui";
+import { useAsync } from "@alfred/sdk";
+import { List, Page, PageGrid, PageSection } from "socle-ui";
 import { ETATS, lister, type Tache } from "../lib/taches";
 
 const elements = (taches: Tache[]) =>
@@ -915,29 +924,20 @@ const elements = (taches: Tache[]) =>
 export default function Semaine() {
   const taches = useAsync(lister, []);
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  const dansUneSemaine = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const ouvertes = (taches.data ?? []).filter((t) => t.etat !== "terminee");
   const enRetard = ouvertes.filter((t) => t.echeance && t.echeance < aujourdhui);
   const bloquees = ouvertes.filter((t) => t.etat === "bloquee");
-  const aRendre = ouvertes.filter((t) => t.echeance && t.echeance >= aujourdhui && t.echeance <= dansUneSemaine);
-  const voirLaListe = () => void shell.navigate("suivi/taches");
-  // L’interface d’abord : chaque bloc montre sa propre attente ; les titres et les libellés sont là tout de suite.
-  const attente = { isLoading: taches.loading, isRefreshing: taches.refreshing };
+  // L’interface d’abord : chaque bloc montre sa propre attente ; les titres sont là tout de suite.
   const bloc = taches.error && !taches.data ? "error" : taches.loading ? "loading" : "ready";
 
   return (
     <Page>
-      <PageGrid columns={3}>
-        <Card variant="metric" label="En retard" value={String(enRetard.length)} {...attente} onPress={voirLaListe} />
-        <Card variant="metric" label="Bloquées" value={String(bloquees.length)} {...attente} onPress={voirLaListe} />
-        <Card variant="metric" label="À rendre sous 7 jours" value={String(aRendre.length)} {...attente} onPress={voirLaListe} />
-      </PageGrid>
       <PageGrid>
-        <PageSection title="En retard" state={bloc} onRetry={taches.reload}
+        <PageSection title={`En retard (${enRetard.length})`} state={bloc} onRetry={taches.reload}
           empty={enRetard.length ? undefined : { title: "Rien en retard" }}>
           <List label="Tâches en retard" selectionMode="none" items={elements(enRetard)} />
         </PageSection>
-        <PageSection title="Bloquées" description="Elles attendent une réponse d’un autre service." state={bloc} onRetry={taches.reload}
+        <PageSection title={`Bloquées (${bloquees.length})`} description="Elles attendent une réponse d’un autre service." state={bloc} onRetry={taches.reload}
           empty={bloquees.length ? undefined : { title: "Rien de bloqué" }}>
           <List label="Tâches bloquées" selectionMode="none" items={elements(bloquees)} />
         </PageSection>
