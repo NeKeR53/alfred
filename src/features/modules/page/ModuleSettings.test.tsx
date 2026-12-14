@@ -259,7 +259,7 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
               state: "refused",
               reason: "Skill « bonjour », fonction « ts » : `runtime` bash, pwsh ou python attendu.",
             },
-            { id: "compter", file: "scripts/compter.py", state: "undescribed" },
+            { id: "compter", file: "scripts/compter.py", state: "exposed", inferred: true },
           ],
         },
       } as unknown as ModuleOverview,
@@ -281,8 +281,9 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
   expect(within(dialog).getByRole("heading", { name: "Pas reçues du skill bonjour" })).toBeInTheDocument();
   expect(within(dialog).getByText("Refusée")).toBeInTheDocument();
   expect(within(dialog).getByText(/`runtime` bash, pwsh ou python attendu/)).toBeInTheDocument();
-  expect(within(dialog).getByText("Non décrite")).toBeInTheDocument();
-  expect(within(dialog).getByText("scripts/compter.py")).toBeInTheDocument();
+  // Un script que rien ne décrit est une fonction du module, pas un reste : ni « Non décrite », ni alfred.skill.json.
+  expect(within(dialog).queryByText(/alfred\.skill\.json/)).not.toBeInTheDocument();
+  expect(within(dialog).queryByText("scripts/compter.py")).not.toBeInTheDocument();
 
   // Skills : celui du module, donné à l’agent ou non, puis les autres skills de ses pages.
   await user.click(within(nav).getByRole("button", { name: "Skills" }));

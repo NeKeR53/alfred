@@ -43,14 +43,21 @@ export function groupFunctions(
 
 /**
  * Une page de l’espace appelle-t-elle cette fonction ? Une page le déclare dans `uses.functions`, par son identifiant
- * (`resumer`, dans son module) ou sa référence (`reunions/resumer`). Panneaux et pages des Réglages comptent aussi.
+ * (`resumer`, dans son module) ou sa référence (`reunions/resumer`). Panneaux et pages des Réglages comptent aussi. Une
+ * page agent compte pour les fonctions qu’elle offre (`agent.functions`), et, dans son module, pour celles du skill du
+ * module, que son agent lance sans les offrir.
  */
 export function calledByPages(snapshot: Snapshot, fn: ResolvedFunction): boolean {
   const pages = [...snapshot.sections.flatMap((section) => section.pages), ...snapshot.settingsPages].flatMap((page) =>
     page.panel ? [page, page.panel] : [page],
   );
-  return pages.some((page) =>
-    (page.uses?.functions ?? []).some((used) => used === fn.reference || (page.module === fn.module && used === fn.id)),
+  const names = (used: string, module: string) => used === fn.reference || (module === fn.module && used === fn.id);
+  return pages.some(
+    (page) =>
+      (page.uses?.functions ?? []).some((used) => names(used, page.module)) ||
+      (page.agent !== undefined &&
+        ((Boolean(fn.skill) && page.module === fn.module) ||
+          page.agent.functions.some((used) => names(typeof used === "string" ? used : used.name, page.module)))),
   );
 }
 

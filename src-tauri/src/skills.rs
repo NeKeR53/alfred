@@ -485,7 +485,7 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
         ""
     };
     Some(format!(
-        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier.{through_module}\n{}",
+        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
         lines.join("\n")
     ))
 }
@@ -741,7 +741,7 @@ mod tests {
 
         let text = instructions(&space.root).unwrap();
         assert!(text.contains("lis d’abord son SKILL.md"), "{text}");
-        assert!(text.contains("module « carnet » : `api.carnet.<fonction>` (ajouter), pas ses scripts."), "{text}");
+        assert!(text.contains("module « carnet » : `api.carnet.<fonction>` (ajouter, run), pas ses scripts."), "{text}");
         assert!(text.contains("ne lance pas ses scripts toi-même"), "{text}");
         assert!(!text.lines().find(|line| line.starts_with("- relire")).unwrap().contains("module"), "{text}");
 

@@ -511,7 +511,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "description": { "type": "string", "description": "Ce que fait la page, en une phrase." },
                 "icon": { "type": "string", "description": "Nom d’icône Lucide pour la page." },
                 "placement": placement,
-                "module": { "type": "string", "description": "Module où ranger une page des Réglages ; inutile dans les autres cas." },
+                "module": { "type": "string", "description": "Module où ranger une page des Réglages ou une entrée du menu ; inutile pour un onglet ou un panneau." },
+                "skill": { "type": "string", "description": "Page faite à partir d’un skill de l’espace (`skills/<nom>/`) : elle va dans le module bâti sur ce skill, créé s’il n’existe pas encore. Jamais un module à part." },
                 "agent": { "type": "object", "description": "Page agent, sans TSX : une conversation complète (choix du harnais, du modèle, de l’effort et de l’autonomie, pièces jointes, arrêt, accords), avec les seules fonctions choisies. `instruction` obligatoire ; `functions` (`\"fonction\"` ou `{ name, input }`), `folder` (`{ id, path }`), `provider`, `model`, `effort`, `mode` (`accord` par défaut, ou `espace-de-travail`), `suggestions` (4 au plus). À prendre quand l’utilisateur demande un agent, un chat ou des questions sur des données (guides/page.md)." },
             }),
             &["title"],
@@ -1579,7 +1580,16 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let title: String = arg(args, "title")?;
             let description: Option<String> = opt_arg(args, "description")?;
             let icon: Option<String> = opt_arg(args, "icon")?;
-            let module: Option<String> = opt_arg(args, "module")?;
+            let mut module: Option<String> = opt_arg(args, "module")?;
+            // Page faite à partir d’un skill : dans le module de ce skill, créé au besoin ; un seul module par skill.
+            if let Some(skill) = opt_arg::<String>(args, "skill")?.filter(|skill| !skill.trim().is_empty()) {
+                let skill = skill.trim();
+                let found = crate::skill_modules::modules_of(&space, skill).into_iter().next();
+                module = Some(match found {
+                    Some(id) => id,
+                    None => crate::skill_modules::create_module(&space, skill)?,
+                });
+            }
             // Sans emplacement donné, la page devient une nouvelle entrée du menu : l’agent livre sans rien demander.
             let target: PlaceTarget = opt_arg::<PlaceTarget>(args, "placement")?.unwrap_or_else(|| PlaceTarget::Menu {
                 label: title.clone(),
@@ -2719,6 +2729,32 @@ mod tests {
         let snapshot = state.space().unwrap().snapshot().unwrap();
         let sections: Vec<_> = snapshot.sections.iter().filter(|section| section.pages.len() == 1).collect();
         assert_eq!(sections.len(), 2, "une entrée du menu par page");
+    }
+
+    /// « Crée-moi une page à partir du skill pptx » : la page va dans le module bâti sur ce skill, créé la première
+    /// fois ; une seconde page rejoint le même module, dans sa propre entrée du menu. Jamais un module à part.
+    #[tokio::test]
+    async fn a_page_from_a_skill_goes_into_the_module_of_that_skill() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join(crate::skills::SKILLS_DIR).join("pptx");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Présentations.\n---\n# PPTX\n").unwrap();
+        std::fs::write(skill.join("scripts/thumbnail.py"), "print(1)").unwrap();
+
+        let first = call(&state, "place_page", json!({ "title": "Présentations", "skill": "pptx" })).await.unwrap();
+        assert_eq!(first["page"], "pptx/presentations", "{first}");
+        let second = call(&state, "place_page", json!({ "title": "Modèles", "skill": "pptx" })).await.unwrap();
+        assert_eq!(second["page"], "pptx/modeles", "{second}");
+        let module = space.module("pptx").unwrap();
+        assert_eq!(module.skill.as_deref(), Some("pptx"));
+        assert_eq!(space.module_ids().iter().filter(|id| id.starts_with("pptx") || id.starts_with("presentation")).count(), 1);
+        let sections: Vec<&str> = module.sections.iter().map(|section| section.id.as_str()).collect();
+        assert_eq!(sections, ["principal", "modeles"]);
+        // Les pages comptent pour ce module : la vue Création ne dit plus « Aucune page ».
+        assert_eq!(module.pages.len(), 2);
+        assert!(module.functions.iter().any(|function| function.id == "thumbnail"));
+        assert!(call(&state, "place_page", json!({ "title": "X", "skill": "absent" })).await.is_err());
     }
 
     /// L’agent ouvre l’onboarding d’un module : un événement part vers la fenêtre ; un module inconnu est refusé.

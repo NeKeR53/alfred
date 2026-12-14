@@ -149,6 +149,7 @@ async fn call_script(
                 input,
                 timeout: scripts::TIMEOUT,
                 interpreter,
+                command_line: crate::skill_modules::takes_args(manifest, &declared.id),
             })
             .await
         }

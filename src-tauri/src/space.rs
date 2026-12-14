@@ -1388,7 +1388,8 @@ impl Space {
     }
 
     /// Enregistre une page à l’emplacement demandé et renvoie le fichier à écrire. Le rangement par module suit
-    /// l’emplacement : une entrée de menu crée un module, un onglet ou un panneau rejoint le module de sa cible.
+    /// l’emplacement : une entrée de menu crée un module (ou, avec `module_hint`, s’ajoute à ce module), un onglet
+    /// ou un panneau rejoint le module de sa cible.
     pub fn place_page(
         &self,
         title: &str,
@@ -1404,22 +1405,37 @@ impl Space {
         let (mut module, placement) = match target {
             PlaceTarget::Menu { label, icon: section_icon, color } => {
                 let label = if label.trim().is_empty() { title } else { label.trim() };
-                let id = self.unique_module_id(&slug(label));
-                let module = ModuleManifest {
+                let section = |id: String| SectionDecl {
                     id,
-                    name: label.to_string(),
-                    version: "0.1.0".to_string(),
-                    sections: vec![SectionDecl {
-                        id: "principal".to_string(),
-                        label: label.to_string(),
-                        icon: section_icon.clone(),
-                        color: color.clone(),
-                        per_instance: None,
-                        instances_as: InstancesAs::Sections,
-                    }],
-                    ..ModuleManifest::default()
+                    label: label.to_string(),
+                    icon: section_icon.clone(),
+                    color: color.clone(),
+                    per_instance: None,
+                    instances_as: InstancesAs::Sections,
                 };
-                (module, Placement::Tab { section: "principal".to_string() })
+                match module_hint {
+                    // Une entrée du menu dans un module donné (celui d’un skill) : une section de plus, à lui.
+                    Some(id) => {
+                        let mut module = self.writable_module(id)?;
+                        let base = if module.sections.is_empty() { "principal".to_string() } else { slug(label) };
+                        let section_id = (1..)
+                            .map(|index| if index == 1 { base.clone() } else { format!("{base}-{index}") })
+                            .find(|candidate| !module.sections.iter().any(|declared| &declared.id == candidate))
+                            .unwrap_or_default();
+                        module.sections.push(section(section_id.clone()));
+                        (module, Placement::Tab { section: section_id })
+                    }
+                    None => {
+                        let module = ModuleManifest {
+                            id: self.unique_module_id(&slug(label)),
+                            name: label.to_string(),
+                            version: "0.1.0".to_string(),
+                            sections: vec![section("principal".to_string())],
+                            ..ModuleManifest::default()
+                        };
+                        (module, Placement::Tab { section: "principal".to_string() })
+                    }
+                }
             }
             PlaceTarget::Tab { section } => {
                 let (owner_id, section_id) = section

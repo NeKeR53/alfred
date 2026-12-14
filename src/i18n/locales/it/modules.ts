@@ -122,14 +122,9 @@ export const modules: typeof reference = {
     noPage: "Nessuna pagina.",
     noFunction: "Nessuna funzione.",
     leftovers: (skill: string) => `Non ricevute dallo skill ${skill}`,
-    leftoversHint: "Funzioni dello skill che il modulo non ha ricevuto, e perché.",
-    notDescribed: (skill: string) =>
-      `Lo skill ${skill} non ha alfred.skill.json: i suoi script non diventano funzioni del modulo.`,
-    noScript: "Nessuno script.",
+    leftoversHint:
+      "Funzioni dello skill che Alfred non può prendere, e perché. Gli altri script dello skill sono già funzioni del modulo.",
     refused: "Rifiutata",
-    undescribed: "Non descritta",
-    undescribedHint:
-      "Nessun alfred.skill.json descrive questo script: Alfred non ne conosce né l’ingresso né l’effetto.",
     mainSkillHint: "Origine delle funzioni del modulo.",
     noSkill: "Nessuno skill.",
   },

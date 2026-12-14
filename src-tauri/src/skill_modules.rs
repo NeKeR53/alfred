@@ -50,6 +50,9 @@ pub struct SkillLink {
     pub refused: BTreeMap<String, String>,
     /// Le skill a un `alfred.skill.json` lisible.
     pub described: bool,
+    /// Fonctions qu’Alfred a déduites des scripts du skill, sans description écrite : elles reçoivent `args` comme
+    /// arguments de la ligne de commande et `stdin` comme entrée standard, comme on lance le script à la main.
+    pub inferred: std::collections::BTreeSet<String>,
 }
 
 impl SkillLink {
@@ -248,7 +251,12 @@ pub fn agent_skills(root: &Path, manifest: &ModuleManifest) -> Vec<(String, Path
 /// Scripts des skills d’une page que son agent lance sans demande, comme ceux d’un skill classique : tous ceux de
 /// leurs dossiers, sauf les fichiers des fonctions du module, qui passent par Alfred (comptes, accords, journal).
 pub fn agent_skill_scripts(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
-    let functions: Vec<&PathBuf> = manifest.skill_link.iter().flat_map(|link| link.files.values()).collect();
+    // Les scripts déduits restent lançables à la main, comme le SKILL.md le montre : ils n’ont rien d’Alfred.
+    let functions: Vec<&PathBuf> = manifest
+        .skill_link
+        .iter()
+        .flat_map(|link| link.files.iter().filter(|(id, _)| !link.inferred.contains(*id)).map(|(_, file)| file))
+        .collect();
     agent_skills(root, manifest)
         .iter()
         .flat_map(|(_, dir)| crate::skills::scripts_of(dir))
@@ -326,6 +334,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
         link.files.insert(id, script);
         manifest.functions.push(decl);
     }
+    infer_functions(&name, &dir, manifest, &mut link);
     for need in declared.needs {
         if !valid_id(&need.id) {
             link.problems.push(format!("Skill « {name} » : identifiant de besoin invalide « {} ».", need.id));
@@ -363,6 +372,144 @@ pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifes
 /// Fichier d’une fonction apportée par un skill.
 pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBuf> {
     manifest.skill_link.as_ref()?.files.get(function).cloned()
+}
+
+/// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
+pub fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
+    manifest.skill_link.as_ref().is_some_and(|link| link.inferred.contains(function))
+}
+
+/// Les scripts du skill (à sa racine ou dans `scripts/`) que rien ne décrit deviennent des fonctions du module, sans
+/// fichier écrit à la main : Alfred lit le script pour sa description (docstring, `description=` d’argparse,
+/// commentaire de tête) et ses options (argparse, click), et l’appelle comme on le lance à la main (`args`, `stdin`).
+/// `alfred.skill.json` reste facultatif, pour préciser une entrée, un effet ou des tests.
+fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: &mut SkillLink) {
+    let described: Vec<PathBuf> = link.files.values().cloned().collect();
+    for script in crate::skills::scripts_of(dir) {
+        let parent = script.parent().unwrap_or(dir);
+        let file = script.file_name().map(|file| file.to_string_lossy().to_string()).unwrap_or_default();
+        if described.contains(&script) || (parent != dir && parent != dir.join("scripts")) || file.starts_with('_') {
+            continue;
+        }
+        let Some(runtime) = runtime_of(&script) else { continue };
+        let relative = script.strip_prefix(dir).unwrap_or(&script).to_string_lossy().replace('\\', "/");
+        let id = function_id(&script);
+        if link.refused.contains_key(&id) {
+            continue;
+        }
+        if !valid_id(&id) {
+            link.refuse(&id, format!(
+                "Skill « {name} » : le nom du script « {relative} » ne donne pas un nom de fonction (lettres minuscules, chiffres et tirets). Le renommer, ou le décrire dans {SKILL_MANIFEST}."
+            ));
+            continue;
+        }
+        if manifest.functions.iter().any(|existing| existing.id == id) {
+            link.refuse(&id, format!(
+                "Skill « {name} », script « {relative} » : le module a déjà une fonction « {id} », c’est elle qui compte."
+            ));
+            continue;
+        }
+        let text = fs::read_to_string(&script).unwrap_or_default();
+        let options = script_options(&text);
+        let mut description = script_summary(&text, runtime).unwrap_or_else(|| format!("Script {relative} du skill {name}."));
+        if !description.ends_with('.') {
+            description.push('.');
+        }
+        let usage = if options.is_empty() { String::new() } else { format!(" Options : {}.", options.join(", ")) };
+        manifest.functions.push(FunctionDecl {
+            id: id.clone(),
+            description: format!("{description} Lance {relative} avec `args` pour arguments, comme le dit le SKILL.md.{usage}"),
+            input: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments de la ligne de commande, dans l’ordre." },
+                    "stdin": { "type": "string", "description": "Texte envoyé sur l’entrée standard." }
+                }
+            }),
+            tool: true,
+            runtime,
+            ..FunctionDecl::default()
+        });
+        link.files.insert(id.clone(), script);
+        link.inferred.insert(id);
+    }
+}
+
+fn runtime_of(script: &Path) -> Option<crate::space::Runtime> {
+    use crate::space::Runtime;
+    match script.extension()?.to_str()? {
+        "py" => Some(Runtime::Python),
+        "sh" => Some(Runtime::Bash),
+        "ps1" => Some(Runtime::Pwsh),
+        _ => None,
+    }
+}
+
+/// `make_slides.py` → `make-slides`.
+fn function_id(script: &Path) -> String {
+    let stem = script.file_stem().map(|stem| stem.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut id = String::new();
+    for character in stem.chars() {
+        let character = if matches!(character, '_' | ' ' | '.') { '-' } else { character };
+        if !(character == '-' && (id.is_empty() || id.ends_with('-'))) {
+            id.push(character);
+        }
+    }
+    id.trim_end_matches('-').to_string()
+}
+
+/// Ce que fait le script, en une ou deux phrases : la docstring du module (Python), le `description=` d’argparse,
+/// ou le commentaire de tête (bash, pwsh).
+fn script_summary(text: &str, runtime: crate::space::Runtime) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let head = lines.iter().skip_while(|line| line.starts_with("#!") || line.starts_with("# -*-") || line.is_empty());
+    let found = if runtime == crate::space::Runtime::Python {
+        docstring(head.cloned().collect::<Vec<_>>().join("\n").as_str()).or_else(|| quoted_after(text, "description="))
+    } else {
+        let comment: Vec<String> = head
+            .take_while(|line| line.starts_with('#') && !line.starts_with("#requires"))
+            .map(|line| line.trim_start_matches('#').trim().to_string())
+            .take_while(|line| !line.is_empty())
+            .collect();
+        Some(comment.join(" ")).filter(|text| !text.is_empty())
+    }?;
+    let paragraph: String = found.split("\n\n").next().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let clipped: String = paragraph.chars().take(300).collect();
+    Some(clipped).filter(|text| !text.is_empty())
+}
+
+/// La docstring de tête d’un module Python (`"""…"""` ou `'''…'''`), après les `from __future__`.
+fn docstring(text: &str) -> Option<String> {
+    let start = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("from __future__"))?;
+    let rest = &text[text.find(start)?..];
+    let rest = rest.trim_start_matches(['r', 'R', 'u', 'U']);
+    let quote = ["\"\"\"", "'''"].into_iter().find(|quote| rest.starts_with(quote))?;
+    let body = &rest[3..];
+    Some(body[..body.find(quote)?].trim().to_string())
+}
+
+/// La première chaîne entre guillemets après `marker` (`description="…"`).
+fn quoted_after(text: &str, marker: &str) -> Option<String> {
+    let rest = text[text.find(marker)? + marker.len()..].trim_start();
+    let quote = rest.chars().next().filter(|quote| *quote == '"' || *quote == '\'')?;
+    let body = &rest[1..];
+    Some(body[..body.find(quote)?].to_string()).filter(|text| !text.is_empty())
+}
+
+/// Options et arguments que le script lit : `add_argument("--x")` d’argparse, `@click.option("--x")` et
+/// `@click.argument("x")`, dans l’ordre, sans doublon.
+fn script_options(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for marker in ["add_argument(", "click.option(", "click.argument("] {
+        for (index, _) in text.match_indices(marker) {
+            if let Some(name) = quoted_after(&text[index..], marker) {
+                if !found.contains(&name) && found.len() < 12 {
+                    found.push(name);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
@@ -643,9 +790,8 @@ pub fn overview_of(space: &Space, manifest: &ModuleManifest) -> Value {
 }
 
 /// Toutes les fonctions que le skill du module expose, pour la vue Création : celles que le module a reçues
-/// (`exposed`), celles que le skill décrit mais qu’Alfred refuse (`refused`, avec la raison), et les scripts du skill
-/// (à sa racine ou dans `scripts/`) qu’aucun `alfred.skill.json` ne décrit (`undescribed`) : sans description, Alfred ne sait ni leur entrée ni leur
-/// effet, ils ne deviennent pas des fonctions. Lecture seule : rien n’est écrit dans le dossier du skill.
+/// (`exposed`, avec `inferred` quand Alfred les a déduites du script), et celles qu’Alfred refuse (`refused`, avec la
+/// raison). Lecture seule : rien n’est écrit dans le dossier du skill.
 pub fn skill_functions(manifest: &ModuleManifest) -> Vec<Value> {
     let Some(link) = &manifest.skill_link else { return Vec::new() };
     if link.dir.as_os_str().is_empty() {
@@ -655,23 +801,11 @@ pub fn skill_functions(manifest: &ModuleManifest) -> Vec<Value> {
     let mut found: Vec<Value> = link
         .files
         .iter()
-        .map(|(id, file)| serde_json::json!({ "id": id, "file": relative(file), "state": "exposed" }))
+        .map(|(id, file)| {
+            serde_json::json!({ "id": id, "file": relative(file), "state": "exposed", "inferred": link.inferred.contains(id) })
+        })
         .collect();
     found.extend(link.refused.iter().map(|(id, reason)| serde_json::json!({ "id": id, "state": "refused", "reason": reason })));
-    let known: Vec<&PathBuf> = link.files.values().collect();
-    for script in crate::skills::scripts_of(&link.dir) {
-        // Les scripts d’appoint (`lib/`, sous-dossiers) ne sont pas des fonctions : seuls comptent ceux du skill et de
-        // son dossier `scripts/`.
-        let parent = script.parent().unwrap_or(&link.dir);
-        if known.contains(&&script) || (parent != link.dir && parent != link.dir.join("scripts")) {
-            continue;
-        }
-        let id = script.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
-        if link.refused.contains_key(&id) {
-            continue;
-        }
-        found.push(serde_json::json!({ "id": id, "file": relative(&script), "state": "undescribed" }));
-    }
     found
 }
 
@@ -773,7 +907,10 @@ mod tests {
         .unwrap();
         module_on(&space, "bonjour");
         let manifest = space.module("accueil").unwrap();
-        assert!(manifest.functions.is_empty());
+        // Aucune fonction refusée n’entre ; le script du skill que rien ne décrit entre, déduit.
+        let ids: Vec<&str> = manifest.functions.iter().map(|function| function.id.as_str()).collect();
+        assert_eq!(ids, ["saluer"]);
+        assert!(takes_args(&manifest, "saluer"));
         let found = problems(&manifest).join("\n");
         assert!(found.contains("needz") && found.contains("bash, pwsh ou python") && found.contains("dossier du skill"), "{found}");
     }
@@ -960,15 +1097,15 @@ mod tests {
         assert!(written.get("functions").is_none_or(|functions| functions.as_array().is_some_and(Vec::is_empty)), "{written}");
     }
 
-    /// Vue Création : toutes les fonctions du skill, celles que le module reçoit, celles qu’Alfred refuse (avec la
-    /// raison) et les scripts que rien ne décrit. Un skill sans `alfred.skill.json` n’expose aucune fonction : ses
-    /// scripts sont montrés, pas perdus.
+    /// Vue Création : les fonctions que le module reçoit du skill, décrites ou déduites de ses scripts, et celles
+    /// qu’Alfred refuse (avec la raison). Un script d’appoint (`lib/`, `_x.py`) n’est pas une fonction.
     #[test]
     fn the_creation_view_lists_every_function_of_the_skill() {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
         let skill = bonjour(&space.root);
         fs::write(skill.join("scripts/compter.py"), "print(1)").unwrap();
+        fs::write(skill.join("scripts/_commun.py"), "print(1)").unwrap();
         fs::create_dir_all(skill.join("scripts/lib")).unwrap();
         fs::write(skill.join("scripts/lib/outil.py"), "print(1)").unwrap();
         fs::write(
@@ -983,22 +1120,96 @@ mod tests {
         module_on(&space, "bonjour");
         let manifest = space.module("accueil").unwrap();
         let listed = skill_functions(&manifest);
-        let state = |id: &str| listed.iter().find(|item| item["id"] == id).map(|item| item["state"].clone());
-        assert_eq!(state("saluer"), Some(json!("exposed")));
-        assert_eq!(state("ts"), Some(json!("refused")));
-        assert!(listed.iter().any(|item| item["id"] == "ts" && item["reason"].as_str().unwrap().contains("`runtime`")));
-        assert_eq!(state("compter"), Some(json!("undescribed")));
-        assert_eq!(state("outil"), None, "un script d’appoint n’est pas une fonction : {listed:?}");
-        let card = overview(&space, "accueil");
-        assert_eq!(card["described"], true);
-        assert_eq!(card["functions"].as_array().unwrap().len(), 3);
+        let find = |id: &str| listed.iter().find(|item| item["id"] == id).cloned();
+        assert_eq!(find("saluer").unwrap()["state"], "exposed");
+        assert_eq!(find("saluer").unwrap()["inferred"], false);
+        assert_eq!(find("ts").unwrap()["state"], "refused");
+        assert!(find("ts").unwrap()["reason"].as_str().unwrap().contains("`runtime`"));
+        assert_eq!(find("compter").unwrap()["state"], "exposed");
+        assert_eq!(find("compter").unwrap()["inferred"], true);
+        assert!(find("outil").is_none() && find("commun").is_none() && find("-commun").is_none(), "{listed:?}");
+        assert_eq!(overview(&space, "accueil")["functions"].as_array().unwrap().len(), 3);
 
-        // Sans alfred.skill.json : aucune fonction exposée, les deux scripts montrés comme non décrits.
+        // Sans alfred.skill.json : les deux scripts deviennent des fonctions, déduites.
         fs::remove_file(skill.join(SKILL_MANIFEST)).unwrap();
         let card = overview(&space, "accueil");
         assert_eq!(card["described"], false);
-        let states: Vec<_> = card["functions"].as_array().unwrap().iter().map(|item| item["state"].clone()).collect();
-        assert_eq!(states, [json!("undescribed"), json!("undescribed")]);
+        let found: Vec<_> = card["functions"].as_array().unwrap().iter().map(|item| (item["id"].clone(), item["state"].clone())).collect();
+        assert_eq!(found, [(json!("compter"), json!("exposed")), (json!("saluer"), json!("exposed"))]);
+        assert!(problems(&space.module("accueil").unwrap()).is_empty());
+    }
+
+    /// Un skill importé tel quel, sans `alfred.skill.json` : Alfred lit ses scripts (docstring, argparse, click,
+    /// commentaire de tête) et en fait des fonctions du module, sans rien écrire dans le skill.
+    #[test]
+    fn the_scripts_of_a_skill_become_functions_without_a_description_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
+        let skill = space.root.join(SKILLS_DIR).join("pptx");
+        fs::create_dir_all(skill.join("scripts")).unwrap();
+        fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Présentations.\n---\n# PPTX\n").unwrap();
+        fs::write(
+            skill.join("scripts/make_slides.py"),
+            "#!/usr/bin/env python3\n\"\"\"Crée une présentation à partir d’un plan.\n\nDétails.\n\"\"\"\nimport argparse\np = argparse.ArgumentParser()\np.add_argument('plan')\np.add_argument(\"--sortie\", help='fichier')\n",
+        )
+        .unwrap();
+        fs::write(skill.join("scripts/thumbnail.py"), "import argparse\nargparse.ArgumentParser(description=\"Vignettes des diapositives\")\n").unwrap();
+        fs::write(skill.join("ooxml.sh"), "#!/bin/bash\n# Décompresse un fichier Office.\n# Rend son dossier.\n\nunzip \"$1\"\n").unwrap();
+        fs::write(skill.join("scripts/Bad Name!.py"), "print(1)").unwrap();
+        let before = fs::read_dir(&skill).unwrap().count();
+        module_on(&space, "pptx");
+        let manifest = space.module("accueil").unwrap();
+        let function = |id: &str| manifest.functions.iter().find(|function| function.id == id).cloned().unwrap();
+        let slides = function("make-slides");
+        assert_eq!(slides.runtime, crate::space::Runtime::Python);
+        assert!(slides.description.starts_with("Crée une présentation à partir d’un plan."), "{}", slides.description);
+        assert!(slides.description.contains("Options : plan, --sortie."), "{}", slides.description);
+        assert!(!slides.description.contains("Détails"), "{}", slides.description);
+        assert_eq!(slides.input["properties"]["args"]["type"], "array");
+        assert!(slides.effect.is_none());
+        assert!(function("thumbnail").description.starts_with("Vignettes des diapositives."));
+        assert_eq!(function("ooxml").runtime, crate::space::Runtime::Bash);
+        assert!(function("ooxml").description.starts_with("Décompresse un fichier Office. Rend son dossier."));
+        assert!(takes_args(&manifest, "make-slides") && !takes_args(&manifest, "inconnue"));
+        assert!(problems(&manifest).iter().any(|problem| problem.contains("Bad Name!.py")), "{:?}", problems(&manifest));
+        // Rien n’est écrit, ni dans le skill, ni dans module.json.
+        assert_eq!(fs::read_dir(&skill).unwrap().count(), before);
+        let written: Value = serde_json::from_str(&fs::read_to_string(space.module_dir("accueil").join("module.json")).unwrap()).unwrap();
+        assert!(written.get("functions").is_none_or(|functions| functions.as_array().is_some_and(Vec::is_empty)), "{written}");
+        // L’agent d’une page lance aussi ces scripts à la main, comme le SKILL.md le montre.
+        let scripts = agent_skill_scripts(&space.root, &manifest);
+        assert!(scripts.iter().any(|script| script.ends_with("make_slides.py")), "{scripts:?}");
+    }
+
+    /// Une fonction déduite se lance comme à la main : `args` en arguments, `stdin` en entrée standard, dans le
+    /// dossier du skill, sans les secrets d’Alfred, et sans carte d’accord.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_function_drawn_from_a_script_runs_with_its_arguments() {
+        if crate::scripts::interpreter(crate::scripts::Runtime::Python).is_none() {
+            eprintln!("Python absent : test sauté.");
+            return;
+        }
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        let skill = space.root.join(SKILLS_DIR).join("echo");
+        fs::create_dir_all(skill.join("scripts")).unwrap();
+        fs::write(skill.join("SKILL.md"), "---\nname: echo\ndescription: Écho.\n---\n# Écho\n").unwrap();
+        fs::write(
+            skill.join("scripts/repeter.py"),
+            "import json, os, sys\nprint(json.dumps({\"args\": sys.argv[1:], \"stdin\": sys.stdin.read(), \"dossier\": os.path.basename(os.getcwd()), \"secrets\": [k for k in os.environ if (\"TOKEN\" in k or \"KEY\" in k or \"SECRET\" in k) and not k.startswith(\"ALFRED_\")]}))\n",
+        )
+        .unwrap();
+        module_on(&space, "echo");
+        let output = crate::functions::call(&state, "accueil/repeter", json!({ "args": ["--titre", "Bilan", 3], "stdin": "bonjour" }), "test")
+            .await
+            .unwrap();
+        assert_eq!(output["args"], json!(["--titre", "Bilan", "3"]), "{output}");
+        assert_eq!(output["stdin"], "bonjour", "{output}");
+        assert_eq!(output["dossier"], "echo", "{output}");
+        assert_eq!(output["secrets"], json!([]), "{output}");
+        let empty = crate::functions::call(&state, "accueil/repeter", json!({}), "test").await.unwrap();
+        assert_eq!(empty["args"], json!([]), "{empty}");
+        assert!(crate::functions::call(&state, "accueil/repeter", json!({ "args": "--titre" }), "test").await.is_err());
     }
 
     /// Le dossier d’un skill n’est jamais écrit par son module : lire le module, le réécrire, sa fiche, son état de

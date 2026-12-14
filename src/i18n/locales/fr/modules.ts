@@ -122,13 +122,9 @@ export const modules = {
     noPage: "Aucune page.",
     noFunction: "Aucune fonction.",
     leftovers: (skill: string) => `Pas reçues du skill ${skill}`,
-    leftoversHint: "Fonctions du skill que le module n’a pas reçues, et pourquoi.",
-    notDescribed: (skill: string) =>
-      `Le skill ${skill} n’a pas de alfred.skill.json : ses scripts ne deviennent pas des fonctions du module.`,
-    noScript: "Aucun script.",
+    leftoversHint:
+      "Fonctions du skill qu’Alfred ne peut pas reprendre, et pourquoi. Les autres scripts du skill sont déjà des fonctions du module.",
     refused: "Refusée",
-    undescribed: "Non décrite",
-    undescribedHint: "Aucun alfred.skill.json ne décrit ce script : Alfred ne sait ni son entrée ni son effet.",
     mainSkillHint: "Source des fonctions du module.",
     noSkill: "Aucun skill.",
   },

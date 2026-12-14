@@ -218,6 +218,9 @@ pub struct ScriptCall {
     pub timeout: Duration,
     /// Interpréteur déjà choisi (celui de l’environnement Python du module) ; `None` : celui du PATH.
     pub interpreter: Option<Interpreter>,
+    /// Script lancé comme à la main (fonction déduite d’un skill) : `input.args` devient ses arguments et
+    /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
+    pub command_line: bool,
 }
 
 pub(crate) struct Slot;
@@ -446,6 +449,22 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
     })
 }
 
+/// `input.args` d’un script lancé comme à la main : une liste de textes (un nombre ou un booléen passe en texte).
+fn command_line_args(input: &Value) -> AppResult<Vec<String>> {
+    match input.get("args") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::String(text) => Ok(text.clone()),
+                Value::Number(_) | Value::Bool(_) => Ok(item.to_string()),
+                _ => Err(AppError::new("`args` : chaque argument est un texte.")),
+            })
+            .collect(),
+        Some(_) => Err(AppError::new("`args` : une liste d’arguments est attendue, par exemple [\"--titre\", \"Bilan\"].")),
+    }
+}
+
 fn run_blocking(call: &ScriptCall) -> AppResult<Value> {
     let interpreter = match &call.interpreter {
         Some(chosen) => chosen.clone(),
@@ -456,12 +475,18 @@ fn run_blocking(call: &ScriptCall) -> AppResult<Value> {
     }
     let mut args = interpreter.args.clone();
     args.push(call.file.to_string_lossy().to_string());
+    let input = if call.command_line {
+        args.extend(command_line_args(&call.input)?);
+        call.input.get("stdin").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec()
+    } else {
+        serde_json::to_vec(&call.input)?
+    };
     let output = execute(&Process {
         program: interpreter.program.clone(),
         args,
         dir: call.dir.clone(),
         env: call.env.clone(),
-        input: serde_json::to_vec(&call.input)?,
+        input,
         timeout: call.timeout,
         timeout_message: format!("La fonction n’a pas répondu en {} s : elle a été arrêtée.", call.timeout.as_secs()),
     })?;
@@ -509,6 +534,7 @@ mod tests {
             input,
             timeout: Duration::from_secs(20),
             interpreter: None,
+            command_line: false,
         }
     }
 

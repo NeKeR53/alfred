@@ -44,30 +44,28 @@ export function cadence(t: AlfredMessages, schedule: ModuleSummary["schedules"][
   return t.modules.catalog.onDemand;
 }
 
-/** Fonctions du skill que le module n’a pas reçues : refusées (la raison du cœur) ou scripts que rien ne décrit. */
+/**
+ * Fonctions du skill que le module n’a pas reçues, avec la raison du cœur. Les scripts que rien ne décrit ne sont pas
+ * là : le cœur en fait des fonctions lui-même (`skill_modules::infer_functions`).
+ */
 export function skillLeftovers(
   t: AlfredMessages,
-  skill: { name: string; described?: boolean; functions?: SkillFunctionEntry[] },
+  skill: { name: string; functions?: SkillFunctionEntry[] },
 ): SettingsSection | null {
   const c = t.modules.creation;
-  const others = (skill.functions ?? []).filter((entry) => entry.state !== "exposed");
-  if (others.length === 0 && skill.described !== false) return null;
+  const refused = (skill.functions ?? []).filter((entry) => entry.state === "refused");
+  if (refused.length === 0) return null;
   return {
     id: "skill-leftovers",
     title: c.leftovers(skill.name),
-    description: skill.described === false ? c.notDescribed(skill.name) : c.leftoversHint,
-    emptyMessage: c.noScript,
-    settings: others.map((entry) => ({
+    description: c.leftoversHint,
+    settings: refused.map((entry) => ({
       id: `skill-function:${entry.id}`,
       type: "item" as const,
       label: entry.id,
-      description: entry.state === "refused" ? entry.reason : c.undescribedHint,
+      description: entry.reason,
       code: entry.file,
-      tags: [
-        entry.state === "refused"
-          ? { label: c.refused, tone: "warning" as const }
-          : { label: c.undescribed, tone: "neutral" as const },
-      ],
+      tags: [{ label: c.refused, tone: "warning" as const }],
     })),
   };
 }

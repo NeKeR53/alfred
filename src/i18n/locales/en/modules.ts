@@ -121,13 +121,9 @@ export const modules: typeof reference = {
     noPage: "No page.",
     noFunction: "No function.",
     leftovers: (skill: string) => `Not received from skill ${skill}`,
-    leftoversHint: "Functions of the skill that the module did not receive, and why.",
-    notDescribed: (skill: string) =>
-      `Skill ${skill} has no alfred.skill.json: its scripts do not become functions of the module.`,
-    noScript: "No script.",
+    leftoversHint:
+      "Functions of the skill that Alfred cannot take, and why. The other scripts of the skill are already functions of the module.",
     refused: "Refused",
-    undescribed: "Not described",
-    undescribedHint: "No alfred.skill.json describes this script: Alfred knows neither its input nor its effect.",
     mainSkillHint: "Source of the module’s functions.",
     noSkill: "No skill.",
   },

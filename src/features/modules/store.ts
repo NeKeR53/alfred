@@ -82,7 +82,9 @@ export interface SkillFunctionEntry {
   id: string;
   /** Chemin du script dans le dossier du skill. */
   file?: string;
-  state: "exposed" | "refused" | "undescribed";
+  state: "exposed" | "refused";
+  /** Fonction qu’Alfred a déduite du script, sans `alfred.skill.json` : appelée avec `args` et `stdin`. */
+  inferred?: boolean;
   /** Pour `refused` : pourquoi Alfred ne la prend pas. */
   reason?: string;
 }

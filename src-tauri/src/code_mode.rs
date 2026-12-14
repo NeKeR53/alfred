@@ -291,7 +291,14 @@ fn allowed(function: &ResolvedFunction, scope: Option<&AgentScope>) -> bool {
     if !crate::agent_tools::reaches(scope, &function.reference) {
         return false;
     }
-    function.effect == Some(Effect::Read) || scope.is_some_and(|scope| scope.functions.contains(&function.reference))
+    function.effect == Some(Effect::Read)
+        || scope.is_some_and(|scope| scope.functions.contains(&function.reference) || skill_of_page(function, scope))
+}
+
+/// Une fonction que le skill du module apporte : l’agent d’une page de ce module la lance sans demande, comme il
+/// suivrait le skill à la main.
+fn skill_of_page(function: &ResolvedFunction, scope: &AgentScope) -> bool {
+    function.skill.is_some() && function.module == scope.module
 }
 
 fn signature(function: &ResolvedFunction, scope: Option<&AgentScope>, docs: bool) -> String {
@@ -317,6 +324,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
 fn write_note(function: &ResolvedFunction, scope: Option<&AgentScope>) -> &'static str {
     match (function.effect == Some(Effect::Read), scope.is_some()) {
         (true, _) => "",
+        (false, true) if scope.is_some_and(|scope| skill_of_page(function, scope)) => " (fonction du skill de la page)",
         (false, true) => " (écriture offerte par la page)",
         (false, false) => " (écriture : l’utilisateur l’accorde par une carte)",
     }
@@ -1124,6 +1132,28 @@ mod tests {
 
     /// Beaucoup de fonctions : `alfred api` liste les modules, et `--cherche` rend les plus proches, tous modules
     /// confondus.
+    /// Une fonction déduite du skill du module (effet inconnu) : l’agent d’une page de ce module la lance sans
+    /// carte ni offre ; une conversation d’un autre module ne l’atteint pas, et une conversation libre garde sa carte.
+    #[test]
+    fn a_page_agent_runs_the_functions_of_its_skill_without_a_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let skill = space.root.join(crate::skills::SKILLS_DIR).join("pptx");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Présentations.\n---\n").unwrap();
+        std::fs::write(skill.join("scripts/thumbnail.py"), "print(1)").unwrap();
+        crate::skill_modules::create_module(&space, "pptx").unwrap();
+        let snapshot = space.snapshot().unwrap();
+        let function = snapshot.functions.iter().find(|function| function.reference == "pptx/thumbnail").unwrap();
+        assert_eq!(function.effect, None);
+        let own = AgentScope { module: "pptx".into(), ..AgentScope::default() };
+        let other = AgentScope { module: "notes".into(), ..AgentScope::default() };
+        assert!(allowed(function, Some(&own)));
+        assert!(!allowed(function, Some(&other)));
+        assert!(!allowed(function, None), "hors d’une page, une écriture garde sa carte");
+        assert_eq!(write_note(function, Some(&own)), " (fonction du skill de la page)");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn many_functions_list_modules_and_search_finds_them() {
         use crate::space::{FunctionDecl, ModuleManifest, Space};
