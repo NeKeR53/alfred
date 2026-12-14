@@ -50,7 +50,7 @@ export const modules: typeof reference = {
       outdated: "Troppo vecchio",
       unknownVersion: "Versione sconosciuta",
     },
-    cliVersions: (found: string, expected: string) => `${found} (atteso ${expected})`,
+    cliOutdated: (found: string, expected: string) => `Troppo vecchio: ${found}, atteso ${expected}`,
     cliInstallWith: (command: string) => `Non trovato. Installazione: ${command}`,
     cliNotFound: "Non trovato su questo computer.",
     cliCopyInstall: "Copia il comando di installazione",

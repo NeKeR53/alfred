@@ -45,7 +45,7 @@ export const modules: typeof reference = {
     cliTitle: "Command-line tools",
     cliHint: "Programs on this computer that the module’s pages call directly.",
     cliState: { ok: "Installed", missing: "Not found", outdated: "Too old", unknownVersion: "Unknown version" },
-    cliVersions: (found: string, expected: string) => `${found} (expected ${expected})`,
+    cliOutdated: (found: string, expected: string) => `Too old: ${found}, expected ${expected}`,
     cliInstallWith: (command: string) => `Not found. Install with: ${command}`,
     cliNotFound: "Not found on this computer.",
     cliCopyInstall: "Copy the install command",

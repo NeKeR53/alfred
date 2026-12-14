@@ -535,6 +535,9 @@ mod tests {
         assert_eq!(version_in("v1.10"), Some(vec![1, 10]));
         assert_eq!(version_in("pas de version"), None);
         assert_eq!(satisfies(&[0, 4, 2], ">=0.4"), Some(true));
+        // Comparaison numérique, pas en texte : 1.139.0 dépasse 1.40, écrit sans correctif.
+        assert_eq!(satisfies(&[1, 139, 0], ">=1.40"), Some(true));
+        assert_eq!(satisfies(&[1, 39, 9], ">=1.40"), Some(false));
         assert_eq!(satisfies(&[0, 3, 9], ">=0.4"), Some(false));
         assert_eq!(satisfies(&[1, 9, 0], "^1.2"), Some(true));
         assert_eq!(satisfies(&[2, 0, 0], "^1.2"), Some(false));

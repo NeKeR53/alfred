@@ -44,7 +44,7 @@ export const modules = {
     cliTitle: "Outils en ligne de commande",
     cliHint: "Programmes du poste que les pages du module appellent directement.",
     cliState: { ok: "Installé", missing: "Introuvable", outdated: "Trop ancien", unknownVersion: "Version inconnue" },
-    cliVersions: (found: string, expected: string) => `${found} (attendu ${expected})`,
+    cliOutdated: (found: string, expected: string) => `Trop ancien : ${found}, attendu ${expected}`,
     cliInstallWith: (command: string) => `Introuvable. Installation : ${command}`,
     cliNotFound: "Introuvable sur ce poste.",
     cliCopyInstall: "Copier la commande d’installation",

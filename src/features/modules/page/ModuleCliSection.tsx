@@ -9,7 +9,7 @@
  */
 import { FileSearch, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Alert, Button, Modal, type SettingsSection, type StatusTone, TextInput } from "socle-ui";
+import { Alert, Button, Modal, type SettingsSection, TextInput } from "socle-ui";
 import { useT } from "../../../i18n";
 import { Stack } from "../../../kit";
 import { invoke, pickFile } from "../../../lib/native";
@@ -20,12 +20,24 @@ import { type ModuleCli, moduleActions, useModules } from "../store";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
-const CLI_TONE: Record<ModuleCli["state"], StatusTone> = {
-  ok: "success",
-  missing: "danger",
-  outdated: "warning",
-  unknownVersion: "neutral",
-};
+/**
+ * L’état d’un outil en une ligne de texte, sans pastille : sa version et son chemin quand tout va bien ; sinon ce qui
+ * manque d’abord (« Trop ancien : 0.3.1, attendu >=0.4 », « Introuvable. Installation : … »). L’attente de version ne se
+ * montre que si elle n’est pas satisfaite.
+ */
+function stateText(m: ReturnType<typeof useT>["modules"]["settings"], tool: ModuleCli): string {
+  const where = tool.path ?? "";
+  switch (tool.state) {
+    case "missing":
+      return tool.install ? m.cliInstallWith(tool.install) : m.cliNotFound;
+    case "outdated":
+      return [m.cliOutdated(tool.version ?? "", tool.expected ?? ""), where].filter(Boolean).join(" · ");
+    case "unknownVersion":
+      return [m.cliState.unknownVersion, where].filter(Boolean).join(" · ");
+    default:
+      return [tool.version ?? "", where].filter(Boolean).join(" · ");
+  }
+}
 
 /** Déclaration d’un outil telle que l’écrit `module.json`. */
 interface CliDeclaration {
@@ -61,7 +73,6 @@ function useCliSection(moduleId: string, edit: boolean): SettingsSection | null 
     title: m.cliTitle,
     description: failure && !tools ? failure : m.cliHint,
     isLoading: tools === undefined && !failure,
-    statusColumn: true,
     emptyMessage: m.cliNone,
     actions: edit
       ? [{ id: "add", label: m.cliAdd, icon: <Plus {...icon} />, onPress: () => setEditing("new") }]
@@ -70,14 +81,7 @@ function useCliSection(moduleId: string, edit: boolean): SettingsSection | null 
       id: `cli:${tool.name}`,
       type: "item" as const,
       label: tool.command,
-      description: [
-        tool.path ?? (tool.install ? m.cliInstallWith(tool.install) : m.cliNotFound),
-        tool.fromSkill ? m.cliFromSkill : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      code: tool.version ? (tool.expected ? m.cliVersions(tool.version, tool.expected) : tool.version) : undefined,
-      tags: [{ label: m.cliState[tool.state], tone: CLI_TONE[tool.state] }],
+      description: [stateText(m, tool), tool.fromSkill ? m.cliFromSkill : ""].filter(Boolean).join(" · "),
       actions: [
         ...(tool.install && tool.state !== "ok"
           ? [{ id: "install", kind: "copy" as const, label: m.cliCopyInstall, copyValue: tool.install }]

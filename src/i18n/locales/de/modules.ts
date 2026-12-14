@@ -45,7 +45,7 @@ export const modules: typeof reference = {
     cliTitle: "Befehlszeilenwerkzeuge",
     cliHint: "Programme dieses Rechners, die die Seiten des Moduls direkt aufrufen.",
     cliState: { ok: "Installiert", missing: "Nicht gefunden", outdated: "Zu alt", unknownVersion: "Version unbekannt" },
-    cliVersions: (found: string, expected: string) => `${found} (erwartet ${expected})`,
+    cliOutdated: (found: string, expected: string) => `Zu alt: ${found}, erwartet ${expected}`,
     cliInstallWith: (command: string) => `Nicht gefunden. Installation: ${command}`,
     cliNotFound: "Auf diesem Rechner nicht gefunden.",
     cliCopyInstall: "Installationsbefehl kopieren",
