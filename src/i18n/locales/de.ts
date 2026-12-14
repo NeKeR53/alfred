@@ -156,7 +156,7 @@ export const de: AlfredMessages = {
     keepSpaceDescription: "Der gerade geöffnete Arbeitsbereich.",
     modulesTitle: "Ihre Module",
     modulesIntro:
-      "Module fügen fertige Seiten hinzu: Projektverfolgung, Tickets, Deployments… Sie stammen aus einem Marketplace, einem Git-Repository, das Ihr Team teilt.",
+      "Module fügen fertige Seiten hinzu: Projektverfolgung, Tickets, Deployments… Sie stammen aus einem Marketplace, den Ihr Team teilt.",
     memoryTitle: "Ihr Gedächtnis",
     memoryIntro:
       "Ich kann festhalten, was Sie hier tun: Besprechungen, Protokolle, Dokumente. Alles bleibt in einem eigenen Ordner, und nichts wird ohne Ihre Zustimmung notiert.",

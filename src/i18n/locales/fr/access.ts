@@ -9,17 +9,17 @@ export const access = {
   revoke: "Retirer l’accès",
   grantsTitle: "Accès accordés",
   grantsDescription:
-    "Quand une page ou une fonction veut utiliser un client ou la fonction d’un autre module, Alfred vous demande votre accord une fois, puis s’en souvient.",
+    "Quand une page ou une fonction veut utiliser un compte ou une fonction d’un autre module, Alfred vous demande votre accord une fois, puis s’en souvient.",
   grantsReadFailed: "Les accès accordés n’ont pas pu être lus",
   grantsLoading: "Chargement des accès…",
   grantsEmptyTitle: "Aucun accès accordé",
-  grantsEmptyDescription: "Aucune page n’a encore demandé d’accès à un client ou à une fonction d’un autre module.",
-  foldersTitle: "Dossiers du poste",
+  grantsEmptyDescription: "Aucune page n’a encore demandé d’accès à un compte ou à une fonction d’un autre module.",
+  foldersTitle: "Dossiers de l’ordinateur",
   foldersDescription:
-    "Dossiers de votre ordinateur que les modules peuvent lire, modifier et gérer avec Git. Un accès se retire ici ou dans la fiche du module.",
+    "Les dossiers de votre ordinateur que les modules peuvent lire et modifier. Un accès se retire ici ou dans la fiche du module.",
   foldersReadFailed: "Les dossiers n’ont pas pu être lus",
   foldersLoading: "Chargement des dossiers…",
-  foldersEmpty: "Aucun dossier du poste n’est accordé à un module.",
+  foldersEmpty: "Aucun dossier de l’ordinateur n’est accordé à un module.",
   folderDescription: (path: string, module: string, byAgent: boolean, date: string) =>
     `${path} · module ${module} · accordé${byAgent ? " par l’agent" : ""} le ${date}`,
   revokeFolder: (label: string) => `Retirer l’accès à ${label}`,

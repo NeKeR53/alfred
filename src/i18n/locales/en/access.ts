@@ -11,14 +11,14 @@ export const access: typeof reference = {
   revoke: "Remove access",
   grantsTitle: "Granted access",
   grantsDescription:
-    "When a page or a function wants to use a client or a function of another module, Alfred asks for your consent once, then remembers it.",
+    "When a page or a function wants to use an account or a function of another module, Alfred asks for your consent once, then remembers it.",
   grantsReadFailed: "The granted access could not be read",
   grantsLoading: "Loading access…",
   grantsEmptyTitle: "No access granted",
-  grantsEmptyDescription: "No page has asked for access to a client or a function of another module yet.",
+  grantsEmptyDescription: "No page has asked for access to an account or a function of another module yet.",
   foldersTitle: "Computer folders",
   foldersDescription:
-    "Folders on your computer that modules can read, change and manage with Git. Access can be removed here or in the module card.",
+    "The folders on your computer that modules can read and modify. Remove access here or in the module card.",
   foldersReadFailed: "The folders could not be read",
   foldersLoading: "Loading folders…",
   foldersEmpty: "No computer folder is granted to a module.",

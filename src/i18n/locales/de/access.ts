@@ -11,18 +11,18 @@ export const access: typeof reference = {
   revoke: "Zugriff entziehen",
   grantsTitle: "Erteilte Zugriffe",
   grantsDescription:
-    "Wenn eine Seite oder eine Funktion einen Client oder die Funktion eines anderen Moduls nutzen will, fragt Alfred Sie einmal um Zustimmung und merkt sie sich dann.",
+    "Wenn eine Seite oder Funktion ein Konto oder eine Funktion eines anderen Moduls nutzen will, fragt Alfred einmal nach Ihrer Zustimmung und merkt sie sich.",
   grantsReadFailed: "Die erteilten Zugriffe konnten nicht gelesen werden",
   grantsLoading: "Zugriffe werden geladen…",
   grantsEmptyTitle: "Kein Zugriff erteilt",
   grantsEmptyDescription:
-    "Noch keine Seite hat Zugriff auf einen Client oder eine Funktion eines anderen Moduls angefragt.",
+    "Noch keine Seite hat Zugriff auf ein Konto oder eine Funktion eines anderen Moduls angefragt.",
   foldersTitle: "Ordner des Computers",
   foldersDescription:
-    "Ordner auf Ihrem Computer, die Module lesen, ändern und mit Git verwalten dürfen. Ein Zugriff wird hier oder im Steckbrief des Moduls entzogen.",
+    "Die Ordner Ihres Computers, die Module lesen und ändern dürfen. Ein Zugriff wird hier oder in der Modulkarte entzogen.",
   foldersReadFailed: "Die Ordner konnten nicht gelesen werden",
   foldersLoading: "Ordner werden geladen…",
-  foldersEmpty: "Keinem Modul ist ein Ordner des Computers freigegeben.",
+  foldersEmpty: "Kein Ordner des Computers ist einem Modul freigegeben.",
   folderDescription: (path: string, module: string, byAgent: boolean, date: string) =>
     `${path} · Modul ${module} · freigegeben${byAgent ? " durch den Agenten" : ""} am ${date}`,
   revokeFolder: (label: string) => `Zugriff auf ${label} entziehen`,

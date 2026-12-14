@@ -4,16 +4,16 @@ const plural = (count: number, one: string, many: string) => (count > 1 ? many :
 export const agentSettings = {
   autonomyLevels: {
     ask: {
-      label: "Libre dans ses dossiers, accord ailleurs",
+      label: "Demander hors de ses dossiers",
       description:
         "L’agent lit et écrit sans demander dans le dossier de l’espace de travail et dans le dossier de travail. Il vous présente une carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau.",
     },
     auto: {
-      label: "Autonomie totale",
-      description: "L’agent ne demande jamais : commandes, écritures et réseau partout où son CLI le permet.",
+      label: "Ne jamais demander",
+      description: "L’agent ne demande jamais : commandes, écritures et réseau, partout où il en a le droit.",
     },
     strict: {
-      label: "Accord à chaque action",
+      label: "Toujours demander",
       description:
         "L’agent demande votre accord avant chaque écriture et chaque commande, même dans l’espace de travail.",
     },
@@ -50,9 +50,9 @@ export const agentSettings = {
     label: "Modèle",
     chooseShown: "Choisir les modèles affichés…",
     listUnavailable: (error: string) =>
-      `Liste des modèles indisponible : ${error} Vérifiez que le CLI est installé et connecté.`,
+      `Liste des modèles indisponible : ${error} Vérifiez que l’agent est installé et connecté.`,
   },
-  effort: { label: "Effort", default: "Effort par défaut" },
+  effort: { label: "Raisonnement", default: "Raisonnement par défaut" },
   shownModels: {
     title: (provider: string) => `Modèles ${provider}`,
     description: (shown: number, total: number) =>
@@ -66,19 +66,19 @@ export const agentSettings = {
   },
   shownCount: (shown: number, total: number) => `${shown} modèles affichés sur ${total}`,
   chooseShownOf: (provider: string) => `Choisir les modèles affichés de ${provider}`,
-  harnesses: "Harnais",
+  harnesses: "Agents installés",
   harnessesDescription: "Les agents installés sur cet ordinateur. Installation et connexion se font dans un terminal.",
-  checkAgain: "Vérifier de nouveau les harnais",
+  checkAgain: "Vérifier de nouveau les agents",
   noAgentTitle: "Aucun agent installé",
   noAgentDescription:
     "Installez Claude Code, Codex ou OpenCode sur ce poste, puis connectez-vous-y dans un terminal. Vérifiez ensuite de nouveau : l’agent apparaîtra ici et dans le menu.",
   notSaved: "Le réglage des agents n’a pas été enregistré",
   defaults: "Par défaut",
-  defaultsDescription: "Le modèle et l’effort de départ. Chaque conversation peut les changer.",
+  defaultsDescription: "Le modèle et le raisonnement de départ. Chaque conversation peut les changer.",
   conversations: "Conversations",
   conversationsDescription: "L’agent qui répond quand vous ouvrez une conversation.",
-  titling: "Nommage",
-  titlingDescription: "Le modèle qui donne un nom aux conversations d’après leur premier message.",
+  titling: "Titre des conversations",
+  titlingDescription: "Le modèle qui donne un titre à chaque conversation.",
   pageModel: "Pages et fonctions",
   pageModelDescription: "Pour résumer, classer ou rédiger depuis vos pages et vos fonctions.",
   sameAsConversations: "Comme les conversations",

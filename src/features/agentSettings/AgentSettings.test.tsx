@@ -127,17 +127,22 @@ const lastDefaults = () => settings.filter((item) => item.key === "agents.defaul
 const lastSetting = (key: string) => settings.filter((item) => item.key === key).at(-1)?.value;
 
 /** La pastille d’une ligne `selects` : « <valeur> : <partie> », dans le groupe nommé par la ligne. */
-const chip = (row: string, part: "Modèle" | "Effort") =>
+const chip = (row: string, part: "Modèle" | "Raisonnement") =>
   within(screen.getByRole("group", { name: row })).queryByRole("button", { name: new RegExp(` : ${part}$`) });
 
 /** Ouvre la pastille d’une ligne et rend les choix de son menu (titres de section compris dans les groupes). */
-async function openChip(user: ReturnType<typeof userEvent.setup>, row: string, part: "Modèle" | "Effort") {
+async function openChip(user: ReturnType<typeof userEvent.setup>, row: string, part: "Modèle" | "Raisonnement") {
   await waitFor(() => expect(chip(row, part)).not.toBeNull());
   await user.click(chip(row, part) as HTMLElement);
   return screen.findByRole("menu");
 }
 
-async function pick(user: ReturnType<typeof userEvent.setup>, row: string, part: "Modèle" | "Effort", option: string) {
+async function pick(
+  user: ReturnType<typeof userEvent.setup>,
+  row: string,
+  part: "Modèle" | "Raisonnement",
+  option: string,
+) {
   const menu = await openChip(user, row, part);
   await user.click(within(menu).getByRole("menuitemradio", { name: option }));
 }
@@ -171,7 +176,7 @@ it("enregistre le modèle et l’effort des conversations dans deux pastilles", 
   renderAgent();
   await waitFor(() => expect(chip("Conversations", "Modèle")).toHaveTextContent("Modèle par défaut"));
   // Le modèle par défaut n’a qu’un niveau : pas de pastille d’effort.
-  expect(chip("Conversations", "Effort")).toBeNull();
+  expect(chip("Conversations", "Raisonnement")).toBeNull();
 
   // Une section par harnais installé ; un catalogue illisible le dit dans sa section, sans bloquer le reste.
   const menu = await openChip(user, "Conversations", "Modèle");
@@ -185,12 +190,12 @@ it("enregistre le modèle et l’effort des conversations dans deux pastilles", 
   );
 
   // L’effort : « Effort par défaut », puis les seuls niveaux du modèle.
-  const efforts = await openChip(user, "Conversations", "Effort");
+  const efforts = await openChip(user, "Conversations", "Raisonnement");
   expect(
     within(efforts)
       .getAllByRole("menuitemradio")
       .map((item) => item.textContent),
-  ).toEqual(["Effort par défaut", "Faible", "Moyen", "Élevé"]);
+  ).toEqual(["Raisonnement par défaut", "Faible", "Moyen", "Élevé"]);
   await user.click(within(efforts).getByRole("menuitemradio", { name: "Élevé" }));
   await waitFor(() => expect(lastDefaults()).toMatchObject({ models: { claude: { model: "opus", effort: "high" } } }));
 
@@ -201,7 +206,7 @@ it("enregistre le modèle et l’effort des conversations dans deux pastilles", 
 
   // Le harnais se déduit du modèle.
   codexModelsFail = false;
-  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
+  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les agents" }));
   await pick(user, "Conversations", "Modèle", "GPT-5");
   await waitFor(() =>
     expect(lastDefaults()).toMatchObject({ provider: "codex", models: { codex: { model: "gpt-5" } } }),
@@ -213,15 +218,15 @@ it("règle l’autonomie par trois choix visibles, et rétablit après un échec
   renderAgent();
   const group = await screen.findByRole("radiogroup", { name: "Autonomie par défaut" });
   expect(within(group).getAllByRole("radio")).toHaveLength(3);
-  expect(within(group).getByRole("radio", { name: /Libre dans ses dossiers/ })).toBeChecked();
+  expect(within(group).getByRole("radio", { name: /Demander hors de ses dossiers/ })).toBeChecked();
   expect(within(group).getByText(/carte d’accord pour lancer une commande/)).toBeVisible();
-  await user.click(within(group).getByRole("radio", { name: /Accord à chaque action/ }));
+  await user.click(within(group).getByRole("radio", { name: /Toujours demander/ }));
   await waitFor(() => expect(lastDefaults()).toMatchObject({ autonomy: "strict" }));
 
   settingsFail = true;
-  await user.click(within(group).getByRole("radio", { name: /Autonomie totale/ }));
+  await user.click(within(group).getByRole("radio", { name: /Ne jamais demander/ }));
   await waitFor(() => expect(useAgents.getState().defaults.autonomy).toBe("strict"));
-  await waitFor(() => expect(within(group).getByRole("radio", { name: /Accord à chaque action/ })).toBeChecked());
+  await waitFor(() => expect(within(group).getByRole("radio", { name: /Toujours demander/ })).toBeChecked());
 });
 
 it("choisit les modèles affichés d’un harnais, depuis sa ligne ou le pied du menu", async () => {
@@ -230,7 +235,7 @@ it("choisit les modèles affichés d’un harnais, depuis sa ligne ou le pied du
   expect(await screen.findByText(/2 modèles affichés sur 2/)).toBeInTheDocument();
   // Vérifier les harnais relit aussi leurs modèles.
   vi.mocked(listModels).mockClear();
-  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
+  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les agents" }));
   await waitFor(() => expect(listModels).toHaveBeenCalledWith("claude", "/tmp/espace"));
   await pressRowAction(user, "Claude Code", "Choisir les modèles affichés de Claude Code");
   const dialog = await screen.findByRole("dialog", { name: "Modèles Claude Code" });
@@ -260,16 +265,16 @@ it("choisit les modèles affichés d’un harnais, depuis sa ligne ou le pied du
 it("enregistre le nommage et les pages, « Comme les conversations » par défaut", async () => {
   const user = userEvent.setup();
   renderAgent();
-  await waitFor(() => expect(chip("Nommage", "Modèle")).toHaveTextContent("Comme les conversations"));
-  expect(chip("Nommage", "Effort")).toBeNull();
+  await waitFor(() => expect(chip("Titre des conversations", "Modèle")).toHaveTextContent("Comme les conversations"));
+  expect(chip("Titre des conversations", "Raisonnement")).toBeNull();
   await waitFor(() => expect(chip("Conversations", "Modèle")).not.toBeNull());
-  await pick(user, "Nommage", "Modèle", "Opus");
+  await pick(user, "Titre des conversations", "Modèle", "Opus");
   await waitFor(() => expect(lastSetting("agents.titling")).toEqual({ provider: "claude", model: "opus" }));
-  await pick(user, "Nommage", "Effort", "Faible");
+  await pick(user, "Titre des conversations", "Raisonnement", "Faible");
   await waitFor(() =>
     expect(lastSetting("agents.titling")).toEqual({ provider: "claude", model: "opus", effort: "low" }),
   );
-  await pick(user, "Nommage", "Modèle", "Comme les conversations");
+  await pick(user, "Titre des conversations", "Modèle", "Comme les conversations");
   await waitFor(() => expect(lastSetting("agents.titling")).toBeNull());
 
   await pick(user, "Pages et fonctions", "Modèle", "Haiku");

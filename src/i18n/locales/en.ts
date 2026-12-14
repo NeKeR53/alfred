@@ -155,7 +155,7 @@ export const en: AlfredMessages = {
     keepSpaceDescription: "The workspace open right now.",
     modulesTitle: "Your modules",
     modulesIntro:
-      "Modules add ready-made pages: project tracking, tickets, deployments… They come from a marketplace, a git repository your team shares.",
+      "Modules add ready-made pages: project tracking, tickets, deployments… They come from a marketplace your team shares.",
     memoryTitle: "Your memory",
     memoryIntro:
       "I can keep track of what you do here: meetings, minutes, documents. Everything stays in a folder of your own, and nothing is recorded without your consent.",

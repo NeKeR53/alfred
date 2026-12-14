@@ -93,7 +93,7 @@ export const aiModels = {
   secret: {
     anyModel: "tous les modèles",
     refused: (module: string, what: string) =>
-      `Le module « ${module} » est secret : ${what} Choisissez un modèle estampillé secret (Réglages → Modèles d’IA, ou les réglages du module).`,
+      `Le module « ${module} » est secret : ${what} Choisissez un modèle marqué secret (Réglages → Modèles d’IA, ou les réglages du module).`,
     addTitle: "Ajouter un modèle secret",
     addDescription: "Les données des modules secrets pourront passer par lui. Les autres modèles restent publics.",
     continue: "Continuer",
@@ -107,9 +107,9 @@ export const aiModels = {
     modelDescription: "Le nom exact du modèle, comme dans le choix du modèle. Vide : tous les modèles.",
     agentTitle: "Agent secret",
     agentDescription:
-      "Un agent sur son modèle par défaut n’est secret que si tous ses modèles le sont : le CLI peut changer ce défaut.",
+      "Un agent sur son modèle par défaut n’est secret que si tous ses modèles le sont : l’agent peut changer ce défaut.",
     add: "Ajouter",
-    harness: "Harnais",
+    harness: "Agent",
     apiTitle: "API secrète",
     apiDescription: "Toute adresse de ce service compte, avec ou sans /v1.",
     address: "Adresse",
@@ -124,7 +124,7 @@ export const aiModels = {
     addAction: "Ajouter un modèle secret…",
     readFailed: "Les modèles secrets n’ont pas pu être lus",
     remove: "Retirer",
-    notRemoved: "L’estampille n’a pas été retirée",
+    notRemoved: "Le marquage secret n’a pas été retiré",
     tag: "Secret",
     module: {
       secretData: "Données secrètes",

@@ -155,7 +155,7 @@ export const it: AlfredMessages = {
     keepSpaceDescription: "Lo spazio aperto in questo momento.",
     modulesTitle: "I tuoi moduli",
     modulesIntro:
-      "I moduli aggiungono pagine pronte: monitoraggio dei progetti, ticket, deployment… Provengono da un marketplace, un repository git condiviso dal tuo team.",
+      "I moduli aggiungono pagine pronte: monitoraggio dei progetti, ticket, deployment… Provengono da un marketplace condiviso dal tuo team.",
     memoryTitle: "La tua memoria",
     memoryIntro:
       "Posso tenere traccia di ciò che fai qui: riunioni, verbali, documenti. Tutto resta in una cartella tua, e niente viene annotato senza il tuo consenso.",
