@@ -2,7 +2,7 @@
  * Onglet « Tableau de bord » de la page Création : une carte par module développé dans l’espace (recette « Tableau
  * de suivi », cartes à pastilles d’état, D-540). Chaque carte dit sa version et où il est publié, ses écarts git, puis
  * quatre pastilles : version (publiée, à publier), git (à enregistrer, à pousser), tests des fonctions, `check`. Son
- * contenu en court suit. Un clic ouvre sa page de création ; « … » porte son action principale (publier), `check`, la
+ * contenu en court suit. Un clic ouvre sa fiche dans le panneau de détail ; « … » porte son action principale (publier), `check`, la
  * vérification des fonctions et le menu du module. L’onglet remplace la liste « Mes modules » : pas deux listes.
  *
  * Chemin de chargement : la grille s’affiche avec `modules.overview` (local, gardé entre deux visites) et l’espace déjà
@@ -16,7 +16,6 @@ import { type AlfredMessages, useT } from "../../../i18n";
 import { Row, Stack, Text } from "../../../kit";
 import { onNativeEvent } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../../lib/types";
-import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { VerifyDialog } from "../../functions/ModuleFunctions";
 import type { FunctionTests } from "../../functions/tests";
@@ -25,8 +24,8 @@ import {
   type CheckState,
   type CreatorModuleStatus,
   type CreatorStatus,
+  launchCheck,
   readCreatorStatus,
-  runCheck,
   useCreatorStatus,
 } from "./creatorStatus";
 import { inList } from "./InstalledTab";
@@ -238,17 +237,6 @@ export default function DashboardTab() {
   });
   const count = (key: "publish" | "push" | "failing") => states.filter((state) => state[key]).length;
   const shown = filter === "all" ? states : states.filter((state) => state[filter]);
-
-  const launchCheck = async (module: ModuleOverview) => {
-    const result = await runCheck(module.module);
-    if (result.running) return;
-    if ("error" in result) notify({ title: d.checkFailed(module.name), description: result.error, tone: "error" });
-    else
-      notify({
-        title: result.ok ? d.checkOk(module.name) : d.checkProblems(module.name),
-        tone: result.ok ? "success" : "warning",
-      });
-  };
 
   const verified = verifying ? summaries?.find((summary) => summary.id === verifying) : undefined;
   const verifiedFunctions: ResolvedFunction[] = verifying

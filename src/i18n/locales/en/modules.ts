@@ -206,6 +206,7 @@ export const modules: typeof reference = {
     toComplete: (count: number) => `${count} to complete`,
   },
   creation: {
+    rowActions: (name: string) => `Actions for ${name}`,
     action: "Creation…",
     title: (module: string) => `Creation · ${module}`,
     pages: "Pages",

@@ -99,7 +99,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
   // La page Création, au pied de la barre latérale : cinq onglets fixes, le tableau de bord d’abord ; un module
-  // s’ouvre au centre, sans fiche.
+  // ouvre sa fiche dans le panneau de droite, sans onglet.
   await user.click(within(footer).getByRole("row", { name: "Création" }));
   expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true }, { timeout: 5000 })).toBeVisible();
   for (const tab of ["Installés", "Skills", "Comptes et clés", "Marketplaces"])
@@ -107,10 +107,13 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
   expect(await screen.findByRole("heading", { level: 3, name: "Suivi" }, { timeout: 5000 })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Suivi" }));
-  // Sa page de création prend la place du tableau de bord ; le module devient une vue fermable de la barre.
-  expect(await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 })).toBeVisible();
-  expect(screen.queryByRole("heading", { level: 3, name: "Notes" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /panneau de droite/i })).toBeNull();
+  // Sa fiche s’ouvre à droite ; le tableau de bord reste à sa place, et aucun onglet ne s’ajoute à la barre.
+  expect(await screen.findByRole("heading", { level: 2, name: "Suivi" }, { timeout: 5000 })).toBeVisible();
+  expect(screen.getAllByRole("group", { name: "Actions sur Suivi" })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Fonctions" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 3, name: "Suivi" })).toBeVisible();
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).not.toContain("Suivi");
+  expect(screen.getByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
   expect(await screen.findByText("Aucun marketplace")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Skills" }));

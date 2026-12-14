@@ -1,6 +1,6 @@
 /**
- * Onglets « Mes modules » et « Installés » de la page Création : les modules de l’espace en tableau, sans fiche. Un clic
- * sur un module ouvre sa page de création au centre (`ModuleCreationPage`). « Mes modules » : ceux faits ici, et où
+ * Onglets « Mes modules » et « Installés » de la page Création : les modules de l’espace en tableau. Un clic sur un
+ * module ouvre sa fiche dans le panneau de détail (`ModuleDetail`), à côté de la liste. « Mes modules » : ceux faits ici, et où
  * ils sont publiés. « Installés » : ceux venus d’un marketplace, leur version et leurs mises à jour. Les modules à
  * installer sont dans l’onglet Marketplaces.
  *
@@ -14,7 +14,7 @@ import { notify } from "../../../shell/notifications";
 import { errorMessage } from "../api";
 import { countPendingUpdates, type ModuleOverview, useModules } from "../store";
 import { useModuleMenu, withRowIcon } from "./moduleMenu";
-import { openModules } from "./open";
+import { openModules, useModulesPage } from "./open";
 
 /** D’où vient un module, en quelques mots. */
 export function originLabel(t: AlfredMessages, module: ModuleOverview): string {
@@ -75,6 +75,7 @@ export function useModulesTab(which: ModulesList): { main: ReactNode; detail: Re
   const updatedAt = useModules((state) => state.updatedAt);
   const checking = useModules((state) => state.checking);
   const menu = useModuleMenu();
+  const opened = useModulesPage((state) => state.opened);
   const mine = which === "mine";
 
   const shown = overview?.filter((module) => inList(which, module));
@@ -120,9 +121,11 @@ export function useModulesTab(which: ModulesList): { main: ReactNode; detail: Re
       columns={columns}
       itemName={t.modules.installed.itemName}
       search={{ label: mine ? c.mine.search : c.installed.search }}
-      selectedId={null}
+      selectedId={which === "all" ? null : opened}
       onSelect={(row) => {
-        if (row) open(row.id);
+        // Un clic sur la ligne déjà choisie la désélectionne : il rouvre sa fiche, comme un premier clic.
+        const id = row?.id ?? (which === "all" ? null : opened);
+        if (id) open(id);
       }}
       onOpen={(row) => open(row.id)}
       rowActions={(row) => {

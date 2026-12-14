@@ -1,6 +1,6 @@
 /**
  * Plugins : Marketplaces liste les marketplaces, et leurs modules s’installent depuis leur fiche ; Installés liste les
- * modules venus d’un marketplace, et un clic ouvre leur page de création ; Skills liste les skills et ce que les
+ * modules venus d’un marketplace, et un clic ouvre leur fiche dans le panneau de détail ; Skills liste les skills et ce que les
  * marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -28,7 +28,7 @@ import { useModules } from "../store";
 import { useCatalogTab } from "./CatalogTab";
 import { useInstalledTab } from "./InstalledTab";
 import ModulesView from "./ModulesView";
-import { closeModule, useModulesPage } from "./open";
+import { closeModule, useModulesDetail, useModulesPage } from "./open";
 import { useSkillsTab } from "./SkillsTab";
 
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
@@ -58,6 +58,25 @@ function Tab({ use }: { use: () => { main: ReactNode; detail: ReactNode } }) {
     </>
   );
 }
+
+/** La page Création comme la coquille la monte : le contenu, et le panneau de détail qu’il remplit. */
+function Creation() {
+  const detail = useModulesDetail((state) => state.detail);
+  const open = useModulesDetail((state) => state.open);
+  return (
+    <>
+      <ModulesView />
+      {detail && open ? <aside aria-label="Détail">{detail}</aside> : null}
+    </>
+  );
+}
+
+const showCreation = () =>
+  render(
+    <SocleProvider>
+      <Creation />
+    </SocleProvider>,
+  );
 
 const show = (use: () => { main: ReactNode; detail: ReactNode }) =>
   render(
@@ -191,7 +210,7 @@ it("Marketplaces liste les marketplaces seulement, de modules et de skills", asy
   expect(rows.join(" ")).not.toMatch(/Bonjour|pptx/);
 });
 
-it("Installés liste les modules venus d’un marketplace ; un clic ouvre leur page de création", async () => {
+it("Installés liste les modules venus d’un marketplace ; un clic ouvre leur fiche", async () => {
   const user = userEvent.setup();
   show(useInstalledTab);
   await screen.findByRole("grid", { name: /Installés/ });
@@ -200,39 +219,42 @@ it("Installés liste les modules venus d’un marketplace ; un clic ouvre leur p
   expect(rows.join(" ")).not.toMatch(/Bonjour/);
   await user.click(screen.getByRole("row", { name: /Factures PDF/ }));
   expect(useModulesPage.getState().opened).toBe("factures");
-  // Pas de fiche à côté : le module s’ouvre au centre.
+  // La fiche du module va au panneau de la coquille (`ModulesView`), pas dans les fenêtres de l’onglet.
   expect(within(screen.getByRole("complementary", { name: "Fiche" })).queryByRole("heading")).toBeNull();
 });
 
-it("un clic sur un module ouvre sa page de création au centre, à la place de la liste ; la fermer rend la liste", async () => {
+it("un clic sur un module ouvre sa fiche dans le panneau de droite ; la liste reste, aucun onglet ne s’ouvre", async () => {
   const user = userEvent.setup();
-  render(
-    <SocleProvider>
-      <ModulesView />
-    </SocleProvider>,
-  );
+  useModulesDetail.setState({ detail: null, open: false });
+  showCreation();
   await user.click(await screen.findByRole("row", { name: /Factures PDF/ }));
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
+  const panel = await screen.findByRole("complementary", { name: "Détail" }, { timeout: 5000 });
+  expect(await within(panel).findByRole("heading", { name: "Factures PDF" }, { timeout: 5000 })).toBeInTheDocument();
   for (const label of ["Pages", "Fonctions", "Automatisations", "Skills", "Version"])
-    expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
-  expect(screen.queryByRole("grid", { name: /Installés/ })).toBeNull();
-  // Ni panneau Détail, ni bouton « Création… ».
-  expect(screen.queryByRole("button", { name: "Création…" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: label })).toBeInTheDocument();
+  // Les actions du module en tête du panneau.
+  expect(within(panel).getByRole("group", { name: "Actions sur Factures PDF" })).toBeInTheDocument();
+  // La liste reste à sa place, la ligne choisie ; pas de vue fermable.
+  expect(screen.getByRole("grid", { name: /Installés/ })).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Factures PDF" })).toBeNull();
+  // Fermer le panneau garde le choix ; un nouveau clic sur le module le rouvre.
+  act(() => useModulesDetail.setState({ open: false }));
+  expect(screen.queryByRole("complementary", { name: "Détail" })).toBeNull();
+  await user.click(screen.getByRole("row", { name: /Factures PDF/ }));
+  expect(await screen.findByRole("complementary", { name: "Détail" })).toBeInTheDocument();
   act(() => closeModule());
-  expect(await screen.findByRole("grid", { name: /Installés/ })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Détail" })).toBeNull());
+  expect(screen.getByRole("grid", { name: /Installés/ })).toBeInTheDocument();
 });
 
-it("la page de création s’affiche tout de suite quand la fiche des modules ne répond jamais", async () => {
+it("le panneau d’un module s’affiche tout de suite quand la fiche des modules ne répond jamais", async () => {
   useModules.setState({ overview: undefined, updates: [] });
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
   useModulesPage.setState({ tab: "dashboard", opened: "factures" });
-  render(
-    <SocleProvider>
-      <ModulesView />
-    </SocleProvider>,
-  );
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
-  expect(within(nav).getByRole("button", { name: "Pages" })).toBeInTheDocument();
+  useModulesDetail.setState({ open: true });
+  showCreation();
+  const panel = await screen.findByRole("complementary", { name: "Détail" }, { timeout: 5000 });
+  expect(await within(panel).findByRole("button", { name: "Pages" }, { timeout: 5000 })).toBeInTheDocument();
 });
 
 it("Marketplaces : un module disponible s’installe depuis la fiche de son marketplace", async () => {
@@ -389,7 +411,7 @@ it("Module installé : en Automatique, une fonction changée attend l’accord ;
   const page = await openVersion(user);
   expect(within(page).getByText("v1.1.0 attend votre accord : fonction compter")).toBeVisible();
   await user.click(within(page).getByRole("button", { name: /Politique/ }));
-  await user.click(await screen.findByRole("option", { name: "Bloquée" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Bloquée" }));
   expect(calls).toContainEqual({
     command: "updatePolicy.set",
     args: { scope: "module", id: "factures", policy: "blocked" },
@@ -439,17 +461,15 @@ it("Skills : la version et la plage suivie ; une nouvelle version majeure demand
   );
 });
 
-/** Ouvre la page de création de Factures PDF, rubrique Version. */
+/** Ouvre le panneau de Factures PDF, rubrique Version dépliée. */
 async function openVersion(user: ReturnType<typeof userEvent.setup>) {
   useModulesPage.setState({ tab: "installed", opened: "factures" });
-  render(
-    <SocleProvider>
-      <ModulesView />
-    </SocleProvider>,
-  );
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 });
-  await user.click(within(nav).getByRole("button", { name: "Version" }));
-  return screen.getByRole("region", { name: "Version" });
+  useModulesDetail.setState({ open: true });
+  showCreation();
+  const panel = await screen.findByRole("complementary", { name: "Détail" }, { timeout: 5000 });
+  // La rubrique Version est repliée à l’ouverture.
+  await user.click(await within(panel).findByRole("button", { name: "Version" }, { timeout: 5000 }));
+  return within(panel).getByRole("region", { name: "Version" });
 }
 
 it("Installés : une nouvelle version majeure se signale dans la liste et attend l’accord", async () => {

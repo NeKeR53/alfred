@@ -1,7 +1,7 @@
 /**
  * Rubriques de création d’un module, pour qui le fabrique : ses pages, ses fonctions (avec leur provenance, leur
  * vérification, et les fonctions de son skill qu’il n’a pas reçues), ses automatisations, ses skills, ses données
- * d’exemple, sa version. `SettingsPage` dans le contenu de la page Création (`ModuleCreationPage`). L’usage (modèle,
+ * d’exemple, sa version. Elles vont en sections au panneau de détail du module (`ModuleDetail`). L’usage (modèle,
  * comptes, dossiers, mise en route) reste dans Réglages → Modules. Rien ici n’écrit dans le dossier d’un skill : le
  * donner à l’agent ou non est un réglage d’Alfred.
  */
@@ -17,8 +17,8 @@ import {
   Sparkles,
   Tag,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { type Action, type Setting, type SettingsCategory, SettingsPage, type SettingsSection } from "socle-ui";
+import { useEffect } from "react";
+import type { Action, Setting, SettingsCategory, SettingsSection } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
@@ -419,17 +419,4 @@ function useVersionSections(moduleId: string): SettingsSection[] {
       ],
     });
   return sections;
-}
-
-/** Les rubriques de création d’un module, dans le contenu (page de création, ou test). */
-export function ModuleCreationContent({ module }: { module: ModuleSummary }) {
-  const categories = useCreationCategories(module);
-  const [selected, setSelected] = useState("pages");
-  return (
-    <SettingsPage
-      groups={[{ id: "creation", categories }]}
-      selectedId={categories.some((category) => category.id === selected) ? selected : "pages"}
-      onSelectionChange={setSelected}
-    />
-  );
 }

@@ -213,6 +213,7 @@ export const modules = {
     toComplete: (count: number) => `${count} à compléter`,
   },
   creation: {
+    rowActions: (name: string) => `Actions de ${name}`,
     action: "Création…",
     title: (module: string) => `Création · ${module}`,
     pages: "Pages",

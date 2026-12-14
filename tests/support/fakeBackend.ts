@@ -904,9 +904,11 @@ export class FakeBackend {
     }),
     "python.envs": () => ({ uv: true, envs: [] }),
     "folders.list": () => [],
+    // Outils en ligne de commande d’un module (panneau du module, page des Réglages) : aucun déclaré.
+    "cli.list": () => [],
     "marketplace.refresh": () => [],
     "functions.call": (args) => this.functionResult(String(args.function), args.input),
-    // Vérification des fonctions (page de création d’un module) : aucune vérification écrite.
+    // Vérification des fonctions (panneau d’un module) : aucune vérification écrite.
     "functions.tests": () => ({ functions: [] }),
     // Requêtes des cadres : la coquille y joint l’identité du cadre, jamais celle que le message prétend.
     "frame.db.query": (args) => [{ demandeur: (args.subject as Json).reference, sql: args.sql }],

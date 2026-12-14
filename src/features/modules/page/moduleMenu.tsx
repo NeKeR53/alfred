@@ -1,5 +1,5 @@
 /**
- * Les actions d’un module, communes à sa ligne (Mes modules, Installés) et à sa page de création : publier, mettre à
+ * Les actions d’un module, communes à sa ligne (Mes modules, Installés) et à son panneau de détail : publier, mettre à
  * jour, fusionner, scinder, exporter, retirer… et les fenêtres qu’elles ouvrent. Le hook rend les actions et les
  * fenêtres ; l’écran qui l’utilise place les fenêtres une fois.
  */

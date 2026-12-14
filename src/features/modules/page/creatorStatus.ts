@@ -10,7 +10,9 @@
  * lecture en échec garde sa dernière valeur et dit son erreur ; deux lectures identiques en même temps n’en font qu’une.
  */
 import { create } from "zustand";
+import { messages } from "../../../i18n";
 import { invoke } from "../../../lib/native";
+import { notify } from "../../../shell/notifications";
 import { type FunctionTests, functionTestsApi } from "../../functions/tests";
 import { errorMessage } from "../api";
 
@@ -93,4 +95,17 @@ export async function runCheck(module: string): Promise<CheckState> {
   // check lance les tests de lecture : leur état a changé.
   void readCreatorStatus();
   return result;
+}
+
+/** Lance `check` sur un module et dit son résultat par une notification (carte du tableau de bord, panneau du module). */
+export async function launchCheck(module: { module: string; name: string }): Promise<void> {
+  const d = messages().modules.creator.dashboard;
+  const result = await runCheck(module.module);
+  if (result.running) return;
+  if ("error" in result) notify({ title: d.checkFailed(module.name), description: result.error, tone: "error" });
+  else
+    notify({
+      title: result.ok ? d.checkOk(module.name) : d.checkProblems(module.name),
+      tone: result.ok ? "success" : "warning",
+    });
 }

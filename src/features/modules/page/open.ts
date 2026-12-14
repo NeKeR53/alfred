@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { create } from "zustand";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
@@ -11,7 +12,7 @@ export type ModulesTab = "dashboard" | "installed" | "catalog" | "skills" | "acc
 
 interface ModulesPageState {
   tab: ModulesTab;
-  /** Module dont la page de création est ouverte, au centre, à la place de la liste. */
+  /** Module choisi : sa fiche de création est dans le panneau de détail, à côté de la liste. */
   opened: string | null;
   catalog: string | null;
   /** `space:<nom>` ou `local:<dossier>`. */
@@ -28,6 +29,12 @@ export const useModulesPage = create<ModulesPageState>(() => ({
   accounts: null,
 }));
 
+/**
+ * Fiche publiée par l’onglet ouvert, pour le panneau de détail de la coquille, et ouverture du panneau. Fermer le
+ * panneau garde le choix.
+ */
+export const useModulesDetail = create<{ detail: ReactNode; open: boolean }>(() => ({ detail: null, open: false }));
+
 /** L’onglet d’un module : « Installés » s’il vient d’un marketplace, sinon le tableau de bord. */
 export function tabOfModule(module: string): ModulesTab {
   const found = useModules.getState().overview?.find((candidate) => candidate.module === module);
@@ -35,7 +42,7 @@ export function tabOfModule(module: string): ModulesTab {
 }
 
 /**
- * Ouvre la page Création, sur un onglet ; `module` ouvre la page de création d’un module, `entry` la fiche d’un
+ * Ouvre la page Création, sur un onglet ; `module` ouvre la fiche d’un module dans le panneau, `entry` celle d’un
  * marketplace, d’un skill (`space:<nom>`) ou d’un compte. Un module s’ouvre toujours sur la page Création, même depuis
  * les Réglages : sa création n’y a pas sa place.
  */
@@ -63,9 +70,10 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
     return;
   }
   shell.setView({ kind: "modules" });
+  if (options.module) useModulesDetail.setState({ open: true });
 }
 
-/** Ferme la page de création : la liste de l’onglet revient telle quelle. */
+/** Oublie le module choisi : sa fiche quitte le panneau. */
 export function closeModule() {
   useModulesPage.setState({ opened: null });
 }

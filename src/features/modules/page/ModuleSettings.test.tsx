@@ -28,7 +28,7 @@ import { type Skill, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
-import { ModuleCreationContent } from "./ModuleCreation";
+import ModuleDetail from "./ModuleDetail";
 import { openModules, useModulesPage } from "./open";
 
 /**
@@ -248,6 +248,10 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
     overview: [
       {
         module: "reunions",
+        name: "Réunions",
+        version: "1.0.0",
+        origin: { kind: "local" },
+        publications: [],
         skills: ["presentation-interne"],
         skill: {
           name: "bonjour",
@@ -270,14 +274,13 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
     list: { space: [{ name: "bonjour", active: false, deliveredBy: "reunions" } as Skill], local: [] },
   });
   const module = (useShell.getState().snapshot as Snapshot).modules[0];
-  const { container } = renderWithSocle(<ModuleCreationContent module={module} />);
+  const { container } = renderWithSocle(<ModuleDetail moduleId={module.id} />);
   const dialog = container;
-  const nav = within(dialog).getByRole("navigation", { name: "Rubriques des réglages" });
 
   // Fonctions : chacune sur une ligne, avec sa provenance ; aucune page ne s’en sert, c’est dit sans bruit.
-  await user.click(within(nav).getByRole("button", { name: "Fonctions" }));
-  expect(await within(dialog).findByText("Skill bonjour")).toBeInTheDocument();
-  expect(within(dialog).getAllByText("Aucune page").length).toBe(2);
+  expect((await within(dialog).findAllByText(/Skill bonjour/)).length).toBeGreaterThan(0);
+  // (La rubrique Pages, vide, dit aussi « Aucune page. » : seules les lignes des fonctions comptent.)
+  expect(within(dialog).getAllByText(/· Aucune page ·/).length).toBe(2);
   // Les fonctions du skill que le module n’a pas reçues, avec la raison.
   expect(within(dialog).getByRole("heading", { name: "Pas reçues du skill bonjour" })).toBeInTheDocument();
   expect(within(dialog).getByText("Refusée")).toBeInTheDocument();
@@ -287,10 +290,12 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
   expect(within(dialog).queryByText("scripts/compter.py")).not.toBeInTheDocument();
 
   // Skills : celui du module, donné à l’agent ou non, puis les autres skills de ses pages.
-  await user.click(within(nav).getByRole("button", { name: "Skills" }));
   expect(await within(dialog).findByText("Pas donné à l’agent")).toBeInTheDocument();
   expect(within(dialog).getByText("Skill presentation-interne")).toBeInTheDocument();
-  await pressRowAction(user, "Skill bonjour", "Donner à l’agent");
+  const row = within(dialog).getByRole("row", { name: /^Skill bonjour/ });
+  await user.hover(row);
+  await user.click(within(row).getByRole("button", { name: "Actions de Skill bonjour", hidden: true }));
+  await user.click(await screen.findByRole("menuitem", { name: "Donner à l’agent" }));
   expect(calls).toEqual([{ name: "bonjour", active: true }]);
   expect(await within(dialog).findByText("Donné à l’agent")).toBeInTheDocument();
 });
@@ -481,7 +486,7 @@ it("l’autorisation de l’agent du module : imposée plus large, elle attend l
   expect(screen.getByText(/Vous avez accepté « Demander hors de ses dossiers »/)).toBeInTheDocument();
 });
 
-it("la page de création impose l’agent du module : l’autorisation part dans module.json", async () => {
+it("le panneau du module impose l’agent du module : l’autorisation part dans module.json", async () => {
   const user = userEvent.setup();
   const base = vi.mocked(invoke).getMockImplementation();
   vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
@@ -490,11 +495,11 @@ it("la page de création impose l’agent du module : l’autorisation part dans
     return base?.(command, args as never);
   });
   const module = (useShell.getState().snapshot as Snapshot).modules[0] as ModuleSummary;
-  renderWithSocle(<ModuleCreationContent module={module} />);
-  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
-  await user.click(within(nav).getByRole("button", { name: "Agent" }));
-  await user.click(await screen.findByRole("button", { name: /Autorisations/ }));
-  await user.click(await screen.findByRole("option", { name: "Toujours demander" }));
+  renderWithSocle(<ModuleDetail moduleId={module.id} />);
+  // La rubrique Agent est repliée à l’ouverture.
+  await user.click(await screen.findByRole("button", { name: /^Agent/ }));
+  await user.click(await screen.findByRole("button", { name: "Autorisations" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Toujours demander" }));
   await waitFor(() =>
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("moduleAgent.set", {
       module: module.id,

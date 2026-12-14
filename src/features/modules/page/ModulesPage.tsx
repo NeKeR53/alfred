@@ -1,16 +1,17 @@
 /**
  * Page Création, l’atelier du créateur : cinq onglets fixes dans la barre du haut (Tableau de bord des modules faits
- * ici, Installés, Skills, Comptes et clés, Marketplaces), le contenu de l’onglet au centre. Un module s’ouvre au
- * centre, sur sa page de création (`ModuleCreationPage`), sans panneau de détail ; un marketplace ou un skill garde sa
- * fiche dans le panneau de détail (recette « Liste et fiche »).
+ * ici, Installés, Skills, Comptes et clés, Marketplaces), le contenu de l’onglet au centre. Un module, un marketplace
+ * ou un skill choisi ouvre sa fiche dans le panneau de détail, à droite, et la liste reste à sa place (recette
+ * « Liste et fiche ») : un module ne s’ouvre jamais dans un onglet.
  */
 import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
-import { create } from "zustand";
 import { useT } from "../../../i18n";
 import { useShell } from "../../../shell/store";
 import { openModulesHook } from "../store";
-import { type ModulesTab, openModules, useModulesPage } from "./open";
+import { type ModulesTab, openModules, useModulesDetail, useModulesPage } from "./open";
+
+export { useModulesDetail };
 
 // Une notification (partage en échec) ouvre la fiche du module.
 openModulesHook.current = (module) => openModules({ module });
@@ -22,7 +23,6 @@ const TABS: ModulesTab[] = ["dashboard", "installed", "skills", "accounts", "cat
  * calcule. Il publie sa fiche ici, pour le panneau de détail de la coquille.
  */
 export const ModulesView = lazy(() => import("./ModulesView"));
-export const useModulesDetail = create<{ detail: ReactNode; open: boolean }>(() => ({ detail: null, open: false }));
 
 /**
  * La fiche publiée par l’onglet, lue ici seulement : quand elle change, seul ce composant se redessine. La coquille ne
@@ -33,9 +33,9 @@ function ModulesDetail() {
   return useModulesDetail((state) => state.detail);
 }
 
-/** Élément choisi de l’onglet, pour les onglets à fiche (marketplaces, dépendances, comptes). */
+/** Élément choisi de l’onglet : le module (tableau de bord, installés), ou l’élément des autres onglets. */
 const chosenOf = (state: ReturnType<typeof useModulesPage.getState>) =>
-  state.tab === "installed" || state.tab === "dashboard" ? null : state[state.tab];
+  state.tab === "installed" || state.tab === "dashboard" ? state.opened : state[state.tab];
 
 // Un élément choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
 useModulesPage.subscribe((state, previous) => {
@@ -53,7 +53,7 @@ export interface ModulesFrame {
   onDetailOpenChange: (open: boolean) => void;
 }
 
-/** Les onglets de la page, sans nombre : la page de création d’un module les reprend dans sa barre. */
+/** Les onglets de la page, sans nombre. */
 export function useModulesViews(): TabItem[] {
   const t = useT();
   const c = t.modules.creator.tabs;
