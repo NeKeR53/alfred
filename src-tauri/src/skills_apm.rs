@@ -193,7 +193,8 @@ fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
     }
     let program = PathBuf::from(path);
     if !program.is_file() {
-        return Err(AppError::new(format!("Aucun fichier à « {path} ». Donnez le chemin complet d’apm{}.", if cfg!(windows) { ".exe" } else { "" })));
+        let exe = if cfg!(windows) { ".exe" } else { "" };
+        return Err(AppError::new(format!("Aucun fichier à « {path} ». Donnez le chemin complet d’apm{exe}.")));
     }
     let mut command = Command::new(&program);
     command.arg("--version").env("NO_COLOR", "1");

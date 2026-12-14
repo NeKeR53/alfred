@@ -14,6 +14,7 @@ src/runtime/generated
 *.tsbuildinfo
 .scratch/
 *.config.d.ts
+reactCompiler*.d.ts
 .claude/
 
 # Modèle de la recherche par le sens : jamais dans le dépôt (l’utilisateur le télécharge dans Réglages → Général)

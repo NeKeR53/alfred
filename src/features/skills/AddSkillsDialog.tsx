@@ -204,7 +204,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       await useApm.getState().loadStatus();
       return { tone: "success", title: t.apmInstalled, text: t.apmInstalledText };
     });
-  const usePath = (event?: FormEvent) => {
+  const submitPath = (event?: FormEvent) => {
     event?.preventDefault();
     const path = apmPath.trim();
     if (!path) return;
@@ -272,7 +272,7 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
     body = (
       <Stack gap="md">
         <Text>{t.apmIntro}</Text>
-        <form onSubmit={usePath}>
+        <form onSubmit={submitPath}>
           <Stack gap="md">
             <TextInput
               label={t.apmPath}
