@@ -25,7 +25,7 @@ import { type Skill, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
-import { ModuleCreation } from "./ModuleCreation";
+import { ModuleCreationContent } from "./ModuleCreation";
 import { useModulesPage } from "./open";
 
 /**
@@ -266,8 +266,8 @@ it("la vue Création montre les fonctions, toutes celles du skill, et le skill q
     list: { space: [{ name: "bonjour", active: false, deliveredBy: "reunions" } as Skill], local: [] },
   });
   const module = (useShell.getState().snapshot as Snapshot).modules[0];
-  renderWithSocle(<ModuleCreation module={module} onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Création · Réunions" });
+  const { container } = renderWithSocle(<ModuleCreationContent module={module} />);
+  const dialog = container;
   const nav = within(dialog).getByRole("navigation", { name: "Rubriques des réglages" });
 
   // Fonctions : chacune sur une ligne, avec sa provenance ; aucune page ne s’en sert, c’est dit sans bruit.
@@ -351,15 +351,9 @@ it("les listes de Plugins sont dans les Réglages : une rubrique pleine par list
     expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
   // La liste de la page Plugins, sur toute la rubrique ; l’onglet suit la rubrique.
   const region = await screen.findByRole("region", { name: "Modules installés" });
-  await user.click(await within(region).findByText("CRM"));
   expect(useModulesPage.getState().tab).toBe("installed");
-  // Un clic ouvre la fiche du module, dans la zone de droite de la rubrique.
-  await waitFor(() => expect(useModulesPage.getState().installed).toBe("crm"));
-  expect(await screen.findByRole("region", { name: "Panneau de droite" })).toBeInTheDocument();
-  // La fiche ouvre la vue Création du module.
-  await user.click(await screen.findByRole("button", { name: "Création…" }));
-  const creation = await screen.findByRole("dialog", { name: "Création · CRM" });
-  await user.click(within(creation).getByRole("button", { name: "Fermer" }));
-  await user.click(within(nav).getByRole("button", { name: "Comptes et clés" }));
-  await waitFor(() => expect(useModulesPage.getState().tab).toBe("accounts"));
+  await user.click(await within(region).findByText("CRM"));
+  // Un clic ouvre la page de création du module, dans la page Plugins : elle n’a pas sa place dans les Réglages.
+  await waitFor(() => expect(useModulesPage.getState().opened).toBe("crm"));
+  expect(useShell.getState().view).toEqual({ kind: "modules" });
 });

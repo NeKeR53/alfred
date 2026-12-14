@@ -5,7 +5,7 @@ import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useInstalledTab } from "./page/InstalledTab";
+import { useModulesTab } from "./page/InstalledTab";
 import { useModulesPage } from "./page/open";
 import type { SplitPlan } from "./reorganize";
 import { renderWithSocle } from "./settingsHarness";
@@ -170,7 +170,7 @@ function desk() {
 }
 
 function Installed() {
-  const { main, detail } = useInstalledTab();
+  const { main, detail } = useModulesTab("all");
   return (
     <>
       {main}
@@ -179,18 +179,19 @@ function Installed() {
   );
 }
 
-/** Onglet Installés de la page Modules, la fiche de `module` ouverte. */
-async function renderInstalled(module: string, name: string) {
+/** Liste des modules de la page Plugins : le menu « … » de la ligne de `name`. */
+async function renderInstalled(_module: string, name: string) {
   resetModules();
-  useModulesPage.setState({ tab: "installed", installed: module });
+  useModulesPage.setState({ tab: "mine", opened: null });
   renderWithSocle(<Installed />);
   await act(() => useModules.getState().reload());
-  await screen.findByRole("group", { name: `Actions sur ${name}` });
+  await screen.findByRole("row", { name: new RegExp(name) });
 }
 
+/** Ouvre le menu « … » de la ligne du module. */
 async function openModuleMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const actions = screen.getByRole("group", { name: `Actions sur ${name}` });
-  await user.click(within(actions).getByRole("button", { name: "Plus d'actions" }));
+  const row = screen.getByRole("row", { name: new RegExp(name) });
+  await user.pointer({ keys: "[MouseRight]", target: within(row).getAllByRole("gridcell")[0] as HTMLElement });
 }
 
 beforeEach(() => useNotifications.getState().clear());

@@ -1,6 +1,7 @@
 /**
- * Plugins : Marketplaces liste les marketplaces seulement ; Modules et Skills listent aussi ce que les marketplaces
- * proposent, une ligne par élément. Un marketplace injoignable laisse les listes afficher ce qui est installé.
+ * Plugins : Marketplaces liste les marketplaces, et leurs modules s’installent depuis leur fiche ; Installés liste les
+ * modules venus d’un marketplace, et un clic ouvre leur page de création ; Dépendances liste les skills et ce que les
+ * marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,7 +27,8 @@ import { type UpdatePolicies, usePolicies } from "../../updates/policy";
 import { useModules } from "../store";
 import { useCatalogTab } from "./CatalogTab";
 import { useInstalledTab } from "./InstalledTab";
-import { useModulesPage } from "./open";
+import ModulesView from "./ModulesView";
+import { closeModule, useModulesPage } from "./open";
 import { useSkillsTab } from "./SkillsTab";
 
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
@@ -99,10 +101,33 @@ beforeEach(() => {
     local: [],
   };
   useShell.setState({
-    snapshot: { path: "/espace", modules: [], sections: [], functions: [], pages: [] } as never,
+    snapshot: {
+      path: "/espace",
+      modules: [
+        {
+          id: "factures",
+          name: "Factures PDF",
+          version: "1.0.0",
+          description: "",
+          readOnly: true,
+          origin: null,
+          hidden: false,
+          requires: [],
+          requiredBy: [],
+          pages: 0,
+          functions: 0,
+          clients: [],
+          webhooks: [],
+          schedules: [],
+        },
+      ],
+      sections: [],
+      functions: [],
+      pages: [],
+    } as never,
     view: { kind: "modules" },
   });
-  useModulesPage.setState({ tab: "installed", installed: null, catalog: null, skills: null });
+  useModulesPage.setState({ tab: "installed", opened: null, catalog: null, skills: null });
   useModules.setState({
     overview: [overview("factures", "Factures PDF")] as never,
     marketplaces: [equipe] as never,
@@ -166,35 +191,84 @@ it("Marketplaces liste les marketplaces seulement, de modules et de skills", asy
   expect(rows.join(" ")).not.toMatch(/Bonjour|pptx/);
 });
 
-it("Modules liste les installés et les disponibles ; un disponible s’installe par le parcours d’import", async () => {
+it("Installés liste les modules venus d’un marketplace ; un clic ouvre leur page de création", async () => {
   const user = userEvent.setup();
   show(useInstalledTab);
-  await screen.findByRole("grid", { name: /Modules/ });
-  const rows = gridRows(/Modules/);
-  expect(rows).toHaveLength(2);
-  expect(rows.find((row) => row.includes("Factures PDF"))).toMatch(/Actif/);
-  expect(rows.find((row) => row.includes("Bonjour"))).toMatch(/Marketplace Équipe.*Disponible/);
-  await user.click(screen.getByRole("row", { name: /Bonjour/ }));
+  await screen.findByRole("grid", { name: /Installés/ });
+  const rows = gridRows(/Installés/);
+  expect(rows).toEqual([expect.stringMatching(/Factures PDF.*Équipe.*1\.0\.0.*À jour.*Actif/)]);
+  expect(rows.join(" ")).not.toMatch(/Bonjour/);
+  await user.click(screen.getByRole("row", { name: /Factures PDF/ }));
+  expect(useModulesPage.getState().opened).toBe("factures");
+  // Pas de fiche à côté : le module s’ouvre au centre.
+  expect(within(screen.getByRole("complementary", { name: "Fiche" })).queryByRole("heading")).toBeNull();
+});
+
+it("un clic sur un module ouvre sa page de création au centre, à la place de la liste ; la fermer rend la liste", async () => {
+  const user = userEvent.setup();
+  render(
+    <SocleProvider>
+      <ModulesView />
+    </SocleProvider>,
+  );
+  await user.click(await screen.findByRole("row", { name: /Factures PDF/ }));
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  for (const label of ["Pages", "Fonctions", "Automatisations", "Skills", "Version"])
+    expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
+  expect(screen.queryByRole("grid", { name: /Installés/ })).toBeNull();
+  // Ni panneau Détail, ni bouton « Création… ».
+  expect(screen.queryByRole("button", { name: "Création…" })).toBeNull();
+  act(() => closeModule());
+  expect(await screen.findByRole("grid", { name: /Installés/ })).toBeInTheDocument();
+});
+
+it("la page de création s’affiche tout de suite quand la fiche des modules ne répond jamais", async () => {
+  useModules.setState({ overview: undefined, updates: [] });
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  useModulesPage.setState({ tab: "mine", opened: "factures" });
+  render(
+    <SocleProvider>
+      <ModulesView />
+    </SocleProvider>,
+  );
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  expect(within(nav).getByRole("button", { name: "Pages" })).toBeInTheDocument();
+});
+
+it("Marketplaces : un module disponible s’installe depuis la fiche de son marketplace", async () => {
+  const user = userEvent.setup();
+  useModulesPage.setState({ tab: "catalog", catalog: "modules:equipe" });
+  show(useCatalogTab);
   const sheet = screen.getByRole("complementary", { name: "Fiche" });
-  expect(await within(sheet).findByText("Livre le skill bonjour")).toBeVisible();
-  await user.click(within(sheet).getByRole("button", { name: "Installer" }));
+  const offer = await within(sheet).findByRole("row", { name: /Bonjour/ });
+  await user.hover(offer);
+  await user.click(within(offer).getByRole("button", { name: "Installer Bonjour", hidden: true }));
   expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
-  expect(screen.getByText(/Livre le skill bonjour\. Il rejoint les skills/)).toBeVisible();
+});
+
+it("Marketplaces : chaque marketplace donne son lien à partager", async () => {
+  const user = userEvent.setup();
+  useModulesPage.setState({ tab: "catalog" });
+  show(useCatalogTab);
+  const row = await screen.findByRole("row", { name: /Équipe/ });
+  await user.hover(row);
+  await user.click(within(row).getByRole("button", { name: "Copier le lien Équipe", hidden: true }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("https://git.example/equipe.git"));
 });
 
 it("un marketplace injoignable : Modules et Skills affichent quand même ce qui est installé", async () => {
   useModules.setState({ catalog: [] });
   useApm.setState({ marketplaces: undefined, marketplacesFailure: "outils est injoignable" });
   show(useInstalledTab);
-  await screen.findByRole("grid", { name: /Modules/ });
-  expect(gridRows(/Modules/)).toEqual([expect.stringContaining("Factures PDF")]);
+  await screen.findByRole("grid", { name: /Installés/ });
+  expect(gridRows(/Installés/)).toEqual([expect.stringContaining("Factures PDF")]);
 });
 
 it("Skills liste installés et disponibles ; activer un disponible l’installe par APM, puis l’active", async () => {
   useModulesPage.setState({ tab: "skills" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Skills/ });
-  const rows = gridRows(/Skills/);
+  await screen.findByRole("grid", { name: /Dépendances/ });
+  const rows = gridRows(/Dépendances/);
   expect(rows).toHaveLength(2);
   expect(rows.find((row) => row.includes("pptx"))).toMatch(/APM · outils/);
   skills = {
@@ -213,7 +287,7 @@ it("refusé par le scan : rien n’est activé, et le skill reste disponible", a
   };
   useModulesPage.setState({ tab: "skills" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Skills/ });
+  await screen.findByRole("grid", { name: /Dépendances/ });
   await userEvent.setup().click(screen.getByRole("switch", { name: "Activer pptx" }));
   await waitFor(() => expect(calls.map((call) => call.command)).toContain("skillsApm.install"));
   await act(async () => undefined);
@@ -264,8 +338,8 @@ it("Skills : un skill reprend la politique de son marketplace, ou a la sienne ; 
   });
   useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Skills/ });
-  expect(gridRows(/Skills/).find((row) => row.includes("xlsx"))).toMatch(/Version bloquée/);
+  await screen.findByRole("grid", { name: /Dépendances/ });
+  expect(gridRows(/Dépendances/).find((row) => row.includes("xlsx"))).toMatch(/Version bloquée/);
   const sheet = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(sheet).findByText("Comme le marketplace (automatique)")).toBeVisible();
   expect(within(sheet).getByText(/non appliquée \(bloquée\)/)).toBeVisible();
@@ -277,7 +351,7 @@ it("Skills : un skill reprend la politique de son marketplace, ou a la sienne ; 
   expect(await within(sheet).findByText("Bloquée")).toBeVisible();
 });
 
-it("Modules : en Automatique, une fonction changée attend l’accord ; Bloquée se choisit dans la fiche", async () => {
+it("Module installé : en Automatique, une fonction changée attend l’accord ; Bloquée se choisit dans sa page", async () => {
   const user = userEvent.setup();
   useModules.setState({
     updates: [
@@ -312,17 +386,15 @@ it("Modules : en Automatique, une fonction changée attend l’accord ; Bloquée
       },
     ] as never,
   });
-  useModulesPage.setState({ tab: "installed", installed: "factures" });
-  show(useInstalledTab);
-  const sheet = screen.getByRole("complementary", { name: "Fiche" });
-  expect(await within(sheet).findByText("Comme le marketplace (automatique)")).toBeVisible();
-  expect(within(sheet).getByText("v1.1.0 attend votre accord : fonction compter")).toBeVisible();
-  await choosePolicy(user, "Factures PDF", "Bloquée");
+  const page = await openVersion(user);
+  expect(within(page).getByText("v1.1.0 attend votre accord : fonction compter")).toBeVisible();
+  await user.click(within(page).getByRole("button", { name: /Politique/ }));
+  await user.click(await screen.findByRole("option", { name: "Bloquée" }));
   expect(calls).toContainEqual({
     command: "updatePolicy.set",
     args: { scope: "module", id: "factures", policy: "blocked" },
   });
-  expect(await within(sheet).findByText("v1.1.0 existe, non appliquée (bloquée)")).toBeVisible();
+  expect(await within(page).findByText("v1.1.0 existe, non appliquée (bloquée)")).toBeVisible();
 });
 
 it("Skills : la version et la plage suivie ; une nouvelle version majeure demande l’accord, même en Automatique", async () => {
@@ -352,8 +424,8 @@ it("Skills : la version et la plage suivie ; une nouvelle version majeure demand
   });
   useModulesPage.setState({ tab: "skills", skills: "space:xlsx" });
   show(useSkillsTab);
-  await screen.findByRole("grid", { name: /Skills/ });
-  expect(gridRows(/Skills/).find((row) => row.includes("xlsx"))).toMatch(/1\.1\.0.*Majeure 2\.0\.0/);
+  await screen.findByRole("grid", { name: /Dépendances/ });
+  expect(gridRows(/Dépendances/).find((row) => row.includes("xlsx"))).toMatch(/1\.1\.0.*Majeure 2\.0\.0/);
   const sheet = screen.getByRole("complementary", { name: "Fiche" });
   expect(await within(sheet).findByText(/\^1\.1\.0 : versions 1\.x/)).toBeVisible();
   expect(
@@ -367,7 +439,20 @@ it("Skills : la version et la plage suivie ; une nouvelle version majeure demand
   );
 });
 
-it("Modules : une nouvelle version majeure se signale dans la liste et attend l’accord", async () => {
+/** Ouvre la page de création de Factures PDF, rubrique Version. */
+async function openVersion(user: ReturnType<typeof userEvent.setup>) {
+  useModulesPage.setState({ tab: "installed", opened: "factures" });
+  render(
+    <SocleProvider>
+      <ModulesView />
+    </SocleProvider>,
+  );
+  const nav = await screen.findByRole("navigation", { name: "Rubriques des réglages" });
+  await user.click(within(nav).getByRole("button", { name: "Version" }));
+  return screen.getByRole("region", { name: "Version" });
+}
+
+it("Installés : une nouvelle version majeure se signale dans la liste et attend l’accord", async () => {
   useModules.setState({
     overview: [
       { ...overview("factures", "Factures PDF"), status: { label: "Majeure 2.0.0", tone: "warning" } },
@@ -399,11 +484,14 @@ it("Modules : une nouvelle version majeure se signale dans la liste et attend l�
       },
     ] as never,
   });
-  useModulesPage.setState({ tab: "installed", installed: "factures" });
-  show(useInstalledTab);
-  await screen.findByRole("grid", { name: /Modules/ });
-  expect(gridRows(/Modules/).find((row) => row.includes("Factures PDF"))).toMatch(/Majeure 2\.0\.0/);
-  const sheet = screen.getByRole("complementary", { name: "Fiche" });
-  expect(await within(sheet).findByText("v2.0.0, nouvelle version majeure : attend votre accord")).toBeVisible();
-  expect(within(sheet).getByText(/Versions 1\.x ; une nouvelle version majeure demande votre accord/)).toBeVisible();
+  const user = userEvent.setup();
+  const view = show(useInstalledTab);
+  await screen.findByRole("grid", { name: /Installés/ });
+  expect(gridRows(/Installés/).find((row) => row.includes("Factures PDF"))).toMatch(
+    /v2\.0\.0 disponible.*Majeure 2\.0\.0/,
+  );
+  view.unmount();
+  const page = await openVersion(user);
+  expect(within(page).getByText("v2.0.0, nouvelle version majeure : attend votre accord")).toBeVisible();
+  expect(within(page).getByText(/Versions 1\.x ; une nouvelle version majeure demande votre accord/)).toBeVisible();
 });

@@ -98,25 +98,25 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Page en cours de création")).toBeVisible();
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
-  // La page Plugins, au pied de la barre latérale : quatre onglets fixes, une liste, une fiche.
+  // La page Plugins, au pied de la barre latérale : quatre onglets fixes ; un module s’ouvre au centre, sans fiche.
   await user.click(within(footer).getByRole("row", { name: "Plugins" }));
   // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
-  expect(await screen.findByRole("heading", { name: "Modules" }, { timeout: 5000 })).toBeVisible();
-  // Rien de choisi : le panneau est fermé. Un clic sur un module ouvre sa fiche, sans autre geste ; fermé, le
-  // panneau se rouvre au module suivant.
-  expect(screen.getByRole("button", { name: /panneau de droite/i, pressed: false })).toBeVisible();
-  const installed = screen.getByRole("grid", { name: /^Modules/ });
-  const [first, second] = within(installed).getAllByRole("row").slice(1);
-  await user.click(first);
-  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /panneau de droite/i, pressed: true }));
-  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: false })).toBeVisible();
-  await user.click(second);
-  expect(await screen.findByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Mes modules" }, { timeout: 5000 })).toBeVisible();
+  for (const tab of ["Mes modules", "Installés", "Marketplaces", "Dépendances"])
+    expect(screen.getByRole("tab", { name: tab })).toBeVisible();
+  const mine = screen.getByRole("grid", { name: /^Mes modules/ });
+  const [first] = within(mine).getAllByRole("row").slice(1);
+  await user.click(first as HTMLElement);
+  // Sa page de création prend la place de la liste ; le module devient une vue fermable de la barre.
+  expect(
+    await screen.findByRole("navigation", { name: "Rubriques des réglages" }, { timeout: 5000 }),
+  ).toBeVisible();
+  expect(screen.queryByRole("grid", { name: /^Mes modules/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /panneau de droite/i })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
   expect(await screen.findByText("Aucun marketplace")).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Comptes et clés" }));
-  expect(await screen.findByRole("heading", { name: "Comptes et clés" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Dépendances" }));
+  expect(await screen.findByRole("heading", { name: "Dépendances" })).toBeVisible();
 
   // Retour à la page Agent, puis les Réglages : une fenêtre par-dessus l’app, rubriques dans sa barre latérale.
   await user.click(within(footer).getByRole("row", { name: "Agent" }));

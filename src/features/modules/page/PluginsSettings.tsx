@@ -23,6 +23,6 @@ export function PluginsRubric({ tab }: { tab: ModulesTab }) {
     detail,
     isOpen: open,
     onOpenChange: (next) => useModulesDetail.setState({ open: next }),
-    children: <ModulesView />,
+    children: <ModulesView inSettings />,
   });
 }

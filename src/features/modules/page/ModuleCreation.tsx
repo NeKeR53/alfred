@@ -1,20 +1,21 @@
 /**
- * Vue « Création » d’un module, pour qui le fabrique : ouverte depuis sa fiche (Plugins → Modules, ou la même fiche
- * dans Réglages). `SettingsPage` dans un `Modal` `xl` (D-015), une rubrique par sujet : ses pages, ses fonctions (avec
- * leur provenance, leur vérification, et les fonctions de son skill qu’il n’a pas reçues), ses automatisations, ses
- * skills, ses données d’exemple. L’usage (modèle, comptes, dossiers, mise en route) reste dans Réglages → Modules.
- * Rien ici n’écrit dans le dossier d’un skill : le donner à l’agent ou non est un réglage d’Alfred.
+ * Rubriques de création d’un module, pour qui le fabrique : ses pages, ses fonctions (avec leur provenance, leur
+ * vérification, et les fonctions de son skill qu’il n’a pas reçues), ses automatisations, ses skills, ses données
+ * d’exemple, sa version. `SettingsPage` dans le contenu de la page Plugins (`ModuleCreationPage`). L’usage (modèle,
+ * comptes, dossiers, mise en route) reste dans Réglages → Modules. Rien ici n’écrit dans le dossier d’un skill : le
+ * donner à l’agent ou non est un réglage d’Alfred.
  */
-import { Activity, BookOpen, Clock, Database, FileText, FunctionSquare, Sparkles } from "lucide-react";
+import { Activity, BookOpen, Clock, Database, FileText, FunctionSquare, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Action, Modal, type Setting, type SettingsCategory, SettingsPage, type SettingsSection } from "socle-ui";
-import { type AlfredMessages, useT } from "../../../i18n";
+import { type Action, type Setting, type SettingsCategory, SettingsPage, type SettingsSection } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
 import { openActivity } from "../../activity/open";
 import { useSkills } from "../../skills/store";
+import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
-import { type SkillFunctionEntry, useModules } from "../store";
+import { moduleActions, type SkillFunctionEntry, useModules } from "../store";
 import { useModuleContent } from "./ModuleSettings";
 import { openModules } from "./open";
 
@@ -163,7 +164,7 @@ function useSkillsSection(moduleId: string): SettingsSection {
 }
 
 /** Rubriques de la vue Création, avec leurs sections ; l’édition d’un compte prend la rubrique Pages. */
-function useCreationCategories(module: ModuleSummary): SettingsCategory[] {
+export function useCreationCategories(module: ModuleSummary): SettingsCategory[] {
   const t = useT();
   const c = t.modules.creation;
   const content = useModuleContent(module.id);
@@ -178,6 +179,7 @@ function useCreationCategories(module: ModuleSummary): SettingsCategory[] {
   const leftovers = skill ? skillLeftovers(t, skill) : null;
   const functions = [...of((id) => id.startsWith("functions:")), ...(leftovers ? [leftovers] : [])];
   const examples = of((id) => id === "examples");
+  const version = useVersionSections(module.id);
   // Une section qui porte le nom de sa rubrique ne le répète pas.
   const untitled = (sections: SettingsSection[], label: string) =>
     sections.map((section) => (section.title === label ? { ...section, title: undefined } : section));
@@ -204,28 +206,164 @@ function useCreationCategories(module: ModuleSummary): SettingsCategory[] {
     ...(examples.length
       ? [{ id: "examples", label: c.examples, icon: <Database {...icon} />, sections: examples }]
       : []),
+    ...(version.length
+      ? [{ id: "version", label: t.modules.creator.version, icon: <Tag {...icon} />, sections: version }]
+      : []),
   ];
 }
 
-/** Vue Création d’un module : se monte à l’ouverture, se démonte à la fermeture. */
-export function ModuleCreation({ module, onClose }: { module: ModuleSummary; onClose: () => void }) {
+/** Change la politique d’un module : effet immédiat dans la liste des mises à jour, retour si le cœur refuse. */
+async function setModulePolicy(module: string, next: UpdatePolicy | null) {
+  const patch = (own: UpdatePolicy | null | undefined) =>
+    useModules.setState((state) => ({
+      updates: state.updates.map((update) =>
+        update.module === module
+          ? { ...update, ownPolicy: own, policy: own ?? update.inheritedPolicy, pinned: own === "blocked" }
+          : update,
+      ),
+    }));
+  const before = useModules.getState().updates.find((update) => update.module === module)?.ownPolicy;
+  patch(next);
+  if (!(await usePolicies.getState().set({ scope: "module", id: module }, next))) {
+    patch(before);
+    throw new Error(messages().modules.accounts.actionFailed);
+  }
+}
+
+const INHERIT = "inherit";
+
+/**
+ * Rubrique Version : pour un module installé, sa politique de mise à jour et ce qui attend ; pour un module fait ici,
+ * où il est publié et le dépôt de son équipe. Lue dans la fiche des modules et la réponse groupée des mises à jour.
+ */
+function useVersionSections(moduleId: string): SettingsSection[] {
   const t = useT();
+  const m = t.modules.installed;
+  const c = t.modules.creator;
+  const module = useModules((state) => state.overview?.find((candidate) => candidate.module === moduleId));
+  const update = useModules((state) => state.updates.find((candidate) => candidate.module === moduleId));
+  if (!module) return [];
+  const failed = (title: string) => (failure: unknown) =>
+    notify({ title, description: errorMessage(failure), tone: "error" });
+  const sections: SettingsSection[] = [];
+  if (module.origin?.kind === "marketplace") {
+    const [major, minor] = (update?.current ?? module.version).split(".");
+    const line = major === "0" ? `0.${minor}` : (major ?? "");
+    const inherited = update?.inheritedPolicy ?? "manual";
+    const waiting =
+      !update?.available || update.blocked
+        ? null
+        : update.pinned
+          ? m.held(update.available)
+          : update.major
+            ? m.majorApproval(
+                update.available,
+                (update.approval ?? []).filter((reason) => !reason.startsWith("nouvelle version majeure")).join(", "),
+              )
+            : update.policy === "auto" && update.approval?.length
+              ? m.approval(update.available, update.approval.join(", "))
+              : c.available(update.available);
+    sections.push({
+      id: "version",
+      settings: [
+        { id: "current", type: "info", label: c.version, value: `v${module.version} · ${module.origin.name ?? ""}` },
+        {
+          id: "update-policy",
+          type: "select",
+          label: t.updates.policy,
+          value: update?.ownPolicy ?? INHERIT,
+          options: [
+            { id: INHERIT, label: t.updates.likeMarketplace(t.updates.policies[inherited]) },
+            ...POLICIES.map((policy) => ({ id: policy, label: t.updates.policies[policy] })),
+          ],
+          onChange: (id) => setModulePolicy(moduleId, id === INHERIT ? null : (id as UpdatePolicy)),
+        },
+        {
+          id: "range",
+          type: "info",
+          label: t.modules.skillsTab.follows,
+          value: update?.policy === "blocked" ? m.exactVersion(module.version) : m.majorLine(line),
+        },
+        ...(waiting ? [{ id: "waiting", type: "info" as const, label: c.update, value: waiting }] : []),
+        ...(module.update?.blocked
+          ? [
+              {
+                id: "blocked",
+                type: "info" as const,
+                label: c.update,
+                value: m.blocked(module.update.available ?? "", module.update.blocked),
+              },
+            ]
+          : []),
+        ...(module.update?.sourceMissing
+          ? [{ id: "source", type: "info" as const, label: c.marketplace, value: m.sourceMissing }]
+          : []),
+      ],
+    });
+  } else {
+    sections.push({
+      id: "publications",
+      title: c.publishedOn,
+      emptyMessage: c.notPublished,
+      settings: (module.publications ?? []).map((publication, index) => ({
+        id: `publication-${index}`,
+        type: "item" as const,
+        label: publication.marketplaceName,
+        code: `v${publication.version}`,
+        tags: publication.modified ? [{ label: t.modules.skillsTab.kept, tone: "warning" as const }] : [],
+      })),
+    });
+  }
+  const share = module.share;
+  if (share)
+    sections.push({
+      id: "share",
+      title: c.team,
+      statusColumn: true,
+      settings: [
+        {
+          id: "repository",
+          type: "item",
+          label: share.url ?? m.shareStates.unlinked,
+          description: [share.lastError, ...share.problems].filter(Boolean).join(" ") || undefined,
+          tags: [
+            !share.linked
+              ? { label: m.shareStates.unlinked, tone: "neutral" as const }
+              : share.lastError
+                ? { label: m.shareStates.failed, tone: "danger" as const }
+                : { label: m.shareStates.shared, tone: "success" as const },
+          ],
+          actions: share.linked
+            ? [
+                {
+                  id: "run",
+                  label: m.syncNow,
+                  icon: <RefreshCw {...icon} />,
+                  onPress: () => moduleActions.shareRun(moduleId).catch(failed(m.syncFailed)),
+                },
+                {
+                  id: "unlink",
+                  label: m.unlink,
+                  confirm: { title: m.unlinkTitle(module.name), message: m.unlinkHint, confirmLabel: m.unlinkConfirm },
+                  onPress: () => moduleActions.shareUnlink(moduleId).catch(failed(m.unlinkFailed)),
+                },
+              ]
+            : [],
+        },
+      ],
+    });
+  return sections;
+}
+
+/** Les rubriques de création d’un module, dans le contenu (page de création, ou test). */
+export function ModuleCreationContent({ module }: { module: ModuleSummary }) {
   const categories = useCreationCategories(module);
   const [selected, setSelected] = useState("pages");
   return (
-    <Modal
-      isOpen
-      size="xl"
-      title={t.modules.creation.title(module.name)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <SettingsPage
-        groups={[{ id: "creation", categories }]}
-        selectedId={categories.some((category) => category.id === selected) ? selected : "pages"}
-        onSelectionChange={setSelected}
-      />
-    </Modal>
+    <SettingsPage
+      groups={[{ id: "creation", categories }]}
+      selectedId={categories.some((category) => category.id === selected) ? selected : "pages"}
+      onSelectionChange={setSelected}
+    />
   );
 }

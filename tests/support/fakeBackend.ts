@@ -885,6 +885,8 @@ export class FakeBackend {
     "folders.list": () => [],
     "marketplace.refresh": () => [],
     "functions.call": (args) => this.functionResult(String(args.function), args.input),
+    // Vérification des fonctions (page de création d’un module) : aucune vérification écrite.
+    "functions.tests": () => ({ functions: [] }),
     // Requêtes des cadres : la coquille y joint l’identité du cadre, jamais celle que le message prétend.
     "frame.db.query": (args) => [{ demandeur: (args.subject as Json).reference, sql: args.sql }],
     "frame.db.execute": () => ({ changes: 1, lastInsertId: 1 }),

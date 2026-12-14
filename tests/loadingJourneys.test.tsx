@@ -113,7 +113,8 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
 
   // Plugins → Modules : ce que le cœur sait, sans attendre les marketplaces ni Python.
   await user.click(footer().getByRole("row", { name: "Plugins" }));
-  expect(await screen.findByRole("tab", { name: "Modules (2)" })).toBeVisible();
+  expect(await screen.findByRole("tab", { name: "Mes modules" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Mes modules" })).toBeVisible();
   expect(useModules.getState().accounts).toBeDefined();
   expect(useModules.getState().checking).toBe(true);
 

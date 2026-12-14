@@ -1,14 +1,14 @@
 /**
- * Onglet Marketplaces de la page Plugins, le dernier : les marketplaces eux-mêmes, une ligne chacun, qu’ils proposent
- * des modules (dépôt git d’Alfred) ou des skills (marketplace de skills d’APM). Rien d’autre : les modules
- * disponibles sont dans Modules, les skills disponibles dans Skills. On y ajoute un marketplace (choix du type,
- * parcours guidé existant), on les synchronise, on en retire un.
+ * Onglet Marketplaces de la page Plugins : les marketplaces branchés, une ligne chacun, qu’ils proposent des modules
+ * (dépôt git d’Alfred) ou des skills (marketplace de skills d’APM), avec leur lien à partager. Leurs modules
+ * s’installent depuis leur fiche. On y ajoute un marketplace (choix du type, parcours guidé existant), on les
+ * synchronise, on en retire un.
  *
  * Chemin de chargement : les marketplaces de modules viennent du store des modules (lecture locale), leurs nombres de
  * modules du catalogue (lu à la première ouverture) ; ceux de skills du cache d’APM. Chaque source s’affiche dès
  * qu’elle arrive ; un marketplace injoignable garde sa ligne, avec son erreur.
  */
-import { RefreshCw, Trash2 } from "lucide-react";
+import { Download, Link2, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
@@ -19,7 +19,8 @@ import { apmApi, startApm, useApm } from "../../skills/apm";
 import { marketplacePolicy, startPolicies, usePolicies } from "../../updates/policy";
 import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
-import { useModules } from "../store";
+import { type CatalogEntry, useModules } from "../store";
+import { InstallFlow } from "./available";
 import { AddMarketplaceDialog } from "./dialogs";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
@@ -38,6 +39,8 @@ interface Row {
   state: "linked" | "unreachable";
   error: string | null;
   items: string[];
+  /** Modules du marketplace pas encore dans l’espace : ils s’installent depuis sa fiche. */
+  offers: CatalogEntry[];
   [key: string]: unknown;
 }
 
@@ -98,6 +101,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const apmInstalled = useApm((state) => state.status?.installed);
   const skillMarkets = useApm((state) => state.marketplaces);
   const [adding, setAdding] = useState<Kind | null>(null);
+  const [installing, setInstalling] = useState<CatalogEntry | null>(null);
 
   const policies = usePolicies((state) => state.policies);
   useEffect(() => startApm(), []);
@@ -126,6 +130,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               state: market.error ? "unreachable" : "linked",
               error: market.error ?? null,
               items: (modules ?? []).map((entry) => entry.module.name || entry.module.id),
+              offers: (modules ?? []).filter((entry) => !entry.module.installed && !entry.module.own),
             };
           }),
           ...(skillMarkets ?? []).map((market): Row => {
@@ -140,6 +145,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               state: market.error ? "unreachable" : "linked",
               error: market.error ?? null,
               items: skills,
+              offers: [],
             };
           }),
         ];
@@ -168,7 +174,23 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       search={{ label: t.modules.marketplaces.search }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ catalog: row?.id ?? null })}
-      rowActions={(row) => [removeAction(t, row)]}
+      rowActions={(row) => [
+        // Le menu d’une ligne de tableau ne connaît pas `kind: "copy"` : la copie se fait ici, et un toast la dit.
+        ...(row.address
+          ? [
+              {
+                id: "copy",
+                label: t.modules.creator.copyLink,
+                icon: <Link2 {...icon} />,
+                onPress: () =>
+                  navigator.clipboard
+                    .writeText(row.address)
+                    .then(() => notify({ title: t.modules.creator.linkCopied, tone: "success" })),
+              },
+            ]
+          : []),
+        removeAction(t, row),
+      ]}
       actions={[
         {
           id: "add-modules",
@@ -238,10 +260,28 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
           : row.type === "Modules"
             ? t.modules.marketplaces.noModule
             : t.modules.marketplaces.noSkill,
-      defaultCollapsed: true,
+      defaultCollapsed: row.offers.length === 0,
       content: shortList(
         t.modules.marketplaces.kinds[row.type],
         row.items.map((item) => ({ id: item, title: item })),
+        row.offers.length
+          ? (item) => {
+              const entry = row.offers.find((offer) => (offer.module.name || offer.module.id) === item.id);
+              return entry
+                ? [
+                    {
+                      id: "install",
+                      label: t.modules.creator.install(item.id),
+                      icon: <Download {...icon} />,
+                      disabledReason:
+                        entry.module.blocked ??
+                        (entry.module.conflict || entry.module.error ? t.modules.installed.cannotInstall : undefined),
+                      onPress: () => setInstalling(entry),
+                    },
+                  ]
+                : [];
+            }
+          : undefined,
       ),
     },
   ];
@@ -263,7 +303,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               },
               { id: "sync", label: t.modules.marketplaces.sync, icon: <RefreshCw {...icon} />, onPress: synchronize },
               ...(row.address
-                ? [{ id: "copy", label: t.modules.marketplaces.copy, kind: "copy" as const, copyValue: row.address }]
+                ? [{ id: "copy", label: t.modules.creator.copyLink, kind: "copy" as const, copyValue: row.address }]
                 : []),
               removeAction(t, row),
             ],
@@ -279,6 +319,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       )}
       {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
       {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
+      {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
     </>
   );
   return { main, detail };
