@@ -1,4 +1,42 @@
 import type { journal as reference } from "../fr/journal";
 
 /** Libellés de la rubrique `journal` en allemand. Mêmes clés et arguments que `../fr/journal.ts`. */
-export const journal: typeof reference = {};
+export const journal: typeof reference = {
+  kinds: {
+    all: "Alle Quellen",
+    function: "Funktionen",
+    webhook: "Webhooks",
+    client: "Clients",
+    ai: "KI",
+    schedule: "Zeitplanung",
+    automation: "Automatisierungen",
+    job: "Hintergrundaufgaben",
+    sync: "Teamfreigabe",
+    python: "Python",
+    git: "Git",
+    module: "Module",
+    event: "Ereignisse",
+    command: "Befehle",
+    agent: "Agenten",
+    log: "Meldungen",
+  },
+  kind: {
+    function: "Funktion",
+    webhook: "Webhook",
+    client: "Client",
+    ai: "KI",
+    schedule: "Zeitplanung",
+    automation: "Automatisierung",
+    job: "Hintergrundaufgabe",
+    event: "Ereignis",
+    command: "Befehl",
+    agent: "Agent",
+    module: "Modul",
+    sync: "Freigabe",
+    python: "Python",
+    git: "Git",
+    log: "Meldung",
+  },
+  failed: "Fehlgeschlagen",
+  succeeded: "Erfolgreich",
+};

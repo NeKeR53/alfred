@@ -5,6 +5,7 @@
  * quand son état change (recette « Tableau de suivi »).
  */
 import type { StatusTone } from "socle-ui";
+import { type AlfredMessages, messages } from "../../i18n";
 import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
 import type { Automation } from "../automations/model";
@@ -18,23 +19,22 @@ import type { SyncStatus } from "../teamSync/store";
 export type TrackKind = "automation" | "state" | "job" | "sync" | "script";
 export type TrackStatus = "ok" | "fail" | "run" | "review" | "paused" | "waiting" | "idle";
 
-export const STATUS: Record<TrackStatus, { label: string; tone: StatusTone }> = {
-  ok: { label: "Réussie", tone: "success" },
-  fail: { label: "En échec", tone: "danger" },
-  run: { label: "En cours", tone: "info" },
-  review: { label: "À valider", tone: "warning" },
-  paused: { label: "En pause", tone: "neutral" },
-  waiting: { label: "Planifiée", tone: "pending" },
-  idle: { label: "Jamais lancée", tone: "neutral" },
+const TONES: Record<TrackStatus, StatusTone> = {
+  ok: "success",
+  fail: "danger",
+  run: "info",
+  review: "warning",
+  paused: "neutral",
+  waiting: "pending",
+  idle: "neutral",
 };
 
-export const KIND_LABEL: Record<TrackKind, string> = {
-  automation: "Automatisation",
-  state: "État rafraîchi",
-  job: "Tâche de fond",
-  sync: "Partage en équipe",
-  script: "Script à valider",
-};
+/** Le mot et le ton d’un état, dans la langue de l’interface. */
+export function statusOf(status: TrackStatus): { label: string; tone: StatusTone } {
+  return { label: messages().activity.status[status], tone: TONES[status] };
+}
+
+type Labels = AlfredMessages["activity"];
 
 export interface Tracked {
   key: string;
@@ -84,13 +84,18 @@ function durationsOf(runs: RecentRuns | undefined, kind: string, subject: string
   return values.length > 0 ? values : undefined;
 }
 
-function automationItem(automation: Automation, sources: TrackSources, moduleName: (id: string) => string): Tracked {
-  const where = automation.module ? moduleName(automation.module) : "Espace";
+function automationItem(
+  automation: Automation,
+  sources: TrackSources,
+  moduleName: (id: string) => string,
+  t: Labels,
+): Tracked {
+  const where = automation.module ? moduleName(automation.module) : t.space;
   const base = {
     key: automation.key,
     kind: "automation" as const,
     title: automation.name,
-    description: `${KIND_LABEL.automation} · ${where} · ${automation.trigger}`,
+    description: `${t.kinds.automation} · ${where} · ${automation.trigger}`,
     module: automation.module,
     at: time(automation.lastRunAt),
     journal: automation.journal,
@@ -105,10 +110,10 @@ function automationItem(automation: Automation, sources: TrackSources, moduleNam
       note: automation.source ? validationMessage(automation.source) : automation.action,
     };
   if (automation.status === "invalid")
-    return { ...base, status: "fail", error: automation.problem ?? "Sa déclaration est invalide : elle ne part pas." };
+    return { ...base, status: "fail", error: automation.problem ?? t.invalidDeclaration };
   if (automation.running) return { ...base, status: "run", progress: null };
   if (automation.lastStatus === "error")
-    return { ...base, status: "fail", error: automation.lastError ?? "Le dernier passage a échoué." };
+    return { ...base, status: "fail", error: automation.lastError ?? t.lastRunFailed };
   if (automation.status === "paused") return { ...base, status: "paused", note: automation.problem ?? undefined };
   if (automation.lastStatus === "ok") return { ...base, status: "ok", note: automation.problem ?? undefined };
   if (automation.nextRunAt)
@@ -116,37 +121,38 @@ function automationItem(automation: Automation, sources: TrackSources, moduleNam
   return { ...base, status: "idle", note: automation.problem ?? undefined };
 }
 
-function refresherItem(refresher: Refresher, moduleName: (id: string) => string): Tracked {
+function refresherItem(refresher: Refresher, moduleName: (id: string) => string, t: Labels): Tracked {
   const module = refresher.state.includes("/") ? (refresher.state.split("/")[0] ?? null) : null;
-  const rhythm = refresher.every ? `toutes les ${duration(refresher.every)}` : "à la demande";
+  const rhythm = refresher.every ? t.every(duration(refresher.every)) : t.onDemand;
   const subscribers = refresher.subscribers.length;
   const base = {
     key: `state:${refresher.key}`,
     kind: "state" as const,
     title: `${refresher.description || refresher.state}${refresher.instance ? ` · ${refresher.instance}` : ""}`,
-    description: `${KIND_LABEL.state} · ${module ? moduleName(module) : refresher.state} · ${rhythm}`,
+    description: `${t.kinds.state} · ${module ? moduleName(module) : refresher.state} · ${rhythm}`,
     module,
     at: refresher.lastRunAt ?? refresher.checkedAt ?? null,
     refresher,
   };
   if (refresher.running) return { ...base, status: "run", progress: null };
   if (refresher.lastError) return { ...base, status: "fail", error: refresher.lastError };
-  const note = `Suivi par ${subscribers === 1 ? (refresher.subscribers[0] ?? "un abonné") : `${subscribers} abonnés`}${refresher.maxAge ? ` · relu au-delà de ${duration(refresher.maxAge)}` : ""}.`;
+  const who = subscribers === 1 ? (refresher.subscribers[0] ?? t.oneSubscriber) : t.subscribers(subscribers);
+  const note = `${t.followedBy(who)}${refresher.maxAge ? ` · ${t.rereadAfter(duration(refresher.maxAge))}` : ""}.`;
   return { ...base, status: base.at ? "ok" : "idle", note };
 }
 
-function jobItem(job: JobItem, moduleName: (id: string) => string): Tracked {
+function jobItem(job: JobItem, moduleName: (id: string) => string, t: Labels): Tracked {
   const base = {
     key: `job:${job.id}`,
     kind: "job" as const,
     title: job.title,
-    description: `${KIND_LABEL.job} · ${moduleName(job.module)} · fonction ${job.function}`,
+    description: `${t.kinds.job} · ${moduleName(job.module)} · ${t.jobFunction(job.function)}`,
     module: job.module,
     at: time(job.createdAt),
     journal: { kind: "job", subject: `${job.module}/${job.function}` },
     job,
   };
-  if (job.status === "failed") return { ...base, status: "fail", error: job.error ?? "La tâche a échoué." };
+  if (job.status === "failed") return { ...base, status: "fail", error: job.error ?? t.jobFailed };
   if (job.status === "running")
     return {
       ...base,
@@ -154,17 +160,22 @@ function jobItem(job: JobItem, moduleName: (id: string) => string): Tracked {
       progress: job.progress === null ? null : Math.round(job.progress * 100),
       note: job.message ?? undefined,
     };
-  return { ...base, status: "waiting", statusLabel: "En attente", note: job.message ?? undefined };
+  return { ...base, status: "waiting", statusLabel: t.jobWaiting, note: job.message ?? undefined };
 }
 
-function syncItem(sync: SyncStatus, runs: RecentRuns | undefined, moduleName: (id: string) => string): Tracked | null {
+function syncItem(
+  sync: SyncStatus,
+  runs: RecentRuns | undefined,
+  moduleName: (id: string) => string,
+  t: Labels,
+): Tracked | null {
   const link = sync.link;
   if (!link) return null;
   const base = {
     key: `sync:${sync.module}`,
     kind: "sync" as const,
-    title: `Partage · ${moduleName(sync.module)}`,
-    description: `${KIND_LABEL.sync} · ${link.url} · toutes les 2 min`,
+    title: t.shareTitle(moduleName(sync.module)),
+    description: `${t.kinds.sync} · ${link.url} · ${t.syncRhythm}`,
     module: sync.module,
     at: time(link.lastSync),
     journal: { kind: "sync", subject: sync.module },
@@ -176,34 +187,35 @@ function syncItem(sync: SyncStatus, runs: RecentRuns | undefined, moduleName: (i
   return {
     ...base,
     status: "ok",
-    note: `${link.received} ligne(s) reçue(s), ${link.sent} envoyée(s)${link.conflicts ? `, ${link.conflicts} conflit(s)` : ""}.`,
+    note: t.syncNote(link.received, link.sent, link.conflicts),
   };
 }
 
-function scriptItem(script: KeptScript): Tracked {
+function scriptItem(script: KeptScript, t: Labels): Tracked {
   return {
     key: `script:${script.reference}`,
     kind: "script",
     title: script.reference,
-    description: `${KIND_LABEL.script} · ${script.moduleName} · écrit par l’agent`,
+    description: `${t.kinds.script} · ${script.moduleName} · ${t.writtenByAgent}`,
     module: script.module,
     status: "review",
     at: time(script.createdAt),
-    note: `${script.description || "Sans description."}${script.effect === "write" ? " Il écrit chez un service." : ""}`,
+    note: `${script.description || t.noDescription}${script.effect === "write" ? ` ${t.scriptWritesShort}` : ""}`,
     script,
   };
 }
 
 /** Tous les éléments suivis, dans un ordre stable. */
-export function tracked(sources: TrackSources): Tracked[] {
+/** `t` : les libellés de la langue en cours ; un composant passe ceux de `useT()` pour suivre un changement de langue. */
+export function tracked(sources: TrackSources, t: Labels = messages().activity): Tracked[] {
   const names = new Map((sources.modules ?? []).map((module) => [module.id, module.name]));
   const moduleName = (id: string) => names.get(id) ?? id;
   return [
-    ...(sources.automations ?? []).map((automation) => automationItem(automation, sources, moduleName)),
-    ...(sources.refreshers ?? []).map((refresher) => refresherItem(refresher, moduleName)),
-    ...(sources.jobs ?? []).map((job) => jobItem(job, moduleName)),
-    ...(sources.syncs ?? []).flatMap((sync) => syncItem(sync, sources.runs, moduleName) ?? []),
-    ...(sources.kept ?? []).filter((script) => script.status === "toValidate").map(scriptItem),
+    ...(sources.automations ?? []).map((automation) => automationItem(automation, sources, moduleName, t)),
+    ...(sources.refreshers ?? []).map((refresher) => refresherItem(refresher, moduleName, t)),
+    ...(sources.jobs ?? []).map((job) => jobItem(job, moduleName, t)),
+    ...(sources.syncs ?? []).flatMap((sync) => syncItem(sync, sources.runs, moduleName, t) ?? []),
+    ...(sources.kept ?? []).filter((script) => script.status === "toValidate").map((script) => scriptItem(script, t)),
   ];
 }
 
@@ -234,22 +246,23 @@ const dayClock = localDateTime({
 export function relativeTime(at: number, now = Date.now()): string {
   const seconds = Math.round((at - now) / 1000);
   // L’heure de la page n’avance que toutes les 30 s : un événement tout juste passé peut sembler à venir.
-  if (Math.abs(seconds) < 45) return "à l’instant";
+  if (Math.abs(seconds) < 45) return messages().activity.justNow;
   const minutes = Math.round(seconds / 60);
   if (Math.abs(minutes) < 60) return relative.format(minutes, "minute");
   const date = new Date(at);
-  if (date.toDateString() === new Date(now).toDateString()) return `aujourd’hui à ${clock.format(date)}`;
+  if (date.toDateString() === new Date(now).toDateString()) return messages().activity.todayAt(clock.format(date));
   return dayClock.format(date);
 }
 
 /** La date du pied d’un bloc, selon son état. */
 export function whenLabel(item: Tracked, now = Date.now()): string {
-  if (item.at === null) return item.status === "review" ? "attend votre accord" : "jamais";
+  const t = messages().activity;
+  if (item.at === null) return item.status === "review" ? t.awaitsApproval : t.never;
   const at = relativeTime(item.at, now);
-  if (item.status === "waiting") return item.kind === "job" ? `créée ${at}` : `prochain passage ${at}`;
-  if (item.status === "run") return item.kind === "job" ? `lancée ${at}` : "en ce moment";
-  if (item.kind === "sync" && item.status === "fail") return `dernière réussite ${at}`;
-  if (item.kind === "script") return `gardé ${at}`;
+  if (item.status === "waiting") return item.kind === "job" ? t.created(at) : t.nextRun(at);
+  if (item.status === "run") return item.kind === "job" ? t.started(at) : t.rightNow;
+  if (item.kind === "sync" && item.status === "fail") return t.lastSuccess(at);
+  if (item.kind === "script") return t.kept(at);
   return at;
 }
 

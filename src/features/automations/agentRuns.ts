@@ -9,6 +9,7 @@
  *   l’automatisation … ». Si l’agent y travaille, il attend son tour dans la file, sans couper le travail en cours.
  *   Le périmètre A-15 n’est posé que pendant le tour de l’automatisation (`automations.agentScope`).
  */
+import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { lastAssistantText } from "../agent/model";
@@ -47,14 +48,14 @@ function triggerContext(context: unknown) {
   return [
     {
       id: crypto.randomUUID(),
-      title: "Données du déclencheur",
+      title: messages().automations.triggerData,
       text: typeof context === "string" ? context : JSON.stringify(context, null, 2),
     },
   ];
 }
 
 /** Marque du message posté dans une conversation existante. */
-export const automationMarker = (name: string) => `Depuis l’automatisation « ${name} »`;
+export const automationMarker = (name: string) => messages().automations.marker(name);
 
 /** Passage dans une conversation existante : le message attend son tour, puis le tour est suivi jusqu’à sa fin. */
 async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<AgentRunAnswer> {
@@ -64,15 +65,15 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
     conversation: id,
     status: "gone",
     text: "",
-    error: `Passage impossible : la conversation « ${title} » ${why}.`,
+    error: messages().automations.runImpossible(title, why),
   });
   await useAgents
     .getState()
     .ensureLoaded(id)
     .catch(() => undefined);
   const conversation = useAgents.getState().loaded[id];
-  if (!conversation) return gone("a été supprimée");
-  if (conversation.archived) return gone("est archivée");
+  if (!conversation) return gone(messages().automations.conversationDeleted);
+  if (conversation.archived) return gone(messages().automations.conversationArchived);
   const messageId = `automation-${request.requestId}`;
   // Le périmètre A-15 est posé quand le tour de l’automatisation commence, et rendu à sa fin.
   let scoped = false;
@@ -128,11 +129,14 @@ export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sle
   const store = useAgents.getState();
   const conversation = store.create({
     id: request.conversation,
-    title: `${request.name} · automatisation`,
+    title: messages().automations.conversationTitle(request.name),
     cwd: request.cwd,
     // Seulement dans son dossier : ailleurs, le harnais refuse sans demander (personne ne regarde).
     autonomy: "workspace",
-    origin: { reference: `automation:${request.automation}`, title: `l’automatisation « ${request.name} »` },
+    origin: {
+      reference: `automation:${request.automation}`,
+      title: messages().automations.conversationOrigin(request.name),
+    },
   });
   const done = waitForTurn(conversation.id);
   await store.send(conversation.id, { text: request.text, attachments: [], contexts: triggerContext(request.context) });

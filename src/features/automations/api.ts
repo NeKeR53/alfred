@@ -1,3 +1,4 @@
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 /** Déclencheur d’une automatisation (voir docs/automatisations.md). */
@@ -114,32 +115,34 @@ export const newAutomationScript = (name: string, runtime: "python" | "ts") =>
 
 /** Le déclencheur, en clair. */
 export function triggerLabel(trigger: AutomationTrigger): string {
+  const t = messages().automations;
   switch (trigger.kind) {
     case "cron":
-      return `Planning ${trigger.cron}`;
+      return t.triggerCron(trigger.cron);
     case "webhook":
-      return "Appel HTTP local";
+      return t.triggerWebhook;
     case "script":
-      return "Script";
+      return t.triggerScript;
     case "state": {
       const params = Object.entries(trigger.params ?? {})
         .map(([name, value]) => `${name} = ${typeof value === "string" ? value : JSON.stringify(value)}`)
         .join(", ");
-      return `Quand ${trigger.state} change${params ? ` (${params})` : ""}`;
+      return t.triggerState(trigger.state, params);
     }
   }
 }
 
 /** L’action, en clair. */
 export function actionLabel(action: AutomationAction): string {
+  const t = messages().automations;
   switch (action.kind) {
     case "steps":
       return action.steps.length === 1
-        ? `fonction ${action.steps[0]?.function ?? ""}`
-        : `${action.steps.length} étapes : ${action.steps.map((step) => step.function).join(" → ")}`;
+        ? t.actionFunction(action.steps[0]?.function ?? "")
+        : t.actionSteps(action.steps.length, action.steps.map((step) => step.function).join(" → "));
     case "script":
-      return `script ${action.function}`;
+      return t.actionScript(action.function);
     case "agent":
-      return `agent${action.conversation ? " dans une conversation existante" : ""}, ${action.maxMinutes} min au plus`;
+      return t.actionAgent(Boolean(action.conversation), action.maxMinutes);
   }
 }

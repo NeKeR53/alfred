@@ -1,2 +1,42 @@
 /** Libellés de la rubrique `journal`, en français : la référence des autres langues (`../<langue>/journal.ts`). */
-export const journal = {};
+export const journal = {
+  /** Sources du journal, pour le filtre de l’Historique. */
+  kinds: {
+    all: "Toutes les sources",
+    function: "Fonctions",
+    webhook: "Webhooks",
+    client: "Clients",
+    ai: "IA",
+    schedule: "Planification",
+    automation: "Automatisations",
+    job: "Tâches de fond",
+    sync: "Partage en équipe",
+    python: "Python",
+    git: "Git",
+    module: "Modules",
+    event: "Événements",
+    command: "Commandes",
+    agent: "Agents",
+    log: "Messages",
+  },
+  /** Type d’une ligne, au singulier. */
+  kind: {
+    function: "Fonction",
+    webhook: "Webhook",
+    client: "Client",
+    ai: "IA",
+    schedule: "Planification",
+    automation: "Automatisation",
+    job: "Tâche de fond",
+    event: "Événement",
+    command: "Commande",
+    agent: "Agent",
+    module: "Module",
+    sync: "Partage",
+    python: "Python",
+    git: "Git",
+    log: "Message",
+  },
+  failed: "Échec",
+  succeeded: "Réussi",
+};

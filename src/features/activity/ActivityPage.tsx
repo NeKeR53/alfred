@@ -29,6 +29,7 @@ import {
   TagGroup,
 } from "socle-ui";
 import { useStore } from "zustand";
+import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
@@ -43,7 +44,7 @@ import { chooseMaxAge, statesStore } from "../states/store";
 import { errorMessage } from "../vault/api";
 import { trackActions } from "./actions";
 import { useActivityView } from "./open";
-import { counts, filtered, formatMs, relativeTime, STATUS, type Tracked, type TrackFilter, whenLabel } from "./track";
+import { counts, filtered, formatMs, relativeTime, statusOf, type Tracked, type TrackFilter, whenLabel } from "./track";
 import { refreshAll, useTracked } from "./useTracked";
 
 /** Onglets fixes de la page, dans la barre du haut. */
@@ -58,14 +59,13 @@ function useNow(every = 30_000) {
   return now;
 }
 
-const tracked = (count: number) => (count > 1 ? `${count} éléments suivis` : `${count} élément suivi`);
-
 function BlockFooter({ item, now }: { item: Tracked; now: number }) {
-  const status = STATUS[item.status];
+  const t = useT();
+  const status = statusOf(item.status);
   return (
     <Stack gap="sm">
       {item.status === "run" && item.kind !== "automation" && item.kind !== "sync" ? (
-        <ProgressBar label="Exécution en cours" value={item.progress ?? undefined} showValue={item.progress != null} />
+        <ProgressBar label={t.activity.running} value={item.progress ?? undefined} showValue={item.progress != null} />
       ) : null}
       <Row justify="between" gap="sm">
         <Badge tone={status.tone}>{item.statusLabel ?? status.label}</Badge>
@@ -78,31 +78,36 @@ function BlockFooter({ item, now }: { item: Tracked; now: number }) {
 }
 
 function BlockContent({ item }: { item: Tracked }) {
+  const t = useT().activity;
   if (item.error) return <Text tone="danger">{item.error}</Text>;
   const durations = item.durations ?? [];
   if (durations.length >= 2 && item.status !== "review")
     return (
       <Stack gap="xs">
-        <Text size="meta" tone="muted">{`Durée des ${durations.length} dernières exécutions`}</Text>
+        <Text size="meta" tone="muted">
+          {t.lastDurations(durations.length)}
+        </Text>
         <Sparkline
           values={durations}
           formatValue={formatMs}
           fromZero
-          label={`Durée des ${durations.length} dernières exécutions, de ${formatMs(durations[0] ?? 0)} à ${formatMs(durations.at(-1) ?? 0)}`}
+          label={t.lastDurationsRange(durations.length, formatMs(durations[0] ?? 0), formatMs(durations.at(-1) ?? 0))}
         />
       </Stack>
     );
   const last = durations.at(-1);
-  const lines = [item.note, last !== undefined ? `Dernière durée : ${formatMs(last)}.` : undefined].filter(Boolean);
+  const lines = [item.note, last !== undefined ? t.lastDuration(formatMs(last)) : undefined].filter(Boolean);
   return lines.length > 0 ? <Text>{lines.join(" ")}</Text> : null;
 }
 
-const RUN_COLUMNS: TableColumn[] = [
-  { id: "name", label: "Élément" },
-  { id: "status", label: "État", width: 120 },
-  { id: "start", label: "Début", width: 170 },
-  { id: "duration", label: "Durée", align: "end", width: 90 },
-];
+function runColumns(t: AlfredMessages): TableColumn[] {
+  return [
+    { id: "name", label: t.activity.runColumns.name },
+    { id: "status", label: t.activity.runColumns.status, width: 120 },
+    { id: "start", label: t.activity.runColumns.start, width: 170 },
+    { id: "duration", label: t.activity.runColumns.duration, align: "end", width: 90 },
+  ];
+}
 
 interface RunRow {
   id: string;
@@ -114,6 +119,7 @@ interface RunRow {
 
 /** Les dernières exécutions, tous éléments confondus (sous la grille, 8 lignes au plus). */
 function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () => void; now: number }) {
+  const t = useT();
   // Les mêmes exécutions que les courbes, déjà lues : pas une relecture de 500 lignes du journal pour en montrer 8.
   useRetain(runsStore);
   const runs = runsStore.useStore((state) => state.data);
@@ -136,7 +142,7 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
       return {
         id,
         // Une automatisation supprimée garde ses exécutions : on le dit, plutôt que de montrer un identifiant nu.
-        name: names.get(key) ?? (key.slice(0, at) === "automation" ? `${subject} (supprimée)` : subject),
+        name: names.get(key) ?? (key.slice(0, at) === "automation" ? t.activity.deletedAutomation(subject) : subject),
         ok: run.ok,
         start: relativeTime(new Date(run.at).getTime(), now),
         duration: run.durationMs === null ? "—" : formatMs(run.durationMs),
@@ -145,21 +151,23 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
   return (
     <PageSection
       framed
-      title="Dernières exécutions"
+      title={t.activity.lastRuns}
       state={runs !== undefined ? "ready" : error ? "error" : "loading"}
       onRetry={() => void runsStore.refresh()}
-      actions={[{ id: "history", label: "Voir l’historique", primary: true, onPress: onHistory }]}
-      empty={runs && rows.length === 0 ? { title: "Aucune exécution pour l’instant" } : undefined}
+      actions={[{ id: "history", label: t.activity.seeHistory, primary: true, onPress: onHistory }]}
+      empty={runs && rows.length === 0 ? { title: t.activity.noRunYet } : undefined}
     >
       <Table<RunRow>
-        label="Dernières exécutions"
+        label={t.activity.lastRuns}
         density="compact"
         selectionMode="none"
-        columns={RUN_COLUMNS}
+        columns={runColumns(t)}
         rows={rows}
         renderCell={(row, column) =>
           column === "status" ? (
-            <Badge tone={row.ok ? "success" : "danger"}>{row.ok ? "Réussie" : "En échec"}</Badge>
+            <Badge tone={row.ok ? "success" : "danger"}>
+              {row.ok ? t.activity.runSucceeded : t.activity.runFailed}
+            </Badge>
           ) : (
             row[column as keyof RunRow]
           )
@@ -171,6 +179,7 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
 
 /** Relire un script gardé par l’agent : l’accepter ou le retirer. */
 function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void }) {
+  const t = useT().activity;
   const script = item.script;
   const [busy, setBusy] = useState<"accept" | "remove">();
   if (!script) return null;
@@ -178,11 +187,11 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
     setBusy(kind);
     try {
       await (kind === "accept" ? acceptKept(script) : removeKept(script));
-      notify({ title: kind === "accept" ? "Script accepté" : "Script retiré", tone: "success" });
+      notify({ title: kind === "accept" ? t.scriptAccepted : t.scriptRemoved, tone: "success" });
       onClose();
     } catch (failure) {
       notify({
-        title: kind === "accept" ? "Le script n’a pas été accepté" : "Le script n’a pas été retiré",
+        title: kind === "accept" ? t.scriptNotAccepted : t.scriptNotRemoved,
         description: errorMessage(failure),
         tone: "error",
       });
@@ -193,8 +202,8 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
   return (
     <Modal
       isOpen
-      title={`Relire « ${script.reference} »`}
-      description={`Gardé par l’agent dans ${script.moduleName}.`}
+      title={t.reviewTitle(script.reference)}
+      description={t.keptBy(script.moduleName)}
       isBusy={busy !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -207,7 +216,7 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
             isDisabled={busy === "accept"}
             onPress={() => void act("remove")}
           >
-            Retirer
+            {t.remove}
           </Button>
           <Button
             variant="primary"
@@ -215,20 +224,18 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
             isDisabled={busy === "remove"}
             onPress={() => void act("accept")}
           >
-            Accepter
+            {t.accept}
           </Button>
         </>
       }
     >
       <Stack gap="sm">
-        <Text>{script.description || "Sans description."}</Text>
+        <Text>{script.description || t.noDescription}</Text>
         <Text size="meta" tone="muted">
-          {script.effect === "write"
-            ? "Il écrit chez un service. Accepté, une page ou une automatisation pourra le lancer sans vous demander, dans son état actuel."
-            : "Il lit seulement. Accepté, une page ou une automatisation pourra le lancer sans vous demander, dans son état actuel."}
+          {script.effect === "write" ? t.scriptWrites : t.scriptReads}
         </Text>
         <Text size="meta" tone="muted">
-          Une modification le remet à valider. Retiré, la fonction et son fichier sont supprimés du module.
+          {t.scriptAfterwards}
         </Text>
       </Stack>
     </Modal>
@@ -237,37 +244,39 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
 
 /** Âge maximal d’un état rafraîchi : s’applique tout de suite. */
 function FreshnessChoice({ item, onClose }: { item: Tracked; onClose: () => void }) {
+  const t = useT().activity;
   const freshness = statesStore.useStore((state) => state.data?.freshness);
   const declared = freshness?.find((row) => row.state === item.refresher?.state);
   return (
     <Modal
       isOpen
-      title={`Fraîcheur de « ${item.title} »`}
-      description="Une valeur plus jeune s’affiche sans être relue. Plus vieille, elle s’affiche aussi tout de suite, puis se relit en arrière-plan."
+      title={t.freshnessTitle(item.title)}
+      description={t.freshnessDescription}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      footer={<Button onPress={onClose}>Fermer</Button>}
+      footer={<Button onPress={onClose}>{t.close}</Button>}
     >
       {declared ? (
         <Select
-          label="Âge maximal"
+          label={t.maxAge}
           options={ageOptions(declared)}
           value={declared.maxAge ? String(declared.maxAge) : "default"}
           onChange={(id) =>
             void chooseMaxAge(declared.state, !id || id === "default" ? null : Number(id)).catch((failure) =>
-              notify({ title: "La fraîcheur n’a pas changé", description: errorMessage(failure), tone: "error" }),
+              notify({ title: t.freshnessNotChanged, description: errorMessage(failure), tone: "error" }),
             )
           }
         />
       ) : (
-        <Text tone="muted">Cet état n’est plus déclaré par son module.</Text>
+        <Text tone="muted">{t.stateUndeclared}</Text>
       )}
     </Modal>
   );
 }
 
 function Track() {
+  const t = useT().activity;
   const { items, complete, errors, updatedAt } = useTracked();
   const view = useActivityView();
   const modules = useShell((state) => state.snapshot?.modules);
@@ -309,32 +318,31 @@ function Track() {
   };
 
   const filters: Array<{ value: TrackFilter; label: string }> = [
-    { value: "all", label: "Tout" },
-    { value: "fail", label: `En échec (${n.fail})` },
-    { value: "run", label: `En cours (${n.run})` },
-    { value: "review", label: `À valider (${n.review})` },
+    { value: "all", label: t.filterAll },
+    { value: "fail", label: t.filterFail(n.fail) },
+    { value: "run", label: t.filterRun(n.run) },
+    { value: "review", label: t.filterReview(n.review) },
   ];
 
   let grid: ReactNode;
   if (!visible || !scoped || (scoped.length === 0 && !complete)) {
     grid =
       errors.length > 0 && complete ? (
-        <PageSection framed title="Activité" state="error" onRetry={() => void refreshAll()} />
+        <PageSection framed title={t.title} state="error" onRetry={() => void refreshAll()} />
       ) : (
-        <PageSection framed title="Activité" state="loading" />
+        <PageSection framed title={t.title} state="loading" />
       );
   } else if (scoped.length === 0) {
     grid = (
       <PageSection
         framed
-        title="Activité"
+        title={t.title}
         empty={{
-          title: view.module ? `Rien ne tourne seul dans ${moduleName}` : "Rien ne tourne seul",
-          description:
-            "Les automatisations, états rafraîchis, tâches de fond et partages apparaîtront ici. Vous pouvez aussi demander une automatisation à l’agent.",
+          title: view.module ? t.emptyInModule(moduleName ?? "") : t.empty,
+          description: t.emptyDescription,
           action: {
             id: "new",
-            label: "Créer une automatisation",
+            label: t.createAutomation,
             onPress: () => useActivityView.getState().set({ editing: "new" }),
           },
         }}
@@ -344,10 +352,10 @@ function Track() {
     grid = (
       <PageSection
         framed
-        title="Activité"
+        title={t.title}
         empty={{
-          title: "Aucun élément dans cet état",
-          action: { id: "all", label: "Voir tout", onPress: () => useActivityView.getState().set({ filter: "all" }) },
+          title: t.noneInState,
+          action: { id: "all", label: t.seeAll, onPress: () => useActivityView.getState().set({ filter: "all" }) },
         }}
       />
     );
@@ -379,10 +387,10 @@ function Track() {
   const footer =
     scoped && (complete || scoped.length > 0)
       ? [
-          tracked(scoped.length),
-          `${n.fail} en échec`,
-          `${n.review} à valider`,
-          updatedAt ? `mis à jour ${relativeTime(updatedAt, now)}` : undefined,
+          t.tracked(scoped.length),
+          t.footerFailed(n.fail),
+          t.footerReview(n.review),
+          updatedAt ? t.updated(relativeTime(updatedAt, now)) : undefined,
         ]
           .filter(Boolean)
           .join(" · ")
@@ -395,14 +403,14 @@ function Track() {
       toolbar={
         <Row gap="md">
           <SegmentedControl
-            label="État"
+            label={t.stateFilter}
             options={filters}
             value={view.filter}
             onChange={(value) => useActivityView.getState().set({ filter: value as TrackFilter })}
           />
           {view.module ? (
-            <TagGroup label="Filtre" hideLabel onRemove={() => useActivityView.getState().set({ module: undefined })}>
-              <Tag id="module">{`Module : ${moduleName}`}</Tag>
+            <TagGroup label={t.filter} hideLabel onRemove={() => useActivityView.getState().set({ module: undefined })}>
+              <Tag id="module">{t.moduleTag(moduleName ?? "")}</Tag>
             </TagGroup>
           ) : null}
         </Row>
@@ -410,24 +418,24 @@ function Track() {
       actions={[
         {
           id: "new",
-          label: "Nouvelle automatisation",
+          label: t.newAutomation,
           icon: <Plus size={16} aria-hidden="true" />,
           onPress: () => useActivityView.getState().set({ editing: "new" }),
         },
         {
           id: "refresh",
-          label: "Actualiser",
+          label: t.refresh,
           kind: "refresh",
           onPress: () => refreshAll(),
         },
       ]}
-      actionsLabel="Activité"
+      actionsLabel={t.title}
       isRefreshing={refreshing}
       footer={footer}
     >
       {errors.length > 0 && visible ? (
-        <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void refreshAll() }}>
-          {`Lecture impossible pour ${errors.join(", ")}. Les autres éléments restent à jour.`}
+        <Alert tone="danger" action={{ label: t.retry, onPress: () => void refreshAll() }}>
+          {t.readFailed(errors.join(", "))}
         </Alert>
       ) : null}
       {grid}
@@ -448,6 +456,7 @@ function Track() {
 const ALL = "__tout__";
 
 function History() {
+  const { activity: t, journal } = useT();
   const view = useActivityView();
   const filter = view.history;
   const store = journalStore(filter);
@@ -459,8 +468,8 @@ function History() {
   const modules = useShell((state) => state.snapshot?.modules);
 
   const elementOptions = [
-    { id: ALL, label: "Tous les éléments" },
-    ...(modules ?? []).map((module) => ({ id: `module\u0000${module.id}`, label: `Module ${module.name}` })),
+    { id: ALL, label: t.allElements },
+    ...(modules ?? []).map((module) => ({ id: `module\u0000${module.id}`, label: t.moduleOption(module.name) })),
     ...(items ?? []).flatMap((item) =>
       item.journal ? [{ id: `${item.journal.kind}\u0000${item.journal.subject}`, label: item.title }] : [],
     ),
@@ -476,33 +485,27 @@ function History() {
   return (
     <Page fill>
       {error ? (
-        <Alert tone="danger" action={{ label: "Réessayer", onPress: () => void store.refresh() }}>
-          {entries ? `Le journal n’a pas pu être relu : ${error}` : `Le journal n’a pas pu être lu : ${error}`}
+        <Alert tone="danger" action={{ label: t.retry, onPress: () => void store.refresh() }}>
+          {entries ? t.journalNotReread(error) : t.journalNotRead(error)}
         </Alert>
       ) : null}
       <LogViewer
-        label="Journal d’exécution"
+        label={t.journalLabel}
         levels
         wrap
         live
         fill
         loading={entries === undefined && !error}
         lines={entries ? journalLines(entries) : []}
-        empty={
-          <EmptyState
-            size="compact"
-            title="Aucune exécution"
-            description="Chaque appel de fonction, webhook, client, planification, automatisation, tâche de fond, partage ou agent fait par l’espace s’inscrit ici, avec sa durée et son résultat."
-          />
-        }
+        empty={<EmptyState size="compact" title={t.noRun} description={t.noRunDescription} />}
         tools={
           <Row gap="sm">
             <Select
-              label="Source"
+              label={t.source}
               hideLabel
               width="sm"
               value={filter.kind ?? "all"}
-              options={JOURNAL_KINDS.map((kind) => ({ id: kind.value, label: kind.label }))}
+              options={JOURNAL_KINDS.map((kind) => ({ id: kind, label: journal.kinds[kind] }))}
               onChange={(id) =>
                 setHistory({
                   ...(id && id !== "all" ? { kind: id } : {}),
@@ -511,7 +514,7 @@ function History() {
               }
             />
             <Select
-              label="Élément"
+              label={t.element}
               hideLabel
               width="sm"
               value={element}
@@ -527,7 +530,7 @@ function History() {
         actions={() => [
           {
             id: "refresh",
-            label: "Actualiser",
+            label: t.refresh,
             kind: "refresh",
             isRefreshing: refreshing,
             onPress: () => store.refresh(),

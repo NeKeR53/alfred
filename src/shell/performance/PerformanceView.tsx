@@ -2,7 +2,8 @@ import socleNames from "virtual:socle-component-names";
 import { Download, Eraser, ScanSearch } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Card, Chart, Modal, Page, PageGrid, PageSection, SegmentedControl, Table } from "socle-ui";
-import { localDateTime, localNumber } from "../../i18n/format";
+import { type AlfredMessages, messages, useT } from "../../i18n";
+import { intlLocale, localDateTime, localNumber } from "../../i18n/format";
 import { notify } from "../notifications";
 import {
   type ComponentStats,
@@ -17,12 +18,7 @@ import { buildPerformanceReport, savePerformanceReport } from "./performanceRepo
 import { auditRendering, type RenderingAudit } from "./renderingAudit";
 
 type TabId = "direct" | "composants" | "evenements" | "affichage";
-const tabs: ReadonlyArray<{ id: TabId; label: string }> = [
-  { id: "direct", label: "En direct" },
-  { id: "composants", label: "Composants" },
-  { id: "evenements", label: "Événements" },
-  { id: "affichage", label: "Affichage" },
-];
+const tabs: ReadonlyArray<TabId> = ["direct", "composants", "evenements", "affichage"];
 
 /** Fenêtres de temps des graphiques, et la largeur d’un point pour en garder 60 au plus. */
 const windows = [
@@ -31,27 +27,17 @@ const windows = [
   { value: "1800", label: "30 min", bucket: 30 },
 ] as const;
 
-/** Vues de la coquille, nommées comme dans le menu. */
-const viewLabels: Record<string, string> = {
-  agent: "Agent",
-  modules: "Modules",
-  activity: "Activité",
-  settings: "Réglages",
-};
-const eventLabels = {
-  navigation: "Clic du menu → page affichée",
-  firstContent: "Page choisie → premier contenu",
-  slowForegroundRequest: "Requête lente (premier plan)",
-  slowBackgroundRequest: "Requête lente (arrière-plan)",
-  startup: "Démarrage de la fenêtre",
-} as const;
-
 const integer = localNumber({ maximumFractionDigits: 0 });
 const decimal = localNumber({ maximumFractionDigits: 1 });
 const clock = localDateTime({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const ms = (value: number) => `${integer.format(value)} ms`;
-const mb = (bytes: number) => `${decimal.format(bytes / 1_048_576)} Mo`;
-const viewName = (view?: string) => (view ? (viewLabels[view] ?? view.replace(/^section:/, "")) : "—");
+const mb = (bytes: number) => messages().performance.megabytes(decimal.format(bytes / 1_048_576));
+/** Vue de la coquille, nommée comme dans le menu. */
+const viewName = (view?: string) => {
+  if (!view) return "—";
+  const labels: Record<string, string> = messages().performance.views;
+  return labels[view] ?? view.replace(/^section:/, "");
+};
 /** Heure murale d’un instant `performance.now()`. */
 const timeOf = (t: number) => clock.format(new Date(performance.timeOrigin + t));
 
@@ -105,6 +91,8 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
   const [audit, setAudit] = useState<RenderingAudit>();
   const [exporting, setExporting] = useState(false);
   const snapshot = useMonitor();
+  const t = useT().performance;
+  const failureSites: Record<string, string> = t.failureWhere;
 
   const runAudit = () => {
     try {
@@ -114,8 +102,8 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
     } catch (cause) {
       notify({
         tone: "error",
-        title: "Analyse de l’affichage impossible",
-        description: cause instanceof Error ? cause.message : "Réessayez.",
+        title: t.auditFailed,
+        description: cause instanceof Error ? cause.message : t.tryAgain,
       });
       return undefined;
     }
@@ -131,12 +119,12 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
       );
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
       if (await savePerformanceReport(JSON.stringify(report, null, 2), `Alfred-performance-${stamp}.json`))
-        notify({ tone: "success", title: "Rapport de performance exporté" });
+        notify({ tone: "success", title: t.reportExported });
     } catch (cause) {
       notify({
         tone: "error",
-        title: "Rapport non exporté",
-        description: cause instanceof Error ? cause.message : "Réessayez.",
+        title: t.reportNotExported,
+        description: cause instanceof Error ? cause.message : t.tryAgain,
       });
     } finally {
       setExporting(false);
@@ -144,31 +132,31 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
   };
 
   return (
-    <Modal isOpen size="xl" title="Moniteur de performance" onOpenChange={(open) => !open && onClose()}>
+    <Modal isOpen size="xl" title={t.title} onOpenChange={(open) => !open && onClose()}>
       <Page
         toolbarAppearance="band"
         toolbar={
           <>
             <SegmentedControl
-              label="Vues de la performance"
-              options={tabs.map(({ id, label }) => ({ value: id, label }))}
+              label={t.tabsLabel}
+              options={tabs.map((id) => ({ value: id, label: t.tabs[id] }))}
               value={tab}
               onChange={(value) => setTab(value as TabId)}
             />
             {tab === "direct" ? (
               <SegmentedControl
-                label="Période des graphiques"
+                label={t.rangeLabel}
                 options={windows.map(({ value, label }) => ({ value, label }))}
                 value={range}
                 onChange={setRange}
               />
             ) : tab === "composants" ? (
               <SegmentedControl
-                label="Origine des composants"
+                label={t.originLabel}
                 options={[
                   { value: "socle", label: "socle-ui" },
                   { value: "alfred", label: "Alfred" },
-                  { value: "all", label: "Tous" },
+                  { value: "all", label: t.originAll },
                 ]}
                 value={origin}
                 onChange={setOrigin}
@@ -179,7 +167,7 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
         actions={[
           {
             id: "clear",
-            label: "Remettre les mesures à zéro",
+            label: t.clear,
             icon: <Eraser size={16} aria-hidden="true" />,
             onPress: () => {
               clearPerformanceMonitor();
@@ -188,7 +176,7 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
           },
           {
             id: "export",
-            label: "Exporter le rapport JSON",
+            label: t.export,
             icon: <Download size={16} aria-hidden="true" />,
             isDisabled: exporting,
             onPress: () => exportReport(),
@@ -196,8 +184,14 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
         ]}
       >
         {snapshot.failures.length ? (
-          <Alert tone="warning" title="Mesures en échec">
-            {[...new Set(snapshot.failures.map(({ where, message }) => `${where} : ${message}`))].slice(-5).join(" · ")}
+          <Alert tone="warning" title={t.failures}>
+            {[
+              ...new Set(
+                snapshot.failures.map(({ where, message }) => t.failure(failureSites[where] ?? where, message)),
+              ),
+            ]
+              .slice(-5)
+              .join(" · ")}
           </Alert>
         ) : null}
         {tab === "direct" ? (
@@ -215,6 +209,7 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
 }
 
 function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: string }) {
+  const t = useT().performance;
   const { samples, capabilities } = snapshot;
   const current = samples[samples.length - 1];
   const period = windows.find(({ value }) => value === range) ?? windows[0];
@@ -238,7 +233,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
   const rising = (value: { delta: number; minutes: number } | undefined, format: (n: number) => string) =>
     value && value.delta !== 0
       ? {
-          text: `${value.delta > 0 ? "+" : "−"}${format(Math.abs(value.delta))} en ${value.minutes} min`,
+          text: t.over(`${value.delta > 0 ? "+" : "−"}${format(Math.abs(value.delta))}`, value.minutes),
           tone: value.delta > 0 ? ("negative" as const) : ("positive" as const),
           trend: value.delta > 0 ? ("up" as const) : ("down" as const),
         }
@@ -247,118 +242,115 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
   return (
     <>
       {!capabilities.renderTimings && capabilities.renderCounts ? (
-        <Alert tone="info" title="Durées de rendu indisponibles">
-          La release utilise le React de production, qui ne chronomètre pas les composants : les rendus sont comptés
-          sans leur durée. La build de diagnostic (« pnpm tauri:diagnostic ») les donne.
+        <Alert tone="info" title={t.noRenderTimings}>
+          {t.noRenderTimingsText}
         </Alert>
       ) : null}
       <PageGrid columns={4}>
         <Card
           variant="metric"
-          label="Mémoire JS"
-          value={current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : "Indisponible"}
+          label={t.heap}
+          value={current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable}
           delta={rising(heapDrift, mb)}
           trend={trend((sample) => sample.heapBytes)}
-          trendLabel="Mémoire JS sur la dernière minute"
+          trendLabel={t.heapTrend}
           isLoading={!current}
         />
         <Card
           variant="metric"
-          label="Nœuds DOM"
+          label={t.domNodes}
           value={current ? integer.format(current.domNodes) : "—"}
           delta={rising(domDrift, integer.format)}
           trend={trend((sample) => sample.domNodes)}
-          trendLabel="Nœuds DOM sur la dernière minute"
+          trendLabel={t.domTrend}
           isLoading={!current}
         />
         <Card
           variant="metric"
-          label="Écouteurs d’événements"
-          value={capabilities.listeners ? integer.format(snapshot.listenerTotal) : "Indisponible"}
+          label={t.listeners}
+          value={capabilities.listeners ? integer.format(snapshot.listenerTotal) : t.unavailable}
           delta={rising(listenerDrift, integer.format)}
           trend={trend((sample) => sample.listeners)}
-          trendLabel="Écouteurs actifs sur la dernière minute"
+          trendLabel={t.listenersTrend}
           isLoading={!current}
         />
         <Card
           variant="metric"
-          label="Fil bloqué, dernière minute"
+          label={t.blocked}
           value={ms(blocked)}
-          delta={{ text: `Rendu React : ${ms(rendered)}`, tone: "neutral", trend: "flat" }}
+          delta={{ text: t.reactRender(ms(rendered)), tone: "neutral", trend: "flat" }}
           trend={trend((sample) => sample.blockedMs)}
-          trendLabel="Temps bloqué par seconde sur la dernière minute"
+          trendLabel={t.blockedTrend}
           isLoading={!current}
         />
       </PageGrid>
       <PageGrid columns={2}>
-        <PageSection title="Mémoire JS (Mo)" framed>
+        <PageSection title={t.heapChartTitle} framed>
           <Chart
             type="line"
             size="sm"
-            label="Mémoire JS utilisée"
+            label={t.heapChart}
             categories={categories}
             series={[
               {
                 id: "heap",
-                label: "Mémoire JS",
+                label: t.heap,
                 values: points.map(({ last }) =>
                   last.heapBytes === undefined ? null : Math.round(last.heapBytes / 104_857.6) / 10,
                 ),
               },
             ]}
-            formatValue={(value) => `${decimal.format(value)} Mo`}
+            formatValue={(value) => t.megabytes(decimal.format(value))}
           />
         </PageSection>
-        <PageSection title="Nœuds DOM et écouteurs" framed>
+        <PageSection title={t.domChartTitle} framed>
           <Chart
             type="line"
             size="sm"
-            label="Nœuds DOM et écouteurs d’événements"
+            label={t.domChart}
             categories={categories}
             series={[
-              { id: "dom", label: "Nœuds DOM", values: points.map(({ last }) => last.domNodes) },
-              { id: "listeners", label: "Écouteurs", values: points.map(({ last }) => last.listeners) },
+              { id: "dom", label: t.domNodes, values: points.map(({ last }) => last.domNodes) },
+              { id: "listeners", label: t.listenersSeries, values: points.map(({ last }) => last.listeners) },
             ]}
             formatValue={(value) => integer.format(value)}
           />
         </PageSection>
-        <PageSection title="Rendu React (ms par seconde, au plus)" framed>
+        <PageSection title={t.renderChartTitle} framed>
           <Chart
             type="line"
             size="sm"
-            label="Temps de rendu React par seconde"
+            label={t.renderChart}
             categories={categories}
-            series={[{ id: "render", label: "Rendu React", values: points.map(({ maxRender }) => maxRender) }]}
+            series={[{ id: "render", label: t.renderSeries, values: points.map(({ maxRender }) => maxRender) }]}
             formatValue={(value) => `${decimal.format(value)} ms`}
           />
         </PageSection>
-        <PageSection title="Fil bloqué (ms par seconde, au plus)" framed>
+        <PageSection title={t.blockedChartTitle} framed>
           <Chart
             type="line"
             size="sm"
-            label="Temps bloqué par les images longues, par seconde"
+            label={t.blockedChart}
             categories={categories}
-            series={[{ id: "blocked", label: "Fil bloqué", values: points.map(({ maxBlocked }) => maxBlocked) }]}
+            series={[{ id: "blocked", label: t.blockedSeries, values: points.map(({ maxBlocked }) => maxBlocked) }]}
             formatValue={(value) => `${decimal.format(value)} ms`}
           />
         </PageSection>
       </PageGrid>
       <PageSection
-        title="Navigations"
-        description="Délai entre le clic dans le menu et la première image de la page choisie."
-        empty={
-          navigations.length ? undefined : { title: "Aucune navigation", description: "Changez de page dans le menu." }
-        }
+        title={t.navigations}
+        description={t.navigationsDescription}
+        empty={navigations.length ? undefined : { title: t.noNavigation, description: t.noNavigationDescription }}
       >
         <Table
-          label="Navigations"
+          label={t.navigations}
           storageId="performance-navigations"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "page", label: "Page" },
-            { id: "time", label: "Heure", width: 120 },
-            { id: "duration", label: "Clic → image", align: "end", width: 140 },
+            { id: "page", label: t.columns.page },
+            { id: "time", label: t.columns.time, width: 120 },
+            { id: "duration", label: t.columns.clickToFrame, align: "end", width: 140 },
           ]}
           rows={navigations.map((event, index) => ({
             id: `${event.t}-${index}`,
@@ -375,17 +367,20 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
 /** Tri du tableau des composants (forme du `SortDescriptor` de socle-ui). */
 type Sort = { column: string | number; direction: "ascending" | "descending" };
 type ComponentRow = ComponentStats & { id: string; live: number; socle: boolean };
-const componentColumns = [
-  { id: "name", label: "Composant", sortable: true },
-  { id: "origin", label: "Origine", width: 110 },
-  { id: "renders", label: "Rendus", align: "end" as const, width: 100, sortable: true },
-  { id: "mounts", label: "Montages", align: "end" as const, width: 110, sortable: true },
-  { id: "live", label: "Vivants", align: "end" as const, width: 100, sortable: true },
-  { id: "selfMs", label: "Temps propre", align: "end" as const, width: 130, sortable: true },
-  { id: "maxSelfMs", label: "Pire rendu", align: "end" as const, width: 120, sortable: true },
-];
+function componentColumns(t: AlfredMessages["performance"]) {
+  return [
+    { id: "name", label: t.columns.component, sortable: true },
+    { id: "origin", label: t.columns.origin, width: 110 },
+    { id: "renders", label: t.columns.renders, align: "end" as const, width: 100, sortable: true },
+    { id: "mounts", label: t.columns.mounts, align: "end" as const, width: 110, sortable: true },
+    { id: "live", label: t.columns.live, align: "end" as const, width: 100, sortable: true },
+    { id: "selfMs", label: t.columns.selfMs, align: "end" as const, width: 130, sortable: true },
+    { id: "maxSelfMs", label: t.columns.maxSelfMs, align: "end" as const, width: 120, sortable: true },
+  ];
+}
 
 function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origin: string }) {
+  const t = useT().performance;
   const [sort, setSort] = useState<Sort>({ column: "selfMs", direction: "descending" });
   const rows = useMemo(() => {
     const all: ComponentRow[] = snapshot.components.map((stats) => ({
@@ -405,7 +400,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
         return (
           (typeof left === "number" && typeof right === "number"
             ? left - right
-            : String(left).localeCompare(String(right), "fr")) * factor
+            : String(left).localeCompare(String(right), intlLocale())) * factor
         );
       })
       .slice(0, 300);
@@ -415,30 +410,26 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
   return (
     <>
       {snapshot.capabilities.renderCounts ? null : (
-        <Alert tone="warning" title="Rendus non suivis">
-          Le suivi des rendus s’installe avant React : un outil de développement React déjà présent le remplace.
+        <Alert tone="warning" title={t.rendersNotTracked}>
+          {t.rendersNotTrackedText}
         </Alert>
       )}
       <PageSection
-        title="Rendus lents"
-        description="Validations React de plus de 16 ms : une image sautée à 60 im/s. Les composants les plus coûteux de chacune."
-        empty={
-          commits.length
-            ? undefined
-            : { title: "Aucun rendu lent", description: "Tous les rendus tiennent dans une image." }
-        }
+        title={t.slowRenders}
+        description={t.slowRendersDescription}
+        empty={commits.length ? undefined : { title: t.noSlowRender, description: t.noSlowRenderDescription }}
       >
         <Table
-          label="Rendus lents"
+          label={t.slowRenders}
           storageId="performance-commits"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "top", label: "Composants les plus lents" },
-            { id: "page", label: "Page", width: 110 },
-            { id: "time", label: "Heure", width: 100 },
-            { id: "count", label: "Rendus / montés", align: "end", width: 140 },
-            { id: "duration", label: "Durée", align: "end", width: 100 },
+            { id: "top", label: t.columns.slowest },
+            { id: "page", label: t.columns.page, width: 110 },
+            { id: "time", label: t.columns.time, width: 100 },
+            { id: "count", label: t.columns.renderedMounted, align: "end", width: 140 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 100 },
           ]}
           rows={commits.map((commit, index) => ({
             id: `${commit.t}-${index}`,
@@ -451,24 +442,23 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
         />
       </PageSection>
       <PageSection
-        title="Par composant"
-        description="Depuis l’ouverture ou la remise à zéro. « Vivants » : montages moins démontages ; un nombre qui grimpe à chaque aller-retour est une fuite."
+        title={t.byComponent}
+        description={t.byComponentDescription}
         empty={
           rows.length
             ? undefined
             : {
-                title: origin === "socle" ? "Aucun composant de socle-ui suivi" : "Aucun rendu suivi",
-                description:
-                  origin === "socle" ? "Les noms du socle ne sont connus qu’en build (pnpm tauri build)." : undefined,
+                title: origin === "socle" ? t.noSocleComponent : t.noRender,
+                description: origin === "socle" ? t.socleNamesAtBuild : undefined,
               }
         }
       >
         <Table
-          label="Rendus par composant"
+          label={t.rendersByComponent}
           storageId="performance-components"
           density="compact"
           selectionMode="none"
-          columns={componentColumns}
+          columns={componentColumns(t)}
           sortDescriptor={sort}
           onSortChange={setSort}
           rows={rows.map((row) => ({
@@ -488,6 +478,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
 }
 
 function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
+  const t = useT().performance;
   const frames = [...snapshot.frames].reverse().slice(0, 200);
   const interactions = [...snapshot.interactions].reverse().slice(0, 200);
   const others = snapshot.events
@@ -497,27 +488,23 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
   return (
     <>
       <PageSection
-        title="Images longues"
-        description={
-          snapshot.capabilities.longFrames
-            ? "Images de plus de 50 ms : scripts, styles et mise en page qui les ont retenues."
-            : "Tâches de plus de 50 ms. Le détail par script n’existe que sous WebView2 (Windows)."
-        }
-        empty={frames.length ? undefined : { title: "Aucune image longue" }}
+        title={t.longFrames}
+        description={snapshot.capabilities.longFrames ? t.longFramesDescription : t.longTasksDescription}
+        empty={frames.length ? undefined : { title: t.noLongFrame }}
       >
         <Table
-          label="Images longues"
+          label={t.longFrames}
           storageId="performance-frames"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "scripts", label: "Scripts les plus longs" },
-            { id: "page", label: "Page", width: 110 },
-            { id: "time", label: "Heure", width: 100 },
-            { id: "duration", label: "Durée", align: "end", width: 90 },
-            { id: "blocking", label: "Bloquant", align: "end", width: 100 },
-            { id: "style", label: "Styles et mise en page", align: "end", width: 170 },
-            { id: "forced", label: "Mise en page forcée", align: "end", width: 160 },
+            { id: "scripts", label: t.columns.scripts },
+            { id: "page", label: t.columns.page, width: 110 },
+            { id: "time", label: t.columns.time, width: 100 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 90 },
+            { id: "blocking", label: t.columns.blocking, align: "end", width: 100 },
+            { id: "style", label: t.columns.style, align: "end", width: 170 },
+            { id: "forced", label: t.columns.forced, align: "end", width: 160 },
           ]}
           rows={frames.map((frame, index) => ({
             id: `${frame.t}-${index}`,
@@ -534,24 +521,24 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
         />
       </PageSection>
       <PageSection
-        title="Interactions lentes"
-        description="Clics et touches de plus de 100 ms. « Affichage » : styles, mise en page et peinture jusqu’à l’image ; un affichage long montre un CSS coûteux."
-        empty={interactions.length ? undefined : { title: "Aucune interaction lente" }}
+        title={t.slowInteractions}
+        description={t.slowInteractionsDescription}
+        empty={interactions.length ? undefined : { title: t.noSlowInteraction }}
       >
         <Table
-          label="Interactions lentes"
+          label={t.slowInteractions}
           storageId="performance-interactions"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "target", label: "Cible" },
-            { id: "type", label: "Événement", width: 110 },
-            { id: "page", label: "Page", width: 110 },
-            { id: "time", label: "Heure", width: 100 },
-            { id: "duration", label: "Durée", align: "end", width: 90 },
-            { id: "delay", label: "Attente", align: "end", width: 90 },
-            { id: "processing", label: "Traitement", align: "end", width: 110 },
-            { id: "presentation", label: "Affichage", align: "end", width: 100 },
+            { id: "target", label: t.columns.target },
+            { id: "type", label: t.columns.event, width: 110 },
+            { id: "page", label: t.columns.page, width: 110 },
+            { id: "time", label: t.columns.time, width: 100 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 90 },
+            { id: "delay", label: t.columns.delay, align: "end", width: 90 },
+            { id: "processing", label: t.columns.processing, align: "end", width: 110 },
+            { id: "presentation", label: t.columns.presentation, align: "end", width: 100 },
           ]}
           rows={interactions.map((interaction, index) => ({
             id: `${interaction.t}-${index}`,
@@ -567,24 +554,24 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
         />
       </PageSection>
       <PageSection
-        title="Chargements et requêtes"
-        description="Premier contenu de chaque page, démarrage et requêtes lentes."
-        empty={others.length ? undefined : { title: "Aucun événement" }}
+        title={t.loads}
+        description={t.loadsDescription}
+        empty={others.length ? undefined : { title: t.noEvent }}
       >
         <Table
-          label="Chargements et requêtes"
+          label={t.loads}
           storageId="performance-events"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "kind", label: "Mesure" },
-            { id: "subject", label: "Page", width: 120 },
-            { id: "time", label: "Heure", width: 100 },
-            { id: "duration", label: "Durée", align: "end", width: 110 },
+            { id: "kind", label: t.columns.measure },
+            { id: "subject", label: t.columns.page, width: 120 },
+            { id: "time", label: t.columns.time, width: 100 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 110 },
           ]}
           rows={others.map((event, index) => ({
             id: `${event.t}-${index}`,
-            kind: eventLabels[event.kind],
+            kind: t.events[event.kind],
             subject: viewName(event.subject),
             time: timeOf(event.t),
             duration: ms(event.durationMs),
@@ -604,20 +591,21 @@ function RenderingView({
   audit?: RenderingAudit;
   onAudit: () => void;
 }) {
+  const t = useT().performance;
   const listeners = [...snapshot.listenerTypes].sort((a, b) => b.count - a.count).slice(0, 100);
   return (
     <>
       <PageSection
-        title="Analyse de l’affichage"
+        title={t.audit}
         description={
           audit
-            ? `Analyse de ${timeOf(audit.scannedAt - performance.timeOrigin)}, en ${integer.format(audit.durationMs)} ms : ce qui coûte au moteur de rendu à chaque image.`
-            : "Flous, filtres, ombres, animations, polices et échelle de l’écran : ce qui pèse plus sous Windows."
+            ? t.auditDone(timeOf(audit.scannedAt - performance.timeOrigin), integer.format(audit.durationMs))
+            : t.auditIntro
         }
         actions={[
           {
             id: "audit",
-            label: audit ? "Relancer l’analyse" : "Analyser l’affichage",
+            label: audit ? t.rerunAudit : t.runAudit,
             icon: <ScanSearch size={16} aria-hidden="true" />,
             onPress: onAudit,
           },
@@ -626,25 +614,25 @@ function RenderingView({
           audit
             ? undefined
             : {
-                title: "Pas encore d’analyse",
-                description: "Ouvrez la page à analyser, revenez ici, puis lancez l’analyse.",
+                title: t.noAudit,
+                description: t.noAuditDescription,
               }
         }
       >
         <Table
-          label="Analyse de l’affichage"
+          label={t.audit}
           storageId="performance-rendering"
           selectionMode="none"
           columns={[
-            { id: "label", label: "Point vérifié" },
-            { id: "value", label: "Valeur", width: 240 },
-            { id: "state", label: "État", width: 110 },
+            { id: "label", label: t.columns.checked },
+            { id: "value", label: t.columns.value, width: 240 },
+            { id: "state", label: t.columns.state, width: 110 },
           ]}
           rows={(audit?.checks ?? []).map((check) => ({
             id: check.id,
             label: check.label,
             value: check.value,
-            state: check.warning ? "À regarder" : "Normal",
+            state: check.warning ? t.toCheck : t.normal,
           }))}
           cellTone={(row, column) =>
             column === "state" && audit?.checks.find((check) => check.id === row.id)?.warning ? "warning" : undefined
@@ -652,23 +640,23 @@ function RenderingView({
           rowDescription={(row) => {
             const check = audit?.checks.find((item) => item.id === row.id);
             if (!check) return undefined;
-            return check.examples.length ? `${check.note} Exemples : ${check.examples.join(", ")}.` : check.note;
+            return check.examples.length ? t.examples(check.note, check.examples.join(", ")) : check.note;
           }}
         />
       </PageSection>
       <PageSection
-        title="Écouteurs par type"
-        description="Écouteurs actifs posés depuis l’ouverture de la fenêtre ; un type qui grimpe à chaque navigation fuit."
-        empty={listeners.length ? undefined : { title: "Aucun écouteur suivi" }}
+        title={t.listenersByType}
+        description={t.listenersByTypeDescription}
+        empty={listeners.length ? undefined : { title: t.noListener }}
       >
         <Table
-          label="Écouteurs par type"
+          label={t.listenersByType}
           storageId="performance-listeners"
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "type", label: "Événement" },
-            { id: "count", label: "Actifs", align: "end", width: 120 },
+            { id: "type", label: t.columns.event },
+            { id: "count", label: t.columns.active, align: "end", width: 120 },
           ]}
           rows={listeners.map(({ type, count }) => ({ id: type, type, count: integer.format(count) }))}
         />

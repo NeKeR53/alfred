@@ -158,6 +158,10 @@ function changed() {
 const failures: Array<{ t: number; where: string; message: string }> = [];
 
 /** Inscrit un échec d’une mesure : elle manque au moniteur, qui le dit. Une mesure ne fait jamais tomber l’app. */
+/**
+ * `where` : où la mesure a échoué. Une clé de `performance.failureWhere` (« listeners », « gpu »…) est nommée dans la
+ * langue de l’interface par le moniteur ; un autre nom (celui d’un observateur) s’affiche tel quel.
+ */
 export function recordMonitorFailure(where: string, cause: unknown) {
   push(failures, { t: performance.now(), where, message: cause instanceof Error ? cause.message : String(cause) }, 50);
   state.dirty = true;
@@ -294,7 +298,7 @@ function installListenerCounter() {
       }
     } catch (cause) {
       // Le compte ne doit jamais empêcher la pose d’un écouteur.
-      recordMonitorFailure("Compte des écouteurs", cause);
+      recordMonitorFailure("listeners", cause);
     }
   };
   proto.removeEventListener = function patchedRemove(this: EventTarget, type, listener, options) {
@@ -309,7 +313,7 @@ function installListenerCounter() {
       )
         countListener(type, -1);
     } catch (cause) {
-      recordMonitorFailure("Compte des écouteurs", cause);
+      recordMonitorFailure("listeners", cause);
     }
   };
   state.capabilities.listeners = true;

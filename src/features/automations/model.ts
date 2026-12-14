@@ -7,6 +7,7 @@
  * une seule gestion du secret webhook. Ce que le cœur ne permet pas pour une source (mettre en pause un webhook de
  * module, supprimer une planification déclarée par son module) est dit par `can`, jamais par une autre interface.
  */
+import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
@@ -49,6 +50,8 @@ export interface Automation {
   source?: AutomationItem;
 }
 
+type Labels = AlfredMessages["automations"];
+
 const capitalized = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
 
 export function fromSpace(item: AutomationItem): Automation {
@@ -83,7 +86,7 @@ export function fromSpace(item: AutomationItem): Automation {
   };
 }
 
-export function fromSchedule(item: ScheduleItem): Automation {
+export function fromSchedule(item: ScheduleItem, t: Labels = messages().automations): Automation {
   const id = scheduleKey(item);
   const invalid = Boolean(item.problem) || !item.functionExists;
   return {
@@ -93,9 +96,9 @@ export function fromSchedule(item: ScheduleItem): Automation {
     module: item.module,
     name: item.description || item.id,
     trigger: capitalized(cadence(item)),
-    action: `fonction ${item.module}/${item.function.replace(`${item.module}/`, "")}`,
+    action: t.actionFunction(`${item.module}/${item.function.replace(`${item.module}/`, "")}`),
     status: invalid ? "invalid" : item.enabled ? "active" : "paused",
-    problem: item.problem ?? (item.functionExists ? null : "Fonction introuvable : les exécutions échoueront."),
+    problem: item.problem ?? (item.functionExists ? null : t.functionMissingRuns),
     running: item.running === true || item.lastStatus === "running",
     lastRunAt: item.lastRunAt,
     lastStatus: item.lastStatus,
@@ -115,7 +118,7 @@ export interface LastRun {
   durationMs: number | null;
 }
 
-export function fromWebhook(item: WebhookItem, last?: LastRun): Automation {
+export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messages().automations): Automation {
   const id = hookKey(item);
   return {
     key: `webhook:${id}`,
@@ -123,14 +126,14 @@ export function fromWebhook(item: WebhookItem, last?: LastRun): Automation {
     id,
     module: item.module,
     name: item.description || item.id,
-    trigger: "À chaque appel de son adresse",
-    action: `fonction ${item.module}/${item.function.replace(`${item.module}/`, "")}`,
+    trigger: t.onEachCall,
+    action: t.actionFunction(`${item.module}/${item.function.replace(`${item.module}/`, "")}`),
     status: item.functionExists ? "active" : "invalid",
-    problem: item.functionExists ? null : "Fonction introuvable : les appels échoueront.",
+    problem: item.functionExists ? null : t.functionMissingCalls,
     running: false,
     lastRunAt: last?.at ?? item.lastReceivedAt,
     lastStatus: last ? (last.ok ? "ok" : "error") : item.lastReceivedAt ? "ok" : null,
-    lastError: last && !last.ok ? "Le dernier appel a échoué : voir l’historique." : null,
+    lastError: last && !last.ok ? t.lastCallFailed : null,
     nextRunAt: null,
     url: item.url,
     lastConversation: null,
@@ -144,29 +147,37 @@ export function badgeOf(automation: Automation): {
   label: string;
   tone: "success" | "warning" | "danger" | "neutral" | "info";
 } {
-  if (automation.status === "invalid") return { label: "À corriger", tone: "danger" };
-  if (automation.status === "toValidate") return { label: "À valider", tone: "warning" };
-  if (automation.running) return { label: "En cours", tone: "info" };
-  if (automation.lastStatus === "error") return { label: "En échec", tone: "danger" };
-  if (automation.status === "paused") return { label: "En pause", tone: "neutral" };
-  return { label: "Active", tone: "success" };
+  const t = messages().automations.badge;
+  if (automation.status === "invalid") return { label: t.invalid, tone: "danger" };
+  if (automation.status === "toValidate") return { label: t.toValidate, tone: "warning" };
+  if (automation.running) return { label: t.running, tone: "info" };
+  if (automation.lastStatus === "error") return { label: t.failed, tone: "danger" };
+  if (automation.status === "paused") return { label: t.paused, tone: "neutral" };
+  return { label: t.active, tone: "success" };
 }
 
 /** Ce que l’utilisateur valide, redit avant son accord (automatisation de l’espace). */
 export function validationMessage(item: AutomationItem): string {
+  const t = messages().automations;
   const action = item.action;
   const what =
     action.kind === "agent"
-      ? `${action.conversation ? `un message dans la conversation « ${item.target?.title ?? action.conversation} »` : "une conversation neuve avec l’agent"} (${action.maxMinutes} min au plus), consigne : « ${action.instruction.slice(0, 300)} »`
+      ? t.validationAgent(
+          action.conversation
+            ? t.validationMessageInConversation(item.target?.title ?? action.conversation)
+            : t.validationNewConversation,
+          action.maxMinutes,
+          action.instruction.slice(0, 300),
+        )
       : action.kind === "script"
-        ? `le script ${action.function}, dans son état actuel`
+        ? t.validationScript(action.function)
         : action.steps
             .map(
               (step, index) =>
-                `${index + 1}. ${step.function} ${JSON.stringify(step.input)}${step.when ? ` si ${step.when}` : ""}`,
+                `${index + 1}. ${step.function} ${JSON.stringify(step.input)}${step.when ? t.validationIf(step.when) : ""}`,
             )
             .join(" ; ");
-  return `${triggerLabel(item.trigger)} : elle lancera ${what}, sans vous demander.`;
+  return t.validationMessage(triggerLabel(item.trigger), what);
 }
 
 // --- Actions : les mêmes pour toutes les sources ------------------------------------------------------------------

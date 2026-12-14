@@ -3,6 +3,7 @@
  * abonnés tant qu’un composant l’utilise (la page, l’entrée Activité de la barre latérale).
  */
 import { useMemo } from "react";
+import { useT } from "../../i18n";
 import { useRetain } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
 import { automationsStore, unify } from "../automations/store";
@@ -29,6 +30,9 @@ export function useTracked(): {
   updatedAt: number | undefined;
 } {
   useRetain(...TRACK_STORES);
+  // Les libellés des éléments suivent la langue : un changement de langue les recalcule.
+  const labels = useT();
+  const t = labels.activity.readErrors;
   const automations = automationsStore.useStore((state) => state.data);
   const automationsError = automationsStore.useStore((state) => state.error);
   const updatedAt = automationsStore.useStore((state) => state.updatedAt);
@@ -48,24 +52,24 @@ export function useTracked(): {
     () =>
       automations || states || jobs || syncs || kept
         ? tracked({
-            automations: automations ? unify(automations, runs) : undefined,
+            automations: automations ? unify(automations, runs, labels.automations) : undefined,
             refreshers: states?.refreshers,
             jobs,
             syncs,
             kept,
             runs,
             modules,
-          })
+          }, labels.activity)
         : undefined,
-    [automations, runs, states, jobs, syncs, kept, modules],
+    [automations, runs, states, jobs, syncs, kept, modules, labels],
   );
   const errors = [
-    automationsError && `les automatisations (${automationsError})`,
-    statesError && `les états (${statesError})`,
-    jobsError && `les tâches de fond (${jobsError})`,
-    keptError && `les scripts gardés (${keptError})`,
-    runsError && `les dernières exécutions (${runsError})`,
-    syncError && `le partage en équipe (${syncError})`,
+    automationsError && t.automations(automationsError),
+    statesError && t.states(statesError),
+    jobsError && t.jobs(jobsError),
+    keptError && t.kept(keptError),
+    runsError && t.runs(runsError),
+    syncError && t.sync(syncError),
   ].filter((error): error is string => Boolean(error));
   const complete = [
     automations ?? automationsError,

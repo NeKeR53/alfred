@@ -120,7 +120,7 @@ function install() {
         recordMonitorCommit({ durationMs: timed ? (current.actualDuration ?? 0) : 0, timed, components });
       } catch (cause) {
         // Une mesure ne doit jamais faire tomber le rendu.
-        recordMonitorFailure("Rendus React", cause);
+        recordMonitorFailure("renders", cause);
       }
     },
     onCommitFiberUnmount(_id, fiber) {
@@ -130,7 +130,7 @@ function install() {
         // Comme au montage, un composant interne du même nom que son parent est fondu dans celui-ci.
         if (name && name !== parentComponentName(fiber)) recordMonitorUnmount(name);
       } catch (cause) {
-        recordMonitorFailure("Démontages React", cause);
+        recordMonitorFailure("unmounts", cause);
       }
     },
     onPostCommitFiberRoot() {},
@@ -154,12 +154,12 @@ if (mainWindow && import.meta.env.MODE !== "test") {
     install();
   } catch (cause) {
     // Sans crochet, le moniteur montre les autres mesures.
-    recordMonitorFailure("Crochet des outils React", cause);
+    recordMonitorFailure("devtoolsHook", cause);
   }
   // Au plus tôt, pour compter aussi les écouteurs posés au démarrage.
   try {
     startPerformanceMonitor();
   } catch (cause) {
-    recordMonitorFailure("Démarrage du moniteur", cause);
+    recordMonitorFailure("startup", cause);
   }
 }

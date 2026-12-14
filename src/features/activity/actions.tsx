@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Action } from "socle-ui";
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openConversation } from "../automations/agentRuns";
@@ -70,16 +71,17 @@ function copied(title: string) {
 
 /** Exécute une automatisation maintenant et dit le résultat. */
 export async function runAutomation(automation: Automation) {
+  const t = messages().activity.actions;
   try {
     const result = await runNow(automation);
     notify(
       result.ok
-        ? { title: `${automation.name} : passage réussi`, tone: "success" }
-        : { title: `${automation.name} : le passage a échoué`, description: result.error, tone: "error" },
+        ? { title: t.runSucceeded(automation.name), tone: "success" }
+        : { title: t.runFailed(automation.name), description: result.error, tone: "error" },
     );
   } catch (failure) {
     notify({
-      title: `${automation.name} : le passage n’a pas démarré`,
+      title: t.runNotStarted(automation.name),
       description: errorMessage(failure),
       tone: "error",
     });
@@ -109,7 +111,7 @@ async function toggle(automation: Automation) {
   } catch (failure) {
     rollback();
     notify({
-      title: enabled ? "L’automatisation n’a pas repris" : "L’automatisation n’a pas été mise en pause",
+      title: enabled ? messages().activity.actions.notResumed : messages().activity.actions.notPaused,
       description: errorMessage(failure),
       tone: "error",
     });
@@ -127,28 +129,29 @@ export interface AutomationHandlers {
 
 /** Les actions d’une automatisation, les mêmes quelle que soit sa source. */
 export function automationActions(automation: Automation, handlers: AutomationHandlers = {}): Action[] {
+  const t = messages().activity.actions;
   const { can } = automation;
   const ran = automation.lastRunAt !== null;
   return [
     {
       id: "validate",
-      label: "Valider",
+      label: t.validate,
       primary: true,
       icon: icon(Check),
       isHidden: !can.validate,
       confirm: {
-        title: `Valider « ${automation.name} » ?`,
+        title: t.validateTitle(automation.name),
         message: automation.source ? validationMessage(automation.source) : automation.action,
-        confirmLabel: "Valider et activer",
+        confirmLabel: t.validateConfirm,
       },
-      onPress: () => attempt(() => validate(automation), "L’automatisation n’a pas été validée"),
+      onPress: () => attempt(() => validate(automation), t.notValidated),
     },
     {
       id: "run",
-      label: ran ? "Relancer" : "Exécuter maintenant",
+      label: ran ? t.rerun : t.runNow,
       icon: ran ? icon(RotateCcw) : icon(Play),
       isHidden: !can.run || can.validate,
-      disabledReason: automation.running ? "Un passage est en cours." : undefined,
+      disabledReason: automation.running ? t.runInProgress : undefined,
       onPress: async () => {
         handlers.starting?.(true);
         try {
@@ -160,95 +163,95 @@ export function automationActions(automation: Automation, handlers: AutomationHa
     },
     {
       id: "journal",
-      label: "Ouvrir le journal",
+      label: t.openJournal,
       icon: icon(ScrollText),
       isHidden: !handlers.openJournal,
       onPress: () => handlers.openJournal?.(),
     },
     {
       id: "toggle",
-      label: automation.status === "active" ? "Mettre en pause" : "Reprendre",
+      label: automation.status === "active" ? t.pause : t.resume,
       icon: automation.status === "active" ? icon(Pause) : icon(Play),
       isHidden: !can.toggle,
       onPress: () => toggle(automation),
     },
     {
       id: "edit",
-      label: "Modifier",
+      label: t.edit,
       icon: icon(Pencil),
       isHidden: !can.edit || !handlers.edit,
       onPress: () => handlers.edit?.(),
     },
     {
       id: "conversation",
-      label: "Ouvrir la dernière conversation",
+      label: t.openLastConversation,
       icon: icon(MessageSquare),
       isHidden: !automation.lastConversation,
       onPress: () => (automation.lastConversation ? openConversation(automation.lastConversation) : undefined),
     },
     {
       id: "copy-url",
-      label: "Copier l’adresse",
+      label: t.copyUrl,
       kind: "copy",
       isHidden: !can.secret,
-      disabledReason: automation.url ? undefined : "Le serveur local est arrêté.",
+      disabledReason: automation.url ? undefined : t.serverStopped,
       copyValue: automation.url ?? "",
-      onPress: () => copied("Adresse copiée"),
+      onPress: () => copied(t.urlCopied),
     },
     {
       id: "copy-secret",
-      label: "Copier le secret",
+      label: t.copySecret,
       kind: "copy",
       icon: icon(KeyRound),
       isHidden: !can.secret,
-      copyValue: () => reported(async () => (await secretOf(automation)).secret, "Le secret n’a pas pu être lu"),
-      onPress: () => copied("Secret copié"),
+      copyValue: () => reported(async () => (await secretOf(automation)).secret, t.secretUnreadable),
+      onPress: () => copied(t.secretCopied),
     },
     {
       id: "copy-curl",
-      label: "Copier la commande curl",
+      label: t.copyCurl,
       kind: "copy",
       isHidden: !can.secret,
       copyValue: () =>
         reported(async () => {
           const { secret, url } = await secretOf(automation);
           return curlCommand(url ?? automation.url ?? "", secret);
-        }, "Le secret n’a pas pu être lu"),
-      onPress: () => copied("Commande copiée"),
+        }, t.secretUnreadable),
+      onPress: () => copied(t.commandCopied),
     },
     {
       id: "rotate",
-      label: "Régénérer le secret",
+      label: t.rotate,
       icon: icon(KeyRound),
       isHidden: !can.secret,
       confirm: {
-        title: `Régénérer le secret de « ${automation.name} » ?`,
-        message: "L’ancien secret cesse aussitôt de valoir : l’appelant sera refusé tant qu’il n’a pas le nouveau.",
-        confirmLabel: "Régénérer",
+        title: t.rotateTitle(automation.name),
+        message: t.rotateMessage,
+        confirmLabel: t.rotateConfirm,
       },
       onPress: () =>
         attempt(async () => {
           await rotateSecret(automation);
-          notify({ title: "Secret régénéré", description: "Copiez-le chez l’appelant.", tone: "success" });
-        }, "Le secret n’a pas été régénéré"),
+          notify({ title: t.rotated, description: t.rotatedDescription, tone: "success" });
+        }, t.notRotated),
     },
     {
       id: "module",
-      label: "Ouvrir la fiche du module",
+      label: t.openModule,
       icon: icon(Boxes),
       isHidden: !automation.module,
       onPress: () => (automation.module ? openModuleSettings(automation.module) : undefined),
     },
     {
       id: "remove",
-      label: "Supprimer",
+      label: t.delete,
       icon: icon(Trash2),
       danger: true,
       isHidden: !can.remove,
       confirm: {
-        title: `Supprimer « ${automation.name} » ?`,
-        message: "Elle ne partira plus. Son historique reste au Journal.",
-        confirmLabel: "Supprimer",
+        title: t.deleteTitle(automation.name),
+        message: t.deleteMessage,
+        confirmLabel: t.delete,
       },
       onPress: () => {
         const rollback = automationsStore.patch((data) => ({
@@ -262,7 +265,7 @@ export function automationActions(automation: Automation, handlers: AutomationHa
             rollback();
             throw failure;
           }
-        }, "L’automatisation n’a pas été supprimée");
+        }, t.notDeleted);
       },
     },
   ];
@@ -278,16 +281,17 @@ export interface TrackHandlers {
 
 /** Les actions d’un bloc du Suivi. */
 export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
+  const t = messages().activity.actions;
   const journal: Action = {
     id: "journal",
-    label: "Ouvrir le journal",
+    label: t.openJournal,
     icon: icon(ScrollText),
     isHidden: !item.journal,
     onPress: () => handlers.openJournal(item),
   };
   const fiche = (module: string | null): Action => ({
     id: "module",
-    label: "Ouvrir la fiche du module",
+    label: t.openModule,
     icon: icon(Boxes),
     isHidden: !module,
     onPress: () => (module ? openModuleSettings(module) : undefined),
@@ -304,37 +308,37 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
     return [
       {
         id: "stop",
-        label: job.status === "running" ? "Arrêter" : "Annuler",
+        label: job.status === "running" ? t.stop : t.cancel,
         icon: icon(Square, true),
         isHidden: !live,
-        disabledReason: job.cancelRequested ? "L’arrêt est demandé." : undefined,
+        disabledReason: job.cancelRequested ? t.stopRequested : undefined,
         confirm: {
-          title: `Arrêter « ${job.title} » ?`,
-          message: "Elle s’arrête après l’étape en cours.",
-          confirmLabel: "Arrêter",
+          title: t.stopTitle(job.title),
+          message: t.stopMessage,
+          confirmLabel: t.stop,
         },
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.cancel"), "La tâche n’a pas été arrêtée"),
+        onPress: () => attempt(() => actOnJob("*", job, "jobs.cancel"), t.notStopped),
       },
       {
         id: "resume",
-        label: "Reprendre",
+        label: t.resume,
         icon: icon(RotateCcw),
         isHidden: job.status !== "failed",
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.resume"), "La tâche n’a pas repris"),
+        onPress: () => attempt(() => actOnJob("*", job, "jobs.resume"), t.jobNotResumed),
       },
       journal,
       fiche(job.module),
       {
         id: "remove",
-        label: "Retirer",
+        label: t.withdraw,
         icon: icon(Trash2),
         danger: true,
         isHidden: live,
         confirm: {
-          title: `Retirer « ${job.title} » ?`,
-          message: "Elle disparaît du suivi. Son historique reste au Journal.",
+          title: t.withdrawTitle(job.title),
+          message: t.withdrawMessage,
         },
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.remove"), "La tâche n’a pas été retirée"),
+        onPress: () => attempt(() => actOnJob("*", job, "jobs.remove"), t.notWithdrawn),
       },
     ];
   }
@@ -343,12 +347,12 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
     return [
       {
         id: "sync",
-        label: "Synchroniser maintenant",
+        label: t.syncNow,
         icon: icon(RotateCcw),
         onPress: async () => {
           handlers.starting(item, true);
           try {
-            await attempt(() => invoke("teamSync.run", { module }), "La synchronisation a échoué");
+            await attempt(() => invoke("teamSync.run", { module }), t.syncFailed);
           } finally {
             handlers.starting(item, false);
           }
@@ -360,10 +364,10 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
   }
   if (item.script)
     return [
-      { id: "review", label: "Relire", primary: true, onPress: () => handlers.review(item) },
+      { id: "review", label: t.review, primary: true, onPress: () => handlers.review(item) },
       {
         id: "conversation",
-        label: "Ouvrir la conversation d’origine",
+        label: t.openOriginConversation,
         icon: icon(MessageSquare),
         onPress: () => (item.script ? openConversation(item.script.conversation) : undefined),
       },
@@ -371,7 +375,7 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
     ];
   if (item.refresher)
     return [
-      { id: "freshness", label: "Régler la fraîcheur", icon: icon(Timer), onPress: () => handlers.freshness(item) },
+      { id: "freshness", label: t.setFreshness, icon: icon(Timer), onPress: () => handlers.freshness(item) },
       fiche(item.module),
     ];
   return [];

@@ -4,6 +4,7 @@
  * un Mac. Rien n’y est une donnée métier : des comptes, des noms de polices et des noms de balises ou de classes.
  */
 
+import { messages } from "../../i18n";
 import { localNumber } from "../../i18n/format";
 import { recordMonitorFailure } from "./performanceMonitor";
 
@@ -115,123 +116,118 @@ export function auditRendering(root: Document = document): RenderingAudit {
   ): RenderingCheck => ({ id, label, value, note, warning, examples: [...examples] });
 
   const gpu = graphicsRenderer();
+  const t = messages().performance.checks;
   const checks: RenderingCheck[] = [
     check(
       "elements",
-      "Éléments du document",
-      `${number.format(all.length)} (${number.format(hidden)} masqués)`,
-      "Chaque élément affiché est restylé et remis en page quand son parent change. Les pages gardées en mémoire restent dans le document, masquées.",
+      t.elements,
+      t.elementsValue(number.format(all.length), number.format(hidden)),
+      t.elementsNote,
       all.length > 15_000,
     ),
     check(
       "backdrop",
-      "Flous d’arrière-plan (backdrop-filter)",
+      t.backdrop,
       number.format(counts.backdrop.count),
-      "Le plus coûteux sous WebView2 : la zone derrière l’élément est relue et floutée à chaque image, et sans accélération graphique tout passe par le processeur.",
+      t.backdropNote,
       counts.backdrop.count > 0,
       counts.backdrop.examples,
     ),
     check(
       "filter",
-      "Filtres (filter)",
+      t.filter,
       number.format(counts.filter.count),
-      "Flou, ombre portée ou opacité par filtre : un calque à part, redessiné quand son contenu change.",
+      t.filterNote,
       counts.filter.count > 20,
       counts.filter.examples,
     ),
     check(
       "shadow",
-      "Ombres (box-shadow)",
+      t.shadow,
       number.format(counts.shadow.count),
-      "Une ombre floue est redessinée avec l’élément ; en grand nombre dans une liste qui défile, elle ralentit le défilement à 125 et 150 %.",
+      t.shadowNote,
       counts.shadow.count > 50,
       counts.shadow.examples,
     ),
     check(
       "animations",
-      "Animations en cours",
-      `${number.format(running.length)} dont ${number.format(infinite.length)} sans fin`,
-      "Une animation sans fin (indicateur d’attente, squelette) force une image à chaque rafraîchissement de l’écran, même invisible derrière une autre fenêtre.",
+      t.animations,
+      t.animationsValue(number.format(running.length), number.format(infinite.length)),
+      t.animationsNote,
       infinite.length > 0,
       animationNames,
     ),
     check(
       "animated-elements",
-      "Éléments animés par CSS",
+      t.animatedElements,
       number.format(counts.animation.count),
-      "Éléments qui portent une animation CSS, qu’elle tourne ou non.",
+      t.animatedElementsNote,
       counts.animation.count > 10,
       counts.animation.examples,
     ),
     check(
       "transitions",
-      "Éléments avec transition",
+      t.transitions,
       number.format(counts.transition.count),
-      "Une transition sur une propriété de mise en page (largeur, hauteur, marge) remet la page en forme à chaque image pendant sa durée.",
+      t.transitionsNote,
       counts.transition.count > 300,
       counts.transition.examples,
     ),
     check(
       "will-change",
-      "Calques forcés (will-change)",
+      t.willChange,
       number.format(counts.willChange.count),
-      "Chaque calque forcé occupe de la mémoire graphique ; trop de calques épuisent celle d’une carte intégrée.",
+      t.willChangeNote,
       counts.willChange.count > 30,
       counts.willChange.examples,
     ),
     check(
       "blend",
-      "Modes de fusion (mix-blend-mode)",
+      t.blend,
       number.format(counts.blend.count),
-      "La fusion relit ce qui est dessous à chaque image.",
+      t.blendNote,
       counts.blend.count > 0,
       counts.blend.examples,
     ),
     check(
       "fixed",
-      "Éléments fixes ou collants",
+      t.fixed,
       number.format(counts.fixed.count),
-      "Recalculés à chaque défilement ; collants dans une liste longue, ils coûtent à chaque ligne.",
+      t.fixedNote,
       counts.fixed.count > 40,
       counts.fixed.examples,
     ),
     check(
       "stylesheets",
-      "Règles CSS",
-      `${number.format(rules)} dans ${number.format(root.styleSheets.length)} feuilles${unreadable ? ` (${unreadable} illisibles)` : ""}`,
-      "Chaque changement de classe confronte les éléments touchés à ces règles ; les sélecteurs larges (:has, *, attributs) coûtent le plus.",
+      t.stylesheets,
+      t.stylesheetsValue(number.format(rules), number.format(root.styleSheets.length), unreadable),
+      t.stylesheetsNote,
       rules > 8_000,
     ),
     check(
       "fonts",
-      "Polices",
-      `${number.format(loadedFaces.length)} chargées sur ${number.format(faces.length)} déclarées`,
-      `Familles : ${[...families].join(", ") || "aucune police web"}. Police du texte : ${bodyFont || "—"}. Une police absente de Windows est remplacée, et une police variable chargée tard redessine tout le texte.`,
+      t.fonts,
+      t.fontsValue(number.format(loadedFaces.length), number.format(faces.length)),
+      t.fontsNote([...families].join(", ") || t.noWebFont, bodyFont || "—"),
       faces.length > 8,
     ),
     check(
       "display",
-      "Écran",
-      `${view.innerWidth} × ${view.innerHeight} px, échelle ${Math.round(view.devicePixelRatio * 100)} %`,
-      "À 125 et 150 %, chaque image compte 1,6 à 2,3 fois plus de pixels qu’à 100 % : ombres, flous et dégradés coûtent d’autant.",
+      t.display,
+      t.displayValue(view.innerWidth, view.innerHeight, Math.round(view.devicePixelRatio * 100)),
+      t.displayNote,
       view.devicePixelRatio > 1 && view.devicePixelRatio < 2,
     ),
-    check(
-      "gpu",
-      "Carte graphique",
-      gpu ?? "inconnue",
-      "« SwiftShader », « Basic Render » ou « llvmpipe » : la vue web dessine sans carte graphique, chaque ombre et chaque défilement passe par le processeur.",
-      /swiftshader|basic render|llvmpipe|software/i.test(gpu ?? ""),
-    ),
+    check("gpu", t.gpu, gpu ?? t.gpuUnknown, t.gpuNote, /swiftshader|basic render|llvmpipe|software/i.test(gpu ?? "")),
     check(
       "preferences",
-      "Préférences du système",
+      t.preferences,
       [
-        media("(prefers-reduced-motion: reduce)") ? "animations réduites" : "animations normales",
-        media("(forced-colors: active)") ? "contraste élevé" : "couleurs normales",
-        media("(prefers-color-scheme: dark)") ? "sombre" : "clair",
+        media("(prefers-reduced-motion: reduce)") ? t.reducedMotion : t.normalMotion,
+        media("(forced-colors: active)") ? t.highContrast : t.normalColors,
+        media("(prefers-color-scheme: dark)") ? t.dark : t.light,
       ].join(", "),
-      "Sous Windows, « Effets d’animation » désactivé donne des animations réduites.",
+      t.preferencesNote,
       false,
     ),
   ];
@@ -247,7 +243,7 @@ export function graphicsRenderer() {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     return renderer;
   } catch (cause) {
-    recordMonitorFailure("Carte graphique", cause);
+    recordMonitorFailure("gpu", cause);
     return undefined;
   }
 }

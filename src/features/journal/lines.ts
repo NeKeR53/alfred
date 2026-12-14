@@ -4,6 +4,7 @@
  * détail technique suit en retrait. Lu par l’Historique de la page Activité (`LogViewer`).
  */
 import type { LogLine } from "socle-ui";
+import { messages } from "../../i18n";
 import { localNumber } from "../../i18n/format";
 
 export interface JournalEntry {
@@ -20,46 +21,33 @@ export interface JournalEntry {
   detail: unknown;
 }
 
-/** Sources du journal, pour le filtre de l’Historique (page Activité). */
+/** Sources du journal, pour le filtre de l’Historique (page Activité) ; libellés dans `journal.kinds`. */
 export const JOURNAL_KINDS = [
-  { value: "all", label: "Toutes les sources" },
-  { value: "function", label: "Fonctions" },
-  { value: "webhook", label: "Webhooks" },
-  { value: "client", label: "Clients" },
-  { value: "ai", label: "IA" },
-  { value: "schedule", label: "Planification" },
-  { value: "automation", label: "Automatisations" },
-  { value: "job", label: "Tâches de fond" },
-  { value: "sync", label: "Partage en équipe" },
-  { value: "python", label: "Python" },
-  { value: "git", label: "Git" },
-  { value: "module", label: "Modules" },
-  { value: "event", label: "Événements" },
-  { value: "command", label: "Commandes" },
-  { value: "agent", label: "Agents" },
-  { value: "log", label: "Messages" },
+  "all",
+  "function",
+  "webhook",
+  "client",
+  "ai",
+  "schedule",
+  "automation",
+  "job",
+  "sync",
+  "python",
+  "git",
+  "module",
+  "event",
+  "command",
+  "agent",
+  "log",
 ] as const;
 
-export type KindFilter = (typeof JOURNAL_KINDS)[number]["value"];
+export type KindFilter = (typeof JOURNAL_KINDS)[number];
 
 /** Libellé d’une ligne : au singulier, pour la colonne Type. */
-const KIND_LABEL: Record<string, string> = {
-  function: "Fonction",
-  webhook: "Webhook",
-  client: "Client",
-  ai: "IA",
-  schedule: "Planification",
-  automation: "Automatisation",
-  job: "Tâche de fond",
-  event: "Événement",
-  command: "Commande",
-  agent: "Agent",
-  module: "Module",
-  sync: "Partage",
-  python: "Python",
-  git: "Git",
-  log: "Message",
-};
+function kindLabel(kind: string): string {
+  const labels: Record<string, string> = messages().journal.kind;
+  return labels[kind] ?? kind;
+}
 
 const numberFormat = localNumber({ maximumFractionDigits: 1 });
 
@@ -80,12 +68,13 @@ function detailText(detail: unknown): string {
 /** Une exécution en lignes du journal : une ligne de résumé, puis son détail technique, en retrait. */
 export function journalLines(entries: JournalEntry[]): LogLine[] {
   // Le journal se lit du plus ancien au plus récent ; le backend rend le plus récent d’abord.
+  const t = messages().journal;
   return [...entries].reverse().flatMap((entry) => {
     const level = isFailure(entry) ? ("error" as const) : ("info" as const);
     const head = [
-      KIND_LABEL[entry.kind] ?? entry.kind,
+      kindLabel(entry.kind),
       entry.subject,
-      isFailure(entry) ? "Échec" : "Réussi",
+      isFailure(entry) ? t.failed : t.succeeded,
       formatDuration(entry.durationMs),
       entry.summary || "—",
     ].join(" · ");

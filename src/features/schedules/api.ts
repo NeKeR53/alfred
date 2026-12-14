@@ -1,4 +1,5 @@
 /** Commandes `schedules.*` du backend (voir `src-tauri/src/schedules.rs`). */
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 export interface ScheduleItem {
@@ -35,16 +36,17 @@ export const runScheduleNow = (schedule: string) => invoke<RunResult>("schedules
 export function spokenTime(at: string): string {
   const [hours, minutes] = at.split(":").map((part) => Number.parseInt(part, 10));
   if (Number.isNaN(hours)) return at;
-  return minutes ? `${hours} h ${String(minutes).padStart(2, "0")}` : `${hours} h`;
+  return messages().schedules.spokenTime(hours, minutes ?? 0);
 }
 
 /** Rythme lisible : « toutes les 15 minutes », « toutes les 10 secondes », « tous les jours à 8 h ». */
 export function cadence(item: Pick<ScheduleItem, "everyMinutes" | "at"> & { everySeconds?: number | null }): string {
-  if (item.at) return `tous les jours à ${spokenTime(item.at)}`;
-  if (item.everySeconds) return `toutes les ${item.everySeconds} secondes`;
+  const t = messages().schedules;
+  if (item.at) return t.dailyAt(spokenTime(item.at));
+  if (item.everySeconds) return t.everySeconds(item.everySeconds);
   const minutes = item.everyMinutes ?? 0;
-  if (minutes === 1) return "toutes les minutes";
-  if (minutes % 1440 === 0) return minutes === 1440 ? "tous les jours" : `tous les ${minutes / 1440} jours`;
-  if (minutes % 60 === 0) return minutes === 60 ? "toutes les heures" : `toutes les ${minutes / 60} heures`;
-  return `toutes les ${minutes} minutes`;
+  if (minutes === 1) return t.everyMinute;
+  if (minutes % 1440 === 0) return minutes === 1440 ? t.everyDay : t.everyDays(minutes / 1440);
+  if (minutes % 60 === 0) return minutes === 60 ? t.everyHour : t.everyHours(minutes / 60);
+  return t.everyMinutes(minutes);
 }

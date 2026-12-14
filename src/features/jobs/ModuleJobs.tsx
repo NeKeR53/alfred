@@ -1,6 +1,7 @@
 import { Play, Trash2, X } from "lucide-react";
 import type { Action, SettingsSection } from "socle-ui";
 import { useStore } from "zustand";
+import { messages, useT } from "../../i18n";
 import { localDateTime, localNumber } from "../../i18n/format";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
@@ -23,12 +24,12 @@ export interface JobItem {
   finishedAt: string | null;
 }
 
-const STATUS = {
-  queued: { label: "En attente", tone: "neutral" },
-  running: { label: "En cours", tone: "pending" },
-  done: { label: "Terminée", tone: "success" },
-  failed: { label: "Échec", tone: "danger" },
-  cancelled: { label: "Annulée", tone: "neutral" },
+const TONES = {
+  queued: "neutral",
+  running: "pending",
+  done: "success",
+  failed: "danger",
+  cancelled: "neutral",
 } as const;
 
 const dateTime = localDateTime({ dateStyle: "medium", timeStyle: "short" });
@@ -40,7 +41,7 @@ function errorMessage(error: unknown): string {
 
 /** Avancement lisible : pourcentage s’il est connu, sinon le nombre d’étapes faites. */
 export function advancement(job: JobItem): string {
-  const steps = `${job.step} étape${job.step > 1 ? "s" : ""}`;
+  const steps = messages().jobs.steps(job.step);
   return job.progress === null ? steps : `${percent.format(job.progress)} · ${steps}`;
 }
 
@@ -50,6 +51,7 @@ export function advancement(job: JobItem): string {
  * store (`jobs.list { module }`, sans plafond) ; une action ne relit pas, `jobs:changed` s’en charge.
  */
 export function useJobsSection(module: string | undefined): SettingsSection | null {
+  const t = useT().jobs;
   const store = jobsStore(module ?? "");
   useRetain(module ? store : undefined);
   const jobs = useStore(store.useStore, (state) => state.data);
@@ -67,50 +69,48 @@ export function useJobsSection(module: string | undefined): SettingsSection | nu
     job.status === "queued" || job.status === "running"
       ? {
           id: "cancel",
-          label: `Annuler la tâche ${job.title}`,
+          label: t.cancel(job.title),
           icon: <X size={16} aria-hidden="true" />,
           isDisabled: job.cancelRequested,
-          onPress: () => act(job, "jobs.cancel", "La tâche n’a pas été annulée"),
+          onPress: () => act(job, "jobs.cancel", t.notCancelled),
         }
       : job.status === "failed" || job.status === "cancelled"
         ? {
             id: "resume",
-            label: `Reprendre la tâche ${job.title}`,
+            label: t.resume(job.title),
             icon: <Play size={16} aria-hidden="true" />,
-            onPress: () => act(job, "jobs.resume", "La tâche n’a pas repris"),
+            onPress: () => act(job, "jobs.resume", t.notResumed),
           }
         : {
             id: "remove",
-            label: `Retirer la tâche ${job.title}`,
+            label: t.remove(job.title),
             icon: <Trash2 size={16} aria-hidden="true" />,
-            onPress: () => act(job, "jobs.remove", "La tâche n’a pas été retirée"),
+            onPress: () => act(job, "jobs.remove", t.notRemoved),
           };
 
   if (!jobs || jobs.length === 0) {
-    return error
-      ? { id: "jobs", title: "Tâches de fond", emptyMessage: `Les tâches n’ont pas pu être lues : ${error}` }
-      : null;
+    return error ? { id: "jobs", title: t.title, emptyMessage: t.notRead(error) } : null;
   }
   return {
     id: "jobs",
-    title: "Tâches de fond",
-    description: "Travaux longs lancés par le module ; ils reprennent où ils en étaient à la réouverture d’Alfred.",
+    title: t.title,
+    description: t.description,
     settings: jobs.map((job) => ({
       type: "item",
       id: job.id,
       label: job.title,
       description: [
-        `Fonction ${job.function}`,
+        t.function(job.function),
         job.status === "failed" && job.error ? job.error : job.message,
         advancement(job),
-        `lancée le ${dateTime.format(new Date(job.createdAt))}`,
+        t.startedOn(dateTime.format(new Date(job.createdAt))),
       ]
         .filter(Boolean)
         .join(" · "),
       tags: [
         {
-          label: job.cancelRequested ? "Annulation…" : STATUS[job.status].label,
-          tone: STATUS[job.status].tone,
+          label: job.cancelRequested ? t.cancelling : t.status[job.status],
+          tone: TONES[job.status],
         },
       ],
       actions: [actionOf(job)],

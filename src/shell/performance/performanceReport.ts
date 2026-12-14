@@ -1,3 +1,4 @@
+import { messages } from "../../i18n";
 import { inTauri, invoke, pickSaveFile } from "../../lib/native";
 import type { MonitorSnapshot } from "./performanceMonitor";
 import { graphicsRenderer, type RenderingAudit } from "./renderingAudit";
@@ -87,7 +88,7 @@ export async function savePerformanceReport(contents: string, filename: string):
     link.remove();
     return true;
   }
-  const path = await pickSaveFile("Exporter le rapport de performance", filename);
+  const path = await pickSaveFile(messages().performance.saveReport, filename);
   if (!path) return false;
   const bytes = new TextEncoder().encode(contents);
   let binary = "";

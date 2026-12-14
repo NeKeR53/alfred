@@ -1,4 +1,145 @@
 import type { automations as reference } from "../fr/automations";
 
 /** Libellés de la rubrique `automations` en espagnol. Mêmes clés et arguments que `../fr/automations.ts`. */
-export const automations: typeof reference = {};
+export const automations: typeof reference = {
+  triggerCron: (cron: string) => `Planificación ${cron}`,
+  triggerWebhook: "Llamada HTTP local",
+  triggerScript: "Script",
+  triggerState: (state: string, params: string) => `Cuando cambia ${state}${params ? ` (${params})` : ""}`,
+  actionFunction: (name: string) => `función ${name}`,
+  actionSteps: (count: number, functions: string) => `${count} pasos: ${functions}`,
+  actionScript: (name: string) => `script ${name}`,
+  actionAgent: (existing: boolean, minutes: number) =>
+    `agente${existing ? " en una conversación existente" : ""}, ${minutes} min como máximo`,
+
+  functionMissingRuns: "Función no encontrada: las ejecuciones fallarán.",
+  onEachCall: "En cada llamada a su dirección",
+  functionMissingCalls: "Función no encontrada: las llamadas fallarán.",
+  lastCallFailed: "La última llamada ha fallado: consulte el historial.",
+  badge: {
+    invalid: "Por corregir",
+    toValidate: "Por validar",
+    running: "En curso",
+    failed: "Con error",
+    paused: "En pausa",
+    active: "Activa",
+  },
+  validationMessageInConversation: (title: string) => `un mensaje en la conversación «${title}»`,
+  validationNewConversation: "una conversación nueva con el agente",
+  validationAgent: (what: string, minutes: number, instruction: string) =>
+    `${what} (${minutes} min como máximo), instrucción: «${instruction}»`,
+  validationScript: (name: string) => `el script ${name}, en su estado actual`,
+  validationIf: (condition: string) => ` si ${condition}`,
+  validationMessage: (trigger: string, what: string) => `${trigger}: ejecutará ${what}, sin preguntarle.`,
+
+  title: "Automatizaciones",
+  notRead: (error: string) => `No se han podido leer las automatizaciones. ${error}`,
+  sectionDescription: "Lo que el módulo ejecuta por sí solo, mientras Alfred está abierto.",
+  followInActivity: "Seguir en Actividad",
+  running: "en curso",
+  failedAt: (when: string) => `error a las ${when}`,
+  succeededAt: (when: string) => `correcta a las ${when}`,
+  neverRun: "nunca ejecutada",
+
+  triggerData: "Datos del desencadenante",
+  marker: (name: string) => `Desde la automatización «${name}»`,
+  runImpossible: (title: string, why: string) => `Ejecución imposible: la conversación «${title}» ${why}.`,
+  conversationDeleted: "se ha eliminado",
+  conversationArchived: "está archivada",
+  conversationTitle: (name: string) => `${name} · automatización`,
+  conversationOrigin: (name: string) => `la automatización «${name}»`,
+
+  inputNotObject: 'La entrada debe ser un objeto JSON, por ejemplo {} o { "proyecto": "ACME" }.',
+  inputReserved: "La clave «event» está reservada: recibe lo que aporta el desencadenante.",
+  inputUnreadable: "JSON ilegible: revise las comillas y las comas.",
+  scriptCreated: "Script creado",
+  modified: "Automatización modificada",
+  created: "Automatización creada",
+  editTitle: (name: string) => `Modificar «${name}»`,
+  newTitle: "Nueva automatización",
+  formDescription: "Una acción que se ejecuta sin usted, mientras Alfred está abierto.",
+  cancel: "Cancelar",
+  save: "Guardar",
+  name: "Nombre",
+  namePlaceholder: "Recordatorio de impagos",
+  action: "Acción",
+  stepsOption: "Funciones, en orden",
+  stepsDescription:
+    "Una o varias funciones; la salida de un paso puede alimentar el siguiente, con condiciones sencillas.",
+  scriptOption: "Script",
+  scriptDescription:
+    "Una función que encadena las demás con su propia lógica (Python o TypeScript). Su código forma parte de su aprobación.",
+  agentOption: "Agente",
+  agentDescription:
+    "Una conversación con el agente, sin supervisión: llama a las funciones del espacio de trabajo, nada más.",
+  step: (index: number) => `Paso ${index}`,
+  function: "Función",
+  noFunction: "Ninguna función en el espacio de trabajo: pida una al agente.",
+  account: "Cuenta",
+  accountDescription: "Se pasa a la función en input.instance.",
+  noAccount: "Ninguna (cuenta por defecto)",
+  input: "Entrada (JSON)",
+  inputFirstDescription:
+    'Objeto que se pasa a la función. Un valor "$event.body.id" se sustituye por el dato del desencadenante.',
+  inputNextDescription:
+    'Un valor "$prev.total" (paso anterior), "$steps.1.items" o "$event.body.id" se sustituye por el valor leído.',
+  when: "Ejecutar solo si",
+  whenFirstPlaceholder: "$event.body.type == pago",
+  whenNextPlaceholder: "$prev.total > 0",
+  whenDescription:
+    "Una comparación: == != > >= < <= contient (contiene) existe (existe) vide (vacío) non-vide (no vacío). Vacío: siempre.",
+  stopIf: "Detener después si",
+  stopIfPlaceholder: "$prev.restante == 0",
+  continueOnError: "Continuar si falla",
+  removeStep: (index: number) => `Retirar el paso ${index}`,
+  addStep: "Añadir un paso",
+  script: "Script",
+  scriptSelectDescription:
+    "Una función del espacio de trabajo. Recibe input.event y llama a las demás mediante functions.call.",
+  newPythonScript: "Nuevo script Python",
+  newTypeScriptScript: "Nuevo script TypeScript",
+  scriptNotOpened: "El script no se ha abierto",
+  openScript: "Abrir el script",
+  instruction: "Instrucción",
+  instructionPlaceholder:
+    "Revisa las facturas impagadas de más de 30 días y envía un recordatorio a cada cliente con su función de envío.",
+  instructionDescription:
+    "El agente recibe también los datos del desencadenante. Nadie mira: llama a las funciones del espacio de trabajo y escribe en su carpeta, nada más, y no hace preguntas.",
+  maxDuration: "Duración máxima",
+  minutesUnit: "minutos",
+  maxDurationExisting:
+    "Incluida la espera de su turno. Pasado ese tiempo, el mensaje sale de la cola o se detiene el turno, y la ejecución cuenta como un error.",
+  maxDurationNew: "Pasado ese tiempo, la conversación se detiene y la ejecución cuenta como un error.",
+  conversation: "Conversación",
+  newConversationOption: "Una conversación nueva en cada ejecución",
+  newConversationDescription: "Cada ejecución abre su conversación, en la carpeta de la automatización.",
+  existingConversationOption: "Una conversación existente",
+  existingConversationDescription:
+    "Cada ejecución le añade la instrucción, marcada «Desde la automatización». Si el agente está trabajando en ella, el mensaje espera su turno.",
+  targetConversation: "Conversación de destino",
+  choose: "Elegir…",
+  loading: "Cargando…",
+  notOnlyFolder: (title: string) => `${title} (modo: no solo su carpeta)`,
+  targetDescription:
+    "Solo una conversación en modo «Solo en su carpeta». Cambiar de conversación vuelve a dejar la automatización pendiente de validación.",
+  trigger: "Desencadenante",
+  cronOption: "Planificación",
+  cronDescription: "A horas fijas, en hora local.",
+  webhookOption: "Llamada HTTP local",
+  webhookDescription: "Un servicio (webhook) u otro programa llama a su dirección local, con su secreto.",
+  scriptTriggerOption: "Script",
+  scriptTriggerDescription:
+    "Una página, una función o un script del espacio de trabajo la ejecuta mediante automations.trigger.",
+  stateOption: "Cambia un estado",
+  stateDescription:
+    "Cuando cambia un dato de un servicio (un ticket nuevo, una CI que pasa a rojo). Activa, mantiene ese dato actualizado, incluso sin ninguna página abierta.",
+  state: "Estado",
+  noState: "Ningún módulo declara un estado: un módulo de servicio los declara (pídaselo al agente).",
+  parameter: (name: string) => `Parámetro ${name}`,
+  parameterDescription: "Vacío: el estado sin este parámetro.",
+  cron: "Planificación (cron)",
+  cronHelp:
+    "Minuto, hora, día, mes, día de la semana. 0 8 * * 1-5: a las 8:00 de lunes a viernes. */15 * * * *: cada cuarto de hora.",
+  enabledOnSave: "Activa en cuanto se guarde",
+  enabledDescription: "Si no, espera en pausa: la activa desde su fila.",
+};

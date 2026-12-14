@@ -6,6 +6,7 @@
  */
 import { Activity } from "lucide-react";
 import type { SettingsSection } from "socle-ui";
+import { useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { automationActions } from "../activity/actions";
 import { openActivity } from "../activity/open";
@@ -25,25 +26,26 @@ export function when(iso: string): string {
 
 /** Section de la fiche ; `null` sans fiche ouverte (`module` absent) ou sans automatisation. */
 export function useAutomationsSection(module: string | undefined): SettingsSection | null {
+  const t = useT().automations;
   const { automations, error } = useAutomations(module ?? "");
   if (!module) return null;
   if (!automations)
     return error
       ? {
           id: "automations",
-          title: "Automatisations",
-          emptyMessage: `Les automatisations n’ont pas pu être lues. ${error}`,
+          title: t.title,
+          emptyMessage: t.notRead(error),
         }
       : null;
   if (automations.length === 0) return null;
   return {
     id: "automations",
-    title: "Automatisations",
-    description: "Ce que le module lance de lui-même, tant qu’Alfred est ouvert.",
+    title: t.title,
+    description: t.sectionDescription,
     actions: [
       {
         id: "activity",
-        label: "Suivre dans Activité",
+        label: t.followInActivity,
         icon: <Activity size={16} aria-hidden="true" />,
         onPress: () => openActivity({ module }),
       },
@@ -51,10 +53,12 @@ export function useAutomationsSection(module: string | undefined): SettingsSecti
     settings: automations.map((automation) => {
       const badge = badgeOf(automation);
       const last = automation.running
-        ? "en cours"
+        ? t.running
         : automation.lastRunAt
-          ? `${automation.lastStatus === "error" ? "échec" : "réussie"} à ${when(automation.lastRunAt)}`
-          : "jamais lancée";
+          ? automation.lastStatus === "error"
+            ? t.failedAt(when(automation.lastRunAt))
+            : t.succeededAt(when(automation.lastRunAt))
+          : t.neverRun;
       return {
         type: "item" as const,
         id: automation.key,

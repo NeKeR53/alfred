@@ -5,6 +5,7 @@
  * chaque appel reçu. Les actions (`model.ts`) ne relisent pas : elles attendent ces événements.
  */
 import { useMemo } from "react";
+import { type AlfredMessages, messages, useT } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore, useRetain } from "../../shell/domainStore";
 import { type RecentRuns, runsStore } from "../journal/store";
@@ -40,13 +41,18 @@ export const automationsStore = createDomainStore<AutomationsData>({
 });
 
 /** Toutes les automatisations, dans un seul modèle : celles de l’espace, puis celles des modules. */
-export function unify(data: AutomationsData, runs: RecentRuns | undefined): Automation[] {
+/** `t` : les libellés de la langue en cours ; un composant passe ceux de `useT()` pour suivre un changement de langue. */
+export function unify(
+  data: AutomationsData,
+  runs: RecentRuns | undefined,
+  t: AlfredMessages["automations"] = messages().automations,
+): Automation[] {
   return [
-    ...data.automations.map(fromSpace),
-    ...data.schedules.map(fromSchedule),
+    ...data.automations.map((item) => fromSpace(item)),
+    ...data.schedules.map((item) => fromSchedule(item, t)),
     ...data.webhooks.map((hook) => {
       const last = runs?.[`webhook:${hook.module}/${hook.id}`]?.at(-1);
-      return fromWebhook(hook, last);
+      return fromWebhook(hook, last, t);
     }),
   ];
 }
@@ -61,10 +67,12 @@ export function useAutomations(module?: string): {
   const data = automationsStore.useStore((state) => state.data);
   const error = automationsStore.useStore((state) => state.error);
   const runs = runsStore.useStore((state) => state.data);
+  // Les libellés en clair (déclencheur, action, problème) suivent la langue : un changement de langue les recalcule.
+  const labels = useT().automations;
   const automations = useMemo(() => {
     if (!data) return undefined;
-    const all = unify(data, runs);
+    const all = unify(data, runs, labels);
     return module ? all.filter((automation) => automation.module === module) : all;
-  }, [data, runs, module]);
+  }, [data, runs, module, labels]);
   return { automations, data, error };
 }

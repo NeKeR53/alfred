@@ -16,6 +16,7 @@ import {
   TextArea,
   TextInput,
 } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../vault/api";
@@ -71,14 +72,14 @@ function stepDraft(step: AutomationStep): StepDraft {
 
 /** Lit une entrée JSON : un objet, sans la clé réservée `event`. */
 export function parseInput(text: string): { value?: Record<string, unknown>; error?: string } {
+  const t = messages().automations;
   try {
     const value: unknown = JSON.parse(text.trim() || "{}");
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      return { error: 'L’entrée doit être un objet JSON, par exemple {} ou { "projet": "ACME" }.' };
-    if ("event" in value) return { error: "La clé « event » est réservée : elle reçoit ce qu’apporte le déclencheur." };
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return { error: t.inputNotObject };
+    if ("event" in value) return { error: t.inputReserved };
     return { value: value as Record<string, unknown> };
   } catch {
-    return { error: "JSON illisible : vérifiez les guillemets et les virgules." };
+    return { error: t.inputUnreadable };
   }
 }
 
@@ -99,6 +100,7 @@ export function AutomationForm({
   maxMinutes: number;
   onClose: () => void;
 }) {
+  const t = useT().automations;
   const action = initial?.action;
   const [name, setName] = useState(initial?.name ?? preset?.name ?? "");
   const [actionKind, setActionKind] = useState<AutomationAction["kind"]>(action?.kind ?? "steps");
@@ -198,7 +200,7 @@ export function AutomationForm({
       const made = await newAutomationScript(name.trim() || "script", runtime);
       setScript(made.reference);
       setScriptFile(made.file);
-      notify({ title: "Script créé", description: made.file, tone: "success" });
+      notify({ title: t.scriptCreated, description: made.file, tone: "success" });
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -230,7 +232,7 @@ export function AutomationForm({
     setError(undefined);
     try {
       await saveAutomation(draft);
-      notify({ title: initial ? "Automatisation modifiée" : "Automatisation créée", tone: "success" });
+      notify({ title: initial ? t.modified : t.created, tone: "success" });
       onClose();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -243,8 +245,8 @@ export function AutomationForm({
     <Modal
       isOpen
       size="lg"
-      title={initial ? `Modifier « ${initial.name} »` : "Nouvelle automatisation"}
-      description="Une action lancée sans vous, tant qu’Alfred est ouvert."
+      title={initial ? t.editTitle(initial.name) : t.newTitle}
+      description={t.formDescription}
       isBusy={busy}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -252,7 +254,7 @@ export function AutomationForm({
       footer={
         <>
           <Button isDisabled={busy} onPress={onClose}>
-            Annuler
+            {t.cancel}
           </Button>
           <Button
             variant="primary"
@@ -260,7 +262,7 @@ export function AutomationForm({
             isDisabled={!name.trim() || !built || (kind === "cron" && !cron.trim()) || (kind === "state" && !watched)}
             onPress={() => void submit()}
           >
-            Enregistrer
+            {t.save}
           </Button>
         </>
       }
@@ -270,30 +272,21 @@ export function AutomationForm({
           {error}
         </Alert>
       ) : null}
-      <TextInput label="Nom" isRequired autoFocus value={name} onChange={setName} placeholder="Relance des impayés" />
+      <TextInput label={t.name} isRequired autoFocus value={name} onChange={setName} placeholder={t.namePlaceholder} />
       <RadioButtonGroup
-        label="Action"
+        label={t.action}
         isRequired
         value={actionKind}
         onChange={(value) => setActionKind((value ?? "steps") as AutomationAction["kind"])}
       >
-        <RadioButtonGroup.Option
-          value="steps"
-          description="Une ou plusieurs fonctions ; la sortie d’une étape peut nourrir la suivante, avec des conditions simples."
-        >
-          Fonctions, dans l’ordre
+        <RadioButtonGroup.Option value="steps" description={t.stepsDescription}>
+          {t.stepsOption}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option
-          value="script"
-          description="Une fonction qui enchaîne les autres avec sa propre logique (Python ou TypeScript). Son code fait partie de votre accord."
-        >
-          Script
+        <RadioButtonGroup.Option value="script" description={t.scriptDescription}>
+          {t.scriptOption}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option
-          value="agent"
-          description="Une conversation avec l’agent, sans surveillance : il appelle les fonctions de l’espace, rien d’autre."
-        >
-          Agent
+        <RadioButtonGroup.Option value="agent" description={t.agentDescription}>
+          {t.agentOption}
         </RadioButtonGroup.Option>
       </RadioButtonGroup>
       {actionKind === "steps"
@@ -301,23 +294,21 @@ export function AutomationForm({
             const accounts = functions.find((fn) => fn.reference === step.function)?.instances ?? [];
             const n = index + 1;
             return [
-              <Fieldset key={step.key} legend={`Étape ${n}`}>
+              <Fieldset key={step.key} legend={t.step(n)}>
                 <Select
-                  label="Fonction"
+                  label={t.function}
                   isRequired
                   options={sections}
                   value={step.function}
                   onChange={(id) => update(step.key, { function: id, instance: NONE })}
-                  description={
-                    functions.length === 0 ? "Aucune fonction dans l’espace : demandez-en une à l’agent." : undefined
-                  }
+                  description={functions.length === 0 ? t.noFunction : undefined}
                 />
                 {accounts.length > 0 ? (
                   <Select
-                    label="Compte"
-                    description="Passé à la fonction dans input.instance."
+                    label={t.account}
+                    description={t.accountDescription}
                     options={[
-                      { id: NONE, label: "Aucun (compte par défaut)" },
+                      { id: NONE, label: t.noAccount },
                       ...accounts.map((account) => ({ id: account.id, label: account.label })),
                     ]}
                     value={step.instance}
@@ -325,35 +316,31 @@ export function AutomationForm({
                   />
                 ) : null}
                 <TextArea
-                  label="Entrée (JSON)"
+                  label={t.input}
                   value={step.input}
                   onChange={(value) => update(step.key, { input: value })}
                   minRows={2}
                   error={parsedSteps[index]?.error}
-                  description={
-                    index === 0
-                      ? 'Objet passé à la fonction. Une valeur "$event.body.id" est remplacée par la donnée du déclencheur.'
-                      : 'Une valeur "$prev.total" (étape précédente), "$steps.1.items" ou "$event.body.id" est remplacée par la valeur lue.'
-                  }
+                  description={index === 0 ? t.inputFirstDescription : t.inputNextDescription}
                 />
                 <TextInput
-                  label="Lancer seulement si"
+                  label={t.when}
                   value={step.when}
                   onChange={(value) => update(step.key, { when: value })}
-                  placeholder={index === 0 ? "$event.body.type == paiement" : "$prev.total > 0"}
-                  description="Une comparaison : == != > >= < <= contient existe vide non-vide. Vide : toujours."
+                  placeholder={index === 0 ? t.whenFirstPlaceholder : t.whenNextPlaceholder}
+                  description={t.whenDescription}
                 />
                 <TextInput
-                  label="Arrêter ensuite si"
+                  label={t.stopIf}
                   value={step.stopIf}
                   onChange={(value) => update(step.key, { stopIf: value })}
-                  placeholder="$prev.restant == 0"
+                  placeholder={t.stopIfPlaceholder}
                 />
                 <Checkbox
                   isSelected={step.continueOnError}
                   onChange={(value) => update(step.key, { continueOnError: value })}
                 >
-                  Continuer si elle échoue
+                  {t.continueOnError}
                 </Checkbox>
               </Fieldset>,
               steps.length > 1 ? (
@@ -363,7 +350,7 @@ export function AutomationForm({
                   variant="subtle"
                   onPress={() => setSteps((current) => current.filter((other) => other.key !== step.key))}
                 >
-                  {`Retirer l’étape ${n}`}
+                  {t.removeStep(n)}
                 </Button>
               ) : null,
             ];
@@ -371,13 +358,13 @@ export function AutomationForm({
         : null}
       {actionKind === "steps" ? (
         <Button size="sm" onPress={() => setSteps((current) => [...current, newStep()])}>
-          Ajouter une étape
+          {t.addStep}
         </Button>
       ) : null}
       {actionKind === "script" ? (
         <>
           <Select
-            label="Script"
+            label={t.script}
             isRequired
             options={sections}
             value={script}
@@ -385,13 +372,13 @@ export function AutomationForm({
               setScript(id);
               setScriptFile(null);
             }}
-            description="Une fonction de l’espace. Elle reçoit input.event et appelle les autres par functions.call."
+            description={t.scriptSelectDescription}
           />
           <Button size="sm" isPending={creating === "python"} onPress={() => void createScript("python")}>
-            Nouveau script Python
+            {t.newPythonScript}
           </Button>
           <Button size="sm" isPending={creating === "ts"} onPress={() => void createScript("ts")}>
-            Nouveau script TypeScript
+            {t.newTypeScriptScript}
           </Button>
           {scriptFile ? (
             <Button
@@ -399,11 +386,11 @@ export function AutomationForm({
               variant="subtle"
               onPress={() =>
                 void invoke("files.open", { path: scriptFile }).catch((failure) =>
-                  notify({ title: "Le script ne s’est pas ouvert", description: errorMessage(failure), tone: "error" }),
+                  notify({ title: t.scriptNotOpened, description: errorMessage(failure), tone: "error" }),
                 )
               }
             >
-              Ouvrir le script
+              {t.openScript}
             </Button>
           ) : null}
         </>
@@ -411,101 +398,79 @@ export function AutomationForm({
       {actionKind === "agent" ? (
         <>
           <TextArea
-            label="Consigne"
+            label={t.instruction}
             isRequired
             value={instruction}
             onChange={setInstruction}
             minRows={4}
-            placeholder="Relis les factures impayées de plus de 30 jours et relance chaque client par sa fonction d’envoi."
-            description="L’agent reçoit aussi les données du déclencheur. Personne ne regarde : il appelle les fonctions de l’espace et écrit dans son dossier, rien d’autre, et ne pose pas de question."
+            placeholder={t.instructionPlaceholder}
+            description={t.instructionDescription}
           />
           <NumberField
-            label="Durée maximale"
-            unit="minutes"
+            label={t.maxDuration}
+            unit={t.minutesUnit}
             isRequired
             minValue={1}
             maxValue={maxMinutes}
             value={minutes}
             onChange={setMinutes}
-            description={
-              target === "existing"
-                ? "Attente de son tour comprise. Au-delà, le message sort de la file ou le tour est arrêté, et le passage compte comme un échec."
-                : "Au-delà, la conversation est arrêtée et le passage compte comme un échec."
-            }
+            description={target === "existing" ? t.maxDurationExisting : t.maxDurationNew}
           />
           <RadioButtonGroup
-            label="Conversation"
+            label={t.conversation}
             isRequired
             value={target}
             onChange={(value) => setTarget(value === "existing" ? "existing" : "new")}
           >
-            <RadioButtonGroup.Option
-              value="new"
-              description="Chaque passage ouvre sa conversation, dans le dossier de l’automatisation."
-            >
-              Une nouvelle conversation à chaque passage
+            <RadioButtonGroup.Option value="new" description={t.newConversationDescription}>
+              {t.newConversationOption}
             </RadioButtonGroup.Option>
-            <RadioButtonGroup.Option
-              value="existing"
-              description="Chaque passage y ajoute la consigne, marquée « Depuis l’automatisation ». Si l’agent y travaille, le message attend son tour."
-            >
-              Une conversation existante
+            <RadioButtonGroup.Option value="existing" description={t.existingConversationDescription}>
+              {t.existingConversationOption}
             </RadioButtonGroup.Option>
           </RadioButtonGroup>
           {target === "existing" ? (
             <Select
-              label="Conversation visée"
+              label={t.targetConversation}
               isRequired
-              placeholder={conversations ? "Choisir…" : "Chargement…"}
+              placeholder={conversations ? t.choose : t.loading}
               options={(conversations ?? [])
                 .filter((choice) => !choice.archived || choice.id === conversation)
                 .map((choice) => ({
                   id: choice.id,
-                  label:
-                    choice.autonomy === "workspace"
-                      ? choice.title
-                      : `${choice.title} (mode : pas seulement son dossier)`,
+                  label: choice.autonomy === "workspace" ? choice.title : t.notOnlyFolder(choice.title),
                   isDisabled: choice.autonomy !== "workspace" && choice.id !== conversation,
                 }))}
               value={conversation}
               onChange={setConversation}
-              description="Seulement une conversation en mode « Seulement dans son dossier ». Changer de conversation remet l’automatisation à valider."
+              description={t.targetDescription}
             />
           ) : null}
         </>
       ) : null}
       <RadioButtonGroup
-        label="Déclencheur"
+        label={t.trigger}
         isRequired
         value={kind}
         onChange={(value) => setKind((value ?? "cron") as AutomationTrigger["kind"])}
       >
-        <RadioButtonGroup.Option value="cron" description="À heures fixes, en heure locale.">
-          Planning
+        <RadioButtonGroup.Option value="cron" description={t.cronDescription}>
+          {t.cronOption}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option
-          value="webhook"
-          description="Un service (webhook) ou un autre programme appelle son adresse locale, avec son secret."
-        >
-          Appel HTTP local
+        <RadioButtonGroup.Option value="webhook" description={t.webhookDescription}>
+          {t.webhookOption}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option
-          value="script"
-          description="Une page, une fonction ou un script de l’espace la lance par automations.trigger."
-        >
-          Script
+        <RadioButtonGroup.Option value="script" description={t.scriptTriggerDescription}>
+          {t.scriptTriggerOption}
         </RadioButtonGroup.Option>
-        <RadioButtonGroup.Option
-          value="state"
-          description="Quand une donnée d’un service change (un nouveau ticket, un CI qui passe au rouge). Active, elle garde cette donnée à jour, même sans page ouverte."
-        >
-          Un état change
+        <RadioButtonGroup.Option value="state" description={t.stateDescription}>
+          {t.stateOption}
         </RadioButtonGroup.Option>
       </RadioButtonGroup>
       {kind === "state" ? (
         <>
           <Select
-            label="État"
+            label={t.state}
             isRequired
             options={(declaredStates ?? []).map((declared) => ({
               id: declared.name,
@@ -516,39 +481,31 @@ export function AutomationForm({
               setWatched(id);
               setWatchedParams({});
             }}
-            description={
-              declaredStates && declaredStates.length === 0
-                ? "Aucun module ne déclare d’état : un module de service en déclare (demandez-le à l’agent)."
-                : undefined
-            }
+            description={declaredStates && declaredStates.length === 0 ? t.noState : undefined}
           />
           {(watchedState?.params ?? []).map((param) => (
             <TextInput
               key={param}
-              label={`Paramètre ${param}`}
+              label={t.parameter(param)}
               value={watchedParams[param] ?? ""}
               onChange={(value) => setWatchedParams((current) => ({ ...current, [param]: value }))}
-              description="Vide : l’état sans ce paramètre."
+              description={t.parameterDescription}
             />
           ))}
         </>
       ) : null}
       {kind === "cron" ? (
         <TextInput
-          label="Planning (cron)"
+          label={t.cron}
           isRequired
           value={cron}
           onChange={setCron}
           placeholder="0 8 * * 1-5"
-          description="Minute, heure, jour, mois, jour de la semaine. 0 8 * * 1-5 : à 8 h du lundi au vendredi. */15 * * * * : tous les quarts d’heure."
+          description={t.cronHelp}
         />
       ) : null}
-      <Checkbox
-        isSelected={enabled}
-        onChange={setEnabled}
-        description="Sinon, elle attend en pause : vous l’activez depuis sa ligne."
-      >
-        Active dès l’enregistrement
+      <Checkbox isSelected={enabled} onChange={setEnabled} description={t.enabledDescription}>
+        {t.enabledOnSave}
       </Checkbox>
     </Modal>
   );
