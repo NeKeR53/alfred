@@ -765,13 +765,13 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Elle naît « à valider » et en pause, et y revient à chaque modification (et à chaque modification du fichier d’un script) : seul l’utilisateur la valide et l’active, dans la page Activité. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Elle naît « à valider » et en pause, et y revient à chaque modification (et à chaque modification du fichier d’un script) : seul l’utilisateur la valide et l’active, dans la page Activité. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
                 "action": {
                     "type": "object",
-                    "description": "{ kind: steps, steps: [{ function, input?, instance?, when?, stopIf?, onError? }] } | { kind: script, function, input? } | { kind: agent, instruction, maxMinutes? }",
+                    "description": "{ kind: steps, steps: [{ function, input?, instance?, when?, stopIf?, onError? }] } | { kind: script, function, input? } | { kind: agent, instruction, maxMinutes?, conversation?, page?: { reference, document?: { id, title? } } }",
                     "properties": {
                         "kind": { "enum": ["steps", "script", "agent"] },
                         "steps": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
@@ -783,6 +783,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                         "instruction": { "type": "string", "description": "Agent : la consigne." },
                         "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
                         "conversation": { "type": "string", "description": "Agent : identifiant d’une conversation existante (en mode « Seulement dans son dossier ») qui reçoit chaque passage, au lieu d’une conversation neuve. Seulement si l’utilisateur l’a demandé." },
+                        "page": {
+                            "type": "object",
+                            "description": "Agent : l’agent de cette page (« module/page ») tient la conversation, réglé comme elle. Avec `conversation`, une conversation de cette page ; sinon une conversation neuve de la page, sur `document` (identifiant que la page donne à ses conversations, et titre) s’il est donné.",
+                            "properties": {
+                                "reference": { "type": "string" },
+                                "document": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id"] },
+                            },
+                            "required": ["reference"],
+                        },
                     },
                     "required": ["kind"],
                 },

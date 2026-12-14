@@ -9,6 +9,30 @@ export const automations: typeof reference = {
   actionFunction: (name: string) => `Funktion ${name}`,
   actionSteps: (count: number, functions: string) => `${count} Schritte: ${functions}`,
   actionScript: (name: string) => `Skript ${name}`,
+  actionPageAgent: (page: string, existing: boolean, minutes: number) =>
+    `Agent der Seite ${page}${existing ? " in einer bestehenden Unterhaltung" : ""}, höchstens ${minutes} Min.`,
+  validationInPage: (page: string, what: string) => `mit dem Agenten der Seite ${page}, ${what}`,
+  notSecretModel: (model: string) => `${model} ist kein geheimes Modell.`,
+  pageDocument: "Dokument der Seite",
+  pageDocumentText: (title: string, id: string) =>
+    `Diese Unterhaltung betrifft das Dokument „${title}“ der Seite (Kennung: ${id}).`,
+  agentOf: "Welcher Agent",
+  spaceAgentOption: "Der Agent von Alfred",
+  spaceAgentDescription: "Er ruft die Funktionen des Bereichs auf und schreibt in den Ordner der Automatisierung.",
+  pageAgentOption: "Der Agent einer Seite",
+  pageAgentDescription:
+    "Der Agent der gewählten Seite, wie sie eingestellt: ihr Modell, ihre Funktionen, ihr Ordner und die Skills ihres Moduls.",
+  page: "Seite",
+  pageSelectDescription:
+    "Seiten mit einem Agenten. Eine Seite, die ihre Unterhaltungen selbst platziert, erscheint nach dem ersten Öffnen.",
+  noAgentPage: "Keine Seite mit Agent im Bereich.",
+  document: "Dokument",
+  noDocument: "Kein Dokument",
+  documentDescription:
+    "Die Dokumente der Seite, die schon eine Unterhaltung haben. Jeder Durchlauf betrifft es und wird mit ihm in der Seite abgelegt.",
+  newPageConversationDescription: "Jeder Durchlauf öffnet eine Unterhaltung der Seite, die in ihrer Liste erscheint.",
+  targetPageDescription:
+    "Eine Unterhaltung dieser Seite im Modus „Nur in seinem Ordner“. Ein Wechsel der Unterhaltung erfordert eine neue Freigabe der Automatisierung.",
   actionAgent: (existing: boolean, minutes: number) =>
     `Agent${existing ? " in einer bestehenden Unterhaltung" : ""}, höchstens ${minutes} min`,
 
@@ -70,8 +94,7 @@ export const automations: typeof reference = {
   scriptDescription:
     "Eine Funktion, die die anderen mit eigener Logik verkettet (Python oder TypeScript). Ihr Code gehört zu Ihrer Freigabe.",
   agentOption: "Agent",
-  agentDescription:
-    "Eine Unterhaltung mit dem Agenten, ohne Aufsicht: Er ruft die Funktionen des Arbeitsbereichs auf, sonst nichts.",
+  agentDescription: "Eine unbeaufsichtigte Unterhaltung mit dem Agenten von Alfred oder dem einer Seite.",
   step: (index: number) => `Schritt ${index}`,
   function: "Funktion",
   noFunction: "Keine Funktion im Arbeitsbereich: Bitten Sie den Agenten um eine.",

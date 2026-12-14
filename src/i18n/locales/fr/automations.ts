@@ -8,6 +8,30 @@ export const automations = {
   actionFunction: (name: string) => `fonction ${name}`,
   actionSteps: (count: number, functions: string) => `${count} étapes : ${functions}`,
   actionScript: (name: string) => `script ${name}`,
+  actionPageAgent: (page: string, existing: boolean, minutes: number) =>
+    `agent de la page ${page}${existing ? " dans une conversation existante" : ""}, ${minutes} min au plus`,
+  validationInPage: (page: string, what: string) => `avec l’agent de la page ${page}, ${what}`,
+  notSecretModel: (model: string) => `${model} n’est pas un modèle secret.`,
+  pageDocument: "Document de la page",
+  pageDocumentText: (title: string, id: string) =>
+    `Cette conversation porte sur le document « ${title} » de la page (identifiant : ${id}).`,
+  agentOf: "Quel agent",
+  spaceAgentOption: "L’agent d’Alfred",
+  spaceAgentDescription: "Il appelle les fonctions de l’espace et écrit dans le dossier de l’automatisation.",
+  pageAgentOption: "L’agent d’une page",
+  pageAgentDescription:
+    "Celui de la page choisie, réglé comme elle : son modèle, ses fonctions, son dossier et les skills de son module.",
+  page: "Page",
+  pageSelectDescription:
+    "Les pages qui ont un agent. Une page qui place ses conversations elle-même apparaît après sa première ouverture.",
+  noAgentPage: "Aucune page avec un agent dans l’espace.",
+  document: "Document",
+  noDocument: "Aucun document",
+  documentDescription:
+    "Les documents de la page qui ont déjà une conversation. Chaque passage porte sur lui et se range avec lui dans la page.",
+  newPageConversationDescription: "Chaque passage ouvre une conversation de la page, retrouvée dans sa liste.",
+  targetPageDescription:
+    "Une conversation de cette page, en mode « Seulement dans son dossier ». Changer de conversation remet l’automatisation à valider.",
   actionAgent: (existing: boolean, minutes: number) =>
     `agent${existing ? " dans une conversation existante" : ""}, ${minutes} min au plus`,
 
@@ -73,8 +97,7 @@ export const automations = {
   scriptDescription:
     "Une fonction qui enchaîne les autres avec sa propre logique (Python ou TypeScript). Son code fait partie de votre accord.",
   agentOption: "Agent",
-  agentDescription:
-    "Une conversation avec l’agent, sans surveillance : il appelle les fonctions de l’espace, rien d’autre.",
+  agentDescription: "Une conversation sans surveillance, avec l’agent d’Alfred ou celui d’une page.",
   step: (index: number) => `Étape ${index}`,
   function: "Fonction",
   noFunction: "Aucune fonction dans l’espace : demandez-en une à l’agent.",

@@ -11,7 +11,7 @@ Une automatisation exécute une **action** sans que l’utilisateur la lance lui
 - une **action**, parmi trois :
   - **déterministe** : une ou plusieurs fonctions de n’importe quel module, dans l’ordre, chacune avec son entrée fixe, son compte (`input.instance`) et ses conditions ;
   - **script** : une fonction de module qui enchaîne les autres avec sa propre logique ;
-  - **agentique** : une conversation avec l’agent d’Alfred ;
+  - **agentique** : une conversation avec l’agent d’Alfred, ou avec l’agent d’une page (A-20) ;
 - un état : **à valider**, **active**, **en pause**, ou **invalide** (fonction absente, planning illisible) ;
 - un **historique** : chaque passage au Journal (type « Automatisation »).
 
@@ -168,6 +168,17 @@ Une action agentique vise soit **une nouvelle conversation à chaque passage** (
 - **Agent** : `create_automation` prend `action.conversation` ; l’agent ne vise une conversation existante que si l’utilisateur le demande.
 
 Raison : l’utilisateur peut vouloir suivre au même endroit le fil d’une tâche récurrente (un suivi quotidien, une conversation de veille), sans qu’une automatisation n’écrive jamais dans une conversation qu’il n’a pas choisie.
+
+### A-20. Action agentique avec l’agent d’une page
+
+Une action agentique peut viser **l’agent d’une page** (`action.page`, `{ reference: "module/page", document?: { id, title } }`) au lieu de l’agent d’Alfred. Formulaire : Action « Agent », puis « Quel agent » → « L’agent d’une page », la page, puis une conversation neuve (sur un document de la page, ou aucun) ou une conversation existante de cette page.
+
+- **Quelles pages** : celles qui déclarent `agent` dans `module.json`, et celles qui placent leurs conversations (`AgentConversation`, `agents.create` du SDK) dès qu’elles en ont créé une. L’agent d’une page de ce second type est celui de sa dernière conversation : le cœur le fige pour la conversation du passage (`agent_page_specs`), comme `agents.create` le fait pour la page. Une page sans agent, absente ou à corriger rend l’automatisation « À corriger », avec la raison.
+- **Réglée comme la page** : la conversation a l’origine d’une conversation de la page (`origin.reference`, `agent: true`, `document`). À chaque session, `agentPages.authorize` lui donne l’accord, le dossier, les fonctions et la consigne de la page, et les skills de son module ; son modèle est celui que la page prendrait (choix gardé pour la page, modèle réglé pour le module, modèle prévu par la page, puis « Dans les pages »). Un module secret n’a qu’un modèle secret : sinon le passage échoue avant d’ouvrir quoi que ce soit, et le cœur le refuserait aussi.
+- **Sans surveillance** : elle tourne « Seulement dans son dossier » (le dossier de la page), et le message dit que personne ne regarde, sans offrir les autres fonctions de l’espace. Le document choisi lui est donné en contexte (titre et identifiant).
+- **Où la retrouver** : dans la liste des conversations de la page, rangée avec son document ; le Journal et « Ouvrir la dernière conversation » y mènent aussi.
+- **Conversation existante de la page** : comme A-18, sauf qu’elle doit être une conversation de cette page, et qu’elle garde le périmètre de sa page (aucun périmètre de l’automatisation n’est posé, `automations.agentScope` le refuse).
+- **Accord** : la page et le document sont dans l’action, donc dans l’empreinte validée.
 
 ### A-19. Déclencheur « un état change »
 

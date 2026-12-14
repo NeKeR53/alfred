@@ -288,6 +288,12 @@ export const fr = {
     activityTrack: "Suivi",
     activityHistory: "Historique",
     alfredConversations: "Alfred",
+    sortConversations: "Trier les conversations",
+    conversationOrder: {
+      title: "Afficher les conversations",
+      created: "Par date de création",
+      activity: "Par activité récente",
+    },
     newConversation: "Nouvelle conversation",
     openOtherFolder: "Ouvrir un autre dossier…",
     createSpace: "Créer un espace de travail…",
@@ -493,6 +499,7 @@ export const fr = {
     preferences: {
       spaceNotReread: "L’espace de travail n’a pas pu être relu",
       menuNotSaved: "Le menu replié n’a pas été enregistré",
+      orderNotSaved: "L’ordre des conversations n’a pas été enregistré",
       themeNotSaved: "Le thème n’a pas été enregistré",
       recentNotSaved: "Les espaces récents n’ont pas été enregistrés",
     },

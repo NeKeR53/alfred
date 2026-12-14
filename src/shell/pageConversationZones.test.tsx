@@ -128,17 +128,30 @@ beforeEach(() => {
 });
 
 describe("sections des conversations de page", () => {
-  it("une section par page, la plus récemment active d’abord, titrée par la page ; sans archivées ni brouillons", () => {
+  it("une section par page, dans l’ordre alphabétique comme les produits de OneApp, titrée par la page ; sans archivées ni brouillons", () => {
     const sections = pageConversationSections(headers, () => "idle", fixture());
     expect(sections.map((section) => [section.reference, section.title])).toEqual([
-      ["docs/relecture", "Relecture"],
       ["docs/editeur", "Éditeur"],
+      ["docs/relecture", "Relecture"],
     ]);
-    expect(sections[0].rows.map((row) => row.id)).toEqual(["r1"]);
+    expect(sections[1].rows.map((row) => row.id)).toEqual(["r1"]);
+  });
+
+  it("range les conversations par création, ou par activité récente quand l’utilisateur le choisit", () => {
+    const later = [
+      conv("a", 1, { origin: relecture, updatedAt: 9 }),
+      conv("b", 2, { origin: relecture, updatedAt: 3 }),
+    ];
+    const ids = (order: "created" | "activity") =>
+      pageConversationSections(later, () => "idle", fixture(), order)[0].rows.map((row) => row.id);
+    expect(ids("created")).toEqual(["b", "a"]);
+    expect(ids("activity")).toEqual(["a", "b"]);
   });
 
   it("range les conversations sous un nœud par document, les autres à part", () => {
-    const [, page] = pageConversationSections(headers, () => "idle", fixture());
+    const page = pageConversationSections(headers, () => "idle", fixture()).find(
+      (section) => section.reference === "docs/editeur",
+    ) as ReturnType<typeof pageConversationSections>[number];
     expect(page.rows.map((row) => [row.label, row.document, row.children?.map((child) => child.id)])).toEqual([
       ["Contrat", "d1", ["e2", "e1"]],
       ["Titre e3", undefined, undefined],
@@ -183,8 +196,8 @@ describe("dans le menu de gauche", () => {
     shell(zones());
     const titles = (await screen.findAllByRole("treegrid")).map((tree) => tree.getAttribute("aria-label"));
     expect(titles).toEqual(expect.arrayContaining(["Alfred", "Relecture", "Éditeur"]));
-    expect(titles.indexOf("Alfred")).toBeLessThan(titles.indexOf("Relecture"));
-    expect(titles.indexOf("Relecture")).toBeLessThan(titles.indexOf("Éditeur"));
+    expect(titles.indexOf("Alfred")).toBeLessThan(titles.indexOf("Éditeur"));
+    expect(titles.indexOf("Éditeur")).toBeLessThan(titles.indexOf("Relecture"));
     expect(titles).not.toContain("Conversations");
     expect(titles).not.toContain("Vide");
   });

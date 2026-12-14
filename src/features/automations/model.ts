@@ -11,7 +11,7 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
-import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "./api";
+import { type AutomationItem, actionLabel, pageTitleOf, type RunResult, triggerLabel } from "./api";
 
 export type AutomationOrigin = "space" | "schedule" | "webhook";
 
@@ -163,9 +163,11 @@ export function validationMessage(item: AutomationItem): string {
   const what =
     action.kind === "agent"
       ? t.validationAgent(
-          action.conversation
-            ? t.validationMessageInConversation(item.target?.title ?? action.conversation)
-            : t.validationNewConversation,
+          ((where: string) => (action.page ? t.validationInPage(pageTitleOf(action.page.reference), where) : where))(
+            action.conversation
+              ? t.validationMessageInConversation(item.target?.title ?? action.conversation)
+              : t.validationNewConversation,
+          ),
           action.maxMinutes,
           action.instruction.slice(0, 300),
         )

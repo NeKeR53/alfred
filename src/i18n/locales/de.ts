@@ -283,6 +283,12 @@ export const de: AlfredMessages = {
     activityTrack: "Verfolgung",
     activityHistory: "Verlauf",
     alfredConversations: "Alfred",
+    sortConversations: "Unterhaltungen sortieren",
+    conversationOrder: {
+      title: "Unterhaltungen anzeigen",
+      created: "Nach Erstellungsdatum",
+      activity: "Nach letzter Aktivität",
+    },
     newConversation: "Neue Unterhaltung",
     openOtherFolder: "Anderen Ordner öffnen…",
     createSpace: "Arbeitsbereich erstellen…",
@@ -489,6 +495,7 @@ export const de: AlfredMessages = {
     preferences: {
       spaceNotReread: "Der Arbeitsbereich konnte nicht neu gelesen werden",
       menuNotSaved: "Das eingeklappte Menü wurde nicht gespeichert",
+      orderNotSaved: "Die Reihenfolge der Unterhaltungen wurde nicht gespeichert",
       themeNotSaved: "Das Thema wurde nicht gespeichert",
       recentNotSaved: "Die zuletzt verwendeten Arbeitsbereiche wurden nicht gespeichert",
     },

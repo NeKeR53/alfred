@@ -302,7 +302,28 @@ pub enum Action {
         /// Conversation existante qui reçoit chaque passage ; absente : une conversation neuve à chaque passage.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         conversation: Option<String>,
+        /// Agent d’une page : la conversation tourne avec l’agent de cette page (consigne, fonctions, dossier, modèle
+        /// et skills de son module). Avec `conversation`, une conversation de cette page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<AgentPage>,
     },
+}
+
+/// Page dont l’agent reçoit les passages, et le document de la page sur lequel porte une conversation neuve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentPage {
+    /// `module/page`.
+    pub reference: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PageDocument>,
+}
+
+/// Document d’une page : son identifiant propre à la page (200 caractères au plus) et son titre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageDocument {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 impl Action {
@@ -314,6 +335,10 @@ impl Action {
                 crate::i18n::fr(format!("{} étapes : {}", steps.len(), steps.iter().map(|s| s.function.as_str()).collect::<Vec<_>>().join(" → ")))
             }
             Self::Script { function, .. } => crate::i18n::fr(format!("script {function}")),
+            Self::Agent { page: Some(page), conversation: Some(_), .. } => {
+                crate::i18n::fr(format!("agent de la page {}, conversation existante", page.reference))
+            }
+            Self::Agent { page: Some(page), .. } => crate::i18n::fr(format!("agent de la page {}", page.reference)),
             Self::Agent { conversation: Some(_), .. } => crate::i18n::fr("agent, conversation existante").into(),
             Self::Agent { .. } => "agent".into(),
         }
@@ -782,6 +807,12 @@ fn check_input(input: &Value, step_index: usize, label: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Agent de page visé : pourquoi il ne peut pas recevoir de passage (page absente, sans agent, à corriger).
+fn page_problem(db: &Connection, space: &Space, automation: &Automation) -> Option<String> {
+    let Action::Agent { page: Some(page), .. } = &automation.action else { return None };
+    crate::agent_pages::automation_page(db, space, &page.reference).err().map(|error| error.message)
+}
+
 /// Vérifie la définition contre l’espace ouvert.
 fn check(space: &Space, automation: &Automation) -> AppResult<()> {
     if let Trigger::State { state, params, .. } = &automation.trigger {
@@ -836,7 +867,15 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             }
             check_input(input, 0, "Script")?;
         }
-        Action::Agent { instruction, max_minutes, conversation } => {
+        Action::Agent { instruction, max_minutes, conversation, page } => {
+            if let Some(page) = page {
+                if page.document.as_ref().is_some_and(|document| document.id.is_empty() || document.id.chars().count() > 200) {
+                    return Err(AppError::new("Document invalide : son identifiant va de 1 à 200 caractères."));
+                }
+                if page.document.is_some() && conversation.is_some() {
+                    return Err(AppError::new("Un document se choisit pour une conversation neuve : la conversation existante a déjà le sien."));
+                }
+            }
             if conversation.as_deref().is_some_and(|id| {
                 id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             }) {
@@ -1050,8 +1089,70 @@ async fn run_agent(
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
 
+/// Action agentique avec l’agent d’une page : une conversation neuve de cette page, sur son document s’il est
+/// choisi. Le cœur fige l’agent de la page pour elle ; la coquille la crée avec le modèle de la page (règle du module
+/// secret comprise), et son accord, son dossier, ses fonctions et ses skills sont ceux de la page à chaque session
+/// (`agentPages.authorize`). Elle tourne « Seulement dans son dossier » : personne ne regarde.
+async fn run_page_agent(
+    state: &Arc<AppState>,
+    space: &Space,
+    automation: &Automation,
+    page: &AgentPage,
+    instruction: &str,
+    max_minutes: u32,
+    event: Value,
+) -> (AppResult<Value>, Option<String>) {
+    let suffix: String = rand::random::<[u8; 8]>().iter().map(|byte| format!("{byte:02x}")).collect();
+    let conversation = format!("auto-{suffix}");
+    // Base d’Alfred et manifeste du module : hors du fil asynchrone.
+    let prepared = crate::blocking::run(|| -> AppResult<crate::agent_pages::AutomationPage> {
+        let db = lock_db(state)?;
+        let agent = crate::agent_pages::automation_page(&db, space, &page.reference)?;
+        crate::agent_pages::adopt(&db, space, &agent, &conversation)?;
+        db.execute(
+            "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
+            params![space_key(space), automation.id, conversation],
+        )?;
+        Ok(agent)
+    });
+    let agent = match prepared {
+        Ok(agent) => agent,
+        Err(error) => return (Err(error), None),
+    };
+    let reference = page.reference.split('@').next().unwrap_or_default();
+    let payload = json!({
+        "conversation": conversation,
+        "automation": automation.id,
+        "name": automation.name,
+        "page": {
+            "reference": reference,
+            "title": agent.title,
+            "declared": agent.declared,
+            "document": page.document.as_ref().map(|document| json!({
+                "id": document.id,
+                "title": document.title.clone().unwrap_or_else(|| document.id.clone()),
+            })),
+        },
+        "text": format!("{instruction}\n\n{}", unattended_page(&automation.name, max_minutes)),
+        "context": event,
+        "maxMinutes": max_minutes,
+    });
+    let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
+    let answer = state.ask_ui("automation:agent", payload, wait).await;
+    (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
+}
+
+/// Consigne ajoutée pour un passage avec l’agent d’une page : ses fonctions et son dossier restent ceux de la page.
+fn unattended_page(name: &str, minutes: u32) -> String {
+    format!(
+        "Ce message vient de l’automatisation « {name} » d’Alfred, pas de l’utilisateur. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
+Fais ce que demande la consigne avec ce que la page t’offre, rien d’autre. Tu as {minutes} minutes au plus. \
+Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait."
+    )
+}
+
 /// Conversation enregistrée de l’espace ouvert : son titre, et pourquoi un passage ne peut pas y aller.
-fn conversation_problem(state: &AppState, space: &Space, id: &str) -> (String, Option<String>) {
+fn conversation_problem(state: &AppState, space: &Space, id: &str, page: Option<&AgentPage>) -> (String, Option<String>) {
     let row: Option<String> = state.app_db.lock().ok().and_then(|db| {
         db.query_row(
             "SELECT data FROM conversations WHERE id = ?1 AND space = ?2",
@@ -1066,7 +1167,10 @@ fn conversation_problem(state: &AppState, space: &Space, id: &str) -> (String, O
         return (id.to_string(), Some(crate::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
     let title = data["title"].as_str().unwrap_or(id).to_string();
-    let problem = if data["archived"] == json!(true) {
+    let owner = data["origin"]["reference"].as_str().map(|reference| reference.split('@').next().unwrap_or_default());
+    let problem = if let Some(page) = page.filter(|page| data["origin"]["agent"] != json!(true) || owner != Some(page.reference.as_str())) {
+        Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de la page {}", page.reference)))
+    } else if data["archived"] == json!(true) {
         Some(crate::i18n::fr(format!("la conversation « {title} » est archivée")))
     } else if data["autonomy"].as_str() != Some("workspace") {
         Some(crate::i18n::fr(format!(
@@ -1103,11 +1207,12 @@ async fn run_agent_in(
     space: &Space,
     automation: &Automation,
     target: &str,
+    page: Option<&AgentPage>,
     instruction: &str,
     max_minutes: u32,
     event: Value,
 ) -> (AppResult<Value>, Option<String>) {
-    let (title, problem) = conversation_problem(state, space, target);
+    let (title, problem) = conversation_problem(state, space, target, page);
     if let Some(problem) = problem {
         return (Err(AppError::new(format!("Passage impossible : {problem}."))), Some(target.to_string()));
     }
@@ -1121,9 +1226,14 @@ async fn run_agent_in(
         "conversation": target,
         "existing": true,
         "title": title,
+        // Conversation d’une page : elle garde l’agent et le périmètre de sa page, sans celui de l’automatisation.
+        "pageAgent": page.is_some(),
         "automation": automation.id,
         "name": automation.name,
-        "text": format!("{instruction}\n\n{}", unattended_here(&automation.name, max_minutes)),
+        "text": format!(
+            "{instruction}\n\n{}",
+            if page.is_some() { unattended_page(&automation.name, max_minutes) } else { unattended_here(&automation.name, max_minutes) }
+        ),
         "context": event,
         "maxMinutes": max_minutes,
     });
@@ -1158,7 +1268,7 @@ fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppResult<Value
     if on {
         let id: String = arg(args, "automation")?;
         let automation = existing(&db, &space_key(space), &id)?;
-        let aimed = matches!(&automation.action, Action::Agent { conversation: Some(target), .. } if *target == conversation);
+        let aimed = matches!(&automation.action, Action::Agent { conversation: Some(target), page: None, .. } if *target == conversation);
         if !aimed || !automation.is_validated(space) {
             return Err(AppError::new("Cette automatisation ne vise pas cette conversation."));
         }
@@ -1218,10 +1328,13 @@ pub async fn run(
             let context = Context { event, ..Context::default() };
             (crate::functions::call(state, function, input_for(&context, input, None), "automatisation").await, None)
         }
-        Action::Agent { instruction, max_minutes, conversation: Some(target) } => {
-            run_agent_in(state, &opened, automation, target, instruction, *max_minutes, event).await
+        Action::Agent { instruction, max_minutes, conversation: Some(target), page } => {
+            run_agent_in(state, &opened, automation, target, page.as_ref(), instruction, *max_minutes, event).await
         }
-        Action::Agent { instruction, max_minutes, conversation: None } => {
+        Action::Agent { instruction, max_minutes, conversation: None, page: Some(page) } => {
+            run_page_agent(state, &opened, automation, page, instruction, *max_minutes, event).await
+        }
+        Action::Agent { instruction, max_minutes, conversation: None, page: None } => {
             run_agent(state, &opened, automation, instruction, *max_minutes, event).await
         }
     };
@@ -1443,8 +1556,11 @@ async fn receive(
 // ---------------------------------------------------------------------------------------------------------------
 
 /// État lisible : `active`, `paused`, `toValidate`, `invalid`.
-fn status_of(space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
-    let problem = check(space, automation).err().map(|error| error.message);
+fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
+    let problem = check(space, automation).err().map(|error| error.message).or_else(|| {
+        let db = lock_db(state).ok()?;
+        page_problem(&db, space, automation)
+    });
     let status = if problem.is_some() {
         "invalid"
     } else if !automation.is_validated(space) {
@@ -1465,7 +1581,7 @@ fn script_file(space: &Space, automation: &Automation) -> Option<String> {
 
 fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime) -> Value {
     let key = space_key(space);
-    let (status, problem) = status_of(space, automation);
+    let (status, problem) = status_of(state, space, automation);
     let next = match &automation.trigger {
         Trigger::Cron { cron } if status == "active" => {
             Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(to_iso)
@@ -1493,8 +1609,8 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "scriptFile": script_file(space, automation),
         // Conversation existante visée : son titre, et ce qui empêcherait un passage d’y aller.
         "target": match &automation.action {
-            Action::Agent { conversation: Some(target), .. } => {
-                let (title, problem) = conversation_problem(state, space, target);
+            Action::Agent { conversation: Some(target), page, .. } => {
+                let (title, problem) = conversation_problem(state, space, target, page.as_ref());
                 json!({ "id": target, "title": title, "problem": problem.as_deref().map(crate::i18n::translate) })
             }
             _ => Value::Null,
@@ -1647,6 +1763,9 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "user", &taken)?;
     check(&space, &automation)?;
+    if let Some(problem) = page_problem(&db, &space, &automation) {
+        return Err(AppError::new(problem));
+    }
     automation.validated = Some(automation.fingerprint(&space));
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
     store(&db, &key, &automation)?;
@@ -1669,6 +1788,9 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
     check(&space, &automation)?;
+    if let Some(problem) = page_problem(&db, &space, &automation) {
+        return Err(AppError::new(problem));
+    }
     if !automation.is_validated(&space) {
         automation.validated = None;
         automation.enabled = false;
@@ -1722,7 +1844,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
     Ok(Value::Array(
         all.iter()
             .map(|automation| {
-                let (status, problem) = status_of(&space, automation);
+                let (status, problem) = status_of(state, &space, automation);
                 json!({
                     "id": automation.id,
                     "name": automation.name,
@@ -1870,6 +1992,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
                     check(&space, &automation)?;
+                    if let Some(problem) = page_problem(&db, &space, &automation) {
+                        return Err(AppError::new(problem));
+                    }
                     automation.validated = Some(automation.fingerprint(&space));
                     automation.enabled = true;
                     store(&db, &key, &automation)?;
@@ -2414,6 +2539,135 @@ mod tests {
         assert!(error.message.contains("consigne"));
     }
 
+    /// L’agent d’une page : la page déclarée dans `module.json`, ou celle qui place ses conversations (son agent est
+    /// celui de sa dernière conversation, figé pour la conversation du passage). Une conversation existante doit être
+    /// de cette page, et garde son périmètre.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_agent_action_can_use_the_agent_of_a_page() {
+        use crate::agent_pages::AgentPageDecl;
+        use crate::space::{PageDecl, Placement};
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let page = |id: &str, title: &str, agent: Option<AgentPageDecl>| PageDecl {
+            id: id.into(),
+            title: title.into(),
+            icon: None,
+            description: String::new(),
+            placement: Placement::Tab { section: String::new() },
+            uses: Default::default(),
+            per_instance: None,
+            agent,
+        };
+        let declared = AgentPageDecl {
+            instruction: "Réponds sur la météo.".into(),
+            provider: Some("claude".into()),
+            model: Some("sonnet".into()),
+            ..Default::default()
+        };
+        let mut manifest = ModuleManifest { id: "meteo".into(), name: "Météo".into(), ..Default::default() };
+        manifest.pages = vec![page("accueil", "Météo", Some(declared)), page("carte", "Carte", None), page("vide", "Vide", None)];
+        space.write_module(&manifest).unwrap();
+        let spec = json!({ "instruction": "Commente la carte.", "provider": "codex" }).to_string();
+        state.app_db.lock().unwrap().execute(
+            "INSERT INTO agent_page_specs (conversation, space, module, page, spec) VALUES ('c-1', ?1, 'meteo', 'meteo/carte', ?2)",
+            params![space_key(&space), spec],
+        ).unwrap();
+        let asked = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let mut events = state.events.subscribe();
+        tokio::spawn({
+            let (state, asked) = (state.clone(), asked.clone());
+            async move {
+                while let Ok(event) = events.recv().await {
+                    if event.name == "automation:agent" {
+                        asked.lock().unwrap().push(event.payload.clone());
+                        let id = event.payload["requestId"].as_str().unwrap().to_string();
+                        let _ = state.resolve_ui(&id, Ok(json!({ "status": "done", "text": "Fait." })));
+                    }
+                }
+            }
+        });
+        let action = |page: Value| json!({ "kind": "agent", "instruction": "Fais le point.", "page": page });
+        let save = |page: Value| call(&state, "automations.save", json!({ "name": "Point", "trigger": { "kind": "script" }, "action": action(page) }));
+
+        // Sans agent, ou absente : refusée à l’enregistrement, avec la raison.
+        let error = save(json!({ "reference": "meteo/vide" })).await.unwrap_err();
+        assert!(error.message.contains("n’a pas d’agent"), "{}", error.message);
+        let error = save(json!({ "reference": "meteo/absente" })).await.unwrap_err();
+        assert!(error.message.contains("n’est pas dans l’espace"), "{}", error.message);
+        let error = call(&state, "automations.save", json!({ "name": "Point", "trigger": { "kind": "script" },
+            "action": { "kind": "agent", "instruction": "x", "conversation": "conv-1",
+                        "page": { "reference": "meteo/accueil", "document": { "id": "a.md" } } } })).await.unwrap_err();
+        assert!(error.message.contains("Un document se choisit pour une conversation neuve"), "{}", error.message);
+
+        // Page déclarée, sur un document : une conversation neuve de la page, avec son modèle prévu et le document.
+        let created = save(json!({ "reference": "meteo/accueil", "document": { "id": "2026/rapport.md", "title": "Rapport" } })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let run = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
+        assert_eq!(run["ok"], true, "{run}");
+        let conversation = run["output"]["conversation"].as_str().unwrap().to_string();
+        assert!(conversation.starts_with("auto-"));
+        let request = asked.lock().unwrap()[0].clone();
+        assert_eq!(request["conversation"], json!(conversation));
+        assert_eq!(request["page"]["reference"], "meteo/accueil");
+        assert_eq!(request["page"]["title"], "Météo");
+        assert_eq!(request["page"]["declared"], json!({ "provider": "claude", "model": "sonnet", "effort": null }));
+        assert_eq!(request["page"]["document"], json!({ "id": "2026/rapport.md", "title": "Rapport" }));
+        let text = request["text"].as_str().unwrap();
+        assert!(text.starts_with("Fais le point."));
+        assert!(text.contains("avec ce que la page t’offre"), "{text}");
+        assert!(!text.contains("alfred run"), "pas les fonctions de tout l’espace : {text}");
+        assert!(request.get("cwd").is_none(), "le dossier est celui de la page, donné à la session");
+        // Ni périmètre de l’automatisation, ni agent figé : la déclaration est relue à chaque session.
+        let db = state.app_db.lock().unwrap();
+        assert!(crate::app_db::agent_scope(&db, &conversation).unwrap().is_none());
+        let frozen: Option<String> = db.query_row("SELECT spec FROM agent_page_specs WHERE conversation = ?1", [&conversation], |row| row.get(0)).optional().unwrap();
+        assert!(frozen.is_none());
+        drop(db);
+        let listed = call(&state, "automations.list", json!({})).await.unwrap();
+        let item = listed["automations"].as_array().unwrap().iter().find(|item| item["id"] == json!(id)).unwrap().clone();
+        assert_eq!(item["status"], "active");
+        assert_eq!(item["summary"], "agent de la page meteo/accueil");
+
+        // Page qui place ses conversations : son agent (celui de sa dernière conversation) est figé pour le passage.
+        let created = save(json!({ "reference": "meteo/carte" })).await.unwrap();
+        let run = call(&state, "automations.runNow", json!({ "id": created["id"] })).await.unwrap();
+        let conversation = run["output"]["conversation"].as_str().unwrap().to_string();
+        let request = asked.lock().unwrap()[1].clone();
+        assert_eq!(request["page"]["declared"]["provider"], "codex");
+        assert_eq!(request["page"]["document"], Value::Null);
+        let (page, frozen): (String, String) = state.app_db.lock().unwrap().query_row(
+            "SELECT page, spec FROM agent_page_specs WHERE conversation = ?1", [&conversation], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!((page.as_str(), frozen.as_str()), ("meteo/carte", spec.as_str()));
+
+        // Conversation existante : elle doit être de cette page ; elle garde l’agent et le périmètre de sa page.
+        let keep = |id: &str, reference: &str| {
+            let data = json!({ "id": id, "title": "Suivi météo", "archived": false, "autonomy": "workspace",
+                               "origin": { "reference": reference, "title": "Météo", "agent": true } });
+            state.app_db.lock().unwrap().execute(
+                "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+                params![id, space_key(&space), crate::app_db::now(), data.to_string()],
+            ).unwrap();
+        };
+        keep("conv-p", "meteo/carte");
+        let created = call(&state, "automations.save", json!({ "name": "Suivi", "trigger": { "kind": "script" },
+            "action": { "kind": "agent", "instruction": "Fais le point.", "conversation": "conv-p", "page": { "reference": "meteo/accueil" } } })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let run = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
+        assert_eq!(run["ok"], false);
+        assert!(run["error"].as_str().unwrap().contains("n’est pas une conversation de la page meteo/accueil"), "{run}");
+        keep("conv-p", "meteo/accueil");
+        let run = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
+        assert_eq!(run["output"], json!({ "conversation": "conv-p", "message": "Fait." }));
+        let request = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(request["existing"], true);
+        assert_eq!(request["pageAgent"], true);
+        assert!(request["text"].as_str().unwrap().contains("avec ce que la page t’offre"));
+        let refused = call(&state, "automations.agentScope", json!({ "conversation": "conv-p", "automation": id, "on": true })).await;
+        assert!(refused.is_err(), "le périmètre de l’automatisation ne remplace pas celui de la page");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn an_agent_action_can_post_to_an_existing_conversation() {
         let dir = tempfile::tempdir().unwrap();
@@ -2494,7 +2748,7 @@ mod tests {
         assert_eq!(changed["status"], "toValidate");
         // Sans conversation : l’empreinte d’avant ne change pas (une nouvelle conversation par passage).
         let plain = Automation {
-            action: Action::Agent { instruction: "x".into(), max_minutes: 15, conversation: None },
+            action: Action::Agent { instruction: "x".into(), max_minutes: 15, conversation: None, page: None },
             ..from_args(&json!({ "name": "p", "trigger": { "kind": "script" }, "function": "outils/echo" }), None, "user", &[]).unwrap()
         };
         assert!(!plain.fingerprint(&space).contains("conversation"));

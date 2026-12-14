@@ -276,6 +276,8 @@ export const en: AlfredMessages = {
     activityTrack: "Tracking",
     activityHistory: "History",
     alfredConversations: "Alfred",
+    sortConversations: "Sort conversations",
+    conversationOrder: { title: "Show conversations", created: "By creation date", activity: "By recent activity" },
     newConversation: "New conversation",
     openOtherFolder: "Open another folder…",
     createSpace: "Create a workspace…",
@@ -479,6 +481,7 @@ export const en: AlfredMessages = {
     preferences: {
       spaceNotReread: "The workspace could not be reloaded",
       menuNotSaved: "The collapsed menu was not saved",
+      orderNotSaved: "The conversation order was not saved",
       themeNotSaved: "The theme was not saved",
       recentNotSaved: "The recent workspaces were not saved",
     },

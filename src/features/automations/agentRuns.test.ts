@@ -1,6 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/native");
+vi.mock("../../lib/native", async (original) => ({
+  ...(await original<typeof import("../../lib/native")>()),
+  invoke: vi.fn(),
+  onNativeEvent: vi.fn(),
+}));
 
 const created: Array<Record<string, unknown>> = [];
 const sent: Array<{ id: string; message: { text: string; contexts: Array<{ title: string; text: string }> } }> = [];
@@ -21,6 +25,8 @@ vi.mock("../agent/store", () => ({
     getState: () => ({
       loaded,
       runtime,
+      ready: true,
+      defaults: { provider: "claude", models: {} },
       ensureLoaded: async () => undefined,
       unqueue: (_id: string, queuedId: string) => {
         const index = queued.indexOf(queuedId);
@@ -56,8 +62,21 @@ vi.mock("../agent/model", () => ({
   lastAssistantText: (turn: { text: string }) => turn.text,
 }));
 
+let rule: { choice?: unknown; allow?: (model: { provider: string; model?: string }) => boolean; secret: boolean } = {
+  secret: false,
+};
+let pageChoice: unknown = null;
+vi.mock("../agent/moduleModel", () => ({
+  moduleOf: (reference: string) => reference.split("/")[0],
+  moduleRule: async () => rule,
+}));
+vi.mock("../agent/pageChoices", () => ({ loadPageChoice: async () => pageChoice }));
+vi.mock("../agent/panel/agentPreferences", () => ({
+  useAgentPreferences: { getState: () => ({ status: "ready", values: { pageModel: null } }) },
+}));
+
 import { invoke } from "../../lib/native";
-import { type AgentRunRequest, runAgentRequest, runsHere } from "./agentRuns";
+import { type AgentRunPage, type AgentRunRequest, runAgentRequest, runsHere } from "./agentRuns";
 
 const request: AgentRunRequest = {
   requestId: "r1",
@@ -79,6 +98,8 @@ beforeEach(() => {
   sent.length = 0;
   cancelled.length = 0;
   finish = undefined;
+  rule = { secret: false };
+  pageChoice = null;
 });
 
 it("ouvre une conversation neuve, marquée par l’automatisation, et rend son dernier message", async () => {
@@ -181,4 +202,70 @@ it("reconnaît la fenêtre où la conversation tourne", () => {
   runtime["conv-test"] = { status: "idle", queued: [{}] };
   expect(runsHere("conv-test")).toBe(true);
   delete runtime["conv-test"];
+});
+
+const target: AgentRunPage = {
+  reference: "meteo/accueil",
+  title: "Météo",
+  declared: { provider: "claude", model: "sonnet", effort: null },
+  document: { id: "2026/rapport.md", title: "Rapport" },
+};
+const page: AgentRunRequest = { ...request, requestId: "r3", conversation: "auto-3", cwd: undefined, page: target };
+
+it("ouvre une conversation de la page, réglée comme elle, sur son document", async () => {
+  const never = () => new Promise<void>(() => undefined);
+  const running = runAgentRequest(page, never);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(created[0]).toEqual({
+    id: "auto-3",
+    title: "Relances · automatisation",
+    provider: "claude",
+    model: "sonnet",
+    effort: undefined,
+    cwd: "",
+    autonomy: "workspace",
+    origin: {
+      reference: "meteo/accueil",
+      title: "Météo",
+      agent: true,
+      document: { id: "2026/rapport.md", title: "Rapport" },
+    },
+  });
+  expect(sent[0]?.message.contexts.map((context) => context.title)).toEqual([
+    "Document de la page",
+    "Données du déclencheur",
+  ]);
+  expect(sent[0]?.message.contexts[0]?.text).toContain("« Rapport »");
+  finish?.({ status: "done", text: "Point fait." });
+  expect(await running).toEqual({ conversation: "auto-3", status: "done", text: "Point fait." });
+});
+
+it("prend le modèle choisi pour la page avant celui qu’elle prévoit", async () => {
+  pageChoice = { provider: "codex", model: "gpt-5" };
+  const running = runAgentRequest({ ...page, page: { ...target, document: null } }, () => new Promise(() => undefined));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(created[0]).toMatchObject({ provider: "codex", model: "gpt-5" });
+  expect(created[0]?.origin).not.toHaveProperty("document");
+  finish?.({ status: "done", text: "" });
+  await running;
+});
+
+it("refuse un module secret sans modèle secret, sans ouvrir de conversation", async () => {
+  rule = { secret: true, allow: () => false };
+  const answer = await runAgentRequest(page);
+  expect(answer.status).toBe("error");
+  expect(answer.error).toContain("n’est pas un modèle secret");
+  expect(created).toHaveLength(0);
+  expect(sent).toHaveLength(0);
+});
+
+it("laisse à une conversation de page son périmètre", async () => {
+  loaded["conv-test"] = { archived: false, turns: [] };
+  const running = runAgentRequest({ ...existing, pageAgent: true }, () => new Promise(() => undefined));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  loaded["conv-test"].turns.push({ id: "automation-r2" });
+  for (const listener of listeners) listener({ loaded });
+  finish?.({ id: "automation-r2", status: "done", text: "Noté." });
+  expect(await running).toMatchObject({ status: "done" });
+  expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("automations.agentScope", expect.anything());
 });
