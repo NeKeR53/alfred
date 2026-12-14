@@ -533,6 +533,15 @@ pub fn classic_scripts(space_dir: &Path) -> Vec<String> {
     scripts
 }
 
+/// Scripts d’un dossier de skill (`.py`, `.sh`, `.ps1`), triés, au plus `MAX_SCRIPTS_PER_SKILL`.
+pub fn scripts_of(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    collect_scripts(dir, 0, &mut found);
+    found.sort();
+    found.truncate(MAX_SCRIPTS_PER_SKILL);
+    found
+}
+
 fn collect_scripts(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {

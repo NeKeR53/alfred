@@ -81,6 +81,21 @@ fn turn_end(params: &Value) -> (Option<String>, Option<String>) {
 /// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
 /// des droits sur les dossiers avant chaque démarrage et rend Codex très lent ; le mode espace de travail le garde,
 /// car c’est lui qui borne l’agent à son dossier.
+/// Conversation de page en « Accord à chaque action », avec des dossiers accordés à son module : elle y écrit sans
+/// demande, dans le bac à sable de Codex, et nulle part ailleurs (ni le dossier du module, ni `/tmp`). Une demande de
+/// sortir du bac à sable reste une carte, sauf la CLI `alfred`. Sous Windows, le mode garde sa politique habituelle.
+fn page_policy(options: &StartOptions, windows: bool) -> Option<(Value, Value, Value)> {
+    if options.one_shot || windows || options.autonomy != Autonomy::Strict || options.work_dirs.is_empty() {
+        return None;
+    }
+    Some((
+        json!("on-request"),
+        json!("workspace-write"),
+        json!({ "type": "workspaceWrite", "writableRoots": options.work_dirs, "networkAccess": false,
+                "excludeSlashTmp": true, "excludeTmpdirEnvVar": true }),
+    ))
+}
+
 pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, windows: bool) -> (Value, Value, Value) {
     let read_only_policy = || (json!("never"), json!("read-only"), json!({ "type": "readOnly" }));
     let full = || (json!("never"), json!("danger-full-access"), json!({ "type": "dangerFullAccess" }));
@@ -427,13 +442,14 @@ impl Rpc {
 async fn connect(
     program: &Path,
     cwd: &str,
+    config: Vec<String>,
     env: Vec<(&'static str, String)>,
     on_message: impl Fn(&Arc<Rpc>, Value) + Send + Sync + 'static,
     on_exit: impl FnOnce(Option<String>) + Send + 'static,
 ) -> AppResult<Arc<Rpc>> {
     let rpc = Arc::new(Rpc { process: Mutex::new(None), next: AtomicI64::new(0), pending: Mutex::new(HashMap::new()) });
     let mut command = command(program, Some(cwd));
-    command.arg("app-server");
+    command.arg("app-server").args(config);
     command.envs(env);
     let (reader, exiting) = (Arc::downgrade(&rpc), Arc::downgrade(&rpc));
     let process = LineProcess::spawn(
@@ -546,7 +562,8 @@ impl Inner {
     }
 
     fn policy(&self) -> (Value, Value, Value) {
-        policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows))
+        page_policy(&self.options, cfg!(windows))
+            .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)))
     }
 
     fn close_approvals(&self, rpc: &Rpc, decision: Option<&str>) {
@@ -804,7 +821,21 @@ fn session_config(options: &StartOptions) -> Value {
             "project_doc_max_bytes": 0,
         });
     }
+    if options.without_space_guide {
+        // Codex lit l’AGENTS.md du dossier et de ses parents : aucun octet pour une page bâtie sur un skill.
+        return json!({ "project_doc_max_bytes": 0 });
+    }
     json!({})
+}
+
+/// Réglages de `codex app-server` pour une conversation de page : aucun skill de Codex n’est montré au modèle (ni la
+/// liste des skills personnels, de plugins ou du projet, ni les skills livrés avec Codex). Ceux du module arrivent par
+/// les consignes. Passés au lancement (`-c`) : la configuration d’un fil ne touche pas à la liste des skills.
+fn process_config(options: &StartOptions) -> Vec<String> {
+    if !options.page_skills_only {
+        return Vec::new();
+    }
+    ["skills.include_instructions=false", "skills.bundled.enabled=false"].iter().flat_map(|value| ["-c".to_string(), value.to_string()]).collect()
 }
 
 impl Codex {
@@ -816,6 +847,7 @@ impl Codex {
         let rpc = connect(
             &launch.program,
             &launch.options.cwd,
+            process_config(&launch.options),
             launch
                 .token
                 .as_deref()
@@ -1015,7 +1047,7 @@ impl Codex {
 
 /// Lance un `codex app-server` de service, sans outils, le temps d’une lecture.
 async fn utility<T>(program: &Path, cwd: &str, work: impl AsyncFnOnce(&Rpc) -> AppResult<T>) -> AppResult<T> {
-    let rpc = connect(program, cwd, Vec::new(), |_, _| {}, |_| {}).await?;
+    let rpc = connect(program, cwd, Vec::new(), Vec::new(), |_, _| {}, |_| {}).await?;
     let result = work(&rpc).await;
     rpc.terminate();
     result
@@ -1119,6 +1151,42 @@ pub async fn skills_command(args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Page bâtie sur un skill : Codex ne lit aucun AGENTS.md ; une autre conversation garde le sien.
+    #[test]
+    fn a_skill_page_reads_no_agents_md() {
+        let page = StartOptions { without_space_guide: true, ..StartOptions::default() };
+        assert_eq!(session_config(&page)["project_doc_max_bytes"], 0);
+        assert_eq!(session_config(&StartOptions::default()), json!({}));
+    }
+
+    /// Page en « Accord à chaque action » avec un dossier accordé : écriture sans demande dans ce dossier seul.
+    #[test]
+    fn a_page_writes_in_its_folders_only() {
+        let page = StartOptions {
+            autonomy: Autonomy::Strict,
+            cwd: "/espace/modules/rapports".into(),
+            work_dirs: vec!["/Users/a/Rapports".into()],
+            ..StartOptions::default()
+        };
+        let (approval, sandbox, turn) = page_policy(&page, false).unwrap();
+        assert_eq!((approval, sandbox), (json!("on-request"), json!("workspace-write")));
+        assert_eq!(turn["writableRoots"], json!(["/Users/a/Rapports"]));
+        assert!(page_policy(&page, true).is_none());
+        assert!(page_policy(&StartOptions { work_dirs: Vec::new(), ..page.clone() }, false).is_none());
+        assert!(page_policy(&StartOptions { autonomy: Autonomy::Auto, ..page }, false).is_none());
+    }
+
+    /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.
+    #[test]
+    fn a_page_conversation_sees_no_codex_skill() {
+        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        assert_eq!(
+            process_config(&page),
+            ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
+        );
+        assert!(process_config(&StartOptions::default()).is_empty());
+    }
 
     /// Séquence réelle de `codex app-server` 0.169 (2026-11-30) : le modèle par défaut est refusé pour le compte.
     /// Codex accuse réception (élément `userMessage` avec notre `clientId`), annonce l’erreur, puis finit le tour en

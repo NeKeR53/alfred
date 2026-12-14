@@ -505,6 +505,8 @@ export function useAgentSections(): SettingsSection[] {
   const sections: SettingsSection[] = [
     {
       id: "harnesses",
+      // Replié sous « Avancé » une fois un agent installé ; sans agent, c’est la première chose à faire.
+      advanced: !none,
       title: a.harnesses,
       statusColumn: true,
       description: a.harnessesDescription,
@@ -594,6 +596,7 @@ export function useAgentSections(): SettingsSection[] {
     },
     {
       id: "text-editor",
+      advanced: true,
       title: a.editor.title,
       description: a.editor.description,
       settings: [

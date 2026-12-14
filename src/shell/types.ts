@@ -65,6 +65,26 @@ export interface ConversationRow extends ZoneRow {
   summary?: string;
   /** Coordinatrice dépliée d’office : un de ses délégués travaille ou attend une réponse. */
   expanded?: boolean;
+  /** Nœud d’un document de page (`origin.document`) : ses conversations en enfants ; identifiant du document. */
+  document?: string;
+}
+
+/** Section du menu d’une page qui a des conversations d’agent (`origin.agent`), titrée par la page. */
+export interface PageConversationSection {
+  /** Référence de la page. */
+  reference: string;
+  title: string;
+  rows: ConversationRow[];
+  /** Activité la plus récente de ses conversations : l’ordre des sections. */
+  updatedAt: number;
+}
+
+/** Sections des pages qui ont des conversations d’agent, sous la zone Alfred. */
+export interface PageConversationZones {
+  sections: PageConversationSection[];
+  /** Ouvre la page de la conversation et l’y montre. */
+  onOpen: (id: string) => void;
+  onAction: (id: string, action: string, value?: string) => void;
 }
 
 /** Zone de la page Agent dans le menu : ses conversations non archivées, sous l’entrée Agent. */

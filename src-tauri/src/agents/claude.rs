@@ -61,6 +61,28 @@ pub(super) struct ClaudeOptions {
     pub sandbox: bool,
     /// Commandes qui lancent un script d’un skill classique (`skills::script_commands`) : permises sans demande.
     pub skill_commands: Vec<String>,
+    /// Ne charge pas les CLAUDE.md du dossier et de ses parents (guide de l’espace) : `--setting-sources user`.
+    pub without_project: bool,
+    /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
+    /// `Skill` refusé. Les skills permis arrivent par les consignes.
+    pub without_skills: bool,
+    /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
+    pub read_dirs: Vec<String>,
+    /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
+    pub write_dirs: Vec<String>,
+}
+
+/// Chemin absolu d’une règle de permission de Claude Code : `//chemin/**` depuis la racine. Un chemin Windows
+/// (`C:\dossier`) s’écrit `//c/dossier/**`.
+fn absolute_rule(dir: &str) -> String {
+    let path = dir.replace('\\', "/");
+    let path = path.trim_end_matches('/');
+    let mut chars = path.chars();
+    let path = match (chars.next(), chars.next()) {
+        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => format!("/{}{}", drive.to_ascii_lowercase(), &path[2..]),
+        _ => path.to_string(),
+    };
+    format!("//{}/**", path.trim_start_matches('/'))
 }
 
 /// Mode d’autorisation de Claude Code pour une autonomie.
@@ -128,6 +150,14 @@ pub(super) fn claude_arguments(
         return Err(AppError::new("Mode d’autorisation inconnu."));
     }
     args.extend(["--permission-mode".to_string(), mode.to_string()]);
+    if options.without_project {
+        // Les CLAUDE.md du projet (celui de l’espace importe AGENTS.md) ne se chargent qu’avec la source `project` ;
+        // les réglages de l’utilisateur restent.
+        args.extend(["--setting-sources".to_string(), "user".to_string()]);
+    }
+    if options.without_skills {
+        args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
+    }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
     }
@@ -141,6 +171,17 @@ pub(super) fn claude_arguments(
             sandbox["network"] = json!({ "allowedDomains": [format!("127.0.0.1:{port}")] });
         }
         args.extend(["--settings".to_string(), json!({ "sandbox": sandbox }).to_string()]);
+    }
+    let tools = |dir: &String, tools: &[&str]| -> Vec<String> {
+        let rule = absolute_rule(dir);
+        tools.iter().flat_map(|tool| ["--allowedTools".to_string(), format!("{tool}({rule})")]).collect()
+    };
+    for dir in &options.read_dirs {
+        args.extend(tools(dir, &["Read", "Glob", "Grep"]));
+    }
+    // `Edit` vaut pour tous les outils qui écrivent un fichier (Edit, Write, NotebookEdit).
+    for dir in &options.write_dirs {
+        args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
     }
     if cli_port.is_some() {
         // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
@@ -807,6 +848,10 @@ impl Claude {
             json_schema: options.output_schema.clone(),
             sandbox: options.autonomy == Autonomy::Workspace,
             skill_commands: crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            without_project: options.without_space_guide,
+            without_skills: options.page_skills_only,
+            read_dirs: options.skill_dirs.clone(),
+            write_dirs: options.work_dirs.clone(),
         };
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
@@ -1019,6 +1064,59 @@ mod tests {
         assert_eq!(message["message"]["content"][0]["text"], "Bonjour");
         assert!(user_message("Bonjour", Some("pas-un-uuid")).get("uuid").is_none());
         assert!(user_message("Bonjour", None).get("uuid").is_none());
+    }
+
+    /// Page bâtie sur un skill : les CLAUDE.md de l’espace (qui importe AGENTS.md) ne se chargent pas.
+    #[test]
+    fn a_skill_page_does_not_load_the_space_guide() {
+        let sources = |args: Vec<String>| args.windows(2).find(|pair| pair[0] == "--setting-sources").map(|pair| pair[1].clone());
+        let without = claude_arguments(&ClaudeOptions { without_project: true, ..ClaudeOptions::default() }, None, None).unwrap();
+        assert_eq!(sources(without).as_deref(), Some("user"));
+        assert_eq!(sources(claude_arguments(&ClaudeOptions::default(), None, None).unwrap()), None);
+    }
+
+    /// Les skills d’une page se lisent sans demande, et rien d’autre : ni écriture, ni autre dossier.
+    #[test]
+    fn the_skills_of_a_page_are_read_without_a_prompt() {
+        assert_eq!(absolute_rule("/espace/skills/meteo/"), "//espace/skills/meteo/**");
+        assert_eq!(absolute_rule("C:\\Users\\a\\skills\\meteo"), "//c/Users/a/skills/meteo/**");
+        let options = ClaudeOptions { read_dirs: vec!["/espace/skills/meteo".into()], ..ClaudeOptions::default() };
+        let allowed: Vec<String> = claude_arguments(&options, Some(4242), None)
+            .unwrap()
+            .windows(2)
+            .filter(|pair| pair[0] == "--allowedTools")
+            .map(|pair| pair[1].clone())
+            .collect();
+        assert_eq!(
+            allowed,
+            ["Read(//espace/skills/meteo/**)", "Glob(//espace/skills/meteo/**)", "Grep(//espace/skills/meteo/**)", "Bash(alfred:*)"]
+        );
+    }
+
+    /// Les dossiers accordés au module d’une page se lisent et s’écrivent sans demande ; ils restent seuls.
+    #[test]
+    fn the_folders_of_a_page_are_written_without_a_prompt() {
+        let options = ClaudeOptions { write_dirs: vec!["/Users/a/Rapports".into()], ..ClaudeOptions::default() };
+        let allowed: Vec<String> = claude_arguments(&options, None, None)
+            .unwrap()
+            .windows(2)
+            .filter(|pair| pair[0] == "--allowedTools")
+            .map(|pair| pair[1].clone())
+            .collect();
+        assert_eq!(
+            allowed,
+            ["Read(//Users/a/Rapports/**)", "Glob(//Users/a/Rapports/**)", "Grep(//Users/a/Rapports/**)", "Edit(//Users/a/Rapports/**)"]
+        );
+    }
+
+    /// Conversation de page : aucun skill ni commande de Claude Code, et l’outil `Skill` refusé.
+    #[test]
+    fn a_page_conversation_sees_no_claude_skill() {
+        let args = claude_arguments(&ClaudeOptions { without_skills: true, ..ClaudeOptions::default() }, None, None).unwrap();
+        assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{args:?}");
+        let free = claude_arguments(&ClaudeOptions::default(), None, None).unwrap();
+        assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }
 
     #[test]

@@ -324,6 +324,7 @@ export function useMemorySections(): SettingsSection[] {
     },
     {
       id: "memory-sources",
+      advanced: true,
       title: m.sourcesTitle,
       description: m.sourcesDescription,
       isLoading: !overview,
@@ -333,6 +334,7 @@ export function useMemorySections(): SettingsSection[] {
     },
     {
       id: "memory-model",
+      advanced: true,
       title: m.consolidationTitle,
       description: m.consolidationDescription,
       statusColumn: true,

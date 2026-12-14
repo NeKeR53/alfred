@@ -287,7 +287,7 @@ export const fr = {
     plugins: "Plugins",
     activityTrack: "Suivi",
     activityHistory: "Historique",
-    conversations: "Conversations",
+    alfredConversations: "Alfred",
     newConversation: "Nouvelle conversation",
     openOtherFolder: "Ouvrir un autre dossier…",
     createSpace: "Créer un espace de travail…",

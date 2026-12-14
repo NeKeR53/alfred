@@ -39,6 +39,15 @@ export const modules = {
     cardHint: "Version, mises à jour, publication, partage et retrait du module.",
     openCard: "Ouvrir la fiche",
     groupTitle: "Modules",
+    foldersTitle: "Dossiers de l’ordinateur",
+    foldersHint:
+      "L’agent des pages de ce module lit et écrit dans ces dossiers sans vous demander, et nulle part ailleurs.",
+    addFolder: "Ajouter un dossier",
+    foldersPick: "Dossier pour ce module",
+    noFolder: "Aucun dossier. L’agent des pages n’écrit que dans son dossier de travail, avec votre accord.",
+    removeFolder: "Retirer",
+    folderNotAdded: "Dossier non ajouté",
+    folderNotRemoved: "Dossier non retiré",
   },
   tabs: {
     modules: (count: number | undefined) => (count === undefined ? "Modules" : `Modules (${count})`),

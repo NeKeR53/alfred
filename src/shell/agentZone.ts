@@ -27,7 +27,7 @@ import { useShell } from "./store";
 import type { AgentZone, ConversationRow } from "./types";
 
 /** État d’une conversation rendu par la pastille d’une entrée du menu ; une conversation en veille n’en a pas. */
-const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
+export const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
   attention: "waiting",
   error: "error",
   working: "running",
@@ -37,9 +37,16 @@ const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
 };
 
 /** Rang dans la zone : réponse attendue, puis échec, puis le reste. */
-const RANK: Record<ConversationState, number> = { attention: 0, error: 1, working: 2, waiting: 2, done: 2, idle: 2 };
+export const RANK: Record<ConversationState, number> = {
+  attention: 0,
+  error: 1,
+  working: 2,
+  waiting: 2,
+  done: 2,
+  idle: 2,
+};
 
-function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
+export function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
   const { header } = node;
   const text = messages().shell.agentZone;
   const shown = familyState(node);
@@ -73,7 +80,7 @@ export function agentZoneRows(
     .map(({ node }) => conversationRow(node, windowAction));
 }
 
-const failed = (title: string) => (error: unknown) =>
+export const failed = (title: string) => (error: unknown) =>
   notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
 
 /** Zone de l’entrée Agent ; `openWindow` ouvre une conversation seule dans sa fenêtre (absent : pas d’action). */

@@ -32,7 +32,7 @@ use server::{unavailable, Server};
 use tokio::sync::{watch, Mutex};
 
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
-use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink};
+use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use crate::error::{AppError, AppResult};
 
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
@@ -92,6 +92,22 @@ fn settings_error(message: &str) -> AppError {
 /// Lecture et écriture permises dans le dossier d’échange de la conversation.
 fn exchange_rule(dir: &str) -> Value {
     json!({ "action": "external_directory", "resource": format!("{}/*", dir.trim_end_matches('/')), "effect": "allow" })
+}
+
+/// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms). Ceux du module arrivent par les
+/// consignes.
+/// Dossiers accordés au module d’une page : l’agent y lit et y écrit sans demande.
+fn folder_rules(dirs: &[String]) -> Vec<Value> {
+    dirs.iter()
+        .flat_map(|dir| {
+            let resource = format!("{}/*", dir.trim_end_matches('/'));
+            [exchange_rule(dir), json!({ "action": "edit", "resource": resource, "effect": "allow" })]
+        })
+        .collect()
+}
+
+fn skill_denial(options: &StartOptions) -> Option<Value> {
+    options.page_skills_only.then(|| rule("skill", "deny"))
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -178,6 +194,14 @@ impl OpenCode {
         let mut env = Vec::new();
         if let Some(token) = &launch.token {
             env.extend(crate::agent_cli::harness_env(&launch.state, launch.port, token));
+        }
+        if options.without_space_guide {
+            // OpenCode cherche AGENTS.md et CLAUDE.md du dossier vers ses parents, sauf sans configuration de projet.
+            env.push(("OPENCODE_DISABLE_PROJECT_CONFIG", "1".to_string()));
+        }
+        if options.page_skills_only {
+            // Les skills de ~/.claude/skills ne se chargent pas ; les autres sont refusés par la règle `skill`.
+            env.push(("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "1".to_string()));
         }
         let server = Server::start(&launch.program, &options.cwd, env).await?;
         let opened = open_session(&server, &launch).await;
@@ -487,6 +511,9 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
     if launch.token.is_some() && !options.one_shot {
         rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
     }
+    // Skills d’une conversation de page : leurs dossiers se lisent sans demande (hors du dossier de travail).
+    rules.extend(options.skill_dirs.iter().map(|dir| exchange_rule(dir)));
+    rules.extend(folder_rules(&options.work_dirs));
     // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
     // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
     if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
@@ -494,6 +521,8 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
+    // Dernière règle : rien ne la rouvre.
+    rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
@@ -709,6 +738,25 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folders_of_a_page_are_read_and_written_without_a_prompt() {
+        assert_eq!(
+            folder_rules(&["/Users/a/Rapports/".into()]),
+            [
+                json!({ "action": "external_directory", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
+                json!({ "action": "edit", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
+            ]
+        );
+    }
+
+    /// Conversation de page : tous les skills d’OpenCode sont refusés ; une autre conversation garde les siens.
+    #[test]
+    fn a_page_conversation_denies_every_opencode_skill() {
+        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
+        assert_eq!(skill_denial(&StartOptions::default()), None);
+    }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.
     async fn session_get(status: u16, payload: Value) -> AppResult<Value> {

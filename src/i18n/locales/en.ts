@@ -275,7 +275,7 @@ export const en: AlfredMessages = {
     plugins: "Plugins",
     activityTrack: "Tracking",
     activityHistory: "History",
-    conversations: "Conversations",
+    alfredConversations: "Alfred",
     newConversation: "New conversation",
     openOtherFolder: "Open another folder…",
     createSpace: "Create a workspace…",
