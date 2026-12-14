@@ -84,7 +84,7 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .ok("place_page", json!({ "title": "Liste de courses", "icon": "shopping-cart", "placement": { "kind": "menu", "label": "Courses", "color": "green" } }))
         .await;
     assert_eq!(placed["page"], json!("courses/liste-de-courses"));
-    let panel = agent.ok("place_page", json!({ "title": "Article", "placement": { "kind": "panel", "page": "courses/liste-de-courses" } })).await;
+    let panel = agent.ok("place_page", json!({ "title": "Article", "placement": { "kind": "panel", "page": "courses/liste-de-courses", "role": "detail" } })).await;
     assert!(desk.ui.questions.lock().unwrap().is_empty(), "aucune carte montrée");
 
     // `check` rouge : pages pas écrites.

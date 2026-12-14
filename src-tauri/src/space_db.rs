@@ -32,11 +32,17 @@ pub(crate) fn open(space: &Space) -> AppResult<Connection> {
            module TEXT NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (module, name));",
     )?;
     // Empreinte du fichier appliqué : une migration réécrite après coup est signalée au lieu d’être ignorée.
-    let has_checksum = db
-        .prepare("SELECT 1 FROM pragma_table_info('_alfred_migrations') WHERE name = 'checksum'")?
-        .exists([])?;
-    if !has_checksum {
-        db.execute_batch("ALTER TABLE _alfred_migrations ADD COLUMN checksum TEXT;")?;
+    let has_checksum = |db: &Connection| -> AppResult<bool> {
+        Ok(db.prepare("SELECT 1 FROM pragma_table_info('_alfred_migrations') WHERE name = 'checksum'")?.exists([])?)
+    };
+    if !has_checksum(&db)? {
+        // Deux ouvertures en même temps peuvent toutes deux voir la colonne absente : celle qui arrive en second la
+        // trouve ajoutée par l’autre (« duplicate column name »), ce n’est pas une erreur.
+        if let Err(error) = db.execute_batch("ALTER TABLE _alfred_migrations ADD COLUMN checksum TEXT;") {
+            if !has_checksum(&db)? {
+                return Err(error.into());
+            }
+        }
     }
     // Auteur des écritures, lu par les déclencheurs de l’historique : Alfred lui-même, sauf si l’appel le précise.
     set_actor(&db, "alfred")?;
