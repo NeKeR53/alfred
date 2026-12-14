@@ -230,6 +230,7 @@ mod tests {
             schedules: Vec::new(),
             setup: None,
             sync: Vec::new(),
+            agent: None,
             code: String::new(),
         };
         let withdrawn = json!({ "withdrawn": true, "available": "2.0.0", "blocked": null });
