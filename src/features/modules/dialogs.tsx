@@ -15,10 +15,10 @@ import {
   TextArea,
   TextInput,
 } from "socle-ui";
+import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import type { ModuleSummary } from "../../lib/types";
 import {
-  accessKindLabel,
   type CatalogModule,
   catalogAccesses,
   type DependencyStep,
@@ -35,11 +35,12 @@ import {
 import { Bullets, Facts } from "./lists";
 
 function AccessList({ accesses }: { accesses: ModuleAccess[] }) {
+  const t = useT();
   return (
     <Bullets
       items={accesses.map((access) => ({
         key: `${access.kind}:${access.id}`,
-        content: `${accessKindLabel[access.kind]} : ${access.label}`,
+        content: t.modules.dialogs.access(t.modules.access.kinds[access.kind], access.label),
       }))}
     />
   );
@@ -47,19 +48,20 @@ function AccessList({ accesses }: { accesses: ModuleAccess[] }) {
 
 /** Dépendances posées avec le module : installées (et masquées du menu) ou mises à jour. */
 function DependencySteps({ steps }: { steps: DependencyStep[] }) {
+  const t = useT();
   if (steps.length === 0) return null;
   return (
-    <section aria-label="Modules dont il dépend, du même marketplace">
+    <section aria-label={t.modules.dialogs.dependencies}>
       <Stack gap="xs">
-        <Text weight="strong">Modules dont il dépend, du même marketplace</Text>
+        <Text weight="strong">{t.modules.dialogs.dependencies}</Text>
         <Bullets
           items={steps.map((step) => ({
             key: step.module,
-            content: `${step.name} v${step.version} : ${
-              step.action === "install"
-                ? "importé avec lui, désactivé (à activer dans Réglages → Modules)"
-                : "mis à jour avec lui (même version majeure)"
-            }`,
+            content: t.modules.dialogs.dependencyStep(
+              step.name,
+              step.version,
+              step.action === "install" ? t.modules.dialogs.importedWith : t.modules.dialogs.updatedWith,
+            ),
           }))}
         />
       </Stack>
@@ -99,6 +101,7 @@ export function UpdateDialog({
   /** `replaceChanges` : l’utilisateur a choisi de remplacer les changements faits sur place. */
   onConfirm: (replaceChanges: boolean) => Promise<void>;
 }) {
+  const t = useT();
   const modified = update.locallyModified || update.edited;
   const { busy, error, apply } = useApply(() => onConfirm(modified));
   const { changes } = update;
@@ -112,13 +115,13 @@ export function UpdateDialog({
     <Modal
       isOpen
       size="lg"
-      title={`Mettre à jour ${update.name}`}
+      title={t.modules.dialogs.updateTitle(update.name)}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            {modified ? "Garder ma version" : "Annuler"}
+            {modified ? t.modules.dialogs.keepMine : t.common.cancel}
           </Button>
           <Button
             variant={modified ? "danger" : "primary"}
@@ -126,16 +129,14 @@ export function UpdateDialog({
             isDisabled={Boolean(update.blocked)}
             onPress={() => void apply()}
           >
-            {modified ? "Remplacer mes changements" : "Mettre à jour"}
+            {modified ? t.modules.dialogs.replaceMine : t.modules.dialogs.update}
           </Button>
         </>
       }
     >
       <Stack gap="md">
-        <Text>
-          {`Version ${update.current} → ${update.available}${update.marketplaceName ? `, depuis ${update.marketplaceName}` : ""}. Le contenu du module est remplacé avec ses dépendances, en entier ou pas du tout ; ses données sont conservées.`}
-        </Text>
-        {busy ? <ProgressBar label={`Mise à jour de ${update.name}`} /> : null}
+        <Text>{t.modules.dialogs.updateHint(update.current, update.available ?? "", update.marketplaceName)}</Text>
+        {busy ? <ProgressBar label={t.modules.dialogs.updating(update.name)} /> : null}
         {error ? (
           <Alert announce tone="danger">
             {error}
@@ -148,29 +149,27 @@ export function UpdateDialog({
         ) : null}
         <DependencySteps steps={update.dependencies ?? []} />
         {modified ? (
-          <Alert tone="warning" title="Ce module est modifié sur place">
-            La nouvelle version remplace vos changements. Pour les garder, choisissez « Garder ma version » : le module
-            reste tel quel et la mise à jour reste proposée. Vous pouvez aussi publier vos changements en version
-            supérieure, ou détacher le module.
+          <Alert tone="warning" title={t.modules.dialogs.modifiedTitle}>
+            {t.modules.dialogs.modifiedHint}
           </Alert>
         ) : null}
         {changes.newAccesses.length > 0 ? (
-          <Alert tone="warning" title="Cette version demande de nouveaux accès">
+          <Alert tone="warning" title={t.modules.dialogs.newAccesses}>
             <AccessList accesses={changes.newAccesses} />
           </Alert>
         ) : null}
-        <section aria-label="Notes de version">
+        <section aria-label={t.modules.dialogs.notes}>
           <Stack gap="xs">
-            <Text weight="strong">Notes de version</Text>
-            {update.notes ? <Code block>{update.notes}</Code> : <Text>Aucune note pour cette version.</Text>}
+            <Text weight="strong">{t.modules.dialogs.notes}</Text>
+            {update.notes ? <Code block>{update.notes}</Code> : <Text>{t.modules.dialogs.noNotes}</Text>}
           </Stack>
         </section>
-        <Facts title="Pages ajoutées" items={changes.pagesAdded} count />
-        <Facts title="Pages retirées" items={changes.pagesRemoved} count />
-        <Facts title="Fonctions ajoutées" items={changes.functionsAdded} count />
-        <Facts title="Fonctions retirées" items={changes.functionsRemoved} count />
-        {unchanged ? <Text>Aucune page ni fonction ajoutée ou retirée.</Text> : null}
-        {update.pinned ? <Text>Ce module est figé : il le restera, sur la nouvelle version.</Text> : null}
+        <Facts title={t.modules.dialogs.pagesAdded} items={changes.pagesAdded} count />
+        <Facts title={t.modules.dialogs.pagesRemoved} items={changes.pagesRemoved} count />
+        <Facts title={t.modules.dialogs.functionsAdded} items={changes.functionsAdded} count />
+        <Facts title={t.modules.dialogs.functionsRemoved} items={changes.functionsRemoved} count />
+        {unchanged ? <Text>{t.modules.dialogs.unchanged}</Text> : null}
+        {update.pinned ? <Text>{t.modules.dialogs.stillPinned}</Text> : null}
       </Stack>
     </Modal>
   );
@@ -186,20 +185,21 @@ export function UninstallDialog({
   onClose: () => void;
   onConfirm: (deleteData: boolean) => Promise<void>;
 }) {
+  const t = useT();
   const [deleteData, setDeleteData] = useState(false);
   const { busy, error, apply } = useApply(() => onConfirm(deleteData));
   const installed = module.origin !== null && !module.origin.detached;
-  const verb = installed ? "Retirer" : "Supprimer";
+  const verb = installed ? t.modules.dialogs.remove : t.common.delete;
   return (
     <Modal
       isOpen
-      title={installed ? `Retirer ${module.name} de l’espace de travail` : `Supprimer ${module.name}`}
+      title={installed ? t.modules.dialogs.removeTitle(module.name) : t.modules.dialogs.deleteTitle(module.name)}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button variant="danger" isPending={busy} onPress={() => void apply()}>
             {verb}
@@ -210,10 +210,10 @@ export function UninstallDialog({
       <Stack gap="md">
         <Text>
           {installed
-            ? "Ses pages, ses fonctions et ses services (avec leurs comptes) quittent l’espace de travail, sauf les services qu’un autre module utilise encore. Il pourra être importé de nouveau depuis son marketplace."
+            ? t.modules.dialogs.removeInstalled
             : (module.published ?? []).length > 0
-              ? "Ses pages, ses fonctions et ses services (avec leurs comptes) quittent l’espace de travail, sauf les services qu’un autre module utilise encore. Les versions déjà publiées restent sur leur marketplace ; ce qui n’a pas été publié ne se retrouvera que par l’historique de l’espace de travail."
-              : "Ses pages, ses fonctions et ses services (avec leurs comptes) quittent l’espace de travail, sauf les services qu’un autre module utilise encore. Ce module n’existe qu’ici : il ne pourra être retrouvé que par l’historique de l’espace de travail."}
+              ? t.modules.dialogs.removePublished
+              : t.modules.dialogs.removeLocal}
         </Text>
         {error ? (
           <Alert announce tone="danger">
@@ -221,15 +221,13 @@ export function UninstallDialog({
           </Alert>
         ) : null}
         <RadioButtonGroup
-          label="Données enregistrées par ce module"
+          label={t.modules.dialogs.data}
           value={deleteData ? "delete" : "keep"}
           isDisabled={busy}
           onChange={(value) => setDeleteData(value === "delete")}
         >
-          <RadioButtonGroup.Option value="keep">
-            Garder les données (elles resserviront si le module revient)
-          </RadioButtonGroup.Option>
-          <RadioButtonGroup.Option value="delete">Supprimer les données (définitif)</RadioButtonGroup.Option>
+          <RadioButtonGroup.Option value="keep">{t.modules.dialogs.keepData}</RadioButtonGroup.Option>
+          <RadioButtonGroup.Option value="delete">{t.modules.dialogs.deleteData}</RadioButtonGroup.Option>
         </RadioButtonGroup>
       </Stack>
     </Modal>
@@ -248,30 +246,29 @@ export function InstallDialog({
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
+  const t = useT();
   const { busy, error, apply } = useApply(onConfirm);
-  const accesses = catalogAccesses(module);
+  const accesses = catalogAccesses(module, t);
   return (
     <Modal
       isOpen
       size="lg"
-      title={`Importer ${module.name} v${module.version}`}
+      title={t.modules.dialogs.installTitle(module.name, module.version ?? "")}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button variant="primary" isPending={busy} isDisabled={Boolean(module.blocked)} onPress={() => void apply()}>
-            Importer
+            {t.modules.dialogs.install}
           </Button>
         </>
       }
     >
       <Stack gap="md">
-        <Text>
-          {`Depuis le marketplace ${marketplace.name}, dans cet espace de travail. Le module arrive en lecture seule et recevra les mises à jour de ce marketplace ; pour l’adapter, choisir « Modifier sur place… » dans sa fiche.`}
-        </Text>
+        <Text>{t.modules.dialogs.installHint(marketplace.name)}</Text>
         {error ? (
           <Alert announce tone="danger">
             {error}
@@ -283,28 +280,26 @@ export function InstallDialog({
           </Alert>
         ) : null}
         {module.description ? <Text>{module.description}</Text> : null}
-        {module.skill ? (
-          <Text>{`Livre le skill ${module.skill}. Il rejoint les skills de l’espace, inactif ; un skill de ce nom déjà là est gardé tel quel.`}</Text>
-        ) : null}
+        {module.skill ? <Text>{t.modules.dialogs.withSkill(module.skill)}</Text> : null}
         <DependencySteps steps={module.dependencies ?? []} />
-        <section aria-label="Accès demandés">
+        <section aria-label={t.modules.dialogs.accesses}>
           <Stack gap="xs">
-            <Text weight="strong">Accès demandés</Text>
+            <Text weight="strong">{t.modules.dialogs.accesses}</Text>
             {accesses.length > 0 ? (
               <>
                 <AccessList accesses={accesses} />
                 {accesses.some((access) => access.kind === "client") ? (
-                  <Text>Un client demandé reste à relier à un client de l’espace de travail avant de servir.</Text>
+                  <Text>{t.modules.dialogs.clientToLink}</Text>
                 ) : null}
               </>
             ) : (
-              <Text>Ce module ne demande aucun accès.</Text>
+              <Text>{t.modules.dialogs.noAccess}</Text>
             )}
           </Stack>
         </section>
-        <Facts title="Pages" items={(module.pages ?? []).map((page) => page.title)} count />
+        <Facts title={t.modules.contents.pages} items={(module.pages ?? []).map((page) => page.title)} count />
         <Facts
-          title="Fonctions"
+          title={t.modules.contents.functions}
           items={(module.functions ?? []).map((fn) => (fn.description ? `${fn.id} — ${fn.description}` : fn.id))}
           count
         />
@@ -331,6 +326,7 @@ export function PublishDialog({
   onClose: () => void;
   onPublished: (version: string, marketplace: Marketplace) => void;
 }) {
+  const t = useT();
   // Un module importé modifié sur place se republie d’abord sur son marketplace d’origine.
   const sameUrl = (left: string, right: string) =>
     left.replace(/(\.git)?\/?$/, "") === right.replace(/(\.git)?\/?$/, "");
@@ -389,23 +385,23 @@ export function PublishDialog({
   }, [module.id, target]);
 
   const hint = unread
-    ? `La dernière version publiée n’a pas pu être lue : ${unread}`
+    ? t.modules.dialogs.publishedUnread(unread)
     : published === undefined
-      ? "Recherche de la dernière version publiée…"
+      ? t.modules.dialogs.publishedLoading
       : published
-        ? `Dernière version publiée : ${published}. La nouvelle doit être supérieure.`
-        : "Pas encore publié sur ce marketplace.";
+        ? t.modules.dialogs.publishedLast(published)
+        : t.modules.dialogs.neverPublished;
 
   return (
     <Modal
       isOpen
-      title={`Publier ${module.name}`}
+      title={t.modules.dialogs.publishTitle(module.name)}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button
             variant="primary"
@@ -413,25 +409,25 @@ export function PublishDialog({
             isDisabled={!target || !version.trim()}
             onPress={() => void apply()}
           >
-            Publier
+            {t.modules.dialogs.publish}
           </Button>
         </>
       }
     >
       <Stack gap="md">
         {marketplaces.length === 0 ? (
-          <Alert tone="info" action={{ label: "Ajouter un marketplace", onPress: onManage }}>
-            Aucun marketplace n’est branché : ajoutez celui de votre équipe pour publier.
+          <Alert tone="info" action={{ label: t.modules.dialogs.addMarketplace, onPress: onManage }}>
+            {t.modules.dialogs.noMarketplace}
           </Alert>
         ) : (
-          <Text>Alfred vérifie que tout compile et qu’aucun secret ni chemin de ce poste ne part, puis l’envoie.</Text>
+          <Text>{t.modules.dialogs.publishHint}</Text>
         )}
         {error ? (
-          <Alert announce tone="danger" title="La publication a échoué">
+          <Alert announce tone="danger" title={t.modules.dialogs.publishFailed}>
             {error}
             {problems.length > 0 ? (
               <Bullets
-                label="Problèmes à corriger"
+                label={t.modules.dialogs.problems}
                 items={problems.map((problem) => ({
                   key: `${problem.file}:${problem.line ?? ""}:${problem.message}`,
                   content: (
@@ -445,7 +441,7 @@ export function PublishDialog({
           </Alert>
         ) : null}
         <Select
-          label="Marketplace de destination"
+          label={t.modules.dialogs.target}
           isRequired
           isDisabled={busy}
           value={target || null}
@@ -453,7 +449,7 @@ export function PublishDialog({
           onChange={(id) => setTarget(id ?? "")}
         />
         <TextInput
-          label="Version"
+          label={t.modules.dialogs.version}
           isRequired
           isDisabled={busy}
           description={target ? hint : undefined}
@@ -465,8 +461,8 @@ export function PublishDialog({
           }}
         />
         <TextArea
-          label="Notes de version"
-          description="Ce qui change pour ceux qui installeront ou mettront à jour. Pré-remplies avec les entrées du CHANGELOG.md du module plus récentes que la version publiée."
+          label={t.modules.dialogs.notes}
+          description={t.modules.dialogs.notesHint}
           isDisabled={busy}
           minRows={4}
           value={notes}
@@ -476,16 +472,18 @@ export function PublishDialog({
           }}
         />
         {info?.changedFiles && info.changedFiles.length > 0 ? (
-          <section aria-label="Fichiers changés depuis la dernière publication">
+          <section aria-label={t.modules.dialogs.changedFiles}>
             <Stack gap="xs">
-              <Text weight="strong">{`Fichiers changés depuis la v${info.published ?? info.local} · ${info.changedFiles.length}`}</Text>
-              <ChangedFiles files={info.changedFiles} label="Fichiers changés depuis la dernière publication" />
+              <Text weight="strong">
+                {t.modules.dialogs.changedSince(info.published ?? info.local, info.changedFiles.length)}
+              </Text>
+              <ChangedFiles files={info.changedFiles} label={t.modules.dialogs.changedFiles} />
             </Stack>
           </section>
         ) : info?.publishedHere && !info.modified ? (
-          <Text tone="muted">Aucun changement depuis la dernière publication.</Text>
+          <Text tone="muted">{t.modules.dialogs.noChange}</Text>
         ) : info && !info.publishedHere ? (
-          <Text tone="muted">Première publication sur ce marketplace.</Text>
+          <Text tone="muted">{t.modules.dialogs.firstPublication}</Text>
         ) : null}
       </Stack>
     </Modal>
@@ -495,20 +493,21 @@ export function PublishDialog({
 /** État d’un module pendant une opération en lot. */
 type RowState = { state: "waiting" | "running" | "done" | "failed"; message?: string };
 
-const rowBadge: Record<RowState["state"], { label: string; tone: StatusTone }> = {
-  waiting: { label: "En attente", tone: "pending" },
-  running: { label: "En cours", tone: "info" },
-  done: { label: "Terminé", tone: "success" },
-  failed: { label: "Échec", tone: "danger" },
+const rowTone: Record<RowState["state"], StatusTone> = {
+  waiting: "pending",
+  running: "info",
+  done: "success",
+  failed: "danger",
 };
 
 /** Une ligne d’un lot : le texte, puis son état une fois le lot lancé, puis le message d’échec. */
 function BatchLine({ text, detail, row }: { text: string; detail?: ReactNode; row?: RowState }) {
+  const t = useT();
   return (
     <Stack gap="xs">
       <Row gap="sm" wrap>
         <Text as="span">{text}</Text>
-        {row ? <Badge tone={rowBadge[row.state].tone}>{rowBadge[row.state].label}</Badge> : null}
+        {row ? <Badge tone={rowTone[row.state]}>{t.modules.dialogs.rowStates[row.state]}</Badge> : null}
       </Row>
       {detail}
       {row?.message ? (
@@ -522,6 +521,7 @@ function BatchLine({ text, detail, row }: { text: string; detail?: ReactNode; ro
 
 /** Fichiers changés, en chasse fixe ; au-delà de quelques-uns, un repli. */
 function ChangedFiles({ files, label }: { files: string[]; label: string }) {
+  const t = useT();
   const shown = files.length > 9 ? files.slice(0, 8) : files;
   const rest = files.slice(shown.length);
   const bullets = (list: string[]) => (
@@ -530,7 +530,7 @@ function ChangedFiles({ files, label }: { files: string[]; label: string }) {
   return (
     <>
       {bullets(shown)}
-      {rest.length > 0 ? <Accordion title={`… et ${rest.length} autres`}>{bullets(rest)}</Accordion> : null}
+      {rest.length > 0 ? <Accordion title={t.modules.lists.more(rest.length)}>{bullets(rest)}</Accordion> : null}
     </>
   );
 }
@@ -558,14 +558,12 @@ function useBatch() {
   return { rows, phase, run, finished, failed };
 }
 
-const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
-  `${count} ${count > 1 ? pluralForm : singular}`;
-
 /**
  * « Tout mettre à jour » : d’abord le plan (après rafraîchissement des marketplaces), à confirmer ; puis l’état de
  * chaque module pendant la mise à jour, et son résultat, dans la même fenêtre.
  */
 export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; onChanged: () => Promise<void> }) {
+  const t = useT();
   const [plan, setPlan] = useState<UpdatePlan | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const batch = useBatch();
@@ -604,21 +602,21 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
     <Modal
       isOpen
       size="lg"
-      title="Tout mettre à jour"
+      title={t.modules.dialogs.updateAll}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         batch.phase === "done" || nothing || loadError ? (
           <Button variant="primary" onPress={onClose}>
-            Fermer
+            {t.common.close}
           </Button>
         ) : (
           <>
             <Button onPress={onClose} isDisabled={busy}>
-              Annuler
+              {t.common.cancel}
             </Button>
             <Button variant="primary" isPending={busy} isDisabled={!plan || total === 0} onPress={() => void start()}>
-              {total > 0 ? `Mettre à jour ${plural(total, "module")}` : "Mettre à jour"}
+              {total > 0 ? t.modules.dialogs.updateCount(total) : t.modules.dialogs.update}
             </Button>
           </>
         )
@@ -626,31 +624,33 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
     >
       <Stack gap="md">
         {loadError ? (
-          <Alert announce tone="danger" title="Vérification impossible">
+          <Alert announce tone="danger" title={t.modules.dialogs.checkFailed}>
             {loadError}
           </Alert>
         ) : null}
-        {!plan && !loadError ? <ProgressBar label="Vérification des marketplaces" /> : null}
+        {!plan && !loadError ? <ProgressBar label={t.modules.dialogs.checking} /> : null}
         {plan?.unreachable.map((marketplace) => (
-          <Alert key={marketplace.marketplace} tone="warning" title={`${marketplace.name} injoignable`}>
-            {`${marketplace.message} Ses modules ne sont pas vérifiés : réessayer plus tard.`}
+          <Alert key={marketplace.marketplace} tone="warning" title={t.modules.dialogs.unreachable(marketplace.name)}>
+            {t.modules.dialogs.unreachableHint(marketplace.message)}
           </Alert>
         ))}
-        {nothing ? <Text>Tout est déjà à jour.</Text> : null}
-        {batch.phase !== "ready" ? <ProgressBar label="Modules traités" value={batch.finished} max={total} /> : null}
+        {nothing ? <Text>{t.modules.dialogs.upToDate}</Text> : null}
+        {batch.phase !== "ready" ? (
+          <ProgressBar label={t.modules.dialogs.processed} value={batch.finished} max={total} />
+        ) : null}
         {batch.phase === "done" ? (
           <Alert announce tone={batch.failed > 0 ? "danger" : "success"}>
             {batch.failed > 0
-              ? `${plural(total - batch.failed, "module")} mis à jour, ${plural(batch.failed, "échec")}. Un module en échec est resté tel quel.`
-              : `${plural(total, "module")} mis à jour.`}
+              ? t.modules.dialogs.updatedWithFailures(total - batch.failed, batch.failed)
+              : t.modules.dialogs.updated(total)}
           </Alert>
         ) : null}
         {plan && total > 0 ? (
-          <section aria-label="À mettre à jour">
+          <section aria-label={t.modules.dialogs.toUpdate}>
             <Stack gap="xs">
-              <Text weight="strong">{`À mettre à jour · ${total}`}</Text>
+              <Text weight="strong">{`${t.modules.dialogs.toUpdate} · ${total}`}</Text>
               <Text size="meta" tone="muted">
-                Chaque module est remplacé avec ses dépendances, en entier ou pas du tout. Ses données sont conservées.
+                {t.modules.dialogs.toUpdateHint}
               </Text>
               <Bullets
                 items={plan.update.map((item) => ({
@@ -662,12 +662,15 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
                       detail={
                         item.dependencies.length > 0 ? (
                           <Text size="meta" tone="muted">
-                            {`Avec ${item.dependencies
-                              .map(
-                                (step) =>
-                                  `${step.name} v${step.version}${step.action === "install" ? " (nouveau)" : ""}`,
-                              )
-                              .join(", ")}`}
+                            {t.modules.dialogs.withDependencies(
+                              item.dependencies
+                                .map((step) =>
+                                  step.action === "install"
+                                    ? t.modules.dialogs.newDependency(step.name, step.version)
+                                    : `${step.name} v${step.version}`,
+                                )
+                                .join(", "),
+                            )}
                           </Text>
                         ) : undefined
                       }
@@ -679,27 +682,24 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
           </section>
         ) : null}
         {plan && plan.kept.length > 0 ? (
-          <section aria-label="Gardés : modifiés sur place">
+          <section aria-label={t.modules.dialogs.kept}>
             <Stack gap="xs">
-              <Text weight="strong">{`Gardés : modifiés sur place · ${plan.kept.length}`}</Text>
+              <Text weight="strong">{`${t.modules.dialogs.kept} · ${plan.kept.length}`}</Text>
               <Text size="meta" tone="muted">
-                Leurs changements ne sont jamais remplacés en lot. Ouvrez leur fiche pour remplacer vos changements ou
-                garder votre version.
+                {t.modules.dialogs.keptHint}
               </Text>
               <Bullets
                 items={plan.kept.map((item) => ({
                   key: item.module,
                   content: (
                     <BatchLine
-                      text={`${item.name} v${item.from}, v${item.to} disponible`}
+                      text={t.modules.dialogs.available(item.name, item.from, item.to)}
                       detail={
                         item.files && item.files.length > 0 ? (
-                          <ChangedFiles files={item.files} label={`Fichiers changés de ${item.name}`} />
+                          <ChangedFiles files={item.files} label={t.modules.dialogs.changedFilesOf(item.name)} />
                         ) : (
                           <Text size="meta" tone="muted">
-                            {item.files
-                              ? "Modification sur place autorisée, aucun fichier changé."
-                              : "Fichiers changés inconnus : le contenu d’origine n’est plus lisible."}
+                            {item.files ? t.modules.dialogs.editedNoFile : t.modules.dialogs.filesUnknown}
                           </Text>
                         )
                       }
@@ -711,15 +711,15 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
           </section>
         ) : null}
         {plan && plan.blocked.length > 0 ? (
-          <section aria-label="Bloqués">
+          <section aria-label={t.modules.dialogs.blocked}>
             <Stack gap="xs">
-              <Text weight="strong">{`Bloqués · ${plan.blocked.length}`}</Text>
+              <Text weight="strong">{`${t.modules.dialogs.blocked} · ${plan.blocked.length}`}</Text>
               <Bullets
                 items={plan.blocked.map((item) => ({
                   key: item.module,
                   content: (
                     <BatchLine
-                      text={`${item.name} v${item.from}, v${item.to} disponible`}
+                      text={t.modules.dialogs.available(item.name, item.from, item.to)}
                       detail={
                         <Text size="meta" tone="muted">
                           {item.reason}
@@ -734,8 +734,8 @@ export function UpdateAllDialog({ onClose, onChanged }: { onClose: () => void; o
         ) : null}
         {plan && plan.pinned.length > 0 ? (
           <Facts
-            title="Figés, laissés de côté"
-            items={plan.pinned.map((item) => `${item.name} v${item.from} (v${item.to} disponible)`)}
+            title={t.modules.dialogs.pinned}
+            items={plan.pinned.map((item) => t.modules.dialogs.pinnedItem(item.name, item.from, item.to))}
             count
           />
         ) : null}
@@ -759,6 +759,7 @@ export function PublishManyDialog({
   onClose: () => void;
   onPublished: () => Promise<void>;
 }) {
+  const t = useT();
   const [target, setTarget] = useState(marketplaces[0]?.id ?? "");
   const [modules, setModules] = useState<PublishInfo[] | null>(null);
   const [stale, setStale] = useState<string | null>(null);
@@ -803,30 +804,30 @@ export function PublishManyDialog({
 
   const describe = (info: PublishInfo) => {
     const files = info.changedFiles;
-    if (!info.publishedHere) return "Jamais publié sur ce marketplace.";
-    if (!info.modified) return `Publié en v${info.published ?? info.local}, inchangé depuis.`;
-    return `Publié en v${info.published ?? info.local} · ${files ? plural(files.length, "fichier changé", "fichiers changés") : "changé depuis"}`;
+    if (!info.publishedHere) return t.modules.dialogs.neverPublishedHere;
+    if (!info.modified) return t.modules.dialogs.publishedUnchanged(info.published ?? info.local);
+    return t.modules.dialogs.publishedChanged(info.published ?? info.local, files ? files.length : null);
   };
 
   return (
     <Modal
       isOpen
       size="lg"
-      title="Publier des modules"
+      title={t.modules.dialogs.publishMany}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         batch.phase === "done" ? (
           <Button variant="primary" onPress={onClose}>
-            Fermer
+            {t.common.close}
           </Button>
         ) : (
           <>
             <Button onPress={onClose} isDisabled={busy}>
-              Annuler
+              {t.common.cancel}
             </Button>
             <Button variant="primary" isPending={busy} isDisabled={chosen.length === 0} onPress={() => void start()}>
-              {chosen.length > 0 ? `Publier ${plural(chosen.length, "module")}` : "Publier"}
+              {chosen.length > 0 ? t.modules.dialogs.publishCount(chosen.length) : t.modules.dialogs.publish}
             </Button>
           </>
         )
@@ -834,18 +835,15 @@ export function PublishManyDialog({
     >
       <Stack gap="md">
         {marketplaces.length === 0 ? (
-          <Alert tone="info" action={{ label: "Ajouter un marketplace", onPress: onManage }}>
-            Aucun marketplace n’est branché : ajoutez celui de votre équipe pour publier.
+          <Alert tone="info" action={{ label: t.modules.dialogs.addMarketplace, onPress: onManage }}>
+            {t.modules.dialogs.noMarketplace}
           </Alert>
         ) : (
-          <Text>
-            Chaque module part à la version proposée, avec les notes de son CHANGELOG.md, après les mêmes vérifications
-            qu’une publication seule. Pour choisir une autre version, publiez-le depuis sa fiche.
-          </Text>
+          <Text>{t.modules.dialogs.publishManyHint}</Text>
         )}
         {stale ? (
-          <Alert tone="warning" title="Marketplace non rafraîchi">
-            {`${stale} Les versions proposées reposent sur le dernier état connu ; la publication revérifie.`}
+          <Alert tone="warning" title={t.modules.dialogs.stale}>
+            {t.modules.dialogs.staleHint(stale)}
           </Alert>
         ) : null}
         {loadError ? (
@@ -854,31 +852,27 @@ export function PublishManyDialog({
           </Alert>
         ) : null}
         <Select
-          label="Marketplace de destination"
+          label={t.modules.dialogs.target}
           isRequired
           isDisabled={batch.phase !== "ready"}
           value={target || null}
           options={marketplaces.map((marketplace) => ({ id: marketplace.id, label: marketplace.name }))}
           onChange={(id) => setTarget(id ?? "")}
         />
-        {target && !modules && !loadError ? <ProgressBar label="Lecture des modules publiables" /> : null}
+        {target && !modules && !loadError ? <ProgressBar label={t.modules.dialogs.publishLoading} /> : null}
         {batch.phase !== "ready" ? (
-          <ProgressBar label="Modules publiés" value={batch.finished} max={chosen.length} />
+          <ProgressBar label={t.modules.dialogs.publishedProgress} value={batch.finished} max={chosen.length} />
         ) : null}
         {batch.phase === "done" ? (
           <Alert announce tone={batch.failed > 0 ? "danger" : "success"}>
             {batch.failed > 0
-              ? `${plural(chosen.length - batch.failed, "module")} publié${chosen.length - batch.failed > 1 ? "s" : ""}, ${plural(batch.failed, "échec")}. Corrigez puis publiez-les depuis leur fiche pour voir le détail des problèmes.`
-              : `${plural(chosen.length, "module")} publié${chosen.length > 1 ? "s" : ""}.`}
+              ? t.modules.dialogs.publishedWithFailures(chosen.length - batch.failed, batch.failed)
+              : t.modules.dialogs.published(chosen.length)}
           </Alert>
         ) : null}
         {modules && batch.phase === "ready" ? (
           modules.length > 0 ? (
-            <CheckboxGroup
-              label="Modules à publier, dans l’ordre des dépendances"
-              value={selected}
-              onChange={setSelected}
-            >
+            <CheckboxGroup label={t.modules.dialogs.toPublish} value={selected} onChange={setSelected}>
               {modules.map((info) => (
                 <Checkbox key={info.module} value={info.module} description={describe(info)}>
                   {`${info.name} → v${info.version}`}
@@ -886,12 +880,12 @@ export function PublishManyDialog({
               ))}
             </CheckboxGroup>
           ) : (
-            <Text>Aucun module développé ici à publier.</Text>
+            <Text>{t.modules.dialogs.nothingToPublish}</Text>
           )
         ) : null}
         {batch.phase !== "ready" ? (
           <Bullets
-            label="Publications"
+            label={t.modules.dialogs.publications}
             items={chosen.map((info) => ({
               key: info.module,
               content: <BatchLine text={`${info.name} v${info.version}`} row={batch.rows[info.module]} />,

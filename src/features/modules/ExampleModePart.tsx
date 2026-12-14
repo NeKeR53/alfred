@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { Toggle } from "socle-ui";
+import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import type { ModuleSummary, Snapshot } from "../../lib/types";
 import { inExampleMode, setExampleMode } from "../../shell/examples";
@@ -22,6 +23,7 @@ export function hasExampleMode(module: ModuleSummary, snapshot: Snapshot): boole
 }
 
 export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; snapshot: Snapshot }) {
+  const t = useT();
   const [saving, setSaving] = useState(false);
   if (!hasExampleMode(module, snapshot)) return null;
   const functions = connectors(snapshot, module);
@@ -38,9 +40,7 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
             setExampleMode(module.id, wanted)
               .catch((error: unknown) =>
                 notify({
-                  title: wanted
-                    ? "Les données d’exemple n’ont pas pu être activées"
-                    : "Les données d’exemple n’ont pas pu être quittées",
+                  title: wanted ? t.modules.examples.notOn : t.modules.examples.notOff,
                   description: error instanceof Error ? error.message : String(error),
                   tone: "error",
                 }),
@@ -48,18 +48,16 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
               .finally(() => setSaving(false));
           }}
         >
-          Données d’exemple
+          {t.modules.examples.toggle}
         </Toggle>
         <Text size="meta" tone="muted">
-          Affichez les pages de ce module sans vous connecter à ses services : ses fonctions rendent des réponses
-          d’exemple et aucune requête ne part vers les services. Ce qui s’enregistre dans les données du module reste
-          réel.
+          {t.modules.examples.hint}
         </Text>
         {without.length > 0 ? (
           <Text size="meta" tone="muted">
             {without.length === 1
-              ? `La fonction « ${without[0]?.id} » n’a pas encore d’exemple : demandez-m’en, sinon elle répondra par une erreur.`
-              : `${without.length} fonctions n’ont pas encore d’exemple : demandez-m’en, sinon elles répondront par une erreur.`}
+              ? t.modules.examples.missingOne(without[0]?.id ?? "")
+              : t.modules.examples.missingMany(without.length)}
           </Text>
         ) : null}
       </Stack>

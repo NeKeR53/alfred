@@ -4,6 +4,7 @@
  * qui s’en servent ; puis ses fonctions, rangées par service. Rien de vide ne s’affiche.
  */
 import type { SettingsSection } from "socle-ui";
+import { useT } from "../../i18n";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../lib/types";
 import { accountUsers, usageSentence } from "../clients/AccountPages";
 import type { ClientNeedItem } from "../clients/api";
@@ -58,6 +59,7 @@ export function useModuleContentSections({
   hidden: boolean;
   nameOf: (module: string) => string;
 }): SettingsSection[] {
+  const t = useT();
   const { tests } = useFunctionTests(module?.id ?? "");
   const functions = module ? (snapshot?.functions.filter((fn) => fn.module === module.id) ?? []) : [];
   const overview = services.overview;
@@ -72,10 +74,14 @@ export function useModuleContentSections({
     [
       ...serviceNames.map((need) => ({
         key: need.key,
-        label: `Ce que le module fait avec ${need.label}`,
+        label: t.modules.contents.functionsWith(need.label),
         functions: byService.get(need.id) ?? [],
       })),
-      { key: "autres", label: serviceNames.length > 0 ? "Sans service" : "Fonctions", functions: others },
+      {
+        key: "autres",
+        label: serviceNames.length > 0 ? t.modules.contents.noService : t.modules.contents.functions,
+        functions: others,
+      },
     ],
     tests,
   );
@@ -98,21 +104,20 @@ export function useModuleContentSections({
   const loadingText =
     overview === undefined
       ? services.error
-        ? `Les comptes n’ont pas pu être lus. ${services.error}`
-        : "Chargement des comptes…"
+        ? t.modules.contents.accountsFailed(services.error)
+        : t.modules.contents.accountsLoading
       : undefined;
   const usedBy =
     module.requiredBy.length > 0
-      ? `${listing(module.requiredBy.map(nameOf))} ${module.requiredBy.length > 1 ? "s’en servent" : "s’en sert"} aussi, par ce module.`
+      ? t.modules.contents.usedBy(listing(t, module.requiredBy.map(nameOf)), module.requiredBy.length)
       : undefined;
 
   const sections: SettingsSection[] = [];
   if ((entries.length > 0 || templates.length > 0) && snapshot) {
     sections.push({
       id: "pages",
-      title: "Pages",
-      description:
-        "Vos pages faites à partir de ce module, chacune avec ses onglets et leurs comptes. Ajoutez-en autant que vous voulez, avec d’autres comptes.",
+      title: t.modules.contents.pages,
+      description: t.modules.contents.pagesHint,
       content: (
         <ModuleUserPages
           module={module}
@@ -130,15 +135,15 @@ export function useModuleContentSections({
   if (overview === undefined && (shownNeeds.length > 0 || module.clients.length > 0)) {
     sections.push({
       id: "services",
-      title: "Comptes",
-      description: "Les comptes de chaque service, créés une fois et partagés par les pages qui s’en servent.",
+      title: t.modules.contents.accounts,
+      description: t.modules.contents.accountsHint,
       emptyMessage: loadingText,
     });
   } else if (overview && shownNeeds.length > 0) {
     sections.push({
       id: "services",
-      title: "Comptes",
-      description: "Les comptes de chaque service, créés une fois et partagés par les pages qui s’en servent.",
+      title: t.modules.contents.accounts,
+      description: t.modules.contents.accountsHint,
     });
     for (const key of shownNeeds) {
       const need = overview.needs.find((candidate) => candidate.key === key);
@@ -154,7 +159,7 @@ export function useModuleContentSections({
             undefined,
           controller: services,
           onEdit: onEditService,
-          purpose: need.module !== module.id ? `Service de ${need.moduleName}, installé avec ce module.` : usedBy,
+          purpose: need.module !== module.id ? t.modules.contents.dependencyService(need.moduleName) : usedBy,
           describeInstance:
             client && !client.simple
               ? (instance) => usageSentence(accountUsers(snapshot, client.id, instance))
@@ -169,9 +174,8 @@ export function useModuleContentSections({
   if (functionSections.length > 0) {
     sections.push({
       id: "functions",
-      title: "Fonctions",
-      description:
-        "Ce que le module fait, rangé par service : lire, écrire, et les traitements qui ne passent par aucun service.",
+      title: t.modules.contents.functions,
+      description: t.modules.contents.functionsHint,
     });
   }
   return [...sections, ...functionSections];

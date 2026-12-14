@@ -11,6 +11,7 @@
  * - Un partage en équipe qui passe en échec produit une notification.
  */
 import { create } from "zustand";
+import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -255,7 +256,7 @@ function readCatalog(marketplaces: Marketplace[], request: number) {
               }),
             );
           } catch (failure) {
-            failed.push(`${marketplace.name} : ${errorMessage(failure)}`);
+            failed.push(messages().modules.store.marketplaceFailed(marketplace.name, errorMessage(failure)));
             return known.filter((entry) => entry.marketplace.id === marketplace.id);
           }
         }),
@@ -334,7 +335,7 @@ export const useModules = create<ModulesState>((set, get) => ({
       // Un marketplace injoignable garde son erreur dans la liste ; les autres sont vérifiés quand même.
       updates = await marketplaceApi.updates(true);
     } catch (failure) {
-      notify({ title: "Vérification des mises à jour impossible", description: errorMessage(failure), tone: "error" });
+      notify({ title: messages().modules.store.checkFailed, description: errorMessage(failure), tone: "error" });
     } finally {
       set({ checking: false });
     }
@@ -399,12 +400,13 @@ async function readOverview(request: number) {
   );
   if (!read || useModules.getState().overview !== read.modules) return;
   for (const failed of newShareFailures(before, read.modules)) {
+    const t = messages();
     notify({
-      title: `Partage de ${failed.name} en échec`,
+      title: t.teamSync.failed(failed.name),
       description: failed.share?.lastError ?? undefined,
       tone: "error",
-      source: "Modules",
-      action: { label: "Ouvrir la fiche", run: () => openModulesHook.current?.(failed.module) },
+      source: t.modules.store.source,
+      action: { label: t.modules.store.openCard, run: () => openModulesHook.current?.(failed.module) },
     });
   }
 }

@@ -7,6 +7,7 @@
 import { Boxes, Cpu } from "lucide-react";
 import { useState } from "react";
 import { Modal, SettingsPage, type SettingsSection } from "socle-ui";
+import { useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { isModuleHidden } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
@@ -22,6 +23,7 @@ const NO_MODULES: ModuleSummary[] = [];
 
 /** Sections des réglages d’un module ; l’édition d’un compte remplace la liste tant qu’elle dure. */
 export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
+  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const module = modules.find((candidate) => candidate.id === moduleId);
@@ -59,12 +61,11 @@ export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
     ];
   }
   if (sections.length > 0) return sections;
-  return [
-    { id: "empty", title: "Comptes et pages", emptyMessage: "Ce module n’a ni page à régler, ni compte, ni fonction." },
-  ];
+  return [{ id: "empty", title: t.modules.settings.accountsAndPages, emptyMessage: t.modules.settings.empty }];
 }
 
 function Content({ module }: { module: string }) {
+  const t = useT();
   const sections = useModuleSettingsSections(module);
   // Modèles d’IA du module : ses données secrètes ou non, et le modèle de ses agents (mêmes menus que Réglages → Agent).
   const ai = useModuleAiSection(module, useAgentChoiceRow());
@@ -75,12 +76,17 @@ function Content({ module }: { module: string }) {
         {
           id: "module",
           categories: [
-            { id: "module", label: "Comptes et pages", icon: <Boxes size={16} aria-hidden="true" />, sections },
+            {
+              id: "module",
+              label: t.modules.settings.accountsAndPages,
+              icon: <Boxes size={16} aria-hidden="true" />,
+              sections,
+            },
             {
               id: "ai",
-              label: "Modèles d’IA",
+              label: t.modules.settings.aiModels,
               icon: <Cpu size={16} aria-hidden="true" />,
-              keywords: ["secret", "modèle", "agent", "harnais"],
+              keywords: t.modules.settings.aiKeywords,
               sections: [ai],
             },
           ],
@@ -94,11 +100,12 @@ function Content({ module }: { module: string }) {
 
 /** Modale `xl` des réglages d’un module. */
 export function ModuleSettingsDialog({ module, onClose }: { module: ModuleSummary; onClose: () => void }) {
+  const t = useT();
   return (
     <Modal
       isOpen
       size="xl"
-      title={`Réglages de ${module.name}`}
+      title={t.modules.settings.title(module.name)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

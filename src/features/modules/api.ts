@@ -1,4 +1,5 @@
 /** Commandes `marketplace.*` du backend (voir `src-tauri/src/marketplace.rs`) et leurs modèles. */
+import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import type { ClientNeed, Requirement } from "../../lib/types";
 import type { UpdatePolicy } from "../updates/policy";
@@ -235,7 +236,7 @@ export function publishProblems(error: unknown): PublishProblem[] {
 }
 
 /** Accès demandés par un module du catalogue, dans l’ordre où l’écran d’installation les présente. */
-export function catalogAccesses(module: CatalogModule): ModuleAccess[] {
+export function catalogAccesses(module: CatalogModule, t: AlfredMessages = messages()): ModuleAccess[] {
   const label = (text: string | undefined, id: string) => (text?.trim() ? text.trim() : id);
   return [
     // Un module `x-ajouts` lit les données du module `x` : c’est un accès comme un autre.
@@ -244,18 +245,22 @@ export function catalogAccesses(module: CatalogModule): ModuleAccess[] {
           {
             kind: "tables" as const,
             id: module.extends,
-            label: `lecture des données du module « ${module.extends} »`,
+            label: t.modules.access.readsData(module.extends),
           },
         ]
       : []),
     ...(module.requires ?? []).map((requirement) => ({
       kind: "module" as const,
       id: requirement.module,
-      label: `fonctions et clients du module « ${requirement.module} »${
+      label: t.modules.access.requires(
+        requirement.module,
         requirement.minVersion
-          ? ` v${requirement.minVersion} ou plus (v${requirement.minVersion.trim().replace(/^v/, "").split(".")[0]}.x)`
-          : ""
-      }`,
+          ? t.modules.access.minVersion(
+              requirement.minVersion,
+              requirement.minVersion.trim().replace(/^v/, "").split(".")[0] ?? "",
+            )
+          : "",
+      ),
     })),
     ...(module.clients ?? []).map((client) => ({
       kind: "client" as const,
@@ -274,11 +279,11 @@ export function catalogAccesses(module: CatalogModule): ModuleAccess[] {
     })),
     ...(module.schedules ?? []).map((schedule) => {
       const cadence = schedule.everyMinutes
-        ? ` (toutes les ${schedule.everyMinutes} min)`
+        ? ` (${t.modules.access.everyMinutes(schedule.everyMinutes)})`
         : schedule.everySeconds
-          ? ` (toutes les ${schedule.everySeconds} s)`
+          ? ` (${t.modules.access.everySeconds(schedule.everySeconds)})`
           : schedule.at
-            ? ` (chaque jour à ${schedule.at})`
+            ? ` (${t.modules.access.dailyAt(schedule.at)})`
             : "";
       return {
         kind: "schedule" as const,
@@ -288,12 +293,3 @@ export function catalogAccesses(module: CatalogModule): ModuleAccess[] {
     }),
   ];
 }
-
-export const accessKindLabel: Record<AccessKind, string> = {
-  module: "Module requis",
-  tables: "Données d’un autre module",
-  client: "Client",
-  tool: "Fonction proposée aux agents",
-  webhook: "Webhook",
-  schedule: "Planification",
-};

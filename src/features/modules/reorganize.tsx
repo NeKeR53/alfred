@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Modal, ProgressBar, Select, TextInput } from "socle-ui";
+import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
@@ -65,6 +66,7 @@ export function MergeDialog({
   onClose: () => void;
   onMerged: (target: ModuleSummary) => void;
 }) {
+  const t = useT();
   const targets = modules.filter((candidate) => candidate.id !== module.id && isLocal(candidate));
   const [target, setTarget] = useState(targets[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -87,37 +89,33 @@ export function MergeDialog({
   return (
     <Modal
       isOpen
-      title={`Fusionner ${module.name}`}
+      title={t.modules.reorganize.mergeTitle(module.name)}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button variant="primary" isPending={busy} isDisabled={!chosen} onPress={() => void apply()}>
-            Fusionner
+            {t.modules.reorganize.merge}
           </Button>
         </>
       }
     >
       <Stack gap="md">
         {targets.length === 0 ? (
-          <Text>
-            Aucun autre module local : un module installé reste en lecture seule et n’accueille pas de fusion.
-          </Text>
+          <Text>{t.modules.reorganize.noTarget}</Text>
         ) : (
           <>
             <Select
-              label="Module qui l’accueille"
+              label={t.modules.reorganize.target}
               isDisabled={busy}
               value={target || null}
               options={targets.map((candidate) => ({ id: candidate.id, label: candidate.name }))}
               onChange={(id) => setTarget(id ?? "")}
             />
-            <Text>
-              {`Pages, fonctions, sections, planifications, code partagé et migrations de « ${module.name} » rejoignent « ${chosen?.name ?? "…"} ». Ses tables gardent leurs données et prennent le préfixe du module d’accueil. L’opération s’annule depuis l’historique de l’espace de travail.`}
-            </Text>
+            <Text>{t.modules.reorganize.mergeHint(module.name, chosen?.name ?? "…")}</Text>
           </>
         )}
         {error ? (
@@ -142,6 +140,7 @@ export function SplitDialog({
   onClose: () => void;
   onSplit: (created: string, name: string) => void;
 }) {
+  const t = useT();
   const [selected, setSelected] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [plan, setPlan] = useState<SplitPlan | null>(null);
@@ -190,46 +189,46 @@ export function SplitDialog({
   return (
     <Modal
       isOpen
-      title={`Scinder ${module.name}`}
+      title={t.modules.reorganize.splitTitle(module.name)}
       isBusy={busy}
       onOpenChange={closeOn(onClose)}
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button variant="primary" isPending={busy} isDisabled={!ready} onPress={() => void apply()}>
-            Créer le module
+            {t.modules.reorganize.create}
           </Button>
         </>
       }
     >
       <Stack gap="md">
-        <TextInput label="Nom du nouveau module" isRequired isDisabled={busy} value={name} onChange={setName} />
-        <CheckboxGroup label="Pages à déplacer" isDisabled={busy} value={selected} onChange={setSelected}>
+        <TextInput label={t.modules.reorganize.name} isRequired isDisabled={busy} value={name} onChange={setName} />
+        <CheckboxGroup label={t.modules.reorganize.pages} isDisabled={busy} value={selected} onChange={setSelected}>
           {pages.map((page) => (
             <Checkbox key={page.reference} value={page.id}>
               {page.title}
             </Checkbox>
           ))}
         </CheckboxGroup>
-        {planning ? <ProgressBar label="Calcul de ce qui part avec ces pages" /> : null}
+        {planning ? <ProgressBar label={t.modules.reorganize.planning} /> : null}
         {plan && !planning ? (
           <>
             <Facts
-              title="Partent aussi"
+              title={t.modules.reorganize.alsoMoving}
               items={[
-                ...plan.functions.map((id) => `Fonction ${id}`),
-                ...plan.sections.map((id) => `Section ${id}`),
-                ...plan.tables.map((id) => `Table ${id} (avec ses données)`),
+                ...plan.functions.map(t.modules.reorganize.function),
+                ...plan.sections.map(t.modules.reorganize.section),
+                ...plan.tables.map(t.modules.reorganize.table),
               ]}
             />
             <Facts
-              title="Restent dans le module, appelées par les pages déplacées"
-              items={plan.sharedFunctions.map((id) => `Fonction ${id}`)}
+              title={t.modules.reorganize.staying}
+              items={plan.sharedFunctions.map(t.modules.reorganize.function)}
             />
             {plan.problems.length ? (
-              <Alert tone="warning" title="Scission impossible :">
+              <Alert tone="warning" title={t.modules.reorganize.impossible}>
                 <Bullets items={plan.problems.map((problem) => ({ key: problem, content: problem }))} />
               </Alert>
             ) : null}

@@ -4,6 +4,7 @@
  */
 import { Download, SquareArrowOutUpRight } from "lucide-react";
 import type { DetailSection, StatusMap } from "socle-ui";
+import { type AlfredMessages, messages, useT } from "../../../i18n";
 import { notify } from "../../../shell/notifications";
 import { InstallDialog } from "../dialogs";
 import { type CatalogEntry, moduleActions } from "../store";
@@ -15,58 +16,65 @@ const icon = { size: 16, "aria-hidden": true } as const;
 /** Identifiant de ligne d’un module disponible dans la liste des modules. */
 export const availableRowId = (entry: CatalogEntry) => `dispo:${entry.key}`;
 
-export const IN_SPACE: StatusMap = {
-  Installé: { label: "Installé", tone: "success" },
-  "Mise à jour": { label: "Mise à jour", tone: "info" },
-  "Développé ici": { label: "Développé ici", tone: "neutral" },
-  Disponible: { label: "Disponible", tone: "neutral" },
-  "Même nom déjà là": { label: "Même nom déjà là", tone: "warning" },
-  Illisible: { label: "Illisible", tone: "danger" },
-};
+/** États d’un module du catalogue, par libellé (la valeur de `inSpace`), dans la langue de `t`. */
+export function inSpaceStatuses(t: AlfredMessages): StatusMap {
+  const states = t.modules.catalog.states;
+  return {
+    [states.installed]: { label: states.installed, tone: "success" },
+    [states.update]: { label: states.update, tone: "info" },
+    [states.own]: { label: states.own, tone: "neutral" },
+    [states.available]: { label: states.available, tone: "neutral" },
+    [states.conflict]: { label: states.conflict, tone: "warning" },
+    [states.unreadable]: { label: states.unreadable, tone: "danger" },
+  };
+}
 
-/** Où en est ce module du catalogue dans l’espace de travail. */
-export function inSpace(entry: CatalogEntry): string | null {
+/** Où en est ce module du catalogue dans l’espace de travail : un libellé de `t.modules.catalog.states`. */
+export function inSpace(entry: CatalogEntry, t: AlfredMessages = messages()): string | null {
   const { module } = entry;
-  if (module.error) return "Illisible";
-  if (module.own) return "Développé ici";
-  if (module.installed) return module.version && module.installed !== module.version ? "Mise à jour" : "Installé";
-  if (module.conflict) return "Même nom déjà là";
+  const states = t.modules.catalog.states;
+  if (module.error) return states.unreadable;
+  if (module.own) return states.own;
+  if (module.installed) return module.version && module.installed !== module.version ? states.update : states.installed;
+  if (module.conflict) return states.conflict;
   return null;
 }
 
 /** Cadence d’une planification déclarée, en mots. */
-function cadence(schedule: { everyMinutes?: number; everySeconds?: number; at?: string }): string {
-  if (schedule.everyMinutes) return `toutes les ${schedule.everyMinutes} min`;
-  if (schedule.everySeconds) return `toutes les ${schedule.everySeconds} s`;
-  if (schedule.at) return `chaque jour à ${schedule.at}`;
-  return "à la demande";
+function cadence(t: AlfredMessages, schedule: { everyMinutes?: number; everySeconds?: number; at?: string }): string {
+  if (schedule.everyMinutes) return t.modules.access.everyMinutes(schedule.everyMinutes);
+  if (schedule.everySeconds) return t.modules.access.everySeconds(schedule.everySeconds);
+  if (schedule.at) return t.modules.access.dailyAt(schedule.at);
+  return t.modules.catalog.onDemand;
 }
 
-export const catalogSections = ({ module }: CatalogEntry): DetailSection[] => [
+export const catalogSections = (t: AlfredMessages, { module }: CatalogEntry): DetailSection[] => [
   {
     id: "configuration",
-    title: "Configuration",
+    title: t.modules.catalog.configuration,
     fields: [
-      { id: "description", label: "Description", value: module.description },
-      ...(module.skill ? [{ id: "skill", label: "Skill", value: `Livre le skill ${module.skill}` }] : []),
+      { id: "description", label: t.modules.catalog.description, value: module.description },
+      ...(module.skill
+        ? [{ id: "skill", label: t.modules.catalog.skill, value: t.modules.catalog.withSkill(module.skill) }]
+        : []),
       {
         id: "setup",
-        label: "Parcours",
+        label: t.modules.catalog.setup,
         value: module.clients?.length
-          ? `${module.clients.length} ${module.clients.length > 1 ? "comptes demandés" : "compte demandé"} après l’import`
-          : "Rien à configurer",
+          ? t.modules.catalog.accountsAsked(module.clients.length)
+          : t.modules.catalog.nothingToSet,
       },
-      ...(module.blocked ? [{ id: "blocked", label: "Import", value: module.blocked }] : []),
-      ...(module.error ? [{ id: "error", label: "Manifeste", value: module.error }] : []),
+      ...(module.blocked ? [{ id: "blocked", label: t.modules.catalog.import, value: module.blocked }] : []),
+      ...(module.error ? [{ id: "error", label: t.modules.catalog.manifest, value: module.error }] : []),
     ],
   },
   {
     id: "pages",
-    title: "Pages",
+    title: t.modules.contents.pages,
     summary: module.pages?.length ? String(module.pages.length) : undefined,
-    empty: "Aucune page",
+    empty: t.modules.catalog.noPage,
     content: shortList(
-      "Pages",
+      t.modules.contents.pages,
       (module.pages ?? []).map((page) => ({
         id: page.id,
         title: page.title,
@@ -76,91 +84,94 @@ export const catalogSections = ({ module }: CatalogEntry): DetailSection[] => [
   },
   {
     id: "accounts",
-    title: "Comptes",
-    empty: "Aucun compte",
+    title: t.modules.contents.accounts,
+    empty: t.modules.catalog.noAccount,
     content: shortList(
-      "Comptes",
+      t.modules.contents.accounts,
       (module.clients ?? []).map((client) => ({
         id: client.id,
         title: client.label || client.id,
-        subtitle: client.optional ? "Facultatif, demandé après l’import" : "Demandé après l’import",
+        subtitle: client.optional ? t.modules.catalog.optionalAccount : t.modules.catalog.requiredAccount,
       })),
     ),
   },
   {
     id: "functions",
-    title: "Fonctions",
+    title: t.modules.contents.functions,
     summary: module.functions?.length ? String(module.functions.length) : undefined,
-    empty: "Aucune fonction",
+    empty: t.modules.catalog.noFunction,
     defaultCollapsed: true,
     content: shortList(
-      "Fonctions",
+      t.modules.contents.functions,
       (module.functions ?? []).map((fn) => ({ id: fn.id, title: fn.id, subtitle: fn.description || undefined })),
     ),
   },
   {
     id: "automations",
-    title: "Automatisations",
-    empty: "Aucune automatisation",
-    content: shortList("Automatisations", [
+    title: t.modules.catalog.automations,
+    empty: t.modules.catalog.noAutomation,
+    content: shortList(t.modules.catalog.automations, [
       ...(module.schedules ?? []).map((schedule) => ({
         id: `schedule:${schedule.id}`,
         title: schedule.description || schedule.id,
-        subtitle: cadence(schedule),
+        subtitle: cadence(t, schedule),
       })),
       ...(module.webhooks ?? []).map((webhook) => ({
         id: `webhook:${webhook.id}`,
         title: webhook.description || webhook.id,
-        subtitle: "Webhook",
+        subtitle: t.modules.access.kinds.webhook,
       })),
     ]),
   },
-  { id: "share", title: "Partage en équipe", empty: "Se règle après l’import" },
+  { id: "share", title: t.modules.catalog.share, empty: t.modules.catalog.shareLater },
   {
     id: "dependencies",
-    title: "Dépendances",
+    title: t.modules.catalog.dependencies,
     fields: [
       {
         id: "requires",
-        label: "Requiert",
+        label: t.modules.catalog.requires,
         value: [
           ...(module.requires ?? []).map(
             (requirement) => `${requirement.module}${requirement.minVersion ? ` v${requirement.minVersion}+` : ""}`,
           ),
-          ...(module.extends ? [`données de ${module.extends}`] : []),
+          ...(module.extends ? [t.modules.catalog.dataOf(module.extends)] : []),
         ].join(", "),
       },
       {
         id: "installs",
-        label: "Importe aussi",
+        label: t.modules.catalog.alsoImports,
         value: (module.dependencies ?? []).map((step) => `${step.name} v${step.version}`).join(", "),
         hideEmpty: true,
       },
     ],
   },
-  { id: "data", title: "Données", empty: "Se crée à l’import" },
+  { id: "data", title: t.modules.catalog.data, empty: t.modules.catalog.dataLater },
 ];
 
-export const catalogHeader = (entry: CatalogEntry, onInstall: (entry: CatalogEntry) => void) => {
-  const state = inSpace(entry);
+export const catalogHeader = (t: AlfredMessages, entry: CatalogEntry, onInstall: (entry: CatalogEntry) => void) => {
+  const state = inSpace(entry, t);
   const installed = Boolean(entry.module.installed);
   const reason = entry.module.error
-    ? "Son manifeste est illisible."
+    ? t.modules.catalog.unreadableReason
     : entry.module.own
-      ? "Ce module est développé dans cet espace de travail."
+      ? t.modules.catalog.ownReason
       : installed
-        ? "Déjà installé."
+        ? t.modules.catalog.installedReason
         : entry.module.conflict
-          ? "Un module du même nom est déjà dans l’espace de travail."
+          ? t.modules.catalog.conflictReason
           : (entry.module.blocked ?? undefined);
   return {
     title: entry.module.name || entry.module.id,
-    subtitle: `Marketplace ${entry.marketplace.name}${entry.module.version ? ` · version ${entry.module.version}` : ""}`,
-    status: state ? IN_SPACE[state] : { label: "Disponible", tone: "neutral" as const },
+    subtitle: t.modules.catalog.subtitle(entry.marketplace.name, entry.module.version),
+    status: (state ? inSpaceStatuses(t)[state] : undefined) ?? {
+      label: t.modules.catalog.states.available,
+      tone: "neutral" as const,
+    },
     actions: [
       {
         id: "import",
-        label: "Installer",
+        label: t.modules.catalog.installAction,
         icon: <Download {...icon} />,
         primary: true,
         disabledReason: reason,
@@ -170,7 +181,7 @@ export const catalogHeader = (entry: CatalogEntry, onInstall: (entry: CatalogEnt
         ? [
             {
               id: "open",
-              label: "Ouvrir sa fiche dans Modules",
+              label: t.modules.catalog.openInModules,
               icon: <SquareArrowOutUpRight {...icon} />,
               onPress: () => openModules({ module: entry.module.id }),
             },
@@ -178,7 +189,7 @@ export const catalogHeader = (entry: CatalogEntry, onInstall: (entry: CatalogEnt
         : []),
       {
         id: "copy",
-        label: "Copier l’adresse du marketplace",
+        label: t.modules.catalog.copyAddress,
         kind: "copy" as const,
         copyValue: entry.marketplace.url,
       },
@@ -188,6 +199,7 @@ export const catalogHeader = (entry: CatalogEntry, onInstall: (entry: CatalogEnt
 
 /** Fenêtre « Importer » d’un module disponible ; à la fin, la fiche suit le module installé. */
 export function InstallFlow({ entry, onClose }: { entry: CatalogEntry; onClose: () => void }) {
+  const t = useT();
   return (
     <InstallDialog
       module={entry.module}
@@ -198,10 +210,10 @@ export function InstallFlow({ entry, onClose }: { entry: CatalogEntry; onClose: 
         onClose();
         useModulesPage.setState({ installed: entry.module.id });
         notify({
-          title: `${entry.module.name} installé`,
-          description: "Sa fiche est dans Modules.",
+          title: t.modules.catalog.installed(entry.module.name),
+          description: t.modules.catalog.installedHint,
           tone: "success",
-          action: { label: "Ouvrir la fiche", run: () => openModules({ module: entry.module.id }) },
+          action: { label: t.modules.store.openCard, run: () => openModules({ module: entry.module.id }) },
         });
       }}
     />

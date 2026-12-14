@@ -14,6 +14,7 @@ import {
   type StatusMap,
   type StatusTone,
 } from "socle-ui";
+import { type AlfredMessages, useT } from "../../../i18n";
 import { notify } from "../../../shell/notifications";
 import { authTypeLabel, type ClientInstanceItem, type ClientItem, type ClientUse } from "../../clients/api";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
@@ -44,19 +45,20 @@ interface Row {
 }
 
 /** État d’une entrée du coffre, sans jamais en montrer la valeur. */
-export function vaultStatus(entry: VaultEntry): { label: string; tone: StatusTone } {
-  if (entry.problem) return { label: "Trousseau illisible", tone: "danger" };
+export function vaultStatus(t: AlfredMessages, entry: VaultEntry): { label: string; tone: StatusTone } {
+  const labels = t.modules.accounts.vault;
+  if (entry.problem) return { label: labels.unreadable, tone: "danger" };
   if (entry.kind === "oauth2")
-    return entry.connected ? { label: "Connecté", tone: "success" } : { label: "Non connecté", tone: "neutral" };
-  return entry.hasSecret
-    ? { label: "Secret enregistré", tone: "success" }
-    : { label: "Secret manquant", tone: "pending" };
+    return entry.connected
+      ? { label: labels.connected, tone: "success" }
+      : { label: labels.disconnected, tone: "neutral" };
+  return entry.hasSecret ? { label: labels.saved, tone: "success" } : { label: labels.missing, tone: "pending" };
 }
 
 const moduleNames = (uses: ClientUse[]) => [...new Set(uses.map((use) => use.moduleName))];
 
 /** Les comptes des services (un par compte), puis les entrées du coffre qu’aucun compte n’utilise. */
-export function accountRows(accounts: Accounts): Row[] {
+export function accountRows(t: AlfredMessages, accounts: Accounts): Row[] {
   const rows: Row[] = [];
   const usedSecrets = new Set<string>();
   for (const client of accounts.clients.clients) {
@@ -95,7 +97,7 @@ export function accountRows(accounts: Accounts): Row[] {
       name: entry.label,
       type: vaultKindLabel(entry.kind),
       usedBy: [],
-      status: vaultStatus(entry).label,
+      status: vaultStatus(t, entry).label,
       tested: null,
       item: { kind: "vault", entry },
     });
@@ -103,16 +105,23 @@ export function accountRows(accounts: Accounts): Row[] {
   return rows;
 }
 
-const STATUSES: StatusMap = {
-  ...Object.fromEntries(Object.values(ACCOUNT_STATUS).map((status) => [status.label, status])),
-  "Trousseau illisible": { label: "Trousseau illisible", tone: "danger" },
-  Connecté: { label: "Connecté", tone: "success" },
-  "Non connecté": { label: "Non connecté", tone: "neutral" },
-  "Secret enregistré": { label: "Secret enregistré", tone: "success" },
-  "Secret manquant": { label: "Secret manquant", tone: "pending" },
-};
+/** États des lignes, par libellé : ceux des comptes, puis ceux des entrées du coffre. */
+function statusMap(t: AlfredMessages): StatusMap {
+  const vault = t.modules.accounts.vault;
+  return {
+    ...Object.fromEntries(Object.values(ACCOUNT_STATUS).map((status) => [status.label, status])),
+    [vault.unreadable]: { label: vault.unreadable, tone: "danger" },
+    [vault.connected]: { label: vault.connected, tone: "success" },
+    [vault.disconnected]: { label: vault.disconnected, tone: "neutral" },
+    [vault.saved]: { label: vault.saved, tone: "success" },
+    [vault.missing]: { label: vault.missing, tone: "pending" },
+  };
+}
 
 export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
+  const t = useT();
+  const STATUSES = statusMap(t);
+  const a = t.modules.accounts;
   const accounts = useModules((state) => state.accounts);
   const error = useModules((state) => state.failures.accounts);
   const loading = useModules((state) => state.loading);
@@ -120,50 +129,55 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
   const selected = useModulesPage((state) => state.accounts);
   const [editing, setEditing] = useState<{ entry?: VaultEntry } | null>(null);
 
-  const rows = useMemo(() => (accounts ? accountRows(accounts) : undefined), [accounts]);
+  const rows = useMemo(() => (accounts ? accountRows(t, accounts) : undefined), [t, accounts]);
   const distinct = (values: string[]) => [...new Set(values)].sort().map((value) => ({ id: value, label: value }));
   const columns: ListPageColumn<Row>[] = [
-    { id: "name", label: "Nom" },
-    { id: "type", label: "Type" },
-    { id: "usedBy", label: "Utilisé par", type: "tags", sortable: false },
-    { id: "status", label: "État", type: "status", statuses: STATUSES },
-    { id: "tested", label: "Dernier test", type: "relative" },
+    { id: "name", label: t.modules.marketplaces.name },
+    { id: "type", label: t.modules.marketplaces.type },
+    { id: "usedBy", label: a.usedBy, type: "tags", sortable: false },
+    { id: "status", label: a.status, type: "status", statuses: STATUSES },
+    { id: "tested", label: a.tested, type: "relative" },
   ];
   const failed = (title: string) => (failure: unknown) =>
     notify({ title, description: errorMessage(failure), tone: "error" });
 
   const main = (
     <ListPage<Row>
-      title="Comptes et clés"
-      description="Le coffre et les comptes des services, pour tous les modules. Les secrets restent dans le trousseau de ce poste."
+      title={t.modules.tabs.accounts}
+      description={a.description}
       storageId="modules/comptes"
       rows={rows}
       columns={columns}
-      itemName={{ one: "compte ou clé", other: "comptes et clés" }}
-      summary={rows ? accountsSummary(rows.map((row) => STATUSES[row.status]?.tone)) : undefined}
+      itemName={a.itemName}
+      summary={
+        rows
+          ? accountsSummary(
+              rows.map((row) => STATUSES[row.status]?.tone),
+              t,
+            )
+          : undefined
+      }
       filters={[
         {
           id: "type",
-          label: "Type",
-          allLabel: "Tous les types",
+          label: t.modules.marketplaces.type,
+          allLabel: a.allTypes,
           options: distinct(rows?.map((row) => row.type) ?? []),
         },
         {
           id: "usedBy",
-          label: "Module",
-          allLabel: "Tous les modules",
+          label: a.module,
+          allLabel: a.allModules,
           options: distinct(rows?.flatMap((row) => row.usedBy) ?? []),
         },
       ]}
-      search={{ label: "les comptes et les clés" }}
+      search={{ label: a.search }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ accounts: row?.id ?? null })}
-      actions={[
-        { id: "add", label: "Ajouter une clé", icon: <Plus {...icon} />, primary: true, onPress: () => setEditing({}) },
-      ]}
+      actions={[{ id: "add", label: a.addKey, icon: <Plus {...icon} />, primary: true, onPress: () => setEditing({}) }]}
       empty={{
-        title: "Aucun compte ni clé",
-        description: "Un module demande ses comptes pendant sa configuration. Une clé seule s’ajoute ici.",
+        title: a.empty,
+        description: a.emptyHint,
       }}
       isLoading={loading && rows !== undefined}
       hasError={error !== undefined}
@@ -180,13 +194,13 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
     const actions: Action[] = [
       {
         id: "test",
-        label: "Tester la connexion",
+        label: a.test,
         icon: <PlugZap {...icon} />,
-        disabledReason: (instance?.status ?? client.status) === "ready" ? undefined : "Le compte n’est pas prêt.",
+        disabledReason: (instance?.status ?? client.status) === "ready" ? undefined : a.notReady,
         onPress: async () => {
           const result = await moduleActions.testAccount(client.id, client.simple ? undefined : instance?.id);
           notify({
-            title: result.ok ? "Connexion réussie" : "La connexion a échoué",
+            title: result.ok ? a.testOk : a.testFailed,
             description: result.message,
             tone: result.ok ? "success" : "error",
           });
@@ -194,35 +208,35 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       },
       {
         id: "edit",
-        label: "Modifier…",
-        disabledReason: firstUse ? undefined : "Aucun module ne s’en sert : rien à configurer.",
+        label: a.edit,
+        disabledReason: firstUse ? undefined : a.unused,
         onPress: () => {
           if (firstUse) openOnboarding(firstUse.module, "resume", firstUse.key);
         },
       },
       {
         id: "delete",
-        label: "Supprimer…",
+        label: a.delete,
         danger: true,
         confirm: {
-          title: `Supprimer « ${current.name} » ?`,
-          message: "Le compte et son secret sont effacés de ce poste. Les modules qui s’en servent le redemanderont.",
-          confirmLabel: "Supprimer",
+          title: a.deleteTitle(current.name),
+          message: a.deleteAccount,
+          confirmLabel: t.common.delete,
         },
         onPress: () =>
           moduleActions
             .deleteAccount(client.id, client.simple ? undefined : instance?.id)
-            .catch(failed("Le compte n’a pas été supprimé")),
+            .catch(failed(a.accountNotDeleted)),
       },
     ];
     const sections: DetailSection[] = [
       {
         id: "identity",
-        title: "Identifiant",
+        title: a.identity,
         fields: [
           {
             id: "url",
-            label: "Adresse",
+            label: t.modules.marketplaces.address,
             value: url,
             type: "url",
             ...(url
@@ -230,28 +244,28 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
                   action: {
                     type: "icon" as const,
                     icon: <Copy {...icon} />,
-                    label: "Copier l’adresse",
+                    label: t.modules.marketplaces.copy,
                     onPress: () => void navigator.clipboard.writeText(url),
                   },
                 }
               : {}),
           },
-          { id: "method", label: "Méthode", value: current.type },
+          { id: "method", label: a.method, value: current.type },
           {
             id: "secret",
-            label: "Secret",
-            value: (instance?.hasSecret ?? client.hasSecret) ? "Dans le trousseau de ce poste" : "Aucun",
+            label: a.secret,
+            value: (instance?.hasSecret ?? client.hasSecret) ? a.inKeychain : a.none,
           },
-          { id: "problem", label: "Problème", value: instance?.problem ?? client.problem, hideEmpty: true },
+          { id: "problem", label: a.problem, value: instance?.problem ?? client.problem, hideEmpty: true },
         ],
       },
       {
         id: "uses",
-        title: "Utilisé par",
+        title: a.usedBy,
         summary: client.usedBy.length ? String(client.usedBy.length) : undefined,
-        empty: "Aucun module",
+        empty: a.noModule,
         content: shortList(
-          "Utilisé par",
+          a.usedBy,
           client.usedBy.map((use) => ({ id: use.key, title: use.moduleName, subtitle: use.label })),
           (item) => {
             const use = client.usedBy.find((candidate) => candidate.key === item.id);
@@ -259,7 +273,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
               ? [
                   {
                     icon: <SquareArrowOutUpRight {...icon} />,
-                    label: `Ouvrir la fiche de ${use.moduleName}`,
+                    label: a.openModule(use.moduleName),
                     onPress: () => openModules({ module: use.module }),
                   },
                 ]
@@ -269,10 +283,10 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       },
       {
         id: "check",
-        title: "Vérification",
+        title: a.check,
         fields: [
-          { id: "tested", label: "Dernier test", value: instance?.lastTest?.testedAt, type: "relative" },
-          { id: "result", label: "Résultat", value: instance?.lastTest?.message },
+          { id: "tested", label: a.tested, value: instance?.lastTest?.testedAt, type: "relative" },
+          { id: "result", label: a.result, value: instance?.lastTest?.message },
         ],
       },
     ];
@@ -285,7 +299,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
           actions,
         }}
         sections={sections}
-        onActionError={(_action, failure) => failed("L’action n’a pas abouti")(failure)}
+        onActionError={(_action, failure) => failed(a.actionFailed)(failure)}
       />
     );
   };
@@ -295,35 +309,35 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       header={{
         title: entry.label,
         subtitle: vaultKindLabel(entry.kind),
-        status: vaultStatus(entry),
+        status: vaultStatus(t, entry),
         actions: [
-          { id: "edit", label: "Modifier…", icon: <Pencil {...icon} />, onPress: () => setEditing({ entry }) },
+          { id: "edit", label: a.edit, icon: <Pencil {...icon} />, onPress: () => setEditing({ entry }) },
           {
             id: "delete",
-            label: "Supprimer…",
+            label: a.delete,
             danger: true,
             confirm: {
-              title: `Supprimer « ${entry.label} » ?`,
-              message: "Son secret sera effacé du trousseau de ce poste. Cette suppression est définitive.",
-              confirmLabel: "Supprimer",
+              title: a.deleteTitle(entry.label),
+              message: a.deleteKey,
+              confirmLabel: t.common.delete,
             },
-            onPress: () => moduleActions.deleteVault(entry.id).catch(failed("La clé n’a pas été supprimée")),
+            onPress: () => moduleActions.deleteVault(entry.id).catch(failed(a.keyNotDeleted)),
           },
         ],
       }}
       sections={[
         {
           id: "identity",
-          title: "Identifiant",
+          title: a.identity,
           fields: [
-            { id: "id", label: "Identifiant", value: entry.id, type: "code" },
+            { id: "id", label: a.identity, value: entry.id, type: "code" },
             ...Object.entries(entry.meta).map(([key, value]) => ({ id: `meta:${key}`, label: key, value })),
-            { id: "secret", label: "Secret", value: entry.hasSecret ? "Dans le trousseau de ce poste" : "Aucun" },
-            { id: "updated", label: "Modifié", value: entry.updatedAt, type: "relative" },
+            { id: "secret", label: a.secret, value: entry.hasSecret ? a.inKeychain : a.none },
+            { id: "updated", label: a.updated, value: entry.updatedAt, type: "relative" },
           ],
         },
-        { id: "uses", title: "Utilisé par", empty: "Aucun module" },
-        { id: "check", title: "Vérification", empty: "Une clé seule ne se teste pas : un compte qui s’en sert, oui." },
+        { id: "uses", title: a.usedBy, empty: a.noModule },
+        { id: "check", title: a.check, empty: a.keyNoTest },
       ]}
     />
   );
@@ -338,7 +352,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
         <Drawer
           isNotFound={Boolean(selected) && rows !== undefined}
           isLoading={Boolean(selected) && rows === undefined}
-          emptyMessage="Sélectionnez un compte ou une clé pour voir sa fiche."
+          emptyMessage={a.select}
         />
       )}
       {editing ? (

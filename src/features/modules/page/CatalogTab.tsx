@@ -11,11 +11,12 @@
 import { RefreshCw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
+import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { apmApi, startApm, useApm } from "../../skills/apm";
-import { marketplacePolicy, POLICY_HINTS, POLICY_LABELS, startPolicies, usePolicies } from "../../updates/policy";
+import { marketplacePolicy, startPolicies, usePolicies } from "../../updates/policy";
 import { policyField } from "../../updates/policyField";
 import { errorMessage } from "../api";
 import { useModules } from "../store";
@@ -34,20 +35,20 @@ interface Row {
   address: string;
   count: number | null;
   synced: string | null;
-  state: string;
+  state: "linked" | "unreachable";
   error: string | null;
   items: string[];
   [key: string]: unknown;
 }
 
-const STATES: StatusMap = {
-  Branché: { label: "Branché", tone: "success" },
-  Injoignable: { label: "Injoignable", tone: "danger" },
-};
+const states = (t: AlfredMessages): StatusMap => ({
+  linked: { label: t.modules.marketplaces.linked, tone: "success" },
+  unreachable: { label: t.modules.marketplaces.unreachable, tone: "danger" },
+});
 
 /** Dernière synchronisation, en date courte ; « Injoignable » en échec ; vide quand le marketplace ne la dit pas (APM). */
-function syncText(row: Row): string {
-  if (row.error) return "Injoignable";
+function syncText(t: AlfredMessages, row: Row): string {
+  if (row.error) return t.modules.marketplaces.unreachable;
   return row.synced
     ? new Date(row.synced).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "short" })
     : "";
@@ -66,29 +67,28 @@ function synchronize() {
   if (useApm.getState().status?.installed) void useApm.getState().loadMarketplaces(true);
 }
 
-function removeAction(row: Row): Action {
+function removeAction(t: AlfredMessages, row: Row): Action {
   const skills = row.type === "Skills";
   return {
     id: "remove",
-    label: "Retirer…",
+    label: t.modules.marketplaces.remove,
     icon: <Trash2 {...icon} />,
     danger: true,
     confirm: {
-      title: `Retirer le marketplace ${row.name} ?`,
-      message: skills
-        ? "Ses skills déjà installés restent dans l’espace de travail."
-        : "Ses modules déjà importés restent dans l’espace de travail, mais ne reçoivent plus ses mises à jour.",
-      confirmLabel: "Retirer",
+      title: t.modules.marketplaces.removeTitle(row.name),
+      message: skills ? t.modules.marketplaces.removeSkills : t.modules.marketplaces.removeModules,
+      confirmLabel: t.modules.dialogs.remove,
     },
     onPress: () =>
       (skills
         ? apmApi.removeMarketplace(row.name)
         : useModules.getState().removeMarketplace(row.id.slice("modules:".length))
-      ).catch(failed("Retrait impossible")),
+      ).catch(failed(t.modules.marketplaces.removeFailed)),
   };
 }
 
 export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
+  const t = useT();
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
   const checking = useModules((state) => state.checking);
@@ -123,7 +123,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               address: market.url,
               count: modules ? modules.length : null,
               synced: market.lastChecked,
-              state: market.error ? "Injoignable" : "Branché",
+              state: market.error ? "unreachable" : "linked",
               error: market.error ?? null,
               items: (modules ?? []).map((entry) => entry.module.name || entry.module.id),
             };
@@ -137,7 +137,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               address: market.url ?? "",
               count: skills.length,
               synced: null,
-              state: market.error ? "Injoignable" : "Branché",
+              state: market.error ? "unreachable" : "linked",
               error: market.error ?? null,
               items: skills,
             };
@@ -145,47 +145,47 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         ];
 
   const columns: ListPageColumn<Row>[] = [
-    { id: "name", label: "Nom" },
-    { id: "type", label: "Type" },
-    { id: "address", label: "Adresse" },
-    { id: "count", label: "Éléments", type: "number" },
+    { id: "name", label: t.modules.marketplaces.name },
+    { id: "type", label: t.modules.marketplaces.type, value: (row) => t.modules.marketplaces.kinds[row.type] },
+    { id: "address", label: t.modules.marketplaces.address },
+    { id: "count", label: t.modules.marketplaces.count, type: "number" },
     {
       id: "synced",
-      label: "Dernière synchro",
-      value: syncText,
+      label: t.modules.marketplaces.synced,
+      value: (row) => syncText(t, row),
     },
   ];
 
   const main = (
     <ListPage<Row>
-      title="Marketplaces"
-      description="Les sources de modules et de skills. Leurs modules sont dans Modules, leurs skills dans Skills."
+      title={t.modules.tabs.marketplaces}
+      description={t.modules.marketplaces.description}
       storageId="plugins/marketplaces"
       rows={rows}
       columns={columns}
-      itemName={{ one: "marketplace", other: "marketplaces" }}
-      search={{ label: "les marketplaces" }}
+      itemName={t.modules.marketplaces.itemName}
+      search={{ label: t.modules.marketplaces.search }}
       selectedId={selected}
       onSelect={(row) => useModulesPage.setState({ catalog: row?.id ?? null })}
-      rowActions={(row) => [removeAction(row)]}
+      rowActions={(row) => [removeAction(t, row)]}
       actions={[
         {
           id: "add-modules",
-          label: "Ajouter un marketplace de modules…",
+          label: t.modules.marketplaces.addModules,
           primary: !rows?.length,
           onPress: () => setAdding("Modules"),
         },
-        { id: "add-skills", label: "Ajouter un marketplace de skills…", onPress: () => setAdding("Skills") },
+        { id: "add-skills", label: t.modules.marketplaces.addSkills, onPress: () => setAdding("Skills") },
         {
           id: "sync",
-          label: checking ? "Synchronisation…" : "Synchroniser",
+          label: checking ? t.modules.marketplaces.syncing : t.modules.marketplaces.sync,
           isDisabled: checking,
           onPress: synchronize,
         },
       ]}
       empty={{
-        title: "Aucun marketplace",
-        description: "Ajoutez un marketplace de modules (un dépôt git) ou de skills (APM).",
+        title: t.modules.marketplaces.empty,
+        description: t.modules.marketplaces.emptyHint,
       }}
       hasError={error !== undefined}
       onRetry={() => useModules.getState().reload()}
@@ -198,21 +198,26 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const sections = (row: Row): DetailSection[] => [
     {
       id: "about",
-      title: "Marketplace",
+      title: t.modules.marketplaces.marketplace,
       fields: [
-        { id: "type", label: "Type", value: row.type === "Modules" ? "Modules (dépôt git d’Alfred)" : "Skills (APM)" },
-        { id: "address", label: "Adresse", value: row.address },
-        { id: "synced", label: "Dernière synchro", value: syncText(row), hideEmpty: true },
-        ...(row.error ? [{ id: "error", label: "Erreur", value: row.error }] : []),
+        {
+          id: "type",
+          label: t.modules.marketplaces.type,
+          value: row.type === "Modules" ? t.modules.marketplaces.modulesType : t.modules.marketplaces.skillsType,
+        },
+        { id: "address", label: t.modules.marketplaces.address, value: row.address },
+        { id: "synced", label: t.modules.marketplaces.synced, value: syncText(t, row), hideEmpty: true },
+        ...(row.error ? [{ id: "error", label: t.modules.marketplaces.error, value: row.error }] : []),
       ],
     },
     {
       id: "updates",
-      title: "Mises à jour",
+      title: t.modules.marketplaces.updates,
       fields: [
         policyField({
+          t,
           label: row.name,
-          value: `${POLICY_LABELS[policyOf(row)]}, pour ses ${row.type === "Modules" ? "modules" : "skills"}`,
+          value: t.modules.marketplaces.policyFor(t.updates.policies[policyOf(row)], row.type === "Modules"),
           selected: policyOf(row),
           onChange: (policy) =>
             void usePolicies
@@ -220,16 +225,21 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               .set({ scope: "marketplace", kind: kindOf(row), id: marketId(row) }, policy === "manual" ? null : policy),
         }),
       ],
-      content: `${POLICY_HINTS[policyOf(row)]} Un ${row.type === "Modules" ? "module" : "skill"} peut avoir sa propre politique, dans sa fiche. Un élément modifié sur place n’est jamais écrasé.`,
+      content: t.modules.marketplaces.policyHint(t.updates.hints[policyOf(row)], row.type === "Modules"),
     },
     {
       id: "items",
-      title: row.type,
+      title: t.modules.marketplaces.kinds[row.type],
       summary: row.count === null ? undefined : String(row.count),
-      empty: row.count === null ? "Lecture…" : row.type === "Modules" ? "Aucun module" : "Aucun skill",
+      empty:
+        row.count === null
+          ? t.modules.marketplaces.reading
+          : row.type === "Modules"
+            ? t.modules.marketplaces.noModule
+            : t.modules.marketplaces.noSkill,
       defaultCollapsed: true,
       content: shortList(
-        row.type,
+        t.modules.marketplaces.kinds[row.type],
         row.items.map((item) => ({ id: item, title: item })),
       ),
     },
@@ -241,20 +251,20 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         <Drawer
           header={{
             title: row.name,
-            subtitle: row.type === "Modules" ? "Marketplace de modules" : "Marketplace de skills",
-            status: STATES[row.state],
+            subtitle: row.type === "Modules" ? t.modules.marketplaces.ofModules : t.modules.marketplaces.ofSkills,
+            status: states(t)[row.state],
             actions: [
               {
                 id: "open",
-                label: row.type === "Modules" ? "Voir ses modules" : "Voir ses skills",
+                label: row.type === "Modules" ? t.modules.marketplaces.seeModules : t.modules.marketplaces.seeSkills,
                 primary: true,
                 onPress: () => openModules({ tab: row.type === "Modules" ? "installed" : "skills" }),
               },
-              { id: "sync", label: "Synchroniser", icon: <RefreshCw {...icon} />, onPress: synchronize },
+              { id: "sync", label: t.modules.marketplaces.sync, icon: <RefreshCw {...icon} />, onPress: synchronize },
               ...(row.address
-                ? [{ id: "copy", label: "Copier l’adresse", kind: "copy" as const, copyValue: row.address }]
+                ? [{ id: "copy", label: t.modules.marketplaces.copy, kind: "copy" as const, copyValue: row.address }]
                 : []),
-              removeAction(row),
+              removeAction(t, row),
             ],
           }}
           sections={sections(row)}
@@ -263,7 +273,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
         <Drawer
           isNotFound={Boolean(selected) && rows !== undefined}
           isLoading={Boolean(selected) && rows === undefined}
-          emptyMessage="Sélectionnez un marketplace pour voir sa fiche."
+          emptyMessage={t.modules.marketplaces.select}
         />
       )}
       {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}

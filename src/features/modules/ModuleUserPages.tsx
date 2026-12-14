@@ -20,6 +20,7 @@ import {
   SortableList,
   TextInput,
 } from "socle-ui";
+import { type AlfredMessages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import type {
   ModuleSummary,
@@ -99,14 +100,14 @@ function useLookup(services: ClientsController, modules: ModuleSummary[], snapsh
 }
 
 /** « Prod · Prefect · testé » : le compte, son service et son état. */
-function optionLabel({ client, instance }: AccountOption): string {
+function optionLabel(t: AlfredMessages, { client, instance }: AccountOption): string {
   const state =
     instance.status === "ready"
       ? instance.lastTest?.ok
-        ? "testé"
+        ? t.modules.userPages.tested
         : instance.lastTest
-          ? "test échoué"
-          : "connecté"
+          ? t.modules.userPages.testFailed
+          : t.modules.userPages.connected
       : (STATUS[instance.status]?.label ?? instance.status).toLowerCase();
   return `${instance.label} · ${client.label} · ${state}`;
 }
@@ -172,6 +173,7 @@ function AccountPicker({
   disabled?: boolean;
   hideLabel?: boolean;
 }) {
+  const t = useT();
   const fallback = options.find((option) => !option.value.includes("/") && option.instance.default);
   return (
     <Select
@@ -179,15 +181,15 @@ function AccountPicker({
       hideLabel={hideLabel}
       width={hideLabel ? "md" : "full"}
       isDisabled={disabled}
-      placeholder="Choisir un compte…"
+      placeholder={t.modules.userPages.chooseAccount}
       value={value || (follows ? null : DEFAULT_ACCOUNT)}
       onChange={(id) => onChange(!id || id === DEFAULT_ACCOUNT ? "" : id)}
       options={[
         ...(follows
           ? []
-          : [{ id: DEFAULT_ACCOUNT, label: fallback ? `Par défaut (${fallback.instance.label})` : "Par défaut" }]),
-        ...options.map((option) => ({ id: option.value, label: optionLabel(option) })),
-        { id: NEW_ACCOUNT, label: "Ajouter un compte…" },
+          : [{ id: DEFAULT_ACCOUNT, label: t.modules.userPages.defaultAccount(fallback?.instance.label) }]),
+        ...options.map((option) => ({ id: option.value, label: optionLabel(t, option) })),
+        { id: NEW_ACCOUNT, label: t.modules.userPages.addAccount },
       ]}
     />
   );
@@ -222,6 +224,7 @@ function AddDialog({
   /** Un compte à créer pour un besoin de l’onglet créé (sa référence). */
   onNewAccount: (tab: string, module: string, need: string, accounts: Record<string, string>) => void;
 }) {
+  const t = useT();
   const templates = (snapshot.templates ?? []).filter((template) => template.module === module.id);
   const sections = (snapshot.sectionTemplates ?? []).filter((section) =>
     templates.some((template) => template.section === section.id),
@@ -245,7 +248,8 @@ function AddDialog({
           section,
           templates: own,
           label: section.label,
-          hint: own.length > 1 ? `Onglets : ${own.map((template) => template.title).join(", ")}` : undefined,
+          hint:
+            own.length > 1 ? t.modules.userPages.tabsHint(own.map((template) => template.title).join(", ")) : undefined,
         });
       }
       if (mode === "tab" || own.length > 1) {
@@ -254,13 +258,13 @@ function AddDialog({
             key: `page:${template.reference}`,
             section,
             templates: [template],
-            label: mode === "page" ? `${section.label} — ${template.title} seule` : template.title,
+            label: mode === "page" ? t.modules.userPages.templateAlone(section.label, template.title) : template.title,
             hint: template.description || undefined,
           });
       }
     }
     return list;
-  }, [mode, sections, templates]);
+  }, [mode, sections, templates, t]);
   const [choice, setChoice] = useState(choices[0]?.key ?? "");
   const chosen = choices.find((candidate) => candidate.key === choice);
   const needs = [...new Set((chosen?.templates ?? []).flatMap((template) => choosableNeeds(template, lookup)))];
@@ -308,14 +312,14 @@ function AddDialog({
         created = await userPages.addTab(target.id, tabs[0]);
       }
       notify({
-        title: mode === "page" ? `Page « ${shownName} » ajoutée au menu` : `Onglet « ${shownName} » ajouté`,
+        title: mode === "page" ? t.modules.userPages.pageAdded(shownName) : t.modules.userPages.tabAdded(shownName),
         tone: "success",
       });
       onClose();
       if (created && fresh[0]) onNewAccount(created, module.id, fresh[0], chosenAccounts);
     } catch (failure) {
       notify({
-        title: mode === "page" ? "La page n’a pas été ajoutée" : "L’onglet n’a pas été ajouté",
+        title: mode === "page" ? t.modules.userPages.pageNotAdded : t.modules.userPages.tabNotAdded,
         description: errorMessage(failure),
         tone: "error",
       });
@@ -330,16 +334,16 @@ function AddDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={mode === "page" ? `Ajouter une page ${module.name}` : `Ajouter un onglet à « ${target?.label ?? ""} »`}
-      description={
+      title={
         mode === "page"
-          ? "Choisissez le modèle, son nom et ses comptes. Le même modèle peut servir plusieurs fois, avec d’autres comptes."
-          : "Choisissez le modèle de l’onglet, son nom et ses comptes."
+          ? t.modules.userPages.addPageTitle(module.name)
+          : t.modules.userPages.addTabTitle(target?.label ?? "")
       }
+      description={mode === "page" ? t.modules.userPages.addPageHint : t.modules.userPages.addTabHint}
       footer={
         <>
           <Button onPress={onClose} isDisabled={pending}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button
             variant="primary"
@@ -347,14 +351,14 @@ function AddDialog({
             isDisabled={!chosen || missing.length > 0}
             onPress={() => void confirm()}
           >
-            {mode === "page" ? "Ajouter la page" : "Ajouter l’onglet"}
+            {mode === "page" ? t.modules.userPages.addPageButton : t.modules.userPages.addTabButton}
           </Button>
         </>
       }
     >
       <Stack gap="md">
         <RadioButtonGroup
-          label="Modèle"
+          label={t.modules.userPages.template}
           value={choice}
           onChange={(value) => {
             setChoice(value);
@@ -367,14 +371,14 @@ function AddDialog({
             </RadioButtonGroup.Option>
           ))}
         </RadioButtonGroup>
-        <TextInput label="Nom" autoComplete="off" value={shownName} onChange={setName} />
+        <TextInput label={t.modules.userPages.name} autoComplete="off" value={shownName} onChange={setName} />
         {mode === "page" && chosen ? <IconPicker value={icon} onChange={setIcon} fallback={chosen.section} /> : null}
         {needs.map((need) => {
           const label = lookup.needOf(module.id, need)?.label ?? need;
           if (!lookup.clientOf(module.id, need))
             return (
               <Text key={need} size="meta" tone="muted">
-                {`Compte ${label} : le service n’est pas encore configuré ; la page attendra un compte.`}
+                {t.modules.userPages.serviceNotReady(label)}
               </Text>
             );
           return (
@@ -384,7 +388,7 @@ function AddDialog({
               options={lookup.optionsOf(module.id, need)}
               value={accounts[need] ?? ""}
               follows={follows(need)}
-              label={`Compte ${label}`}
+              label={t.modules.userPages.account(label)}
               onChange={(value) => setAccounts((current) => ({ ...current, [need]: value }))}
             />
           );
@@ -403,7 +407,7 @@ function firstTabOf(id: string | undefined): string | undefined {
 type Opened =
   | { kind: "add-page" }
   | { kind: "add-tab"; section: ResolvedSection }
-  | { kind: "rename"; target: string; initial: string; what: string }
+  | { kind: "rename"; target: string; initial: string; what: "page" | "tab" }
   | { kind: "icon"; section: ResolvedSection };
 
 interface RowItem {
@@ -466,6 +470,7 @@ export function ModuleUserPages({
   /** Comptes pas encore lus (ou illisibles) : ce qui s’affiche à la place des choix de compte. */
   loading?: ReactNode;
 }) {
+  const t = useT();
   const lookup = useLookup(services, modules, snapshot);
   const [dialog, setDialog] = useState<Opened>();
   const templates = snapshot.templates ?? [];
@@ -491,7 +496,7 @@ export function ModuleUserPages({
     const accounts = { ...(page.accounts ?? {}) };
     if (value) accounts[need] = value;
     else delete accounts[need];
-    void act("Le compte n’a pas été changé", () => userPages.configure(page.reference, { accounts }));
+    void act(t.modules.userPages.accountNotChanged, () => userPages.configure(page.reference, { accounts }));
   };
 
   /** Comptes d’un onglet : un choix par besoin, ou ce qu’il manque. */
@@ -511,7 +516,7 @@ export function ModuleUserPages({
       if (!lookup.clientOf(page.module, need) && options.length === 0)
         return (
           <Text key={need} size="meta" tone="muted">
-            {`${label} : service à configurer, plus bas.`}
+            {t.modules.userPages.serviceToConfigure(label)}
           </Text>
         );
       return (
@@ -520,7 +525,7 @@ export function ModuleUserPages({
           options={options}
           value={page.accounts?.[need] ?? ""}
           follows={template?.perInstance === need}
-          label={`Compte ${label} de ${page.title}`}
+          label={t.modules.userPages.accountOf(label, page.title)}
           onChange={(value) => setAccount(page, need, value)}
         />
       );
@@ -545,13 +550,13 @@ export function ModuleUserPages({
     <Stack gap="sm">
       {entries.length === 0 ? (
         <Text size="meta" tone="muted">
-          Aucune page de ce module dans le menu.
+          {t.modules.userPages.noPage}
         </Text>
       ) : (
         <SortableList
-          label={`Pages ${module.name}`}
+          label={t.modules.userPages.pagesOf(module.name)}
           items={items}
-          itemLabel={({ section }) => `la page ${section.label}`}
+          itemLabel={({ section }) => t.modules.userPages.pageItem(section.label)}
           onReorder={reorder}
           renderItem={({ section }, { handle, index }) => (
             <EntryRows
@@ -571,7 +576,7 @@ export function ModuleUserPages({
       {offered ? (
         <SocleStack align="start">
           <Button size="sm" onPress={() => setDialog({ kind: "add-page" })}>
-            Ajouter une page
+            {t.modules.userPages.addPage}
           </Button>
         </SocleStack>
       ) : null}
@@ -588,11 +593,15 @@ export function ModuleUserPages({
       ) : null}
       {dialog?.kind === "rename" ? (
         <RenameDialog
-          title={`Renommer ${dialog.what} « ${dialog.initial} »`}
+          title={
+            dialog.what === "page"
+              ? t.modules.userPages.renamePage(dialog.initial)
+              : t.modules.userPages.renameTab(dialog.initial)
+          }
           initial={dialog.initial}
           onClose={() => setDialog(undefined)}
           onSubmit={(value) =>
-            void act("Le nom n’a pas été changé", () => userPages.configure(dialog.target, { label: value }))
+            void act(t.modules.userPages.nameNotChanged, () => userPages.configure(dialog.target, { label: value }))
           }
         />
       ) : null}
@@ -610,7 +619,7 @@ export function ModuleUserPages({
           }
           onClose={() => setDialog(undefined)}
           onSubmit={(value) =>
-            void act("L’icône n’a pas été changée", () => userPages.configure(dialog.section.id, { icon: value }))
+            void act(t.modules.userPages.iconNotChanged, () => userPages.configure(dialog.section.id, { icon: value }))
           }
         />
       ) : null}
@@ -640,16 +649,17 @@ function EntryRows({
   act: (title: string, work: () => Promise<unknown>) => Promise<void>;
   handle: ReactNode;
 }) {
+  const t = useT();
   const items = useMemo(() => section.pages.map((page) => ({ id: page.reference, page })), [section.pages]);
   const removable = !section.pages.some((page) => page.module !== module.id);
   const facts = [
-    section.hidden ? "Masquée du menu." : null,
-    section.pages.length > 1 ? `${section.pages.length} onglets.` : null,
+    section.hidden ? t.modules.userPages.pageHidden : null,
+    section.pages.length > 1 ? t.modules.userPages.tabCount(section.pages.length) : null,
   ]
     .filter(Boolean)
     .join(" ");
   return (
-    <section aria-label={`Page ${section.label}`}>
+    <section aria-label={t.modules.userPages.page(section.label)}>
       <PageLine
         title={
           <SocleStack as="span" direction="row" gap={4}>
@@ -660,36 +670,38 @@ function EntryRows({
         description={facts || undefined}
       >
         <RowMenu
-          label={`Actions de la page ${section.label}`}
+          label={t.modules.userPages.pageActions(section.label)}
           items={[
             {
-              label: "Renommer…",
-              run: () => onDialog({ kind: "rename", target: section.id, initial: section.label, what: "la page" }),
+              label: t.modules.userPages.rename,
+              run: () => onDialog({ kind: "rename", target: section.id, initial: section.label, what: "page" }),
             },
-            { label: "Changer l’icône…", run: () => onDialog({ kind: "icon", section }) },
-            ...(offered ? [{ label: "Ajouter un onglet…", run: () => onDialog({ kind: "add-tab", section }) }] : []),
+            { label: t.modules.userPages.changeIcon, run: () => onDialog({ kind: "icon", section }) },
+            ...(offered
+              ? [{ label: t.modules.userPages.addTab, run: () => onDialog({ kind: "add-tab", section }) }]
+              : []),
             {
-              label: section.hidden ? "Afficher dans le menu" : "Masquer du menu",
+              label: section.hidden ? t.modules.userPages.show : t.modules.userPages.hide,
               run: () => void applyLayoutChange((current) => setSectionHidden(current, section.id, !section.hidden)),
             },
             {
-              label: "Monter",
+              label: t.modules.userPages.moveUp,
               disabled: first,
-              run: () => void act("La page n’a pas été déplacée", () => userPages.move(section.id, -1)),
+              run: () => void act(t.modules.userPages.pageNotMoved, () => userPages.move(section.id, -1)),
             },
             {
-              label: "Descendre",
+              label: t.modules.userPages.moveDown,
               disabled: last,
-              run: () => void act("La page n’a pas été déplacée", () => userPages.move(section.id, 1)),
+              run: () => void act(t.modules.userPages.pageNotMoved, () => userPages.move(section.id, 1)),
             },
             ...(removable
               ? [
                   {
-                    label: "Retirer du menu",
+                    label: t.modules.userPages.removePage,
                     run: () =>
-                      void act("La page n’a pas été retirée", async () => {
+                      void act(t.modules.userPages.pageNotRemoved, async () => {
                         await userPages.remove(section.id);
-                        notify({ title: `Page « ${section.label} » retirée du menu`, tone: "success" });
+                        notify({ title: t.modules.userPages.pageRemoved(section.label), tone: "success" });
                       }),
                   },
                 ]
@@ -700,9 +712,9 @@ function EntryRows({
       <SortableList
         nested
         divided={false}
-        label={`Onglets ${section.label}`}
+        label={t.modules.userPages.tabsOf(section.label)}
         items={items}
-        itemLabel={({ page }) => `l’onglet ${page.title}`}
+        itemLabel={({ page }) => t.modules.userPages.tabItem(page.title)}
         onReorder={(order, moved) =>
           applied(applyLayoutChange((current) => reorderTabs(current, section.id, order, moved)))
         }
@@ -716,8 +728,8 @@ function EntryRows({
             }
             description={
               [
-                page.hidden ? "Masqué du menu." : null,
-                page.panel ? `Avec le panneau « ${page.panel.title} » à droite.` : null,
+                page.hidden ? t.modules.userPages.tabHidden : null,
+                page.panel ? t.modules.userPages.withPanel(page.panel.title) : null,
                 page.waiting ?? null,
               ]
                 .filter(Boolean)
@@ -726,35 +738,34 @@ function EntryRows({
           >
             {accountsOf(page)}
             <RowMenu
-              label={`Actions de l’onglet ${page.title}`}
+              label={t.modules.userPages.tabActions(page.title)}
               items={[
                 {
-                  label: "Renommer…",
-                  run: () =>
-                    onDialog({ kind: "rename", target: page.reference, initial: page.title, what: "l’onglet" }),
+                  label: t.modules.userPages.rename,
+                  run: () => onDialog({ kind: "rename", target: page.reference, initial: page.title, what: "tab" }),
                 },
                 {
-                  label: page.hidden ? "Afficher dans le menu" : "Masquer du menu",
+                  label: page.hidden ? t.modules.userPages.show : t.modules.userPages.hide,
                   run: () => void applyLayoutChange((current) => setPageHidden(current, page.reference, !page.hidden)),
                 },
                 {
-                  label: "Monter",
+                  label: t.modules.userPages.moveUp,
                   disabled: position === 0,
-                  run: () => void act("L’onglet n’a pas été déplacé", () => userPages.move(page.reference, -1)),
+                  run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, -1)),
                 },
                 {
-                  label: "Descendre",
+                  label: t.modules.userPages.moveDown,
                   disabled: position === section.pages.length - 1,
-                  run: () => void act("L’onglet n’a pas été déplacé", () => userPages.move(page.reference, 1)),
+                  run: () => void act(t.modules.userPages.tabNotMoved, () => userPages.move(page.reference, 1)),
                 },
                 ...(page.module === module.id
                   ? [
                       {
-                        label: "Retirer l’onglet",
+                        label: t.modules.userPages.removeTab,
                         run: () =>
-                          void act("L’onglet n’a pas été retiré", async () => {
+                          void act(t.modules.userPages.tabNotRemoved, async () => {
                             await userPages.remove(page.reference);
-                            notify({ title: `Onglet « ${page.title} » retiré`, tone: "success" });
+                            notify({ title: t.modules.userPages.tabRemoved(page.title), tone: "success" });
                           }),
                       },
                     ]

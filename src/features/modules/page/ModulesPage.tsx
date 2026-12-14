@@ -7,6 +7,7 @@
 import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
 import { create } from "zustand";
+import { useT } from "../../../i18n";
 import { useShell } from "../../../shell/store";
 import { useSkills } from "../../skills/store";
 import { openModulesHook, useModules } from "../store";
@@ -51,6 +52,7 @@ export interface ModulesFrame {
 
 /** Les morceaux de la page Modules pour la coquille : onglets et panneau de détail (le contenu est `ModulesView`). */
 export function useModulesFrame(): ModulesFrame {
+  const t = useT();
   const tab = useModulesPage((state) => state.tab);
   const count = useModules((state) => state.overview?.length);
   const skills = useSkills((state) => state.list?.space.length);
@@ -60,10 +62,10 @@ export function useModulesFrame(): ModulesFrame {
   const open = useModulesDetail((state) => shown && state.open);
   return {
     views: [
-      { id: "installed", label: count === undefined ? "Modules" : `Modules (${count})` },
-      { id: "skills", label: skills === undefined ? "Skills" : `Skills (${skills})` },
-      { id: "accounts", label: "Comptes et clés" },
-      { id: "catalog", label: "Marketplaces" },
+      { id: "installed", label: t.modules.tabs.modules(count) },
+      { id: "skills", label: t.modules.tabs.skills(skills) },
+      { id: "accounts", label: t.modules.tabs.accounts },
+      { id: "catalog", label: t.modules.tabs.marketplaces },
     ],
     activeView: tab,
     onViewChange: (id) => {

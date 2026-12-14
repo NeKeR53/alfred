@@ -17,6 +17,7 @@ import {
   type StatusMap,
   type TableRowAction,
 } from "socle-ui";
+import { type AlfredMessages, useT } from "../../../i18n";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { applyLayoutChange } from "../../../shell/navigationEditing";
 import { setModuleHidden } from "../../../shell/navigationLayout";
@@ -32,7 +33,7 @@ import { errorMessage } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, moduleActions, useModules } from "../store";
-import { availableRowId, catalogHeader, catalogSections, IN_SPACE, InstallFlow, inSpace } from "./available";
+import { availableRowId, catalogHeader, catalogSections, InstallFlow, inSpace, inSpaceStatuses } from "./available";
 import { AddMarketplaceDialog, ShareLinkDialog } from "./dialogs";
 import { ModuleSettingsDialog } from "./ModuleSettings";
 import { openModules, useModulesPage } from "./open";
@@ -60,31 +61,36 @@ interface Row {
 }
 
 /** D’où vient un module, en quelques mots. */
-export function originLabel(module: ModuleOverview): string {
-  if (module.origin.kind === "marketplace") return `Marketplace ${module.origin.name ?? ""}`.trim();
-  if (module.origin.kind === "detached") return "Détaché de son marketplace";
-  return "Créé dans l’espace";
+export function originLabel(t: AlfredMessages, module: ModuleOverview): string {
+  if (module.origin.kind === "marketplace") return t.modules.installed.fromMarketplace(module.origin.name ?? "").trim();
+  if (module.origin.kind === "detached") return t.modules.installed.detached;
+  return t.modules.installed.local;
 }
 
 /** État du partage en équipe, en un mot ; `null` pour un module qui ne partage rien. */
-export function shareLabel(module: ModuleOverview): string | null {
+export function shareLabel(t: AlfredMessages, module: ModuleOverview): string | null {
+  const states = t.modules.installed.shareStates;
   if (!module.share) return null;
-  if (!module.share.linked) return "Non relié";
-  return module.share.lastError ? "En échec" : "Partagé";
+  if (!module.share.linked) return states.unlinked;
+  return module.share.lastError ? states.failed : states.shared;
 }
 
-const SHARE_STATUSES: StatusMap = {
-  Partagé: { label: "Partagé", tone: "success" },
-  "En échec": { label: "En échec", tone: "danger" },
-  "Non relié": { label: "Non relié", tone: "neutral" },
-};
+/** États du partage, par libellé (la valeur de `shareLabel`). */
+function shareStatuses(t: AlfredMessages): StatusMap {
+  const states = t.modules.installed.shareStates;
+  return {
+    [states.shared]: { label: states.shared, tone: "success" },
+    [states.failed]: { label: states.failed, tone: "danger" },
+    [states.unlinked]: { label: states.unlinked, tone: "neutral" },
+  };
+}
 
 /** Cadence d’une planification, en mots. */
-function cadence(schedule: ModuleSummary["schedules"][number]): string {
-  if (schedule.everyMinutes) return `toutes les ${schedule.everyMinutes} min`;
-  if (schedule.everySeconds) return `toutes les ${schedule.everySeconds} s`;
-  if (schedule.at) return `chaque jour à ${schedule.at}`;
-  return "à la demande";
+function cadence(t: AlfredMessages, schedule: ModuleSummary["schedules"][number]): string {
+  if (schedule.everyMinutes) return t.modules.access.everyMinutes(schedule.everyMinutes);
+  if (schedule.everySeconds) return t.modules.access.everySeconds(schedule.everySeconds);
+  if (schedule.at) return t.modules.access.dailyAt(schedule.at);
+  return t.modules.catalog.onDemand;
 }
 
 /**
@@ -101,10 +107,6 @@ export function shortList(
   return (
     <List label={label} items={items} dividers={false} selectionMode="none" {...(itemActions ? { itemActions } : {})} />
   );
-}
-
-function plural(count: number, one: string, many = `${one}s`) {
-  return `${count} ${count > 1 ? many : one}`;
 }
 
 /** Ouvre la première section du menu d’un module. */
@@ -132,6 +134,9 @@ async function setModulePolicy(module: string, next: UpdatePolicy | null) {
 }
 
 export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
+  const t = useT();
+  const m = t.modules.installed;
+  const SHARE_STATUSES = shareStatuses(t);
   const overview = useModules((state) => state.overview);
   const updates = useModules((state) => state.updates);
   const marketplaces = useModules((state) => state.marketplaces);
@@ -160,8 +165,9 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     const inherited = update?.inheritedPolicy ?? "manual";
     const own = update?.ownPolicy ?? undefined;
     return policyField({
+      t,
       label: module.name,
-      value: elementPolicyText({ own, inherited, effective: own ?? inherited }),
+      value: elementPolicyText(t, { own, inherited, effective: own ?? inherited }),
       selected: own,
       inherited,
       onChange: (next) => void setModulePolicy(module.module, next),
@@ -173,15 +179,12 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     const update = updates.find((candidate) => candidate.module === module.module);
     if (!update) return [];
     const [major, minor] = update.current.split(".");
-    const line = major === "0" ? `0.${minor}` : major;
+    const line = major === "0" ? `0.${minor}` : (major ?? "");
     return [
       {
         id: "range",
-        label: "Suit",
-        value:
-          update.policy === "blocked"
-            ? `v${update.current} : cette version exacte`
-            : `Versions ${line}.x ; une nouvelle version majeure demande votre accord`,
+        label: t.modules.skillsTab.follows,
+        value: update.policy === "blocked" ? m.exactVersion(update.current) : m.majorLine(line),
       },
     ];
   };
@@ -190,23 +193,22 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const updateFields = (module: ModuleOverview) => {
     const update = updates.find((candidate) => candidate.module === module.module);
     if (!update?.available || update.blocked) return [];
-    if (update.pinned)
-      return [{ id: "held", label: "Mise à jour", value: `v${update.available} existe, non appliquée (bloquée)` }];
+    if (update.pinned) return [{ id: "held", label: t.modules.skillsTab.update, value: m.held(update.available) }];
     const others = update.approval?.filter((reason) => !reason.startsWith("nouvelle version majeure")) ?? [];
     if (update.major)
       return [
         {
           id: "approval",
-          label: "Mise à jour",
-          value: `v${update.available}, nouvelle version majeure : attend votre accord${others.length ? ` (${others.join(", ")})` : ""}`,
+          label: t.modules.skillsTab.update,
+          value: m.majorApproval(update.available, others.join(", ")),
         },
       ];
     if (update.policy === "auto" && update.approval?.length)
       return [
         {
           id: "approval",
-          label: "Mise à jour",
-          value: `v${update.available} attend votre accord : ${update.approval.join(", ")}`,
+          label: t.modules.skillsTab.update,
+          value: m.approval(update.available, update.approval.join(", ")),
         },
       ];
     return [];
@@ -237,29 +239,29 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         ...overview.map((module) => ({
           id: module.module,
           name: module.name,
-          origin: originLabel(module),
+          origin: originLabel(t, module),
           version: module.version,
           status: module.status.label,
-          share: shareLabel(module),
+          share: shareLabel(t, module),
         })),
         ...available.map((entry) => ({
           id: availableRowId(entry),
           name: entry.module.name || entry.module.id,
-          origin: `Marketplace ${entry.marketplace.name}`,
+          origin: t.modules.installed.fromMarketplace(entry.marketplace.name),
           version: entry.module.version ?? "",
-          status: inSpace(entry) ?? "Disponible",
+          status: inSpace(entry, t) ?? t.modules.catalog.states.available,
           share: null,
           available: entry,
         })),
       ],
-    [overview, available],
+    [t, overview, available],
   );
   const statuses: StatusMap = useMemo(
     () => ({
-      ...IN_SPACE,
+      ...inSpaceStatuses(t),
       ...Object.fromEntries((overview ?? []).map((module) => [module.status.label, module.status])),
     }),
-    [overview],
+    [t, overview],
   );
   const distinct = (values: Array<string | null | undefined>) =>
     [...new Set(values.filter((value): value is string => Boolean(value)))].map((value) => ({
@@ -267,30 +269,30 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       label: value,
     }));
   const columns: ListPageColumn<Row>[] = [
-    { id: "name", label: "Nom" },
-    { id: "origin", label: "Origine" },
+    { id: "name", label: t.modules.marketplaces.name },
+    { id: "origin", label: t.modules.skillsTab.origin },
     // Une version se lit comme un nombre : alignée à droite (le texte « 2.4.0 » s’affiche tel quel).
-    { id: "version", label: "Version", type: "number", sortable: false },
-    { id: "status", label: "État", type: "status", statuses },
-    { id: "share", label: "Partage", type: "status", statuses: SHARE_STATUSES },
+    { id: "version", label: t.modules.dialogs.version, type: "number", sortable: false },
+    { id: "status", label: t.modules.accounts.status, type: "status", statuses },
+    { id: "share", label: m.share, type: "status", statuses: SHARE_STATUSES },
   ];
   const filters: ListPageFilter<Row>[] = [
     {
       id: "origin",
-      label: "Origine",
-      allLabel: "Toutes les origines",
+      label: t.modules.skillsTab.origin,
+      allLabel: t.modules.skillsTab.allOrigins,
       options: distinct(rows?.map((row) => row.origin) ?? []),
     },
     {
       id: "status",
-      label: "État",
-      allLabel: "Tous les états",
+      label: t.modules.accounts.status,
+      allLabel: m.allStates,
       options: distinct(rows?.map((row) => row.status) ?? []),
     },
     {
       id: "share",
-      label: "Partage",
-      allLabel: "Tous les partages",
+      label: m.share,
+      allLabel: m.allShares,
       options: distinct(rows?.map((row) => row.share) ?? []),
     },
   ];
@@ -310,77 +312,74 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         ? [
             {
               id: "settings",
-              label: "Comptes, pages et fonctions…",
+              label: m.settings,
               onPress: () => setOpened({ kind: "settings", module: summary }),
             },
           ]
         : []),
-      { id: "configure", label: "Configurer…", onPress: () => openOnboarding(module.module, "intro") },
+      { id: "configure", label: m.configure, onPress: () => openOnboarding(module.module, "intro") },
       ...(imported
         ? [
             ...(updates.find((update) => update.module === module.module)?.rollback
               ? [
                   {
                     id: "rollback",
-                    label: "Revenir à la version d’avant…",
+                    label: m.rollback,
                     confirm: {
-                      title: `Remettre la version d’avant de ${module.name} ?`,
-                      message:
-                        "La version gardée à la dernière mise à jour revient, d’un seul tenant. En Automatique, le module passe en Manuelle pour ne pas repartir seul.",
-                      confirmLabel: "Revenir",
+                      title: m.rollbackTitle(module.name),
+                      message: m.rollbackHint,
+                      confirmLabel: m.rollbackConfirm,
                     },
                     onPress: () =>
                       moduleActions
                         .rollback(module.module)
                         .then(
-                          (result) =>
-                            notify({ title: `${module.name} revenu à la version ${result.to}`, tone: "success" }),
-                          failed("Retour impossible"),
+                          (result) => notify({ title: m.rolledBack(module.name, result.to), tone: "success" }),
+                          failed(t.modules.skillsTab.rollbackFailed),
                         ),
                   } satisfies Action,
                 ]
               : []),
             {
               id: "detach",
-              label: "Détacher…",
+              label: m.detach,
               confirm: {
-                title: `Détacher ${module.name} ?`,
-                message:
-                  "Le module devient le vôtre et modifiable. Il garde la trace de son origine, mais ne recevra plus aucune mise à jour de son marketplace.",
-                confirmLabel: "Détacher",
+                title: m.detachTitle(module.name),
+                message: m.detachHint,
+                confirmLabel: m.detachConfirm,
               },
-              onPress: () => moduleActions.detach(module.module).catch(failed("Détachement impossible")),
+              onPress: () => moduleActions.detach(module.module).catch(failed(m.detachFailed)),
             },
             ...(module.origin.edited
               ? []
               : [
                   {
                     id: "edit",
-                    label: "Modifier sur place…",
+                    label: m.edit,
                     confirm: {
-                      title: `Modifier ${module.name} sur place ?`,
-                      message: `Vous et l’agent pourrez modifier ce module ici. Il reste lié à ${module.origin.name ?? "son marketplace"} et sera marqué « modifié sur place ». À chaque nouvelle version, Alfred vous demandera de remplacer vos changements ou de garder votre version.`,
-                      confirmLabel: "Modifier sur place",
+                      title: m.editTitle(module.name),
+                      message: m.editHint(module.origin.name),
+                      confirmLabel: m.editConfirm,
                     },
-                    onPress: () => moduleActions.allowEdits(module.module).catch(failed("Modification impossible")),
+                    onPress: () => moduleActions.allowEdits(module.module).catch(failed(m.editFailed)),
                   },
                 ]),
           ]
         : []),
       ...(summary && (local || module.origin.edited)
-        ? [{ id: "publish", label: "Publier…", onPress: () => setOpened({ kind: "publish", module: summary }) }]
+        ? [{ id: "publish", label: m.publish, onPress: () => setOpened({ kind: "publish", module: summary }) }]
         : []),
       ...(summary && local
         ? [
-            { id: "merge", label: "Fusionner avec…", onPress: () => setOpened({ kind: "merge", module: summary }) },
-            { id: "split", label: "Scinder…", onPress: () => setOpened({ kind: "split", module: summary }) },
+            { id: "merge", label: m.merge, onPress: () => setOpened({ kind: "merge", module: summary }) },
+            { id: "split", label: m.split, onPress: () => setOpened({ kind: "split", module: summary }) },
           ]
         : []),
       ...(summary
         ? [
             {
               id: "export",
-              label: "Exporter les données…",
+              label: m.export,
               onPress: () => setOpened({ kind: "export", module: summary }),
             },
           ]
@@ -389,7 +388,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         ? [
             {
               id: "uninstall",
-              label: imported ? "Retirer de l’espace de travail…" : "Supprimer le module…",
+              label: imported ? m.uninstall : m.delete,
               onPress: () => setOpened({ kind: "uninstall", module: summary }),
             },
           ]
@@ -399,15 +398,15 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
 
   const main = (
     <ListPage<Row>
-      title="Modules"
-      description="Les modules de cet espace de travail."
+      title={m.title}
+      description={m.description}
       storageId="modules/installes"
       rows={rows}
       columns={columns}
-      itemName={{ one: "module", other: "modules" }}
-      summary={overview ? installedSummary(overview) : undefined}
+      itemName={m.itemName}
+      summary={overview ? installedSummary(overview, t) : undefined}
       filters={filters}
-      search={{ label: "les modules" }}
+      search={{ label: m.search }}
       selectedId={selected}
       onSelect={(row) => select(row?.id ?? null)}
       rowActions={(row) => {
@@ -416,11 +415,10 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           return [
             {
               id: "install",
-              label: "Installer…",
+              label: m.install,
               icon: <Download {...icon} />,
               disabledReason:
-                entry.module.blocked ??
-                (entry.module.conflict || entry.module.error ? "Ne peut pas s’installer : voir sa fiche." : undefined),
+                entry.module.blocked ?? (entry.module.conflict || entry.module.error ? m.cannotInstall : undefined),
               onPress: () => setInstalling(entry),
             },
           ];
@@ -435,14 +433,14 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       actions={[
         {
           id: "add-marketplace",
-          label: "Ajouter un marketplace de modules…",
+          label: t.modules.marketplaces.addModules,
           icon: <Plus {...icon} />,
           primary: true,
           onPress: () => setAdding(true),
         },
         {
           id: "check",
-          label: checking ? "Vérification des mises à jour…" : "Vérifier les mises à jour",
+          label: checking ? t.modules.skillsTab.checking : m.check,
           isDisabled: checking,
           onPress: () => useModules.getState().check(),
         },
@@ -450,24 +448,24 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           ? [
               {
                 id: "update-all",
-                label: `Tout mettre à jour (${pending})`,
+                label: m.updateAll(pending),
                 onPress: () => setOpened({ kind: "updateAll" }),
               },
             ]
           : []),
         ...(modules.some((module) => !module.readOnly)
-          ? [{ id: "publish-many", label: "Publier des modules…", onPress: () => setOpened({ kind: "publishMany" }) }]
+          ? [{ id: "publish-many", label: m.publishMany, onPress: () => setOpened({ kind: "publishMany" }) }]
           : []),
       ]}
       empty={{
-        title: "Aucun module",
-        description: "Ajoutez un marketplace de modules pour en installer, ou demandez-en un à l’agent.",
+        title: t.modules.marketplaces.noModule,
+        description: m.emptyHint,
       }}
       isLoading={loading && rows !== undefined}
       hasError={error !== undefined}
       onRetry={() => useModules.getState().reload()}
       updatedAt={updatedAt}
-      onActionError={(_action, failure) => failed("L’action n’a pas abouti")(failure)}
+      onActionError={(_action, failure) => failed(t.modules.accounts.actionFailed)(failure)}
     />
   );
 
@@ -485,12 +483,12 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     return [
       {
         id: "configuration",
-        title: "Configuration",
+        title: t.modules.catalog.configuration,
         fields: [
           {
             id: "enabled",
-            label: "Module actif",
-            value: module.hidden ? "Non" : "Oui",
+            label: m.enabled,
+            value: module.hidden ? m.no : m.yes,
             action: {
               type: "switch",
               isSelected: !module.hidden,
@@ -499,13 +497,11 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           },
           {
             id: "setup",
-            label: "Parcours",
-            value: module.setup.ready
-              ? "Terminé"
-              : `${plural(module.setup.left, "étape")} sur ${module.setup.total} à faire`,
+            label: t.modules.catalog.setup,
+            value: module.setup.ready ? m.setupDone : m.stepsLeft(module.setup.left, module.setup.total),
             action: {
               type: "link",
-              label: module.setup.ready ? "Revoir" : "Reprendre",
+              label: module.setup.ready ? m.review : m.resume,
               onPress: () => openOnboarding(module.module, module.setup.ready ? "intro" : "resume"),
             },
           },
@@ -515,8 +511,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             ? [
                 {
                   id: "blocked",
-                  label: "Mise à jour",
-                  value: `v${module.update.available} bloquée : ${module.update.blocked}`,
+                  label: t.modules.skillsTab.update,
+                  value: m.blocked(module.update.available ?? "", module.update.blocked),
                 },
               ]
             : []),
@@ -524,31 +520,31 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             ? [
                 {
                   id: "source",
-                  label: "Marketplace",
-                  value: "Son marketplace n’est plus branché : le rebrancher dans Marketplaces, ou détacher le module.",
+                  label: t.modules.marketplaces.marketplace,
+                  value: m.sourceMissing,
                 },
               ]
             : []),
           ...(module.update?.locallyModified || module.update?.edited
-            ? [{ id: "edited", label: "Changements", value: "Modifié sur place" }]
+            ? [{ id: "edited", label: m.changes, value: t.modules.skillsTab.kept }]
             : []),
           ...module.publications.map((publication, index) => ({
             id: `publication-${index}`,
-            label: "Publié",
-            value: `v${publication.version} sur ${publication.marketplaceName}${publication.modified ? ", modifié depuis" : ""}`,
+            label: m.published,
+            value: m.publication(publication.version, publication.marketplaceName, publication.modified),
           })),
         ],
       },
       {
         id: "pages",
-        title: "Pages",
+        title: t.modules.contents.pages,
         summary: pages.length ? String(pages.length) : undefined,
-        empty: "Aucune page",
+        empty: t.modules.catalog.noPage,
         content: shortList(
-          "Pages",
+          t.modules.contents.pages,
           pages.map((page) => {
             const section = sectionOfPage(page.reference);
-            return { id: page.reference, title: page.title, meta: section?.label ?? "Réglages" };
+            return { id: page.reference, title: page.title, meta: section?.label ?? t.modules.lists.settings };
           }),
           (item) => {
             const section = sectionOfPage(item.id);
@@ -556,7 +552,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
               ? [
                   {
                     icon: <SquareArrowOutUpRight {...icon} />,
-                    label: `Ouvrir ${item.title}`,
+                    label: m.open(item.title),
                     onPress: () => {
                       useShell.getState().setActiveTab(section.id, item.id);
                       useShell.getState().setView({ kind: "section", id: section.id });
@@ -569,104 +565,104 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
       },
       {
         id: "accounts",
-        title: "Comptes",
+        title: t.modules.contents.accounts,
         summary: needs.length ? String(needs.length) : undefined,
-        empty: accounts ? "Aucun compte" : "Chargement des comptes…",
+        empty: accounts ? t.modules.catalog.noAccount : t.modules.contents.accountsLoading,
         actions: needs.length
           ? [
               {
                 id: "see",
-                label: "Voir dans Comptes et clés",
+                label: m.seeAccounts,
                 icon: <KeyRound {...icon} />,
                 onPress: () => openModules({ tab: "accounts" }),
               },
             ]
           : undefined,
         content: shortList(
-          "Comptes",
+          t.modules.contents.accounts,
           needs.map((need) => {
             const client = accounts?.clients.clients.find((candidate) => candidate.id === need.client);
             return {
               id: need.key,
               title: need.label,
               // Le statut d’un élément de `List` se place sur sa deuxième ligne : elle nomme le service relié.
-              subtitle: client ? client.label || client.id : "Aucun service relié",
-              status: client ? ACCOUNT_STATUS[client.status] : { label: "À relier", tone: "pending" as const },
+              subtitle: client ? client.label || client.id : m.noService,
+              status: client ? ACCOUNT_STATUS[client.status] : { label: m.toLink, tone: "pending" as const },
             };
           }),
         ),
       },
       {
         id: "functions",
-        title: "Fonctions",
+        title: t.modules.contents.functions,
         summary: functions.length ? String(functions.length) : undefined,
-        empty: "Aucune fonction",
+        empty: t.modules.catalog.noFunction,
         defaultCollapsed: true,
         content: shortList(
-          "Fonctions",
+          t.modules.contents.functions,
           functions.map((fn) => ({ id: fn.reference, title: fn.id, subtitle: fn.description || undefined })),
         ),
       },
       {
         id: "automations",
-        title: "Automatisations",
+        title: t.modules.catalog.automations,
         summary: schedules.length + webhooks.length ? String(schedules.length + webhooks.length) : undefined,
-        empty: "Aucune automatisation",
+        empty: t.modules.catalog.noAutomation,
         // Le suivi (état, relance, journal) est dans la page Activité, filtrée sur ce module.
         actions:
           schedules.length + webhooks.length
             ? [
                 {
                   id: "activity",
-                  label: "Suivre dans Activité",
+                  label: m.followInActivity,
                   icon: <Activity {...icon} />,
                   onPress: () => openActivity({ module: module.module }),
                 },
               ]
             : undefined,
-        content: shortList("Automatisations", [
+        content: shortList(t.modules.catalog.automations, [
           ...schedules.map((schedule) => ({
             id: `schedule:${schedule.id}`,
             title: schedule.description || schedule.id,
-            subtitle: cadence(schedule),
+            subtitle: cadence(t, schedule),
           })),
           ...webhooks.map((webhook) => ({
             id: `webhook:${webhook.id}`,
             title: webhook.description || webhook.id,
-            subtitle: "Webhook",
+            subtitle: t.modules.access.kinds.webhook,
           })),
         ]),
       },
       {
         id: "share",
-        title: "Partage en équipe",
-        summary: share?.lastError ? { label: "En échec", tone: "danger" } : undefined,
-        empty: "Aucun partage",
+        title: t.modules.catalog.share,
+        summary: share?.lastError ? { label: m.shareStates.failed, tone: "danger" } : undefined,
+        empty: m.noShare,
         actions:
           share && summary
             ? share.linked
               ? [
                   {
                     id: "run",
-                    label: "Synchroniser maintenant",
+                    label: m.syncNow,
                     icon: <RefreshCw {...icon} />,
-                    onPress: () => moduleActions.shareRun(module.module).catch(failed("Synchronisation impossible")),
+                    onPress: () => moduleActions.shareRun(module.module).catch(failed(m.syncFailed)),
                   },
                   {
                     id: "unlink",
-                    label: "Ne plus partager…",
+                    label: m.unlink,
                     confirm: {
-                      title: `Ne plus partager ${module.name} ?`,
-                      message: "Les données restent sur ce poste. Le dépôt de l’équipe n’est pas modifié.",
-                      confirmLabel: "Ne plus partager",
+                      title: m.unlinkTitle(module.name),
+                      message: m.unlinkHint,
+                      confirmLabel: m.unlinkConfirm,
                     },
-                    onPress: () => moduleActions.shareUnlink(module.module).catch(failed("Changement impossible")),
+                    onPress: () => moduleActions.shareUnlink(module.module).catch(failed(m.unlinkFailed)),
                   },
                 ]
               : [
                   {
                     id: "link",
-                    label: "Relier à un dépôt…",
+                    label: m.link,
                     icon: <Link2 {...icon} />,
                     onPress: () => setOpened({ kind: "share", module: summary }),
                   },
@@ -674,19 +670,19 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             : undefined,
         fields: share
           ? ([
-              { id: "url", label: "Dépôt", value: share.url ?? "Non relié" },
-              { id: "last", label: "Dernière synchro", value: share.lastSync, type: "relative" },
+              { id: "url", label: m.repository, value: share.url ?? m.shareStates.unlinked },
+              { id: "last", label: t.modules.marketplaces.synced, value: share.lastSync, type: "relative" },
               {
                 id: "state",
-                label: "État",
-                value: shareLabel(module),
+                label: t.modules.accounts.status,
+                value: shareLabel(t, module),
                 type: "status",
                 statuses: SHARE_STATUSES,
               },
-              { id: "error", label: "Erreur", value: share.lastError, hideEmpty: true },
+              { id: "error", label: t.modules.marketplaces.error, value: share.lastError, hideEmpty: true },
               ...share.problems.map((problem, index) => ({
                 id: `problem-${index}`,
-                label: "À corriger",
+                label: m.toFix,
                 value: problem,
               })),
             ] satisfies DetailField[])
@@ -696,13 +692,13 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         ? [
             {
               id: "skill",
-              title: "Skill",
+              title: t.modules.catalog.skill,
               fields: [
-                { id: "name", label: "Skill", value: module.skill.name },
-                ...(module.skill.source ? [{ id: "source", label: "Livré depuis", value: module.skill.source }] : []),
+                { id: "name", label: t.modules.catalog.skill, value: module.skill.name },
+                ...(module.skill.source ? [{ id: "source", label: m.skillSource, value: module.skill.source }] : []),
                 ...module.skill.problems.map((problem, index) => ({
                   id: `skill-problem-${index}`,
-                  label: "À savoir",
+                  label: m.toKnow,
                   value: problem,
                 })),
               ] satisfies DetailField[],
@@ -711,20 +707,24 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         : []),
       {
         id: "dependencies",
-        title: "Dépendances",
+        title: t.modules.catalog.dependencies,
         fields: [
-          { id: "requires", label: "Requiert", value: summary?.requires.map((item) => nameOf(item.module)).join(", ") },
-          { id: "usedBy", label: "Utilisé par", value: summary?.requiredBy.map(nameOf).join(", ") },
+          {
+            id: "requires",
+            label: t.modules.catalog.requires,
+            value: summary?.requires.map((item) => nameOf(item.module)).join(", "),
+          },
+          { id: "usedBy", label: t.modules.accounts.usedBy, value: summary?.requiredBy.map(nameOf).join(", ") },
         ],
       },
       {
         id: "data",
-        title: "Données",
+        title: t.modules.catalog.data,
         fields: [
           ...(granted === undefined
-            ? [{ id: "folders", label: "Dossiers", value: "Lecture…" }]
+            ? [{ id: "folders", label: m.folders, value: t.modules.marketplaces.reading }]
             : granted.length === 0
-              ? [{ id: "folders", label: "Dossiers", value: "Aucun" }]
+              ? [{ id: "folders", label: m.folders, value: t.modules.accounts.none }]
               : granted.map((folder) => ({
                   id: `folder:${folder.id}`,
                   label: folder.label,
@@ -732,15 +732,15 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
                   action: {
                     type: "icon" as const,
                     icon: <FolderX {...icon} />,
-                    label: `Retirer l’accès à ${folder.label}`,
+                    label: m.revoke(folder.label),
                     onPress: () =>
-                      void moduleActions.revokeFolder(module.module, folder.id).catch(failed("Accès non retiré")),
+                      void moduleActions.revokeFolder(module.module, folder.id).catch(failed(m.revokeFailed)),
                   },
                 }))),
           {
             id: "python",
             label: "Python",
-            value: env ? pythonLabel(env) : "Non",
+            value: env ? pythonLabel(t, env) : m.no,
           },
         ],
       },
@@ -753,14 +753,14 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
     const primary: Action | null = !module.setup.ready
       ? {
           id: "finish",
-          label: "Terminer la configuration",
+          label: m.finish,
           primary: true,
           onPress: () => openOnboarding(module.module),
         }
       : update?.available && !update.blocked
         ? {
             id: "update",
-            label: "Mettre à jour",
+            label: t.modules.dialogs.update,
             icon: <Download {...icon} />,
             primary: true,
             onPress: () => setOpened({ kind: "update", module: module.module }),
@@ -768,13 +768,11 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
         : null;
     return {
       title: module.name,
-      subtitle: `${originLabel(module)} · version ${module.version}`,
+      subtitle: m.subtitle(originLabel(t, module), module.version),
       status: module.status,
       actions: [
         ...(primary ? [primary] : []),
-        ...(open
-          ? [{ id: "open", label: "Ouvrir la page", icon: <SquareArrowOutUpRight {...icon} />, onPress: open }]
-          : []),
+        ...(open ? [{ id: "open", label: m.openPage, icon: <SquareArrowOutUpRight {...icon} />, onPress: open }] : []),
         ...menuActions(module, summary),
       ],
     };
@@ -796,7 +794,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             );
             setOpened(null);
             notify({
-              title: `${openedUpdate.name} mis à jour`,
+              title: t.modules.skillsTab.updated(openedUpdate.name),
               description: `v${result.from} → v${result.to}`,
               tone: "success",
             });
@@ -812,8 +810,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             setOpened(null);
             select(null);
             notify({
-              title: `${opened.module.name} retiré de l’espace de travail`,
-              description: deleteData ? "Ses données sont supprimées." : "Ses données sont conservées.",
+              title: m.removed(opened.module.name),
+              description: deleteData ? m.dataDeleted : m.dataKept,
               tone: "success",
             });
           }}
@@ -831,8 +829,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           onPublished={(version, marketplace) => {
             setOpened(null);
             notify({
-              title: `${opened.module.name} v${version} publié`,
-              description: `Sur ${marketplace.name}.`,
+              title: m.publishedTitle(opened.module.name, version),
+              description: m.publishedOn(marketplace.name),
               tone: "success",
             });
           }}
@@ -847,8 +845,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
             setOpened(null);
             select(target.id);
             notify({
-              title: `${opened.module.name} fusionné dans ${target.name}`,
-              description: "Annulable depuis l’historique de l’espace de travail.",
+              title: m.merged(opened.module.name, target.name),
+              description: m.undoable,
               tone: "success",
             });
           }}
@@ -862,8 +860,8 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           onSplit={(_created, name) => {
             setOpened(null);
             notify({
-              title: `Module ${name} créé`,
-              description: `Pages reprises de ${opened.module.name}. Annulable depuis l’historique de l’espace de travail.`,
+              title: m.splitTitle(name),
+              description: m.splitHint(opened.module.name),
               tone: "success",
             });
           }}
@@ -897,7 +895,7 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   const detail = (
     <>
       {offered ? (
-        <Drawer header={catalogHeader(offered, setInstalling)} sections={catalogSections(offered)} />
+        <Drawer header={catalogHeader(t, offered, setInstalling)} sections={catalogSections(t, offered)} />
       ) : chosen ? (
         <Drawer
           header={header(chosen)}
@@ -905,13 +903,13 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
           isLoading={loading}
           hasError={error !== undefined}
           onRetry={() => useModules.getState().reload()}
-          onActionError={(_action, failure) => failed("L’action n’a pas abouti")(failure)}
+          onActionError={(_action, failure) => failed(t.modules.accounts.actionFailed)(failure)}
         />
       ) : (
         <Drawer
           isNotFound={Boolean(selected) && overview !== undefined}
           isLoading={Boolean(selected) && overview === undefined}
-          emptyMessage="Sélectionnez un module pour voir sa fiche."
+          emptyMessage={m.select}
         />
       )}
       {dialogs}
@@ -922,15 +920,11 @@ export function useInstalledTab(): { main: ReactNode; detail: ReactNode } {
   return { main, detail };
 }
 
-function pythonLabel(env: { status: string; python: string | null; version: string | null; message: string | null }) {
+function pythonLabel(
+  t: AlfredMessages,
+  env: { status: string; python: string | null; version: string | null; message: string | null },
+) {
   const version = env.python ?? env.version;
-  const state: Record<string, string> = {
-    ready: "Prêt",
-    pending: "À installer",
-    installing: "Installation en cours",
-    failed: "Installation en échec",
-    "uv-missing": "uv absent du poste",
-    invalid: "Mal décrit",
-  };
+  const state: Record<string, string> = t.modules.installed.python;
   return [state[env.status] ?? env.status, version ? `Python ${version}` : null].filter(Boolean).join(" · ");
 }

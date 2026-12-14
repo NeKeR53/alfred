@@ -3,6 +3,7 @@
  */
 import type { ReactNode } from "react";
 import { Accordion, BulletList, DescriptionList } from "socle-ui";
+import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 
 /** Liste à puces, un élément par ligne. */
@@ -18,6 +19,7 @@ const SHOWN_FACTS = 6;
  * beaucoup de fonctions. Rien quand la liste est vide.
  */
 export function Facts({ title, items, count = false }: { title: string; items: string[]; count?: boolean }) {
+  const t = useT();
   if (items.length === 0) return null;
   const shown = items.length > SHOWN_FACTS + 1 ? items.slice(0, SHOWN_FACTS) : items;
   const rest = items.slice(shown.length);
@@ -27,7 +29,7 @@ export function Facts({ title, items, count = false }: { title: string; items: s
       <Stack gap="xs">
         <Text weight="strong">{count ? `${title} · ${items.length}` : title}</Text>
         {bullets(shown)}
-        {rest.length > 0 ? <Accordion title={`… et ${rest.length} autres`}>{bullets(rest)}</Accordion> : null}
+        {rest.length > 0 ? <Accordion title={t.modules.lists.more(rest.length)}>{bullets(rest)}</Accordion> : null}
       </Stack>
     </section>
   );

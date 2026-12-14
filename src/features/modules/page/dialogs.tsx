@@ -1,6 +1,7 @@
 /** Fenêtres courtes de la page Modules : relier un module au dépôt de son équipe, brancher un marketplace. */
 import { type FormEvent, useState } from "react";
 import { Alert, Button, Modal, TextInput } from "socle-ui";
+import { useT } from "../../../i18n";
 import { Stack } from "../../../kit";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
@@ -23,6 +24,7 @@ function AddressDialog({
   onClose: () => void;
   onConfirm: (url: string) => Promise<void>;
 }) {
+  const t = useT();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -30,7 +32,7 @@ function AddressDialog({
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!url.trim()) {
-      setError("Indiquez l’adresse git.");
+      setError(t.modules.address.missing);
       return;
     }
     setBusy(true);
@@ -55,7 +57,7 @@ function AddressDialog({
       footer={
         <>
           <Button onPress={onClose} isDisabled={busy}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button variant="primary" type="submit" form={formId} isPending={busy}>
             {confirmLabel}
@@ -69,7 +71,7 @@ function AddressDialog({
             label={label}
             value={url}
             onChange={setUrl}
-            placeholder="git@exemple.fr:equipe/depot.git"
+            placeholder={t.modules.address.placeholder}
             autoComplete="off"
             isRequired
           />
@@ -86,16 +88,17 @@ function AddressDialog({
 
 /** Relie un module au dépôt git de son équipe ; la première synchronisation dit tout de suite si l’adresse est bonne. */
 export function ShareLinkDialog({ module, onClose }: { module: ModuleSummary; onClose: () => void }) {
+  const t = useT();
   return (
     <AddressDialog
-      title={`Partager ${module.name} en équipe`}
-      description="Chaque membre relie le module au même dépôt git. Alfred y range les lignes des tables partagées et synchronise toutes les 2 minutes."
-      label="Adresse du dépôt de l’équipe"
-      confirmLabel="Relier"
+      title={t.modules.address.shareTitle(module.name)}
+      description={t.modules.address.shareHint}
+      label={t.modules.address.shareLabel}
+      confirmLabel={t.modules.address.link}
       onClose={onClose}
       onConfirm={async (url) => {
         await moduleActions.shareLink(module.id, url);
-        notify({ title: `${module.name} est partagé`, tone: "success" });
+        notify({ title: t.modules.address.shared(module.name), tone: "success" });
       }}
     />
   );
@@ -103,16 +106,17 @@ export function ShareLinkDialog({ module, onClose }: { module: ModuleSummary; on
 
 /** Branche un marketplace : un dépôt git qui propose des modules. */
 export function AddMarketplaceDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
   return (
     <AddressDialog
-      title="Ajouter un marketplace"
-      description="Un marketplace est un dépôt git qui propose des modules. Alfred le copie sur ce poste et vérifie ses mises à jour."
-      label="Adresse git du marketplace"
-      confirmLabel="Ajouter"
+      title={t.modules.dialogs.addMarketplace}
+      description={t.modules.address.marketplaceHint}
+      label={t.modules.address.marketplaceLabel}
+      confirmLabel={t.modules.address.add}
       onClose={onClose}
       onConfirm={async (url) => {
         const added = await useModules.getState().addMarketplace(url);
-        notify({ title: `Marketplace ${added.name} ajouté`, tone: "success" });
+        notify({ title: t.modules.address.marketplaceAdded(added.name), tone: "success" });
       }}
     />
   );

@@ -1,4 +1,5 @@
 /** Pages d’un module rangées par section, et les phrases qui disent à quoi sert un service. */
+import { type AlfredMessages, messages } from "../../i18n";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 
 interface Group {
@@ -19,7 +20,7 @@ export function moduleGroups(snapshot: Snapshot, module: string): Group[] {
     else if (pages.length > 0) groups.push({ key: section.id, place: section.label, pages });
   }
   const settings = snapshot.settingsPages.filter((page) => page.module === module);
-  if (settings.length > 0) groups.push({ key: "réglages", place: "Réglages", pages: settings });
+  if (settings.length > 0) groups.push({ key: "réglages", place: messages().modules.lists.settings, pages: settings });
   return groups;
 }
 
@@ -47,8 +48,7 @@ export function pagesUsing(snapshot: Snapshot, module: string, need: string): st
   ];
 }
 
-/** « A », « A et B », « A, B et C ». */
-export function listing(items: string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} et ${items.at(-1)}`;
+/** « A », « A et B », « A, B et C », dans la langue de `t`. */
+export function listing(t: AlfredMessages, items: string[]): string {
+  return new Intl.ListFormat(t.locale, { style: "long", type: "conjunction" }).format(items);
 }

@@ -3,6 +3,7 @@
  * synchronisation (toutes les deux minutes) se voit dans la page Activité et par une notification, une fois par
  * nouvel échec.
  */
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { createDomainStore } from "../../shell/domainStore";
@@ -56,7 +57,7 @@ export const teamSyncStore = createDomainStore<SyncStatus[]>({
     const names = new Map((useShell.getState().snapshot?.modules ?? []).map((module) => [module.id, module.name]));
     for (const failed of newFailures(next, previous)) {
       notify({
-        title: `Partage de ${names.get(failed.module) ?? failed.module} en échec`,
+        title: messages().teamSync.failed(names.get(failed.module) ?? failed.module),
         description: failed.link?.lastError ?? undefined,
         tone: "error",
       });

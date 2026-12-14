@@ -9,23 +9,12 @@
  * revient en arrière, avec un message, si le cœur refuse.
  */
 import { create } from "zustand";
+import { type AlfredMessages, messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../modules/api";
 
 export type UpdatePolicy = "blocked" | "manual" | "auto";
-
-export const POLICY_LABELS: Record<UpdatePolicy, string> = {
-  blocked: "Bloquée",
-  manual: "Manuelle",
-  auto: "Automatique",
-};
-
-export const POLICY_HINTS: Record<UpdatePolicy, string> = {
-  blocked: "Reste à sa version ; une version plus récente est seulement signalée.",
-  manual: "Une mise à jour est signalée et s’applique à la main.",
-  auto: "Appliquée dès qu’elle est trouvée, sauf si une fonction change : l’accord est alors demandé.",
-};
 
 export const POLICIES: UpdatePolicy[] = ["blocked", "manual", "auto"];
 
@@ -74,7 +63,7 @@ export const usePolicies = create<PolicyState>((set, get) => ({
       return true;
     } catch (error) {
       if (mine === request && before) set({ policies: before });
-      notify({ title: "Politique de mise à jour inchangée", description: errorMessage(error), tone: "error" });
+      notify({ title: messages().updates.notChanged, description: errorMessage(error), tone: "error" });
       return false;
     }
   },
@@ -114,11 +103,9 @@ export function elementPolicy(
   return { own, inherited, effective: own ?? inherited };
 }
 
-/** Texte de la politique d’un élément, pour sa fiche. */
-export function elementPolicyText(policy: ReturnType<typeof elementPolicy>): string {
-  return policy.own
-    ? POLICY_LABELS[policy.own]
-    : `Comme le marketplace (${POLICY_LABELS[policy.inherited].toLowerCase()})`;
+/** Texte de la politique d’un élément, pour sa fiche (noms des politiques : `t.updates.policies`). */
+export function elementPolicyText(t: AlfredMessages, policy: ReturnType<typeof elementPolicy>): string {
+  return policy.own ? t.updates.policies[policy.own] : t.updates.likeMarketplace(t.updates.policies[policy.inherited]);
 }
 
 let users = 0;

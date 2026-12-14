@@ -4,17 +4,21 @@
  */
 import { SlidersHorizontal } from "lucide-react";
 import { type DetailField, DropdownMenu } from "socle-ui";
-import { POLICIES, POLICY_LABELS, type UpdatePolicy } from "./policy";
+import type { AlfredMessages } from "../../i18n";
+import { POLICIES, type UpdatePolicy } from "./policy";
 
 const INHERIT = "inherit";
 
 export function policyField({
+  t,
   label,
   value,
   selected,
   inherited,
   onChange,
 }: {
+  /** Libellés de la langue en cours (`useT()` de l’écran). */
+  t: AlfredMessages;
   label: string;
   value: string;
   /** Politique choisie ; `undefined` : celle du marketplace. */
@@ -25,15 +29,15 @@ export function policyField({
 }): DetailField {
   return {
     id: "update-policy",
-    label: "Politique",
+    label: t.updates.policy,
     value,
     action: {
       type: "icon",
       icon: <SlidersHorizontal size={16} aria-hidden />,
-      label: `Changer la politique de mise à jour de ${label}`,
+      label: t.updates.changePolicy(label),
       menu: (
         <DropdownMenu.Section
-          title="Politique de mise à jour"
+          title={t.updates.title}
           selectionMode="single"
           selectedKeys={[selected ?? INHERIT]}
           onSelectionChange={(keys) => {
@@ -42,13 +46,10 @@ export function policyField({
           }}
         >
           {inherited ? (
-            <DropdownMenu.Item
-              id={INHERIT}
-              label={`Comme le marketplace (${POLICY_LABELS[inherited].toLowerCase()})`}
-            />
+            <DropdownMenu.Item id={INHERIT} label={t.updates.likeMarketplace(t.updates.policies[inherited])} />
           ) : null}
           {POLICIES.map((policy) => (
-            <DropdownMenu.Item key={policy} id={policy} label={POLICY_LABELS[policy]} />
+            <DropdownMenu.Item key={policy} id={policy} label={t.updates.policies[policy]} />
           ))}
         </DropdownMenu.Section>
       ),
