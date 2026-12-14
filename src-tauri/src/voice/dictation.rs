@@ -26,7 +26,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lignes du journal gardées pour expliquer un échec.
 const STDERR_TAIL: usize = 20;
-const ADVICE: &str = "choisissez un modèle plus léger dans Réglages, onglet Voix, ou téléchargez-le à nouveau";
+const ADVICE: &str = crate::i18n::fr("choisissez un modèle plus léger dans Réglages, onglet Voix, ou téléchargez-le à nouveau");
 
 /// Comment lancer le processus : l'exécutable d'Alfred ; un faux dans les tests.
 #[derive(Clone)]
@@ -112,13 +112,13 @@ impl Worker {
             Ok(Ok(Some(text))) => match serde_json::from_str(&text) {
                 Ok(Reply::Ready { backend }) => log::info!("Dictée : modèle chargé ({backend})"),
                 Ok(Reply::Fatal { message }) => return Err(Failure::Refused(message)),
-                _ => return Err(Failure::Refused(format!("réponse illisible : {text}"))),
+                _ => return Err(Failure::Refused(crate::i18n::fr(format!("réponse illisible : {text}")))),
             },
             Ok(_) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                return Err(Failure::Crashed(format!("arrêt pendant le chargement du modèle{}", tail_of(&stderr))));
+                return Err(Failure::Crashed(crate::i18n::fr(format!("arrêt pendant le chargement du modèle{}", tail_of(&stderr)))));
             }
-            Err(_) => return Err(Failure::Crashed(format!("modèle pas chargé en {} s", READY_TIMEOUT.as_secs()))),
+            Err(_) => return Err(Failure::Crashed(crate::i18n::fr(format!("modèle pas chargé en {} s", READY_TIMEOUT.as_secs())))),
         }
         let (input, mut lines) = mpsc::unbounded_channel::<Vec<u8>>();
         crate::blocking::spawn(async move {
@@ -161,7 +161,7 @@ impl Worker {
         {
             let mut pending = self.pending.lock().expect("verrou des demandes");
             if !self.alive() {
-                return Err(Failure::Crashed("le moteur de dictée s'est arrêté".into()));
+                return Err(Failure::Crashed(crate::i18n::fr("le moteur de dictée s'est arrêté").into()));
             }
             pending.insert(id, reply);
         }
@@ -173,11 +173,11 @@ impl Worker {
             Ok(Ok(result)) => result.map_err(Failure::Refused),
             Ok(Err(_)) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                Err(Failure::Crashed(format!("le moteur de dictée s'est arrêté{}", tail_of(&self.stderr))))
+                Err(Failure::Crashed(crate::i18n::fr(format!("le moteur de dictée s'est arrêté{}", tail_of(&self.stderr)))))
             }
             Err(_) => {
                 self.alive.store(false, Ordering::SeqCst);
-                Err(Failure::Crashed(format!("pas de réponse en {} s", REQUEST_TIMEOUT.as_secs())))
+                Err(Failure::Crashed(crate::i18n::fr(format!("pas de réponse en {} s", REQUEST_TIMEOUT.as_secs()))))
             }
         }
     }
@@ -207,7 +207,7 @@ pub struct LocalDictation {
 impl LocalDictation {
     pub fn new(config: &VoiceConfig) -> Result<Self, VoiceError> {
         let program = std::env::current_exe()
-            .map_err(|error| VoiceError::Transcription(format!("exécutable d'Alfred introuvable : {error}")))?;
+            .map_err(|error| VoiceError::Transcription(crate::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?;
         Ok(Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] }))
     }
 
@@ -257,7 +257,7 @@ impl LocalDictation {
         };
         let worker = Arc::new(started.map_err(|failure| {
             let (Failure::Crashed(reason) | Failure::Refused(reason)) = failure;
-            VoiceError::Transcription(format!("le modèle n'a pas pu être chargé : {reason}. Sinon, {ADVICE}"))
+            VoiceError::Transcription(crate::i18n::fr(format!("le modèle n'a pas pu être chargé : {reason}. Sinon, {ADVICE}")))
         })?);
         *slot = Some(Arc::clone(&worker));
         Ok(worker)
@@ -279,7 +279,7 @@ impl LocalDictation {
                 }
             }
         }
-        Err(VoiceError::Transcription(format!("{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}")))
+        Err(VoiceError::Transcription(crate::i18n::fr(format!("{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}"))))
     }
 
     /// Oublie ce processus, sauf s'il a déjà été remplacé.

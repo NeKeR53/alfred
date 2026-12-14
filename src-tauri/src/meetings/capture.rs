@@ -62,7 +62,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
             let mic_queue = Queue::default();
             let mic = host
                 .default_input_device()
-                .ok_or_else(|| "aucun micro".to_string())
+                .ok_or_else(|| crate::i18n::fr("aucun micro").to_string())
                 .and_then(|device| {
                     let config = device.default_input_config().map_err(|error| error.to_string())?;
                     open_stream(&device, config, mic_queue.clone(), stream_errors.clone(), "micro")
@@ -70,7 +70,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
             let mic = match mic {
                 Ok(stream) => stream,
                 Err(error) => {
-                    let _ = ready_tx.send(Err(format!("le micro ne s’ouvre pas : {error}")));
+                    let _ = ready_tx.send(Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))));
                     return;
                 }
             };
@@ -84,7 +84,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
                     })
                     .map(Some)
             } else {
-                Err("désactivé dans les réglages des réunions".to_string())
+                Err(crate::i18n::fr("désactivé dans les réglages des réunions").to_string())
             };
             let (system_stream, system_result) = match system_stream {
                 Ok(stream) => (stream, Ok(system_queue)),
@@ -99,10 +99,10 @@ pub fn open(system: bool) -> Result<Opened, String> {
     match ready_rx.recv_timeout(START_TIMEOUT) {
         Ok(Ok((mic, system))) => Ok(Opened { mic, system, errors, stop: stop_tx, thread: Some(thread) }),
         Ok(Err(error)) => Err(error),
-        Err(_) => Err(format!(
+        Err(_) => Err(crate::i18n::fr(format!(
             "le micro ne répond pas après {} s : vérifiez l’accès au micro d’Alfred dans les réglages du système",
             START_TIMEOUT.as_secs()
-        )),
+        ))),
     }
 }
 
@@ -120,7 +120,7 @@ fn open_stream(
         SampleFormat::I16 => build::<i16>(device, &config, queue, errors, what),
         SampleFormat::I32 => build::<i32>(device, &config, queue, errors, what),
         SampleFormat::U16 => build::<u16>(device, &config, queue, errors, what),
-        other => return Err(format!("format d’échantillon non géré : {other}")),
+        other => return Err(crate::i18n::fr(format!("format d’échantillon non géré : {other}"))),
     }
     .map_err(|error| error.to_string())?;
     stream.play().map_err(|error| error.to_string())?;

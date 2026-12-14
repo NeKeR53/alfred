@@ -19,10 +19,12 @@ import {
   Slider,
   SOCLE_LOCALES,
   SOCLE_THEMES,
+  type SocleMessages,
   type SocleTheme,
   serializeTheme,
   socleMessages,
   TEXT_SCALE,
+  themeDisplayName,
   useSocle,
 } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
@@ -48,12 +50,6 @@ const isHex = (value: string | null | undefined): value is string => Boolean(val
 export function accentLabel(t: AlfredMessages, accent: string): string {
   if (isHex(accent)) return t.appearance.accentCustomValue(accent);
   return t.appearance.accentColors[accent as SectionColor] ?? accent;
-}
-
-/** Libellé d’un thème prêt dans la langue de l’interface ; un thème de l’utilisateur garde le sien. */
-export function themeLabel(t: AlfredMessages, theme: SocleTheme): string {
-  const names = t.appearance.themeNames as Record<string, string>;
-  return names[theme.name] ?? theme.label ?? theme.name;
 }
 
 /** Thème de départ d’un nouveau thème : une copie du thème choisi, sous un autre nom. */
@@ -254,6 +250,7 @@ export async function exportTheme(theme: SocleTheme): Promise<void> {
 
 function themeRow(
   t: AlfredMessages,
+  names: Pick<SocleMessages, "themePresetNames">,
   entry: UserTheme,
   active: string,
   actions: { use: (name: string) => void; edit: (theme: SocleTheme) => void; remove: (theme: SocleTheme) => void },
@@ -268,7 +265,7 @@ function themeRow(
       tags: [{ label: t.appearance.unreadable, tone: "danger" as const }],
     };
   }
-  const label = themeLabel(t, theme);
+  const label = themeDisplayName(theme, names);
   const tags = [
     ...(theme.name === active ? [{ label: t.appearance.inUse, tone: "success" as const }] : []),
     ...(entry.issues.length
@@ -326,6 +323,7 @@ export function useAppearanceSections(): SettingsSection[] {
   const deleteTheme = useAppearanceStore((state) => state.deleteTheme);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [customAccent, setCustomAccent] = useState(false);
+  const names = socleMessages(locale);
 
   const valid = (userThemes ?? []).flatMap((entry) => (entry.theme ? [entry.theme] : []));
   const known =
@@ -339,7 +337,7 @@ export function useAppearanceSections(): SettingsSection[] {
   const remove = async (theme: SocleTheme) => {
     try {
       await deleteTheme(theme.name);
-      notify({ title: t.appearance.deleted, description: themeLabel(t, theme), tone: "success" });
+      notify({ title: t.appearance.deleted, description: themeDisplayName(theme, names), tone: "success" });
     } catch (failure) {
       notify({ title: t.appearance.notDeleted, description: errorMessage(failure), tone: "error" });
       throw failure;
@@ -358,13 +356,13 @@ export function useAppearanceSections(): SettingsSection[] {
   const themeOptions = [
     {
       title: t.appearance.readyThemes,
-      options: SOCLE_THEMES.map((theme) => ({ id: theme.name, label: themeLabel(t, theme) })),
+      options: SOCLE_THEMES.map((theme) => ({ id: theme.name, label: themeDisplayName(theme, names) })),
     },
     ...(valid.length
       ? [
           {
             title: t.appearance.yourThemes,
-            options: valid.map((theme) => ({ id: theme.name, label: themeLabel(t, theme) })),
+            options: valid.map((theme) => ({ id: theme.name, label: themeDisplayName(theme, names) })),
           },
         ]
       : []),
@@ -463,7 +461,7 @@ export function useAppearanceSections(): SettingsSection[] {
       ],
       emptyMessage: userThemes && !themesError ? t.appearance.noThemes : undefined,
       settings: (userThemes ?? []).map((entry) =>
-        themeRow(t, entry, themeName, {
+        themeRow(t, names, entry, themeName, {
           use: (name) => void setThemeName(name),
           edit: (theme) => edit(theme),
           remove,

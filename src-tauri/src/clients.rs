@@ -430,7 +430,7 @@ impl Auth {
                     .authorization_url
                     .as_deref()
                     .ok_or_else(|| AppError::new("Saisir l’adresse d’autorisation."))?;
-                check_url(url, "L’adresse d’autorisation", true)?;
+                check_url(url, crate::i18n::fr("L’adresse d’autorisation"), true)?;
             }
             AuthKind::Session => crate::sessions::validate(self)?,
             _ => {}
@@ -438,7 +438,7 @@ impl Auth {
         if self.kind.uses_token_endpoint() {
             let url =
                 self.token_url.as_deref().ok_or_else(|| AppError::new("Saisir l’adresse du serveur de jetons."))?;
-            check_url(url, "L’adresse du serveur de jetons", true)?;
+            check_url(url, crate::i18n::fr("L’adresse du serveur de jetons"), true)?;
         }
         Ok(())
     }
@@ -469,7 +469,7 @@ pub fn fill_params(text: &str, params: &BTreeMap<String, String>) -> String {
 
 impl Client {
     pub fn base(&self) -> AppResult<Url> {
-        check_url(&self.base_url, "L’adresse de base du client", false)
+        check_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), false)
     }
 
     pub fn validate(&self) -> AppResult<()> {
@@ -660,7 +660,7 @@ impl ClientDef {
             return Err(AppError::new("Le client doit avoir un libellé."));
         }
         if !self.base_url.is_empty() {
-            check_url(&self.base_url, "L’adresse de base du client", false)?;
+            check_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), false)?;
         }
         if let Some(path) = &self.test_path {
             // Vérifié contre une adresse d’exemple : chaque instance a la sienne, et le chemin reste sous chacune.
@@ -714,7 +714,7 @@ impl ClientDef {
                 AppError::new(format!("Méthode « {} » : {}", method_label(method), error.message))
             })?;
             if let Some(page) = &method.token_page {
-                check_url(&page.replace("{url}", "https://instance.exemple"), "La page du jeton", true).map_err(
+                check_url(&page.replace("{url}", "https://instance.exemple"), crate::i18n::fr("La page du jeton"), true).map_err(
                     |error| AppError::new(format!("Méthode « {} » : {}", method_label(method), error.message)),
                 )?;
             }
@@ -833,14 +833,14 @@ fn method_label(method: &AuthMethod) -> String {
 /// Nom d’une authentification pour l’utilisateur.
 pub fn auth_label(kind: AuthKind) -> &'static str {
     match kind {
-        AuthKind::None => "Aucune",
-        AuthKind::Bearer => "Jeton porteur",
-        AuthKind::ApiKey => "Clé d’API",
-        AuthKind::Basic => "Identifiant et mot de passe",
-        AuthKind::Oauth2 => "OAuth 2",
-        AuthKind::ClientCredentials => "Identifiants d’application",
-        AuthKind::Session => "Identifiant et mot de passe (session)",
-        AuthKind::SecretUrl => "Adresse secrète",
+        AuthKind::None => crate::i18n::fr("Aucune"),
+        AuthKind::Bearer => crate::i18n::fr("Jeton porteur"),
+        AuthKind::ApiKey => crate::i18n::fr("Clé d’API"),
+        AuthKind::Basic => crate::i18n::fr("Identifiant et mot de passe"),
+        AuthKind::Oauth2 => crate::i18n::fr("OAuth 2"),
+        AuthKind::ClientCredentials => crate::i18n::fr("Identifiants d’application"),
+        AuthKind::Session => crate::i18n::fr("Identifiant et mot de passe (session)"),
+        AuthKind::SecretUrl => crate::i18n::fr("Adresse secrète"),
     }
 }
 
@@ -974,21 +974,21 @@ fn resolve(space: &Space, module: &str, name: &str) -> AppResult<ClientDef> {
 /// Champs de l’empreinte : tout ce qui décide où part le secret et ce qu’il permet d’obtenir. Chaque valeur est un
 /// texte ou `null`, pour pouvoir montrer l’avant et l’après à l’utilisateur.
 const TRUST_FIELDS: [(&str, &str); 15] = [
-    ("authType", "Authentification"),
-    ("secret", "Entrée du coffre"),
-    ("baseUrl", "Adresse de base"),
-    ("authorizationUrl", "Adresse d’autorisation"),
-    ("tokenUrl", "Adresse du serveur de jetons"),
-    ("scopes", "Portées"),
-    ("header", "En-tête de la clé"),
-    ("queryParam", "Paramètre de la clé"),
-    ("prefix", "Préfixe de la clé"),
-    ("headers", "En-têtes fixes"),
-    ("insecureTls", "Certificat accepté sans vérification"),
-    ("params", "Paramètres du compte"),
-    ("login", "Connexion"),
-    ("sealed", "Champs scellés"),
-    ("redirectHosts", "Redirections suivies vers"),
+    ("authType", crate::i18n::fr("Authentification")),
+    ("secret", crate::i18n::fr("Entrée du coffre")),
+    ("baseUrl", crate::i18n::fr("Adresse de base")),
+    ("authorizationUrl", crate::i18n::fr("Adresse d’autorisation")),
+    ("tokenUrl", crate::i18n::fr("Adresse du serveur de jetons")),
+    ("scopes", crate::i18n::fr("Portées")),
+    ("header", crate::i18n::fr("En-tête de la clé")),
+    ("queryParam", crate::i18n::fr("Paramètre de la clé")),
+    ("prefix", crate::i18n::fr("Préfixe de la clé")),
+    ("headers", crate::i18n::fr("En-têtes fixes")),
+    ("insecureTls", crate::i18n::fr("Certificat accepté sans vérification")),
+    ("params", crate::i18n::fr("Paramètres du compte")),
+    ("login", crate::i18n::fr("Connexion")),
+    ("sealed", crate::i18n::fr("Champs scellés")),
+    ("redirectHosts", crate::i18n::fr("Redirections suivies vers")),
 ];
 
 /// Forme canonique d’une adresse : deux écritures de la même adresse donnent la même empreinte. Pour l’adresse de
@@ -1086,19 +1086,26 @@ fn record_trust(state: &AppState, space: &Space, client: &Client) -> AppResult<(
 fn tests_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     db.execute(
-        "CREATE TABLE IF NOT EXISTS client_tests (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, ok INTEGER NOT NULL, message TEXT NOT NULL, tested_at TEXT NOT NULL, PRIMARY KEY (space, client))",
+        "CREATE TABLE IF NOT EXISTS client_tests (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, ok INTEGER NOT NULL, message TEXT NOT NULL, tested_at TEXT NOT NULL, reason TEXT, PRIMARY KEY (space, client))",
         [],
     )?;
+    // Base d’avant la raison en un mot : la colonne s’ajoute ; déjà là, l’erreur ne compte pas.
+    let _ = db.execute("ALTER TABLE client_tests ADD COLUMN reason TEXT", []);
     Ok(db)
 }
 
-fn record_test(state: &AppState, space: &Space, client: &Client, ok: bool, message: &str) -> AppResult<()> {
+/// Le message est gardé en français et traduit à la lecture ; la raison en un mot (`refused`, `unreachable`…) dit
+/// à l’écran quoi faire, quelle que soit la langue.
+fn record_test(state: &AppState, space: &Space, client: &Client, outcome: &Value) -> AppResult<()> {
+    let ok = outcome["ok"] == json!(true);
+    let message = outcome["message"].as_str().unwrap_or_default();
+    let reason = outcome["reason"].as_str();
     let db = tests_db(state)?;
     db.execute(
-        "INSERT INTO client_tests (space, client, fingerprint, ok, message, tested_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO client_tests (space, client, fingerprint, ok, message, tested_at, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (space, client) DO UPDATE SET fingerprint = excluded.fingerprint, ok = excluded.ok,
-           message = excluded.message, tested_at = excluded.tested_at",
-        params![space_key(space), client.trust_key(), fingerprint(client).to_string(), ok, message, app_db::now()],
+           message = excluded.message, tested_at = excluded.tested_at, reason = excluded.reason",
+        params![space_key(space), client.trust_key(), fingerprint(client).to_string(), ok, message, app_db::now(), reason],
     )?;
     Ok(())
 }
@@ -1106,18 +1113,18 @@ fn record_test(state: &AppState, space: &Space, client: &Client, ok: bool, messa
 /// Dernier test de l’instance dans son état actuel : `{ ok, message, testedAt }`, ou `null`.
 fn last_test(state: &AppState, space: &Space, client: &Client) -> Value {
     let Ok(db) = tests_db(state) else { return Value::Null };
-    let row: Option<(String, bool, String, String)> = db
+    let row: Option<(String, bool, String, String, Option<String>)> = db
         .query_row(
-            "SELECT fingerprint, ok, message, tested_at FROM client_tests WHERE space = ?1 AND client = ?2",
+            "SELECT fingerprint, ok, message, tested_at, reason FROM client_tests WHERE space = ?1 AND client = ?2",
             params![space_key(space), client.trust_key()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .optional()
         .ok()
         .flatten();
     match row {
-        Some((stored, ok, message, at)) if serde_json::from_str::<Value>(&stored).ok() == Some(fingerprint(client)) => {
-            json!({ "ok": ok, "message": message, "testedAt": at })
+        Some((stored, ok, message, at, reason)) if serde_json::from_str::<Value>(&stored).ok() == Some(fingerprint(client)) => {
+            json!({ "ok": ok, "message": crate::i18n::translate(&message), "reason": reason, "testedAt": at })
         }
         _ => Value::Null,
     }
@@ -1156,7 +1163,7 @@ fn trust_changes(stored: Option<&Value>, current: &Value) -> Vec<Value> {
         .filter_map(|(field, label)| {
             let before = stored.and_then(|stored| stored.get(field)).filter(|value| !value.is_null());
             let after = current.get(field).filter(|value| !value.is_null());
-            (before != after).then(|| json!({ "field": field, "label": label, "before": before, "after": after }))
+            (before != after).then(|| json!({ "field": field, "label": crate::i18n::tr(label), "before": before, "after": after }))
         })
         .collect()
 }
@@ -1265,7 +1272,7 @@ async fn credential(state: &Arc<AppState>, client: &Client, stale: Option<&str>)
         }
         AuthKind::SecretUrl => {
             let value = vault::field(secret, "value").ok_or_else(|| missing_secret(client))?;
-            let url = check_url(value, "L’adresse secrète du compte", true)?;
+            let url = check_url(value, crate::i18n::fr("L’adresse secrète du compte"), true)?;
             Ok(Credential { secrets: crate::sessions::url_secrets(&url), base: Some(url), ..Credential::default() })
         }
         _ => {
@@ -1459,12 +1466,12 @@ async fn probe(args: &Value) -> AppResult<Value> {
     match shared_http(insecure, Profile::Request)?.get(url).send().await {
         Ok(response) => {
             let status = response.status().as_u16();
-            Ok(json!({ "ok": true, "status": status, "reason": null, "message": format!("L’adresse répond ({status}).") }))
+            Ok(json!({ "ok": true, "status": status, "reason": null, "message": crate::i18n::tr(&format!("L’adresse répond ({status}).")) }))
         }
         Err(error) => {
             let error = network_error(error, &[]);
             let reason = error.detail.as_ref().and_then(|detail| detail["reason"].as_str()).unwrap_or("error");
-            Ok(json!({ "ok": false, "status": null, "reason": reason, "message": error.message }))
+            Ok(json!({ "ok": false, "status": null, "reason": reason, "message": crate::i18n::translate(&error.message) }))
         }
     }
 }
@@ -1670,7 +1677,7 @@ pub(crate) fn payload_of(space: &Space, module: &str, args: &Value) -> AppResult
             let fields = object(args, "form")?.into_iter().flatten();
             let pairs = fields
                 .filter(|(_, value)| !value.is_null())
-                .map(|(name, value)| Ok((name.clone(), scalar_text(value, &format!("Champ « {name} » du formulaire"))?)))
+                .map(|(name, value)| Ok((name.clone(), scalar_text(value, &crate::i18n::fr(format!("Champ « {name} » du formulaire")))?)))
                 .collect::<AppResult<Vec<_>>>()?;
             Payload::Form(pairs)
         }
@@ -2088,9 +2095,9 @@ pub(crate) fn outcome_of(result: &AppResult<Value>) -> (Option<u64>, String) {
     match result {
         Ok(value) => match value.get("status").and_then(Value::as_u64) {
             Some(status) => (Some(status), status.to_string()),
-            None => (None, "échec".to_string()),
+            None => (None, crate::i18n::fr("échec").to_string()),
         },
-        Err(error) => (None, format!("échec : {}", error.message)),
+        Err(error) => (None, crate::i18n::fr(format!("échec : {}", error.message))),
     }
 }
 
@@ -2108,6 +2115,7 @@ pub(crate) fn journal(
     let path: String = call.path.split('?').next().unwrap_or_default().chars().take(200).collect();
     let path = if path.is_empty() { "/".to_string() } else { path };
     let verb = if call.handshake.is_some() { "WS" } else { call.method.as_str() };
+    // À la lecture, chaque côté de « → » se traduit (`i18n`) : la requête reste telle quelle, son résultat change.
     let summary = format!("{verb} {path} → {outcome}");
     let detail =
         json!({ "requester": requester.1, "requesterKind": requester.0, "durationMs": duration, "status": status });
@@ -2227,14 +2235,14 @@ pub(crate) async fn grant_call(state: &Arc<AppState>, args: &Value, method: Opti
         .map(|resolved| canonical_url(&resolved.base_url, true))
         .collect();
     // Le libellé n’est pas dans l’empreinte validée : la question montre aussi l’identifiant et l’adresse validés.
-    let label = format!("le client {} (« {} », {})", def.label, client.id, addresses.join(", "));
+    let label = crate::i18n::tr(&format!("le client {} (« {} », {})", def.label, client.id, addresses.join(", ")));
     // Le client d’une dépendance a été annoncé à l’installation ou déclaré dans `requires` : pas de question.
     let through_dependency = dependency_reference(&name).is_some() && !borrowed;
     let allowed =
         if through_dependency { Ok(()) } else { permissions::ensure(state, &subject, &resource, &label).await };
     if let Err(error) = allowed {
         // Un refus est une tentative d’accès : elle doit se retrouver au journal comme une requête.
-        journal(state, &space, &client, &call, requester, started, (None, "accès refusé".to_string()));
+        journal(state, &space, &client, &call, requester, started, (None, crate::i18n::fr("accès refusé").to_string()));
         return Err(error);
     }
     Ok(Granted { space, subject, client, call })
@@ -2282,7 +2290,7 @@ async fn frame_request(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         });
         if let Some(cached) = kept {
             let status = cached.get("status").and_then(Value::as_u64);
-            journal(state, space, client, call, requester, started, (status, "réponse en cache".to_string()));
+            journal(state, space, client, call, requester, started, (status, crate::i18n::fr("réponse en cache").to_string()));
             return Ok(cached);
         }
     }
@@ -2311,7 +2319,7 @@ async fn frame_request(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         let outcome = match source {
             crate::client_reads::Source::Fetched => outcome_of(&result),
             crate::client_reads::Source::Joined => {
-                (outcome_of(&result).0, "réponse partagée (même lecture en cours)".to_string())
+                (outcome_of(&result).0, crate::i18n::fr("réponse partagée (même lecture en cours)").to_string())
             }
         };
         journal(state, space, client, call, requester, started, outcome);
@@ -3036,10 +3044,12 @@ async fn test_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let result = perform(state, &client, &call).await;
     journal(state, &space, &client, &call, ("settings", "Réglages"), started, outcome_of(&result));
     let duration = started.elapsed().as_millis() as u64;
-    let outcome = test_outcome(result, &path, duration);
+    let mut outcome = test_outcome(result, &path, duration);
     // Le parcours de configuration d’un module ne le dit prêt qu’après un test réussi de l’instance.
-    record_test(state, &space, &client, outcome["ok"] == json!(true), outcome["message"].as_str().unwrap_or_default())?;
+    record_test(state, &space, &client, &outcome)?;
     state.emit("clients:changed", json!({ "client": client.id }));
+    let message = crate::i18n::translate(outcome["message"].as_str().unwrap_or_default());
+    outcome["message"] = json!(message);
     Ok(outcome)
 }
 
@@ -3076,14 +3086,14 @@ fn test_outcome(result: AppResult<Value>, path: &str, duration: u64) -> Value {
                 _ => json!("error"),
             };
             let message = match status {
-                200..=399 => format!("Le service répond ({status})."),
-                401 | 403 => format!("Le service refuse l’authentification ({status})."),
+                200..=399 => crate::i18n::fr(format!("Le service répond ({status}).")),
+                401 | 403 => crate::i18n::fr(format!("Le service refuse l’authentification ({status}).")),
                 // La racine d’une API est souvent vide : le service est joignable, mais rien n’a été vérifié.
-                404 | 405 if path.is_empty() => format!(
+                404 | 405 if path.is_empty() => crate::i18n::fr(format!(
                     "Le service est joignable mais n’a rien à la racine ({status}). Indiquer un chemin de test, \
                      par exemple /me, pour vérifier aussi l’authentification."
-                ),
-                _ => format!("Le service répond par une erreur ({status})."),
+                )),
+                _ => crate::i18n::fr(format!("Le service répond par une erreur ({status}).")),
             };
             json!({ "ok": status < 400, "status": status, "durationMs": duration, "message": message, "reason": reason })
         }
@@ -3528,6 +3538,10 @@ mod tests {
             .await;
         let tested = invoke(&state, "clients.test", json!({ "id": "garde" })).await.unwrap();
         assert_eq!((tested["ok"].clone(), tested["reason"].clone()), (json!(false), json!("refused")), "{tested}");
+        // La raison est gardée avec le test : l’écran la lit sans dépendre de la langue du message.
+        let listed = invoke(&state, "clients.list", json!({})).await.unwrap();
+        let garde = listed["clients"].as_array().unwrap().iter().find(|client| client["id"] == "garde").unwrap().clone();
+        assert_eq!(garde["instances"][0]["lastTest"]["reason"], json!("refused"), "{garde}");
 
         // Une adresse qui répond, même par une erreur, est joignable ; une adresse fermée ne l’est pas.
         let answered = invoke(&state, "clients.probe", json!({ "url": format!("{base}/rien") })).await.unwrap();

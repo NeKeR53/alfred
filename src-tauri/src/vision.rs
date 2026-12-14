@@ -63,7 +63,7 @@ pub const LEVELS: [Level; 3] = [
         bytes: 2_497_281_664 + 836_180_256,
         license: "Apache 2.0",
         non_commercial: false,
-        summary: "Le plus récent : lit bien le texte, les schémas et les captures d’écran.",
+        summary: crate::i18n::fr("Le plus récent : lit bien le texte, les schémas et les captures d’écran."),
     },
     Level {
         id: "qwen2.5-vl-7b",
@@ -79,7 +79,7 @@ pub const LEVELS: [Level; 3] = [
         bytes: 4_683_072_032 + 1_354_162_912,
         license: "Apache 2.0",
         non_commercial: false,
-        summary: "Plus gros et plus lent ; demande 8 Go de mémoire libre.",
+        summary: crate::i18n::fr("Plus gros et plus lent ; demande 8 Go de mémoire libre."),
     },
     Level {
         id: "qwen2.5-vl-3b",
@@ -95,7 +95,7 @@ pub const LEVELS: [Level; 3] = [
         bytes: 1_929_901_056 + 1_338_428_128,
         license: "Qwen Research (usage non commercial)",
         non_commercial: true,
-        summary: "Le plus léger. Sa licence interdit l’usage commercial.",
+        summary: crate::i18n::fr("Le plus léger. Sa licence interdit l’usage commercial."),
     },
 ];
 

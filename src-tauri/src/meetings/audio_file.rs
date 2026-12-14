@@ -17,7 +17,7 @@ pub fn spec(channels: u16) -> hound::WavSpec {
 }
 
 pub fn create(path: &Path, channels: u16) -> Result<Writer, String> {
-    hound::WavWriter::create(path, spec(channels)).map_err(|error| format!("écriture du son impossible : {error}"))
+    hound::WavWriter::create(path, spec(channels)).map_err(|error| crate::i18n::fr(format!("écriture du son impossible : {error}")))
 }
 
 pub fn to_i16(sample: f32) -> i16 {
@@ -26,7 +26,7 @@ pub fn to_i16(sample: f32) -> i16 {
 
 /// Lit les échantillons `[start, end)` d’un WAV mono 16 bits écrit par Alfred (même en cours d’écriture).
 pub fn read_range(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String> {
-    let mut file = File::open(path).map_err(|error| format!("lecture du son impossible : {error}"))?;
+    let mut file = File::open(path).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
     let available = file.metadata().map(|meta| meta.len().saturating_sub(HEADER) / 2).unwrap_or(0);
     let end = end.min(available);
     if end <= start {
@@ -34,7 +34,7 @@ pub fn read_range(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String>
     }
     file.seek(SeekFrom::Start(HEADER + start * 2)).map_err(|error| error.to_string())?;
     let mut bytes = vec![0u8; ((end - start) * 2) as usize];
-    file.read_exact(&mut bytes).map_err(|error| format!("lecture du son impossible : {error}"))?;
+    file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
     Ok(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect())
 }
 
@@ -57,7 +57,7 @@ pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, 
     while left > 0 {
         let take = left.min(4_096);
         bytes.resize((take * frame_bytes) as usize, 0);
-        file.read_exact(&mut bytes).map_err(|error| format!("lecture du son impossible : {error}"))?;
+        file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
         for image in bytes.chunks_exact(frame_bytes as usize) {
             let (mut mic, mut system) = (0f32, 0f32);
             for pair in image.chunks_exact(4) {
@@ -112,7 +112,7 @@ pub fn rebuild_voices(tracks: &Path, output: &Path) -> Result<(u64, u64), String
         Ok(()) => Ok((gate.blocks, gate.gated)),
         Err(error) => {
             let _ = std::fs::remove_file(&partial);
-            Err(format!("son des voix non refait : {error}"))
+            Err(crate::i18n::fr(format!("son des voix non refait : {error}")))
         }
     }
 }
@@ -141,13 +141,13 @@ pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool)
     }
     let probed = symphonia::default::get_probe()
         .format(&hint, stream, &FormatOptions::default(), &MetadataOptions::default())
-        .map_err(|error| format!("format non reconnu ({error}) : wav, mp3, m4a, mp4, flac ou ogg"))?;
+        .map_err(|error| crate::i18n::fr(format!("format non reconnu ({error}) : wav, mp3, m4a, mp4, flac ou ogg")))?;
     let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
         .find(|track| track.codec_params.codec != CODEC_TYPE_NULL && track.codec_params.sample_rate.is_some())
-        .ok_or("aucune piste audio dans ce fichier")?;
+        .ok_or(crate::i18n::fr("aucune piste audio dans ce fichier"))?;
     let track_id = track.id;
     let rate = track.codec_params.sample_rate.unwrap_or(SAMPLE_RATE);
     let mut decoder = symphonia::default::get_codecs()
@@ -172,7 +172,7 @@ pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool)
             Ok(decoded) => decoded,
             // Un paquet abîmé est sauté, comme le ferait un lecteur.
             Err(Error::DecodeError(_)) => continue,
-            Err(error) => return Err(format!("décodage impossible : {error}")),
+            Err(error) => return Err(crate::i18n::fr(format!("décodage impossible : {error}"))),
         };
         let channels = decoded.spec().channels.count();
         let buffer = buffer.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, *decoded.spec()));
@@ -189,12 +189,12 @@ pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool)
         }
         total += resampled.len() as u64;
         if !each(&resampled) {
-            return Err("import annulé".into());
+            return Err(crate::i18n::fr("import annulé").into());
         }
     }
     writer.finalize().map_err(|error| error.to_string())?;
     if total == 0 {
-        return Err("le fichier ne contient pas de son".into());
+        return Err(crate::i18n::fr("le fichier ne contient pas de son").into());
     }
     Ok(total)
 }

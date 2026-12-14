@@ -176,7 +176,7 @@ async fn token_attempt(
         let reason = field("error_description")
             .or(field("error"))
             .map(|reason| clients::redact(reason, secrets))
-            .unwrap_or_else(|| format!("réponse {}", status.as_u16()));
+            .unwrap_or_else(|| crate::i18n::fr(format!("réponse {}", status.as_u16())));
         return Err(AppError::with_detail(
             format!("Le serveur de jetons a refusé la demande : {reason}."),
             json!({ "oauthError": field("error"), "status": status.as_u16() }),
@@ -406,7 +406,7 @@ fn escape(text: &str) -> String {
 fn page(status: StatusCode, title: &str, message: &str) -> Response {
     let html = format!(
         r#"<!doctype html>
-<html lang="fr">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -421,8 +421,9 @@ fn page(status: StatusCode, title: &str, message: &str) -> Response {
 </head>
 <body><main><h1>{title}</h1><p>{message}</p></main></body>
 </html>"#,
-        title = escape(title),
-        message = escape(message),
+        lang = crate::i18n::locale(),
+        title = escape(&crate::i18n::tr(title)),
+        message = escape(&crate::i18n::translate(message)),
     );
     let mut response = Response::new(html.into());
     *response.status_mut() = status;
@@ -444,8 +445,8 @@ pub async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<H
     let Some(flow) = flow else {
         return page(
             StatusCode::BAD_REQUEST,
-            "Connexion impossible",
-            "Cette demande de connexion est inconnue, déjà utilisée ou a expiré (10 minutes). Relancez la connexion depuis Alfred.",
+            crate::i18n::fr("Connexion impossible"),
+            crate::i18n::fr("Cette demande de connexion est inconnue, déjà utilisée ou a expiré (10 minutes). Relancez la connexion depuis Alfred."),
         );
     };
     match exchange(&flow, &params).await {
@@ -459,19 +460,19 @@ pub async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<H
             });
             page(
                 StatusCode::OK,
-                "Connexion réussie",
-                &format!(
+                crate::i18n::fr("Connexion réussie"),
+                &crate::i18n::fr(format!(
                     "Le client « {} » est connecté. Vous pouvez fermer cet onglet et revenir dans Alfred.",
                     flow.label
-                ),
+                )),
             )
         }
         Err(error) => {
             state.emit(
                 "clients:changed",
-                json!({ "client": flow.client, "instance": flow.instance, "connected": false, "error": error.message }),
+                json!({ "client": flow.client, "instance": flow.instance, "connected": false, "error": crate::i18n::translate(&error.message) }),
             );
-            page(StatusCode::BAD_REQUEST, "Connexion impossible", &error.message)
+            page(StatusCode::BAD_REQUEST, crate::i18n::fr("Connexion impossible"), &error.message)
         }
     }
 }

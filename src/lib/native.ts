@@ -93,7 +93,7 @@ export async function invoke<Result = unknown>(command: string, args: Record<str
       body: JSON.stringify({ command, args }),
     });
   } catch {
-    throw new AlfredError({ message: "Le backend d’Alfred ne répond pas. Lancer « pnpm tauri dev »." });
+    throw new AlfredError({ message: messages().shell.page.backendUnreachable });
   }
   const body = (await response.json()) as { ok?: Result; error?: NativeError };
   if (body.error) throw new AlfredError(body.error);
@@ -112,7 +112,7 @@ export interface PageWindowOptions {
 }
 
 export async function openPageWindow(reference: string, options: PageWindowOptions = {}): Promise<void> {
-  if (!inTauri) throw new AlfredError({ message: "Les fenêtres de page ne s’ouvrent que dans l’application Alfred." });
+  if (!inTauri) throw new AlfredError({ message: messages().shell.page.pageWindowsAppOnly });
   const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
   try {
     await tauriInvoke("alfred_open_window", {

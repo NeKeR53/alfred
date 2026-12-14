@@ -86,7 +86,7 @@ fn gcd(a: u32, b: u32) -> u32 {
 
 /// Un fichier WAV (PCM ou flottant, tout taux, toutes voies), en mono à `rate`.
 pub fn read_wav(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
-    let failed = |error: hound::Error| format!("l'enregistrement à cloner n'est pas un fichier WAV lisible ({error})");
+    let failed = |error: hound::Error| crate::i18n::fr(format!("l'enregistrement à cloner n'est pas un fichier WAV lisible ({error})"));
     let mut reader = hound::WavReader::open(path).map_err(failed)?;
     let spec = reader.spec();
     let samples: Vec<f32> = match spec.sample_format {

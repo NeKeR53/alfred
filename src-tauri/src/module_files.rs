@@ -262,30 +262,30 @@ pub fn import_dropped(space: &Space, module: &str, paths: &[String], accept: Opt
     for path in paths {
         let path = Path::new(path);
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
-        let refuse = |reason: String| Refused { name: name.clone(), reason };
+        let refuse = |reason: String| Refused { name: name.clone(), reason: crate::i18n::translate(&reason) };
         let metadata = match std::fs::metadata(path) {
             Ok(metadata) => metadata,
             Err(_) => {
-                dropped.refused.push(refuse("introuvable sur le disque".into()));
+                dropped.refused.push(refuse(crate::i18n::fr("introuvable sur le disque").into()));
                 continue;
             }
         };
         if metadata.is_dir() {
-            dropped.refused.push(refuse("c’est un dossier : déposez les fichiers qu’il contient".into()));
+            dropped.refused.push(refuse(crate::i18n::fr("c’est un dossier : déposez les fichiers qu’il contient").into()));
             continue;
         }
         if !metadata.is_file() {
-            dropped.refused.push(refuse("ce n’est pas un fichier".into()));
+            dropped.refused.push(refuse(crate::i18n::fr("ce n’est pas un fichier").into()));
             continue;
         }
         let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         if !extensions.is_empty() && !extensions.contains(&extension) {
             let names: Vec<String> = extensions.iter().map(|item| item.to_ascii_uppercase()).collect();
-            dropped.refused.push(refuse(format!("cette page n’accepte que les fichiers {}", names.join(", "))));
+            dropped.refused.push(refuse(crate::i18n::fr(format!("cette page n’accepte que les fichiers {}", names.join(", ")))));
             continue;
         }
         if metadata.len() as usize > MAX_SIZE {
-            dropped.refused.push(refuse(format!("plus de {} Mo", MAX_SIZE / 1024 / 1024)));
+            dropped.refused.push(refuse(crate::i18n::fr(format!("plus de {} Mo", MAX_SIZE / 1024 / 1024))));
             continue;
         }
         match std::fs::read(path).map_err(AppError::from).and_then(|bytes| save(space, module, &name, None, &bytes)) {

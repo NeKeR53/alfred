@@ -158,13 +158,13 @@ impl AudioSource for CpalSource {
             Ok(Err(error)) => Err(error),
             // Le thread reste bloqué dans CoreAudio ; s'il finit par ouvrir le flux, il le
             // referme aussitôt, puisque `stop_tx` est lâché ici.
-            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(VoiceError::Capture(format!(
+            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(VoiceError::Capture(crate::i18n::fr(format!(
                 "le micro ne répond pas après {} s (permission micro de macOS refusée ou \
                  en attente ?)",
                 START_TIMEOUT.as_secs()
-            ))),
+            )))),
             Err(std_mpsc::RecvTimeoutError::Disconnected) => Err(VoiceError::Capture(
-                "le thread de capture s'est arrêté".into(),
+                crate::i18n::fr("le thread de capture s'est arrêté").into(),
             )),
         }
     }
@@ -183,7 +183,7 @@ fn open_default_input(sink: CaptureSink) -> Result<cpal::Stream, VoiceError> {
     let capture_error = |error: cpal::Error| VoiceError::Capture(error.to_string());
     let device = cpal::default_host()
         .default_input_device()
-        .ok_or_else(|| VoiceError::Capture("aucun périphérique d'entrée".into()))?;
+        .ok_or_else(|| VoiceError::Capture(crate::i18n::fr("aucun périphérique d'entrée").into()))?;
     let supported = device.default_input_config().map_err(capture_error)?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
@@ -193,9 +193,9 @@ fn open_default_input(sink: CaptureSink) -> Result<cpal::Stream, VoiceError> {
         SampleFormat::I32 => build::<i32>(&device, &config, sink),
         SampleFormat::U16 => build::<u16>(&device, &config, sink),
         other => {
-            return Err(VoiceError::Capture(format!(
+            return Err(VoiceError::Capture(crate::i18n::fr(format!(
                 "format d'échantillon non géré : {other}"
-            )));
+            ))));
         }
     }
     .map_err(capture_error)?;

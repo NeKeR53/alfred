@@ -265,7 +265,7 @@ async fn run(
     };
     set_requested(&space, &schedule, next);
     let duration = Some(started.elapsed().as_millis() as u64);
-    let summary = format!("{} → fonction {reference}", if manual { "exécution manuelle" } else { "planification" });
+    let summary = crate::i18n::fr(format!("{} → fonction {reference}", if manual { crate::i18n::fr("exécution manuelle") } else { crate::i18n::fr("planification") }));
     match &result {
         Ok(_) => {
             record(state, &space, &schedule, "ok", None, false);
@@ -402,10 +402,11 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
                 "running": is_running(&key, &schedule),
                 "lastRunAt": run_state.last_run_at,
                 "lastStatus": run_state.last_status,
-                "lastError": run_state.last_error,
+                // Enregistrée en français ; montrée dans la langue de l’utilisateur.
+                "lastError": run_state.last_error.as_deref().map(crate::i18n::translate),
                 "nextRunAt": next,
                 "functionExists": function_exists(&space, &manifest, &declaration.function),
-                "problem": trigger.err().map(|error| error.message),
+                "problem": trigger.err().map(|error| crate::i18n::translate(&error.message)),
             }));
         }
     }

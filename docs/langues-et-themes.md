@@ -68,7 +68,8 @@ propres libellés.
 
 Les messages que le cœur montre à l’utilisateur (erreurs surtout) s’écrivent en français dans le code, comme avant :
 `AppError::new(format!("Le module « {id} » est introuvable."))`. Un texte montré hors d’une erreur (état d’une page,
-notification) passe par `crate::i18n::tr(…)`.
+notification) passe par `crate::i18n::tr(…)`. Un texte qui doit rester français à l’écriture (gardé sur le disque,
+ou traduit plus loin) se marque par `crate::i18n::fr(…)` : il est relevé, mais pas traduit sur place.
 
 - `src-tauri/locales/fr.json` : la liste de ces textes, relevée dans le code. Un `{}` sans nom devient `{0}`, `{1}`…
 - `src-tauri/locales/<langue>.json` : pour chaque texte français, sa traduction, avec les mêmes valeurs entre
@@ -77,6 +78,12 @@ notification) passe par `crate::i18n::tr(…)`.
   ou par `tr`. Dans le cœur (journaux, tests), le message reste en français. Un message composé est reconnu à son
   gabarit ; une valeur qui est elle-même un message connu (une erreur imbriquée) est traduite aussi. Un texte absent
   d’une langue reste en français.
+- Un texte gardé sur le disque (journal des automatisations, des webhooks, des relevés planifiés, des fonctions,
+  résultat d’un test de client, avis d’une réunion) est écrit en français et traduit à la lecture : `translate` sur
+  le texte, ou `translate_fields(valeur, &["label", "message", …])` sur une réponse entière. Un résumé « A → B » se
+  traduit côté par côté.
+- Une erreur que l’interface doit reconnaître porte un code stable dans `detail.code` (par exemple `notASpace` pour
+  `space.open`), jamais son texte. Le dernier test d’un client donne sa raison (`lastTest.reason`).
 - La langue est celle de l’interface (`appearance.locale`) : lue au démarrage du cœur, changée par `settings.set`.
 
 Après avoir ajouté ou changé un message dans le code :
@@ -108,8 +115,9 @@ sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichie
 ### Un thème prêt pour tout le monde
 
 Les thèmes prêts viennent de socle-ui (`SOCLE_THEMES`). Pour en ajouter un : l’ajouter dans socle-ui, publier, monter
-`SOCLE_UI_REF`. Puis donner son nom traduit dans `appearance.themeNames` de chaque langue d’Alfred : `locales.test.ts`
-oblige les cinq langues à avoir les mêmes clés. Sans nom traduit, Alfred affiche le libellé de socle-ui.
+`SOCLE_UI_REF`. Son nom traduit vient de socle-ui (`themePresetNames` de ses messages) : Alfred le montre par
+`themeDisplayName(theme, socleMessages(locale))` dans Réglages › Apparence, la liste des thèmes, l’éditeur et la palette
+(« Thème : … »). Un thème de l’utilisateur garde son `label`.
 
 ## Ce qui reste en français
 
@@ -128,23 +136,26 @@ français est listé ci-dessous.
   d’équipe, coffre des secrets.
 - Moniteur de performance.
 - Textes du cœur Rust montrés à l’utilisateur : messages d’erreur (`AppError`), erreurs des tâches de fond et des tests
-  de relevés, libellés d’état des modules, messages d’attente du menu (1 007 textes).
+  de relevés, libellés d’état des modules, messages d’attente du menu, clients, coffre, OAuth, fichiers de modèles,
+  marketplaces, automatisations, voix, réunions (1 351 textes).
 - Dates et nombres de toute l’application : ils suivent la langue choisie.
 
 ### Encore en français
 
 - Les données de l’espace : noms des modules, des pages et des sections, pages de réglages d’un module
   (« Préférences du suivi »). Elles appartiennent à l’espace, pas à Alfred.
-- Libellés renvoyés par le cœur hors des erreurs : libellés des clients (`clients.rs`), sessions (`sessions.rs`), coffre
-  (`vault.rs`), zones du menu, OAuth, fichiers de modèles (`model_files.rs`), une partie de `marketplace.rs` et de
-  `automations.rs`. Pour les traduire : les passer par `crate::i18n::tr`, puis `node scripts/rust-messages.mjs`.
-- Erreurs gardées sur le disque, sauf celles des tâches de fond : journal des automatisations, des webhooks et des
-  relevés planifiés. Elles sont écrites en français et relues telles quelles.
-- Valeurs insérées dans un texte traduit quand elles sont elles-mêmes des mots français (`{kind}`, `{what}`).
-- Deux écrans reconnaissent une erreur du cœur à son texte français : « Quel espace ouvrir ? » (`SpaceChoice.tsx`,
-  « n’est plus un espace de travail ») et la configuration d’un module (`SetupFlow`, résultat du dernier test). Dans une
-  autre langue, ils montrent le message traduit du cœur au lieu de leur propre message.
-- Éditeur de thème de socle-ui : les noms des thèmes prêts sous les pastilles de couleur (« Neutre », « Forêt »…).
-  À corriger dans socle-ui.
+- Les noms par défaut d’Alfred sont traduits à l’affichage (« Réunion du … », « Import … ») ; un nom changé par
+  l’utilisateur ne l’est pas.
+- Un ancien test de client, gardé avant l’ajout de sa raison, n’est reconnu que par son code HTTP (401, 403, 404,
+  405) ; sinon la configuration montre un échec générique. Le test suivant donne la raison.
+- La liste insérée dans « « {} » demande … » (accès demandés par une page) n’est traduite qu’en partie : les noms des
+  éléments restent ceux de l’espace.
+- Voix : les noms propres des modèles et des voix (Parakeet, Whisper, Kokoro, voix du système) ; le texte de
+  l’enregistrement de la voix d’Alfred (`ALFRED_REFERENCE_TEXT`), qui doit rester celui de l’enregistrement. La phrase
+  d’essai, elle, est dans chaque langue.
+- Messages pour les auteurs de pages et de fonctions (`frameBridge.ts`, SDK) : ce sont des messages pour les
+  développeurs. Les messages du transport vus par l’utilisateur (cœur injoignable, fenêtre de page hors de
+  l’application) et les libellés TLS de `git_network.rs` sont traduits.
 - Volontairement en français : journaux techniques, messages pour les développeurs, textes envoyés à l’agent
-  (`agent_tools.rs`, `design_lint.rs`, délégation, mode code).
+  (`agent_*.rs`, `design_lint.rs`, `page_review`, `page_brief`, `docs.rs`, consignes de `skills.rs`, délégation, mode
+  code), `detail` technique d’une erreur.

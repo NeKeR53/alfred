@@ -592,7 +592,7 @@ pub fn switch(repo: &Repo, branch: &str, create: bool, start: Option<&str>) -> A
     if let Some(start) = start {
         args.push(revision(start)?);
     }
-    repo.run(&args).map(|_| ()).map_err(|error| explain_local(error, "changement de branche"))
+    repo.run(&args).map(|_| ()).map_err(|error| explain_local(error, crate::i18n::fr("changement de branche")))
 }
 
 /// Crée un tag : annoté avec `message`, léger sinon.
@@ -609,7 +609,7 @@ pub fn create_tag(repo: &Repo, name: &str, rev: Option<&str>, message: Option<&s
     if let Some(rev) = rev {
         args.push(revision(rev)?);
     }
-    repo.run(&args).map(|_| ()).map_err(|error| explain_local(error, "création du tag"))
+    repo.run(&args).map(|_| ()).map_err(|error| explain_local(error, crate::i18n::fr("création du tag")))
 }
 
 pub fn fetch(repo: &Repo, remote: Option<&str>) -> AppResult<()> {
@@ -642,7 +642,7 @@ pub fn pull(repo: &Repo, rebase: bool) -> AppResult<()> {
     } else {
         args.extend(["pull", "--ff-only", "--quiet"]);
     }
-    match repo.remote("mise à jour", &args) {
+    match repo.remote(crate::i18n::fr("mise à jour"), &args) {
         Ok(_) => Ok(()),
         Err(error) => {
             let stderr = crate::marketplace::stderr_of(&error).to_lowercase();
@@ -684,7 +684,7 @@ pub fn push(repo: &Repo, query: &PushQuery) -> AppResult<Value> {
         let tag = ref_name(repo, tag, "tag")?;
         let remote = remote_name(query.remote.as_deref().unwrap_or("origin"))?;
         let spec = format!("refs/tags/{tag}");
-        repo.remote("envoi du tag", &["push", "--quiet", "--no-verify", remote, &spec])?;
+        repo.remote(crate::i18n::fr("envoi du tag"), &["push", "--quiet", "--no-verify", remote, &spec])?;
         return Ok(json!({ "remote": remote, "tag": tag }));
     }
     let branch = match &query.branch {
@@ -753,15 +753,15 @@ fn explain_local(error: AppError, action: &str) -> AppError {
     let stderr = crate::marketplace::stderr_of(&error);
     let lower = stderr.to_lowercase();
     let message = if lower.contains("would be overwritten") || lower.contains("local changes") {
-        format!("Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit.")
+        crate::i18n::fr(format!("Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit."))
     } else if lower.contains("already exists") {
-        format!("Ce nom existe déjà ({action}).")
+        crate::i18n::fr(format!("Ce nom existe déjà ({action})."))
     } else if lower.contains("invalid reference") || lower.contains("did not match") || lower.contains("not a valid") {
-        format!("Branche ou révision introuvable ({action}).")
+        crate::i18n::fr(format!("Branche ou révision introuvable ({action})."))
     } else if lower.contains(".lock") {
-        format!("Un autre programme travaille sur ce dépôt ({action}) : réessayez dans un instant.")
+        crate::i18n::fr(format!("Un autre programme travaille sur ce dépôt ({action}) : réessayez dans un instant."))
     } else if lower.contains("unmerged") || lower.contains("conflict") {
-        format!("Le dépôt a des conflits non résolus ({action}) : résolvez-les dans votre éditeur.")
+        crate::i18n::fr(format!("Le dépôt a des conflits non résolus ({action}) : résolvez-les dans votre éditeur."))
     } else {
         return error;
     };
@@ -882,7 +882,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             if journaled(command) {
                 let action = command.trim_start_matches("frame.git.");
                 let repo = args.get("repo").and_then(Value::as_str).unwrap_or_default();
-                let summary = format!("git {action} dans {}{}{repo}", folder.label, if repo.is_empty() { "" } else { "/" });
+                let summary = crate::i18n::fr(format!("git {action} dans {}{}{repo}", folder.label, if repo.is_empty() { "" } else { "/" }));
                 let duration = Some(started.elapsed().as_millis() as u64);
                 match &result {
                     Ok(_) => crate::functions::journal(state, "git", &subject.reference, true, duration, &summary, None),

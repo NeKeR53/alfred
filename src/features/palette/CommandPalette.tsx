@@ -28,7 +28,9 @@ import {
   SOCLE_LOCALES,
   SOCLE_THEMES,
   CommandPalette as SoclePalette,
+  socleMessages,
   TextArea,
+  themeDisplayName,
   useSocle,
 } from "socle-ui";
 import { create } from "zustand";
@@ -46,7 +48,6 @@ import { conversationLabel, delegateRole } from "../agent/conversationTree";
 import { listedConversations } from "../agent/pageOrigin";
 import { useAgents } from "../agent/store";
 import { buildSettingsTabs, openSettings } from "../settings/tabs";
-import { themeLabel } from "../space/AppearanceSettings";
 
 interface PaletteState {
   open: boolean;
@@ -388,7 +389,7 @@ function OpenPalette() {
           .filter((candidate) => candidate.name !== themeName)
           .map((candidate) => ({
             id: `apparence:thème:${candidate.name}`,
-            label: t.palette.theme(themeLabel(t, candidate)),
+            label: t.palette.theme(themeDisplayName(candidate, socleMessages(locale))),
             icon: icon16(Palette),
             onAction: () => void appearance().setThemeName(candidate.name),
           })),

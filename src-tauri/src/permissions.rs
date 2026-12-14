@@ -93,7 +93,7 @@ pub async fn ensure(state: &Arc<AppState>, subject: &Subject, resource: &str, la
     let answer = state
         .ask_ui(
             "permission:ask",
-            json!({ "subject": subject, "resource": resource, "label": label }),
+            json!({ "subject": subject, "resource": resource, "label": crate::i18n::translate(label) }),
             Duration::from_secs(300),
         )
         .await;

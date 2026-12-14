@@ -136,7 +136,8 @@ export interface ClientInstanceItem extends ClientInstanceConfig {
   effectiveUrl: string | null;
   authType: AuthType | null;
   /** Dernier test du compte dans son état actuel ; `null` s’il n’a pas été testé depuis sa modification. */
-  lastTest?: { ok: boolean; message: string; testedAt: string } | null;
+  /** `reason` : la raison d’un échec en un mot, quelle que soit la langue ; absente pour un test ancien. */
+  lastTest?: { ok: boolean; message: string; reason?: FailureReason | null; testedAt: string } | null;
 }
 
 export interface ClientItem extends ClientConfig {

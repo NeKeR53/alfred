@@ -126,10 +126,14 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let existing: Option<bool> = opt_arg(&args, "existing")?;
             let path = PathBuf::from(path);
             if existing == Some(true) && !path.join(crate::space::SPACE_FILE).is_file() {
-                return Err(AppError::new(format!(
-                    "Le dossier {} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.",
-                    path.display()
-                )));
+                // `code` : l’écran reconnaît ce cas sans lire le texte, traduit.
+                return Err(AppError::with_detail(
+                    format!(
+                        "Le dossier {} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.",
+                        path.display()
+                    ),
+                    json!({ "code": "notASpace" }),
+                ));
             }
             open_space(&state, &path, name.as_deref())?;
             ui_snapshot(&state, &state.space()?)
@@ -208,8 +212,8 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let space = state.space()?;
             Ok(match crate::blocking::run(|| crate::space_snapshots::take(&space.root)) {
                 Ok(Some(tree)) => json!({ "tree": tree }),
-                Ok(None) => json!({ "tree": null, "reason": crate::space_snapshots::NO_GIT }),
-                Err(error) => json!({ "tree": null, "reason": format!("Ce tour ne pourra pas être annulé : {}", error.message) }),
+                Ok(None) => json!({ "tree": null, "reason": crate::i18n::tr(crate::space_snapshots::NO_GIT) }),
+                Err(error) => json!({ "tree": null, "reason": crate::i18n::tr(&format!("Ce tour ne pourra pas être annulé : {}", error.message)) }),
             })
         }
         // Photo de fin de tour et fichiers changés depuis celle du début.
@@ -335,34 +339,34 @@ pub fn menu_command(space: &Space, command: &str, args: &Value) -> AppResult<(St
             let tabs: Vec<NewTab> = arg(args, "tabs")?;
             let label: Option<String> = opt_arg(args, "label")?;
             let id = space.add_menu_page(&section, tabs, label.clone(), opt_arg(args, "icon")?)?;
-            Ok((format!("Page {} ajoutée", label.unwrap_or_else(|| id.clone())), Some(id)))
+            Ok((crate::i18n::fr(format!("Page {} ajoutée", label.unwrap_or_else(|| id.clone()))), Some(id)))
         }
         "space.menu.addTab" => {
             let page: String = arg(args, "page")?;
             let tab: NewTab = arg(args, "tab")?;
             let id = space.add_menu_tab(&page, tab)?;
-            Ok((format!("Onglet {id} ajouté à la page {page}"), Some(id)))
+            Ok((crate::i18n::fr(format!("Onglet {id} ajouté à la page {page}")), Some(id)))
         }
         "space.menu.configure" => {
             let target: String = arg(args, "target")?;
             space.configure_menu_item(&target, opt_arg(args, "label")?, opt_arg(args, "icon")?, opt_arg(args, "accounts")?)?;
-            Ok((format!("Page {target} modifiée"), None))
+            Ok((crate::i18n::fr(format!("Page {target} modifiée")), None))
         }
         "space.menu.remove" => {
             let target: String = arg(args, "target")?;
             space.remove_menu_item(&target)?;
-            Ok((format!("Page {target} retirée du menu"), None))
+            Ok((crate::i18n::fr(format!("Page {target} retirée du menu")), None))
         }
         "space.menu.move" => {
             let target: String = arg(args, "target")?;
             space.move_menu_item(&target, arg(args, "delta")?)?;
-            Ok((format!("Page {target} déplacée"), None))
+            Ok((crate::i18n::fr(format!("Page {target} déplacée")), None))
         }
         "space.menu.moveTab" => {
             let tab: String = arg(args, "tab")?;
             let to: String = arg(args, "to")?;
             space.move_menu_tab(&tab, &to)?;
-            Ok((format!("Onglet {tab} déplacé vers {to}"), None))
+            Ok((crate::i18n::fr(format!("Onglet {tab} déplacé vers {to}")), None))
         }
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }

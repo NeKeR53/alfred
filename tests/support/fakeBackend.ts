@@ -179,7 +179,12 @@ export class FakeBackend {
       const { command, args } = JSON.parse(String(init?.body)) as { command: string; args: Json };
       const body = await this.invoke(command, args ?? {}).then(
         (ok) => ({ ok: ok ?? null }),
-        (error: unknown) => ({ error: { message: error instanceof Error ? error.message : String(error) } }),
+        (error: unknown) => ({
+          error: {
+            message: error instanceof Error ? error.message : String(error),
+            detail: (error as { detail?: unknown } | null)?.detail,
+          },
+        }),
       );
       return { json: async () => body } as Response;
     }) as typeof fetch;
@@ -540,8 +545,12 @@ export class FakeBackend {
     "space.open": (args) => {
       const path = String(args.path);
       if (args.existing === true && !this.spaceFolders.has(path)) {
-        throw new Error(
-          `Le dossier ${path} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.`,
+        // Comme le cœur : le cas se reconnaît à `detail.code`, le texte suit la langue.
+        throw Object.assign(
+          new Error(
+            `Le dossier ${path} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.`,
+          ),
+          { detail: { code: "notASpace" } },
         );
       }
       this.spaceFolders.add(path);

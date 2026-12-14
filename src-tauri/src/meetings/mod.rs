@@ -300,7 +300,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 failures += 1;
                 log::warn!("Réunion {id} : morceau non transcrit ({error})");
                 if failures == 1 {
-                    add_notice(&state, &id, &format!("Des passages n’ont pas pu être transcrits : {error}."));
+                    add_notice(&state, &id, &crate::i18n::fr(format!("Des passages n’ont pas pu être transcrits : {error}.")));
                 }
             }
         }
@@ -318,7 +318,7 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     };
     set_status(&state, &id, "diarizing", None);
     if let Err(error) = run_diarization(&state, &id, &language, live).await {
-        add_notice(&state, &id, &format!("Voix non séparées : {}", error.message));
+        add_notice(&state, &id, &crate::i18n::fr(format!("Voix non séparées : {}", error.message)));
     }
     activity().busy.remove(&id);
     set_status(&state, &id, "ready", None);
@@ -637,7 +637,8 @@ fn new_id() -> String {
 }
 
 fn default_title(prefix: &str) -> String {
-    format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M"))
+    // Titre gardé tel quel : écrit dans la langue choisie au moment de l’enregistrement.
+    crate::i18n::tr(&format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M")))
 }
 
 /// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro est ouvert quand elle revient.
@@ -659,14 +660,14 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
         tokio::task::spawn_blocking(move || capture::open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
     }
     .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}.")))?;
-    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title("Réunion"));
+    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title(&crate::i18n::tr("Réunion")));
     {
         let db = db(state)?;
         store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &model })?;
         store::set_participants(&db, &id, participants)?;
         store::set_people(&db, &id, &people)?;
         if let Err(reason) = &opened.system {
-            store::set_notice(&db, &id, Some(&format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")))?;
+            store::set_notice(&db, &id, Some(&crate::i18n::fr(format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."))))?;
         }
     }
     let stop = Arc::new(AtomicBool::new(false));
@@ -821,7 +822,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend
     // alors du silence au lieu d’une erreur).
     if system.is_some() && total > SAMPLE_RATE * 60 && silent_system * 10 >= total * 9 {
-        add_notice(state, id, "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.");
+        add_notice(state, id, crate::i18n::fr("Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."));
     }
     result.and(finalized)
 }
@@ -845,7 +846,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
     let title = title
         .filter(|t| !t.trim().is_empty())
         .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
-        .unwrap_or_else(|| default_title("Import"));
+        .unwrap_or_else(|| default_title(&crate::i18n::tr("Import")));
     let model = transcription_model_id(state);
     store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &model })?;
     activity().busy.insert(id.clone(), 0.0);
@@ -1398,10 +1399,10 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
     let subject: Subject = arg(&args, "subject")?;
     let method = method.to_string();
     if READS.contains(&method.as_str()) {
-        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
+        crate::permissions::ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
     } else if WRITES.contains(&method.as_str()) {
-        crate::permissions::ensure(state, &subject, "meetings:read", "vos réunions").await?;
-        crate::permissions::ensure(state, &subject, "meetings:write", "enregistrer et modifier vos réunions").await?;
+        crate::permissions::ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
+        crate::permissions::ensure(state, &subject, "meetings:write", crate::i18n::fr("enregistrer et modifier vos réunions")).await?;
     } else {
         return Err(AppError::new(format!("Méthode inconnue : meetings.{method}")));
     }
@@ -1515,7 +1516,7 @@ pub fn start(state: Arc<AppState>) {
                     let duration = audio_file::samples(&audio_path(&state2, id)) * 1000 / SAMPLE_RATE;
                     store::set_duration(&db, id, duration)?;
                     store::set_status(&db, id, "ready", None)?;
-                    store::set_notice(&db, id, Some("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin."))?;
+                    store::set_notice(&db, id, Some(crate::i18n::fr("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin.")))?;
                 }
             }
             Ok(())

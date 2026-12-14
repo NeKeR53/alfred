@@ -89,13 +89,13 @@ impl Capability {
     /// Nom montré à l’utilisateur.
     pub fn label(self) -> &'static str {
         match self {
-            Capability::Embeddings => "Recherche par le sens",
-            Capability::Transcription => "Transcription de la parole",
-            Capability::Speech => "Voix d’Alfred",
-            Capability::Diarization => "Reconnaissance des locuteurs",
-            Capability::Ocr => "Lecture du texte des images",
-            Capability::Vision => "Compréhension des images",
-            Capability::Llm => "Modèle de langage",
+            Capability::Embeddings => crate::i18n::fr("Recherche par le sens"),
+            Capability::Transcription => crate::i18n::fr("Transcription de la parole"),
+            Capability::Speech => crate::i18n::fr("Voix d’Alfred"),
+            Capability::Diarization => crate::i18n::fr("Reconnaissance des locuteurs"),
+            Capability::Ocr => crate::i18n::fr("Lecture du texte des images"),
+            Capability::Vision => crate::i18n::fr("Compréhension des images"),
+            Capability::Llm => crate::i18n::fr("Modèle de langage"),
             Capability::Decisions => "Décisions",
         }
     }
@@ -196,7 +196,13 @@ const PASTED_PATHS: [&str; 6] =
 /// (`https://openrouter.ai/api/v1`, un proxy d’entreprise), moins un point d’appel collé par erreur.
 pub fn normalize_base_url(text: &str) -> Result<String, String> {
     let mut base = crate::model_files::normalize_endpoint(text)
-        .map_err(|message| message.replace("mettez le jeton dans son champ", "mettez la clé dans son champ"))?;
+        .map_err(|message| {
+            if message.ends_with("mettez le jeton dans son champ.") {
+                crate::i18n::fr("L’adresse ne doit pas contenir d’identifiant ni de mot de passe : mettez la clé dans son champ.").to_string()
+            } else {
+                message
+            }
+        })?;
     for suffix in PASTED_PATHS {
         if let Some(stripped) = base.strip_suffix(suffix) {
             base = stripped.trim_end_matches('/').to_string();
@@ -266,7 +272,7 @@ impl std::fmt::Debug for ServiceConfig {
 
 impl ServiceConfig {
     pub fn display_name(&self) -> String {
-        if self.name.trim().is_empty() { "Service IA d’Alfred".into() } else { self.name.trim().to_string() }
+        if self.name.trim().is_empty() { crate::i18n::fr("Service IA d’Alfred").into() } else { self.name.trim().to_string() }
     }
 
     fn model(&self, capability: Capability) -> Option<&str> {
@@ -747,7 +753,7 @@ pub fn resolve_for_module_blocking(state: &AppState, module: &str, capability: C
         (Some(provider), _) => Ok(provider),
         (None, "secret") => Err(crate::ai_secret::refused(
             module,
-            &format!("{} n’a aucun modèle secret pour lui (local, ou API estampillée secrète).", capability.label()),
+            &crate::i18n::fr(format!("{} n’a aucun modèle secret pour lui (local, ou API estampillée secrète).", capability.label())),
         )),
         (None, _) => Err(setup_needed(module, capability)),
     }
@@ -874,10 +880,10 @@ pub fn module_warnings(manifest: &crate::space::ModuleManifest) -> Vec<String> {
         ];
         for (field, flagged) in fields {
             if flagged {
-                warnings.push(format!(
+                warnings.push(crate::i18n::fr(format!(
                     "« {} » : la clé API de `ai[].{field}` est lisible par toute personne qui installe le module. Préférez le service IA d’Alfred ou un proxy sans clé (`auth: \"none\"`), avec un quota et une clé renouvelable côté service.",
                     need.capability
-                ));
+                )));
             }
         }
     }
@@ -888,7 +894,7 @@ pub fn module_warnings(manifest: &crate::space::ModuleManifest) -> Vec<String> {
 pub fn manifest_problems(manifest: &crate::space::ModuleManifest) -> Vec<String> {
     let mut problems = Vec::new();
     if !matches!(manifest.confidentiality.trim(), "" | "public" | "secret") {
-        problems.push(format!("`confidentiality` « {} » inconnu : « public » (par défaut) ou « secret ».", manifest.confidentiality));
+        problems.push(crate::i18n::fr(format!("`confidentiality` « {} » inconnu : « public » (par défaut) ou « secret ».", manifest.confidentiality)));
     }
     for need in &manifest.ai {
         if let Err(error) = Capability::parse(&need.capability) {
@@ -896,28 +902,28 @@ pub fn manifest_problems(manifest: &crate::space::ModuleManifest) -> Vec<String>
             continue;
         }
         let Some(recommended) = need.recommended.as_ref() else { continue };
-        let at = format!("`ai[].recommended` de « {} »", need.capability);
+        let at = crate::i18n::fr(format!("`ai[].recommended` de « {} »", need.capability));
         match recommended.mode.as_str() {
             "remote" => {
                 if let Err(message) = normalize_base_url(&recommended.base_url) {
                     problems.push(format!("{at} : `baseUrl` invalide ({message})."));
                 }
                 if recommended.model.trim().is_empty() {
-                    problems.push(format!("{at} : `model` manque (le modèle à demander à l’API)."));
+                    problems.push(crate::i18n::fr(format!("{at} : `model` manque (le modèle à demander à l’API).")));
                 }
                 match recommended.auth.as_str() {
                     "" | "none" => {}
                     "publisher-key" if recommended.key.as_deref().is_some_and(|key| !key.trim().is_empty()) => {}
                     "publisher-key" => problems.push(format!("{at} : `auth: \"publisher-key\"` demande `key`.")),
-                    other => problems.push(format!("{at} : `auth` « {other} » inconnu (`none` ou `publisher-key`).")),
+                    other => problems.push(crate::i18n::fr(format!("{at} : `auth` « {other} » inconnu (`none` ou `publisher-key`)."))),
                 }
             }
             "local" => {
                 if Capability::parse(&need.capability).is_ok_and(|capability| !capability.has_local()) {
-                    problems.push(format!("{at} : Alfred n’a pas de modèle local pour « {} » ; recommandez une API.", need.capability));
+                    problems.push(crate::i18n::fr(format!("{at} : Alfred n’a pas de modèle local pour « {} » ; recommandez une API.", need.capability)));
                 }
             }
-            other => problems.push(format!("{at} : `mode` « {other} » inconnu (`remote` ou `local`).")),
+            other => problems.push(crate::i18n::fr(format!("{at} : `mode` « {other} » inconnu (`remote` ou `local`)."))),
         }
     }
     problems
@@ -927,12 +933,12 @@ pub fn manifest_problems(manifest: &crate::space::ModuleManifest) -> Vec<String>
 fn memory_manifest() -> crate::space::ModuleManifest {
     crate::space::ModuleManifest {
         id: MEMORY_SCOPE.into(),
-        name: "Mémoire d’Alfred".into(),
+        name: crate::i18n::tr("Mémoire d’Alfred"),
         ai: vec![crate::space::AiNeed {
             capability: Capability::Llm.id().into(),
             required: false,
-            label: "Consolidation de la mémoire".into(),
-            help: "Rédige les synthèses et met à jour les fiches ; reçoit des extraits de votre mémoire.".into(),
+            label: crate::i18n::tr("Consolidation de la mémoire"),
+            help: crate::i18n::tr("Rédige les synthèses et met à jour les fiches ; reçoit des extraits de votre mémoire."),
             ..Default::default()
         }],
         ..Default::default()
@@ -1315,11 +1321,11 @@ async fn test_provider(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     let worker = state.clone();
     let remote = crate::vault::blocking(move || probe.remote(&worker)).await?;
     let Some(remote) = remote else {
-        return Ok(json!({ "ok": false, "message": format!("Rien à essayer en ligne pour « {} » : il tourne sur cet ordinateur, ou aucune API n’est indiquée.", capability.label()) }));
+        return Ok(json!({ "ok": false, "message": crate::i18n::tr(&format!("Rien à essayer en ligne pour « {} » : il tourne sur cet ordinateur, ou aucune API n’est indiquée.", capability.label())) }));
     };
     Ok(match test(&remote, capability).await {
-        Ok(message) => json!({ "ok": true, "message": message }),
-        Err(error) => json!({ "ok": false, "message": error.message }),
+        Ok(message) => json!({ "ok": true, "message": crate::i18n::translate(&message) }),
+        Err(error) => json!({ "ok": false, "message": crate::i18n::translate(&error.message) }),
     })
 }
 
@@ -1357,18 +1363,18 @@ async fn list_models(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let worker = state.clone();
     let remote = crate::vault::blocking(move || probe.remote(&worker)).await?;
     let Some(remote) = remote else {
-        return Ok(json!({ "ok": false, "reason": "failed", "models": [], "message": "Indiquez l’adresse de l’API pour voir ses modèles." }));
+        return Ok(json!({ "ok": false, "reason": "failed", "models": [], "message": crate::i18n::tr("Indiquez l’adresse de l’API pour voir ses modèles.") }));
     };
     let listed = async {
         let request = request(&remote, reqwest::Method::GET, "models", TEST_TIMEOUT)?;
-        send_json(&remote, request, "la liste des modèles").await
+        send_json(&remote, request, crate::i18n::fr("la liste des modèles")).await
     }
     .await;
     Ok(match listed {
         Ok(value) => {
             let ids: Vec<String> = value["data"].as_array().into_iter().flatten().filter_map(|model| model["id"].as_str().map(str::to_string)).collect();
             if ids.is_empty() {
-                json!({ "ok": false, "reason": "unlisted", "models": [], "message": format!("{} ne donne pas la liste de ses modèles : saisissez le nom du modèle.", remote.host()) })
+                json!({ "ok": false, "reason": "unlisted", "models": [], "message": crate::i18n::tr(&format!("{} ne donne pas la liste de ses modèles : saisissez le nom du modèle.", remote.host())) })
             } else {
                 let (models, filtered) = filter_models(capability, ids);
                 json!({ "ok": true, "models": models, "filtered": filtered })
@@ -1379,18 +1385,25 @@ async fn list_models(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             "ok": false,
             "reason": "unlisted",
             "models": [],
-            "message": format!("{} ne donne pas la liste de ses modèles : saisissez le nom du modèle.", remote.host()),
+            "message": crate::i18n::tr(&format!("{} ne donne pas la liste de ses modèles : saisissez le nom du modèle.", remote.host())),
         }),
-        Err(error) => json!({ "ok": false, "reason": "failed", "models": [], "message": error.message }),
+        Err(error) => json!({ "ok": false, "reason": "failed", "models": [], "message": crate::i18n::translate(&error.message) }),
     })
+}
+
+fn translated(mut value: Value) -> Value {
+    crate::i18n::translate_fields(&mut value, &["label", "service", "name", "problems", "warnings", "message"]);
+    value
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
-        "ai.providers" => Some(providers(state).await),
-        "ai.setProvider" => Some(set_provider(state, args).await),
-        "ai.setModuleProvider" => Some(set_module_provider(state, args).await),
-        "ai.moduleProviders" => Some(module_providers(state).await),
+        // Noms des fonctionnalités et du service d’Alfred, avertissements : écrits en français, montrés dans la langue
+        // de l’utilisateur.
+        "ai.providers" => Some(providers(state).await.map(translated)),
+        "ai.setProvider" => Some(set_provider(state, args).await.map(translated)),
+        "ai.setModuleProvider" => Some(set_module_provider(state, args).await.map(translated)),
+        "ai.moduleProviders" => Some(module_providers(state).await.map(translated)),
         "ai.testProvider" => Some(test_provider(state, args).await),
         "ai.listModels" => Some(list_models(state, args).await),
         _ => crate::ai_local::handle(state, command, args).await,
@@ -1472,7 +1485,7 @@ fn service_message(body: &str, remote: &RemoteProvider) -> Option<String> {
 
 fn status_failure(status: reqwest::StatusCode, body: &str, remote: &RemoteProvider, what: &str) -> AppError {
     let host = remote.host();
-    let said = service_message(body, remote).map(|message| format!(" Le service dit : « {message} »")).unwrap_or_default();
+    let said = service_message(body, remote).map(|message| crate::i18n::fr(format!(" Le service dit : « {message} »"))).unwrap_or_default();
     AppError::new(match status.as_u16() {
         401 | 403 => format!("{host} refuse l’accès ({status}) : clé API manquante ou refusée. Vérifiez la clé dans Réglages → Modèles d’IA.{said}"),
         404 => format!("{host} ne connaît pas {what} (404) : vérifiez l’adresse (avec ou sans /v1) et le nom du modèle « {} ».{said}", remote.model),
@@ -1535,12 +1548,12 @@ pub async fn test(remote: &RemoteProvider, capability: Capability) -> AppResult<
         return Err(AppError::new("Indiquez le nom du modèle du service."));
     }
     let host = remote.host();
-    let listed = send_json(remote, request(remote, reqwest::Method::GET, "models", TEST_TIMEOUT)?, "la liste des modèles").await;
+    let listed = send_json(remote, request(remote, reqwest::Method::GET, "models", TEST_TIMEOUT)?, crate::i18n::fr("la liste des modèles")).await;
     match listed {
         Ok(value) => {
             let ids: Vec<&str> = value["data"].as_array().into_iter().flatten().filter_map(|model| model["id"].as_str()).collect();
             if ids.is_empty() || ids.contains(&remote.model.as_str()) {
-                Ok(format!("{host} répond : le modèle « {} » est prêt.", remote.model))
+                Ok(crate::i18n::fr(format!("{host} répond : le modèle « {} » est prêt.", remote.model)))
             } else {
                 Err(AppError::new(format!("{host} répond, mais ne propose pas le modèle « {} ». Vérifiez son nom.", remote.model)))
             }
@@ -1556,7 +1569,7 @@ pub async fn test(remote: &RemoteProvider, capability: Capability) -> AppResult<
                     transcribe(remote, wav_bytes(&vec![0.0; 16_000], 16_000), None).await.map(|_| ())?
                 }
             }
-            Ok(format!("{host} répond : le modèle « {} » a fonctionné.", remote.model))
+            Ok(crate::i18n::fr(format!("{host} répond : le modèle « {} » a fonctionné.", remote.model)))
         }
         Err(error) => Err(error),
     }
@@ -1568,7 +1581,7 @@ pub async fn embed(remote: &RemoteProvider, texts: &[String]) -> AppResult<Vec<V
         return Ok(Vec::new());
     }
     let body = json!({ "model": remote.model, "input": texts, "encoding_format": "float" });
-    let value = send_json(remote, request(remote, reqwest::Method::POST, "embeddings", EMBED_TIMEOUT)?.json(&body), "les vecteurs").await?;
+    let value = send_json(remote, request(remote, reqwest::Method::POST, "embeddings", EMBED_TIMEOUT)?.json(&body), crate::i18n::fr("les vecteurs")).await?;
     let mut rows: Vec<(usize, Vec<f32>)> = value["data"]
         .as_array()
         .into_iter()
@@ -1661,7 +1674,7 @@ fn audio_form(remote: &RemoteProvider, wav: &[u8], format: &str, language: Optio
 /// Texte et passages d’un enregistrement WAV (`POST /audio/transcriptions`, `verbose_json`). Un service qui ne
 /// connaît pas `verbose_json` (400) est rappelé en `json` : le texte seul, en un passage.
 pub async fn transcribe(remote: &RemoteProvider, wav: Vec<u8>, language: Option<&str>) -> AppResult<Transcript> {
-    let what = "la transcription";
+    let what = crate::i18n::fr("la transcription");
     let first = request(remote, reqwest::Method::POST, "audio/transcriptions", AUDIO_TIMEOUT)?
         .multipart(audio_form(remote, &wav, "verbose_json", language)?);
     let value = match send_json(remote, first, what).await {
@@ -1682,7 +1695,7 @@ pub async fn transcribe(remote: &RemoteProvider, wav: Vec<u8>, language: Option<
 #[allow(dead_code)] // Contrat public : réunions (voir docs/capacites-ia.md).
 pub async fn diarize(remote: &RemoteProvider, wav: Vec<u8>, language: Option<&str>) -> AppResult<Vec<Segment>> {
     let form = audio_form(remote, &wav, "diarized_json", language)?;
-    let value = send_json(remote, request(remote, reqwest::Method::POST, "audio/transcriptions", AUDIO_TIMEOUT)?.multipart(form), "la reconnaissance des locuteurs").await?;
+    let value = send_json(remote, request(remote, reqwest::Method::POST, "audio/transcriptions", AUDIO_TIMEOUT)?.multipart(form), crate::i18n::fr("la reconnaissance des locuteurs")).await?;
     let segments: Vec<Segment> = segments_of(&value).into_iter().filter(|segment| segment.speaker.is_some()).collect();
     if segments.is_empty() {
         return Err(AppError::new(format!(
@@ -1731,7 +1744,7 @@ const PCM_RATE: u32 = 24_000;
 pub async fn speak(remote: &RemoteProvider, text: &str) -> AppResult<Audio> {
     let voice = if remote.voice.is_empty() { "alloy" } else { remote.voice.as_str() };
     let body = json!({ "model": remote.model, "input": text, "voice": voice, "response_format": "pcm" });
-    let (headers, bytes) = send(remote, request(remote, reqwest::Method::POST, "audio/speech", SPEECH_TIMEOUT)?.json(&body), "la voix").await?;
+    let (headers, bytes) = send(remote, request(remote, reqwest::Method::POST, "audio/speech", SPEECH_TIMEOUT)?.json(&body), crate::i18n::fr("la voix")).await?;
     let wav = bytes.starts_with(b"RIFF")
         || headers.get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|kind| kind.contains("wav"));
     if wav {
@@ -1845,7 +1858,7 @@ pub async fn chat(remote: &RemoteProvider, messages: &[ChatMessage], options: Ch
     if options.json {
         body["response_format"] = json!({ "type": "json_object" });
     }
-    let value = send_json(remote, request(remote, reqwest::Method::POST, "chat/completions", CHAT_TIMEOUT)?.json(&body), "la réponse").await?;
+    let value = send_json(remote, request(remote, reqwest::Method::POST, "chat/completions", CHAT_TIMEOUT)?.json(&body), crate::i18n::fr("la réponse")).await?;
     let content = &value["choices"][0]["message"]["content"];
     match content {
         Value::String(text) => Ok(text.clone()),

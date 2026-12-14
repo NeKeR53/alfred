@@ -1,6 +1,7 @@
 // Textes du cœur Rust montrés à l’utilisateur : relève les messages d’erreur (`AppError::new(…)`,
-// `AppError::with_detail(…)`) et les textes passés à `i18n::tr(…)` dans `src-tauri/src`, et écrit la liste de
-// référence en français, `src-tauri/locales/fr.json`. Chaque autre langue (`en.json`, `es.json`…) traduit exactement
+// `AppError::with_detail(…)`), les textes passés à `i18n::tr(…)` et ceux marqués par `i18n::fr(…)` (valeurs insérées
+// dans un message, journaux traduits à la lecture) dans `src-tauri/src`, et écrit la liste de référence en français,
+// `src-tauri/locales/fr.json`. Chaque autre langue (`en.json`, `es.json`…) traduit exactement
 // ces textes : `cargo test i18n` le vérifie.
 //
 //   node scripts/rust-messages.mjs           écrit fr.json
@@ -143,7 +144,7 @@ for (const code of files)
   }
 
 const found = [];
-const calls = /AppError::(?:new|with_detail)\(|\bi18n::tr\(|\btr\(/g;
+const calls = /AppError::(?:new|with_detail)\(|\bi18n::tr\(|\btr\(|\bi18n::fr\(/g;
 for (const code of files) {
   for (const match of code.matchAll(calls)) {
     const open = match.index + match[0].length - 1;

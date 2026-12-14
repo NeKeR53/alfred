@@ -43,12 +43,12 @@ struct KeyringStore;
 /// Les messages de `keyring` sont repris sans leurs données attachées : `BadEncoding` porte les octets du secret.
 fn keyring_error(error: keyring::Error) -> AppError {
     let reason = match error {
-        keyring::Error::NoStorageAccess(cause) => format!("accès refusé ou trousseau verrouillé ({cause})"),
-        keyring::Error::PlatformFailure(cause) => format!("erreur du système ({cause})"),
-        keyring::Error::BadEncoding(_) => "la valeur enregistrée est illisible".to_string(),
-        keyring::Error::TooLong(_, limit) => format!("valeur trop longue (limite du système : {limit} caractères)"),
-        keyring::Error::Ambiguous(_) => "plusieurs entrées du trousseau portent ce nom".to_string(),
-        _ => "opération refusée".to_string(),
+        keyring::Error::NoStorageAccess(cause) => crate::i18n::fr(format!("accès refusé ou trousseau verrouillé ({cause})")),
+        keyring::Error::PlatformFailure(cause) => crate::i18n::fr(format!("erreur du système ({cause})")),
+        keyring::Error::BadEncoding(_) => crate::i18n::fr("la valeur enregistrée est illisible").to_string(),
+        keyring::Error::TooLong(_, limit) => crate::i18n::fr(format!("valeur trop longue (limite du système : {limit} caractères)")),
+        keyring::Error::Ambiguous(_) => crate::i18n::fr("plusieurs entrées du trousseau portent ce nom").to_string(),
+        _ => crate::i18n::fr("opération refusée").to_string(),
     };
     AppError::new(format!("Le trousseau du système n’a pas pu être utilisé : {reason}."))
 }
@@ -501,11 +501,11 @@ fn kind_fields(kind: &str) -> AppResult<KindFields> {
 
 fn field_label(name: &str) -> &str {
     match name {
-        "value" => "la valeur",
-        "username" => "l’identifiant",
-        "password" => "le mot de passe",
-        "clientId" => "l’identifiant client",
-        "clientSecret" => "le secret client",
+        "value" => crate::i18n::fr("la valeur"),
+        "username" => crate::i18n::fr("l’identifiant"),
+        "password" => crate::i18n::fr("le mot de passe"),
+        "clientId" => crate::i18n::fr("l’identifiant client"),
+        "clientSecret" => crate::i18n::fr("le secret client"),
         other => other,
     }
 }
@@ -738,9 +738,9 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         if !users.is_empty() {
             return Err(AppError::new(format!(
                 "Cette entrée est utilisée par {} : {}. Choisir une autre entrée pour {} avant de la supprimer.",
-                if users.len() > 1 { "les clients" } else { "le client" },
+                if users.len() > 1 { crate::i18n::fr("les clients") } else { crate::i18n::fr("le client") },
                 users.join(", "),
-                if users.len() > 1 { "ces clients" } else { "ce client" },
+                if users.len() > 1 { crate::i18n::fr("ces clients") } else { crate::i18n::fr("ce client") },
             )));
         }
     }

@@ -49,7 +49,7 @@ pub const LEVELS: [Level; 9] = [
         "handy-computer/parakeet-ultra-gguf",
         &["parakeet-ultra-Q8_0.gguf"],
         740_363_168,
-        "Le plus rapide, précis en français ; 25 langues d’Europe.",
+        crate::i18n::fr("Le plus rapide, précis en français ; 25 langues d’Europe."),
     ),
     level(
         "parakeet-v3",
@@ -57,7 +57,7 @@ pub const LEVELS: [Level; 9] = [
         "handy-computer/parakeet-tdt-0.6b-v3-gguf",
         &["parakeet-tdt-0.6b-v3-Q8_0.gguf"],
         739_508_576,
-        "L’original de NVIDIA, dont Parakeet Ultra est tiré ; 25 langues d’Europe.",
+        crate::i18n::fr("L’original de NVIDIA, dont Parakeet Ultra est tiré ; 25 langues d’Europe."),
     ),
     level(
         "qwen3-asr-0.6b",
@@ -65,21 +65,21 @@ pub const LEVELS: [Level; 9] = [
         "handy-computer/Qwen3-ASR-0.6B-gguf",
         &["Qwen3-ASR-0.6B-Q8_0.gguf"],
         850_423_456,
-        "30 langues.",
+        crate::i18n::fr("30 langues."),
     ),
-    level("tiny", "Whisper tiny", WHISPER, &["ggml-tiny.bin"], 77_691_713, "Très léger, mais beaucoup de fautes : pour essayer."),
-    level("base", "Whisper base", WHISPER, &["ggml-base.bin"], 147_951_465, "Léger, encore des fautes fréquentes en français."),
-    level("small", "Whisper small", WHISPER, &["ggml-small.bin"], 487_601_967, "Correct en français : pour un ordinateur modeste."),
-    level("medium", "Whisper medium", WHISPER, &["ggml-medium.bin"], 1_533_763_059, "Plus lent que large-v3-turbo, pour une taille proche."),
+    level("tiny", "Whisper tiny", WHISPER, &["ggml-tiny.bin"], 77_691_713, crate::i18n::fr("Très léger, mais beaucoup de fautes : pour essayer.")),
+    level("base", "Whisper base", WHISPER, &["ggml-base.bin"], 147_951_465, crate::i18n::fr("Léger, encore des fautes fréquentes en français.")),
+    level("small", "Whisper small", WHISPER, &["ggml-small.bin"], 487_601_967, crate::i18n::fr("Correct en français : pour un ordinateur modeste.")),
+    level("medium", "Whisper medium", WHISPER, &["ggml-medium.bin"], 1_533_763_059, crate::i18n::fr("Plus lent que large-v3-turbo, pour une taille proche.")),
     level(
         "large-v3-turbo",
         "Whisper large-v3-turbo",
         WHISPER,
         &["ggml-large-v3-turbo.bin"],
         1_624_555_275,
-        "Presque aussi précis que large-v3, plusieurs fois plus rapide ; 99 langues.",
+        crate::i18n::fr("Presque aussi précis que large-v3, plusieurs fois plus rapide ; 99 langues."),
     ),
-    level("large-v3", "Whisper large-v3", WHISPER, &["ggml-large-v3.bin"], 3_095_033_483, "Lent et gourmand en mémoire ; 99 langues."),
+    level("large-v3", "Whisper large-v3", WHISPER, &["ggml-large-v3.bin"], 3_095_033_483, crate::i18n::fr("Lent et gourmand en mémoire ; 99 langues.")),
 ];
 
 pub fn find(id: &str) -> Option<&'static Level> {
@@ -107,7 +107,7 @@ impl Level {
 
 /// Le modèle conseillé : Parakeet Ultra, rapide et léger (moins d’1 Go) sur tous les ordinateurs.
 pub const RECOMMENDED: &str = "parakeet-ultra";
-const RECOMMENDED_REASON: &str = "Conseillé pour dicter en français.";
+const RECOMMENDED_REASON: &str = crate::i18n::fr("Conseillé pour dicter en français.");
 
 // ---------------------------------------------------------------------------------------------------------------
 // Téléchargement

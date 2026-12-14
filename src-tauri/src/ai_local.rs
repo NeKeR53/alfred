@@ -114,7 +114,7 @@ async fn transcription(state: &Arc<AppState>) -> AppResult<Value> {
     if let Some(custom) = status["custom"].as_str().filter(|custom| !custom.is_empty()) {
         let name = std::path::Path::new(custom).file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| custom.to_string());
         shape["options"].as_array_mut().map(|options| {
-            options.push(json!({ "id": "file", "label": format!("Fichier : {name}"), "bytes": 0, "installed": true, "recommended": false, "summary": custom }))
+            options.push(json!({ "id": "file", "label": crate::i18n::fr(format!("Fichier : {name}")), "bytes": 0, "installed": true, "recommended": false, "summary": custom }))
         });
         if status["current"].is_null() {
             shape["current"] = json!("file");
@@ -133,9 +133,9 @@ async fn speech(state: &Arc<AppState>) -> AppResult<Value> {
         "capability": Capability::Speech.id(),
         "available": true,
         "options": [
-            { "id": "qwen", "label": "Voix d’Alfred (Qwen3-TTS)", "bytes": crate::voice::speech_model::BYTES, "installed": status["qwenInstalled"], "recommended": true, "summary": "Un majordome à la voix grave, calculée sur cet ordinateur." },
-            { "id": "system", "label": "Voix du système", "bytes": 0, "installed": true, "recommended": false, "summary": "Les voix fournies avec l’ordinateur." },
-            { "id": "kokoro", "label": "Kokoro", "bytes": 0, "installed": kokoro, "recommended": false, "summary": "kokoro-onnx, avec ses fichiers indiqués à la main." },
+            { "id": "qwen", "label": crate::i18n::fr("Voix d’Alfred (Qwen3-TTS)"), "bytes": crate::voice::speech_model::BYTES, "installed": status["qwenInstalled"], "recommended": true, "summary": crate::i18n::fr("Un majordome à la voix grave, calculée sur cet ordinateur.") },
+            { "id": "system", "label": crate::i18n::fr("Voix du système"), "bytes": 0, "installed": true, "recommended": false, "summary": crate::i18n::fr("Les voix fournies avec l’ordinateur.") },
+            { "id": "kokoro", "label": "Kokoro", "bytes": 0, "installed": kokoro, "recommended": false, "summary": crate::i18n::fr("kokoro-onnx, avec ses fichiers indiqués à la main.") },
         ],
         "current": config.tts_backend,
         "wanted": Value::Null,
@@ -155,10 +155,10 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
         async move { tokio::task::spawn_blocking(move || work(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu.")) }
     };
     Ok(Some(match capability {
-        Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, "BGE-M3 (multilingue)"),
-        Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, "PP-OCR (50 langues)"),
-        Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, "Laya multilingue"),
-        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, "Pyannote (segmentation et voix)"),
+        Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("BGE-M3 (multilingue)")),
+        Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, crate::i18n::fr("PP-OCR (50 langues)")),
+        Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
+        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Pyannote (segmentation et voix)")),
         Capability::Vision => {
             let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or_else(|| Ok(Value::Null))?;
             let available = status["available"].as_bool().unwrap_or(false);
@@ -313,13 +313,18 @@ pub(crate) async fn choose_transcription(state: &Arc<AppState>, model: &str) -> 
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    Some(match command {
+    let result = match command {
         "ai.localModels" => all(state).await,
         "ai.useLocalModel" => use_model(state, args).await,
         "ai.downloadLocalModel" => download(state, args).await,
         "ai.removeLocalModel" => remove(state, args).await,
         _ => return None,
-    })
+    };
+    // Libellés, résumés et erreurs des modèles sont écrits en français : ils partent dans la langue de l’utilisateur.
+    Some(result.map(|mut value| {
+        crate::i18n::translate_fields(&mut value, &["label", "summary", "message", "damaged", "readError", "recommendedReason"]);
+        value
+    }))
 }
 
 #[cfg(test)]

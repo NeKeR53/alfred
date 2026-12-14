@@ -246,7 +246,7 @@ async fn receive(
             &hook,
             false,
             None,
-            "refusé : preuve du secret absente ou invalide",
+            crate::i18n::fr("refusé : preuve du secret absente ou invalide"),
             None,
         );
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
@@ -255,7 +255,7 @@ async fn receive(
 
     let input = input_of(&method, &headers, &query, &body);
     let reference = format!("{module}/{}", declaration.function);
-    let summary = format!("reçu → fonction {reference}");
+    let summary = crate::i18n::fr(format!("reçu → fonction {reference}"));
     let started = Instant::now();
     // La fonction tourne dans sa propre tâche : si l’émetteur n’attend plus, elle continue et se journalise seule.
     let task = crate::blocking::spawn({

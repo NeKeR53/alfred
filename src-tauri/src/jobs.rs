@@ -56,7 +56,7 @@ fn row_to_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "step": row.get::<_, i64>(6)?,
         "status": row.get::<_, String>(7)?,
         "progress": row.get::<_, Option<f64>>(8)?,
-        "message": row.get::<_, Option<String>>(9)?,
+        "message": row.get::<_, Option<String>>(9)?.map(|message| crate::i18n::translate(&message)),
         "result": parse(row.get(10)?),
         // Enregistrée en français ; montrée dans la langue de l’utilisateur.
         "error": row.get::<_, Option<String>>(11)?.map(|error| crate::i18n::translate(&error)),
@@ -376,8 +376,8 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
         let reference = format!("{module}/{}", job["function"].as_str().unwrap_or_default());
         let title = job["title"].as_str().unwrap_or_default().to_string();
         if job["cancelRequested"] == true {
-            finish(space, id, "cancelled", Some("Annulée"), &Value::Null, None)?;
-            crate::functions::journal(state, "job", &reference, true, None, &format!("« {title} » annulée"), None);
+            finish(space, id, "cancelled", Some(crate::i18n::fr("Annulée")), &Value::Null, None)?;
+            crate::functions::journal(state, "job", &reference, true, None, &crate::i18n::fr(format!("« {title} » annulée")), None);
             return Ok(());
         }
         let step = job["step"].as_i64().unwrap_or_default();
@@ -405,7 +405,11 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
                         &reference,
                         true,
                         Some(started.elapsed().as_millis() as u64),
-                        &format!("« {title} » terminée en {} étape{}", step + 1, if step == 0 { "" } else { "s" }),
+                        &if step == 0 {
+                            crate::i18n::fr(format!("« {title} » terminée en 1 étape"))
+                        } else {
+                            crate::i18n::fr(format!("« {title} » terminée en {} étapes", step + 1))
+                        },
                         Some(&json!({ "job": id })),
                     );
                     state.emit("jobs:finished", json!({ "id": id, "status": "done", "title": title, "module": module }));
@@ -427,7 +431,7 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
                         &reference,
                         false,
                         None,
-                        &format!("« {title} » en échec à l’étape {} : {}", step + 1, error.message),
+                        &crate::i18n::fr(format!("« {title} » en échec à l’étape {} : {}", step + 1, error.message)),
                         Some(&json!({ "job": id, "error": error.message })),
                     );
                     state.emit("jobs:finished", json!({ "id": id, "status": "failed", "title": title, "module": module, "error": crate::i18n::translate(&error.message) }));
