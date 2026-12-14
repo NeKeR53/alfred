@@ -43,7 +43,7 @@ export const voice = {
   enableDescription:
     "Activée, la voix d’Alfred se charge au démarrage (≈ 3 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
   dictationDescription:
-    "Sur cet ordinateur, avec un modèle téléchargé depuis Hugging Face : votre voix ne part pas sur le réseau.",
+    "Sur cet ordinateur, avec un modèle téléchargé une fois : votre voix ne part pas sur le réseau.",
   allowDictation: "Autoriser la dictée",
   allowDictationDescription: "Bloquée, le micro ne s’ouvre plus nulle part. La lecture à voix haute continue.",
   language: "Langue de la dictée",

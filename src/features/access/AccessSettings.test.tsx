@@ -134,5 +134,5 @@ it("montre les dossiers du poste de tous les modules et en retire un", async () 
     expect(calls.at(-1)).toEqual({ command: "folders.revoke", args: { module: "ventes", folder: "factures" } }),
   );
   await emit("folders:revoked", { module: "ventes", folder: "factures" });
-  expect(await screen.findByText("Aucun dossier du poste n’est accordé à un module.")).toBeInTheDocument();
+  expect(await screen.findByText("Aucun dossier de l’ordinateur n’est accordé à un module.")).toBeInTheDocument();
 });

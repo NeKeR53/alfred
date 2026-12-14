@@ -6,16 +6,16 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
-      label: "Libre en sus carpetas, consentimiento en otros sitios",
+      label: "Preguntar fuera de sus carpetas",
       description:
         "El agente lee y escribe sin preguntar en la carpeta del espacio de trabajo y en la carpeta de trabajo. Le presenta una tarjeta de consentimiento para ejecutar un comando, escribir en otro sitio o acceder a la red.",
     },
     auto: {
-      label: "Autonomía total",
-      description: "El agente nunca pregunta: comandos, escrituras y red allí donde su CLI lo permita.",
+      label: "No preguntar nunca",
+      description: "El agente nunca pregunta: comandos, escrituras y red, allí donde tenga permiso.",
     },
     strict: {
-      label: "Consentimiento para cada acción",
+      label: "Preguntar siempre",
       description:
         "El agente le pide su consentimiento antes de cada escritura y cada comando, incluso en el espacio de trabajo.",
     },
@@ -51,9 +51,9 @@ export const agentSettings: typeof reference = {
     label: "Modelo",
     chooseShown: "Elegir los modelos mostrados…",
     listUnavailable: (error: string) =>
-      `Lista de modelos no disponible: ${error} Compruebe que el CLI está instalado y con la sesión iniciada.`,
+      `Lista de modelos no disponible: ${error} Compruebe que el agente está instalado y con la sesión iniciada.`,
   },
-  effort: { label: "Esfuerzo", default: "Esfuerzo predeterminado" },
+  effort: { label: "Razonamiento", default: "Razonamiento predeterminado" },
   shownModels: {
     title: (provider: string) => `Modelos de ${provider}`,
     description: (shown: number, total: number) =>
@@ -68,20 +68,20 @@ export const agentSettings: typeof reference = {
   shownCount: (shown: number, total: number) =>
     `${shown} ${plural(shown, "modelo mostrado", "modelos mostrados")} de ${total}`,
   chooseShownOf: (provider: string) => `Elegir los modelos mostrados de ${provider}`,
-  harnesses: "Harness",
+  harnesses: "Agentes instalados",
   harnessesDescription:
     "Los agentes instalados en este ordenador. La instalación y el inicio de sesión se hacen en un terminal.",
-  checkAgain: "Volver a comprobar los harness",
+  checkAgain: "Volver a comprobar los agentes",
   noAgentTitle: "Ningún agente instalado",
   noAgentDescription:
     "Instale Claude Code, Codex u OpenCode en este equipo e inicie sesión en un terminal. Luego vuelva a comprobar: el agente aparecerá aquí y en el menú.",
   notSaved: "No se ha guardado el ajuste de los agentes",
   defaults: "Por defecto",
-  defaultsDescription: "El modelo y el esfuerzo de partida. Cada conversación puede cambiarlos.",
+  defaultsDescription: "El modelo y el razonamiento de partida. Cada conversación puede cambiarlos.",
   conversations: "Conversaciones",
   conversationsDescription: "El agente que responde cuando usted abre una conversación.",
-  titling: "Nombres",
-  titlingDescription: "El modelo que da nombre a las conversaciones a partir de su primer mensaje.",
+  titling: "Título de las conversaciones",
+  titlingDescription: "El modelo que da un título a cada conversación.",
   pageModel: "Páginas y funciones",
   pageModelDescription: "Para resumir, clasificar o redactar desde sus páginas y sus funciones.",
   sameAsConversations: "Como las conversaciones",

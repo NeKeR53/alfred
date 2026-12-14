@@ -44,7 +44,7 @@ export const voice: typeof reference = {
   enableDescription:
     "Aktiviert, lädt die Stimme von Alfred beim Start (≈ 3 GB Arbeitsspeicher), um ohne Wartezeit zu antworten. Deaktiviert, läuft nichts.",
   dictationDescription:
-    "Auf diesem Computer, mit einem von Hugging Face heruntergeladenen Modell: Ihre Stimme geht nicht ins Netzwerk.",
+    "Auf diesem Computer, mit einem einmal heruntergeladenen Modell: Ihre Stimme geht nicht ins Netz.",
   allowDictation: "Diktat erlauben",
   allowDictationDescription: "Gesperrt öffnet sich das Mikrofon nirgends mehr. Das Vorlesen läuft weiter.",
   language: "Diktiersprache",

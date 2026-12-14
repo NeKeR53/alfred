@@ -110,8 +110,8 @@ beforeEach(() => {
 it("dit que la mémoire est désactivée par défaut, et sans modèle les synthèses se font sans rédaction", async () => {
   renderSections(useMemorySections);
   expect(await screen.findByText(/Désactivée : rien n’est noté\./)).toBeInTheDocument();
-  expect(screen.getByText(/Aucun modèle de langage : les synthèses se font sans rédaction/)).toBeInTheDocument();
-  expect(screen.getByText("Sans rédaction")).toBeInTheDocument();
+  expect(screen.getByText(/Aucun modèle de langage : les synthèses sont de simples listes/)).toBeInTheDocument();
+  expect(screen.getByText("Listes simples")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Mémoire activée" })).not.toBeChecked();
 });
 
@@ -140,8 +140,8 @@ it("active la mémoire pour un seul module, sans l’interrupteur global", async
 it("renvoie le choix du modèle de consolidation à la rubrique Modèles d’IA", async () => {
   const user = userEvent.setup();
   renderSections(useMemorySections);
-  await screen.findByText("Sans rédaction");
-  await pressRowAction(user, "Modèle de consolidation", "Modifier dans Modèles d’IA…");
+  await screen.findByText("Listes simples");
+  await pressRowAction(user, "Modèle du rangement", "Modifier dans Modèles d’IA…");
   expect(useShell.getState().view).toEqual({ kind: "settings" });
   expect(Object.values(useShell.getState().activeTab)).toContain("ai-models");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

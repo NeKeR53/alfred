@@ -11,14 +11,15 @@ export const access: typeof reference = {
   revoke: "Revoca l’accesso",
   grantsTitle: "Accessi concessi",
   grantsDescription:
-    "Quando una pagina o una funzione vuole usare un client o la funzione di un altro modulo, Alfred ti chiede il consenso una volta, poi se lo ricorda.",
+    "Quando una pagina o una funzione vuole usare un account o una funzione di un altro modulo, Alfred ti chiede il consenso una volta, poi se lo ricorda.",
   grantsReadFailed: "Non è stato possibile leggere gli accessi concessi",
   grantsLoading: "Caricamento degli accessi…",
   grantsEmptyTitle: "Nessun accesso concesso",
-  grantsEmptyDescription: "Nessuna pagina ha ancora chiesto l’accesso a un client o a una funzione di un altro modulo.",
+  grantsEmptyDescription:
+    "Nessuna pagina ha ancora chiesto l’accesso a un account o a una funzione di un altro modulo.",
   foldersTitle: "Cartelle del computer",
   foldersDescription:
-    "Cartelle del tuo computer che i moduli possono leggere, modificare e gestire con Git. Un accesso si revoca qui o nella scheda del modulo.",
+    "Le cartelle del tuo computer che i moduli possono leggere e modificare. Un accesso si revoca qui o nella scheda del modulo.",
   foldersReadFailed: "Non è stato possibile leggere le cartelle",
   foldersLoading: "Caricamento delle cartelle…",
   foldersEmpty: "Nessuna cartella del computer è concessa a un modulo.",

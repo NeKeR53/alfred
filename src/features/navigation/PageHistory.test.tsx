@@ -139,7 +139,7 @@ describe("historique d’une page", () => {
     renderSections(useNavigationSections, "Ordre du menu");
     await pressRowAction(user, "Notes", "Historique de la page Notes");
     const empty = await screen.findByRole("dialog", { name: "Historique de « Notes »" });
-    await within(empty).findByText("Aucun commit pour cette page");
+    await within(empty).findByText("Aucune version enregistrée pour cette page");
     await user.click(within(empty).getByRole("button", { name: "Fermer" }));
 
     await pressRowAction(user, "Tâches", "Historique de la page Tâches");
