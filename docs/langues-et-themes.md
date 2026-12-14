@@ -115,8 +115,9 @@ sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichie
 ### Un thème prêt pour tout le monde
 
 Les thèmes prêts viennent de socle-ui (`SOCLE_THEMES`). Pour en ajouter un : l’ajouter dans socle-ui, publier, monter
-`SOCLE_UI_REF`. Puis donner son nom traduit dans `appearance.themeNames` de chaque langue d’Alfred : `locales.test.ts`
-oblige les cinq langues à avoir les mêmes clés. Sans nom traduit, Alfred affiche le libellé de socle-ui.
+`SOCLE_UI_REF`. Son nom traduit vient de socle-ui (`themePresetNames` de ses messages) : Alfred le montre par
+`themeDisplayName(theme, socleMessages(locale))` dans Réglages › Apparence, la liste des thèmes, l’éditeur et la palette
+(« Thème : … »). Un thème de l’utilisateur garde son `label`.
 
 ## Ce qui reste en français
 
@@ -149,10 +150,12 @@ français est listé ci-dessous.
   405) ; sinon la configuration montre un échec générique. Le test suivant donne la raison.
 - La liste insérée dans « « {} » demande … » (accès demandés par une page) n’est traduite qu’en partie : les noms des
   éléments restent ceux de l’espace.
-- Voix : la phrase d’essai et les noms des voix restent ceux du modèle.
-- Libellés TLS de `git_network.rs` et messages du transport (pont de développement, IPC) : techniques.
-- Éditeur de thème de socle-ui : les noms des thèmes prêts sous les pastilles de couleur (« Neutre », « Forêt »…).
-  À corriger dans socle-ui.
+- Voix : les noms propres des modèles et des voix (Parakeet, Whisper, Kokoro, voix du système) ; le texte de
+  l’enregistrement de la voix d’Alfred (`ALFRED_REFERENCE_TEXT`), qui doit rester celui de l’enregistrement. La phrase
+  d’essai, elle, est dans chaque langue.
+- Messages pour les auteurs de pages et de fonctions (`frameBridge.ts`, SDK) : ce sont des messages pour les
+  développeurs. Les messages du transport vus par l’utilisateur (cœur injoignable, fenêtre de page hors de
+  l’application) et les libellés TLS de `git_network.rs` sont traduits.
 - Volontairement en français : journaux techniques, messages pour les développeurs, textes envoyés à l’agent
   (`agent_*.rs`, `design_lint.rs`, `page_review`, `page_brief`, `docs.rs`, consignes de `skills.rs`, délégation, mode
   code), `detail` technique d’une erreur.

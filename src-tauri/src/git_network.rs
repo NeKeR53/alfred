@@ -154,14 +154,14 @@ impl TlsAttempt {
 /// connaît pas schannel). `bundle` est le PEM des racines du système ; sans lui, pas de second essai.
 pub(crate) fn tls_attempts(platform: Platform, user: UserTls, bundle: Option<&Path>) -> Vec<TlsAttempt> {
     if user.configured {
-        return vec![TlsAttempt { options: Vec::new(), label: "réglage git de l’utilisateur" }];
+        return vec![TlsAttempt { options: Vec::new(), label: crate::i18n::fr("réglage git de l’utilisateur") }];
     }
     // D’abord git tel qu’il est réglé sur le poste : rien ne change là où il fonctionne.
-    let mut attempts = vec![TlsAttempt { options: Vec::new(), label: "certificats de git" }];
+    let mut attempts = vec![TlsAttempt { options: Vec::new(), label: crate::i18n::fr("certificats de git") }];
     if platform == Platform::Windows {
         attempts.push(TlsAttempt {
             options: vec!["http.sslBackend=schannel".to_string()],
-            label: "magasin de certificats de Windows",
+            label: crate::i18n::fr("magasin de certificats de Windows"),
         });
     }
     if let Some(bundle) = bundle {
@@ -172,7 +172,7 @@ pub(crate) fn tls_attempts(platform: Platform, user: UserTls, bundle: Option<&Pa
             options.push("http.sslBackend=openssl".to_string());
         }
         options.push(format!("http.sslCAInfo={path}"));
-        attempts.push(TlsAttempt { options, label: "racines du système exportées par Alfred" });
+        attempts.push(TlsAttempt { options, label: crate::i18n::fr("racines du système exportées par Alfred") });
     }
     attempts
 }

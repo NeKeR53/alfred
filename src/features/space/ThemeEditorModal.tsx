@@ -14,13 +14,15 @@ import {
   SOCLE_THEMES,
   type SocleTheme,
   Stack,
+  socleMessages,
   ThemeEditor,
+  themeDisplayName,
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { exportTheme, importTheme, themeCopy, themeLabel } from "./AppearanceSettings";
+import { exportTheme, importTheme, themeCopy } from "./AppearanceSettings";
 
 const icon = (Icon: typeof Copy) => <Icon size={16} aria-hidden="true" />;
 
@@ -40,6 +42,7 @@ export function ThemeEditorModal({
   // Mode réel de l’app (le système déjà résolu) : l’aperçu part du mode affiché.
   const shellTheme = useShell((state) => state.theme);
   const userThemes = useAppearanceStore((state) => state.userThemes);
+  const names = socleMessages(useAppearanceStore((state) => state.locale));
   const saveTheme = useAppearanceStore((state) => state.saveTheme);
   const deleteTheme = useAppearanceStore((state) => state.deleteTheme);
   const setThemeName = useAppearanceStore((state) => state.setThemeName);
@@ -61,7 +64,7 @@ export function ThemeEditorModal({
       // Renommé : l’ancien fichier part, le nouveau le remplace.
       if (saved && saved !== value.name) await deleteTheme(saved);
       if (use) await setThemeName(value.name);
-      notify({ title: t.appearance.saved, description: themeLabel(t, value), tone: "success" });
+      notify({ title: t.appearance.saved, description: themeDisplayName(value, names), tone: "success" });
       onClose();
     } catch (failure) {
       notify({
@@ -93,7 +96,7 @@ export function ThemeEditorModal({
       label: t.appearance.duplicate,
       icon: icon(Copy),
       onPress: () => {
-        setValue(themeCopy(value, t.appearance.copyOf(themeLabel(t, value))));
+        setValue(themeCopy(value, t.appearance.copyOf(themeDisplayName(value, names))));
         setSaved(null);
       },
     },
@@ -104,7 +107,7 @@ export function ThemeEditorModal({
       danger: true,
       isHidden: !saved,
       confirm: {
-        title: t.appearance.deleteTitle(themeLabel(t, value)),
+        title: t.appearance.deleteTitle(themeDisplayName(value, names)),
         message: t.appearance.deleteMessage,
         confirmLabel: t.appearance.delete,
       },
@@ -112,7 +115,7 @@ export function ThemeEditorModal({
         if (!saved) return;
         try {
           await deleteTheme(saved);
-          notify({ title: t.appearance.deleted, description: themeLabel(t, value), tone: "success" });
+          notify({ title: t.appearance.deleted, description: themeDisplayName(value, names), tone: "success" });
           onClose();
         } catch (failure) {
           notify({
@@ -131,10 +134,10 @@ export function ThemeEditorModal({
       onOpenChange={(open) => (open ? undefined : onClose())}
       size="xl"
       bodyPadding="standard"
-      title={saved ? t.appearance.editorEdit(themeLabel(t, value)) : t.appearance.editorNew}
+      title={saved ? t.appearance.editorEdit(themeDisplayName(value, names)) : t.appearance.editorNew}
       description={t.appearance.editorDescription}
       isBusy={busy}
-      toolbar={<ActionBar actions={actions} zone="toolbar" subject={themeLabel(t, value)} />}
+      toolbar={<ActionBar actions={actions} zone="toolbar" subject={themeDisplayName(value, names)} />}
       footer={
         <>
           <Button variant="secondary" onPress={onClose}>
