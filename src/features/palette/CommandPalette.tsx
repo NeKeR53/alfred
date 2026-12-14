@@ -43,6 +43,7 @@ import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
+import { listedConversations } from "../agent/pageOrigin";
 import { useAgents } from "../agent/store";
 import { buildSettingsTabs, openSettings } from "../settings/tabs";
 import { themeLabel } from "../space/AppearanceSettings";
@@ -246,8 +247,7 @@ function OpenPalette() {
   const sections = (snapshot?.sections ?? []).filter((section) => !section.hidden);
   const settingsPages = (snapshot?.settingsPages ?? []).filter((page) => !page.hidden);
   const functions = (snapshot?.functions ?? []).filter((fn) => !fn.missing);
-  const conversations = headers
-    .filter((header) => header.started && !header.archived)
+  const conversations = listedConversations(headers)
     .sort((left, right) => right.updatedAt - left.updatedAt)
     .slice(0, 12);
 

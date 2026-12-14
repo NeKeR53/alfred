@@ -358,3 +358,102 @@ describe("conversation placée dans une page", () => {
     expect(screen.getAllByText(/^Question [a-d]$|^Question x$/).length).toBeLessThan(400);
   });
 });
+
+describe("conversations liées à un document de la page", () => {
+  const note = (id: string, title: string) => ({
+    origin: { reference: "docs/accueil", title: "Accueil", agent: true, cwd: "/docs", document: { id, title } },
+  });
+
+  beforeEach(() => {
+    database = [
+      stored("a1", { ...note("notes/a.md", "Note A"), createdAt: 1_000 }),
+      stored("b1", { ...note("notes/b.md", "Note B"), createdAt: 2_000 }),
+      stored("a2", { ...note("notes/a.md", "Note A"), createdAt: 3_000 }),
+      stored("libre", { createdAt: 4_000 }),
+    ];
+    own = ["a1", "b1", "a2", "libre"];
+  });
+
+  it("la conversation est créée avec son document, et la page retrouve celles d’un document", async () => {
+    const spec = { instruction: "Aide à rédiger" };
+    const { id } = await createPageConversation(identity, { spec, document: { id: "notes/c.md", title: "Note C" } });
+    expect(useAgents.getState().loaded[id]?.origin?.document).toEqual({ id: "notes/c.md", title: "Note C" });
+    // Gardé à l’enregistrement : l’en-tête relu reste valide.
+    expect(useAgents.getState().headers.find((header) => header.id === id)?.origin?.document?.id).toBe("notes/c.md");
+    await expect(createPageConversation(identity, { spec, document: { id: "" } })).rejects.toThrow("identifiant");
+    await expect(createPageConversation(identity, { spec, document: { id: "x".repeat(201) } })).rejects.toThrow(
+      "identifiant",
+    );
+
+    const listed = (await listPageConversations(identity, { document: "notes/a.md" })) as Array<{
+      id: string;
+      document?: unknown;
+    }>;
+    expect(listed.map((item) => item.id).sort()).toEqual(["a1", "a2"]);
+    expect(listed[0]?.document).toEqual({ id: "notes/a.md", title: "Note A" });
+    expect(((await listPageConversations(identity)) as unknown[]).length).toBe(4);
+  });
+
+  it("la liste range les conversations sous leur document, et rend le document avec la conversation", async () => {
+    const actions: unknown[] = [];
+    render(
+      <AgentSlotView
+        identity={identity}
+        slot={slotOf("", { kind: "list", conversation: undefined })}
+        shown
+        onAction={(action) => actions.push(action)}
+      />,
+    );
+    const group = await screen.findByRole("row", { name: /Note A/ });
+    expect(within(group).getByText("2 conversations")).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Note B/ })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Titre libre/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("row", { name: /Titre b1/ }));
+    await userEvent.click(screen.getByRole("row", { name: /Titre libre/ }));
+    // Un clic sur le document ouvre sa conversation la plus récente.
+    await userEvent.click(group);
+    expect(actions).toEqual([
+      { open: "b1", document: "notes/b.md" },
+      { open: "libre" },
+      { open: "a2", document: "notes/a.md" },
+    ]);
+  });
+
+  it("avec un document, la liste ne montre que ses conversations", async () => {
+    render(view(slotOf("", { kind: "list", conversation: undefined, document: "notes/a.md" })));
+    await screen.findByRole("row", { name: /Titre a1/ });
+    expect(screen.getByRole("row", { name: /Titre a2/ })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /Titre b1/ })).toBeNull();
+    expect(screen.queryByRole("row", { name: /Note A/ })).toBeNull();
+  });
+
+  it("tenue par Alfred : nouvelle conversation et historique de la page, d’où reprendre un autre document", async () => {
+    const actions: unknown[] = [];
+    render(
+      <AgentSlotView
+        identity={identity}
+        slot={slotOf("a2", { fill: true, topbar: true, managed: true })}
+        shown
+        onAction={(action) => actions.push(action)}
+      />,
+    );
+    await screen.findByText("Question a2");
+    const bar = () => useAgentPageBars.getState().bars["docs/accueil"];
+    await waitFor(() => expect(bar()?.actions.map((action) => action.id)).toContain("history"));
+    expect(bar()?.actions.map((action) => action.id)).toEqual(["new", "history", "open", "archive", "rename"]);
+    act(() =>
+      bar()
+        ?.actions.find((action) => action.id === "new")
+        ?.onPress?.(),
+    );
+    act(() =>
+      bar()
+        ?.actions.find((action) => action.id === "history")
+        ?.onPress?.(),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Conversations de la page" });
+    await userEvent.click(await within(dialog).findByRole("row", { name: /Titre b1/ }));
+    expect(actions).toEqual([{ create: true }, { open: "b1", document: "notes/b.md" }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

@@ -921,14 +921,19 @@ export async function trier(ticket: { id: number; titre: string }) {
 ### `agents` : conversations d’agent placées dans une page
 
 ```ts
-agents.create(spec: AgentSpec): Promise<{ id: string }>;   // conversation vide, agent figé
-agents.list(): Promise<PageConversation[]>;                // celles de cette page : id, state, started, dates
+agents.create(spec: AgentSpec, { document?: { id, title } }): Promise<{ id: string }>; // vide, agent figé
+agents.list({ document?: string }): Promise<PageConversation[]>; // de cette page (de ce document) : id, state, started, dates, document
 agents.open(id: string): Promise<void>;                    // dans la page Agent
 useAgentConversations(): { data?: PageConversation[]; error?: string };
+useDocumentConversation(document?: { id, title }, spec: AgentSpec):
+  { conversation?: string; conversations?: PageConversation[]; start(): Promise<void>; open(id, document?): void; error?: string };
 
 <AgentConversation conversation={id} height="normal" | "fill" onOpen={(id) => …} />
-<AgentConversationList selected={id} onOpen={(id) => …} onCreate={() => …} />
+<AgentConversation agent={spec} document={{ id, title }} onOpenDocument={(id) => …} />  // tenue par Alfred
+<AgentConversationList selected={id} document={documentId} onOpen={(id, document) => …} onCreate={() => …} />
 ```
+
+Conversations par document : une page qui ouvre des documents (notes, contrats, rapports) lie chaque conversation au document sur lequel l’utilisateur travaille. Le plus simple : `AgentConversation` avec `agent` et `document`, Alfred tient tout (nouvelle conversation, historique de la page rangé par document, `onOpenDocument` quand l’utilisateur reprend une conversation d’un autre document). Pour le faire soi-même, `useDocumentConversation` rend la conversation du document ouvert : celle utilisée en dernier, sinon une nouvelle, vide. Changer de document change de conversation ; y revenir rend la sienne. `start()` en commence une autre pour ce document, `open(id)` en reprend une ancienne. `AgentConversationList` avec `document` liste celles du document ; sans `document`, toutes, rangées sous leur document, et `onOpen` rend le document avec la conversation pour que la page le rouvre. Le document (identifiant de la page, 200 caractères au plus, et titre) est enregistré avec la conversation.
 
 `AgentSpec` : `instruction`, `functions`, `folder`, `provider`, `model`, `effort`, `mode` (`"accord"` par défaut, `"espace-de-travail"`), `suggestions` (4 au plus). Exemple et placements : `guides/page.md`.
 

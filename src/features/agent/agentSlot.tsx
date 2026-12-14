@@ -1,5 +1,5 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
-import { Archive, Bot, ExternalLink, Pencil } from "lucide-react";
+import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { useT } from "../../i18n";
@@ -14,7 +14,7 @@ import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
 import type { Autonomy } from "./harness";
-import { type ConversationHeader, MAX_TITLE_LENGTH } from "./model";
+import { type ConversationHeader, MAX_TITLE_LENGTH, pageDocumentOf } from "./model";
 import { moduleRule } from "./moduleModel";
 import { loadPageChoice } from "./pageChoices";
 import { pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
@@ -71,13 +71,24 @@ export async function createPageConversation(identity: FrameIdentity, params: Re
     await moduleRule(identity.module),
   );
   const suggestions = Array.isArray(spec.suggestions) ? spec.suggestions.map(String).slice(0, 4) : [];
+  const document = params.document === undefined ? undefined : pageDocumentOf(params.document);
+  if (params.document !== undefined && !document)
+    throw new AlfredError({
+      message: "Le document d’une conversation demande un identifiant (`id`, 200 caractères au plus).",
+    });
   const conversation = useAgents.getState().create({
     provider: choice.provider,
     model: choice.model,
     effort: choice.effort,
     cwd: "",
     autonomy: "strict",
-    origin: { reference: page, title: pageTitle(page), agent: true, ...(suggestions.length ? { suggestions } : {}) },
+    origin: {
+      reference: page,
+      title: pageTitle(page),
+      agent: true,
+      ...(suggestions.length ? { suggestions } : {}),
+      ...(document ? { document } : {}),
+    },
   });
   try {
     const { autonomy } = await invoke<{ autonomy: Autonomy }>("frame.agents.define", {
@@ -100,14 +111,19 @@ function pageTitle(reference: string): string {
   return pages.find((page) => page.reference === reference)?.title ?? reference;
 }
 
-/** `agents.list` : ni titre ni texte, la page ne lit pas ce que l’utilisateur écrit. */
-export async function listPageConversations(identity: FrameIdentity) {
+/**
+ * `agents.list` : ni titre ni texte, la page ne lit pas ce que l’utilisateur écrit ; seulement le document qu’elle a
+ * donné elle-même. `document` : les conversations de ce document seulement.
+ */
+export async function listPageConversations(identity: FrameIdentity, params: Record<string, unknown> = {}) {
   requirePage(identity);
   await loaded();
   const own = await mine(identity);
   const { headers, runtime } = useAgents.getState();
+  const document = typeof params.document === "string" ? params.document : undefined;
   return headers
     .filter((header) => own.has(header.id) && !header.archived)
+    .filter((header) => document === undefined || header.origin?.document?.id === document)
     .sort((left, right) => right.updatedAt - left.updatedAt)
     .map((header) => ({
       id: header.id,
@@ -115,6 +131,7 @@ export async function listPageConversations(identity: FrameIdentity) {
       started: header.started,
       createdAt: header.createdAt,
       updatedAt: header.updatedAt,
+      ...(header.origin?.document ? { document: { ...header.origin.document } } : {}),
     }));
 }
 
@@ -145,8 +162,19 @@ function useOwned(identity: FrameIdentity, conversation: string | undefined) {
   return state.id === conversation ? state : {};
 }
 
-function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; slot: AgentSlot; shown: boolean }) {
+function SlotConversation({
+  identity,
+  slot,
+  shown,
+  onAction,
+}: {
+  identity: FrameIdentity;
+  slot: AgentSlot;
+  shown: boolean;
+  onAction: (action: SlotAction) => void;
+}) {
   const t = useT();
+  const [history, setHistory] = useState(false);
   const id = slot.conversation ?? "";
   const ready = useAgents((state) => state.ready);
   const loadError = useAgents((state) => state.loadError);
@@ -232,7 +260,26 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
   if (owned.error) return <EmptyState size="compact" title={t.agent.slot.notVerified} description={owned.error} />;
   if (owned.owned === false || (ready && owned.owned && !known))
     return <EmptyState size="compact" title={t.agent.slot.notFound} description={t.agent.slot.notFoundDescription} />;
+  // Conversation tenue par Alfred pour le document ouvert : en commencer une autre, ou reprendre une ancienne.
+  const managed: Action[] = slot.managed
+    ? [
+        {
+          id: "new",
+          label: t.agent.newConversation,
+          icon: <Plus size={16} />,
+          isHidden: !conversation?.started,
+          onPress: () => onAction({ create: true }),
+        },
+        {
+          id: "history",
+          label: t.agent.modulePage.pageConversations,
+          icon: <History size={16} />,
+          onPress: () => setHistory(true),
+        },
+      ]
+    : [];
   const actions: Action[] = [
+    ...managed,
     {
       id: "open",
       label: t.agent.openInAgentPage,
@@ -257,37 +304,65 @@ function SlotConversation({ identity, slot, shown }: { identity: FrameIdentity; 
   ];
   latestActions.current = actions;
   return (
-    <AgentChat
-      conversation={conversation}
-      title={t.agent.conversation}
-      actions={actions}
-      header={!topbar}
-      git={git}
-      loading={!ready || !conversation}
-      loadError={Boolean(loadError)}
-      onRetryLoad={() => void load()}
-      renaming={renaming}
-      onRenamingChange={setRenaming}
-      shown={shown}
-      quiet
-      embedded={slot.fill ? "page" : "container"}
-      placeholder={t.agent.modulePage.placeholder}
-      alerts={problem ? <EmptyState size="compact" title={t.agent.slot.folderToGrant} description={problem} /> : alert}
-      empty={
-        <EmptyState
-          title={conversation?.origin?.title ?? t.agent.conversation}
-          description={t.agent.modulePage.askQuestion}
-          suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
-            id: String(index),
-            label: text,
-            onPress: () =>
-              void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
-                notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
-              ),
-          }))}
-        />
-      }
-    />
+    <>
+      {history ? (
+        <Modal
+          isOpen
+          onOpenChange={(open) => !open && setHistory(false)}
+          title={t.agent.modulePage.pageConversations}
+          size="lg"
+        >
+          <SlotList
+            identity={identity}
+            slot={{
+              ...slot,
+              kind: "list",
+              conversation: undefined,
+              document: undefined,
+              selected: id,
+              canCreate: false,
+            }}
+            onAction={(action) => {
+              setHistory(false);
+              onAction(action);
+            }}
+          />
+        </Modal>
+      ) : null}
+      <AgentChat
+        conversation={conversation}
+        title={t.agent.conversation}
+        actions={actions}
+        header={!topbar}
+        git={git}
+        loading={!ready || !conversation}
+        loadError={Boolean(loadError)}
+        onRetryLoad={() => void load()}
+        renaming={renaming}
+        onRenamingChange={setRenaming}
+        shown={shown}
+        quiet
+        embedded={slot.fill ? "page" : "container"}
+        placeholder={t.agent.modulePage.placeholder}
+        alerts={
+          problem ? <EmptyState size="compact" title={t.agent.slot.folderToGrant} description={problem} /> : alert
+        }
+        empty={
+          <EmptyState
+            title={conversation?.origin?.title ?? t.agent.conversation}
+            description={t.agent.modulePage.askQuestion}
+            suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
+              id: String(index),
+              label: text,
+              onPress: () =>
+                void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
+                  notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
+                ),
+            }))}
+          />
+        }
+      />
+    </>
   );
 }
 
@@ -329,7 +404,7 @@ function SlotList({
 }: {
   identity: FrameIdentity;
   slot: AgentSlot;
-  onAction: (action: { open?: string; create?: true }) => void;
+  onAction: (action: SlotAction) => void;
 }) {
   const t = useT();
   const headers = useAgents((state) => state.headers);
@@ -339,7 +414,14 @@ function SlotList({
   const [own, setOwn] = useState<Set<string>>();
   const [error, setError] = useState<string>();
   const [renaming, setRenaming] = useState<ConversationHeader>();
-  const candidates = useMemo(() => pageConversations(headers, page), [headers, page]);
+  const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
+  const candidates = useMemo(
+    () =>
+      pageConversations(headers, page).filter(
+        (header) => slot.document === undefined || header.origin?.document?.id === slot.document,
+      ),
+    [headers, page, slot.document],
+  );
   const count = candidates.length;
   useEffect(() => {
     if (!ready) void loaded().catch((failure) => setError(errorText(failure)));
@@ -359,10 +441,7 @@ function SlotList({
       active = false;
     };
   }, [page, count]);
-  const listed = useMemo(
-    () => candidates.filter((header) => own?.has(header.id)).slice(0, SHOWN_CONVERSATIONS),
-    [candidates, own],
-  );
+  const listed = useMemo(() => candidates.filter((header) => own?.has(header.id)), [candidates, own]);
   if (error && !own) return <EmptyState size="compact" title={t.agent.slot.notRead} description={error} />;
   return (
     <Stack fill scroll>
@@ -381,12 +460,18 @@ function SlotList({
         />
       ) : null}
       <ConversationList
-        conversations={listed}
+        conversations={listed.slice(0, limit)}
+        onShowMore={listed.length > limit ? () => setLimit(limit + SHOWN_CONVERSATIONS) : undefined}
         known={headers}
         activeId={slot.selected ?? null}
         title={t.agent.conversations}
         orderKey="agent-slot"
-        onOpen={(id) => onAction({ open: id })}
+        onOpen={(id) => {
+          const document = headers.find((header) => header.id === id)?.origin?.document?.id;
+          onAction(document ? { open: id, document } : { open: id });
+        }}
+        // Toutes les conversations de la page : rangées par document, pour reprendre un document avec la sienne.
+        groupOf={slot.document === undefined ? documentGroup : undefined}
         onArchive={(header) => archive(header.id, header.title)}
         rowActions={(header) => [
           { id: "rename", label: t.common.rename, icon: <Pencil size={14} />, onPress: () => setRenaming(header) },
@@ -397,6 +482,14 @@ function SlotList({
   );
 }
 
+/** Ce que la liste demande à la page : ouvrir une conversation (et son document), ou en créer une. */
+export type SlotAction = { open?: string; document?: string; create?: true };
+
+const documentGroup = (header: ConversationHeader) => {
+  const document = header.origin?.document;
+  return document ? { id: document.id, label: document.title } : undefined;
+};
+
 export function AgentSlotView({
   identity,
   slot,
@@ -406,11 +499,11 @@ export function AgentSlotView({
   identity: FrameIdentity;
   slot: AgentSlot;
   shown: boolean;
-  onAction: (action: { open?: string; create?: true }) => void;
+  onAction: (action: SlotAction) => void;
 }) {
   return slot.kind === "list" ? (
     <SlotList identity={identity} slot={slot} onAction={onAction} />
   ) : (
-    <SlotConversation key={slot.conversation} identity={identity} slot={slot} shown={shown} />
+    <SlotConversation key={slot.conversation} identity={identity} slot={slot} shown={shown} onAction={onAction} />
   );
 }

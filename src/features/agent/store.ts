@@ -53,6 +53,7 @@ import {
   validateConversation,
   validateHeaders,
 } from "./model";
+import { listedConversations } from "./pageOrigin";
 import { notifySystem } from "./systemNotification";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
@@ -1328,11 +1329,11 @@ export const useAgents = create<AgentState>((set, get) => {
       ];
       // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
       if (showing) {
-        const visible = merged.filter((header) => !header.archived && header.started);
+        // Une conversation de page ouverte par l’utilisateur reste retenue ; à défaut, la plus récente des listes.
         const remembered = rememberedSelected();
         selected =
-          visible.find((header) => header.id === remembered)?.id ??
-          [...visible].sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
+          merged.find((header) => header.id === remembered && !header.archived && header.started)?.id ??
+          listedConversations(merged).sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
       }
       return {
         headers: merged,
@@ -1554,7 +1555,7 @@ export const useAgents = create<AgentState>((set, get) => {
       await save(id);
       // La conversation ouverte se lirait aussitôt : la page Agent passe à une autre, ou à un brouillon.
       if (get().activeId === id) {
-        const other = get().headers.find((header) => header.id !== id && header.started && !header.archived);
+        const other = listedConversations(get().headers).find((header) => header.id !== id);
         await get().open(other?.id ?? get().create().id);
       }
     },

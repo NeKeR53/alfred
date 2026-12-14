@@ -32,6 +32,7 @@ L’utilisateur parle à un agent dans une page : il choisit le harnais, le mod�
 | Une page qui n’est qu’une conversation | Page agent : `place_page --agent`, sans TSX |
 | Une conversation placée (colonne, panneau de droite, modale, onglet), ou plusieurs | `AgentConversation` dans la page |
 | La liste des conversations de la page | `AgentConversationList` |
+| Une conversation par document ouvert (note, contrat, rapport), et l’historique des documents | `AgentConversation` avec `agent` et `document` |
 | Une réponse de forme fixe (résumé, champs, catégorie) | `ai.oneShot` |
 | Une tâche lancée par un bouton | `ai.startAgent` |
 
@@ -65,6 +66,20 @@ export default function Questions() {
   );
 }
 ```
+
+### Une conversation par document
+
+Toute page qui ouvre des documents (notes, contrats, rapports, fiches) donne à Alfred le document ouvert ; Alfred tient le reste. Chaque conversation est liée à son document et enregistrée avec lui. Changer de document change de conversation, y revenir rend la sienne. La vue a d’elle-même « Nouvelle conversation » et « Conversations de la page » : l’historique, rangé par document ; reprendre une conversation d’un autre document appelle `onOpenDocument`, et la page rouvre ce document. Ces conversations restent dans leur page : elles ne vont pas dans la liste des agents.
+
+```tsx
+<AgentConversation
+  agent={agent}
+  document={ouvert ? { id: ouvert.id, title: ouvert.titre } : undefined}
+  onOpenDocument={(id) => setOuvert(documents.find((item) => item.id === id))}
+/>
+```
+
+Sans document ouvert, rien ne s’affiche. Pour tenir soi-même les conversations d’un document : `useDocumentConversation`, et `AgentConversationList` avec `document` (SDK.md).
 
 Où la placer :
 - **Pleine page** : `<AgentConversation height="fill" />` seul, sans gabarit autour. Son nom et ses actions vont dans la barre du haut : elle n’a pas de bandeau à elle.

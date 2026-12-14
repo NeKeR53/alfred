@@ -306,10 +306,8 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
   const archive = useArchiveConversation();
   const git = useWorkspaceGit(conversation);
   const mine = useMemo(() => pageConversations(headers, page.reference), [headers, page.reference]);
-  const shown = useMemo(
-    () => mine.filter((header, index) => index < SHOWN_CONVERSATIONS || header.id === id),
-    [mine, id],
-  );
+  const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
+  const shown = useMemo(() => mine.filter((header, index) => index < limit || header.id === id), [mine, id, limit]);
   return (
     <ConversationList
       conversations={shown}
@@ -319,9 +317,10 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
       git={git}
       title={
         mine.length > shown.length
-          ? t.agent.modulePage.lastConversations(SHOWN_CONVERSATIONS, mine.length)
+          ? t.agent.modulePage.lastConversations(shown.length, mine.length)
           : t.agent.modulePage.pageConversations
       }
+      onShowMore={mine.length > shown.length ? () => setLimit(limit + SHOWN_CONVERSATIONS) : undefined}
       orderKey="agent-page"
       onOpen={(next) => showPageConversation(page.reference, next)}
       onArchive={(header) => archive(header.id, header.title)}

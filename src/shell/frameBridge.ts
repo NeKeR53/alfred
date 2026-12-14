@@ -327,7 +327,7 @@ export const frameServices: {
   sendToAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
   oneShot?: (identity: FrameIdentity, request: Params) => Promise<unknown>;
   createAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
-  listAgentConversations?: (identity: FrameIdentity) => Promise<unknown>;
+  listAgentConversations?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
   openAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
   watchAgentConversations?: (page: string, changed: () => void) => () => void;
   /** Vue d’un emplacement de conversation (`agentSlots.tsx`). */
@@ -335,7 +335,7 @@ export const frameServices: {
     identity: FrameIdentity,
     slot: AgentSlot,
     shown: boolean,
-    onAction: (action: { open?: string; create?: true }) => void,
+    onAction: (action: { open?: string; document?: string; create?: true }) => void,
   ) => ReactNode;
   /** Lit une notification à voix haute, si l’utilisateur l’a permis (Réglages › Voix). */
   announce?: (text: string) => void;
@@ -785,7 +785,7 @@ export async function handleFrameRequest(
       return frameServices.createAgentConversation(identity, params);
     case "agents.list":
       if (!frameServices.listAgentConversations) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
-      return frameServices.listAgentConversations(identity);
+      return frameServices.listAgentConversations(identity, params);
     case "agents.open":
       if (!frameServices.openAgentConversation) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
       return frameServices.openAgentConversation(identity, params);
