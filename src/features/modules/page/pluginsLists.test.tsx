@@ -161,8 +161,8 @@ it("Marketplaces liste les marketplaces seulement, de modules et de skills", asy
   await screen.findByRole("grid", { name: /Marketplaces/ });
   const rows = gridRows(/Marketplaces/);
   expect(rows).toHaveLength(2);
-  expect(rows[0]).toMatch(/Équipe.*Modules.*git\.example.*2/);
-  expect(rows[1]).toMatch(/outils.*Skills.*acme\/outils.*2/);
+  expect(rows[0]).toMatch(/Équipe.*git\.example.*Modules.*2/);
+  expect(rows[1]).toMatch(/outils.*acme\/outils.*Skills.*2/);
   expect(rows.join(" ")).not.toMatch(/Bonjour|pptx/);
 });
 

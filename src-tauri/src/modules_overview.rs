@@ -128,29 +128,29 @@ fn entry(module: &ModuleSummary, setup: Option<&Value>, update: Option<&Value>, 
 fn status(module: &ModuleSummary, ready: bool, update: Option<&Value>) -> Value {
     let flag = |key: &str| update.is_some_and(|update| update[key] == json!(true));
     if flag("withdrawn") {
-        return json!({ "label": "Retiré de son marketplace", "tone": "danger" });
+        return json!({ "label": crate::i18n::tr("Retiré de son marketplace"), "tone": "danger" });
     }
     if flag("sourceMissing") {
-        return json!({ "label": "Sans marketplace", "tone": "danger" });
+        return json!({ "label": crate::i18n::tr("Sans marketplace"), "tone": "danger" });
     }
     if module.hidden {
-        return json!({ "label": "Désactivé", "tone": "neutral" });
+        return json!({ "label": crate::i18n::tr("Désactivé"), "tone": "neutral" });
     }
     if !ready {
-        return json!({ "label": "À configurer", "tone": "warning" });
+        return json!({ "label": crate::i18n::tr("À configurer"), "tone": "warning" });
     }
     if let Some(update) = update {
         if let Some(version) = update["available"].as_str() {
             if update["blocked"].is_null() && update["pinned"] != json!(true) {
                 // Une nouvelle version majeure attend toujours l’accord, même en Automatique.
                 if update["major"] == json!(true) {
-                    return json!({ "label": format!("Majeure {version}"), "tone": "warning" });
+                    return json!({ "label": crate::i18n::tr(&format!("Majeure {version}")), "tone": "warning" });
                 }
-                return json!({ "label": format!("Mise à jour {version}"), "tone": "info" });
+                return json!({ "label": crate::i18n::tr(&format!("Mise à jour {version}")), "tone": "info" });
             }
         }
     }
-    json!({ "label": "Actif", "tone": "success" })
+    json!({ "label": crate::i18n::tr("Actif"), "tone": "success" })
 }
 
 #[cfg(test)]

@@ -146,8 +146,9 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
 
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: t.modules.marketplaces.name },
-    { id: "type", label: t.modules.marketplaces.type, value: (row) => t.modules.marketplaces.kinds[row.type] },
+    // L’adresse d’abord : première colonne de texte après le nom, elle prend la place restante (D-639 de socle).
     { id: "address", label: t.modules.marketplaces.address },
+    { id: "type", label: t.modules.marketplaces.type, value: (row) => t.modules.marketplaces.kinds[row.type] },
     { id: "count", label: t.modules.marketplaces.count, type: "number" },
     {
       id: "synced",
