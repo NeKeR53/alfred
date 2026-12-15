@@ -210,6 +210,31 @@ cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/sr
 4. recherche par le sens : les lignes d’un module secret restent en attente tant que les vecteurs passent par une API
    publique, et sa recherche est refusée (le texte cherché partirait).
 
+### Travail confié au modèle du module
+
+Une conversation ne change jamais de modèle. Quand elle doit toucher un module qui a son propre modèle, elle confie le
+travail à un **délégué de ce module** (`src-tauri/src/agents/delegation.rs`, `ai_secret::guard_module`).
+
+- **Modèle propre d’un module** (`module_agent::module_harness`) : celui qu’impose `agent` de `module.json` (la
+  session de ses conversations le prend de toute façon), sinon la préférence `agents.module.<module>`.
+- **Déclenchement** : une fonction (`alfred call`, `agentCode.call`), un état (`agentCode.state`) ou la base
+  (`db_query`) d’un module au modèle propre, appelés depuis une session sur un autre harnais ou un autre modèle, ne
+  s’exécutent pas. L’agent reçoit `detail.code = "module-model"` : « Ce module a son propre modèle (OpenCode · qwen3) :
+  confie ce travail par `delegate` avec `module: "<module>"` et un objectif complet. » Module secret : seule une
+  session sur un modèle secret passe ; sinon la même consigne si son modèle réglé est secret, sinon `ai-secret`. Une
+  conversation tenue à ce module (son délégué, ses pages) passe : sa session s’ouvre sur le modèle du module.
+- **Délégation par module** : une tâche de `delegate` avec `module` prend le harnais, le modèle et l’effort du module,
+  avant ce que la tâche ou la coordinatrice précisent ; son délégué reçoit le périmètre du module (`AgentScope`, `only:
+  false`) et n’atteint que lui. Module secret sans modèle réglé, ou réglé sur un modèle public : la tâche est refusée
+  avant tout lancement (`ai-secret`). Module absent : erreur. Une coordinatrice de page ne confie que son module.
+- **Visible** : dans les « Tâches en arrière-plan » de la conversation, la tâche s’appelle « Tâche confiée à
+  OpenCode · qwen3 (module Notes) · clé », avec « secret » quand le module l’est (`entrusted` de la conversation du
+  délégué, `panel/TasksSection.tsx`).
+- **Résultat d’un module secret** : si la coordinatrice ne tourne pas sur un modèle secret, elle ne reçoit que le
+  statut et « Résultat gardé dans la conversation du délégué : le module <Nom> est secret. » : ni résumé, ni
+  livrables, ni questions, dans le rapport comme dans `task_status` ; `read_report` lui est refusé (`ai-secret`).
+  L’utilisateur lit le résultat dans la conversation du délégué.
+
 Non couvert : un agent qui a le dossier de l’espace pour cwd lit les fichiers avec les outils de son harnais, hors
 d’Alfred (la base `.alfred-local/data.sqlite` comprise). Les pages agent n’ouvrent que leur dossier de travail ;
 l’agent de l’utilisateur, lui, ouvre l’espace.

@@ -140,6 +140,31 @@ pub fn autonomy(state: &AppState, manifest: &ModuleManifest, requested: Autonomy
     }
 }
 
+/// Préférence de l’utilisateur pour le modèle d’un module (réglages du module, rubrique « Modèles d’IA »).
+pub fn model_setting(module: &str) -> String {
+    format!("agents.module.{module}")
+}
+
+/// Harnais, modèle et effort propres à un module : ceux que son `module.json` impose (la session les prendra de toute
+/// façon, `apply`), sinon ceux que l’utilisateur a réglés pour lui (`agents.module.<module>`). `None` : le module n’a
+/// pas de modèle à lui.
+pub fn module_harness(state: &AppState, module: &str) -> Option<crate::agents::session::Harness> {
+    use crate::agents::session::Harness;
+    let manifest = state.try_space()?.module(module).ok()?;
+    let valid = |provider: &str| PROVIDERS.contains(&provider);
+    if let Some(provider) = manifest.agent.provider.as_deref().filter(|provider| valid(provider)) {
+        return Some(Harness { provider: Some(provider.into()), model: manifest.agent.model.clone(), effort: manifest.agent.effort.clone() });
+    }
+    let stored = crate::app_db::get_setting(&*db(state).ok()?, &model_setting(module)).ok().flatten()?;
+    let text = |key: &str| {
+        stored.get(key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
+    };
+    let provider = text("provider").filter(|provider| valid(provider))?;
+    let model = text("model").filter(|model| crate::agents::simple_value("modèle", model).is_ok());
+    let effort = text("effort").filter(|effort| crate::agents::simple_value("effort", effort).is_ok());
+    Some(Harness { provider: Some(provider), model, effort })
+}
+
 /// Applique au lancement d’une session de page ce que son module impose : autorisation, harnais, modèle, effort.
 pub fn apply(
     state: &AppState,

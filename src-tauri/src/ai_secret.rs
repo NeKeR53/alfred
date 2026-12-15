@@ -27,6 +27,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agents::session::Harness;
 use crate::ai_providers::{Provider, RemoteProvider};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
@@ -185,12 +186,71 @@ pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
     })
 }
 
-/// Un agent n’atteint un module secret que sur un modèle secret : ses fonctions, sa base, ses états.
+/// « OpenCode · qwen3 », « Codex · modèle par défaut ».
+pub fn harness_title(provider: &str, model: Option<&str>) -> String {
+    let name = match provider {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        other => other,
+    };
+    format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
+}
+
+/// Modèle nommé, sans « default » ni vide : le modèle par défaut du CLI.
+fn plain_model(model: Option<&str>) -> Option<&str> {
+    model.map(str::trim).filter(|model| !model.is_empty() && *model != "default")
+}
+
+/// Consigne rendue à l’agent qui touche un module au modèle propre : confier le travail à un délégué de ce module.
+/// `detail.code = "module-model"`.
+pub fn delegate_instead(module: &str, harness: &Harness, secret: bool) -> AppError {
+    let title = harness_title(harness.provider.as_deref().unwrap_or_default(), harness.model.as_deref());
+    let detail = json!({ "code": "module-model", "module": module, "provider": harness.provider, "model": harness.model, "secret": secret });
+    if secret {
+        AppError::with_detail(
+            format!("Ce module est secret et a son propre modèle ({title}) : confie ce travail par `delegate` avec `module: \"{module}\"` et un objectif complet."),
+            detail,
+        )
+    } else {
+        AppError::with_detail(
+            format!("Ce module a son propre modèle ({title}) : confie ce travail par `delegate` avec `module: \"{module}\"` et un objectif complet."),
+            detail,
+        )
+    }
+}
+
+/// Un agent n’atteint un module secret que sur un modèle secret : ses fonctions, sa base, ses états. Un module qui a
+/// son propre modèle (`module_agent::module_harness`) ne s’atteint que depuis une session sur ce harnais et ce modèle
+/// (pour un module secret : sur un modèle secret), ou depuis une conversation tenue à ce module (son délégué, ses
+/// pages : leur session s’ouvre sur son modèle). Sinon, l’erreur dit à l’agent de déléguer.
 pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppResult<()> {
-    if !module_secret(state, module) || conversation_secret(state, conversation) {
+    let secret = module_secret(state, module);
+    let own = || crate::module_agent::module_harness(state, module);
+    if secret {
+        if conversation_secret(state, conversation) {
+            return Ok(());
+        }
+        return match own() {
+            Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
+                Err(delegate_instead(module, &harness, true))
+            }
+            _ => Err(refused(module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données.")),
+        };
+    }
+    let Some(harness) = own() else { return Ok(()) };
+    if crate::agent_tools::scope_of(state, conversation).is_some_and(|scope| scope.module == module) {
         return Ok(());
     }
-    Err(refused(module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données."))
+    let live = crate::agents::session::harness_of(state, conversation);
+    let same = live.is_some_and(|live| {
+        live.provider == harness.provider && plain_model(live.model.as_deref()) == plain_model(harness.model.as_deref())
+    });
+    if same {
+        Ok(())
+    } else {
+        Err(delegate_instead(module, &harness, false))
+    }
 }
 
 /// Comme [`guard_module`], pour une fonction (« module/fonction »).

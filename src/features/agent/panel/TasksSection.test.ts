@@ -40,3 +40,20 @@ it("dit l’étape d’un sous-agent : son outil en cours, sinon le dernier ; ri
   expect(taskStep(task, [{ ...read, status: "completed" }, done])).toBe("Exécuté ls");
   expect(taskStep({ ...task, status: "completed" }, [done])).toBeUndefined();
 });
+
+it("dit à qui est confiée une tâche portée par un module : harnais, modèle, module et secret", () => {
+  const conversations = [
+    header("export", {
+      parent: "coord",
+      entrusted: { provider: "opencode", model: "ollama/qwen3", module: "Notes" },
+    }),
+    header("paie", { parent: "coord", entrusted: { provider: "codex", module: "RH", secret: true } }),
+    header("libre", { parent: "coord" }),
+  ];
+  const tasks = delegateTasks(conversations, "coord", () => "working");
+  expect(tasks.map((task) => task.title)).toEqual([
+    "Tâche confiée à OpenCode · ollama/qwen3 (module Notes) · export",
+    "Tâche confiée à Codex · modèle par défaut (module RH, secret) · paie",
+    "libre · délégué",
+  ]);
+});
