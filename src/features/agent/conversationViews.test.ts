@@ -240,6 +240,18 @@ describe("vue de conversation", () => {
     expect(result.current).toBeUndefined();
   });
 
+  it("met deux éléments d’une même vue au même niveau que « Détails », sous leur propre titre", async () => {
+    const id = start("atls");
+    await act(() => useAgents.getState().open(id));
+    const show = (key: string, title: string) =>
+      answerViewRequest({ action: "open", conversation: id, key, view: "atls/apercu", title, data: { id: key } });
+    const { result } = renderHook(() => useAgentDetailTabs());
+    await act(() => show("page:1", "Architecture du portail"));
+    await act(() => show("jira:PORTAIL-40", "PORTAIL-40"));
+    expect(result.current?.tabs.map((tab) => tab.label)).toEqual(["Détails", "Architecture du portail", "PORTAIL-40"]);
+    expect(result.current?.selectedTab).toBe("jira:PORTAIL-40");
+  });
+
   it("refuse une conversation inconnue", async () => {
     await expect(
       answerViewRequest({ action: "open", conversation: "inconnue", view: "presentations/apercu", title: "Aperçu" }),

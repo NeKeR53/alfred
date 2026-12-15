@@ -1,15 +1,15 @@
 # Vue de conversation
 Quand : « affiche le PowerPoint à droite », un aperçu en direct pendant la conversation.
 
-Une **vue de conversation** est un panneau d’un module, que l’agent ouvre à droite d’une conversation d’Alfred : l’aperçu de son travail (présentation, devis, plan), avec quelques actions. Ce n’est pas une page : aucune entrée du menu, elle vit avec la conversation. L’utilisateur choisit le module sous la saisie ; l’agent a alors ses skills, ses fonctions et ses vues.
+Une **vue de conversation** est un panneau d’un module, que l’agent ouvre à droite d’une conversation d’Alfred : l’aperçu de son travail (présentation, devis), avec quelques actions. Sans entrée du menu, elle vit avec la conversation. L’utilisateur choisit le module sous la saisie ; l’agent a alors ses skills, ses fonctions et ses vues.
 
 ## Étapes
 
-1. `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : la vue est déclarée dans `module.json` (`"placement": { "kind": "conversation" }`) et le fichier `.tsx` à écrire est rendu.
-2. Écris la vue : un `Drawer` de socle-ui. `useConversationView()` (`@alfred/sdk`) rend `data`, les données de l’agent (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
+1. `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : la vue est déclarée dans `module.json`, le fichier `.tsx` à écrire est rendu.
+2. Écris la vue : un `Drawer` de socle-ui, qui montre un seul élément, celui de `data`. Elle ne dessine jamais ses propres onglets : Alfred les met. `useConversationView()` (`@alfred/sdk`) rend `data`, les données de l’agent (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
 3. Actions, dans les `actions` du `Drawer` : un geste local (`files.open`, `files.export`), une fonction du module (`functions.call`) ou un message à l’agent au nom de l’utilisateur (`conversation.send("…")`).
 4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue.
-5. Dans le skill du module, dis à l’agent quand ouvrir la vue : `alfred view open <module>/<vue> --data '{…}' --key <élément>`. Un onglet par clé (par défaut la vue) ; rouvrir la même clé le met à jour ; `alfred view close --key <élément>` le ferme.
+5. Dans le skill du module, dis à l’agent quand ouvrir la vue. Un élément = un onglet = un `alfred view open <module>/<vue> --key <élément> --title "<nom>" --data '{…}'`, jamais une liste. La même clé met l’onglet à jour ; `alfred view close --key <élément>` le ferme.
 6. `alfred check`, puis essaie dans une conversation liée au module : la vue doit s’ouvrir.
 
 ## Exemple complet : une présentation PowerPoint
@@ -74,7 +74,7 @@ export default function Apercu() {
 Dans la conversation, après la fonction `presentations/creer` (elle rend `{ "fichier": "f_…" }`) :
 
 ```
-alfred view open presentations/apercu --data '{"fichier": "f_…"}' --key bilan-t4
+alfred view open presentations/apercu --data '{"fichier": "f_…"}' --key bilan-t4 --title "Bilan T4"
 ```
 
 Compte rendu : « J’ai créé la présentation Bilan T4 ; elle est affichée à droite. »
