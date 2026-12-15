@@ -1631,6 +1631,12 @@ export interface CliOptions {
    */
   stopAfter?: number;
   /**
+   * Nom d’un canal du module (`"ecoute"` → `"<module>:ecoute"`) qui reçoit la sortie standard au fil de l’eau, par
+   * lignes entières, masquées : la page la lit par `useChannel("<module>:ecoute")` pendant que l’outil tourne.
+   * Fermer le canal (`channels.close`, ou quitter la page) arrête l’outil, comme `stopAfter`. Ne va pas avec `json`.
+   */
+  channel?: string;
+  /**
    * Compte confié à l’outil : l’identifiant d’un compte du besoin nommé par `cli.<outil>.account.client`
    * (`client(besoin).instances()`). Ses secrets vont à l’outil seul ; ils sont masqués dans ce qu’il écrit.
    */
@@ -1646,7 +1652,7 @@ export interface CliResult {
   code: number | null;
   stdout: string;
   stderr: string;
-  /** L’outil a été arrêté par `stopAfter`. */
+  /** L’outil a été arrêté par `stopAfter`, ou parce que son canal a été fermé. */
   stopped?: boolean;
   /** Avec `stopAfter` : la sortie dépassait 1 Mo, elle est coupée après une ligne entière. */
   truncated?: boolean;

@@ -152,6 +152,11 @@ pub fn push(id: &str, event: Value) -> bool {
     }
 }
 
+/// Le canal est encore ouvert (une page le lit, ou peut le lire).
+pub fn is_open(id: &str) -> bool {
+    lock().ok().is_some_and(|channels| channels.get(id).is_some_and(|channel| channel.closed.is_none()))
+}
+
 fn mark_closed(channel: &mut Channel, reason: &str, error: bool) {
     if channel.closed.is_some() {
         return;

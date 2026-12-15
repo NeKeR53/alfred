@@ -1416,6 +1416,7 @@
   "`account.file` : « {name} » doit être un nombre pour ce compte.": "`account.file`: «{name}» debe ser un número para esta cuenta.",
   "`account` : « {name} » n’est ni une valeur du compte, ni un paramètre de son service.": "`account`: «{name}» no es ni un valor de la cuenta ni un parámetro de su servicio.",
   "`skipEnv` : « {unknown} » n’est pas une variable de `cli.{name}.account.env`.": "`skipEnv`: «{unknown}» no es una variable de `cli.{name}.account.env`.",
+  "`channel` ne va pas avec `json` : la sortie va au canal en texte.": "`channel` no va con `json`: la salida va al canal como texto.",
   "`stopAfter` ne va pas avec `json` : la sortie d’un outil arrêté est rendue en texte.": "`stopAfter` no va con `json`: la salida de una herramienta detenida se devuelve como texto.",
   "L’outil « {name} » ne déclare pas `account` dans module.json : il ne reçoit aucun compte.": "La herramienta «{name}» no declara `account` en module.json: no recibe ninguna cuenta.",
   "l’usage des comptes du client {0} (« {1} ») par le programme « {tool} », qui en reçoit les secrets": "el uso de las cuentas del cliente {0} («{1}») por el programa «{tool}», que recibe sus secretos",

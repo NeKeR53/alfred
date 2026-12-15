@@ -303,6 +303,23 @@ fn drain(mut stream: impl Read, limit: usize, tail: bool) -> (Vec<u8>, bool) {
     (kept, overflow)
 }
 
+/// Lecture de la sortie standard qui en donne aussi chaque morceau au lecteur du fil de l’eau.
+struct Tee<'a, R: Read> {
+    inner: R,
+    sink: &'a mut Sink,
+    gone: &'a AtomicBool,
+}
+
+impl<R: Read> Read for Tee<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        if read > 0 && !self.gone.load(Ordering::SeqCst) && !(self.sink)(&buffer[..read]) {
+            self.gone.store(true, Ordering::SeqCst);
+        }
+        Ok(read)
+    }
+}
+
 /// Fin lisible de stderr, pour le message d’erreur.
 fn stderr_message(stderr: &str) -> Option<String> {
     let text = stderr.trim();
@@ -371,6 +388,21 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
 /// Comme `execute`, mais `stop_after` arrête le programme (et ce qu’il a lancé) sans erreur : ce qu’il a écrit
 /// jusque-là est rendu. Pour un programme qui ne finit pas seul (une écoute).
 pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResult<ProcessOutput> {
+    execute_streaming(process, stop_after, None, None)
+}
+
+/// Ce que reçoit un lecteur de la sortie standard au fil de l’eau : chaque morceau lu ; `false` arrête le programme
+/// (le lecteur est parti), comme `stop_after`.
+pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
+
+/// Comme `execute_until`, avec `sink` qui reçoit la sortie standard au fil de l’eau, en plus de la sortie rendue à
+/// la fin, et `alive`, relu quelques fois par seconde : faux, le programme est arrêté comme par `stop_after`.
+pub fn execute_streaming(
+    process: &Process,
+    stop_after: Option<Duration>,
+    sink: Option<Sink>,
+    alive: Option<Box<dyn Fn() -> bool + Send>>,
+) -> AppResult<ProcessOutput> {
     let mut command = Command::new(&process.program);
     command
         .args(&process.args)
@@ -404,9 +436,18 @@ pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResu
         });
     }
     let (out_tx, out_rx) = mpsc::channel();
+    let gone = Arc::new(AtomicBool::new(false));
     if let Some(stdout) = child.stdout.take() {
+        let gone = gone.clone();
         std::thread::spawn(move || {
-            let _ = out_tx.send(drain(stdout, MAX_STDOUT, false));
+            let drained = match sink {
+                Some(mut sink) => {
+                    let mut tee = Tee { inner: stdout, sink: &mut sink, gone: &gone };
+                    drain(&mut tee, MAX_STDOUT, false)
+                }
+                None => drain(stdout, MAX_STDOUT, false),
+            };
+            let _ = out_tx.send(drained);
         });
     }
     let (err_tx, err_rx) = mpsc::channel();
@@ -420,7 +461,16 @@ pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResu
     let deadline = started + process.timeout;
     let stop_at = stop_after.map(|after| started + after);
     let mut stopped = false;
+    let mut checked = Instant::now();
     let status = loop {
+        if let Some(alive) = &alive {
+            if checked.elapsed() >= Duration::from_millis(200) {
+                checked = Instant::now();
+                if !alive() {
+                    gone.store(true, Ordering::SeqCst);
+                }
+            }
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if halted.load(Ordering::SeqCst) => {
@@ -428,7 +478,7 @@ pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResu
                 let _ = child.wait();
                 return Err(AppError::new("La fonction a été arrêtée : son module est remplacé ou retiré."));
             }
-            Ok(None) if stop_at.is_some_and(|at| Instant::now() >= at) => {
+            Ok(None) if stop_at.is_some_and(|at| Instant::now() >= at) || gone.load(Ordering::SeqCst) => {
                 stop();
                 stopped = true;
                 match child.wait() {

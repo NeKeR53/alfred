@@ -164,6 +164,7 @@
   "`args` : chaque argument est un texte.",
   "`args` : une liste d’arguments est attendue, par exemple [\"--titre\", \"Bilan\"].",
   "`args` est une liste de chaînes.",
+  "`channel` ne va pas avec `json` : la sortie va au canal en texte.",
   "`confidentiality` « {0} » inconnu : « public » (par défaut) ou « secret ».",
   "`cwd.folder` : l’identifiant d’un dossier accordé.",
   "`data` doit être du base64.",

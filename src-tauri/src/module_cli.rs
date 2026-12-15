@@ -325,7 +325,9 @@ fn checked_args(name: &str, decl: &CliDecl, args: &Value) -> AppResult<Vec<Strin
 /// Lance l’outil `name` du module pour une page : `{ code, stdout, stderr }`, ou la sortie JSON avec `json`.
 ///
 /// `account` : le compte du module confié à l’outil (`cli_account`) ; `skipEnv` : variables déclarées que la page
-/// retire ; `cwd` : un dossier accordé au module ; `stopAfter` : arrêt voulu, qui rend ce que l’outil a écrit.
+/// retire ; `cwd` : un dossier accordé au module ; `stopAfter` : arrêt voulu, qui rend ce que l’outil a écrit ;
+/// `channel` : nom d’un canal du module (`<module>:<nom>`) qui reçoit la sortie standard au fil de l’eau, ligne par
+/// ligne et masquée, que la page lit par `useChannel` ; le fermer (`channels.close`) arrête l’outil.
 pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppResult<Value> {
     let (module, caller) = (subject.module.as_str(), subject.reference.as_str());
     let name: String = arg(args, "name")?;
@@ -358,6 +360,10 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         None => None,
     };
     let account_id: Option<String> = opt_arg(args, "account")?;
+    let channel_name: Option<String> = opt_arg(args, "channel")?;
+    if channel_name.is_some() && as_json {
+        return Err(AppError::new("`channel` ne va pas avec `json` : la sortie va au canal en texte."));
+    }
     let skip_env: Vec<String> = opt_arg(args, "skipEnv")?.unwrap_or_default();
     let (path, _) = locate(state, &space, module, &name, &decl);
     let Some(program) = path else {
@@ -404,6 +410,12 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         timeout,
         timeout_message: format!("`{shown}` n’a pas répondu en {} s : il a été arrêté.", timeout.as_secs()),
     };
+    let channel = match &channel_name {
+        Some(name) => Some(crate::channels::open_progress(&space.root.to_string_lossy(), module, Some(name))?),
+        None => None,
+    };
+    let sink = channel.clone().map(|id| live_sink(id, secrets.clone()));
+    let alive = channel.clone().map(|id| Box::new(move || crate::channels::is_open(&id)) as Box<dyn Fn() -> bool + Send>);
     let (shared, owner) = (state.clone(), module.to_string());
     let output = tokio::task::spawn_blocking(move || {
         if let Some((folder, path)) = cwd {
@@ -418,10 +430,18 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
             }
             None => None,
         };
-        crate::scripts::execute_until(&process, stop_after)
+        crate::scripts::execute_streaming(&process, stop_after, sink, alive)
     })
     .await
     .map_err(|_| AppError::new("L’appel de l’outil a été interrompu."))?;
+    if let Some(id) = &channel {
+        // La fin de l’outil ferme le canal : la page sait que l’écoute est finie.
+        let reason = match &output {
+            Ok(_) => String::new(),
+            Err(error) => crate::clients::redact(&error.message, &secrets),
+        };
+        crate::channels::finish(id, &reason, output.is_err());
+    }
     let duration = Some(started.elapsed().as_millis() as u64);
     let reference = format!("{module}/cli:{name}");
     // Le compte utilisé se lit au Journal ; jamais une valeur.
@@ -459,7 +479,11 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
     if output.stopped {
         // Une sortie coupée à 1 Mo s’arrête à sa dernière ligne entière : une valeur coupée ne serait pas masquée.
         let stdout = if output.overflow { &stdout[..stdout.rfind('\n').map_or(0, |end| end + 1)] } else { stdout.as_str() };
-        return Ok(json!({ "code": null, "stdout": stdout, "stderr": stderr, "stopped": true, "truncated": output.overflow }));
+        let mut result = json!({ "code": null, "stdout": stdout, "stderr": stderr, "stopped": true, "truncated": output.overflow });
+        if let Some(id) = &channel {
+            result["channel"] = json!(id);
+        }
+        return Ok(result);
     }
     if output.overflow {
         return Err(AppError::new(format!("La sortie de `{shown}` dépasse la taille permise.")));
@@ -477,6 +501,24 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         });
     }
     Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr }))
+}
+
+/// Lecteur de la sortie au fil de l’eau : des lignes entières seulement (une valeur secrète coupée en deux ne serait
+/// pas masquée), masquées, publiées dans le canal ; le canal fermé par la page arrête l’outil. Une ligne sans fin au
+/// bout de 64 Kio part telle quelle.
+fn live_sink(id: String, secrets: Vec<String>) -> crate::scripts::Sink {
+    let mut pending: Vec<u8> = Vec::new();
+    Box::new(move |chunk: &[u8]| {
+        pending.extend_from_slice(chunk);
+        let end = match pending.iter().rposition(|byte| *byte == b'\n') {
+            Some(end) => end + 1,
+            None if pending.len() > 64 * 1024 => pending.len(),
+            None => return true,
+        };
+        let lines: Vec<u8> = pending.drain(..end).collect();
+        let text = crate::clients::redact(&String::from_utf8_lossy(&lines), &secrets);
+        crate::channels::push(&id, json!({ "type": "data", "data": text }))
+    })
 }
 
 // --- Commandes -----------------------------------------------------------------------------------------------------
@@ -914,6 +956,24 @@ mod tests {
         let error = run(&state, &page(), &json!({ "name": "gws", "args": ["dort"], "timeout": 1, "stopAfter": 5 })).await.unwrap_err();
         assert!(error.message.contains("n’a pas répondu"), "{}", error.message);
         assert!(run(&state, &page(), &json!({ "name": "gws", "args": [], "json": true, "stopAfter": 1 })).await.is_err());
+
+        // Au fil de l’eau : la sortie arrive dans le canal du module pendant que l’outil tourne ; fermer le canal
+        // (la page arrête l’écoute) arrête l’outil bien avant `stopAfter`.
+        let space = state.space().unwrap().root.to_string_lossy().to_string();
+        let started = Instant::now();
+        let ecoute = {
+            let state = state.clone();
+            tokio::spawn(async move {
+                run(&state, &page(), &json!({ "name": "gws", "args": ["dort"], "stopAfter": 30, "channel": "ecoute" })).await
+            })
+        };
+        let read = crate::channels::read(&space, &page(), None, "courrier:ecoute", 0, 10).await.unwrap();
+        assert_eq!(read["events"][0]["data"], json!("ligne\n"), "{read}");
+        crate::channels::close(&space, &page(), "courrier:ecoute").unwrap();
+        let out = ecoute.await.unwrap().unwrap();
+        assert_eq!((out["stopped"].clone(), out["channel"].clone()), (json!(true), json!("courrier:ecoute")), "{out}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert!(run(&state, &page(), &json!({ "name": "gws", "args": [], "json": true, "channel": "x" })).await.is_err());
     }
 
     #[test]

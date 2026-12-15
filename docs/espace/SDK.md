@@ -1757,7 +1757,7 @@ Un module qui dépend d’un outil en ligne de commande (`gws`, `gh`, `az`) le d
 
 ```ts
 cli(name: string, args?: string[], options?: {
-  stdin?: string; json?: boolean; timeout?: number; stopAfter?: number;
+  stdin?: string; json?: boolean; timeout?: number; stopAfter?: number; channel?: string;
   account?: string; skipEnv?: string[]; cwd?: { folder: string; path?: string };
 }): Promise<{ code: number | null; stdout: string; stderr: string; stopped?: boolean; truncated?: boolean }>;
 // avec json: true, la sortie standard lue comme du JSON
@@ -1766,6 +1766,7 @@ cli(name: string, args?: string[], options?: {
 - `name` : la clé de `"cli"`, jamais un autre programme. Alfred trouve le programme (PATH de connexion, dossiers usuels, ou celui que l’utilisateur a choisi dans les Réglages du module). Sans shell : `args` passent tels quels. Avec `allow`, le premier argument doit en faire partie.
 - Un code non nul ne rejette pas la promesse, sauf avec `json: true` (message : la dernière ligne de stderr). Rejet aussi : outil non déclaré ou introuvable (avec sa commande d’installation), commande hors `allow`, délai dépassé (60 s par défaut, 600 au plus).
 - `stopAfter` (secondes, 600 au plus) : arrêt voulu d’un programme qui ne finit pas seul (une écoute). Alfred l’arrête, avec ce qu’il a lancé, et rend `{ code: null, stdout, stderr, stopped: true }`. Au-delà de 1 Mo, la sortie est coupée après une ligne entière (`truncated: true`). Ne va pas avec `json`.
+- `channel` : nom d’un canal du module (`"ecoute"`). La sortie standard y arrive au fil de l’eau, par lignes entières, masquée comme le reste : la page la lit par `useChannel("<module>:ecoute")` pendant que l’outil tourne (section 6, « Fichiers, flux et WebSocket »), puis le canal se ferme avec l’outil. Le fermer (`channels.close("<module>:ecoute")`, un bouton Arrêter) ou quitter la page arrête l’outil, comme `stopAfter`. La promesse rend toujours la sortie entière à la fin. Exemple : `mqttx sub` avec `stopAfter: 600` et `channel`, les messages affichés dès leur arrivée. Ne va pas avec `json`.
 - Environnement réduit, sans secret : l’outil garde sa propre connexion (son dossier de configuration, sous `HOME`). Lancé dans le dossier du module, ou dans un dossier accordé avec `cwd: { folder, path? }` (`folder` : l’identifiant rendu par `folders`). Chaque appel va au journal (`kind: "cli"`).
 - `account` : l’identifiant d’un compte du module (`client("api").instances()`), pour un outil qui déclare `account` dans `"cli"` (guide `module-json`). Alfred remplit les variables et le fichier déclarés avec l’adresse et l’authentification du compte, jeton OAuth renouvelé compris. La page ne reçoit aucune valeur secrète : elles sont masquées dans `stdout` et `stderr`. L’utilisateur accorde une fois, par page, l’usage des comptes par ce programme. Le compte doit être validé. En mode exemple, l’appel est refusé. Sans `account`, rien n’est ajouté.
 - `skipEnv` : noms de variables déclarées à ne pas poser pour cet appel. La page n’en ajoute jamais.
