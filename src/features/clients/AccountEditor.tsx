@@ -28,12 +28,21 @@ import { ParamFields, paramErrors, paramValues } from "./ParamFields";
 const SECURE_URL = /^https:\/\/[^\s/?#]+[^\s?#]*$/i;
 const LOCAL_URL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/[^\s?#]*)?$/i;
 
-/** Adresse en https:// (ou locale), sans paramètres ni ancre. */
-export function urlError(value: string, missing: string): string | undefined {
+/** Adresse en https:// (ou locale), sans paramètres ni ancre ; pour un service joint par un outil (broker MQTT),
+ * une adresse de l’un de ses schémas (`mqtt://hote:1883`). */
+export function urlError(value: string, missing: string, schemes: string[] = []): string | undefined {
   const text = value.trim();
   if (!text) return missing;
+  if (schemes.length) {
+    const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text)?.[1]?.toLowerCase();
+    const shaped = /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/i.test(text);
+    return scheme && schemes.includes(scheme) && shaped ? undefined : toolUrlInvalid(schemes);
+  }
   return SECURE_URL.test(text) || LOCAL_URL.test(text) ? undefined : messages().clients.urlInvalid;
 }
+
+const toolUrlInvalid = (schemes: string[]) =>
+  messages().clients.urlInvalidTool(schemes.map((scheme) => `${scheme}://`).join(", "));
 
 /** Ce que l’utilisateur saisit, selon la façon de se connecter. */
 interface Fields {
@@ -104,6 +113,7 @@ export function configOf(client: ClientItem): ClientConfig {
     auth: client.auth,
     headers: client.headers,
     testPath: client.testPath,
+    ...(client.schemes?.length ? { schemes: client.schemes } : {}),
   };
 }
 
@@ -221,7 +231,13 @@ export function AccountEditor({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next: Errors = {
-      url: !askUrl ? undefined : url.trim() ? urlError(url, "") : client.baseUrl ? undefined : t.clients.urlMissing,
+      url: !askUrl
+        ? undefined
+        : url.trim()
+          ? urlError(url, "", client.schemes)
+          : client.baseUrl
+            ? undefined
+            : t.clients.urlMissing,
       login: fields.login && !login.trim() ? fields.login.missing : undefined,
       secret: fields.secret?.required && !secret && !keepsSecret ? fields.secret.missing : undefined,
       headers: parseHeaders(headers).error,

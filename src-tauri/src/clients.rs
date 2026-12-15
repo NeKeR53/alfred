@@ -195,6 +195,9 @@ pub struct Client {
     /// Hôtes vers lesquels une redirection est suivie (voir `ClientDef::redirect_hosts`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub redirect_hosts: Vec<String>,
+    /// Schémas d’un compte d’outil (voir `ClientDef::schemes`).
+    #[serde(skip)]
+    pub schemes: Vec<String>,
 }
 
 /// Instance d’un client écrit sous sa forme simple (une adresse, une authentification), et méthode qu’elle utilise.
@@ -292,6 +295,11 @@ pub struct ClientDef {
     /// origine est suivie.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub redirect_hosts: Vec<String>,
+    /// Service qui ne parle pas HTTP, joint par un outil en ligne de commande du module (broker MQTT) : schémas
+    /// permis pour l’adresse de ses comptes (`["mqtt", "mqtts", "ws", "wss"]`). Alfred garde leurs identifiants au
+    /// coffre, ne fait jamais de requête web vers eux, et les teste lui-même (voir `tool_accounts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub schemes: Vec<String>,
 }
 
 fn clean(value: &mut Option<String>) {
@@ -340,6 +348,15 @@ pub fn check_url(text: &str, what: &str, allow_query: bool) -> AppResult<Url> {
         return Err(AppError::new(format!("{what} ne doit contenir ni paramètres ni ancre.")));
     }
     Ok(url)
+}
+
+/// Adresse d’un compte : pour un client qui déclare des schémas d’outil (`mqtt`…), une adresse de l’un d’eux
+/// seulement ; sinon une adresse web (`check_url`).
+pub fn account_url(text: &str, what: &str, schemes: &[String]) -> AppResult<Url> {
+    if schemes.is_empty() {
+        return check_url(text, what, false);
+    }
+    crate::tool_accounts::check_tool_url(text, what, schemes)
 }
 
 fn valid_headers(headers: &BTreeMap<String, String>) -> AppResult<()> {
@@ -469,7 +486,12 @@ pub fn fill_params(text: &str, params: &BTreeMap<String, String>) -> String {
 
 impl Client {
     pub fn base(&self) -> AppResult<Url> {
-        check_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), false)
+        account_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), &self.schemes)
+    }
+
+    /// Compte d’un service joint par un outil (adresse `mqtt://`…) : jamais de requête web vers lui.
+    pub fn is_tool_account(&self) -> bool {
+        !self.schemes.is_empty()
     }
 
     pub fn validate(&self) -> AppResult<()> {
@@ -614,6 +636,14 @@ impl ClientDef {
             }
         }
         self.redirect_hosts = hosts;
+        let mut schemes: Vec<String> = Vec::new();
+        for scheme in self.schemes.drain(..) {
+            let scheme = scheme.trim().trim_end_matches("://").to_ascii_lowercase();
+            if !scheme.is_empty() && !schemes.contains(&scheme) {
+                schemes.push(scheme);
+            }
+        }
+        self.schemes = schemes;
         for method in &mut self.methods {
             method.id = method.id.trim().to_string();
             if method.id.is_empty() && !method.label.is_empty() {
@@ -659,8 +689,15 @@ impl ClientDef {
         if self.label.trim().is_empty() {
             return Err(AppError::new("Le client doit avoir un libellé."));
         }
+        for scheme in &self.schemes {
+            if !crate::tool_accounts::valid_scheme(scheme) {
+                return Err(AppError::new(format!(
+                    "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https."
+                )));
+            }
+        }
         if !self.base_url.is_empty() {
-            check_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), false)?;
+            account_url(&self.base_url, crate::i18n::fr("L’adresse de base du client"), &self.schemes)?;
         }
         if let Some(path) = &self.test_path {
             // Vérifié contre une adresse d’exemple : chaque instance a la sienne, et le chemin reste sous chacune.
@@ -814,6 +851,7 @@ impl ClientDef {
             missing_params,
             sealed: self.sealed.clone(),
             redirect_hosts: self.redirect_hosts.clone(),
+            schemes: self.schemes.clone(),
         })
     }
 
@@ -996,7 +1034,15 @@ const TRUST_FIELDS: [(&str, &str); 15] = [
 fn canonical_url(text: &str, prefix_only: bool) -> String {
     match Url::parse(text.trim()) {
         Ok(url) if prefix_only => {
-            format!("{}{}", url.origin().ascii_serialization(), url.path().trim_end_matches('/'))
+            // L’origine d’un schéma qui n’est pas du web (`mqtt://`) est opaque (« null ») : l’hôte et le port la
+            // remplacent, pour qu’une autre adresse de broker change l’empreinte.
+            let origin = if url.origin().is_tuple() {
+                url.origin().ascii_serialization()
+            } else {
+                let port = url.port().map(|port| format!(":{port}")).unwrap_or_default();
+                format!("{}://{}{port}", url.scheme(), url.host_str().unwrap_or_default())
+            };
+            format!("{origin}{}", url.path().trim_end_matches('/'))
         }
         Ok(url) => url.to_string(),
         Err(_) => text.trim().to_string(),
@@ -1461,8 +1507,15 @@ pub fn network_error(error: reqwest::Error, secrets: &[String]) -> AppError {
 /// Vérifie qu’une adresse saisie dans le parcours de configuration répond, sans rien envoyer d’autre qu’une lecture
 /// anonyme : `{ ok, status, reason, message }`. Toute réponse HTTP prouve que l’adresse est joignable.
 async fn probe(args: &Value) -> AppResult<Value> {
-    let url = check_url(&arg::<String>(args, "url")?, "L’adresse", false)?;
+    let text = arg::<String>(args, "url")?;
     let insecure = opt_arg::<bool>(args, "insecureTls")?.unwrap_or(false);
+    let schemes: Vec<String> = opt_arg(args, "schemes")?.unwrap_or_default();
+    let url = account_url(&text, "L’adresse", &schemes)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        let mut outcome = crate::tool_accounts::reachable(&url, insecure).await;
+        outcome["message"] = json!(crate::i18n::translate(outcome["message"].as_str().unwrap_or_default()));
+        return Ok(outcome);
+    }
     match shared_http(insecure, Profile::Request)?.get(url).send().await {
         Ok(response) => {
             let status = response.status().as_u16();
@@ -1474,6 +1527,45 @@ async fn probe(args: &Value) -> AppResult<Value> {
             Ok(json!({ "ok": false, "status": null, "reason": reason, "message": crate::i18n::translate(&error.message) }))
         }
     }
+}
+
+/// Un compte d’outil (`mqtt://`…) ne reçoit jamais de requête web : seul l’outil du module le joint.
+fn refuse_tool_account(client: &Client) -> AppResult<()> {
+    if client.is_tool_account() {
+        return Err(AppError::new(format!(
+            "Le compte « {} » se joint par l’outil en ligne de commande du module, pas par une requête web.",
+            client.label
+        )));
+    }
+    Ok(())
+}
+
+/// Test d’un compte d’outil : connexion au service avec les identifiants du coffre (voir `tool_accounts`).
+async fn test_tool_account(state: &Arc<AppState>, client: &Client) -> AppResult<Value> {
+    client.validate()?;
+    // Comme une requête : l’identifiant ne part vers une adresse qu’après l’accord de l’utilisateur sur le compte.
+    ensure_trusted(state, client)?;
+    let url = client.base()?;
+    let login = match client.auth.kind {
+        AuthKind::None => None,
+        AuthKind::Basic => {
+            let (entry, secret) = secret_of(state, client).await?;
+            Some(crate::tool_accounts::Login {
+                username: entry.meta_text("username").unwrap_or_default().to_string(),
+                password: vault::field(secret.as_ref(), "password").unwrap_or_default().to_string(),
+            })
+        }
+        _ => {
+            return Err(AppError::new(format!(
+                "Le compte « {} » se teste avec un identifiant et un mot de passe, ou sans identifiant.",
+                client.label
+            )))
+        }
+    };
+    let started = Instant::now();
+    let mut outcome = crate::tool_accounts::test(&url, login.as_ref(), client.insecure_tls).await;
+    outcome["durationMs"] = json!(started.elapsed().as_millis() as u64);
+    Ok(outcome)
 }
 
 fn decode_percent(segment: &str) -> String {
@@ -1850,6 +1942,7 @@ pub(crate) struct Sent {
 /// soient masquées dans la réponse.
 pub(crate) async fn send(state: &Arc<AppState>, client: &Client, call: &Call, profile: Profile) -> AppResult<Sent> {
     client.validate()?;
+    refuse_tool_account(client)?;
     ensure_trusted(state, client)?;
     // Références de secret : jamais dans l’adresse ni les en-têtes ; un chemin scellé ne se lit que par une requête
     // ordinaire, dont `perform` scelle la réponse (un téléchargement, un flux, un WebSocket ou une réponse en base64
@@ -2652,6 +2745,9 @@ fn describe(state: &AppState, def: &ClientDef, used_by: &[Value]) -> Value {
         "hasSecret": single.map_or(json!(false), |instance| instance["hasSecret"].clone()),
         "connected": single.map_or(Value::Null, |instance| instance["connected"].clone()),
     });
+    if !def.schemes.is_empty() {
+        item["schemes"] = json!(def.schemes);
+    }
     if simple {
         let mut auth = serde_json::to_value(&def.methods[0].auth).unwrap_or_else(|_| json!({}));
         if let Some(secret) = &def.instances[0].secret {
@@ -3083,6 +3179,18 @@ fn bind(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 async fn test_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let client = require_instance(&space, args)?;
+    if client.is_tool_account() {
+        let started = Instant::now();
+        let mut outcome = match test_tool_account(state, &client).await {
+            Ok(outcome) => outcome,
+            Err(error) => test_outcome(Err(error), "", started.elapsed().as_millis() as u64),
+        };
+        record_test(state, &space, &client, &outcome)?;
+        state.emit("clients:changed", json!({ "client": client.id }));
+        let message = crate::i18n::translate(outcome["message"].as_str().unwrap_or_default());
+        outcome["message"] = json!(message);
+        return Ok(outcome);
+    }
     let path = opt_arg::<String>(args, "path")?.or_else(|| client.test_path.clone()).unwrap_or_default();
     let call = Call {
         method: Method::GET,
@@ -3563,6 +3671,68 @@ mod tests {
             let error = invoke(&state, "clients.save", json!({ "client": wrong })).await.unwrap_err();
             assert!(error.message.contains("Chemin de test invalide"), "{path} : {}", error.message);
         }
+    }
+
+    /// Un broker MQTT : ses comptes ont une adresse mqtt://, ne reçoivent aucune requête web, et « Tester » ouvre une
+    /// vraie connexion MQTT avec l’identifiant et le mot de passe du coffre.
+    #[tokio::test]
+    async fn a_broker_account_has_an_mqtt_address_and_is_tested_by_an_mqtt_connection() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (state, _dir) = test_state();
+        // Faux broker : accepte alice / son mot de passe, refuse le reste (code 4).
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = vec![0u8; 512];
+                let read = socket.read(&mut buffer).await.unwrap_or(0);
+                let wanted = [b"\x00\x05alice\x00\x0c".as_slice(), PASSWORD.as_bytes()].concat();
+                let code = if buffer[..read].windows(wanted.len()).any(|w| w == wanted.as_slice()) { 0 } else { 4 };
+                let _ = socket.write_all(&[0x20, 0x02, 0x00, code]).await;
+            }
+        });
+        let secret = unique("broker");
+        invoke(&state, "vault.save", json!({ "id": secret, "label": "Broker", "kind": "basic", "meta": { "username": "alice" }, "secrets": { "password": PASSWORD } }))
+            .await
+            .unwrap();
+        let saved = save_client(
+            &state,
+            json!({ "id": "broker", "label": "Broker MQTT", "schemes": ["MQTT", "mqtts", "ws", "wss"], "methods": [
+                { "id": "identifiant", "label": "Identifiant", "type": "basic" },
+                { "id": "anonyme", "label": "Sans identifiant", "type": "none" },
+            ] }),
+        )
+        .await;
+        assert_eq!(saved["schemes"], json!(["mqtt", "mqtts", "ws", "wss"]));
+        let add = |id: &str, url: &str, method: &str| {
+            json!({ "client": "broker", "create": true, "instance": { "id": id, "label": id, "url": url, "method": method, "secret": secret } })
+        };
+        // Une adresse web, ou un schéma non déclaré, est refusée pour ce client.
+        for url in ["https://broker.exemple.fr", "amqp://broker.exemple.fr:5672", "mqtt://alice:x@broker.exemple.fr:1883"] {
+            assert!(invoke(&state, "clients.saveInstance", add("faux", url, "identifiant")).await.is_err(), "{url}");
+        }
+        let url = format!("mqtt://127.0.0.1:{port}");
+        invoke(&state, "clients.saveInstance", add("local", &url, "identifiant")).await.unwrap();
+
+        let tested = invoke(&state, "clients.test", json!({ "id": "broker", "instance": "local" })).await.unwrap();
+        assert_eq!(tested["ok"], json!(true), "{tested}");
+        assert!(tested["message"].as_str().unwrap().contains("accepte"), "{tested}");
+        invoke(&state, "vault.save", json!({ "id": secret, "label": "Broker", "kind": "basic", "meta": { "username": "alice" }, "secrets": { "password": "faux-mot-de-passe" } }))
+            .await
+            .unwrap();
+        let tested = invoke(&state, "clients.test", json!({ "id": "broker", "instance": "local" })).await.unwrap();
+        assert_eq!((tested["ok"].clone(), tested["reason"].clone()), (json!(false), json!("refused")), "{tested}");
+
+        // Aucune requête web vers un compte de broker.
+        let subject = function_subject("mqtt");
+        grant(&state, &subject, "broker");
+        let error = request(&state, &subject, "broker", json!({ "path": "/" })).await.unwrap_err();
+        assert!(error.message.contains("outil en ligne de commande"), "{}", error.message);
+
+        // Le parcours de configuration vérifie l’hôte et le port avant d’enregistrer le compte.
+        let probed = invoke(&state, "clients.probe", json!({ "url": url, "schemes": ["mqtt"] })).await.unwrap();
+        assert_eq!(probed["ok"], json!(true), "{probed}");
+        assert!(invoke(&state, "clients.probe", json!({ "url": url })).await.is_err());
     }
 
     /// Le chemin de test reçoit les paramètres du compte (`{realm}` de Keycloak…), comme le chemin d’une requête.

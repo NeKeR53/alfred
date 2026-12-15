@@ -167,6 +167,7 @@ export function AccountWizard({
     return own.map((method) => ({ ...declared.find((item) => item.id === method.id), ...method }));
   })();
   const fixedUrl = (known?.baseUrl ?? template?.baseUrl ?? "").trim();
+  const schemes = known?.schemes ?? template?.schemes ?? [];
   const askUrl = !simple && (!fixedUrl || Boolean(editing?.url));
   const count = known?.instances.length ?? 0;
 
@@ -234,14 +235,14 @@ export function AccountWizard({
   const checkAddress = async (value = url, trusted = trust) => {
     const text = value.trim();
     if (!text) return setAddress({ state: "idle" });
-    const invalid = urlError(text, "");
+    const invalid = urlError(text, "", schemes);
     if (invalid) {
       setErrors((current) => ({ ...current, url: invalid }));
       return setAddress({ state: "idle" });
     }
     setAddress({ state: "checking" });
     try {
-      const result = await probeAddress(text, trusted);
+      const result = await probeAddress(text, trusted, schemes);
       setAddress(result.ok ? { state: "ok" } : { state: "failed", reason: result.reason, message: result.message });
     } catch (failed) {
       setErrors((current) => ({ ...current, url: errorMessage(failed) }));
@@ -272,7 +273,7 @@ export function AccountWizard({
     event.preventDefault();
     const next: Record<string, string | undefined> = {
       name: !simple && !name.trim() ? t.nameMissing : undefined,
-      url: askUrl ? (url.trim() ? urlError(url, "") : fixedUrl ? undefined : t.addressMissing) : undefined,
+      url: askUrl ? (url.trim() ? urlError(url, "", schemes) : fixedUrl ? undefined : t.addressMissing) : undefined,
       login: fields.login && !login.trim() ? fields.login.missing : undefined,
       secret: fields.secret && !secret && !keepsSecret ? fields.secret.missing : undefined,
     };

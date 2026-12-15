@@ -589,6 +589,23 @@ Pour un service à plusieurs instances, `methods` remplace `auth` : la liste des
 - `baseUrl` (facultatif) : adresse proposée aux instances qui n’ont pas la leur.
 - `methods[].params` (facultatif) : paramètres **non secrets** que l’utilisateur saisit avec chaque compte : royaume Keycloak, montage et rôle OpenBao, endpoint Portainer. `{ "id": "realm", "label": "Royaume", "example": "equipe", "help": "…", "default": "master", "optional": false }` ; `id` en lettres, chiffres et `_` (`url`, `username` et `password` sont réservés). Les valeurs vont dans `instances[].params` (`{ "realm": "equipe" }`), dans le fichier du client, versionnées : **jamais de secret dans un paramètre**. `{realm}` se remplace, encodé comme un segment, dans `authorizationUrl`, `tokenUrl`, la connexion `session`, les règles `sealed` et le `path` d’une requête (`client("keycloak").get("/admin/realms/{realm}/users")`). Une fonction les lit par `client(id, { instance }).params()` ; un paramètre obligatoire manquant rend le compte invalide (« Saisir « Royaume » pour ce compte »), et les modifier remet le compte « à vérifier ».
 
+#### Comptes d’un service qui ne parle pas HTTP : `schemes`
+
+Un broker MQTT (ou tout service joint par un outil en ligne de commande du module, pas par des requêtes web) se déclare comme un client à plusieurs comptes, avec `"schemes"` : les schémas permis pour l’adresse de ses comptes.
+
+```json
+{ "id": "broker", "label": "Broker MQTT", "schemes": ["mqtt", "mqtts", "ws", "wss"],
+  "methods": [
+    { "id": "identifiant", "label": "Identifiant et mot de passe", "type": "basic", "urlExample": "mqtt://broker.exemple.fr:1883" },
+    { "id": "anonyme", "label": "Sans identifiant", "type": "none" }
+  ] }
+```
+
+- L’adresse d’un compte est alors `mqtt://hote:1883` (ou `mqtts://`, `ws://`, `wss://hote:8084/mqtt`) : un schéma de la liste et aucun autre (ni `https`), un hôte, sans identifiants, paramètres ni ancre. Sans port, celui du schéma (1883, 8883, 8083, 8084). `http` et `https` ne s’y déclarent pas.
+- Méthodes : `none` ou `basic` (identifiant et mot de passe, au coffre). Aucune requête web ne part vers un tel compte : `client("broker").get(…)` est refusé. L’outil du module le joint avec ses identifiants par `cli.<outil>.account` (section 16).
+- « Tester » ouvre une vraie connexion : pour `mqtt`, `mqtts`, `ws` et `wss`, un CONNECT MQTT 3.1.1 avec l’identifiant et le mot de passe du compte, puis la réponse du broker (« Le broker accepte la connexion », ou « refuse l’identifiant ou le mot de passe ») ; pour un autre schéma, l’hôte et le port répondent. Le certificat d’un compte réglé « certificat accepté sans vérification » n’est pas vérifié.
+- Le parcours de configuration vérifie l’adresse saisie de la même façon (l’hôte et le port répondent) avant d’enregistrer le compte.
+
 #### Connexion par identifiant : la méthode `session`
 
 Un service qui rend un jeton contre un identifiant et un mot de passe (Portainer `/api/auth`, OpenBao userpass ou LDAP) se déclare en `session` : **Alfred fait la requête de connexion**, range le jeton dans le trousseau du système avec le compte, le pose sur chaque requête et le redemande à l’échéance ou sur un refus (401). Aucune fonction ne voit le mot de passe, la réponse de connexion ni le jeton ; n’écris jamais de fonction qui poste un identifiant. L’entrée du coffre est de type `basic` (`username`, `password`).

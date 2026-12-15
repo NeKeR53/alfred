@@ -72,6 +72,8 @@ export interface ClientConfig {
   testPath?: string;
   /** Réponses scellées : chemins dont les champs secrets n’arrivent aux fonctions qu’en références. */
   sealed?: { path: string; methods?: string[]; fields?: string[] }[];
+  /** Service joint par un outil du module (broker MQTT) : schémas permis pour l’adresse des comptes (`mqtt`…). */
+  schemes?: string[];
 }
 
 /** Instance d’un client : un compte ou une installation, avec son adresse, sa méthode et son entrée du coffre. */
@@ -243,8 +245,12 @@ const target = (id: string, instance?: string) => (instance ? { id, instance } :
 export const testClient = (id: string, instance?: string) =>
   invoke<ClientTestResult>("clients.test", target(id, instance));
 /** Vérifie qu’une adresse répond, par une lecture anonyme, avant d’y envoyer un compte. */
-export const probeAddress = (url: string, insecureTls = false) =>
-  invoke<ProbeResult>("clients.probe", insecureTls ? { url, insecureTls } : { url });
+export const probeAddress = (url: string, insecureTls = false, schemes: string[] = []) =>
+  invoke<ProbeResult>("clients.probe", {
+    url,
+    ...(insecureTls ? { insecureTls } : {}),
+    ...(schemes.length ? { schemes } : {}),
+  });
 export const bindNeed = (need: string, client: string | null) =>
   invoke<{ bindings: Record<string, string> }>("clients.bind", { need, client });
 export const connectClient = (id: string, instance?: string) =>

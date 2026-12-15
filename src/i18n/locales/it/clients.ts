@@ -96,6 +96,8 @@ export const clients: typeof reference = {
   lastTest: (status: string, ms: number) => `Ultima prova: ${status} · ${ms} ms`,
   noResponse: "nessuna risposta",
   urlInvalid: "Inserisci un indirizzo https://, senza parametri né ancora (es. https://acme.atlassian.net).",
+  urlInvalidTool: (schemes: string) =>
+    `Inserisci un indirizzo ${schemes}, senza credenziali, parametri né ancora (es. mqtt://broker.local:1883).`,
   fields: {
     token: "Token di accesso",
     tokenMissing: "Inserisci il token.",

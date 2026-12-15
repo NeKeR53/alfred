@@ -15,6 +15,7 @@ mod channels;
 mod client_cache;
 mod client_reads;
 mod clients;
+mod tool_accounts;
 mod code_mode;
 mod commands;
 mod composer;

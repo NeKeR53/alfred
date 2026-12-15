@@ -99,6 +99,8 @@ export const clients = {
   noResponse: "sans réponse",
   // Formulaire d’un compte
   urlInvalid: "Saisissez une adresse en https://, sans paramètres ni ancre (ex. https://acme.atlassian.net).",
+  urlInvalidTool: (schemes: string) =>
+    `Saisissez une adresse en ${schemes}, sans identifiants, paramètres ni ancre (ex. mqtt://broker.local:1883).`,
   fields: {
     token: "Jeton d’accès",
     tokenMissing: "Saisissez le jeton.",

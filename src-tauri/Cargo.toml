@@ -109,6 +109,9 @@ tantivy = "0.27"
 # Racines de certificats du système (Trousseau, magasin de Windows), données aux programmes Python lancés par Alfred :
 # sans elles, Python ne reconnaît pas l’autorité d’une entreprise. Déjà là par reqwest (rustls-tls-native-roots).
 rustls-native-certs = "0.8"
+# Test d’un compte de broker MQTT en mqtts:// ou wss:// (`tool_accounts`) : déjà là par reqwest, fournisseur ring.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
 [dev-dependencies]
 tempfile = "3"
