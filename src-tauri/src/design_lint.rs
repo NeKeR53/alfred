@@ -208,6 +208,10 @@ struct Lint<'s> {
     drop_frame: bool,
     /// Noms locaux importés de `lucide-react` (nom local → nom exporté).
     lucide: BTreeMap<String, String>,
+    /// `client` du SDK : son nom dans le fichier, où il est importé, ses usages permis et s’il en a un autre.
+    client: Option<(String, u32)>,
+    client_listed: BTreeSet<u32>,
+    client_called: bool,
     /// Texte de chaque objet littéral et de chaque élément JSX qui entoure celui qu’on relit (pour un élément : sa
     /// balise ouvrante et son texte direct). Le dernier est l’action ou le bouton qui porte une icône.
     contexts: Vec<String>,
@@ -647,8 +651,23 @@ impl<'a> Visit<'a> for Lint<'_> {
         walk::walk_template_literal(self, literal);
     }
 
+    /// Tout usage du `client` du SDK autre que `client(id).instances()`.
+    fn visit_identifier_reference(&mut self, identifier: &oxc::ast::ast::IdentifierReference<'a>) {
+        let is_client = self.client.as_ref().is_some_and(|(name, _)| name == identifier.name.as_str());
+        if is_client && !self.client_listed.contains(&identifier.span.start) {
+            self.client_called = true;
+        }
+    }
+
     /// Une valeur typée se formate par son `type` (colonne, champ, `FormattedValue`), pas par la page.
     fn visit_static_member_expression(&mut self, member: &oxc::ast::ast::StaticMemberExpression<'a>) {
+        if let (Expression::CallExpression(call), "instances") = (&member.object, member.property.name.as_str()) {
+            if let Expression::Identifier(callee) = &call.callee {
+                if self.client.as_ref().is_some_and(|(name, _)| name == callee.name.as_str()) {
+                    self.client_listed.insert(callee.span.start);
+                }
+            }
+        }
         let name = member.property.name.as_str();
         if ["toLocaleDateString", "toLocaleTimeString", "toLocaleString", "DateTimeFormat", "NumberFormat", "RelativeTimeFormat"].contains(&name) {
             self.report(
@@ -724,6 +743,9 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
         rendered: BTreeSet::new(),
         drop_frame: false,
         lucide: BTreeMap::new(),
+        client: None,
+        client_listed: BTreeSet::new(),
+        client_called: false,
         contexts: Vec::new(),
         found: Vec::new(),
     };
@@ -807,13 +829,9 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
         if source_name != "@alfred/sdk" {
             continue;
         }
-        for (_, imported, offset) in named() {
+        for (local, imported, offset) in named() {
             if imported == "client" {
-                lint.report(
-                    offset,
-                    "Une page n’appelle pas un client : chaque appel au service est une fonction du connecteur                      (`declare_function`, `effect`, `tests`), que la page appelle avec `functions.call(\"module/fonction\", …)`.                      Le client refuse les requêtes des pages."
-                        .to_string(),
-                );
+                lint.client = Some((local, offset));
             }
             if imported == "useTopBarActions" {
                 top_bar_actions = Some(offset);
@@ -830,6 +848,18 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
         }
     }
     lint.visit_program(&parsed.program);
+    // Seul `client(id).instances()`, la liste des comptes à proposer, est permis à une page (SDK.md, section 5).
+    if let Some((_, offset)) = lint.client.take() {
+        if lint.client_called || lint.client_listed.is_empty() {
+            lint.report(
+                offset,
+                "Une page n’appelle pas un client : chaque appel au service est une fonction du connecteur \
+                 (`declare_function`, `effect`, `tests`), que la page appelle avec `functions.call(\"module/fonction\", …)`. \
+                 Le client refuse les requêtes des pages ; seul `client(id).instances()`, la liste des comptes, leur est permis."
+                    .to_string(),
+            );
+        }
+    }
     if let Some(offset) = file_drop {
         let template = DROP_TEMPLATES.into_iter().find(|name| lint.rendered.contains(*name));
         if let (Some(template), false) = (template, lint.drop_frame) {
@@ -1415,6 +1445,21 @@ export default function P() {
         let good: Vec<_> =
             messages(good).into_iter().filter(|m| !m.contains("longue pile") && !m.contains("plusieurs tâches")).collect();
         assert!(good.is_empty(), "{good:?}");
+    }
+
+    #[test]
+    fn une_page_liste_les_comptes_mais_n_appelle_pas_le_client() {
+        let page = |code: &str| {
+            let source = format!(
+                "// Recette : ListDetail\nimport {{ client, useAsync }} from \"@alfred/sdk\";\nimport {{ Page }} from \"socle-ui\";\n\
+                 export default function P() {{\n  const a = useAsync(() => {code}, []);\n  return <Page>{{a.data?.length}}</Page>;\n}}\n"
+            );
+            messages(&source).iter().any(|m| m.contains("n’appelle pas un client"))
+        };
+        assert!(!page("client(\"api\").instances()"));
+        assert!(page("client(\"api\").get(\"/x\")"));
+        assert!(page("client(\"api\").instances().then(() => client(\"api\").get(\"/x\"))"));
+        assert!(page("lire(client).instances()"));
     }
 
     #[test]
