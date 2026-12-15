@@ -1961,7 +1961,7 @@ impl Space {
             }
             let from_skill = |tool: &String| module.skill_link.as_ref().is_some_and(|link| link.cli.contains(tool));
             for (tool, decl) in module.cli.iter().filter(|(tool, _)| !from_skill(tool)) {
-                for message in crate::module_cli::declaration_problems("module.json", tool, decl) {
+                for message in crate::module_cli::declaration_problems("module.json", tool, decl, &module.clients) {
                     problems.push(Problem { module: module.id.clone(), message });
                 }
             }

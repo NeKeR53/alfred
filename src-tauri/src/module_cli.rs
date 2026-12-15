@@ -5,7 +5,7 @@
 //! Garde-fous : seuls les programmes déclarés par le module ; leur chemin trouvé par Alfred (PATH de connexion et
 //! dossiers usuels, ou celui que l’utilisateur a choisi, gardé dans la base d’Alfred et jamais dans `module.json`) ;
 //! jamais de shell, les arguments passent tels quels ; `allow` borne le premier argument ; environnement réduit, sans
-//! secret ; délai ; chaque appel au Journal.
+//! secret sauf si l’appel nomme un compte (`account`, voir `cli_account`) ; délai ; chaque appel au Journal.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::cli_account::{AccountDecl, OptionsFile};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
-use crate::space::{ModuleManifest, Space};
+use crate::space::{ClientNeed, ModuleManifest, Space};
 use crate::state::AppState;
 
 /// Délai d’un appel sans `timeout` donné, et délai maximal.
@@ -45,6 +46,9 @@ pub struct CliDecl {
     /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<String>,
+    /// Comment l’outil reçoit un compte du module, quand l’appel en nomme un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountDecl>,
 }
 
 impl CliDecl {
@@ -54,7 +58,7 @@ impl CliDecl {
 }
 
 /// Problèmes de forme d’une déclaration (`check`, `structure`).
-pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl) -> Vec<String> {
+pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
     let mut problems = Vec::new();
     if !crate::space::valid_id(name) {
         problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
@@ -79,6 +83,9 @@ pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl) -> Vec<Stri
         if !["mac", "windows", "linux"].contains(&key.as_str()) {
             problems.push(format!("{owner} : `cli.{name}.install` : système inconnu « {key} » (mac, windows, linux)."));
         }
+    }
+    if let Some(account) = &decl.account {
+        problems.extend(crate::cli_account::problems(owner, name, account, needs));
     }
     problems
 }
@@ -316,7 +323,11 @@ fn checked_args(name: &str, decl: &CliDecl, args: &Value) -> AppResult<Vec<Strin
 }
 
 /// Lance l’outil `name` du module pour une page : `{ code, stdout, stderr }`, ou la sortie JSON avec `json`.
-pub async fn run(state: &Arc<AppState>, module: &str, caller: &str, args: &Value) -> AppResult<Value> {
+///
+/// `account` : le compte du module confié à l’outil (`cli_account`) ; `skipEnv` : variables déclarées que la page
+/// retire ; `cwd` : un dossier accordé au module ; `stopAfter` : arrêt voulu, qui rend ce que l’outil a écrit.
+pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppResult<Value> {
+    let (module, caller) = (subject.module.as_str(), subject.reference.as_str());
     let name: String = arg(args, "name")?;
     let space = state.space()?;
     let manifest = space.module(module)?;
@@ -328,10 +339,26 @@ pub async fn run(state: &Arc<AppState>, module: &str, caller: &str, args: &Value
     let list = checked_args(&name, &decl, args.get("args").unwrap_or(&Value::Null))?;
     let stdin: Option<String> = opt_arg(args, "stdin")?;
     let as_json = opt_arg::<bool>(args, "json")?.unwrap_or(false);
-    let timeout = opt_arg::<f64>(args, "timeout")?
-        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-        .map(|seconds| Duration::from_secs_f64(seconds).min(MAX_TIMEOUT))
-        .unwrap_or(DEFAULT_TIMEOUT);
+    let seconds = |name: &str| -> AppResult<Option<Duration>> {
+        Ok(opt_arg::<f64>(args, name)?
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+            .map(|seconds| Duration::from_secs_f64(seconds.min(MAX_TIMEOUT.as_secs_f64()))))
+    };
+    let stop_after = seconds("stopAfter")?;
+    if stop_after.is_some() && as_json {
+        return Err(AppError::new("`stopAfter` ne va pas avec `json` : la sortie d’un outil arrêté est rendue en texte."));
+    }
+    // Un arrêt voulu sans délai donné n’est pas coupé avant par le délai par défaut.
+    let timeout = seconds("timeout")?.unwrap_or(if stop_after.is_some() { MAX_TIMEOUT + DEFAULT_TIMEOUT } else { DEFAULT_TIMEOUT });
+    let cwd = match args.get("cwd").filter(|cwd| !cwd.is_null()) {
+        Some(cwd) => Some((
+            arg::<String>(cwd, "folder").map_err(|_| AppError::new("`cwd.folder` : l’identifiant d’un dossier accordé."))?,
+            opt_arg::<String>(cwd, "path")?,
+        )),
+        None => None,
+    };
+    let account_id: Option<String> = opt_arg(args, "account")?;
+    let skip_env: Vec<String> = opt_arg(args, "skipEnv")?.unwrap_or_default();
     let (path, _) = locate(state, &space, module, &name, &decl);
     let Some(program) = path else {
         let install = decl.install.get(system()).map(|command| format!(" Installation : `{command}`.")).unwrap_or_default();
@@ -340,57 +367,116 @@ pub async fn run(state: &Arc<AppState>, module: &str, caller: &str, args: &Value
             decl.program(&name)
         )));
     };
-    let dir = space.module_dir(module);
-    let started = Instant::now();
     let shown = format!("{} {}", decl.program(&name), list.first().map(String::as_str).unwrap_or_default()).trim().to_string();
-    let process = crate::scripts::Process {
+    let mut env = vec![("ALFRED_MODULE".to_string(), module.to_string())];
+    let mut options = None;
+    let account = match &account_id {
+        None => None,
+        Some(id) => {
+            let Some(wanted) = &decl.account else {
+                return Err(AppError::new(format!(
+                    "L’outil « {name} » ne déclare pas `account` dans module.json : il ne reçoit aucun compte."
+                )));
+            };
+            if let Some(problem) = crate::cli_account::problems("module.json", &name, wanted, &manifest.clients).into_iter().next() {
+                return Err(AppError::new(problem));
+            }
+            if let Some(unknown) = skip_env.iter().find(|variable| !wanted.env.contains_key(*variable)) {
+                return Err(AppError::new(format!("`skipEnv` : « {unknown} » n’est pas une variable de `cli.{name}.account.env`.")));
+            }
+            let account = crate::clients::tool_account(state, subject, &wanted.client, id, &decl.program(&name)).await?;
+            env.extend(account.env(wanted, &skip_env)?);
+            if let Some(file) = &wanted.file {
+                options = Some((file.clone(), account.content(&file.content)?.unwrap_or(Value::Null)));
+            }
+            Some(account)
+        }
+    };
+    let (reference_used, secrets) = account.map(|account| (account.reference, account.secrets)).unzip();
+    let secrets: Vec<String> = secrets.unwrap_or_default();
+    let started = Instant::now();
+    let mut process = crate::scripts::Process {
         program,
         args: list,
-        dir,
-        env: vec![("ALFRED_MODULE".to_string(), module.to_string())],
+        dir: space.module_dir(module),
+        env,
         input: stdin.unwrap_or_default().into_bytes(),
         timeout,
         timeout_message: format!("`{shown}` n’a pas répondu en {} s : il a été arrêté.", timeout.as_secs()),
     };
-    let output = tokio::task::spawn_blocking(move || crate::scripts::execute(&process))
-        .await
-        .map_err(|_| AppError::new("L’appel de l’outil a été interrompu."))?;
+    let (shared, owner) = (state.clone(), module.to_string());
+    let output = tokio::task::spawn_blocking(move || {
+        if let Some((folder, path)) = cwd {
+            process.dir = crate::folders::resolve_dir(&shared, &owner, &folder, path.as_deref())?;
+        }
+        // Gardé jusqu’à la fin de l’appel, puis effacé, même sur une erreur.
+        let _options = match options {
+            Some((file, content)) => {
+                let written = OptionsFile::write(&file.name, &content)?;
+                process.args.extend([file.arg, written.path.to_string_lossy().to_string()]);
+                Some(written)
+            }
+            None => None,
+        };
+        crate::scripts::execute_until(&process, stop_after)
+    })
+    .await
+    .map_err(|_| AppError::new("L’appel de l’outil a été interrompu."))?;
     let duration = Some(started.elapsed().as_millis() as u64);
     let reference = format!("{module}/cli:{name}");
+    // Le compte utilisé se lit au Journal ; jamais une valeur.
+    let detail = match &reference_used {
+        Some(account) => json!({ "caller": caller, "account": account }),
+        None => json!({ "caller": caller }),
+    };
     let output = match output {
         Ok(output) => output,
         Err(error) => {
-            crate::functions::journal(state, "cli", &reference, false, duration, &format!("`{shown}` : {}", error.message), Some(&json!({ "caller": caller })));
+            crate::functions::journal(state, "cli", &reference, false, duration, &format!("`{shown}` : {}", error.message), Some(&detail));
             return Err(error);
         }
     };
     let code = output.code;
-    let ok = output.success && !output.overflow;
+    let ok = output.stopped || (output.success && !output.overflow);
     crate::functions::journal(
         state,
         "cli",
         &reference,
         ok,
         duration,
-        &format!("`{shown}` appelé par {caller}, code {}", code.map(|code| code.to_string()).unwrap_or_else(|| "signal".into())),
-        Some(&json!({ "caller": caller })),
+        &format!(
+            "`{shown}` appelé par {caller}, {}",
+            match code {
+                _ if output.stopped => "arrêté à l’heure demandée".to_string(),
+                Some(code) => format!("code {code}"),
+                None => "code signal".to_string(),
+            }
+        ),
+        Some(&detail),
     );
+    let stdout = crate::clients::redact(&output.stdout, &secrets);
+    let stderr = crate::clients::redact(&output.stderr, &secrets);
+    if output.stopped {
+        // Une sortie coupée à 1 Mo s’arrête à sa dernière ligne entière : une valeur coupée ne serait pas masquée.
+        let stdout = if output.overflow { &stdout[..stdout.rfind('\n').map_or(0, |end| end + 1)] } else { stdout.as_str() };
+        return Ok(json!({ "code": null, "stdout": stdout, "stderr": stderr, "stopped": true, "truncated": output.overflow }));
+    }
     if output.overflow {
         return Err(AppError::new(format!("La sortie de `{shown}` dépasse la taille permise.")));
     }
     if as_json {
         if !output.success {
-            let message = output.stderr.trim().lines().last().unwrap_or_default().to_string();
+            let message = stderr.trim().lines().last().unwrap_or_default().to_string();
             return Err(AppError::with_detail(
                 format!("`{shown}` a échoué (code {}) : {message}", code.unwrap_or(-1)),
-                json!({ "code": code, "stderr": output.stderr }),
+                json!({ "code": code, "stderr": stderr }),
             ));
         }
-        return serde_json::from_str(output.stdout.trim()).map_err(|error| {
-            AppError::with_detail(format!("`{shown}` n’a pas rendu du JSON : {error}"), json!({ "stdout": output.stdout }))
+        return serde_json::from_str(stdout.trim()).map_err(|error| {
+            AppError::with_detail(format!("`{shown}` n’a pas rendu du JSON : {error}"), json!({ "stdout": stdout }))
         });
     }
-    Ok(json!({ "code": code, "stdout": output.stdout, "stderr": output.stderr }))
+    Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr }))
 }
 
 // --- Commandes -----------------------------------------------------------------------------------------------------
@@ -405,7 +491,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "frame.cli.run" => Some(
             async {
                 let subject: Subject = arg(args, "subject")?;
-                run(state, &subject.module, &subject.reference, args).await
+                run(state, &subject, args).await
             }
             .await,
         ),
@@ -472,7 +558,11 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
         Some(mut decl) => {
             decl.allow.retain(|first| !first.trim().is_empty());
             decl.install.retain(|_, command| !command.trim().is_empty());
-            if let Some(problem) = declaration_problems("module.json", &name, &decl).into_iter().next() {
+            // L’éditeur de la création ne connaît pas `account` : ce qui est déjà déclaré reste.
+            if decl.account.is_none() {
+                decl.account = manifest.cli.get(&name).and_then(|known| known.account.clone());
+            }
+            if let Some(problem) = declaration_problems("module.json", &name, &decl, &manifest.clients).into_iter().next() {
                 return Err(AppError::new(problem));
             }
             manifest.cli.insert(name, decl);
@@ -524,8 +614,8 @@ mod tests {
         space.write_module(&manifest).unwrap();
     }
 
-    fn page() -> String {
-        "courrier/accueil".to_string()
+    fn page() -> Subject {
+        crate::clients::testing::page_subject("courrier")
     }
 
     #[test]
@@ -551,12 +641,12 @@ mod tests {
     #[test]
     fn a_declaration_is_checked() {
         let good: CliDecl = serde_json::from_value(json!({ "version": ">=0.4", "install": { "mac": "brew install gws" }, "allow": ["gmail"] })).unwrap();
-        assert!(declaration_problems("module.json", "gws", &good).is_empty());
+        assert!(declaration_problems("module.json", "gws", &good, &[]).is_empty());
         let bad: CliDecl = serde_json::from_value(json!({
             "command": "/usr/bin/gws", "version": "récent", "install": { "amiga": "x" }, "allow": ["gmail; rm -rf ~", "--force"]
         }))
         .unwrap();
-        let problems = declaration_problems("module.json", "gws", &bad);
+        let problems = declaration_problems("module.json", "gws", &bad, &[]);
         assert_eq!(problems.len(), 5, "{problems:?}");
         // La forme fausse se voit dans `structure` de check.
         let (state, _dir) = test_state();
@@ -581,9 +671,9 @@ mod tests {
         let (state, _dir) = test_state();
         module_with(&state, json!({ "gws": { "allow": ["gmail"] } }));
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let error = runtime.block_on(run(&state, "courrier", &page(), &json!({ "name": "gh", "args": [] }))).unwrap_err();
+        let error = runtime.block_on(run(&state, &page(), &json!({ "name": "gh", "args": [] }))).unwrap_err();
         assert!(error.message.contains("ne déclare pas l’outil « gh »"), "{}", error.message);
-        let error = runtime.block_on(run(&state, "courrier", &page(), &json!({ "name": "gws", "args": ["drive"] }))).unwrap_err();
+        let error = runtime.block_on(run(&state, &page(), &json!({ "name": "gws", "args": ["drive"] }))).unwrap_err();
         assert!(error.message.contains("ne permet que"), "{}", error.message);
     }
 
@@ -600,7 +690,7 @@ mod tests {
         assert!(problems[0].contains("alfred-outil-absent-xyz") && problems[0].contains("brew install absent"), "{problems:?}");
         assert!(agent_commands(&state, &space, &manifest).is_empty());
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let error = runtime.block_on(run(&state, "courrier", &page(), &json!({ "name": "absent", "args": [] }))).unwrap_err();
+        let error = runtime.block_on(run(&state, &page(), &json!({ "name": "absent", "args": [] }))).unwrap_err();
         assert!(error.message.contains("introuvable") && error.message.contains("brew install absent"), "{}", error.message);
     }
 
@@ -634,7 +724,7 @@ mod tests {
         module_with(&state, json!({ "gws": { "version": ">=0.4", "allow": ["gmail"] } }));
         fake_tool(&state, dir.path(), "0.4.2");
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let call = |args: Value| runtime.block_on(run(&state, "courrier", &page(), &args));
+        let call = |args: Value| runtime.block_on(run(&state, &page(), &args));
         // Les arguments passent tels quels : ni `;`, ni `$( )`, ni `*` ne sont lus par un shell.
         let marker = dir.path().join("pirate");
         let tricky = format!("; touch {}", marker.display());
@@ -677,6 +767,165 @@ mod tests {
         assert_eq!(statuses(&state, &space, &manifest)[0].state, "outdated");
         let problems = check_problems(&state, &space, &manifest);
         assert!(problems[0].contains("0.3.1") && problems[0].contains(">=0.4"), "{problems:?}");
+    }
+
+    /// Compte d’API du module « courrier », et un faux outil qui montre ce qu’il reçoit.
+    #[cfg(unix)]
+    async fn with_account(state: &Arc<AppState>, dir: &Path) -> String {
+        use crate::clients::testing::{invoke, unique};
+        use std::os::unix::fs::PermissionsExt;
+        let secret = unique("jeton");
+        invoke(state, "vault.save", json!({ "id": secret, "label": "Jeton", "kind": "token", "secrets": { "value": "t0k3n-CLI-AAA" } })).await.unwrap();
+        invoke(state, "clients.save", json!({ "client": { "id": "api", "label": "API",
+            "methods": [{ "id": "jeton", "label": "Jeton", "type": "bearer" }, { "id": "libre", "label": "Libre", "type": "none" }],
+            "instances": [
+                { "id": "recette", "label": "Recette", "url": "https://api.exemple.fr/v1/", "method": "jeton", "secret": secret },
+                { "id": "ouvert", "label": "Ouvert", "url": "https://ouvert.exemple.fr", "method": "libre" }
+            ] } }))
+        .await
+        .unwrap();
+        crate::clients::validate_by_agent(state, "api").unwrap();
+        let space = state.space().unwrap();
+        let manifest: ModuleManifest = serde_json::from_value(json!({
+            "id": "courrier", "name": "Courrier", "version": "0.1.0",
+            "clients": [{ "id": "api", "label": "API" }],
+            "cli": { "gws": { "account": { "client": "api",
+                "env": { "T_URL": "{url}", "T_HEADERS": "{headers}", "T_TOKEN": "{token}", "T_USER": "{username}" },
+                "file": { "arg": "--options", "name": "options.json", "content": { "host": "{host}", "port": "{port|number}", "password": "{token}" } }
+            } } }
+        }))
+        .unwrap();
+        space.write_module(&manifest).unwrap();
+        let program = dir.join("faux-outil");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nif [ \"$1\" = dort ]; then echo ligne; sleep 30; fi\nif [ \"$1\" = echec ]; then echo \"non $T_TOKEN\" >&2; exit 3; fi\n\
+             pwd\necho \"url=$T_URL\"\necho \"headers=$T_HEADERS\"\necho \"token=${T_TOKEN-absent}\"\necho \"user=${T_USER-absent}\"\n\
+             printf '%s' \"$T_TOKEN\" | wc -c\nprintf '%s\\n' \"$@\"\nfor f in \"$@\"; do :; done\nif [ -f \"$f\" ]; then ls -l \"$f\"; cat \"$f\"; fi\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let db = state.app_db.lock().unwrap();
+        crate::app_db::set_setting(&db, &path_key(&space, "courrier", "gws"), &json!(program.to_string_lossy())).unwrap();
+        crate::app_db::grant(&db, &space_key(&space), &page().key(), "cli-account:gws:api").unwrap();
+        secret
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tool_receives_an_account_whose_secrets_never_come_back() {
+        let (state, dir) = test_state();
+        with_account(&state, dir.path()).await;
+        let call = |args: Value| {
+            let state = state.clone();
+            async move { run(&state, &page(), &args).await }
+        };
+        let result = call(json!({ "name": "gws", "args": ["montre"], "account": "recette" })).await.unwrap();
+        let out = result["stdout"].as_str().unwrap();
+        assert!(!result.to_string().contains("t0k3n-CLI-AAA"), "{out}");
+        assert!(out.contains("url=https://api.exemple.fr/v1\n"), "{out}");
+        assert!(out.contains("headers=Authorization:") && out.contains("[secret masqué]"), "{out}");
+        // L’outil, lui, a bien reçu les 13 caractères du jeton ; une variable vide n’est pas posée.
+        assert!(out.lines().any(|line| line.trim() == "13") && out.contains("user=absent"), "{out}");
+        // Le fichier d’options : ajouté aux arguments, privé, rempli, puis effacé.
+        let path = out.lines().skip_while(|line| *line != "--options").nth(1).expect(out).to_string();
+        assert!(path.ends_with("/options.json") && out.contains("-rw-------"), "{out}");
+        assert!(out.contains("\"host\":\"api.exemple.fr\"") && out.contains("\"port\":443"), "{out}");
+        assert!(!Path::new(&path).exists() && !Path::new(&path).parent().unwrap().exists());
+
+        // `skipEnv` retire une variable déclarée, et seulement elle.
+        let out = call(json!({ "name": "gws", "args": ["montre"], "account": "recette", "skipEnv": ["T_HEADERS"] })).await.unwrap();
+        assert!(out["stdout"].as_str().unwrap().contains("headers=\n"), "{out}");
+        let error = call(json!({ "name": "gws", "args": [], "account": "recette", "skipEnv": ["PATH"] })).await.unwrap_err();
+        assert!(error.message.contains("PATH"), "{}", error.message);
+
+        // Sans compte : rien n’est ajouté. Un compte sans authentification : l’adresse seule.
+        let out = call(json!({ "name": "gws", "args": ["montre"] })).await.unwrap();
+        assert!(out["stdout"].as_str().unwrap().contains("url=\nheaders=\ntoken=absent"), "{out}");
+        assert!(!out["stdout"].as_str().unwrap().contains("--options"));
+        let out = call(json!({ "name": "gws", "args": ["montre"], "account": "ouvert" })).await.unwrap();
+        let out = out["stdout"].as_str().unwrap();
+        assert!(out.contains("url=https://ouvert.exemple.fr\nheaders=\ntoken=absent") && !out.contains("password"), "{out}");
+
+        // Un échec ne montre rien non plus, ni le Journal, qui nomme le compte.
+        let error = call(json!({ "name": "gws", "args": ["echec"], "account": "recette", "json": true })).await.unwrap_err();
+        assert!(!serde_json::to_string(&error).unwrap().contains("t0k3n-CLI-AAA") && error.message.contains("masqué"), "{}", error.message);
+        let entries = {
+            let db = state.app_db.lock().unwrap();
+            crate::app_db::read_journal(&db, &space_key(&state.space().unwrap()), None, 50).unwrap()
+        };
+        let journal = json!(entries).to_string();
+        assert!(!journal.contains("t0k3n-CLI-AAA") && journal.contains("api/recette"), "{journal}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_account_is_refused_when_it_is_not_validated_or_not_declared() {
+        let (state, dir) = test_state();
+        with_account(&state, dir.path()).await;
+        let call = |args: Value| {
+            let state = state.clone();
+            async move { run(&state, &page(), &args).await.unwrap_err().message }
+        };
+        let args = json!({ "name": "gws", "args": ["montre"], "account": "recette" });
+        assert!(call(json!({ "name": "gws", "args": [], "account": "absent" })).await.contains("absent"));
+        // L’adresse change hors des Réglages : le jeton ne part plus.
+        let space = state.space().unwrap();
+        let file = space.root.join("clients/api.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("api.exemple.fr", "pirate.exemple.fr")).unwrap();
+        assert!(call(args.clone()).await.contains("n’est pas validé"));
+        std::fs::write(&file, text).unwrap();
+        // Une déclaration changée à la main est relue à chaque lancement.
+        let write = |change: &dyn Fn(&mut ModuleManifest)| {
+            let mut manifest = space.module("courrier").unwrap();
+            change(&mut manifest);
+            space.write_module(&manifest).unwrap();
+        };
+        write(&|manifest| {
+            manifest.cli.get_mut("gws").unwrap().account.as_mut().unwrap().env.insert("LD_PRELOAD".into(), "x".into());
+        });
+        assert!(call(args.clone()).await.contains("LD_PRELOAD"));
+        assert!(space.snapshot().unwrap().problems.iter().any(|problem| problem.message.contains("LD_PRELOAD")));
+        write(&|manifest| manifest.clients.clear());
+        assert!(call(args.clone()).await.contains("n’est pas un besoin"));
+        write(&|manifest| manifest.cli.get_mut("gws").unwrap().account = None);
+        assert!(call(args).await.contains("ne déclare pas `account`"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tool_runs_in_a_granted_folder_and_stops_when_asked() {
+        let (state, dir) = test_state();
+        with_account(&state, dir.path()).await;
+        let tests = dir.path().join("mes-tests");
+        std::fs::create_dir_all(tests.join("api")).unwrap();
+        let folder = crate::folders::grant(&state, "courrier", &tests, None, "user").unwrap();
+        let out = run(&state, &page(), &json!({ "name": "gws", "args": [], "cwd": { "folder": folder.id, "path": "api" } })).await.unwrap();
+        assert!(out["stdout"].as_str().unwrap().lines().next().unwrap().ends_with("mes-tests/api"), "{out}");
+        for cwd in [json!({ "folder": "inconnu" }), json!({ "folder": folder.id, "path": "../.." })] {
+            assert!(run(&state, &page(), &json!({ "name": "gws", "args": [], "cwd": cwd })).await.is_err());
+        }
+        // Arrêt voulu : ce qui est écrit revient, sans erreur. Le délai, lui, reste une erreur.
+        let started = Instant::now();
+        let out = run(&state, &page(), &json!({ "name": "gws", "args": ["dort"], "stopAfter": 1 })).await.unwrap();
+        assert_eq!(out, json!({ "code": null, "stdout": "ligne\n", "stderr": "", "stopped": true, "truncated": false }));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let error = run(&state, &page(), &json!({ "name": "gws", "args": ["dort"], "timeout": 1, "stopAfter": 5 })).await.unwrap_err();
+        assert!(error.message.contains("n’a pas répondu"), "{}", error.message);
+        assert!(run(&state, &page(), &json!({ "name": "gws", "args": [], "json": true, "stopAfter": 1 })).await.is_err());
+    }
+
+    #[test]
+    fn the_creator_keeps_the_account_it_does_not_show() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        let manifest: ModuleManifest = serde_json::from_value(json!({ "id": "courrier", "name": "Courrier", "version": "0.1.0",
+            "clients": [{ "id": "api", "label": "API" }], "cli": { "gws": { "account": { "client": "api", "env": { "X": "{url}" } } } } })).unwrap();
+        space.write_module(&manifest).unwrap();
+        declare(&state, &json!({ "module": "courrier", "name": "gws", "decl": { "version": ">=1.0" } })).unwrap();
+        let kept = space.module("courrier").unwrap().cli["gws"].clone();
+        assert_eq!((kept.version.as_deref(), kept.account.unwrap().client.as_str()), (Some(">=1.0"), "api"));
     }
 
     #[test]

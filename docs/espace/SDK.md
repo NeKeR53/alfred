@@ -1739,14 +1739,19 @@ export async function versionDePandoc() {
 Un module qui dépend d’un outil en ligne de commande (`gws`, `gh`, `az`) le déclare dans `"cli"` de son `module.json` (guide `module-json`), ou son skill dans `alfred.skill.json`. Ses pages l’appellent alors directement, sans fonction ni accord à demander :
 
 ```ts
-cli(name: string, args?: string[], options?: { stdin?: string; json?: boolean; timeout?: number }):
-  Promise<{ code: number | null; stdout: string; stderr: string }>;
+cli(name: string, args?: string[], options?: {
+  stdin?: string; json?: boolean; timeout?: number; stopAfter?: number;
+  account?: string; skipEnv?: string[]; cwd?: { folder: string; path?: string };
+}): Promise<{ code: number | null; stdout: string; stderr: string; stopped?: boolean; truncated?: boolean }>;
 // avec json: true, la sortie standard lue comme du JSON
 ```
 
 - `name` : la clé de `"cli"`, jamais un autre programme. Alfred trouve le programme (PATH de connexion, dossiers usuels, ou celui que l’utilisateur a choisi dans les Réglages du module). Sans shell : `args` passent tels quels. Avec `allow`, le premier argument doit en faire partie.
 - Un code non nul ne rejette pas la promesse, sauf avec `json: true` (message : la dernière ligne de stderr). Rejet aussi : outil non déclaré ou introuvable (avec sa commande d’installation), commande hors `allow`, délai dépassé (60 s par défaut, 600 au plus).
-- Environnement réduit, sans secret : l’outil garde sa propre connexion (son dossier de configuration, sous `HOME`). Lancé dans le dossier du module. Chaque appel va au journal (`kind: "cli"`).
+- `stopAfter` (secondes, 600 au plus) : arrêt voulu d’un programme qui ne finit pas seul (une écoute). Alfred l’arrête, avec ce qu’il a lancé, et rend `{ code: null, stdout, stderr, stopped: true }`. Au-delà de 1 Mo, la sortie est coupée après une ligne entière (`truncated: true`). Ne va pas avec `json`.
+- Environnement réduit, sans secret : l’outil garde sa propre connexion (son dossier de configuration, sous `HOME`). Lancé dans le dossier du module, ou dans un dossier accordé avec `cwd: { folder, path? }` (`folder` : l’identifiant rendu par `folders`). Chaque appel va au journal (`kind: "cli"`).
+- `account` : l’identifiant d’un compte du module (`client("api").instances()`), pour un outil qui déclare `account` dans `"cli"` (guide `module-json`). Alfred remplit les variables et le fichier déclarés avec l’adresse et l’authentification du compte, jeton OAuth renouvelé compris. La page ne reçoit aucune valeur secrète : elles sont masquées dans `stdout` et `stderr`. L’utilisateur accorde une fois, par page, l’usage des comptes par ce programme. Le compte doit être validé. En mode exemple, l’appel est refusé. Sans `account`, rien n’est ajouté.
+- `skipEnv` : noms de variables déclarées à ne pas poser pour cet appel. La page n’en ajoute jamais.
 - Un appel qui lit un service suit les règles des lectures (section 3) : jamais à l’ouverture de la page, dans un état partagé ou sur un geste.
 
 ```ts
