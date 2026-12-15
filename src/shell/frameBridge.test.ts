@@ -283,6 +283,7 @@ describe("réunions", () => {
       remember: false,
       voice: "v",
     });
+    await handleFrameRequest(page, "meetings.audio", { id: "r1", startMs: 0, endMs: 30_000, path: "/etc/passwd" });
     await handleFrameRequest(page, "meetings.knownVoiceSample", { voice: "v1", id: "r1" });
     await handleFrameRequest(page, "meetings.renameVoice", { voice: "v1", name: "Marie", speaker: 2 });
     await handleFrameRequest(page, "meetings.export", { id: "r1", format: "pdf", path: "/etc/x" });
@@ -294,6 +295,7 @@ describe("réunions", () => {
       ["frame.meetings.setParticipants", { subject: own, id: "r1", count: null }],
       ["frame.meetings.setPeople", { subject: own, id: "r1", people: ["v1", "v2"] }],
       ["frame.meetings.nameSpeaker", { subject: own, id: "r1", speaker: 0, name: "Thomas", remember: false }],
+      ["frame.meetings.audio", { subject: own, id: "r1", startMs: 0, endMs: 30_000 }],
       ["frame.meetings.knownVoiceSample", { subject: own, voice: "v1" }],
       ["frame.meetings.renameVoice", { subject: own, voice: "v1", name: "Marie" }],
       ["frame.meetings.export", { subject: own, id: "r1", format: "pdf" }],

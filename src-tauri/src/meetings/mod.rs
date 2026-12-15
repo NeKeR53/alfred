@@ -1184,6 +1184,20 @@ fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     Ok(sample_value(from, to, &bytes))
 }
 
+/// Durée la plus longue d’une tranche de son lue par une page, en millisecondes.
+const AUDIO_SLICE_MS: u64 = 60_000;
+
+/// Une tranche du son d’une réunion, pour la réécouter : de `start` à `end` (millisecondes), 60 s au plus. `endMs` dit
+/// où la tranche s’arrête vraiment : plus tôt que demandé à la fin du son ; après la fin, la tranche est vide.
+fn audio_slice(state: &AppState, id: &str, start: u64, end: u64) -> AppResult<Value> {
+    valid_id(id)?;
+    let rate = SAMPLE_RATE / 1000;
+    let end = end.min(start.saturating_add(AUDIO_SLICE_MS));
+    let samples = audio_file::read_range(&audio_path(state, id), start.saturating_mul(rate), end.saturating_mul(rate)).map_err(AppError::new)?;
+    let bytes: Vec<u8> = samples.iter().flat_map(|sample| audio_file::to_i16(*sample).to_le_bytes()).collect();
+    Ok(sample_value(start, start + samples.len() as u64 / rate, &bytes))
+}
+
 /// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus.
 fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64) -> AppResult<(u64, u64, Vec<u8>)> {
     let longest = store::segments(db, id)?
@@ -1550,6 +1564,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Ok(id), Ok(speaker)) => blocking(state, move |state| voice_sample(state, &id, speaker)).await,
             (Err(error), _) | (_, Err(error)) => Err(error),
         },
+        "meetings.audio" => match (arg::<String>(&args, "id"), arg::<u64>(&args, "startMs"), arg::<u64>(&args, "endMs")) {
+            (Ok(id), Ok(start), Ok(end)) => blocking(state, move |state| audio_slice(state, &id, start, end)).await,
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+        },
         "meetings.voices.forget" => match arg::<String>(&args, "voice") {
             Ok(voice) => blocking(state, move |state| forget_known_voice(state, &voice)).await,
             Err(error) => Err(error),
@@ -1586,7 +1604,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
-const READS: [&str; 9] = ["list", "get", "search", "watch", "models", "voices", "voiceSample", "knownVoiceSample", "recording"];
+const READS: [&str; 10] = ["list", "get", "search", "watch", "models", "voices", "audio", "voiceSample", "knownVoiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
 const WRITES: [&str; 19] = [
     "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "renameVoice", "setSummary", "export",
@@ -1643,6 +1661,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         }
         "models" | "settings" => call("meetings.models", json!({})).await,
         "voices" => call("meetings.voices.list", json!({})).await,
+        "audio" => call("meetings.audio", pick(&["id", "startMs", "endMs"])).await,
         "voiceSample" => call("meetings.voice.sample", pick(&["id", "speaker"])).await,
         "knownVoiceSample" => call("meetings.voices.sample", pick(&["voice"])).await,
         "recording" => call("meetings.recording", json!({})).await,

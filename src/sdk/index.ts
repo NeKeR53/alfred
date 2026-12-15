@@ -976,6 +976,13 @@ export const meetings = {
     return request("meetings.nameSpeaker", { id, speaker, name, remember });
   },
   /**
+   * Une tranche du son de la réunion, de `startMs` à `endMs` (60 s au plus), pour la réécouter : à lire tranche par
+   * tranche, jamais toute la réunion d’un coup. `endMs` rendu : où la tranche s’arrête vraiment (plus tôt à la fin du son).
+   */
+  audio(id: string, startMs: number, endMs: number): Promise<VoiceSample> {
+    return request("meetings.audio", { id, startMs, endMs });
+  },
+  /**
    * Quelques secondes de la voix d’un locuteur (le milieu de son plus long passage), pour la reconnaître à l’oreille.
    * `pcm` : PCM 16 bits mono en base64, à jouer avec `playVoiceSample`.
    */

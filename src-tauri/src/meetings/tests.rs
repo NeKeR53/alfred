@@ -661,6 +661,31 @@ fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     assert_eq!(crate::ai_local::read_wanted(&state, Capability::Transcription), None);
 }
 
+/// Le son d’une réunion se relit par tranches : le PCM demandé, 60 s au plus, rien après la fin.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_audio_of_a_meeting_is_read_by_slices() {
+    use base64::Engine as _;
+    let (_dir, state) = state();
+    let id = "20261215-100000-aaaaaa";
+    meeting_with_a_long_passage(&state, id);
+    let rate = u64::from(SAMPLE_RATE as u32) / 1000;
+    let total = std::fs::metadata(audio_path(&state, id)).unwrap().len().saturating_sub(44) / 2 / rate;
+    let bytes = |slice: &Value| base64::engine::general_purpose::STANDARD.decode(slice["pcm"].as_str().unwrap()).unwrap();
+    let slice = audio_slice(&state, id, 1_000, 3_000).unwrap();
+    assert_eq!((slice["startMs"].as_u64(), slice["endMs"].as_u64(), slice["sampleRate"].as_u64()), (Some(1_000), Some(3_000), Some(16_000)));
+    assert_eq!(bytes(&slice).len() as u64, 2_000 * rate * 2);
+    // Deux tranches qui se suivent valent la tranche entière.
+    let halves = [audio_slice(&state, id, 1_000, 2_000).unwrap(), audio_slice(&state, id, 2_000, 3_000).unwrap()].iter().flat_map(bytes).collect::<Vec<u8>>();
+    assert_eq!(halves, bytes(&slice));
+    // Au-delà de la fin : ce qui reste, puis rien.
+    assert_eq!(audio_slice(&state, id, 0, u64::MAX).unwrap()["endMs"].as_u64(), Some(total.min(AUDIO_SLICE_MS)));
+    let after = audio_slice(&state, id, total + 5_000, total + 6_000).unwrap();
+    assert_eq!((after["startMs"].as_u64(), after["endMs"].as_u64(), after["pcm"].as_str()), (Some(total + 5_000), Some(total + 5_000), Some("")));
+    assert_eq!(bytes(&audio_slice(&state, id, 3_000, 1_000).unwrap()).len(), 0);
+    // Un identifiant qui sortirait du dossier est refusé.
+    assert!(audio_slice(&state, "../alfred", 0, 1_000).is_err());
+}
+
 /// Une voix nommée garde un extrait de sa réunion source : il survit à la suppression de la réunion, se réécoute
 /// depuis les voix connues, et part avec la voix oubliée. Renommer une voix renomme ses locuteurs partout ; un nom
 /// déjà pris par une autre voix est refusé.
