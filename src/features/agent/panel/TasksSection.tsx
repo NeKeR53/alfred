@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
 import { messages } from "../../../i18n";
 import { activityItems } from "../Activities";
+import { conversationLabel } from "../conversationTree";
 import type { AgentTask, TaskActivity } from "../harness";
+import { PROVIDER_LABEL } from "../harness/types";
 import type { ConversationHeader } from "../model";
 import type { ConversationState } from "../summary";
 import { turnActivity } from "./TaskModal";
 
 /**
  * Délégués d’une coordinatrice, comme tâches de fond de sa conversation : en cours tant que leur conversation
- * travaille ou attend une réponse, puis réussis ou en échec. Le titre est celui de leur conversation (« clé · délégué »).
+ * travaille ou attend une réponse, puis réussis ou en échec. Le titre est celui de leur conversation (« clé · délégué ») ;
+ * celui d’une tâche portée par un module dit à qui elle est confiée (« Tâche confiée à OpenCode · qwen3 (module Notes) »).
  */
 export function delegateTasks(
   conversations: readonly ConversationHeader[],
@@ -24,7 +27,7 @@ export function delegateTasks(
       return {
         taskId: `delegue:${header.id}`,
         kind: "agent" as const,
-        title: header.title,
+        title: header.entrusted ? `${entrustedLine(header.entrusted)} · ${conversationLabel(header)}` : header.title,
         background: true,
         status: running ? ("running" as const) : state === "error" ? ("failed" as const) : ("completed" as const),
         startedAt: header.createdAt,
@@ -32,6 +35,17 @@ export function delegateTasks(
         stoppable: false,
       };
     });
+}
+
+/** « Tâche confiée à OpenCode · qwen3 (module Notes, secret) » : le changement de modèle, quand il a lieu. */
+export function entrustedLine(entrusted: NonNullable<ConversationHeader["entrusted"]>): string {
+  const t = messages().agent;
+  return t.tree.entrusted(
+    PROVIDER_LABEL[entrusted.provider],
+    entrusted.model ?? t.defaultModel,
+    entrusted.module,
+    entrusted.secret === true,
+  );
 }
 
 /** Une commande qui bloque la réponse ne compte comme tâche qu’au-delà de cette durée : un `ls` n’est pas une tâche. */

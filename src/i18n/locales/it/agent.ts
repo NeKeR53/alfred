@@ -252,6 +252,8 @@ export const agent: typeof reference = {
   tree: {
     delegateOf: (coordinator: string) => `Delegato di ${coordinator}`,
     delegate: "Delegato",
+    entrusted: (harness: string, model: string, module: string, secret: boolean) =>
+      `Attività affidata a ${harness} · ${model} (modulo ${module}${secret ? ", segreto" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role.charAt(0).toLowerCase()}${role.slice(1)}`,
     delegates: (count: number) => `${count} ${plural(count, "delegato", "delegati")}`,
     awaitingAnswers: (count: number) => `${count} ${plural(count, "risposta attesa", "risposte attese")}`,

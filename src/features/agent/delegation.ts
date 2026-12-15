@@ -9,7 +9,9 @@
  * et une page la lance avec `coordinator: true`. Un délégué ne délègue jamais.
  *
  * Un délégué reprend le harnais, le modèle et l’effort de la coordinatrice, sauf ce que sa tâche précise : Rust les
- * résout quand la tâche part (`claim`), la conversation du délégué les affiche et sa session les reçoit.
+ * résout quand la tâche part (`claim`), la conversation du délégué les affiche et sa session les reçoit. Une tâche
+ * portée par un module (`module`) prend ceux du module, tels quels ; la coordinatrice montre le changement
+ * (`entrusted`, « Tâche confiée à OpenCode · qwen3 (module Notes) »).
  *
  * Les tâches partent dans l’interface qui tient la coordinatrice : `claim` donne l’interface (`INTERFACE_ID`) et les
  * tâches qu’elle fait déjà avancer. Une tâche dont la session s’est fermée avant son rapport (rechargement, CLI
@@ -52,6 +54,10 @@ interface ClaimedTask {
   effort?: string | null;
   /** Modèle et effort repris de la coordinatrice : gardés tels quels, même absents (choix par défaut du CLI). */
   inherited?: boolean;
+  /** Tâche portée par un module : le délégué tourne sur le harnais et le modèle du module, et n’atteint que lui. */
+  module?: string | null;
+  moduleName?: string;
+  secret?: boolean;
 }
 
 /** Consigne de fin d’un délégué : le contrat de retour que la coordinatrice reçoit. */
@@ -171,6 +177,16 @@ async function startTask(task: ClaimedTask) {
     taskKey: task.key,
     // Le modèle par défaut du CLI, repris de la coordinatrice, le reste : les choix des réglages ne le remplacent pas.
     ...(task.inherited ? { model: task.model ?? undefined, effort: task.effort ?? undefined } : {}),
+    ...(task.module && task.provider
+      ? {
+          entrusted: {
+            provider: task.provider,
+            ...(task.model ? { model: task.model } : {}),
+            module: task.moduleName ?? task.module,
+            ...(task.secret ? { secret: true } : {}),
+          },
+        }
+      : {}),
   });
   if (coordinator && !coordinator.coordinator) store.update(task.coordinator, { coordinator: true });
   await invoke("agents.tasks.attach", { id: task.id, conversation: conversation.id });

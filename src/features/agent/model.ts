@@ -196,6 +196,11 @@ export interface Conversation {
   /** Coordinatrice dont cette conversation est la tâche déléguée, et la clé de cette tâche. */
   parent?: string;
   taskKey?: string;
+  /**
+   * Tâche portée par un module qui a son propre modèle (`delegate` avec `module`) : le harnais et le modèle du module,
+   * son nom et son secret. La coordinatrice le montre : « Tâche confiée à OpenCode · qwen3 (module Notes) ».
+   */
+  entrusted?: { provider: Provider; model?: string; module: string; secret?: boolean };
   /** Aperçu du dernier message de l’agent, pour la liste. */
   preview?: string;
   /** Date d’archivage, pour Réglages › Agents archivés ; absente tant que la conversation est visible. */

@@ -252,6 +252,8 @@ export const agent = {
   tree: {
     delegateOf: (coordinator: string) => `Délégué de ${coordinator}`,
     delegate: "Délégué",
+    entrusted: (harness: string, model: string, module: string, secret: boolean) =>
+      `Tâche confiée à ${harness} · ${model} (module ${module}${secret ? ", secret" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role.charAt(0).toLowerCase()}${role.slice(1)}`,
     delegates: (count: number) => `${count} ${plural(count, "délégué", "délégués")}`,
     awaitingAnswers: (count: number) => `${count} ${plural(count, "réponse attendue", "réponses attendues")}`,

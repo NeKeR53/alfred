@@ -1520,6 +1520,12 @@ fn client_problems(listed: Value, used: &std::collections::HashSet<String>, full
 pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     // Un agent sur un modèle public n’atteint aucun module secret (`ai_secret`) : ni par ses arguments, ni dans ce
     // qu’un outil rend de toute l’espace (journal, journaux des pages).
+    // La base d’un module au modèle propre se lit depuis son modèle : sinon, l’erreur dit de déléguer.
+    if name == "db_query" {
+        if let Some(module) = args.get("module").and_then(Value::as_str) {
+            crate::ai_secret::guard_module(state, conversation, module)?;
+        }
+    }
     let hidden = crate::ai_secret::hidden_modules(state, conversation);
     if let Some(module) = secret_target(&hidden, args) {
         return Err(crate::ai_secret::refused(&module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données."));

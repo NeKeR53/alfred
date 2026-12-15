@@ -92,6 +92,26 @@ describe("conversation d’un délégué", () => {
     expect(patch).toStrictEqual({ parent: "coord", taskKey: "documents" });
   });
 
+  it("prend tel quel le modèle du module d’une tâche portée par un module, et le montre à la coordinatrice", async () => {
+    const { options, patch } = await launch({
+      provider: "opencode",
+      model: "ollama/qwen3",
+      effort: null,
+      inherited: true,
+      module: "rh",
+      moduleName: "RH",
+      secret: true,
+    });
+    expect(options).toMatchObject({ provider: "opencode", model: "ollama/qwen3" });
+    expect(patch).toStrictEqual({
+      parent: "coord",
+      taskKey: "documents",
+      model: "ollama/qwen3",
+      effort: undefined,
+      entrusted: { provider: "opencode", model: "ollama/qwen3", module: "RH", secret: true },
+    });
+  });
+
   it("reprend au moins le harnais de la coordinatrice quand Rust ne le connaît pas", async () => {
     const { options } = await launch({ provider: null, model: null, inherited: false });
     expect(options).toMatchObject({ provider: "codex" });

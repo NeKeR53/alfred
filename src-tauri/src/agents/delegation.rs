@@ -68,6 +68,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("_alfred_agent_tasks", "instruction", "TEXT"),
     // Conversation du délégué archivée par la coordinatrice.
     ("_alfred_agent_tasks", "archived", "INTEGER NOT NULL DEFAULT 0"),
+    // Module dont la tâche porte le travail : son harnais, son modèle, son périmètre (`module`).
+    ("_alfred_agent_tasks", "module", "TEXT"),
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
@@ -248,6 +250,62 @@ struct TaskInput {
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
+    /// Module dont la tâche porte le travail : le délégué prend son harnais, son modèle et son effort, et n’atteint
+    /// que lui (`module_task_harness`, `attach`).
+    #[serde(default)]
+    module: Option<String>,
+}
+
+/// Nom d’un module, pour l’utilisateur ; son identifiant s’il n’en a pas.
+fn module_name(state: &AppState, module: &str) -> String {
+    state
+        .try_space()
+        .and_then(|space| space.module(module).ok())
+        .map(|manifest| manifest.name)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| module.to_owned())
+}
+
+/// Harnais d’une tâche portée par un module : celui du module (`module_agent::module_harness`), qui l’emporte sur ce
+/// que la tâche ou la coordinatrice précisent ; `None` si le module n’en a pas. Un module secret demande un modèle
+/// secret réglé pour lui : sinon la tâche ne part pas (`ai-secret`).
+fn module_task_harness(state: &AppState, module: &str) -> AppResult<Option<Harness>> {
+    let harness = crate::module_agent::module_harness(state, module);
+    if crate::ai_secret::module_secret(state, module) {
+        let Some(own) = &harness else {
+            return Err(crate::ai_secret::refused(module, crate::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
+        };
+        let provider = own.provider.as_deref().unwrap_or_default();
+        if !crate::ai_secret::harness_secret(state, provider, own.model.as_deref()) {
+            let title = crate::ai_secret::harness_title(provider, own.model.as_deref());
+            return Err(crate::ai_secret::refused(module, &crate::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
+        }
+    }
+    Ok(harness)
+}
+
+/// Résultat d’une tâche que la coordinatrice ne voit pas : celle d’un module secret, quand elle ne tourne pas sur un
+/// modèle secret. Rend la phrase qui le remplace.
+fn kept_result(state: &AppState, coordinator: &str, module: Option<&str>) -> Option<String> {
+    let module = module?;
+    if !crate::ai_secret::module_secret(state, module) || crate::ai_secret::conversation_secret(state, coordinator) {
+        return None;
+    }
+    Some(format!("Résultat gardé dans la conversation du délégué : le module {} est secret.", module_name(state, module)))
+}
+
+/// Tâches telles que la coordinatrice les lit : le résultat d’un module secret n’y est pas (`kept_result`).
+fn masked(state: &AppState, coordinator: &str, mut tasks: Vec<Value>) -> Vec<Value> {
+    for task in &mut tasks {
+        if let Some(kept) = kept_result(state, coordinator, task["module"].as_str()) {
+            if !task["summary"].is_null() {
+                task["summary"] = json!(kept);
+            }
+            task["artifacts"] = json!([]);
+            task["questions"] = json!([]);
+        }
+    }
+    tasks
 }
 
 /// Ordre topologique des clés ; une dépendance inconnue ou un cycle refuse tout le lot.
@@ -297,11 +355,12 @@ fn task_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         "questions": parse(row.get(13)?).unwrap_or(json!([])),
         "effort": row.get::<_, Option<String>>(14)?,
         "archived": row.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0,
+        "module": row.get::<_, Option<String>>(16)?,
     }))
 }
 
 const TASK_COLUMNS: &str = "id, coordinator, key, goal, cwd, mode, depends, provider, model, status, conversation, \
-     summary, artifacts, questions, effort, archived";
+     summary, artifacts, questions, effort, archived, module";
 
 fn tasks_of(db: &Connection, coordinator: &str) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(&format!(
@@ -347,7 +406,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             |row| row.get(0),
         )?;
         if known > 0 {
-            let tasks: Vec<Value> = tasks_of(&db, coordinator)?;
+            let tasks: Vec<Value> = masked(state, coordinator, tasks_of(&db, coordinator)?);
             return Ok(json!({ "repeated": true, "tasks": tasks }));
         }
     }
@@ -384,6 +443,27 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     }
     let order = topological(&tasks)?;
     let scope = state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, coordinator).ok().flatten());
+    // Tâche portée par un module : il existe, la coordinatrice l’atteint, et son harnais est celui du module.
+    let mut harnesses: Vec<Option<Harness>> = Vec::new();
+    for task in &tasks {
+        let Some(module) = &task.module else {
+            harnesses.push(None);
+            continue;
+        };
+        if space.module(module).is_err() {
+            return Err(AppError::new(format!(
+                "La tâche « {} » vise le module « {module} », absent de l’espace : `alfred api` liste les modules.",
+                task.key
+            )));
+        }
+        if let Some(scope) = scope.as_ref().filter(|scope| &scope.module != module) {
+            return Err(AppError::new(format!(
+                "Cette conversation a été lancée par le module « {} » : elle ne confie pas de travail sur « {module} ».",
+                scope.module
+            )));
+        }
+        harnesses.push(module_task_harness(state, module)?);
+    }
     let mut dirs = Vec::new();
     for task in &tasks {
         dirs.push(task_dir(state, scope.as_ref(), Path::new(&root), task)?);
@@ -400,10 +480,16 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         let id = uuid::Uuid::new_v4().to_string();
         let status = if task.depends_on.is_empty() { "ready" } else { "waiting" };
         let depends: Vec<&String> = task.depends_on.iter().map(|key| &ids[key]).collect();
+        // Le harnais du module l’emporte sur celui que la tâche précise.
+        let own = harnesses[i].as_ref();
+        let pick = |module: Option<&Option<String>>, asked: &Option<String>| module.cloned().unwrap_or_else(|| asked.clone());
+        let provider = pick(own.map(|own| &own.provider), &task.provider);
+        let model = pick(own.map(|own| &own.model), &task.model);
+        let effort = pick(own.map(|own| &own.effort), &task.effort);
         db.execute(
             "INSERT INTO _alfred_agent_tasks (id, coordinator, request_id, key, goal, cwd, mode, depends, provider, model,
-               status, position, created_at, updated_at, effort)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
+               status, position, created_at, updated_at, effort, module)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)",
             params![
                 id,
                 coordinator,
@@ -413,19 +499,20 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
                 dirs[i].to_string_lossy(),
                 task.mode.as_deref().unwrap_or("espace-de-travail"),
                 serde_json::to_string(&depends)?,
-                task.provider,
-                task.model,
+                provider,
+                model,
                 status,
                 start + 1 + offset as i64,
                 now,
-                task.effort,
+                effort,
+                task.module,
             ],
         )?;
         ids.insert(task.key.clone(), id);
     }
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     Ok(json!({
-        "tasks": tasks_of(&db, coordinator)?,
+        "tasks": masked(state, coordinator, tasks_of(&db, coordinator)?),
         "next": "Les tâches partent dès que leurs dépendances ont réussi. Termine ton tour : Alfred te relance avec le rapport de chaque tâche.",
     }))
 }
@@ -590,7 +677,7 @@ fn claim_with(
          ORDER BY coordinator, position"
     ))?;
     let pending: Vec<(Value, i64, Option<String>)> = statement
-        .query_map([], |row| Ok((task_row(row)?, row.get::<_, Option<i64>>(16)?.unwrap_or(0), row.get(17)?)))?
+        .query_map([], |row| Ok((task_row(row)?, row.get::<_, Option<i64>>(17)?.unwrap_or(0), row.get(18)?)))?
         .collect::<Result<_, _>>()?;
     let mut harnesses: HashMap<String, Option<Harness>> = HashMap::new();
     for (mut task, resumes, instruction) in pending {
@@ -627,7 +714,23 @@ fn claim_with(
         let known = harnesses.entry(coordinator.clone()).or_insert_with(|| coordinator_harness(state, &db, &coordinator));
         let given = |key: &str| task[key].as_str().map(str::to_owned);
         let asked = Harness { provider: given("provider"), model: given("model"), effort: given("effort") };
-        let (harness, inherited) = resolved(&asked, known.as_ref());
+        // Tâche portée par un module : son harnais, tel quel (le modèle par défaut du CLI compris). Un module devenu
+        // secret sans modèle secret entre-temps : la tâche rend un échec, sans partir.
+        let module = task["module"].as_str().map(str::to_owned);
+        let own = match module.as_deref().map(|module| module_task_harness(state, module)) {
+            Some(Err(error)) => {
+                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+                let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
+                claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+                continue;
+            }
+            Some(Ok(own)) => own,
+            None => None,
+        };
+        let (harness, inherited) = match own {
+            Some(own) => (own, true),
+            None => resolved(&asked, known.as_ref()),
+        };
         // Une reprise emporte les précisions que la coordinatrice a données pendant l’interruption.
         let extra: Vec<String> = if resume {
             let (texts, others): (Vec<Action>, Vec<Action>) =
@@ -647,6 +750,10 @@ fn claim_with(
         task["model"] = json!(harness.model);
         task["effort"] = json!(harness.effort);
         task["inherited"] = json!(inherited);
+        if let Some(module) = &module {
+            task["moduleName"] = json!(module_name(state, module));
+            task["secret"] = json!(crate::ai_secret::module_secret(state, module));
+        }
         task["status"] = json!("running");
         task["autonomy"] = json!(autonomy_of(task["mode"].as_str().unwrap_or_default()));
         task["launch"] = json!(if resume {
@@ -704,13 +811,20 @@ pub fn session_closed(state: &AppState, conversation: &str) {
 /// imposées), si bien que la confidentialité d’un agent de page vaut pour toute la chaîne.
 pub fn attach(state: &AppState, id: &str, conversation: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let coordinator: String = db
-        .query_row("SELECT coordinator FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0))
+    let (coordinator, module): (String, Option<String>) = db
+        .query_row("SELECT coordinator, module FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2 WHERE id = ?1", params![id, conversation])?;
     let app = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    if let Some(scope) = app_db::agent_scope(&app, &coordinator)? {
+    // Tâche portée par un module : le délégué n’atteint que lui (le périmètre de la coordinatrice, s’il est déjà tenu
+    // à ce module) ; sa session s’ouvre sur le modèle du module, vérifié par `agents.start`.
+    let scope = match (module, app_db::agent_scope(&app, &coordinator)?) {
+        (Some(module), Some(scope)) if scope.module == module => Some(scope),
+        (Some(module), _) => Some(AgentScope { module, ..AgentScope::default() }),
+        (None, scope) => scope,
+    };
+    if let Some(scope) = scope {
         app_db::set_agent_scope(&app, conversation, &scope)?;
     }
     Ok(())
@@ -751,9 +865,9 @@ fn checked_contract(cwd: &Path, report: &Value) -> (String, String, Vec<String>,
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
 pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let (coordinator, key, cwd, current): (String, String, String, String) = db
-        .query_row("SELECT coordinator, key, cwd, status FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    let (coordinator, key, cwd, current, module): (String, String, String, String, Option<String>) = db
+        .query_row("SELECT coordinator, key, cwd, status, module FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
         })
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
@@ -769,11 +883,13 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     )?;
     settle_dependents(&db, &coordinator)?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{summary}");
-    if !artifacts.is_empty() {
+    // Module secret et coordinatrice sur un modèle public : le statut seul, le résultat reste chez le délégué.
+    let kept = kept_result(state, &coordinator, module.as_deref());
+    let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{}", kept.as_deref().unwrap_or(&summary));
+    if !artifacts.is_empty() && kept.is_none() {
         message.push_str(&format!("\n\nLivrables (dans {cwd}) : {}", artifacts.join(", ")));
     }
-    if !questions.is_empty() {
+    if !questions.is_empty() && kept.is_none() {
         message.push_str(&format!("\n\nQuestions :\n- {}", questions.join("\n- ")));
     }
     let remaining: i64 = db.query_row(
@@ -781,9 +897,10 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
         [&coordinator],
         |row| row.get(0),
     )?;
-    message.push_str(&format!(
-        "\n\nTâches encore en cours ou en attente : {remaining}. `read_report` lit le rapport complet (identifiant {id})."
-    ));
+    message.push_str(&format!("\n\nTâches encore en cours ou en attente : {remaining}."));
+    if kept.is_none() {
+        message.push_str(&format!(" `read_report` lit le rapport complet (identifiant {id})."));
+    }
     Ok(json!({ "coordinator": coordinator, "message": message, "status": status }))
 }
 
@@ -827,14 +944,20 @@ fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String
 /// Rapport complet d’une tâche, par pages de 4 000 caractères.
 pub fn read_report(state: &AppState, coordinator: &str, id: &str, page: usize) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let report: Option<String> = db
+    let (report, module): (Option<String>, Option<String>) = db
         .query_row(
-            "SELECT report FROM _alfred_agent_tasks WHERE id = ?1 AND coordinator = ?2",
+            "SELECT report, module FROM _alfred_agent_tasks WHERE id = ?1 AND coordinator = ?2",
             params![id, coordinator],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
+    if let (Some(module), Some(_)) = (&module, kept_result(state, coordinator, module.as_deref())) {
+        return Err(crate::ai_secret::refused(
+            module,
+            crate::i18n::fr("cette conversation tourne sur un modèle public, son rapport reste dans la conversation du délégué."),
+        ));
+    }
     let text: Vec<char> = report.unwrap_or_default().chars().collect();
     let pages = text.len().div_ceil(REPORT_PAGE).max(1);
     let start = page.min(pages - 1) * REPORT_PAGE;
@@ -1032,7 +1155,7 @@ pub fn archive_task(state: &AppState, coordinator: &str, id: &str) -> AppResult<
 
 /// Tâches de la coordinatrice pour `task_status`, avec l’archivage des conversations de leurs délégués.
 fn status_of_tasks(state: &AppState, coordinator: &str) -> AppResult<Vec<Value>> {
-    let mut tasks = tasks_of(&open(&state.space()?)?, coordinator)?;
+    let mut tasks = masked(state, coordinator, tasks_of(&open(&state.space()?)?, coordinator)?);
     for task in &mut tasks {
         if task["archived"] != true && task["conversation"].as_str().is_some_and(|conversation| conversation_archived(state, conversation)) {
             task["archived"] = json!(true);
@@ -1092,7 +1215,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "delegate",
-            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules) ; pas pour une seule tâche ni un petit travail.",
+            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail.",
             json!({
                 "requestId": { "type": "string" },
                 "tasks": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object",
@@ -1101,7 +1224,7 @@ pub fn tools() -> Vec<Value> {
                         "folder": { "type": "object" }, "mode": { "enum": ["espace-de-travail", "complet"] },
                         "dependsOn": { "type": "array", "items": { "type": "string" } },
                         "provider": { "enum": ["claude", "codex", "opencode"] }, "model": { "type": "string" },
-                        "effort": { "type": "string" }
+                        "effort": { "type": "string" }, "module": { "type": "string" }
                     }, "required": ["key", "goal"] } },
             }),
             &["tasks"],
@@ -1752,5 +1875,131 @@ mod tests {
         assert_eq!(status_of(&state, &ids[0]).0, "running", "rien n’a bougé");
         assert!(actions_of(&open(&state.space().unwrap()).unwrap(), &ids[0]).unwrap().is_empty());
         assert_eq!(call(&state, "coord", "stop_task", &id).unwrap().unwrap()["stopped"], ids[0].as_str());
+    }
+
+    fn module(state: &AppState, id: &str, secret: bool) {
+        let manifest = crate::space::ModuleManifest {
+            id: id.into(),
+            name: format!("Module {id}"),
+            version: "1.0.0".into(),
+            confidentiality: if secret { "secret".into() } else { String::new() },
+            ..Default::default()
+        };
+        state.space().unwrap().write_module(&manifest).unwrap();
+    }
+
+    fn setting(state: &AppState, key: &str, value: Value) {
+        crate::app_db::set_setting(&state.app_db.lock().unwrap(), key, &value).unwrap();
+    }
+
+    fn code(error: &AppError) -> &str {
+        error.detail.as_ref().and_then(|detail| detail["code"].as_str()).unwrap_or_default()
+    }
+
+    /// Une tâche portée par un module prend le harnais, le modèle et l’effort réglés pour ce module, avant ceux que la
+    /// tâche ou la coordinatrice précisent, et son délégué n’atteint que ce module. Un module absent est refusé.
+    #[test]
+    fn a_module_task_runs_on_the_module_harness_and_reaches_only_that_module() {
+        let (state, _dir, _work) = setup();
+        module(&state, "notes", false);
+        setting(&state, "agents.module.notes", json!({ "provider": "opencode", "model": "ollama/qwen3", "effort": "high" }));
+        let db = open(&state.space().unwrap()).unwrap();
+        let batch = json!({ "tasks": [
+            { "key": "export", "goal": "Exporter les notes", "module": "notes", "provider": "codex", "model": "gpt-5" },
+            { "key": "libre", "goal": "Autre chose" },
+        ] });
+        call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap();
+        remember_harness(&db, "utilisateur", &harness(Some("claude"), Some("opus"), Some("max"))).unwrap();
+        let ready = claim(&state, None, &[], &[]).unwrap();
+        assert_eq!(
+            ready.iter().map(launched).collect::<Vec<_>>(),
+            [(Some("opencode"), Some("ollama/qwen3"), Some("high"), true), (Some("claude"), Some("opus"), Some("max"), true)]
+        );
+        assert_eq!((ready[0]["module"].as_str(), ready[0]["moduleName"].as_str(), ready[0]["secret"].as_bool()), (Some("notes"), Some("Module notes"), Some(false)));
+        assert!(ready[1]["moduleName"].is_null());
+        attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-notes").unwrap();
+        attach(&state, ready[1]["id"].as_str().unwrap(), "delegue-libre").unwrap();
+        let scope = crate::agent_tools::scope_of(&state, "delegue-notes").expect("périmètre du module");
+        assert_eq!((scope.module.as_str(), scope.only, scope.functions.len()), ("notes", false, 0));
+        assert!(crate::agent_tools::scope_of(&state, "delegue-libre").is_none(), "sans module, le périmètre de la coordinatrice");
+        // Le délégué atteint son module ; une conversation sur un autre modèle reçoit la consigne de déléguer.
+        crate::ai_secret::guard_module(&state, "delegue-notes", "notes").unwrap();
+        let refused = crate::ai_secret::guard_module(&state, "utilisateur", "notes").unwrap_err();
+        assert_eq!(code(&refused), "module-model");
+        assert!(
+            refused.message.contains("(OpenCode · ollama/qwen3)") && refused.message.contains("`delegate` avec `module: \"notes\"`"),
+            "{}",
+            refused.message
+        );
+        // Le modèle imposé par `module.json` passe devant le réglage : c’est celui que la session prendra.
+        let mut manifest = state.space().unwrap().module("notes").unwrap();
+        manifest.agent.provider = Some("codex".into());
+        manifest.agent.model = Some("gpt-5-mini".into());
+        state.space().unwrap().write_module(&manifest).unwrap();
+        assert_eq!(crate::module_agent::module_harness(&state, "notes"), Some(harness(Some("codex"), Some("gpt-5-mini"), None)));
+        let absent = json!({ "tasks": [{ "key": "x", "goal": "y", "module": "inconnu" }] });
+        let error = call(&state, "utilisateur", "delegate", &absent).unwrap().unwrap_err();
+        assert!(error.message.contains("« inconnu », absent de l’espace"), "{}", error.message);
+        // Une coordinatrice de page ne confie que le travail de son module.
+        let page = AgentScope { module: "notes".into(), ..AgentScope::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
+        set_coordinator(&state, "page", true, &_work.to_string_lossy(), "espace-de-travail").unwrap();
+        module(&state, "contacts", false);
+        let other = json!({ "tasks": [{ "key": "x", "goal": "y", "module": "contacts" }] });
+        assert!(delegate(&state, "page", &other).unwrap_err().message.contains("ne confie pas de travail sur « contacts »"));
+    }
+
+    /// Module secret : la tâche ne part pas sans modèle secret réglé pour lui. Sur un modèle secret, elle part ; la
+    /// coordinatrice publique ne reçoit que le statut, ni résumé ni livrables, et `read_report` lui est refusé.
+    #[tokio::test]
+    async fn a_secret_module_task_needs_a_secret_model_and_keeps_its_result() {
+        let (state, _dir, _work) = setup();
+        module(&state, "rh", true);
+        let batch = json!({ "tasks": [{ "key": "paie", "goal": "Contrôler la paie", "module": "rh" }] });
+        let none = call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap_err();
+        assert_eq!(code(&none), "ai-secret", "{}", none.message);
+        assert!(none.message.contains("aucun modèle n’est réglé"), "{}", none.message);
+        setting(&state, "agents.module.rh", json!({ "provider": "opencode", "model": "ollama/qwen3" }));
+        let public = call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap_err();
+        assert_eq!(code(&public), "ai-secret");
+        assert!(public.message.contains("OpenCode · ollama/qwen3 n’est pas un modèle secret"), "{}", public.message);
+        assert_eq!(code(&crate::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err()), "ai-secret", "pas de délégué possible");
+        setting(&state, "ai.secret.models", json!({ "harness": [{ "provider": "opencode", "model": "ollama/qwen3" }] }));
+        let hint = crate::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err();
+        assert_eq!(code(&hint), "module-model");
+        assert!(hint.message.starts_with("Ce module est secret et a son propre modèle"), "{}", hint.message);
+        let query = crate::agent_tools::call_tool(&state, "utilisateur", "db_query", &json!({ "module": "rh", "sql": "SELECT 1" })).await.unwrap_err();
+        assert_eq!(code(&query), "module-model", "{}", query.message);
+
+        call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap();
+        let ready = claim(&state, None, &[], &[]).unwrap();
+        assert_eq!(launched(&ready[0]), (Some("opencode"), Some("ollama/qwen3"), None, true));
+        assert_eq!(ready[0]["secret"], true);
+        let id = ready[0]["id"].as_str().unwrap();
+        attach(&state, id, "delegue-rh").unwrap();
+        let contract = json!({ "status": "success", "summary": "Salaire de Paul : 4 200 €", "artifacts": [], "questions": ["Et Marie ?"] });
+        let reported = report(&state, id, &contract, "Rapport complet : salaires").unwrap();
+        let message = reported["message"].as_str().unwrap();
+        assert!(message.contains("« paie » : success") && message.contains("le module Module rh est secret"), "{message}");
+        assert!(!message.contains("4 200") && !message.contains("Marie") && !message.contains("read_report"), "{message}");
+        let listed = call(&state, "utilisateur", "task_status", &json!({})).unwrap().unwrap();
+        assert_eq!(listed[0]["summary"], "Résultat gardé dans la conversation du délégué : le module Module rh est secret.");
+        assert_eq!(listed[0]["questions"], json!([]));
+        let read = call(&state, "utilisateur", "read_report", &json!({ "id": id })).unwrap().unwrap_err();
+        assert_eq!(code(&read), "ai-secret");
+        // L’interface, elle, lit la tâche entière : l’utilisateur ouvre la conversation du délégué.
+        let tasks = tasks_of(&open(&state.space().unwrap()).unwrap(), "utilisateur").unwrap();
+        assert_eq!(tasks[0]["summary"], "Salaire de Paul : 4 200 €");
+    }
+
+    /// Un module sans modèle propre ni secret s’atteint comme avant, depuis n’importe quelle conversation.
+    #[test]
+    fn a_module_without_its_own_model_is_reached_directly() {
+        let (state, _dir, _work) = setup();
+        module(&state, "agenda", false);
+        crate::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
+        crate::ai_secret::guard_reference(&state, "utilisateur", "agenda/lister").unwrap();
+        setting(&state, "agents.module.agenda", json!({ "provider": "nimporte" }));
+        crate::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
     }
 }
