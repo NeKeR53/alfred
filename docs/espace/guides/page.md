@@ -49,6 +49,39 @@ Le panneau de droite sert ce que l’utilisateur fait **à côté** du contenu. 
 
 Une page a un panneau au plus. Deux besoins à côté du contenu : garde le plus fréquent, et dis l’autre dans ta proposition. Si deux usages conviennent et que la demande ne tranche pas, propose les deux en variantes (PLACEMENT.md, section 10).
 
+### Organiser le panneau et les zones (repères)
+
+Ces repères ne sont pas des interdits : `check` ne les refuse pas. Suis-les par défaut, pour que les pages se ressemblent ; si ta page s’en écarte, dis pourquoi dans ta proposition (« Je garde les onglets Infos et Historique parce que… »). Idée directrice : **le moins de barres et de titres possible**, pour laisser la place au contenu.
+
+**Affiché tout le temps, ou à la demande.**
+- **Tout le temps** quand l’utilisateur s’en sert pour chaque élément qu’il choisit : lire le mail choisi dans la liste, le compte rendu de la réunion choisie, l’aperçu d’un éditeur, l’assistant d’un `Atelier`. Le panneau est là dès l’arrivée : la page choisit le premier élément et le publie (`shell.publish`), puis `shell.setPanelVisible(true)` ; une zone d’un `Workspace` est `display="fixed"`.
+- **À la demande** quand il sert de temps en temps : les propriétés d’un ticket, l’historique, un journal, des terminaux en bas. Il reste fermé tant que l’utilisateur ou un geste ne l’ouvre pas (`useWorkspace().open`, `shell.setPanelVisible(true)` après un clic).
+- Une zone qu’on peut masquer a son **bouton d’affichage**, toujours le même : un carré coupé en deux, à la verticale pour la droite, à l’horizontale pour le bas, la moitié pleine quand la zone est affichée. Alfred le dessine pour le panneau de droite ; `Workspace` le dessine dans la barre du haut pour ses zones `toggle`. Une zone fixe n’en a pas. Jamais de bouton maison « Afficher le détail » ni de croix dans le contenu.
+- À droite : ce qu’on lit ou règle à côté de l’objet (détail, aperçu, assistant, outils). En bas : ce qui défile pendant qu’on travaille (terminaux, journaux, sorties).
+
+**Onglets : quand en mettre.**
+- Un onglet par **élément ouvert** que l’utilisateur garde à côté d’un autre et entre lesquels il passe : un mail, une réunion, un document, un terminal. Son libellé est le nom court de l’élément ; il se ferme.
+- **Un seul niveau d’onglets.** Une vue ne dessine jamais d’onglets dans un onglet. Pas d’onglet intermédiaire qui regroupe d’autres éléments (« Aperçu », « Liste », « Résultats ») : chaque élément a son propre onglet, au même niveau.
+- Ordre : « Détails » d’abord, toujours à la même place, puis un onglet par élément, dans l’ordre d’ouverture.
+- **Pas d’onglets pour découper un même élément** (Infos, Pièces jointes, Historique) : ce sont des sections repliables du `Drawer`, l’une sous l’autre.
+- Une zone qui ne montre qu’une chose n’a pas d’onglet ; sans rien à montrer, elle reste sans en-tête.
+
+**Un titre, une fois.**
+- Le nom de l’élément s’écrit à un seul endroit visible de la zone. S’il est déjà dans l’onglet, le contenu ne le répète pas en titre de section ni en première ligne ; le `header` du `Drawer` ne le reprend que s’il dit plus (l’objet entier d’un mail dont l’onglet est tronqué), et porte alors le contexte utile (expéditeur, date, état) plutôt qu’une redite.
+- Pas de section dont le titre répète l’onglet ou la page (« Détails » dans l’onglet « Détails », « Mail » dans un mail). Pas de phrase d’introduction ni de sous-titre d’aide.
+- Pas de barre de plus : ni bandeau, ni barre de titre propre à la vue, ni pied qui ne porte qu’une action.
+
+**Boutons : en haut, visibles.**
+- Les actions sur l’élément affiché vont **en haut**, dans `header.actions` du `Drawer` (ou les actions de l’en-tête de la zone) : jamais en bas, ni au milieu du contenu, ni répétées sous chaque section.
+- Ordre : la plus fréquente d’abord, la destructrice en dernier. Un mail : Répondre (`primary`), Répondre à tous, Transférer, Archiver, Supprimer (`danger`, confirmé). Une réunion : Réécouter, Résumer, Partager, Supprimer.
+- **Visibles plutôt que cachées** : préfère des actions visibles à un menu « … ». Garde au menu seulement les gestes rares ; si une action fréquente finit dans « … », retire une action rare plutôt que d’en cacher une utile.
+- Une action d’une propriété reste sur sa ligne (menu, interrupteur, fenêtre) ; une action d’un groupe de propriétés, sur le titre de sa section.
+
+**Mise en page du contenu.**
+- Un élément de liste tient sur **une ligne** (tableau ou liste) : le nom, puis ce qui sert à choisir ; le reste au panneau.
+- Dans le panneau : les propriétés en lignes libellé–valeur, les sections les plus utiles en premier et dépliées, les autres repliées (`defaultCollapsed`) ; le corps (texte d’un mail, transcription) prend la hauteur restante, dans le `content` de sa section.
+- Une vue sur mesure (lecteur de mail, de réunion) garde ces repères : actions en haut, puis l’en-tête court (de, à, date), puis le corps ; pas de cartes ni de blocs encadrés.
+
 ## Conversation d’agent dans une page
 
 L’utilisateur parle à un agent dans une page : il choisit le harnais, le modèle, l’effort et l’autonomie, joint, dicte, met en file, arrête, accorde, copie, cite, reprend d’un message. C’est la vue de la page Agent, la même. Le module ne la redessine jamais.
