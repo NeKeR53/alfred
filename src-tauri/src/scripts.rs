@@ -303,7 +303,7 @@ fn drain(mut stream: impl Read, limit: usize, tail: bool) -> (Vec<u8>, bool) {
     (kept, overflow)
 }
 
-/// Lecture de la sortie standard qui en donne aussi chaque morceau au lecteur du fil de l’eau.
+/// Lecture d’une sortie qui en donne aussi chaque morceau au lecteur du fil de l’eau, puis un morceau vide à la fin.
 struct Tee<'a, R: Read> {
     inner: R,
     sink: &'a mut Sink,
@@ -313,10 +313,19 @@ struct Tee<'a, R: Read> {
 impl<R: Read> Read for Tee<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let read = self.inner.read(buffer)?;
-        if read > 0 && !self.gone.load(Ordering::SeqCst) && !(self.sink)(&buffer[..read]) {
+        let open = self.gone.load(Ordering::SeqCst) || (self.sink)(&buffer[..read]);
+        if read > 0 && !open {
             self.gone.store(true, Ordering::SeqCst);
         }
         Ok(read)
+    }
+}
+
+/// `drain`, en donnant chaque morceau à `sink` s’il y en a un ; `gone` passe à vrai quand le lecteur est parti.
+fn drain_to(stream: impl Read, limit: usize, tail: bool, sink: Option<Sink>, gone: &AtomicBool) -> (Vec<u8>, bool) {
+    match sink {
+        Some(mut sink) => drain(Tee { inner: stream, sink: &mut sink, gone }, limit, tail),
+        None => drain(stream, limit, tail),
     }
 }
 
@@ -388,19 +397,21 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
 /// Comme `execute`, mais `stop_after` arrête le programme (et ce qu’il a lancé) sans erreur : ce qu’il a écrit
 /// jusque-là est rendu. Pour un programme qui ne finit pas seul (une écoute).
 pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResult<ProcessOutput> {
-    execute_streaming(process, stop_after, None, None)
+    execute_streaming(process, stop_after, None, None, None)
 }
 
-/// Ce que reçoit un lecteur de la sortie standard au fil de l’eau : chaque morceau lu ; `false` arrête le programme
-/// (le lecteur est parti), comme `stop_after`.
+/// Ce que reçoit un lecteur au fil de l’eau : chaque morceau lu, puis un morceau vide à la fin de la sortie ; `false`
+/// arrête le programme (le lecteur est parti), comme `stop_after`.
 pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
-/// Comme `execute_until`, avec `sink` qui reçoit la sortie standard au fil de l’eau, en plus de la sortie rendue à
-/// la fin, et `alive`, relu quelques fois par seconde : faux, le programme est arrêté comme par `stop_after`.
+/// Comme `execute_until`, avec `sink` et `err_sink` qui reçoivent la sortie standard et stderr au fil de l’eau, en
+/// plus de ce qui est rendu à la fin, et `alive`, relu quelques fois par seconde : faux, le programme est arrêté
+/// comme par `stop_after`.
 pub fn execute_streaming(
     process: &Process,
     stop_after: Option<Duration>,
     sink: Option<Sink>,
+    err_sink: Option<Sink>,
     alive: Option<Box<dyn Fn() -> bool + Send>>,
 ) -> AppResult<ProcessOutput> {
     let mut command = Command::new(&process.program);
@@ -440,20 +451,14 @@ pub fn execute_streaming(
     if let Some(stdout) = child.stdout.take() {
         let gone = gone.clone();
         std::thread::spawn(move || {
-            let drained = match sink {
-                Some(mut sink) => {
-                    let mut tee = Tee { inner: stdout, sink: &mut sink, gone: &gone };
-                    drain(&mut tee, MAX_STDOUT, false)
-                }
-                None => drain(stdout, MAX_STDOUT, false),
-            };
-            let _ = out_tx.send(drained);
+            let _ = out_tx.send(drain_to(stdout, MAX_STDOUT, false, sink, &gone));
         });
     }
     let (err_tx, err_rx) = mpsc::channel();
     if let Some(stderr) = child.stderr.take() {
+        let gone = gone.clone();
         std::thread::spawn(move || {
-            let _ = err_tx.send(drain(stderr, MAX_STDERR, true));
+            let _ = err_tx.send(drain_to(stderr, MAX_STDERR, true, err_sink, &gone));
         });
     }
 

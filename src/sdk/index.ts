@@ -1444,7 +1444,7 @@ export interface ChannelEvent {
   /** SSE : nom et identifiant de l’événement. */
   event?: string;
   id?: string;
-  /** Journaux Docker : `stdout` ou `stderr`. */
+  /** Journaux Docker et outil suivi par `cli` avec `channel` : `stdout` ou `stderr`. */
   stream?: "stdout" | "stderr" | "stdin";
 }
 
@@ -1631,8 +1631,9 @@ export interface CliOptions {
    */
   stopAfter?: number;
   /**
-   * Nom d’un canal du module (`"ecoute"` → `"<module>:ecoute"`) qui reçoit la sortie standard au fil de l’eau, par
-   * lignes entières, masquées : la page la lit par `useChannel("<module>:ecoute")` pendant que l’outil tourne.
+   * Nom d’un canal du module (`"ecoute"` → `"<module>:ecoute"`) qui reçoit la sortie standard et stderr au fil de
+   * l’eau, par lignes entières, masquées : la page les lit par `useChannel("<module>:ecoute")` pendant que l’outil
+   * tourne, et `stream` (`stdout` ou `stderr`) dit d’où vient chaque événement.
    * Fermer le canal (`channels.close`, ou quitter la page) arrête l’outil, comme `stopAfter`. Ne va pas avec `json`.
    */
   channel?: string;

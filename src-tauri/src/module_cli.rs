@@ -326,8 +326,8 @@ fn checked_args(name: &str, decl: &CliDecl, args: &Value) -> AppResult<Vec<Strin
 ///
 /// `account` : le compte du module confié à l’outil (`cli_account`) ; `skipEnv` : variables déclarées que la page
 /// retire ; `cwd` : un dossier accordé au module ; `stopAfter` : arrêt voulu, qui rend ce que l’outil a écrit ;
-/// `channel` : nom d’un canal du module (`<module>:<nom>`) qui reçoit la sortie standard au fil de l’eau, ligne par
-/// ligne et masquée, que la page lit par `useChannel` ; le fermer (`channels.close`) arrête l’outil.
+/// `channel` : nom d’un canal du module (`<module>:<nom>`) qui reçoit la sortie standard et stderr au fil de l’eau
+/// (`stream` dit laquelle), ligne par ligne et masquées, que la page lit par `useChannel` ; le fermer (`channels.close`) arrête l’outil.
 pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppResult<Value> {
     let (module, caller) = (subject.module.as_str(), subject.reference.as_str());
     let name: String = arg(args, "name")?;
@@ -414,7 +414,8 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         Some(name) => Some(crate::channels::open_progress(&space.root.to_string_lossy(), module, Some(name))?),
         None => None,
     };
-    let sink = channel.clone().map(|id| live_sink(id, secrets.clone()));
+    let live = |stream: &'static str| channel.clone().map(|id| live_sink(id, stream, secrets.clone()));
+    let (sink, err_sink) = (live("stdout"), live("stderr"));
     let alive = channel.clone().map(|id| Box::new(move || crate::channels::is_open(&id)) as Box<dyn Fn() -> bool + Send>);
     let (shared, owner) = (state.clone(), module.to_string());
     let output = tokio::task::spawn_blocking(move || {
@@ -430,7 +431,7 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
             }
             None => None,
         };
-        crate::scripts::execute_streaming(&process, stop_after, sink, alive)
+        crate::scripts::execute_streaming(&process, stop_after, sink, err_sink, alive)
     })
     .await
     .map_err(|_| AppError::new("L’appel de l’outil a été interrompu."))?;
@@ -503,21 +504,24 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
     Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr }))
 }
 
-/// Lecteur de la sortie au fil de l’eau : des lignes entières seulement (une valeur secrète coupée en deux ne serait
+/// Lecteur d’une sortie (`stream` : `stdout` ou `stderr`) au fil de l’eau : des lignes entières seulement (une valeur secrète coupée en deux ne serait
 /// pas masquée), masquées, publiées dans le canal ; le canal fermé par la page arrête l’outil. Une ligne sans fin au
-/// bout de 64 Kio part telle quelle.
-fn live_sink(id: String, secrets: Vec<String>) -> crate::scripts::Sink {
+/// bout de 64 Kio part telle quelle, et la dernière ligne part à la fin de la sortie même sans retour : une erreur
+/// écrite juste avant l’arrêt de l’outil n’est jamais perdue.
+fn live_sink(id: String, stream: &'static str, secrets: Vec<String>) -> crate::scripts::Sink {
     let mut pending: Vec<u8> = Vec::new();
     Box::new(move |chunk: &[u8]| {
         pending.extend_from_slice(chunk);
         let end = match pending.iter().rposition(|byte| *byte == b'\n') {
+            _ if chunk.is_empty() && pending.is_empty() => return true,
+            _ if chunk.is_empty() => pending.len(),
             Some(end) => end + 1,
             None if pending.len() > 64 * 1024 => pending.len(),
             None => return true,
         };
         let lines: Vec<u8> = pending.drain(..end).collect();
         let text = crate::clients::redact(&String::from_utf8_lossy(&lines), &secrets);
-        crate::channels::push(&id, json!({ "type": "data", "data": text }))
+        crate::channels::push(&id, json!({ "type": "data", "data": text, "stream": stream }))
     })
 }
 
@@ -842,6 +846,8 @@ mod tests {
         std::fs::write(
             &program,
             "#!/bin/sh\nif [ \"$1\" = dort ]; then echo ligne; sleep 30; fi\nif [ \"$1\" = echec ]; then echo \"non $T_TOKEN\" >&2; exit 3; fi\n\
+             if [ \"$1\" = alerte ]; then echo un; echo \"refus $T_TOKEN\" >&2; sleep 30; fi\n\
+             if [ \"$1\" = coupe ]; then printf 'coupure' >&2; exit 1; fi\n\
              pwd\necho \"url=$T_URL\"\necho \"headers=$T_HEADERS\"\necho \"token=${T_TOKEN-absent}\"\necho \"user=${T_USER-absent}\"\n\
              printf '%s' \"$T_TOKEN\" | wc -c\nprintf '%s\\n' \"$@\"\nfor f in \"$@\"; do :; done\nif [ -f \"$f\" ]; then ls -l \"$f\"; cat \"$f\"; fi\n",
         )
@@ -974,6 +980,42 @@ mod tests {
         assert_eq!((out["stopped"].clone(), out["channel"].clone()), (json!(true), json!("courrier:ecoute")), "{out}");
         assert!(started.elapsed() < Duration::from_secs(15));
         assert!(run(&state, &page(), &json!({ "name": "gws", "args": [], "json": true, "channel": "x" })).await.is_err());
+    }
+
+    /// Les erreurs d’un outil suivi arrivent pendant qu’il tourne, masquées, et se distinguent de ses données ; une
+    /// dernière ligne sans retour n’est pas perdue.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_followed_tool_tells_its_errors_live() {
+        let (state, dir) = test_state();
+        with_account(&state, dir.path()).await;
+        let space = state.space().unwrap().root.to_string_lossy().to_string();
+        let started = Instant::now();
+        let follow = |action: &'static str| {
+            let state = state.clone();
+            tokio::spawn(async move {
+                run(&state, &page(), &json!({ "name": "gws", "args": [action], "account": "recette", "stopAfter": 30, "channel": action })).await
+            })
+        };
+        let alert = follow("alerte");
+        let (mut seen, mut after) = (Vec::new(), 0);
+        while seen.len() < 2 {
+            let read = crate::channels::read(&space, &page(), None, "courrier:alerte", after, 10).await.unwrap();
+            assert_eq!(read["closed"], json!(false), "{read}");
+            after = read["next"].as_u64().unwrap();
+            seen.extend(read["events"].as_array().unwrap().iter().map(|event| (event["stream"].clone(), event["data"].clone())));
+            assert!(started.elapsed() < Duration::from_secs(20), "{seen:?}");
+        }
+        assert!(seen.contains(&(json!("stdout"), json!("un\n"))), "{seen:?}");
+        assert!(seen.contains(&(json!("stderr"), json!("refus [secret masqué]\n"))), "{seen:?}");
+        crate::channels::close(&space, &page(), "courrier:alerte").unwrap();
+        assert_eq!(alert.await.unwrap().unwrap()["stopped"], json!(true));
+
+        let out = follow("coupe").await.unwrap().unwrap();
+        assert_eq!((out["code"].clone(), out["stderr"].clone()), (json!(1), json!("coupure")), "{out}");
+        let read = crate::channels::read(&space, &page(), None, "courrier:coupe", 0, 10).await.unwrap();
+        assert_eq!((read["events"][0]["stream"].clone(), read["events"][0]["data"].clone()), (json!("stderr"), json!("coupure")), "{read}");
+        assert_eq!(read["closed"], json!(true), "{read}");
     }
 
     #[test]
