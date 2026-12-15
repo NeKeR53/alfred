@@ -1411,5 +1411,13 @@
   "`agent.model` et `agent.effort` demandent `agent.provider` : un modèle appartient à un harnais.": "`agent.model` and `agent.effort` need `agent.provider`: a model belongs to a harness.",
   "`agent.provider` « {provider} » inconnu : « claude », « codex » ou « opencode ».": "Unknown `agent.provider` “{provider}”: “claude”, “codex” or “opencode”.",
   "`agent.{name}` invalide : « {value} ».": "Invalid `agent.{name}`: “{value}”.",
-  "Panneau de droite sans `role` : choisis son usage d’après le besoin ({0}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.": "Right panel without `role`: choose its use from the need ({0}), see `docs/alfred/guides/page.md`, “The right panel”. `detail` only if the page publishes a selection."
+  "Panneau de droite sans `role` : choisis son usage d’après le besoin ({0}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.": "Right panel without `role`: choose its use from the need ({0}), see `docs/alfred/guides/page.md`, “The right panel”. `detail` only if the page publishes a selection.",
+  "`account.env` : la valeur de « {name} » n’est pas valide.": "`account.env`: the value of “{name}” is not valid.",
+  "`account.file` : « {name} » doit être un nombre pour ce compte.": "`account.file`: “{name}” must be a number for this account.",
+  "`account` : « {name} » n’est ni une valeur du compte, ni un paramètre de son service.": "`account`: “{name}” is neither a value of the account nor a parameter of its service.",
+  "`skipEnv` : « {unknown} » n’est pas une variable de `cli.{name}.account.env`.": "`skipEnv`: “{unknown}” is not a variable of `cli.{name}.account.env`.",
+  "`stopAfter` ne va pas avec `json` : la sortie d’un outil arrêté est rendue en texte.": "`stopAfter` does not go with `json`: the output of a stopped tool is returned as text.",
+  "L’outil « {name} » ne déclare pas `account` dans module.json : il ne reçoit aucun compte.": "The tool “{name}” does not declare `account` in module.json: it receives no account.",
+  "l’usage des comptes du client {0} (« {1} ») par le programme « {tool} », qui en reçoit les secrets": "the use of the accounts of client {0} (“{1}”) by the program “{tool}”, which receives their secrets",
+  "Le secret de ce compte contient « | » ou un retour à la ligne : `{{headers}}` ne peut pas le porter.": "The secret of this account contains “|” or a line break: `{{headers}}` cannot carry it."
 }

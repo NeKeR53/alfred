@@ -2159,6 +2159,86 @@ impl Granted {
     }
 }
 
+/// Client et instance que désigne un choix de compte pour le besoin `name` ; le troisième champ dit s’il vient d’un
+/// autre service du même type (`client/instance`), choisi par l’utilisateur pour la page.
+fn chosen_account(space: &Space, module: &str, name: &str, instance: Option<String>) -> AppResult<(ClientDef, Option<String>, bool)> {
+    let def = resolve(space, module, name)?;
+    let Some((other, id)) = instance.as_deref().and_then(|value| value.split_once('/')) else {
+        return Ok((def, instance, false));
+    };
+    if other == def.id {
+        return Ok((def, Some(id.to_string()), false));
+    }
+    let borrowed = crate::menu::compatible_clients(space, module, name)
+        .into_iter()
+        .find(|candidate| candidate.id == other)
+        .ok_or_else(|| AppError::new(format!("Le compte « {other}/{id} » n’est pas un compte du type de « {name} ».")))?;
+    Ok((borrowed, Some(id.to_string()), true))
+}
+
+/// Compte `instance` du besoin `need`, résolu pour l’outil en ligne de commande `tool` (`module_cli`) : mêmes contrôles
+/// qu’une requête (compte complet, validé, hors mode exemple). L’accord demandé est le sien, et pas celui des
+/// requêtes : un programme qui reçoit un secret peut l’envoyer ailleurs qu’à l’adresse du compte.
+pub(crate) async fn tool_account(
+    state: &Arc<AppState>,
+    subject: &Subject,
+    need: &str,
+    instance: &str,
+    tool: &str,
+) -> AppResult<crate::cli_account::Account> {
+    if subject.examples || crate::examples::is_on(state, &subject.module) {
+        return Err(crate::examples::blocked(need));
+    }
+    let space = state.space()?;
+    let (def, instance, _) = chosen_account(&space, &subject.module, need, Some(instance.to_string()))?;
+    let client = def.effective(instance.as_deref())?;
+    client.validate()?;
+    ensure_trusted(state, &client)?;
+    let kind = client.auth.kind;
+    if kind != AuthKind::None {
+        let label = crate::i18n::tr(&format!(
+            "l’usage des comptes du client {} (« {} ») par le programme « {tool} », qui en reçoit les secrets",
+            def.label, client.id
+        ));
+        permissions::ensure(state, subject, &format!("cli-account:{tool}:{}", client.id), &label).await?;
+    }
+    let credential = credential(state, &client, None).await?;
+    let mut account = crate::cli_account::Account {
+        reference: format!("{}/{}", client.id, client.instance),
+        url: credential.base.as_ref().map_or(client.base_url.as_str(), Url::as_str).trim_end_matches('/').to_string(),
+        token: credential.renewable.unwrap_or_default(),
+        known_params: def.methods.iter().flat_map(|method| &method.params).map(|param| param.id.clone()).collect(),
+        insecure_tls: client.insecure_tls,
+        secrets: credential.secrets,
+        ..Default::default()
+    };
+    for (name, value) in credential.headers {
+        // `HeaderName` est en minuscules : l’écriture usuelle, pour un outil qui la montre.
+        let name = match &client.auth.header {
+            Some(header) if kind == AuthKind::ApiKey => header.clone(),
+            _ if name == AUTHORIZATION => "Authorization".to_string(),
+            _ => name.to_string(),
+        };
+        account.secrets.push(value.clone());
+        account.headers.push((name, value));
+    }
+    if matches!(kind, AuthKind::Bearer | AuthKind::ApiKey) {
+        let (_, secret) = secret_of(state, &client).await?;
+        account.token = vault::field(secret.as_ref(), "value").unwrap_or_default().to_string();
+    }
+    if matches!(kind, AuthKind::Basic | AuthKind::Session) {
+        let (entry, secret) = secret_of(state, &client).await?;
+        account.username = entry.meta_text("username").unwrap_or_default().to_string();
+        account.password = vault::field(secret.as_ref(), "password").unwrap_or_default().to_string();
+    }
+    account.secrets.extend([account.token.clone(), account.password.clone()]);
+    // Les plus longues d’abord : une valeur contenue dans une autre n’en laisse pas un morceau en clair.
+    account.secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    account.secrets.dedup();
+    account.params = client.params;
+    Ok(account)
+}
+
 /// Vérifications communes à tout appel d’un compte (requête, téléchargement, flux, WebSocket) : seule une fonction
 /// appelle, jamais en mode exemple ; le compte est celui de la page ou celui nommé ; il est validé et accordé. Un
 /// refus est noté au journal.
@@ -2180,26 +2260,12 @@ pub(crate) async fn grant_call(state: &Arc<AppState>, args: &Value, method: Opti
         return Err(crate::examples::blocked(&name));
     }
     let space = state.space()?;
-    let mut def = resolve(&space, &subject.module, &name)?;
     // Une fonction appelée depuis une page appelle le compte que la page a choisi pour ce besoin, sauf si elle en
     // nomme un autre ; à défaut, l’instance de la page, puis celle par défaut.
-    let mut instance = opt_arg::<String>(args, "instance")?
+    let instance = opt_arg::<String>(args, "instance")?
         .or_else(|| subject.accounts.get(&name).cloned())
         .or_else(|| subject.instance.clone());
-    // Un compte d’un autre service du même type (`client/instance`), choisi par l’utilisateur pour la page.
-    let mut borrowed = false;
-    if let Some((other, id)) = instance.clone().as_deref().and_then(|value| value.split_once('/')) {
-        if other != def.id {
-            def = crate::menu::compatible_clients(&space, &subject.module, &name)
-                .into_iter()
-                .find(|candidate| candidate.id == other)
-                .ok_or_else(|| {
-                    AppError::new(format!("Le compte « {other}/{id} » n’est pas un compte du type de « {name} »."))
-                })?;
-            borrowed = true;
-        }
-        instance = Some(id.to_string());
-    }
+    let (def, instance, borrowed) = chosen_account(&space, &subject.module, &name, instance)?;
     let client = def.effective(instance.as_deref())?;
     let call = Call {
         method: match method {
@@ -2373,21 +2439,10 @@ fn frame_params(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let subject: Subject = arg(args, "subject")?;
     let name: String = arg(args, "client")?;
     let space = state.space()?;
-    let mut def = resolve(&space, &subject.module, &name)?;
-    let mut instance = opt_arg::<String>(args, "instance")?
+    let instance = opt_arg::<String>(args, "instance")?
         .or_else(|| subject.accounts.get(&name).cloned())
         .or_else(|| subject.instance.clone());
-    if let Some((other, id)) = instance.clone().as_deref().and_then(|value| value.split_once('/')) {
-        if other != def.id {
-            def = crate::menu::compatible_clients(&space, &subject.module, &name)
-                .into_iter()
-                .find(|candidate| candidate.id == other)
-                .ok_or_else(|| {
-                    AppError::new(format!("Le compte « {other}/{id} » n’est pas un compte du type de « {name} »."))
-                })?;
-        }
-        instance = Some(id.to_string());
-    }
+    let (def, instance, _) = chosen_account(&space, &subject.module, &name, instance)?;
     let client = def.effective(instance.as_deref())?;
     Ok(json!({ "instance": client.instance, "params": client.params }))
 }

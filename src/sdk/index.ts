@@ -1623,8 +1623,22 @@ export interface CliOptions {
   stdin?: string;
   /** Rend la sortie standard lue comme du JSON ; un code de sortie non nul rejette la promesse. */
   json?: boolean;
-  /** Délai en secondes (60 par défaut, 600 au plus). Dépassé, le programme est arrêté. */
+  /** Délai en secondes (60 par défaut, 600 au plus). Dépassé, le programme est arrêté et la promesse rejetée. */
   timeout?: number;
+  /**
+   * Arrêt voulu, en secondes (600 au plus), pour un programme qui ne finit pas seul (une écoute) : ce qu’il a écrit
+   * jusque-là est rendu, avec `stopped: true`. Ne va pas avec `json`.
+   */
+  stopAfter?: number;
+  /**
+   * Compte confié à l’outil : l’identifiant d’un compte du besoin nommé par `cli.<outil>.account.client`
+   * (`client(besoin).instances()`). Ses secrets vont à l’outil seul ; ils sont masqués dans ce qu’il écrit.
+   */
+  account?: string;
+  /** Variables de `cli.<outil>.account.env` à ne pas poser pour cet appel. */
+  skipEnv?: string[];
+  /** Dossier accordé au module (`folders`) où lancer l’outil, et son sous-dossier ; sinon, celui du module. */
+  cwd?: { folder: string; path?: string };
 }
 
 /** Résultat brut d’un outil en ligne de commande. `code` est `null` si le programme a été arrêté. */
@@ -1632,6 +1646,10 @@ export interface CliResult {
   code: number | null;
   stdout: string;
   stderr: string;
+  /** L’outil a été arrêté par `stopAfter`. */
+  stopped?: boolean;
+  /** Avec `stopAfter` : la sortie dépassait 1 Mo, elle est coupée après une ligne entière. */
+  truncated?: boolean;
 }
 
 /**

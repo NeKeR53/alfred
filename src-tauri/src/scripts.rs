@@ -358,11 +358,19 @@ pub struct ProcessOutput {
     pub stderr: String,
     /// La sortie standard dépassait 1 Mo : elle est coupée.
     pub overflow: bool,
+    /// Arrêté à l’heure demandée (`execute_until`), et non de lui-même.
+    pub stopped: bool,
 }
 
 /// Lance un programme dans son propre groupe de processus (arrêté en entier au délai dépassé), avec
 /// l’environnement réduit, et attend sa fin.
 pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
+    execute_until(process, None)
+}
+
+/// Comme `execute`, mais `stop_after` arrête le programme (et ce qu’il a lancé) sans erreur : ce qu’il a écrit
+/// jusque-là est rendu. Pour un programme qui ne finit pas seul (une écoute).
+pub fn execute_until(process: &Process, stop_after: Option<Duration>) -> AppResult<ProcessOutput> {
     let mut command = Command::new(&process.program);
     command
         .args(&process.args)
@@ -408,7 +416,10 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
         });
     }
 
-    let deadline = Instant::now() + process.timeout;
+    let started = Instant::now();
+    let deadline = started + process.timeout;
+    let stop_at = stop_after.map(|after| started + after);
+    let mut stopped = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -416,6 +427,14 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
                 stop();
                 let _ = child.wait();
                 return Err(AppError::new("La fonction a été arrêtée : son module est remplacé ou retiré."));
+            }
+            Ok(None) if stop_at.is_some_and(|at| Instant::now() >= at) => {
+                stop();
+                stopped = true;
+                match child.wait() {
+                    Ok(status) => break status,
+                    Err(error) => return Err(AppError::new(format!("Attente du programme impossible : {error}"))),
+                }
             }
             Ok(None) if Instant::now() >= deadline => {
                 stop();
@@ -441,11 +460,12 @@ pub fn execute(process: &Process) -> AppResult<ProcessOutput> {
     #[cfg(unix)]
     kill_group(pid);
     Ok(ProcessOutput {
-        success: status.success(),
-        code: status.code(),
+        success: status.success() && !stopped,
+        code: status.code().filter(|_| !stopped),
         stdout: String::from_utf8_lossy(&stdout).to_string(),
         stderr: String::from_utf8_lossy(&stderr).to_string(),
         overflow,
+        stopped,
     })
 }
 

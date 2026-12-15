@@ -356,19 +356,20 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
         manifest.functions.push(decl);
     }
     infer_functions(&name, &dir, manifest, &mut link);
-    for (tool, decl) in declared.cli {
-        if !manifest.cli.contains_key(&tool) {
-            link.problems.extend(crate::module_cli::declaration_problems(&format!("Skill « {name} »"), &tool, &decl));
-            link.cli.push(tool.clone());
-            manifest.cli.insert(tool, decl);
-        }
-    }
     for need in declared.needs {
         if !valid_id(&need.id) {
             link.problems.push(format!("Skill « {name} » : identifiant de besoin invalide « {} ».", need.id));
         } else if !manifest.clients.iter().any(|client| client.id == need.id) {
             link.clients.push(need.id.clone());
             manifest.clients.push(need.client());
+        }
+    }
+    // Après les besoins : `cli.<outil>.account` en nomme un.
+    for (tool, decl) in declared.cli {
+        if !manifest.cli.contains_key(&tool) {
+            link.problems.extend(crate::module_cli::declaration_problems(&format!("Skill « {name} »"), &tool, &decl, &manifest.clients));
+            link.cli.push(tool.clone());
+            manifest.cli.insert(tool, decl);
         }
     }
     if !declared.python.is_empty() {

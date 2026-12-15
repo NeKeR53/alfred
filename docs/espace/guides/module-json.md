@@ -131,6 +131,21 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 
 Les programmes du poste dont le module dépend ; ses pages les appellent par `cli("gws", [...])` (SDK.md, section 16). `command` : le nom du programme, sans chemin (par défaut la clé). `version` : `>=0.4`, `^1.2`, `~1.2` ou `1.2.3`, comparée à `--version`. `install` (`mac`, `windows`, `linux`) : montrée et copiée dans les Réglages du module, jamais lancée. `allow` (facultatif) : les premiers arguments permis. Les Réglages du module montrent chaque outil (trouvé ou non, version) ; l’utilisateur y choisit le programme s’il n’est pas trouvé, gardé par Alfred, pas dans `module.json`. `check` signale dans `cliProblems` un outil introuvable ou trop vieux, sans bloquer. L’agent d’une conversation du module lance ces outils (bornés à `allow`) sans demande, et nulle part ailleurs. Un skill déclare les siens dans `alfred.skill.json`, même forme : ils s’ajoutent au module.
 
+`account` (facultatif) : comment l’outil reçoit un compte du module, quand la page en nomme un (`cli("hurl", args, { account: "recette" })`). Sans `account` dans l’appel, rien n’est ajouté.
+
+```json
+"cli": { "hurl": { "account": {
+  "client": "api",
+  "env": { "HURL_VARIABLE_base_url": "{url}", "HURL_HEADER": "{headers}", "HURL_SECRET_token": "{token}" },
+  "file": { "arg": "--load-options", "name": "options.json", "content": { "hostname": "{host}", "port": "{port|number}", "password": "{password}" } }
+} } }
+```
+
+- `client` : un besoin de `clients` du module.
+- `env` : variables de l’outil. Une variable dont le texte devient vide n’est pas posée. `check` refuse les variables du système (`PATH`, `HOME`, `ALFRED_*`, `LD_*`, `DYLD_*`, proxys, certificats).
+- `file` (facultatif) : un fichier JSON lisible par l’utilisateur seul, écrit dans un dossier temporaire et effacé après l’appel. Alfred ajoute `[arg, chemin]` à la fin des arguments. Une clé dont le texte devient vide est retirée.
+- Espaces réservés : `{url}` (adresse du compte), `{host}`, `{port}`, `{scheme}`, `{header}` (nom de l’en-tête d’authentification), `{credential}` (sa valeur, « Bearer … »), `{headers}` (`Nom:valeur`, séparés par `|`), `{username}`, `{password}`, `{token}` (valeur brute : jeton, clé d’API, jeton OAuth), `{insecure}` (`true` si le compte accepte un certificat non vérifié, sinon vide) et `{param}` pour chaque paramètre de la méthode du compte, valeur par défaut comprise. Un paramètre nommé `host`, `port` ou `scheme` passe avant l’adresse. `"{port|number}"`, seul dans son texte, donne un nombre dans `file`. Un autre nom est une erreur au lancement.
+
 ### Module au-dessus d’un skill : le champ `skill`
 
 `"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Une page faite à partir du skill va dans ce module (`place_page --skill <nom>`), jamais dans un module à part.
