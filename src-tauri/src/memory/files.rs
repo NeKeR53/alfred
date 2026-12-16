@@ -17,6 +17,8 @@ static WRITE: Mutex<()> = Mutex::new(());
 
 pub const JOURNAL_DIR: &str = "journal";
 pub const EVENTS_DIR: &str = "evenements";
+/// Fichiers envoyés par les modules (`memory.addFile`), gardés sans limite de durée : `fichiers/<module>/<nom>.md`.
+pub const FILES_DIR: &str = "fichiers";
 pub const PEOPLE_DIR: &str = "personnes";
 pub const PROJECTS_DIR: &str = "projets";
 pub const SYNTHESES_DIR: &str = "syntheses";
@@ -402,13 +404,18 @@ pub fn write_entry(folder: &Path, entry: &Entry) -> AppResult<PathBuf> {
             ]);
             write_atomic(&dir.join("brut.md"), &format!("{header}# {title} (texte brut)\n\n{raw}\n"))?;
         }
-        let from = journal_path(folder, date);
         let target = dir.join("note.md");
-        let up = from.parent().map(|parent| relative(folder, parent).split('/').filter(|part| !part.is_empty()).count()).unwrap_or(0);
-        link = format!(" → [détail]({}{})", "../".repeat(up), relative(folder, &target));
+        link = journal_link(folder, date, &target);
         written = target;
     }
 
+    append_journal(folder, entry, &title, &link)?;
+    Ok(written)
+}
+
+/// Ajoute la ligne de l’entrée au journal du jour. `WRITE` est déjà pris par l’appelant.
+fn append_journal(folder: &Path, entry: &Entry, title: &str, link: &str) -> AppResult<()> {
+    let date = entry.at.date_naive();
     let journal = journal_path(folder, date);
     if let Some(parent) = journal.parent() {
         fs::create_dir_all(parent)?;
@@ -420,7 +427,69 @@ pub fn write_entry(folder: &Path, entry: &Entry) -> AppResult<PathBuf> {
     }
     let line = format!("- {} [{}] {}{}{}\n", entry.at.format("%H:%M"), entry.module, title, people_links(&entry.people), link);
     file.write_all(line.as_bytes())?;
-    Ok(written)
+    Ok(())
+}
+
+/// Lien d’une ligne du journal vers un fichier de la mémoire.
+fn journal_link(folder: &Path, date: NaiveDate, target: &Path) -> String {
+    let from = journal_path(folder, date);
+    let up = from.parent().map(|parent| relative(folder, parent).split('/').filter(|part| !part.is_empty()).count()).unwrap_or(0);
+    format!(" → [détail]({}{})", "../".repeat(up), relative(folder, target))
+}
+
+/// La place du fichier `name` d’un module. Deux noms qui donnent le même nom de fichier ont chacun le leur : le nom
+/// d’origine est dans le front-matter (`fichier`).
+fn module_file_path(folder: &Path, module: &str, name: &str) -> PathBuf {
+    let dir = folder.join(FILES_DIR).join(crate::space::slug(module));
+    let mut slug: String = crate::space::slug(name).chars().take(80).collect();
+    slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        slug = "fichier".into();
+    }
+    let mut candidate = dir.join(format!("{slug}.md"));
+    let mut count = 2;
+    while candidate.exists() && name_of_file(&candidate).as_deref() != Some(name) {
+        candidate = dir.join(format!("{slug}-{count}.md"));
+        count += 1;
+    }
+    candidate
+}
+
+fn name_of_file(path: &Path) -> Option<String> {
+    let content = fs::read_to_string(path).ok()?;
+    parse(&content).0.get("fichier").and_then(Field::text).map(str::to_string)
+}
+
+/// Garde un fichier texte d’un module (`entry.body`). Le même nom remplace le fichier précédent. Rend son chemin, et
+/// `false` si la mémoire avait déjà ce contenu : rien n’est alors écrit, ni au journal.
+pub fn write_module_file(folder: &Path, entry: &Entry, name: &str) -> AppResult<(PathBuf, bool)> {
+    let _guard = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let date = entry.at.date_naive();
+    let name = redact(name.trim());
+    let title = redact(entry.title.trim()).replace('\n', " ");
+    let path = module_file_path(folder, &entry.module, &name);
+    let content = |since: &str| {
+        let fields = [
+            ("type", Field::Text(entry.kind.clone())),
+            ("titre", Field::Text(title.clone())),
+            ("fichier", Field::Text(name.clone())),
+            ("module", Field::Text(entry.module.clone())),
+            ("debut", Field::Text(since.to_string())),
+            ("personnes", Field::List(entry.people.clone())),
+            ("projet", Field::Text(entry.project.clone().unwrap_or_default())),
+            ("source", Field::Text(entry.source.clone())),
+        ];
+        format!("{}# {title}\n\n{}\n", front_matter(&fields), redact(entry.body.trim()))
+    };
+    if let Ok(current) = fs::read_to_string(&path) {
+        let since = parse(&current).0.get("debut").and_then(Field::text).unwrap_or_default().to_string();
+        if current == content(&since) {
+            return Ok((path, false));
+        }
+    }
+    write_atomic(&path, &content(&entry.at.format("%Y-%m-%dT%H:%M").to_string()))?;
+    append_journal(folder, entry, &title, &journal_link(folder, date, &path))?;
+    Ok((path, true))
 }
 
 /// Une ligne du journal : heure, module, texte, et le lien vers le détail s’il y en a un.

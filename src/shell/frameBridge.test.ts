@@ -239,6 +239,7 @@ describe("documents", () => {
       payload: { id: 1 },
       to: "x",
     });
+    await handleFrameRequest(page, "memory.addFile", { subject: forged, name: "a.txt", text: "x", module: "banque" });
     await handleFrameRequest(page, "commands.run", {
       program: "git",
       args: ["status"],
@@ -253,6 +254,7 @@ describe("documents", () => {
       ["frame.documents.ocr", { subject: own, id: "img" }],
       ["frame.search.query", { subject: own, index: "notes", text: "été", limit: 5 }],
       ["frame.events.publish", { subject: own, event: "note-creee", payload: { id: 1 } }],
+      ["frame.memory.addFile", { subject: own, name: "a.txt", text: "x" }],
       // `cwd` passe (un dossier accordé, vérifié par Alfred) ; `env` non.
       ["frame.commands.run", { subject: own, program: "git", args: ["status"], cwd: { folder: "api" } }],
     ]);

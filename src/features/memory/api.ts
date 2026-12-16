@@ -13,6 +13,8 @@ export interface MemorySettings {
   paused: boolean;
   folder: string | null;
   modules: Record<string, MemoryMode>;
+  /** Modules dont « Envoyer dans la mémoire » est activé. */
+  files: string[];
   rawDays: number;
 }
 
@@ -23,6 +25,8 @@ export interface MemorySource {
   mode: MemoryMode;
   /** Ce que donne la règle de résolution en ce moment. */
   active: boolean;
+  /** Données secrètes : rien de ce module ne s’envoie dans la mémoire. */
+  secret?: boolean;
 }
 
 export interface MemoryOverview {
@@ -69,6 +73,8 @@ export type MemoryPatch = Partial<Pick<MemorySettings, "enabled" | "paused" | "r
   folder?: string | null;
   module?: string;
   mode?: MemoryMode;
+  /** Avec `module` : « Envoyer dans la mémoire ». */
+  files?: boolean;
 };
 
 export const updateMemory = (patch: MemoryPatch) => invoke<MemoryOverview>("memory.update", patch);

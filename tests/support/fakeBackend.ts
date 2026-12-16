@@ -675,7 +675,7 @@ export class FakeBackend {
     "jobs.list": () => [],
     // Mémoire désactivée, comme au premier démarrage : chaque module de l’espace et l’agent suivent l’interrupteur.
     "memory.overview": (): MemoryOverview => ({
-      settings: { enabled: false, paused: false, folder: null, modules: {}, rawDays: 90 },
+      settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
       folder: "/Users/lea/Documents/Alfred/Memoire",
       defaultFolder: "/Users/lea/Documents/Alfred/Memoire",
       folderExists: false,

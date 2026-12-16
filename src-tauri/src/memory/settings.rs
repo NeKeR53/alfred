@@ -2,7 +2,7 @@
 //! coupe tout, le dossier et la durée de conservation des textes bruts. Rangés dans la base d’Alfred (`memory.settings`),
 //! comme les autres préférences du poste.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -42,13 +42,16 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Réglage par module ; un module absent hérite.
     pub modules: BTreeMap<String, ModuleMode>,
+    /// Modules dont l’utilisateur a activé « Envoyer dans la mémoire » : eux seuls y déposent des fichiers
+    /// (`memory.addFile`), et seulement si la mémoire est active pour eux.
+    pub files: BTreeSet<String>,
     /// Jours de conservation des textes bruts.
     pub raw_days: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, paused: false, folder: None, modules: BTreeMap::new(), raw_days: DEFAULT_RAW_DAYS }
+        Self { enabled: false, paused: false, folder: None, modules: BTreeMap::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
     }
 }
 
@@ -103,7 +106,7 @@ pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {
     settings.folder.as_deref().filter(|path| !path.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| default_folder(state))
 }
 
-/// Applique les champs présents de `patch` (`enabled`, `paused`, `folder`, `rawDays`, `module` + `mode`).
+/// Applique les champs présents de `patch` (`enabled`, `paused`, `folder`, `rawDays`, `module` + `mode` ou `files`).
 pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
     if let Some(enabled) = patch.get("enabled").and_then(Value::as_bool) {
         settings.enabled = enabled;
@@ -125,7 +128,16 @@ pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
         }
         settings.raw_days = days as u32;
     }
-    if let Some(module) = patch.get("module").and_then(Value::as_str) {
+    let module = patch.get("module").and_then(Value::as_str);
+    let files = patch.get("files").and_then(Value::as_bool);
+    if let (Some(module), Some(files)) = (module, files) {
+        if files {
+            settings.files.insert(module.to_string());
+        } else {
+            settings.files.remove(module);
+        }
+    }
+    if let Some(module) = module.filter(|_| files.is_none() || patch.get("mode").is_some()) {
         let mode: ModuleMode = serde_json::from_value(patch.get("mode").cloned().unwrap_or(Value::Null))
             .map_err(|_| AppError::new("Réglage de module inconnu : « herite », « toujours » ou « jamais »."))?;
         if mode == ModuleMode::Inherit {
@@ -185,5 +197,18 @@ mod tests {
         assert!(apply(&mut settings, &json!({ "folder": "relatif/dossier" })).is_err());
         assert!(apply(&mut settings, &json!({ "rawDays": 0 })).is_err());
         assert_eq!(settings.raw_days(), DEFAULT_RAW_DAYS);
+    }
+
+    #[test]
+    fn sending_files_is_off_until_the_user_turns_it_on_for_a_module() {
+        // Des réglages d’avant ce champ se lisent : aucun module n’envoie rien.
+        let mut settings: Settings = serde_json::from_value(json!({ "enabled": true, "modules": { "vocal": "toujours" } })).unwrap();
+        assert!(settings.files.is_empty());
+        apply(&mut settings, &json!({ "module": "vocal", "files": true })).unwrap();
+        assert!(settings.files.contains("vocal") && !settings.files.contains("reunions"));
+        // Le réglage « toujours / jamais » du module ne bouge pas.
+        assert_eq!(settings.mode("vocal"), ModuleMode::Always);
+        apply(&mut settings, &json!({ "module": "vocal", "files": false })).unwrap();
+        assert!(settings.files.is_empty());
     }
 }

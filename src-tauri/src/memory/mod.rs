@@ -4,6 +4,8 @@
 //! - Capture (`record`) : un événement publié par un module (`frame.events.publish`), une note d’un module
 //!   (`frame.memory.note`), de l’agent (outil `memory_note`) ou de l’utilisateur (`memory.note`). Un seul point de
 //!   contrôle : la règle de résolution est appliquée ici, et rien n’est écrit pour un module qui n’est pas actif.
+//! - Envoi (`add_file`) : un fichier texte d’un module (`frame.memory.addFile`), si le module le déclare (`memory` de
+//!   `module.json`) et si l’utilisateur a activé « Envoyer dans la mémoire » dans ses réglages.
 //! - Fichiers (`files.rs`) : journal du jour et dossier d’événement ; ils font foi.
 //! - Index (`index.rs`) : manifeste JSON, `_index.md` par dossier, Tantivy et vecteurs, dans `.index/`.
 //! - Consolidation (`consolidate.rs`) : synthèses, fiches, `MEMOIRE.md`, par un modèle propre à la mémoire
@@ -40,6 +42,10 @@ const FIRST_CATCH_UP: Duration = Duration::from_secs(45);
 const CATCH_UP_EVERY: Duration = Duration::from_secs(3_600);
 /// Contenu d’une note, au plus.
 const MAX_NOTE: usize = 200 * 1024;
+/// Un fichier envoyé par un module, au plus.
+const MAX_FILE: usize = 2 * 1024 * 1024;
+/// Ce que rend une lecture, en caractères.
+const READ_PART: usize = 60_000;
 
 pub const CHANGED: &str = "memory:changed";
 
@@ -213,6 +219,73 @@ fn note_entry(module: &str, source: &str, args: &Value) -> AppResult<Entry> {
     })
 }
 
+/// Un fichier texte produit par un module (une transcription, un rapport), gardé dans `fichiers/<module>/`. `text`, ou
+/// `file` : l’identifiant d’un fichier du module. Rien n’est écrit tant que l’utilisateur n’a pas activé l’envoi pour ce
+/// module et la mémoire : `status` dit pourquoi, sans erreur.
+pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<Value> {
+    let space = state.space()?;
+    let module = subject.module.as_str();
+    if space.module(module)?.memory.is_none() {
+        return Err(AppError::new("Ce module n’envoie rien dans la mémoire : déclarez `memory` dans son `module.json`."));
+    }
+    let (settings, folder) = folder_of(state)?;
+    let refused = |status: &str, reason: String| Ok(json!({ "saved": false, "status": status, "reason": reason }));
+    if subject.examples {
+        return refused("examples", crate::i18n::tr("Les données d’exemple ne vont pas dans la mémoire."));
+    }
+    // La mémoire se lit par tout agent, modèles publics compris : les données d’un module secret n’y vont pas.
+    if crate::ai_secret::module_secret(state, module) {
+        return refused("secret", crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire."));
+    }
+    if !settings.files.contains(module) {
+        return refused("module-off", crate::i18n::tr("L’envoi dans la mémoire n’est pas activé dans les réglages de ce module."));
+    }
+    if settings.paused {
+        return refused("paused", crate::i18n::tr("La mémoire est en pause."));
+    }
+    if !settings.active(module) {
+        return refused("memory-off", crate::i18n::tr("La mémoire n’est pas activée pour ce module."));
+    }
+
+    let given: Option<String> = opt_arg(args, "name")?;
+    let (stored_name, text) = match opt_arg::<String>(args, "file")? {
+        Some(id) => {
+            let (info, bytes) = crate::module_files::read(&space, module, &id)?;
+            let text = String::from_utf8(bytes)
+                .map_err(|_| AppError::new(format!("« {} » n’est pas un fichier texte : donnez son texte dans `text`.", info.name)))?;
+            (Some(info.name), text)
+        }
+        None => (None, opt_arg::<String>(args, "text")?.unwrap_or_default()),
+    };
+    let name = given.or(stored_name).map(|name| name.trim().to_string()).unwrap_or_default();
+    if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
+        return Err(AppError::new("Un fichier envoyé dans la mémoire a besoin d’un nom (200 caractères au plus)."));
+    }
+    if text.trim().is_empty() {
+        return Err(AppError::new(format!("Le fichier « {name} » est vide.")));
+    }
+    if text.len() > MAX_FILE {
+        return Err(AppError::new(format!("Le fichier « {name} » est trop long pour la mémoire (2 Mo au plus).")));
+    }
+    let entry = Entry {
+        module: module.to_string(),
+        kind: "fichier".into(),
+        title: opt_arg::<String>(args, "title")?.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| name.clone()),
+        at: Local::now(),
+        people: opt_arg(args, "people")?.unwrap_or_default(),
+        project: opt_arg(args, "project")?,
+        body: text,
+        raw: None,
+        source: "module".into(),
+    };
+    let (path, written) = files::write_module_file(&folder, &entry, &name)?;
+    if written {
+        kick();
+        state.emit(CHANGED, Value::Null);
+    }
+    Ok(json!({ "saved": true, "status": if written { "saved" } else { "unchanged" }, "path": files::relative(&folder, &path) }))
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Oubli et conservation
 // ---------------------------------------------------------------------------------------------------------------
@@ -240,6 +313,15 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                 removed += 1;
             }
         } else if path.is_file() {
+            // Un fichier envoyé par un module : ses lignes du journal partent avec lui.
+            if relative.starts_with(&format!("{}/", files::FILES_DIR)) {
+                for journal in files::markdown_files(folder).into_iter().filter(|file| file.starts_with(&format!("{}/", files::JOURNAL_DIR))) {
+                    let journal = folder.join(journal);
+                    if files::rewrite_journal(folder, &journal, |line| line.detail.as_deref() == Some(relative.as_str()))? > 0 {
+                        days.extend(journal.file_stem().map(|stem| stem.to_string_lossy().to_string()));
+                    }
+                }
+            }
             std::fs::remove_file(&path)?;
             removed += 1;
         } else {
@@ -250,7 +332,15 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
         let date = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| AppError::new("Jour attendu au format AAAA-MM-JJ."))?;
         for line in files::journal_lines(folder, date) {
             if let Some(detail) = line.detail {
-                if let Some(dir) = folder.join(&detail).parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
+                // Un fichier envoyé ce jour-là, s’il n’a pas été remplacé depuis.
+                let sent = folder.join(&detail);
+                if detail.starts_with(&format!("{}/", files::FILES_DIR)) {
+                    let content = std::fs::read_to_string(&sent).unwrap_or_default();
+                    if files::parse(&content).0.get("debut").and_then(files::Field::text).is_some_and(|start| start.starts_with(&day)) {
+                        std::fs::remove_file(&sent)?;
+                        removed += 1;
+                    }
+                } else if let Some(dir) = sent.parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
                     let _ = std::fs::remove_dir_all(dir);
                     removed += 1;
                 }
@@ -279,6 +369,12 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                         std::fs::remove_dir_all(dir)?;
                         removed += 1;
                     }
+                }
+            } else if relative.starts_with(&format!("{}/", files::FILES_DIR)) {
+                let content = std::fs::read_to_string(&path).unwrap_or_default();
+                if files::parse(&content).0.get("module").and_then(files::Field::text) == Some(module.as_str()) {
+                    std::fs::remove_file(&path)?;
+                    removed += 1;
                 }
             }
         }
@@ -414,10 +510,11 @@ pub fn start(state: Arc<AppState>) {
 /// Les sources réglables : les modules de l’espace, puis l’agent.
 fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     let mut list = Vec::new();
+    let secret = crate::ai_secret::secret_modules(state);
     if let Some(space) = state.try_space() {
         for id in space.module_ids() {
             let name = space.module(&id).map(|manifest| manifest.name).ok().filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone());
-            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "active": settings.active(&id) }));
+            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "active": settings.active(&id), "secret": secret.contains(&id) }));
         }
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
@@ -465,7 +562,12 @@ pub fn read(state: &AppState, args: &Value) -> AppResult<Value> {
     let relative: String = opt_arg::<String>(args, "path")?.unwrap_or_else(|| files::ROOT_INDEX.to_string());
     let path = files::inside(&folder, &relative)?;
     let content = std::fs::read_to_string(&path).map_err(|_| AppError::new(format!("« {relative} » n’existe pas dans la mémoire.")))?;
-    Ok(json!({ "path": files::relative(&folder, &path), "content": files::shorten(&content, 60_000) }))
+    // Un long fichier (une transcription) se lit par parties : `next` donne l’`offset` de la suite.
+    let offset: usize = opt_arg(args, "offset")?.unwrap_or(0);
+    let total = content.chars().count();
+    let part: String = content.chars().skip(offset).take(READ_PART).collect();
+    let next = Some(offset.saturating_add(READ_PART)).filter(|next| *next < total);
+    Ok(json!({ "path": files::relative(&folder, &path), "content": part, "next": next }))
 }
 
 pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppResult<Value> {
@@ -480,7 +582,7 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
     }
 }
 
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 11] = [
     "memory.overview",
     "memory.update",
     "memory.model",
@@ -490,6 +592,7 @@ const COMMANDS: [&str; 10] = [
     "memory.read",
     "memory.note",
     "frame.memory.note",
+    "frame.memory.addFile",
     "memory.forget",
 ];
 
@@ -539,6 +642,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             let subject: Subject = arg(args, "subject")?;
             note(state, &subject.module, "module", args)
         })(),
+        "frame.memory.addFile" => (|| add_file(state, &arg(args, "subject")?, args))(),
         "memory.forget" => (|| {
             let (_, folder) = folder_of(state)?;
             let removed = forget(&folder, args)?;
@@ -648,6 +752,138 @@ mod tests {
         // Oublier un jour : tout ce qui est daté de ce jour.
         assert!(forget(folder, &json!({ "day": files::day_id(at.date_naive()) })).unwrap() >= 2);
         assert!(files::journal_lines(folder, at.date_naive()).is_empty());
+    }
+
+    fn declare_memory(state: &AppState, module: &str) {
+        let manifest = crate::space::ModuleManifest { id: module.into(), memory: Some(Default::default()), ..Default::default() };
+        state.space().unwrap().write_module(&manifest).unwrap();
+    }
+
+    async fn send(state: &Arc<AppState>, module: &str, args: Value) -> AppResult<Value> {
+        let mut args = args;
+        args["subject"] = json!(crate::clients::testing::page_subject(module));
+        handle(state, "frame.memory.addFile", &args).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_module_file_waits_for_both_switches() {
+        let (state, dir) = test_state();
+        let folder = dir.path().join("memoire");
+        declare_memory(&state, "vocal");
+        let file = json!({ "name": "note.txt", "text": "Bonjour" });
+        for (patch, status) in [
+            (json!({ "enabled": true }), "module-off"),
+            (json!({ "module": "vocal", "files": true }), "memory-off"),
+            (json!({ "enabled": true, "paused": true, "module": "vocal", "files": true }), "paused"),
+            (json!({ "enabled": true, "module": "vocal", "files": true, "mode": "jamais" }), "memory-off"),
+        ] {
+            use_folder(&state, &folder, patch);
+            let refused = send(&state, "vocal", file.clone()).await.unwrap();
+            assert_eq!((refused["saved"].as_bool(), refused["status"].as_str()), (Some(false), Some(status)), "{refused}");
+            assert!(!refused["reason"].as_str().unwrap().is_empty());
+        }
+        assert!(!folder.exists());
+
+        // Un module qui ne déclare rien n’a pas de réglage à activer : c’est une erreur de son code.
+        state.space().unwrap().write_module(&crate::space::ModuleManifest { id: "muet".into(), ..Default::default() }).unwrap();
+        assert!(send(&state, "muet", file.clone()).await.unwrap_err().message.contains("module.json"));
+
+        // Un module aux données secrètes : jamais, même avec les deux interrupteurs.
+        let secret = crate::space::ModuleManifest { id: "coffre".into(), confidentiality: "secret".into(), memory: Some(Default::default()), ..Default::default() };
+        state.space().unwrap().write_module(&secret).unwrap();
+        use_folder(&state, &folder, json!({ "enabled": true, "module": "coffre", "files": true }));
+        assert_eq!(send(&state, "coffre", file.clone()).await.unwrap()["status"], "secret");
+
+        // Des données d’exemple n’entrent jamais.
+        use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
+        let subject = Subject { examples: true, ..crate::clients::testing::page_subject("vocal") };
+        assert_eq!(add_file(&state, &subject, &file).unwrap()["status"], "examples");
+        assert!(!folder.exists());
+    }
+
+    /// Voulu par l’utilisateur : mémoire désactivée, réglage du module activé → l’envoi ne fait rien du tout.
+    #[tokio::test]
+    async fn with_memory_turned_off_a_module_that_sends_files_writes_nothing() {
+        let (state, dir) = test_state();
+        let folder = dir.path().join("memoire");
+        declare_memory(&state, "vocal");
+        use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
+        assert_eq!(send(&state, "vocal", json!({ "name": "avant.txt", "text": "avant" })).await.unwrap()["saved"], true);
+        let before = files::markdown_files(&folder);
+        let journal = files::journal_lines(&folder, Local::now().date_naive());
+
+        let view = handle(&state, "memory.update", &json!({ "enabled": false })).await.unwrap().unwrap();
+        assert_eq!((view["settings"]["enabled"].as_bool(), &view["settings"]["files"]), (Some(false), &json!(["vocal"])));
+        let refused = send(&state, "vocal", json!({ "name": "apres.txt", "text": "après" })).await.unwrap();
+        assert_eq!((refused["saved"].as_bool(), refused["status"].as_str()), (Some(false), Some("memory-off")));
+        // Un fichier déjà envoyé n’est pas remplacé non plus.
+        assert_eq!(send(&state, "vocal", json!({ "name": "avant.txt", "text": "changé" })).await.unwrap()["saved"], false);
+        assert_eq!(files::markdown_files(&folder), before);
+        assert_eq!(files::journal_lines(&folder, Local::now().date_naive()), journal);
+        assert!(std::fs::read_to_string(folder.join("fichiers/vocal/avant-txt.md")).unwrap().contains("avant\n"));
+    }
+
+    #[tokio::test]
+    async fn a_module_file_is_kept_found_replaced_and_forgotten() {
+        let (state, dir) = test_state();
+        let folder = dir.path().join("memoire");
+        declare_memory(&state, "vocal");
+        use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
+        let today = Local::now().date_naive();
+
+        let saved = send(&state, "vocal", json!({ "name": "Point éolien.txt", "title": "Point éolien", "text": "Le parc ouvre en mars.", "people": ["Marie"] })).await.unwrap();
+        assert_eq!((saved["status"].as_str(), saved["path"].as_str()), (Some("saved"), Some("fichiers/vocal/point-eolien-txt.md")), "{saved}");
+        let path = saved["path"].as_str().unwrap().to_string();
+        assert_eq!(files::journal_lines(&folder, today)[0].detail.as_deref(), Some(path.as_str()));
+        index::update(&folder, None).unwrap();
+        let found = handle(&state, "memory.search", &json!({ "query": "parc", "kind": "fichier" })).await.unwrap().unwrap();
+        assert_eq!(found["hits"][0]["path"], path, "{found:#}");
+
+        // Le même contenu n’écrit rien ; un contenu nouveau remplace le fichier ; un nom voisin a le sien.
+        let same = json!({ "name": "Point éolien.txt", "title": "Point éolien", "text": "Le parc ouvre en mars.", "people": ["Marie"] });
+        assert_eq!(send(&state, "vocal", same).await.unwrap()["status"], "unchanged");
+        assert_eq!(files::journal_lines(&folder, today).len(), 1);
+        let changed = send(&state, "vocal", json!({ "name": "Point éolien.txt", "text": "Le parc ouvre en avril." })).await.unwrap();
+        assert_eq!((changed["status"].as_str(), changed["path"].as_str()), (Some("saved"), Some(path.as_str())));
+        assert!(std::fs::read_to_string(folder.join(&path)).unwrap().contains("avril"));
+        let other = send(&state, "vocal", json!({ "name": "point-eolien.txt", "text": "Autre" })).await.unwrap();
+        assert_eq!(other["path"], "fichiers/vocal/point-eolien-txt-2.md");
+
+        // La conservation des textes bruts ne l’efface pas.
+        assert_eq!(purge_raw(&folder, 1, today + chrono::Duration::days(400)).unwrap(), 0);
+
+        // Oublier le fichier retire ses lignes du journal ; oublier le module retire le reste.
+        assert_eq!(forget(&folder, &json!({ "path": path })).unwrap(), 1);
+        assert!(files::journal_lines(&folder, today).iter().all(|line| line.detail.as_deref() != Some(path.as_str())));
+        assert_eq!(forget(&folder, &json!({ "module": "vocal" })).unwrap(), 1);
+        assert!(files::markdown_files(&folder).is_empty());
+        send(&state, "vocal", json!({ "name": "a.txt", "text": "x" })).await.unwrap();
+        assert_eq!(forget(&folder, &json!({ "day": files::day_id(today) })).unwrap(), 2);
+        assert!(files::markdown_files(&folder).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_module_sends_a_stored_text_file_and_a_long_one_is_read_in_parts() {
+        let (state, dir) = test_state();
+        let folder = dir.path().join("memoire");
+        declare_memory(&state, "vocal");
+        use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
+        let space = state.space().unwrap();
+        let text = format!("{}fin", "é".repeat(READ_PART));
+        let stored = crate::module_files::save(&space, "vocal", "long.txt", None, text.as_bytes()).unwrap();
+        let saved = send(&state, "vocal", json!({ "file": stored.id })).await.unwrap();
+        let first = read(&state, &json!({ "path": saved["path"] })).unwrap();
+        let rest = read(&state, &json!({ "path": saved["path"], "offset": first["next"] })).unwrap();
+        assert!(rest["content"].as_str().unwrap().trim_end().ends_with("fin") && rest["next"].is_null(), "{rest}");
+
+        // Ni le fichier d’un autre module, ni un binaire, ni un fichier sans nom, vide ou trop long.
+        let foreign = crate::module_files::save(&space, "autre", "a.txt", None, b"a").unwrap();
+        assert!(send(&state, "vocal", json!({ "file": foreign.id })).await.is_err());
+        let binary = crate::module_files::save(&space, "vocal", "a.wav", None, &[0xff, 0xfe, 0x00]).unwrap();
+        assert!(send(&state, "vocal", json!({ "file": binary.id })).await.unwrap_err().message.contains("fichier texte"));
+        assert!(send(&state, "vocal", json!({ "text": "x" })).await.is_err());
+        assert!(send(&state, "vocal", json!({ "name": "a.txt", "text": " " })).await.is_err());
+        assert!(send(&state, "vocal", json!({ "name": "a.txt", "text": "x".repeat(MAX_FILE + 1) })).await.is_err());
     }
 
     #[test]

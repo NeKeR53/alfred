@@ -1445,5 +1445,15 @@
   "Nom d’hôte invalide : « {0} ».": "Ungültiger Hostname: „{0}“.",
   "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Ungültiges Schema: „{scheme}“. Ein Werkzeugschema in Kleinbuchstaben (`mqtt`, `mqtts`, `ws`, `wss`), nie http oder https.",
   "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`.": "Seite nicht erstellt: Der Benutzer hat kein Modell „{title}“ gesehen. Zeige es (`alfred mockup \"{title}\" --code -`), {ask}. Wenn ein anderes Modell sie schon zeigt: `--mockup \"<Titel des Modells>\"`.",
-  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Seite nicht erstellt: Das Modell „{title}“ ist nicht angenommen. Mit dem Benutzer: {ask}. Hat er schon anders zugestimmt, zitiere seine genauen Worte: `--approval \"…\"`."
+  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Seite nicht erstellt: Das Modell „{title}“ ist nicht angenommen. Mit dem Benutzer: {ask}. Hat er schon anders zugestimmt, zitiere seine genauen Worte: `--approval \"…\"`.",
+  "« {0} » n’est pas un fichier texte : donnez son texte dans `text`.": "„{0}“ ist keine Textdatei: Geben Sie den Text in `text` an.",
+  "Ce module n’envoie rien dans la mémoire : déclarez `memory` dans son `module.json`.": "Dieses Modul sendet nichts ins Gedächtnis: Deklarieren Sie `memory` in seiner `module.json`.",
+  "Le fichier « {name} » est trop long pour la mémoire (2 Mo au plus).": "Die Datei „{name}“ ist zu lang für das Gedächtnis (höchstens 2 MB).",
+  "Le fichier « {name} » est vide.": "Die Datei „{name}“ ist leer.",
+  "Un fichier envoyé dans la mémoire a besoin d’un nom (200 caractères au plus).": "Eine ins Gedächtnis gesendete Datei braucht einen Namen (höchstens 200 Zeichen).",
+  "Les données d’exemple ne vont pas dans la mémoire.": "Beispieldaten kommen nicht ins Gedächtnis.",
+  "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.": "Die Daten dieses Moduls sind geheim: Sie kommen nicht ins Gedächtnis.",
+  "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "Das Senden ins Gedächtnis ist in den Einstellungen dieses Moduls nicht aktiviert.",
+  "La mémoire est en pause.": "Das Gedächtnis ist pausiert.",
+  "La mémoire n’est pas activée pour ce module.": "Das Gedächtnis ist für dieses Modul nicht aktiviert."
 }

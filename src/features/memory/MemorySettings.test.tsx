@@ -38,7 +38,7 @@ function resolve(next: MemoryOverview): MemoryOverview {
 beforeEach(() => {
   calls = [];
   overview = resolve({
-    settings: { enabled: false, paused: false, folder: null, modules: {}, rawDays: 90 },
+    settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
     folder: "/Users/alex/Documents/Alfred/Memoire",
     defaultFolder: "/Users/alex/Documents/Alfred/Memoire",
     folderExists: false,

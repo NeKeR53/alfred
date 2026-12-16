@@ -321,7 +321,7 @@ J’hésite sur la place des avoirs.
 
 Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, panneau, zone) suit ce parcours : **questions, maquette, puis code**. `place_page` refuse une page dont la maquette n’est pas acceptée.
 
-**1. Les questions.** Demande ce qui change l’écran et que la demande ne dit pas.
+**1. Les questions.** Demande ce qui change l’écran et que la demande ne dit pas. Puis propose les fonctions utiles au module (« Les fonctions », plus bas).
 
 - Une question par réponse, en carte de choix (section 9). Puis termine ton tour.
 - Des choix concrets, que l’utilisateur peut se représenter.
@@ -333,6 +333,32 @@ Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, p
 ```
 
 À éclaircir, selon la page : le but, les données et le compte, les actions, le rythme de lecture, ce qui reste affiché à côté.
+
+**Les fonctions.** Pour un nouveau module, ou une page qui apporte de nouvelles données. L’utilisateur ne connaît pas tout ce que tu sais faire : propose-lui ce qui sert sa demande.
+
+- Prends dans le tableau les lignes utiles, et elles seules. Une question par ligne, une à la fois, en carte de choix.
+- Parle de ses données, pas de la technique. Chaque choix dit ce qu’il change (`why`). Un choix est toujours de s’en passer.
+- Ne recommande rien et n’active rien de toi-même. Il ne tranche pas : fais sans, et dis-le.
+
+| Ce que tu proposes | Quand en parler | Pour le mettre en place |
+|---|---|---|
+| Garder les données chez lui, ou les partager avec l’équipe | le module garde des données | `donnees.md` (`sync`) |
+| Envoyer les fichiers produits dans sa mémoire | transcription, compte rendu, rapport | `SDK-13.md` (`memory.addFile`) |
+| Retrouver par mots, ou par le sens | beaucoup de texte | `SDK-12.md`, `SDK-15.md` |
+| Garder l’historique et revenir en arrière | données qui comptent | `SDK-14.md` |
+| Une IA qui résume, extrait, classe ; un agent à qui parler | du texte à lire ou à écrire | `SDK-7.md`, `page.md` |
+| Dicter, écouter à voix haute | saisie ou lecture longue | `SDK-7.md` (`voice`) |
+| Enregistrer et transcrire une réunion | réunions, enregistrements audio | `SDK-20.md` |
+| Lire un document ou une image ; produire un PDF, un Word, un Excel | pièces jointes, rapports | `SDK-10.md` |
+| Travailler dans un dossier de l’ordinateur | des fichiers déjà sur son poste | `SDK-18.md` |
+| Faire seul, à heure fixe ou quand un service prévient | relevé, synchronisation | `alfred guide automatiser`, `fonction.md` |
+| Prévenir : notification, compteur dans le menu | quelque chose à surveiller | `SDK-8.md` |
+
+```alfred-question
+{"question":"Le texte de chaque transcription doit-il aussi aller dans votre mémoire ?","options":[{"label":"Oui, dans ma mémoire","why":"Vous pourrez me demander plus tard ce qui a été dit."},{"label":"Non, seulement dans cette page","why":"Le texte reste avec l’enregistrement."}]}
+```
+
+Mets en place chaque fonction choisie avec le code de la page, et rappelle ces choix dans ton compte rendu. Pour la mémoire, dis où l’activer : « Réglages → <le module> → Envoyer dans la mémoire ». Le partage en équipe et la mémoire s’activent par l’utilisateur seul.
 
 **2. La maquette.** Montre la page, puis retravaille-la avec l’utilisateur.
 

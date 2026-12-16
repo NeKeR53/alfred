@@ -7,7 +7,7 @@ Pour le code : l’exemple ci-dessous et les recettes, plutôt que les pages exi
 
 1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Montrer la maquette" "Écrire la page" "Vérifier" --current 1`.
    Un agent ou un chat dans la page : lis d’abord « Conversation d’agent dans une page » (`docs/alfred/guides/page.md`).
-2. Questions, puis maquette (`alfred mockup`), puis accord : `docs/alfred/PLACEMENT.md`, section 10. Avant l’accord, `place_page` est refusé. Puis place la page. Entrée du menu :
+2. Questions (écran, fonctions), maquette (`alfred mockup`), puis accord : `docs/alfred/PLACEMENT.md`, section 10. Avant l’accord, `place_page` est refusé. Puis place la page. Entrée du menu :
    `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>","role":"<usage>"}'`.
    Page tirée d’un skill : `--skill <nom>` (module de ce skill).

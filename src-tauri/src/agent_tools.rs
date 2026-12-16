@@ -1049,7 +1049,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "module": { "type": "string", "description": "Seulement ce qu’a noté ce module." },
                 "person": { "type": "string", "description": "Seulement ce qui concerne cette personne." },
                 "project": { "type": "string" },
-                "kind": { "type": "string", "description": "Type : `journal`, `synthese`, `personne`, `projet`, `note`, ou le type d’un événement." },
+                "kind": { "type": "string", "description": "Type : `journal`, `synthese`, `personne`, `projet`, `note`, `fichier` (envoyé par un module), ou le type d’un événement." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
             }),
             &[],
@@ -1057,7 +1057,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool(
             "memory_read",
             "Lit un fichier de la mémoire par son chemin (rendu par `memory_search`). Sans chemin : `MEMOIRE.md`, l’index court (dernières synthèses, personnes, projets).",
-            json!({ "path": { "type": "string", "description": "Chemin relatif au dossier de la mémoire." } }),
+            json!({ "path": { "type": "string", "description": "Chemin relatif au dossier de la mémoire." }, "offset": { "type": "integer", "minimum": 0, "description": "Suite d’un long fichier : le `next` de la lecture précédente." } }),
             &[],
         ),
         tool(

@@ -44,7 +44,7 @@ Déclarée avec `runtime` (`bash`, `pwsh` ou `python`), la fonction est un fichi
 - **Sortie** : stdout. S’il contient du JSON, c’est la valeur rendue ; sinon, le texte sans ses blancs finaux ; vide, `null`. Au plus 1 Mo.
 - **Erreur** : un code de sortie non nul. Le message est la fin de stderr (ou le code de sortie) ; stderr entier va au journal.
 - **Cadre** : dossier courant = dossier du module ; environnement réduit (PATH, dossier de l’utilisateur, langue) plus `ALFRED_MODULE`, `ALFRED_FUNCTION`, `ALFRED_CALLER`, `ALFRED_SPACE`, et le pont du SDK (`ALFRED_SDK_URL`, `ALFRED_SDK_TOKEN`, ci-dessous). Jamais de secret : un service passe par `clients.request`. 120 secondes au plus, après quoi le script et tout ce qu’il a lancé sont arrêtés ; 40 appels simultanés au plus.
-- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `vision.describe` (`id`), `vision.ask` (`id`, `question`), `vision.status`, `meetings.list`, `meetings.get` (`id`), `meetings.search` (`text`, `limit`), `meetings.recording`, `meetings.start` (`title`, `participants`, `people`), `meetings.stop`, `meetings.import` (`file`, `title`), `meetings.rename`, `meetings.remove`, `meetings.diarize`, `meetings.setParticipants` (`id`, `count`), `meetings.setPeople` (`id`, `people`), `meetings.nameSpeaker` (`id`, `speaker`, `name`, `remember`), `meetings.voices`, `meetings.audio` (`id`, `startMs`, `endMs`), `meetings.voiceSample` (`id`, `speaker`), `meetings.forgetVoice` (`voice`), `meetings.knownVoiceSample` (`voice`), `meetings.renameVoice` (`voice`, `name`), `meetings.setSummary` (`id`, `summary`), `meetings.export` (`id`, `format`), `meetings.models`, `meetings.watch` (`after`, `wait`), `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `memory.note` (`title`, `text`, `kind`, `people`, `project`, `raw`), `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
+- **Pont du SDK** : `POST $ALFRED_SDK_URL/<méthode>` avec l’en-tête `Authorization: Bearer $ALFRED_SDK_TOKEN` et les paramètres en JSON (ceux de la méthode TypeScript, nommés : `{"sql": …, "params": […]}`). Réponse `{"ok": valeur}` (statut 200) ou `{"error": {"message": …}}` (400). Méthodes : `db.query`, `db.execute`, `files.save`, `files.list`, `files.get`, `files.read`, `files.readText`, `files.remove`, `documents.pdf`, `documents.csv`, `documents.xlsx`, `documents.docx`, `documents.pptx`, `documents.extractText`, `documents.ocr`, `vision.describe` (`id`), `vision.ask` (`id`, `question`), `vision.status`, `meetings.list`, `meetings.get` (`id`), `meetings.search` (`text`, `limit`), `meetings.recording`, `meetings.start` (`title`, `participants`, `people`), `meetings.stop`, `meetings.import` (`file`, `title`), `meetings.rename`, `meetings.remove`, `meetings.diarize`, `meetings.setParticipants` (`id`, `count`), `meetings.setPeople` (`id`, `people`), `meetings.nameSpeaker` (`id`, `speaker`, `name`, `remember`), `meetings.voices`, `meetings.audio` (`id`, `startMs`, `endMs`), `meetings.voiceSample` (`id`, `speaker`), `meetings.forgetVoice` (`voice`), `meetings.knownVoiceSample` (`voice`), `meetings.renameVoice` (`voice`, `name`), `meetings.setSummary` (`id`, `summary`), `meetings.export` (`id`, `format`), `meetings.models`, `meetings.watch` (`after`, `wait`), `search.query`, `semantic.search`, `semantic.status`, `ai.decide`, `history.list`, `history.revert`, `events.publish`, `memory.note` (`title`, `text`, `kind`, `people`, `project`, `raw`), `memory.addFile` (`name`, `text` ou `file`, `title`, `people`, `project`), `jobs.start`, `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.resume`, `automations.trigger` (`id`, `event`), `clients.request` (`client`, `path`…), `clients.instances`, `clients.clearCache`, `channels.open` (`name`), `channels.publish` (`channel`, `text` ou `data`), `channels.close`, `notify` (`title`, `description`, `tone`), `log` (`level`, `message`, `data`), `functions.call` (`function`, `input`). Mêmes règles que pour une fonction TypeScript du module (ses tables, ses fichiers, accords). Le jeton ne vaut que pendant cet appel du script.
 - **Interpréteur** : pour `python`, celui de l’environnement du module s’il déclare des paquets (ci-dessous) ; sinon, cherché dans le PATH du shell de connexion. `bash` (sous Windows, Git Bash, jamais le bash de WSL) ; `pwsh` (sous Windows, à défaut `powershell.exe`, lancé avec `-NoProfile -ExecutionPolicy Bypass`) ; `python3`, puis `python` (sous Windows, à défaut `py -3`). Absent, l’appel échoue et `check` le signale.
 
 ```bash
@@ -1660,6 +1660,41 @@ await memory.note({
   raw: transcription,
 }); // → { saved: false, reason } si la mémoire n’est pas activée pour ce module : ce n’est pas une erreur.
 ```
+
+### Envoyer un fichier dans la mémoire : `memory.addFile`
+
+Pour un module qui produit des fichiers (une transcription, un rapport). Le fichier reste dans la mémoire : il se cherche et se lit comme le reste. Deux étapes.
+
+1. Déclare `memory` dans `module.json`. `help` dit ce qui part, en une phrase :
+
+```json
+"memory": { "help": "Le texte de chaque transcription." }
+```
+
+Les réglages du module montrent alors « Envoyer dans la mémoire ». Il est éteint : seul l’utilisateur l’active. Ne refais pas ce réglage dans une page.
+
+2. Envoie le fichier quand il est prêt, depuis une page ou une fonction :
+
+```ts
+import { memory } from "@alfred/sdk";
+const envoi = await memory.addFile({ name: `vocal-${id}.txt`, title: "Point budget", text: transcription, people: ["Marie Dupont"] });
+// ou un fichier texte déjà rangé par `files.save` : memory.addFile({ file: fichier.id })
+if (!envoi.saved) console.log(envoi.reason);
+```
+
+En Python : `alfred.call("memory.addFile", name="vocal-12.txt", text=texte)`.
+
+| `status` | Sens |
+| --- | --- |
+| `saved`, `unchanged` | Le fichier est dans la mémoire (`saved: true`, `path`). `unchanged` : il y était déjà, identique. |
+| `module-off` | « Envoyer dans la mémoire » est éteint dans les réglages du module. |
+| `memory-off`, `paused` | La mémoire n’est pas activée pour ce module, ou elle est en pause. |
+| `secret`, `examples` | Module aux données secrètes, ou données d’exemple : rien ne part. |
+
+- Un refus n’est pas une erreur : le travail du module continue. `reason` se montre tel quel, seulement si l’utilisateur a demandé l’envoi lui-même.
+- Le même `name` remplace le fichier précédent : donne un nom stable, tiré de l’identifiant de l’élément.
+- Du texte seulement, 2 Mo au plus. Pour un PDF ou un document Word, envoie le texte rendu par `documents.extractText`.
+- Publie un événement ou envoie un fichier, pas les deux pour le même contenu : il serait deux fois dans la mémoire.
 
 ## 14. Historique des données : `history`
 

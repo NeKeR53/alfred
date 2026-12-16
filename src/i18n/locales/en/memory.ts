@@ -85,4 +85,14 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `The setting could not be read again: ${error}`,
   editInAiModels: "Change in AI models…",
   test: "Test",
+  files: {
+    title: "Memory",
+    toggle: "Send to memory",
+    help: "The text files this module produces.",
+    secret: "This module’s data is secret: it does not go to memory.",
+    off: "Memory is not turned on for this module",
+    paused: "Memory is paused",
+    waiting: "Nothing is sent for now.",
+    open: "Open memory settings",
+  },
 };

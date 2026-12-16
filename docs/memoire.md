@@ -26,8 +26,23 @@ Un seul point de contrôle, `memory::record`, applique la règle avant toute éc
   texte brut lus dans les champs usuels du contenu (`titre`, `resume`, `compteRendu`, `participants`, `projet`,
   `transcription`…) ; une panne de la mémoire ne fait jamais échouer la publication ;
 - un module note explicitement par `memory.note` du SDK (`frame.memory.note`), rangé sous son propre module ;
+- un module envoie un fichier texte par `memory.addFile` (`frame.memory.addFile`), voir « Fichiers des modules » ;
 - l’agent, par l’outil `memory_note`, seulement quand l’utilisateur le demande ;
 - numéros de carte et mots de passe sont masqués avant l’écriture (`files::redact`).
+
+## Fichiers des modules
+
+Un module qui produit des fichiers (une transcription) les envoie par `memory.addFile`. Trois conditions, vérifiées par
+`memory::add_file` :
+
+1. le module déclare `memory` dans `module.json` ; sinon l’appel est une erreur ;
+2. l’utilisateur a activé « Envoyer dans la mémoire » dans Réglages › le module (`memory.settings`, `files`) ; éteint
+   par défaut ;
+3. la mémoire est active pour ce module (règle ci-dessus).
+
+Sinon rien n’est écrit, et la réponse le dit (`status`, `reason`). Un module aux données secrètes et des données
+d’exemple n’envoient jamais rien. Le même nom remplace le fichier ; un contenu identique n’écrit rien. Ces fichiers ne
+sont pas des textes bruts : ils ne s’effacent pas avec le temps, seulement par « Oublier ».
 
 ## Fichiers
 
@@ -38,6 +53,7 @@ Memoire/
   evenements/2026/12/2026-12-09_1400_point-budget/
     note.md                           front-matter + résumé + lignes [decision] [action] [fait]
     brut.md                           texte brut, effacé après la durée de conservation
+  fichiers/vocal/point-budget-txt.md   fichier envoyé par un module
   personnes/marie-dupont.md           fiches : [fait] …, [ancien] … (vrai jusqu’au …)
   projets/alfred.md
   syntheses/jours/2026-12-08.md
@@ -81,9 +97,10 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | Commande | Rôle |
 | --- | --- |
 | `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
-| `memory.update` | `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` |
+| `memory.update` | `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` ou `files` |
 | `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
+| `frame.memory.addFile` | Fichier envoyé par un module (`memory.addFile` du SDK) |
 | `memory.search`, `memory.read`, `memory.note`, `memory.forget` | Aussi outils de l’agent : `memory_search`, `memory_read`, `memory_note` |
 
 ## Pas encore fait

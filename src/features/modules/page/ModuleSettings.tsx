@@ -1,7 +1,7 @@
 /**
  * Page d’un module dans Réglages (groupe « Modules », une entrée par module) : comment l’utilisateur s’en sert, lui.
  * Son modèle d’IA (assistant, modèle, données secrètes), les modèles de ses fonctionnalités d’IA, les comptes de ses
- * services, les dossiers de l’ordinateur qu’il lui donne, et la mise en route. Ce qui sert à fabriquer le module
+ * services, l’envoi de ses fichiers dans la mémoire, les dossiers de l’ordinateur qu’il lui donne, et la mise en route. Ce qui sert à fabriquer le module
  * (pages, fonctions et leur vérification, automatisations, skills, données d’exemple) est dans la vue « Création » de
  * sa fiche (`ModuleCreation`). Le menu « … » d’une section du menu, la fiche du module et la vue d’ensemble des
  * modèles d’IA ouvrent cette page (`openModuleSettings`).
@@ -22,6 +22,7 @@ import { accountEditorHeading } from "../../clients/AccountEditor";
 import { accountPagesSection } from "../../clients/AccountPages";
 import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
 import { useClients } from "../../clients/useClients";
+import { useModuleMemorySection } from "../../memory/moduleMemory";
 import { openOnboarding } from "../../setup/Onboarding";
 import { useModuleSetup } from "../../setup/useModuleSetup";
 import { errorMessage } from "../api";
@@ -179,9 +180,20 @@ export function useModulePageSections(moduleId: string): SettingsSection[] {
   const setup = useModuleSetupSection(moduleId);
   const folders = useModuleFoldersSection(moduleId);
   const cli = useModuleCliUsageSection(moduleId);
+  const memory = useModuleMemorySection(
+    useShell((state) => state.snapshot?.modules.find((candidate) => candidate.id === moduleId)),
+  );
   const content = useModuleContent(moduleId);
   if (content.editing) return content.editing;
   // Les fonctionnalités d’IA ne s’affichent que si le module en a, ou si leur lecture a échoué.
   const hasFeatures = (features.settings?.length ?? 0) > 0 || Boolean(features.content) || features.isLoading;
-  return [setup, ai, ...(hasFeatures ? [features] : []), ...content.usage, folders, ...(cli ? [cli] : [])];
+  return [
+    setup,
+    ai,
+    ...(hasFeatures ? [features] : []),
+    ...content.usage,
+    ...(memory ? [memory] : []),
+    folders,
+    ...(cli ? [cli] : []),
+  ];
 }

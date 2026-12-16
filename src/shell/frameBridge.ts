@@ -922,6 +922,11 @@ export async function handleFrameRequest(
         ...pick(params, ["title", "text", "kind", "people", "project", "raw"]),
         subject,
       });
+    case "memory.addFile":
+      return invoke("frame.memory.addFile", {
+        ...pick(params, ["name", "text", "file", "title", "people", "project"]),
+        subject,
+      });
     case "commands.run":
       return invoke("frame.commands.run", { ...pick(params, ["program", "args", "input", "timeout", "cwd"]), subject });
     case "semantic.search":

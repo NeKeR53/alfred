@@ -231,6 +231,7 @@ mod tests {
             setup: None,
             sync: Vec::new(),
             agent: None,
+            memory: None,
             code: String::new(),
         };
         let withdrawn = json!({ "withdrawn": true, "available": "2.0.0", "blocked": null });

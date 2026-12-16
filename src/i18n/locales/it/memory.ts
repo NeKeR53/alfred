@@ -86,4 +86,14 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `Non è stato possibile rileggere l’impostazione: ${error}`,
   editInAiModels: "Modifica in Modelli di IA…",
   test: "Prova",
+  files: {
+    title: "Memoria",
+    toggle: "Invia alla memoria",
+    help: "I file di testo prodotti da questo modulo.",
+    secret: "I dati di questo modulo sono segreti: non vanno nella memoria.",
+    off: "La memoria non è attiva per questo modulo",
+    paused: "La memoria è in pausa",
+    waiting: "Per ora non viene inviato nulla.",
+    open: "Apri le impostazioni della memoria",
+  },
 };

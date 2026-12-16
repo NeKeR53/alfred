@@ -173,10 +173,23 @@ pub struct ModuleManifest {
     /// que soit le poste qui l’installe. Vide ou `public` : aucune contrainte.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub confidentiality: String,
+    /// Le module sait envoyer des fichiers dans la mémoire de l’utilisateur (`memory.addFile`) : ses réglages montrent
+    /// alors « Envoyer dans la mémoire », éteint tant que l’utilisateur ne l’active pas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemoryDecl>,
     /// Agent des pages imposé par le créateur : autorisation, harnais, modèle, effort (`module_agent`). Il passe
     /// devant le choix de l’utilisateur ; une autorisation plus large attend son accord.
     #[serde(skip_serializing_if = "crate::module_agent::ModuleAgent::is_empty")]
     pub agent: crate::module_agent::ModuleAgent,
+}
+
+/// Ce que le module envoie dans la mémoire (`memory` de `module.json`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MemoryDecl {
+    /// Ce qui est envoyé, en une phrase, montrée sous le réglage : « Le texte de chaque transcription. »
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub help: String,
 }
 
 /// Une capacité d’IA dont un module a besoin (`ai` de `module.json`).
@@ -1057,6 +1070,9 @@ pub struct ModuleSummary {
     /// Agent des pages imposé par le module (`agent` de `module.json`) ; absent : rien d’imposé.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<crate::module_agent::ModuleAgent>,
+    /// Ce que le module envoie dans la mémoire ; absent : rien, et pas de réglage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemoryDecl>,
     /// Empreinte du code du module (chemins, tailles, dates de ses fichiers) : ses pages ne se rechargent que
     /// quand elle change, pas quand le menu ou un autre module change.
     pub code: String,
@@ -1198,6 +1214,7 @@ fn summaries(modules: &[ModuleManifest], hidden: &dyn Fn(&str) -> bool, code: im
             setup: module.setup.clone(),
             sync: module.sync.tables.clone(),
             agent: (!module.agent.is_empty()).then(|| module.agent.clone()),
+            memory: module.memory.clone(),
             code: code(&module.id),
         })
         .collect()

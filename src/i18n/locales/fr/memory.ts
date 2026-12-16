@@ -85,4 +85,14 @@ export const memory = {
   modelReloadFailed: (error: string) => `Le réglage n’a pas pu être relu : ${error}`,
   editInAiModels: "Modifier dans Modèles d’IA…",
   test: "Tester",
+  files: {
+    title: "Mémoire",
+    toggle: "Envoyer dans la mémoire",
+    help: "Les fichiers texte que ce module produit.",
+    secret: "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.",
+    off: "La mémoire n’est pas activée pour ce module",
+    paused: "La mémoire est en pause",
+    waiting: "Rien n’est envoyé pour le moment.",
+    open: "Ouvrir les réglages de la mémoire",
+  },
 };

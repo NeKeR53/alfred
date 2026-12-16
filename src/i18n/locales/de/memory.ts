@@ -87,4 +87,14 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `Die Einstellung konnte nicht erneut gelesen werden: ${error}`,
   editInAiModels: "In KI-Modelle ändern…",
   test: "Testen",
+  files: {
+    title: "Gedächtnis",
+    toggle: "Ins Gedächtnis senden",
+    help: "Die Textdateien, die dieses Modul erzeugt.",
+    secret: "Die Daten dieses Moduls sind geheim: Sie kommen nicht ins Gedächtnis.",
+    off: "Das Gedächtnis ist für dieses Modul nicht aktiviert",
+    paused: "Das Gedächtnis ist pausiert",
+    waiting: "Im Moment wird nichts gesendet.",
+    open: "Gedächtnis-Einstellungen öffnen",
+  },
 };

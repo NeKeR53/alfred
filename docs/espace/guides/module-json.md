@@ -22,7 +22,7 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
 
 ## `module.json`
 
-`place_page`, `declare_function`, `declare_webhook` et `declare_schedule` l’écrivent. Tu le modifies à la main pour `requires`, `clients`, `uses`, `search`, `semantic`, `history`, `events`, `sync`, `python` ou un titre. Champs en camelCase ; **un champ mal orthographié est ignoré sans erreur** (sauf dans `python`, où `check` le signale). N’écris jamais `origin`, qui marque un module installé. L’`icon` d’une section est un nom Lucide (`list-checks`) ou le chemin d’un logo du module (`icons/principal.svg`) : ce dernier, pose-le avec `set_section_icon`, qui télécharge et nettoie l’image ; une image absente ou illisible s’affiche comme l’icône par défaut et `check` la signale dans `structure`.
+`place_page`, `declare_function`, `declare_webhook` et `declare_schedule` l’écrivent. Tu le modifies à la main pour `requires`, `clients`, `uses`, `search`, `semantic`, `history`, `events`, `sync`, `memory`, `python` ou un titre. Champs en camelCase ; **un champ mal orthographié est ignoré sans erreur** (sauf dans `python`, où `check` le signale). N’écris jamais `origin`, qui marque un module installé. L’`icon` d’une section est un nom Lucide (`list-checks`) ou le chemin d’un logo du module (`icons/principal.svg`) : ce dernier, pose-le avec `set_section_icon`, qui télécharge et nettoie l’image ; une image absente ou illisible s’affiche comme l’icône par défaut et `check` la signale dans `structure`.
 
 ```json
 {
@@ -120,6 +120,7 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
   }
   ```
 - `functions[].examples` : données d’exemple d’une fonction de connecteur (voir « Données d’exemple » dans `fonction.md`), rendues à la place du service en mode exemple.
+- `memory` : `{ "help": "Le texte de chaque transcription." }`. Le module sait envoyer des fichiers dans la mémoire (`memory.addFile`, SDK.md, section 13) ; ses réglages montrent « Envoyer dans la mémoire », éteint au départ.
 - `webhooks[].function`, `schedules[].function` : identifiant d’une fonction **du même module**, sans préfixe.
 - `schedules` : `everyMinutes` (au moins 1), `everySeconds` (au moins 5) **ou** `at` (« HH:MM », heure locale, une fois par jour), un seul des trois ; `input` est passé à la fonction (`{}` par défaut).
 

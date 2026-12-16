@@ -1445,5 +1445,15 @@
   "Nom d’hôte invalide : « {0} ».": "Nombre de host no válido: «{0}».",
   "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Esquema no válido: «{scheme}». Un esquema de herramienta en minúsculas (`mqtt`, `mqtts`, `ws`, `wss`), nunca http ni https.",
   "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`.": "Página no creada: el usuario no ha visto ninguna maqueta «{title}». Muéstrala (`alfred mockup \"{title}\" --code -`), {ask}. Si otra maqueta ya la muestra: `--mockup \"<título de la maqueta>\"`.",
-  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Página no creada: la maqueta «{title}» no está aceptada. Con el usuario, {ask}. Si ya dijo que sí de otra forma, cita sus palabras exactas: `--approval \"…\"`."
+  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Página no creada: la maqueta «{title}» no está aceptada. Con el usuario, {ask}. Si ya dijo que sí de otra forma, cita sus palabras exactas: `--approval \"…\"`.",
+  "« {0} » n’est pas un fichier texte : donnez son texte dans `text`.": "«{0}» no es un archivo de texto: indique su texto en `text`.",
+  "Ce module n’envoie rien dans la mémoire : déclarez `memory` dans son `module.json`.": "Este módulo no envía nada a la memoria: declare `memory` en su `module.json`.",
+  "Le fichier « {name} » est trop long pour la mémoire (2 Mo au plus).": "El archivo «{name}» es demasiado largo para la memoria (2 MB como máximo).",
+  "Le fichier « {name} » est vide.": "El archivo «{name}» está vacío.",
+  "Un fichier envoyé dans la mémoire a besoin d’un nom (200 caractères au plus).": "Un archivo enviado a la memoria necesita un nombre (200 caracteres como máximo).",
+  "Les données d’exemple ne vont pas dans la mémoire.": "Los datos de ejemplo no van a la memoria.",
+  "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.": "Los datos de este módulo son secretos: no van a la memoria.",
+  "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "El envío a la memoria no está activado en los ajustes de este módulo.",
+  "La mémoire est en pause.": "La memoria está en pausa.",
+  "La mémoire n’est pas activée pour ce module.": "La memoria no está activada para este módulo."
 }

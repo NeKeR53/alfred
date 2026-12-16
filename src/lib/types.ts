@@ -181,6 +181,8 @@ export interface ModuleSummary {
   sync?: string[];
   /** Agent imposé par le module (`agent` de `module.json`) : autorisation, harnais, modèle, effort. */
   agent?: { autonomy?: "strict" | "workspace" | "ask"; provider?: string; model?: string; effort?: string };
+  /** Le module sait envoyer des fichiers dans la mémoire (`memory` de `module.json`) ; `help` dit lesquels. */
+  memory?: { help?: string };
   /** Empreinte du code du module : ses pages se rechargent quand elle change, et seulement alors. */
   code?: string;
 }
