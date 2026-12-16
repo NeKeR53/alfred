@@ -49,6 +49,7 @@ import { ChoicePicker } from "./panel/ChoicePicker";
 import { QueueList } from "./QueueList";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
+import { noteUserWords } from "./userWords";
 import { WatchLines } from "./watches";
 
 const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
@@ -553,6 +554,7 @@ export function Composer({
     let delivery: Promise<void>;
     try {
       clear(conversationId);
+      noteUserWords(conversationId, message.text);
       delivery = send(conversationId, message, { now: !queue });
     } finally {
       sending.current = false;

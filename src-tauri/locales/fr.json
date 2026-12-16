@@ -1222,6 +1222,8 @@
   "Page inconnue : {reference}",
   "Page inconnue.",
   "Page invalide : « {reference} ». La forme attendue est « module/page ».",
+  "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`.",
+  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.",
   "Panneau de droite sans `role` : choisis son usage d’après le besoin ({0}), voir `docs/alfred/guides/page.md`, « Le panneau de droite ». `detail` seulement si la page publie une sélection.",
   "Paquet « {package} » introuvable sur npm. {0}",
   "Paquet APM « {key} » inconnu.",

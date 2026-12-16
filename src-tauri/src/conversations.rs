@@ -293,7 +293,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         })(),
         "conversations.delete" => (|| {
             let id: String = arg(args, "id")?;
-            db(state)?.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+            {
+                let db = db(state)?;
+                db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+                crate::mockup_gate::forget(&db, &id)?;
+            }
             if let Ok(dir) = exchange_dir(state, &id) {
                 let _ = std::fs::remove_dir_all(dir);
             }

@@ -684,6 +684,10 @@ mod tests {
         assert!(help.len() < 6000, "aide courte : {} octets", help.len());
         let detail = cli(&["help", "page-screenshot"], "jeton")["ok"].as_str().unwrap().to_string();
         assert!(detail.starts_with("alfred page_screenshot <page>") && detail.contains("--full-page (boolean)"), "{detail}");
+        // Le refus, puis sa suite : la maquette acceptée, la page se place.
+        let refused = cli(&["place-page", "Ventes"], "jeton");
+        assert!(refused["error"].to_string().contains("Page non créée"), "{refused}");
+        crate::mockup_gate::accept(&state, "conversation", "Ventes");
         let placed = cli(&["place-page", "Ventes", "--description", "Les ventes du mois."], "jeton");
         assert!(placed["ok"]["file"].as_str().unwrap().ends_with(".tsx"), "{placed}");
         let unknown = cli(&["voler"], "jeton");

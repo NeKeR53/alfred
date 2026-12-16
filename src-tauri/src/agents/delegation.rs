@@ -155,6 +155,12 @@ pub fn may_delegate(state: &AppState, conversation: &str) -> bool {
         && state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| !is_delegate(&db, conversation).unwrap_or(true))
 }
 
+/// Conversation lancée par une page ou tâche déléguée : personne n’y répond, sauf si l’utilisateur y écrit.
+pub fn runs_for_another(state: &AppState, conversation: &str) -> bool {
+    crate::agent_tools::scope_of(state, conversation).is_some()
+        || state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
+}
+
 /// Toute conversation ouverte par l’utilisateur devient coordinatrice à son premier `delegate`, sans qu’il la marque :
 /// son dossier de travail, et des délégués bornés à son autonomie (« Autonomie totale » : `complet`, sinon
 /// `espace-de-travail`). Un délégué ne délègue jamais.

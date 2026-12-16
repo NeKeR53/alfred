@@ -506,13 +506,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "place_page",
-            "Enregistre une nouvelle page et renvoie le fichier .tsx à écrire. Appeler AVANT d’écrire le fichier, après avoir choisi la place selon docs/alfred/PLACEMENT.md. Quand l’utilisateur dit « page », il parle d’une entrée du menu de gauche : un onglet seulement s’il le demande ou s’il s’agit d’une autre vue d’une section existante.",
+            "Enregistre une nouvelle page et renvoie le fichier .tsx à écrire. Refusé tant que l’utilisateur n’a pas accepté la maquette de la page (`mockup`). Appeler AVANT d’écrire le fichier, après avoir choisi la place selon docs/alfred/PLACEMENT.md. Quand l’utilisateur dit « page », il parle d’une entrée du menu de gauche : un onglet seulement s’il le demande ou s’il s’agit d’une autre vue d’une section existante.",
             json!({
                 "title": { "type": "string", "description": "Titre de la page, en français." },
                 "description": { "type": "string", "description": "Ce que fait la page, en une phrase." },
                 "icon": { "type": "string", "description": "Nom d’icône Lucide pour la page." },
                 "placement": placement,
                 "module": { "type": "string", "description": "Module où ranger une page des Réglages ou une entrée du menu ; inutile pour un onglet ou un panneau." },
+                "mockup": { "type": "string", "description": "Titre de la maquette acceptée, s’il diffère de celui de la page : un panneau montré avec sa page." },
+                "approval": { "type": "string", "description": "Accord de l’utilisateur dit autrement que par la carte : ses mots exacts." },
                 "skill": { "type": "string", "description": "Page faite à partir d’un skill de l’espace (`skills/<nom>/`) : elle va dans le module bâti sur ce skill, créé s’il n’existe pas encore. Jamais un module à part." },
                 "agent": { "type": "object", "description": "Page agent, sans TSX : une conversation complète (choix du harnais, du modèle, de l’effort et de l’autonomie, pièces jointes, arrêt, accords), avec les seules fonctions choisies. `instruction` obligatoire ; `functions` (`\"fonction\"` ou `{ name, input }`), `folder` (`{ id, path }`), `provider`, `model`, `effort`, `mode` (`accord` par défaut, ou `espace-de-travail`), `suggestions` (4 au plus). À prendre quand l’utilisateur demande un agent, un chat ou des questions sur des données (guides/page.md)." },
             }),
@@ -1625,6 +1627,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "place_page" => {
             let title: String = arg(args, "title")?;
+            // Avant toute écriture : l’utilisateur a vu la maquette et dit oui (`mockup_gate.rs`).
+            let mockup = opt_arg::<String>(args, "mockup")?;
+            let approval = opt_arg::<String>(args, "approval")?;
+            crate::mockup_gate::require(state, conversation, &title, mockup.as_deref(), approval.as_deref())?;
             let description: Option<String> = opt_arg(args, "description")?;
             let icon: Option<String> = opt_arg(args, "icon")?;
             let mut module: Option<String> = opt_arg(args, "module")?;
@@ -1752,10 +1758,14 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 return Err(AppError::new("Capture de la maquette impossible : elle n’a pas rendu d’image."));
             }
             let failed = captured.get("runtimeError").is_some_and(|error| !error.is_null());
-            let next = if failed || !design.is_empty() {
+            let ready = !failed && design.is_empty();
+            if ready {
+                crate::mockup_gate::shown(state, conversation, &title)?;
+            }
+            let next = if !ready {
                 "Corrige `runtimeError` (message dans `logs`) et `design`, puis relance `alfred mockup` avec le même titre."
             } else {
-                "Regarde la capture et réponds à `selfReview`. L’utilisateur la voit déjà dans la conversation. Puis demande l’accord de l’utilisateur (`alfred-question`) et termine ton tour. `place_page` seulement après son accord pour construire."
+                "Regarde la capture et réponds à `selfReview`. L’utilisateur la voit déjà dans la conversation. Puis demande « Valider cette maquette » ou « La retravailler » (`alfred-question`) et termine ton tour. `place_page` est refusé avant son accord."
             };
             let mut details = json!({
                 "page": page,
@@ -2701,6 +2711,13 @@ mod tests {
     const CONVERSATION: &str = "conversation-test";
     const SECRET: &str = "s3cr3t-banque-ZZZ";
 
+    /// L’utilisateur a accepté la maquette de chaque page que ces tests placent (le verrou : `mockup_gate.rs`).
+    fn accept_mockup(state: &Shared, conversation: &str, name: &str, arguments: &Value) {
+        if let ("place_page", Some(title)) = (name, arguments["title"].as_str()) {
+            crate::mockup_gate::accept(state, conversation, title);
+        }
+    }
+
     /// Joue l’interface : la carte de placement reçoit « nouvelle entrée Ventes », et aucune page affichée ne
     /// rapporte d’erreur d’exécution.
     fn fake_ui(state: &Shared) {
@@ -2739,6 +2756,7 @@ mod tests {
 
     /// Commande de la CLI dans `conversation` : (échec, texte montré à l’agent).
     async fn call_in(state: &Shared, conversation: &str, name: &str, arguments: Value) -> (bool, String) {
+        accept_mockup(state, conversation, name, &arguments);
         match run_tool(state, conversation, name, &arguments).await {
             Ok(value) => (false, shown(&value)),
             Err(error) => (true, error.message),
@@ -2747,6 +2765,7 @@ mod tests {
 
     /// Appelle une commande comme le ferait l’agent ; `Err` porte le texte d’erreur renvoyé.
     async fn call(state: &Shared, name: &str, arguments: Value) -> Result<Value, String> {
+        accept_mockup(state, CONVERSATION, name, &arguments);
         run_tool(state, CONVERSATION, name, &arguments).await.map_err(|error| error.message)
     }
 
@@ -3883,6 +3902,16 @@ mod tests {
         assert!(crate::mockups::script(&format!("pages/{id}")).is_none(), "le code part après la capture");
         assert!(space.module_ids().is_empty());
         assert_eq!(std::fs::read_to_string(space.root.join(crate::space::SPACE_FILE)).unwrap(), before);
+
+        // Montrée, elle attend l’utilisateur : `place_page` n’écrit rien avant son accord, puis place la page.
+        let place = json!({ "title": "Builds" });
+        let refused = run_tool(&state, CONVERSATION, "place_page", &place).await.unwrap_err().message;
+        assert!(refused.contains("n’est pas acceptée") && refused.contains("Valider cette maquette"), "{refused}");
+        assert!(space.module_ids().is_empty());
+        let said = json!({ "conversation": CONVERSATION, "text": "Valider cette maquette" });
+        crate::dispatch::dispatch(state.clone(), "agents.mockupGate.said", said).await.unwrap();
+        run_tool(&state, CONVERSATION, "place_page", &place).await.unwrap();
+        assert_eq!(space.module_ids().len(), 1);
     }
 
     /// `check` examine la capture de chaque page de la zone principale : l’interface rend ses mesures, `check` en tire

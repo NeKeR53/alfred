@@ -1443,5 +1443,7 @@
   "Le service ne répond pas comme un broker MQTT.": "The service does not answer like an MQTT broker.",
   "mqtt": "mqtt",
   "Nom d’hôte invalide : « {0} ».": "Invalid host name: “{0}”.",
-  "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Invalid scheme: “{scheme}”. A lowercase tool scheme (`mqtt`, `mqtts`, `ws`, `wss`), never http or https."
+  "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Invalid scheme: “{scheme}”. A lowercase tool scheme (`mqtt`, `mqtts`, `ws`, `wss`), never http or https.",
+  "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`.": "Page not created: the user has not seen a mockup “{title}”. Show it (`alfred mockup \"{title}\" --code -`), {ask}. If another mockup already shows it: `--mockup \"<mockup title>\"`.",
+  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Page not created: the mockup “{title}” is not accepted. With the user, {ask}. If they already said yes in other words, quote their exact words: `--approval \"…\"`."
 }

@@ -49,6 +49,7 @@ mod libraries;
 mod loading_ratchet;
 mod marketplace;
 mod meetings;
+mod mockup_gate;
 mod memory;
 mod mockups;
 mod file_text;

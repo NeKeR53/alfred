@@ -231,6 +231,9 @@ describe("envoi", () => {
     });
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].text).toBe("Une fois");
+    // Ce que l’utilisateur écrit est dit au cœur, une fois : un accord pour une maquette se lit là.
+    const said = native.invoke.mock.calls.filter(([command]) => command === "agents.mockupGate.said");
+    expect(said).toEqual([["agents.mockupGate.said", { conversation: "a", text: "Une fois" }]]);
   });
 
   it("l’envoi attend la préparation des pièces jointes : bouton désactivé et en chargement", async () => {

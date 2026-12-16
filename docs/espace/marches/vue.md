@@ -5,7 +5,7 @@ Une **vue de conversation** est un panneau d’un module, que l’agent ouvre à
 
 ## Étapes
 
-1. `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : la vue est déclarée dans `module.json`, le fichier `.tsx` à écrire est rendu.
+1. Après une maquette acceptée (`alfred mockup`) : `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : rend le fichier `.tsx` à écrire.
 2. Écris la vue : un `Drawer` de socle-ui, qui montre un seul élément, celui de `data`. Elle ne dessine jamais ses propres onglets : Alfred les met. `useConversationView()` (`@alfred/sdk`) rend `data`, les données de l’agent (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
 3. Actions, dans les `actions` du `Drawer` : un geste local (`files.open`, `files.export`), une fonction du module (`functions.call`) ou un message à l’agent au nom de l’utilisateur (`conversation.send("…")`).
 4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue.

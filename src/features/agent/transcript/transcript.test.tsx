@@ -378,6 +378,8 @@ describe("relevé", () => {
     expect(within(card).getByText(/^Question de l.agent$/)).toBeVisible();
     fireEvent.keyDown(within(card).getByRole("option", { name: /Word/ }), { key: "2" });
     expect(useAgents.getState().send).toHaveBeenCalledWith("c1", { text: "Word", attachments: [], contexts: [] });
+    // Le cœur l’apprend : un choix de l’utilisateur accepte une maquette (`mockup_gate.rs`).
+    expect(native.invoke).toHaveBeenCalledWith("agents.mockupGate.said", { conversation: "c1", text: "Word" });
     fireEvent.click(screen.getByRole("button", { name: "Replier la question" }));
     expect(screen.queryByRole("region", { name: "Quel format ?" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Question de l’agent en attente/ }));

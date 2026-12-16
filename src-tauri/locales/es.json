@@ -1443,5 +1443,7 @@
   "Le service ne répond pas comme un broker MQTT.": "El servicio no responde como un broker MQTT.",
   "mqtt": "mqtt",
   "Nom d’hôte invalide : « {0} ».": "Nombre de host no válido: «{0}».",
-  "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Esquema no válido: «{scheme}». Un esquema de herramienta en minúsculas (`mqtt`, `mqtts`, `ws`, `wss`), nunca http ni https."
+  "Schéma invalide : « {scheme} ». Un schéma d’outil en minuscules (`mqtt`, `mqtts`, `ws`, `wss`), jamais http ni https.": "Esquema no válido: «{scheme}». Un esquema de herramienta en minúsculas (`mqtt`, `mqtts`, `ws`, `wss`), nunca http ni https.",
+  "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`.": "Página no creada: el usuario no ha visto ninguna maqueta «{title}». Muéstrala (`alfred mockup \"{title}\" --code -`), {ask}. Si otra maqueta ya la muestra: `--mockup \"<título de la maqueta>\"`.",
+  "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`.": "Página no creada: la maqueta «{title}» no está aceptada. Con el usuario, {ask}. Si ya dijo que sí de otra forma, cita sus palabras exactas: `--approval \"…\"`."
 }

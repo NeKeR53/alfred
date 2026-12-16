@@ -763,6 +763,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn place_page_registers_an_agent_page_without_a_file() {
         let (state, _dir, space) = setup(simple());
+        crate::mockup_gate::accept(&state, "libre", "Essai");
         let wrong = json!({ "title": "Essai", "agent": { "instruction": "" } });
         assert!(crate::agent_tools::run_tool(&state, "libre", "place_page", &wrong).await.is_err());
         assert!(space.module("essai").is_err(), "rien n’est écrit si la déclaration est fausse");

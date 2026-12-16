@@ -27,6 +27,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
              page TEXT NOT NULL,
              spec TEXT NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS mockup_gates (conversation TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS agent_scopes (
            conversation TEXT PRIMARY KEY, module TEXT NOT NULL, functions TEXT NOT NULL);",
     )?;

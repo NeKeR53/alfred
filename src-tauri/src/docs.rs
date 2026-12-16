@@ -390,11 +390,12 @@ mod tests {
         }
         for expected in [
             "## 10. Le parcours de création d’une page",
-            "**questions, proposition, puis construction**",
-            "| La fraîcheur |",
-            "**Un défaut raisonnable.**",
+            "**questions, maquette, puis code**",
+            "Demande ce qui change l’écran et que la demande ne dit pas.",
+            "\"options\":[\"Valider cette maquette\",\"La retravailler\"]",
+            "**Personne ne répond**",
             "**Une maquette seule.**",
-            "**Une maquette ne crée rien**",
+            "**Une maquette ne crée rien.**",
             "jamais plus de deux",
             "\"why\":",
             "Son usage se déclare (`role`) et se choisit d’après le besoin",

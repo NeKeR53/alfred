@@ -319,38 +319,46 @@ J’hésite sur la place des avoirs.
 
 ## 10. Le parcours de création d’une page
 
-Une nouvelle page, un nouveau module, une nouvelle entrée du menu ou un changement de structure (onglet fixe, panneau, section du menu) suivent toujours ce parcours : **questions, proposition, puis construction**. L’utilisateur choisit avant que tu écrives les données, les fonctions et les connecteurs : il corrige tôt, et tu ne refais rien. Après son accord, tu restes autonome : secrets, clients, accès et placement, sans rien lui laisser à faire (AGENTS.md).
+Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, panneau, zone) suit ce parcours : **questions, maquette, puis code**. `place_page` refuse une page dont la maquette n’est pas acceptée.
 
-**1. Les questions.** Avant toute ligne de code, éclaircis ces quatre points, dans cet ordre :
+**1. Les questions.** Demande ce qui change l’écran et que la demande ne dit pas.
 
-| Point | Ce que tu cherches | Exemple de question |
-|---|---|---|
-| Le but | Suivre, traiter une file, chercher, saisir, comparer | « À quoi doit servir la page ? » |
-| Les données et le compte | Quels éléments, d’où, quel compte du service | « Quels builds dois-je montrer ? » |
-| Les actions | Ce que l’utilisateur fait depuis la page | « Que voulez-vous faire depuis la page ? » |
-| La fraîcheur | À quel rythme les données doivent se relire | « À quel rythme dois-je relire les builds ? » |
-
-- **Saute ce qui est déjà dit.** Une demande précise (« la liste de mes factures impayées, avec relance en un clic ») répond déjà aux quatre : passe à la proposition. Ne pose une question que si sa réponse change la page.
-- **Une question par réponse**, en carte de choix (section 9) : deux à quatre options, la première est ta recommandation, marquée « (recommandé) », et chaque option dit en une ligne pourquoi elle convient (`why`). Puis termine ton tour.
-- **Quatre questions au plus** pour une page. Ce que tu peux lire toi-même (comptes existants, tables, données d’un service) ne se demande pas : lis-le (`space_overview`, `alfred api`, `alfred run`).
+- Une question par réponse, en carte de choix (section 9). Puis termine ton tour.
+- Des choix concrets, que l’utilisateur peut se représenter.
+- Pas de question sur ce qui est déjà dit, ni sur ce que tu peux lire toi-même (comptes, tables, données d’un service).
+- Il ne tranche pas (« comme tu veux ») : choisis, et montre-le dans la maquette.
 
 ```alfred-question
-{"question":"À quoi doit servir la page des builds ?","options":[{"label":"Surveiller les échecs (recommandé)","why":"Vous parlez de builds cassés : un coup d’œil, les échecs en haut."},{"label":"Lancer et relancer des builds","why":"Une liste avec les actions sur chaque job."},{"label":"Comparer les durées","why":"Un tableau de bord avec l’évolution."}]}
+{"question":"Que fait un clic sur un mail ?","options":[{"label":"Il remplace le mail affiché à droite","why":"Pour lire les mails l’un après l’autre."},{"label":"Il s’ouvre dans son onglet","why":"Pour garder plusieurs mails sous la main."}]}
 ```
 
-**2. La proposition.** Quand les points sont clairs, propose une structure concrète, ou deux variantes quand deux formes se valent vraiment (jamais plus de deux) :
+À éclaircir, selon la page : le but, les données et le compte, les actions, le rythme de lecture, ce qui reste affiché à côté.
 
-- **Le plan, en quelques phrases**, avec les mots de l’utilisateur : la recette de départ, ce que montre chaque zone (barre du haut, contenu, panneau de droite avec son usage et pourquoi, ou pas de panneau), les actions et leur place. « Une entrée Builds dans le menu. En haut, quatre chiffres : en échec, en cours, en file, réussis aujourd’hui. Dessous, les jobs suivis côte à côte, chacun avec son état, sa dernière exécution et “Relancer”. Un job choisi montre ses derniers builds à droite. » Pas de tableau ni de nom de composant : ta réponse est lue à voix haute.
-- **La maquette de ta recommandation.** `alfred mockup "Builds"` rend les recettes ; `alfred mockup "Builds" --code - <<'EOF'` montre la page en image dans la conversation. Donne une page complète, en un seul fichier, à partir de la recette (`// Recette : …` en première ligne), avec les vrais gabarits de Socle et des données d’exemple réalistes dans une constante `EXEMPLE` (assez de lignes pour remplir l’écran, des états variés). La maquette montre **l’écran entier en une seule image** : la page et ses zones ensemble. S’il y a un panneau de droite (l’élément choisi, l’assistant, un aperçu) ou une zone du bas (terminaux, journaux), compose-les dans le même fichier avec `Workspace` de socle-ui : `<Workspace.Zone placement="center">` pour la page, `"right"` pour le `Drawer` du panneau, selon son usage (le détail de l’élément choisi, l’assistant, les outils, l’aperçu, l’activité), `"bottom"` pour le bas (spec `Workspace`). Jamais une image par zone. `--panel true --selection …` montre un panneau seul, seulement quand on ne parle que de lui. Corrige `design` et réponds à `selfReview`, puis remontre-la avec le même titre. **Une maquette ne crée rien** : ni `place_page`, ni module, ni entrée du menu, ni fichier, ni migration, ni fonction, ni client avant l’accord.
-- **La validation**, en carte de choix : `{"question":"Je construis la page des builds ainsi ?","options":[{"label":"Oui, construis (recommandé)","why":"Les échecs se voient d’un coup d’œil."},{"label":"Plutôt la variante B","why":"La liste des builds, filtrable, détail à droite."},{"label":"Changer les informations montrées"}]}`. Termine ton tour.
+**2. La maquette.** Montre la page, puis retravaille-la avec l’utilisateur.
 
-**3. La construction**, après l’accord seulement : place les pages (`place_page`), reprends le code de la maquette et remplace ses données d’exemple par les vraies (migration, fonctions, connecteur) et livre une page entièrement fonctionnelle (`docs/alfred/guides/page.md`, « Créer une page »). Les données d’un service nommé (Jira, Jenkins, GitHub…) passent toujours par son connecteur et ses états partagés, même sans compte : ses fonctions portent leurs données d’exemple (`fonction.md`, « Données d’exemple »), et la page s’affiche dans ce mode jusqu’à la connexion du compte (`show_examples` quand l’utilisateur a demandé des données d’exemple). Jamais une table du module qui imite le service : tout serait à refaire le jour où le compte arrive. Les vraies données reprennent les identifiants de la maquette : une sélection gardée par l’utilisateur reste valable. Après une correction, reprends la maquette et redemande. Si l’utilisateur renonce, il n’y a rien à retirer.
+- `alfred mockup "Builds"` rend les recettes : des points de départ, pas des modèles à suivre. `alfred mockup "Builds" --code - <<'EOF'` montre la page en image dans la conversation. **Une maquette ne crée rien.**
+- Un seul fichier, l’écran entier, des données d’exemple réalistes dans `EXEMPLE`. Panneau de droite ou zone du bas : dans le même fichier, avec `Workspace` de socle-ui (spec `Workspace`). Jamais une image par zone.
+- Le choix reste ouvert : montre deux maquettes (jamais plus de deux), avec deux titres.
+- Corrige `design`, réponds à `selfReview`. Dis en deux ou trois phrases ce que tu as choisi et pourquoi.
+- Termine par la carte, avec ces deux choix mot pour mot :
 
-**Une maquette seule.** Quand l’utilisateur demande une maquette, un prototype ou « à quoi ça ressemblerait », sans demander de construire, montre-la avec `alfred mockup` et arrête-toi : tu ne places rien. Pour une page qui existe, pars de son code, remplace ses lectures par `EXEMPLE`, et ne touche pas à son fichier. Construire attend une demande explicite.
+```alfred-question
+{"question":"Je construis la page des builds ainsi ?","options":["Valider cette maquette","La retravailler"]}
+```
 
-**Un défaut raisonnable.** Ta recommandation est toujours le défaut. Si l’utilisateur répond sans trancher (« vas-y », « comme tu veux », « je ne sais pas »), prends-la et passe à l’étape suivante. Ne repose jamais la même question.
+Avec deux maquettes, la carte demande laquelle ; montre ensuite seule celle qu’il choisit, sous le titre de la page. Il veut la retravailler : demande quoi changer, puis remontre-la avec le même titre. Une nouvelle version redemande son accord.
 
-Pas de parcours pour une correction, une petite addition dont la place est évidente (une colonne, une action, un champ), ou quand l’utilisateur a dit de construire directement. Dans une conversation lancée par une page ou dans une tâche déléguée, personne ne répond : prends tes recommandations, construis, et écris-les dans ta réponse.
+**3. Le code**, après l’accord :
+
+- `place_page`. Une page montrée dans la maquette d’une autre (son panneau) : `--mockup "<titre de la maquette>"`. Un accord dit autrement que par la carte : `--approval "<ses mots exacts>"`.
+- Reprends le code de la maquette et remplace `EXEMPLE` par les vraies données (`docs/alfred/guides/page.md`, « Créer une page »). Garde les identifiants des éléments.
+- Les données d’un service (Jira, Jenkins, GitHub…) passent par son connecteur et ses états partagés, même sans compte : ses fonctions portent leurs données d’exemple (`fonction.md`, « Données d’exemple »). Jamais une table du module qui imite le service.
+
+**Une maquette seule.** L’utilisateur demande une maquette ou « à quoi ça ressemblerait » : montre-la et arrête-toi. Pour une page qui existe, pars de son code, sans toucher à son fichier.
+
+**Sans ce parcours** : une correction ou une petite addition dans une page qui existe (une colonne, une action, un champ).
+
+**Personne ne répond** (conversation lancée par une page, tâche déléguée) : choisis toi-même, construis, et écris tes choix dans ta réponse.
 
 ## 11. Exemples complets
 

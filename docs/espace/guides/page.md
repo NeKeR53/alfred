@@ -21,7 +21,7 @@ Exemple : `alfred layout_plan --main "les builds, en ListPage" --recipe Tracking
 Recette par archétype :
 - Collection à chercher et ouvrir : `ListDetail` ou `Catalog`.
 - Synthèse chiffrée : `aucune (raison)`, avec `Table` et `Chart`. Éléments suivis un par un : `ListDetail`. File à traiter : `TriageQueue`. Articles à lire : `KnowledgeBase`.
-- Un objet produit avec son assistant (présentation, rapport, page HTML) : `Atelier`. L’objet est un `ArtifactPreview` (HTML isolé, slides, plein écran), l’assistant un `AgentConversation`. Avec un `Workspace` : la conversation au centre, l’aperçu dans la zone droite (onglets Aperçu et Détail, ce dernier en `Drawer`), ouverte par un élément de la conversation (`useWorkspace().open("right")`) ; des terminaux en bas si la page en a.
+- Un objet produit avec son assistant (présentation, rapport, page HTML) : `Atelier`. L’objet est un `ArtifactPreview` (HTML isolé, slides, plein écran), l’assistant un `AgentConversation`. Avec un `Workspace` : la conversation au centre, l’aperçu dans la zone droite, ouverte par un élément de la conversation (`useWorkspace().open("right")`) ; des terminaux en bas si la page en a.
 - Une conversation seule : page agent (`place_page --agent`), sans TSX.
 
 Un objet et son assistant forment un seul usage : une seule page, pas deux onglets. Un composant qui manque au catalogue : `layout_plan` le dit (`missing`, avec le plus proche) ; dis-le à l’utilisateur en une phrase et construis avec le plus proche.
@@ -49,38 +49,23 @@ Le panneau de droite sert ce que l’utilisateur fait **à côté** du contenu. 
 
 Une page a un panneau au plus. Deux besoins à côté du contenu : garde le plus fréquent, et dis l’autre dans ta proposition. Si deux usages conviennent et que la demande ne tranche pas, propose les deux en variantes (PLACEMENT.md, section 10).
 
-### Organiser le panneau et les zones (repères)
+### Organiser le panneau et les zones
 
-Ces repères ne sont pas des interdits : `check` ne les refuse pas. Suis-les par défaut, pour que les pages se ressemblent ; si ta page s’en écarte, dis pourquoi dans ta proposition (« Je garde les onglets Infos et Historique parce que… »). Idée directrice : **le moins de barres et de titres possible**, pour laisser la place au contenu.
+Des possibilités, sans choix par défaut. La demande ne tranche pas : demande à l’utilisateur (PLACEMENT.md, section 10).
 
-**Affiché tout le temps, ou à la demande.**
-- **Tout le temps** quand l’utilisateur s’en sert pour chaque élément qu’il choisit : lire le mail choisi dans la liste, le compte rendu de la réunion choisie, l’aperçu d’un éditeur, l’assistant d’un `Atelier`. Le panneau est là dès l’arrivée : la page choisit le premier élément et le publie (`shell.publish`), puis `shell.setPanelVisible(true)` ; une zone d’un `Workspace` est `display="fixed"`.
-- **À la demande** quand il sert de temps en temps : les propriétés d’un ticket, l’historique, un journal, des terminaux en bas. Il reste fermé tant que l’utilisateur ou un geste ne l’ouvre pas (`useWorkspace().open`, `shell.setPanelVisible(true)` après un clic).
-- Une zone qu’on peut masquer a son **bouton d’affichage**, toujours le même : un carré coupé en deux, à la verticale pour la droite, à l’horizontale pour le bas, la moitié pleine quand la zone est affichée. Alfred le dessine pour le panneau de droite ; `Workspace` le dessine dans la barre du haut pour ses zones `toggle`. Une zone fixe n’en a pas. Jamais de bouton maison « Afficher le détail » ni de croix dans le contenu.
-- À droite : ce qu’on lit ou règle à côté de l’objet (détail, aperçu, assistant, outils). En bas : ce qui défile pendant qu’on travaille (terminaux, journaux, sorties).
+| Si tu as besoin de | Tu as |
+|---|---|
+| Garder plusieurs éléments ouverts | Des onglets, un par élément |
+| Voir un élément à la fois | Un panneau, que le choix suivant remplace |
+| Le panneau pour chaque élément | Un panneau toujours affiché (`display="fixed"`, ou `shell.setPanelVisible(true)` avec le premier élément publié) |
+| Le panneau de temps en temps | Un panneau masquable, avec le bouton d’affichage d’Alfred ou de `Workspace` |
+| Suivre ce qui défile (terminal, journal) | Une zone en bas |
 
-**Onglets : quand en mettre.**
-- Un onglet par **élément ouvert** que l’utilisateur garde à côté d’un autre et entre lesquels il passe : un mail, une réunion, un document, un terminal. Son libellé est le nom court de l’élément ; il se ferme.
-- **Un seul niveau d’onglets.** Une vue ne dessine jamais d’onglets dans un onglet. Pas d’onglet intermédiaire qui regroupe d’autres éléments (« Aperçu », « Liste », « Résultats ») : chaque élément a son propre onglet, au même niveau.
-- Ordre : « Détails » d’abord, toujours à la même place, puis un onglet par élément, dans l’ordre d’ouverture.
-- **Pas d’onglets pour découper un même élément** (Infos, Pièces jointes, Historique) : ce sont des sections repliables du `Drawer`, l’une sous l’autre.
-- Une zone qui ne montre qu’une chose n’a pas d’onglet ; sans rien à montrer, elle reste sans en-tête.
-
-**Un titre, une fois.**
-- Le nom de l’élément s’écrit à un seul endroit visible de la zone. S’il est déjà dans l’onglet, le contenu ne le répète pas en titre de section ni en première ligne ; le `header` du `Drawer` ne le reprend que s’il dit plus (l’objet entier d’un mail dont l’onglet est tronqué), et porte alors le contexte utile (expéditeur, date, état) plutôt qu’une redite.
-- Pas de section dont le titre répète l’onglet ou la page (« Détails » dans l’onglet « Détails », « Mail » dans un mail). Pas de phrase d’introduction ni de sous-titre d’aide.
-- Pas de barre de plus : ni bandeau, ni barre de titre propre à la vue, ni pied qui ne porte qu’une action.
-
-**Boutons : en haut, visibles.**
-- Les actions sur l’élément affiché vont **en haut**, dans `header.actions` du `Drawer` (ou les actions de l’en-tête de la zone) : jamais en bas, ni au milieu du contenu, ni répétées sous chaque section.
-- Ordre : la plus fréquente d’abord, la destructrice en dernier. Un mail : Répondre (`primary`), Répondre à tous, Transférer, Archiver, Supprimer (`danger`, confirmé). Une réunion : Réécouter, Résumer, Partager, Supprimer.
-- **Visibles plutôt que cachées** : préfère des actions visibles à un menu « … ». Garde au menu seulement les gestes rares ; si une action fréquente finit dans « … », retire une action rare plutôt que d’en cacher une utile.
-- Une action d’une propriété reste sur sa ligne (menu, interrupteur, fenêtre) ; une action d’un groupe de propriétés, sur le titre de sa section.
-
-**Mise en page du contenu.**
-- Un élément de liste tient sur **une ligne** (tableau ou liste) : le nom, puis ce qui sert à choisir ; le reste au panneau.
-- Dans le panneau : les propriétés en lignes libellé–valeur, les sections les plus utiles en premier et dépliées, les autres repliées (`defaultCollapsed`) ; le corps (texte d’un mail, transcription) prend la hauteur restante, dans le `content` de sa section.
-- Une vue sur mesure (lecteur de mail, de réunion) garde ces repères : actions en haut, puis l’en-tête court (de, à, date), puis le corps ; pas de cartes ni de blocs encadrés.
+Le bon sens, toujours :
+- Un titre s’écrit une seule fois : pas dans le tableau, l’onglet et le panneau.
+- Les actions d’un élément sont ensemble, en haut, visibles.
+- Pas de barre ni de titre en trop.
+- Pas d’onglets pour découper un même élément.
 
 ## Conversation d’agent dans une page
 
@@ -192,7 +177,7 @@ Un faux chat : une page avec un champ de question, et une fonction qui cherche p
 
 ```
 alfred mockup "<titre>" [--code -] [--panel true] [--selection '<valeur publiée>']
-alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}'
+alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}' [--mockup "<titre de la maquette>"] [--approval "<accord de l’utilisateur>"]
 alfred check [module]
 alfred page_screenshot <module/page> [--full-page true] [--examples true] [--selection '<valeur publiée>']
 alfred page_snapshot <module/page> [--examples true]
@@ -203,17 +188,17 @@ alfred db_query <module> "<sql>" [--params '[…]']
 
 **Corriger une page qui existe** (texte, colonne, bouton, style) : `alfred guide corriger` ; un bug : `alfred guide deboguer`. Avec un « Dossier de la page » dans le message, fichiers, module, erreurs et console sont déjà donnés.
 
-0. **Où va chaque chose** : la section « Où va la page » de `regles-page.md` le dit (menu, onglet, panneau, Réglages d’Alfred). Pour un cas qu’elle ne couvre pas : `docs/alfred/PLACEMENT.md` (section 9 : quand poser une question ; section 10 : questions, proposition, construction).
+0. **Où va chaque chose** : la section « Où va la page » de `regles-page.md` le dit (menu, onglet, panneau, Réglages d’Alfred). Pour un cas qu’elle ne couvre pas : `docs/alfred/PLACEMENT.md` (section 9 : quand poser une question ; section 10 : questions, maquette, code).
 0 bis. **Préférences de l’utilisateur.** `docs/preferences-design.md`, s’il existe, dit ce que l’utilisateur a demandé pour le rendu de ses pages dans cet espace (section « Préférences de design », plus bas). `place_page` et `check` te le rendent (`designPreferences`). Ses préférences passent avant les seuils des avertissements de `check`.
 1. Appelle `space_overview` : sections, pages, panneaux, modules, fonctions, clients, problèmes.
 2. **Répartis d’abord la demande.** Une zone de l’écran porte une responsabilité, et une seule (PLACEMENT.md, section 2, « Les zones de l’écran » et son catalogue ; DESIGN.md, section 2) : chaque usage distinct est une vue, donc une page à part (poser des questions et gérer des documents : deux pages, « Questions » et « Documents ») ; ce qui sert à côté du contenu ira au panneau de droite, selon son usage (« Le panneau de droite » : détail de l’élément choisi, assistant, outils, aperçu, activité, ou pas de panneau) ; l’élément ouvert en entier, dans un onglet (`views.open`) ; les objets que l’utilisateur suit, en sous-entrées du menu (`menu.setEntries`) ; les actions, dans `actions` du gabarit (à droite du bandeau, Actualiser dans la barre du haut). Puis appelle `place_page` pour chaque vue, avec `title` (en français), `description`, `icon` (nom Lucide en minuscules et tirets, par exemple `list-checks`) et `placement` : la première vue crée l’entrée du menu, les suivantes en sont des onglets (`tab`). Une page demandée devient une **nouvelle entrée du menu** (`menu`), même si une section existante traite du même sujet. Un onglet (`tab`) quand l’utilisateur parle d’onglet ou demande une autre vue d’une section existante (« ajoute un onglet à Factures », « une synthèse des factures »). Le panneau de droite pour ce qui sert à côté du contenu, avec son usage (`role`), les Réglages pour une préférence du module (PLACEMENT.md, section 3). Si deux places conviennent et que la demande ne tranche pas, pose la question avec ta recommandation (PLACEMENT.md, section 9) ; n’invente jamais une place.
 
-   Pour une nouvelle page, un nouveau module ou un changement de structure, suis le parcours de PLACEMENT.md, section 10 : les questions qui manquent (but, données et compte, actions, fraîcheur), une à la fois avec ta recommandation et sa raison ; puis une proposition concrète, ou deux variantes, avec la maquette (`alfred mockup`, qui ne crée rien) ; puis `place_page` et la construction, après l’accord. Dans ce parcours, `place_page` ne vient jamais avant l’accord. Sans réponse claire, ta recommandation est le défaut.
+   Pour une nouvelle page ou un changement de structure, suis PLACEMENT.md, section 10 : les questions qui changent l’écran, une à la fois ; la maquette (`alfred mockup`), retravaillée avec l’utilisateur ; puis `place_page`, refusé avant son accord.
 
    Les emplacements :
    - `{ "kind": "menu", "label": "Suivi", "icon": "list-checks", "color": "blue" }` : nouvelle entrée du menu, donc nouveau module ; `color` parmi `steel`, `blue`, `violet`, `pink`, `red`, `orange`, `green`, `teal` ;
    - `{ "kind": "tab", "section": "module/section" }` : onglet d’une section existante ;
-   - `{ "kind": "panel", "page": "module/page", "role": "assistant" }` : panneau de droite d’une page, avec son usage : `detail` (le défaut), `assistant`, `tools`, `preview` ou `activity` (« Le panneau de droite ») ;
+   - `{ "kind": "panel", "page": "module/page", "role": "assistant" }` : panneau de droite d’une page, avec son usage : `detail`, `assistant`, `tools`, `preview` ou `activity` (« Le panneau de droite ») ;
    - `{ "kind": "settings" }` : onglet des Réglages d’Alfred. Pour le ranger dans un module existant, passe `--module <module>` à `place_page`, **à côté** de `placement`, jamais dedans : `alfred place_page "Outlook" --placement '{"kind":"settings"}' --module outlook`. Un `module` écrit dans `placement` est ignoré, et Alfred crée un nouveau module.
 
    Sans `placement`, la page devient une nouvelle entrée du menu à son nom.

@@ -618,6 +618,7 @@ export class FakeBackend {
     // `alfred verify` obligatoire (`verify_gate.rs`) : le faux espace n’exige rien.
     "agents.verifyGate.begin": () => null,
     "agents.verifyGate.gate": () => ({ text: null }),
+    "agents.mockupGate.said": () => null,
     "conversations.save": (args) => {
       const conversation = args.conversation as Json;
       this.conversations.set(String(conversation.id), clone(conversation));

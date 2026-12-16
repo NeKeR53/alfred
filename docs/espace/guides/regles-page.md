@@ -44,21 +44,22 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
 - Un objet et son assistant = un seul usage, une seule page.
 - Composant absent (`missing`) : une phrase à l'utilisateur, puis le plus proche (`closest`).
 
-## Organiser le panneau et les zones (repères)
+## Organiser le panneau et les zones
 
-Des repères, pas des interdits : suis-les par défaut, et dis pourquoi si tu t’en écartes (détail : page.md, « Organiser le panneau et les zones »). Le moins de barres et de titres possible.
+Aucun choix par défaut. La demande ne tranche pas : demande.
 
-- Affiché tout le temps quand il sert à chaque élément choisi (lire un mail, une réunion, un aperçu) : la page publie le premier élément et ouvre le panneau, zone `display="fixed"` dans un `Workspace`. À la demande quand il sert parfois (propriétés, historique, journaux en bas).
-- Une zone masquable a le bouton d’affichage standard (carré coupé à la verticale pour la droite, à l’horizontale pour le bas), dessiné par Alfred ou `Workspace` ; jamais de bouton maison.
-- Onglets : un par élément ouvert, un seul niveau, « Détails » d’abord. Jamais d’onglet intermédiaire (« Aperçu ») ni d’onglets pour découper un élément : des sections repliables.
-- Un titre, une fois : le nom de l’élément n’est pas répété entre l’onglet, l’en-tête et les sections. Pas de section « Détails » dans l’onglet « Détails », pas de phrase d’aide.
-- Actions de l’élément en haut (`header.actions` du `Drawer`), visibles plutôt que dans « … », la plus fréquente d’abord, la destructrice en dernier. Mail : Répondre, Répondre à tous, Transférer, Archiver, Supprimer.
-- Une ligne par élément dans une liste ; dans le panneau, propriétés en lignes, sections utiles dépliées, le corps prend la hauteur restante.
+- Plusieurs éléments ouverts à la fois : des onglets, un par élément.
+- Un élément à la fois : un panneau, que le choix suivant remplace.
+- Panneau utile pour chaque élément : toujours affiché. Utile parfois : masquable.
+- Ce qui défile (terminal, journal) : une zone en bas.
+- Un titre s’écrit une seule fois : pas dans le tableau, l’onglet et le panneau.
+- Les actions d’un élément sont ensemble, en haut, visibles.
+- Pas de barre ni de titre en trop, pas d’onglets pour découper un même élément.
 
 ## Où va la page
 
 - « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
-- Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` seulement après l'accord.
+- Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` est refusé avant l'accord de l'utilisateur.
 - Nouveau domaine de travail : nouvelle entrée du menu, `{"kind":"menu","label":"…","icon":"…"}`. C'est le défaut quand l'utilisateur dit « page ».
 - Autre vue d'une section existante, ou l'utilisateur dit « onglet » : `{"kind":"tab","section":"module/section"}`.
 - Ce qui sert à côté du contenu : panneau de droite, `{"kind":"panel","page":"module/page","role":"<usage>"}` (`detail`, `assistant`, `tools`, `preview`, `activity`). `detail` seulement si la page publie une sélection.
