@@ -284,6 +284,10 @@ impl Ui {
                     None => Err("Carte fermée par l’utilisateur.".to_string()),
                 }
             }
+            // La capture d’une maquette : elle s’affiche sans erreur.
+            "agent:pageScreenshot" if event.payload["mockup"].is_object() => {
+                Ok(json!({ "data": "iVBORw0KGgo=", "width": 1280, "height": 800, "runtimeError": null }))
+            }
             "agent:frameErrors" => Ok(Value::Array(self.frame_errors.lock().unwrap().clone())),
             _ => return,
         };

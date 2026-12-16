@@ -8,6 +8,9 @@ use crate::common::*;
 /// Page qui a un panneau de droite : elle publie l’élément choisi (`shell.publish`), le panneau ne vit qu’avec lui.
 const PAGE_WITH_SELECTION: &str = "// Recette : ListDetail\nimport { shell } from \"@alfred/sdk\";\nimport { Page, PageSection } from \"socle-ui\";\n\nexport default function Vue() {\n  shell.publish(null);\n  return <Page><PageSection title=\"Vue\" /></Page>;\n}\n";
 
+/// Maquette de la page, montrée à l’utilisateur avant toute écriture.
+const MOCKUP: &str = "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n";
+
 /// Client de la CLI, tel que le binaire `alfred` l’envoie : `argv` en POST sur le pont, jeton dans `Authorization`.
 struct Agent<'a> {
     desk: &'a Desk,
@@ -76,6 +79,14 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
     let overview = agent.ok("space_overview", json!({})).await;
     assert_eq!((overview["space"]["name"].as_str(), overview["sections"].clone()), (Some("Cuisine"), json!([])));
 
+    // Pas de page avant l’accord de l’utilisateur : il voit la maquette, puis il la valide dans la conversation.
+    let refused = agent.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
+    assert!(refused.contains("n’a pas vu de maquette"), "{refused}");
+    agent.ok("mockup", json!({ "title": "Liste de courses", "code": MOCKUP })).await;
+    let refused = agent.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
+    assert!(refused.contains("n’est pas acceptée"), "{refused}");
+    desk.invoke("agents.mockupGate.said", json!({ "conversation": "conversation-1", "text": "Valider cette maquette" })).await;
+
     // Sans emplacement, la page devient une entrée du menu à son nom : aucune question à l’utilisateur.
     let placed = agent.ok("place_page", json!({ "title": "Liste de courses", "description": "Ce qu’il faut acheter.", "icon": "shopping-cart" })).await;
     assert_eq!(placed["page"], json!("liste-de-courses/liste-de-courses"));
@@ -84,7 +95,7 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .ok("place_page", json!({ "title": "Liste de courses", "icon": "shopping-cart", "placement": { "kind": "menu", "label": "Courses", "color": "green" } }))
         .await;
     assert_eq!(placed["page"], json!("courses/liste-de-courses"));
-    let panel = agent.ok("place_page", json!({ "title": "Article", "placement": { "kind": "panel", "page": "courses/liste-de-courses", "role": "detail" } })).await;
+    let panel = agent.ok("place_page", json!({ "title": "Article", "mockup": "Liste de courses", "placement": { "kind": "panel", "page": "courses/liste-de-courses", "role": "detail" } })).await;
     assert!(desk.ui.questions.lock().unwrap().is_empty(), "aucune carte montrée");
 
     // `check` rouge : pages pas écrites.
