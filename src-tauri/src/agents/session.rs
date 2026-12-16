@@ -91,6 +91,9 @@ pub struct StartOptions {
     pub effort: Option<String>,
     /// Consignes d’Alfred, hors du fil des messages.
     pub instructions: Option<String>,
+    /// Historique rejoué dans une session neuve. OpenCode le garde dans son entrée à lui : les consignes restent
+    /// identiques à la reprise. Les autres harnais le reçoivent à la suite des consignes (`merge_history`).
+    pub history: Option<String>,
     pub resume_session_id: Option<String>,
     pub autonomy: Autonomy,
     pub title: Option<String>,
@@ -141,11 +144,15 @@ impl StartOptions {
                 self.space_dir = None;
             }
         }
-        if self.instructions.as_ref().is_some_and(|text| text.len() > MAX_INSTRUCTIONS_BYTES) {
+        let length = |text: &Option<String>| text.as_ref().map_or(0, String::len);
+        if length(&self.instructions) + length(&self.history) > MAX_INSTRUCTIONS_BYTES {
             return Err(AppError::new("Les consignes de l’agent sont trop longues."));
         }
         if self.instructions.as_ref().is_some_and(|text| text.trim().is_empty()) {
             self.instructions = None;
+        }
+        if self.history.as_ref().is_some_and(|text| text.trim().is_empty()) {
+            self.history = None;
         }
         for (name, value) in [("modèle", &self.model), ("effort", &self.effort)] {
             if let Some(value) = value {
@@ -163,6 +170,19 @@ impl StartOptions {
             self.resume_session_id = None;
         }
         Ok(())
+    }
+
+    /// Claude Code et Codex n’ont qu’un texte de consignes : l’historique rejoué le suit.
+    fn merge_history(&mut self, provider: Provider) {
+        if provider == Provider::Opencode {
+            return;
+        }
+        if let Some(history) = self.history.take() {
+            self.instructions = Some(match self.instructions.take() {
+                Some(text) => format!("{text}\n\n{history}"),
+                None => history,
+            });
+        }
     }
 
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
@@ -537,6 +557,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     apply_scope(state, &mut options, scope.as_ref());
+    options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
@@ -848,6 +869,25 @@ mod tests {
         let mut page = StartOptions { space_dir: None, ..options(None, false) };
         page.add_skills();
         assert_eq!(page.instructions, None, "une page agent n’a pas l’espace, donc pas ses skills");
+    }
+
+    #[test]
+    fn the_replayed_history_stays_out_of_the_opencode_instructions() {
+        let options = || StartOptions {
+            instructions: Some("Consignes".into()),
+            history: Some("Historique".into()),
+            ..StartOptions::default()
+        };
+        let mut opencode = options();
+        opencode.merge_history(Provider::Opencode);
+        assert_eq!(opencode.instructions.as_deref(), Some("Consignes"), "identiques à la reprise, sans historique");
+        assert_eq!(opencode.history.as_deref(), Some("Historique"));
+        for provider in [Provider::Claude, Provider::Codex] {
+            let mut merged = options();
+            merged.merge_history(provider);
+            assert_eq!(merged.instructions.as_deref(), Some("Consignes\n\nHistorique"));
+            assert_eq!(merged.history, None);
+        }
     }
 
     #[test]

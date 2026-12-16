@@ -151,7 +151,7 @@ pub fn page_guide(space: &Space, module: &str, functions: &[String]) -> Option<S
                     )
                 }
                 _ => format!(
-                    "Skill « {name} » : avant de t’en servir, lis son SKILL.md en entier : {}. Ses chemins relatifs partent de {}.",
+                    "Skill « {name} » : avant de t’en servir, lis son SKILL.md en entier, une seule fois dans la conversation : {}. Ses chemins relatifs partent de {}.",
                     file.display(),
                     dir.display()
                 ),

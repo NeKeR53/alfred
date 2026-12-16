@@ -528,7 +528,7 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
         ""
     };
     Some(format!(
-        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, puis suis-le ; ses chemins relatifs partent de son dossier. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
+        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, une seule fois dans la conversation, puis suis-le ; ses chemins relatifs partent de son dossier. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
         lines.join("\n")
     ))
 }

@@ -136,6 +136,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     ...(options.model ? { model: options.model } : {}),
     ...(options.effort ? { effort: options.effort } : {}),
     ...(options.instructions ? { instructions: options.instructions } : {}),
+    ...(options.history ? { history: options.history } : {}),
     ...(options.resumeSessionId ? { resumeSessionId: options.resumeSessionId } : {}),
     ...(options.title ? { title: options.title } : {}),
     autonomy,

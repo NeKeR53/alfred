@@ -110,7 +110,10 @@ async fn resume(provider: &str) {
             extra[key] = json!(chosen);
         }
     }
-    let mut run = start(provider, dir.path().to_str().unwrap(), extra.clone()).await;
+    // L’historique rejoué ne part qu’à la première ouverture.
+    let mut first = extra.clone();
+    first["history"] = json!("Historique de reprise : conversation vide.");
+    let mut run = start(provider, dir.path().to_str().unwrap(), first).await;
     run.send("Retiens le mot « girafe » et réponds uniquement : noté").await;
     let events = run.until(idle).await;
     let id = events.iter().find(|event| event["type"] == "session").expect("identifiant de session")["sessionId"].clone();

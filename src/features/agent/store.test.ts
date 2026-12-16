@@ -1030,10 +1030,10 @@ describe("lot 3 · repartir d’ici", () => {
     await useAgents.getState().send(forkId, message("Trois"));
     const live = sessions.at(-1)!;
     expect(live.options.resumeSessionId).toBeUndefined();
-    expect(live.options.instructions).toContain("Historique de cette conversation");
-    expect(live.options.instructions).toContain("Réponse un.");
-    expect(live.options.instructions).not.toContain("Réponse deux.");
-    expect(live.options.instructions).not.toContain('"content":"Trois"');
+    expect(live.options.history).toContain("Historique de cette conversation");
+    expect(live.options.history).toContain("Réponse un.");
+    expect(live.options.history).not.toContain("Réponse deux.");
+    expect(live.options.history).not.toContain('"content":"Trois"');
   });
 
   it("change de harnais en cours de conversation : la session suivante rejoue l’historique, comme OneApp", async () => {
@@ -1047,7 +1047,7 @@ describe("lot 3 · repartir d’ici", () => {
     const live = sessions.at(-1)!;
     expect(live.options.provider).toBe("codex");
     expect(live.options.resumeSessionId).toBeUndefined();
-    expect(live.options.instructions).toContain("Réponse un.");
+    expect(live.options.history).toContain("Réponse un.");
   });
 
   it("depuis une réponse : reprend le fil jusqu’à elle", async () => {
@@ -1356,7 +1356,7 @@ describe("lot 3 · sessions", () => {
     expect(vi.mocked(createSession).mock.calls.at(-2)?.[0].resumeSessionId).toBe("thr_1");
     const fresh = sessions.at(-1)!;
     expect(fresh.options.resumeSessionId).toBeUndefined();
-    expect(fresh.options.instructions).toContain("Réponse un.");
+    expect(fresh.options.history).toContain("Réponse un.");
     expect(fresh.session.send).toHaveBeenCalledWith("Deux", [], lastTurn(id).id);
     expect(conversation(id).sessionId).toBeUndefined();
     vi.mocked(createSession).mockImplementation(realCreate);
@@ -1375,7 +1375,7 @@ describe("lot 3 · sessions", () => {
     await vi.waitFor(() => expect(sessions).toHaveLength(3));
     const fresh = sessions[2];
     expect(fresh.options.resumeSessionId).toBeUndefined();
-    expect(fresh.options.instructions).toContain("Réponse un.");
+    expect(fresh.options.history).toContain("Réponse un.");
     await vi.waitFor(() => expect(fresh.session.send).toHaveBeenCalledWith("Deux", [], lastTurn(id).id));
     expect(lastTurn(id)).toMatchObject({ status: "running" });
     expect(lastTurn(id).error).toBeUndefined();
@@ -1631,7 +1631,7 @@ describe("passe moteur · comportements de OneApp", () => {
     expect(lastTurn(id)).toMatchObject({ status: "running", retryOf: failed.id, user: { text: "Un" } });
     expect(runtime(id).queued.map((item) => item.message.text)).toEqual(["Deux"]);
     // L’historique rejoué ne cite le message qu’une fois.
-    expect(sessions.at(-1)!.options.instructions?.match(/"content":"Un"/g)).toHaveLength(1);
+    expect(sessions.at(-1)!.options.history?.match(/"content":"Un"/g)).toHaveLength(1);
   });
 
   it("ne glisse pas dans la réponse un message avec pièces jointes : la réponse est interrompue", async () => {
@@ -1787,14 +1787,46 @@ describe("passe moteur · comportements de OneApp", () => {
     expect(conversation(second.id).autoTitle).toBe(true);
   });
 
-  it("Codex reçoit la consigne de ses outils de fichiers avant l’historique rejoué", async () => {
+  it("Codex reçoit la consigne de ses outils de fichiers, l’historique rejoué à part", async () => {
     const id = start();
     await answeredTurn(id, "Un", "Réponse un.");
     useAgents.getState().update(id, { model: "gpt-5-mini" });
     await useAgents.getState().send(id, message("Deux"));
-    const instructions = sessions.at(-1)!.options.instructions ?? "";
-    expect(instructions.indexOf("apply_patch")).toBeGreaterThan(0);
-    expect(instructions.indexOf("apply_patch")).toBeLessThan(instructions.indexOf("Historique de reprise"));
+    const { instructions, history } = sessions.at(-1)!.options;
+    expect(instructions).toContain("apply_patch");
+    expect(instructions).not.toContain("Historique de reprise");
+    expect(history).toContain("Historique de reprise");
+  });
+
+  it("OpenCode : pièce jointe, skill cité, lendemain et reprise ne changent pas un mot des consignes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 16, 12) });
+    try {
+      const origin = start({ provider: "opencode", model: "fournisseur/modele" });
+      await answeredTurn(origin, "Un", "Réponse un.");
+      // Session neuve qui rejoue l’historique, puis reprise de cette même session.
+      const { id } = await useAgents.getState().fork(origin, lastTurn(origin).id);
+      const opened = sessions.length;
+      const first = await answeredTurn(id, "Deux", "Réponse deux.");
+      first.emit({ type: "session", sessionId: "ses_1" });
+      expect(first.options.history).toContain("Réponse un.");
+      expect(first.options.instructions).toContain("réutilise un guide, un skill ou un fichier déjà lu");
+      const skill = { kind: "skill" as const, name: "revue", path: "/skills/revue/SKILL.md", id: "r1", offset: 0 };
+      await useAgents.getState().send(id, { ...message("Trois"), references: [skill] });
+      expect(sessions).toHaveLength(opened + 1);
+      expect(vi.mocked(first.session.send).mock.calls.at(-1)?.[0]).toContain("Utilise le skill $revue.");
+      first.emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+
+      vi.setSystemTime(new Date(2026, 11, 17, 12));
+      await useAgents.getState().update(id, { effort: "high" });
+      await useAgents.getState().send(id, message("Quatre"));
+      const resumed = sessions.at(-1)!;
+      expect(resumed.options.resumeSessionId).toBe("ses_1");
+      expect(resumed.options.instructions).toBe(first.options.instructions);
+      expect(resumed.options.history).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("une erreur du CLI au repos ferme aussi la session", async () => {

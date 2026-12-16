@@ -152,6 +152,8 @@ export interface SessionOptions {
   effort?: string;
   /** Consignes d’Alfred, hors du fil des messages. */
   instructions?: string;
+  /** Historique rejoué dans une session neuve, à part des consignes : à la reprise, celles-ci restent identiques. */
+  history?: string;
   resumeSessionId?: string;
   autonomy: Autonomy;
   title?: string;

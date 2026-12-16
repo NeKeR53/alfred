@@ -2,7 +2,7 @@
  * Conversations d’agents : liste, relevé de chaque tour et session vivante dans le harnais. Les sessions restent
  * ouvertes d’un message à l’autre ; changer de harnais, de modèle ou d’autonomie en rouvre une au message suivant.
  * Une session au repos depuis 10 min est fermée pour libérer son CLI ; une session qui ne peut pas être reprise est
- * remplacée par une session neuve qui reçoit l’historique dans ses consignes, comme dans OneApp.
+ * remplacée par une session neuve qui reçoit l’historique à côté de ses consignes.
  */
 import { create } from "zustand";
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
@@ -38,6 +38,7 @@ import {
   compactForStorage,
   conversationTitle,
   finalQuestion,
+  INSTRUCTIONS_SCOPE,
   InvalidConversationError,
   lastAssistantText,
   MAX_QUEUED_MESSAGES,
@@ -1113,21 +1114,19 @@ export const useAgents = create<AgentState>((set, get) => {
     await startTurn(id, queued.message, queued.id);
   };
 
-  /** Consignes de la session : celles d’Alfred, la question bloquante, et l’historique quand la session est neuve. */
-  const sessionInstructions = (
-    conversation: Conversation,
-    currentTurnId: string | undefined,
-    replay: boolean,
-    pageInstructions?: string,
-  ) => {
+  /**
+   * Consignes de la session : celles d’Alfred et la question bloquante. Elles ne portent que ce qui est stable : OpenCode
+   * redonne au modèle l’entrée entière dès qu’un mot y change, et l’agent en rejouerait les étapes. Ce qui est propre à
+   * un message part avec lui (`outgoingText`) ; l’historique rejoué part à côté (`history`).
+   */
+  const sessionInstructions = (conversation: Conversation, pageInstructions?: string) => {
     const spaceDir = useShell.getState().snapshot?.path;
     return (
       [
+        INSTRUCTIONS_SCOPE,
         pageInstructions ?? (spaceDir ? instructions(spaceDir, conversation.cwd) : ""),
         QUESTION_INSTRUCTIONS,
-        // Comme OneApp : la consigne des outils de fichiers de Codex précède l’historique rejoué.
         conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",
-        replay ? replayedHistory(conversation.turns, currentTurnId) : "",
       ]
         .filter(Boolean)
         .join("\n\n") || undefined
@@ -1136,7 +1135,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /**
    * Session vivante de la conversation. La session du harnais est reprise quand elle existe ; sinon, ou si le CLI
-   * refuse de la reprendre, une session neuve reçoit l’historique dans ses consignes, comme dans OneApp.
+   * refuse de la reprendre, une session neuve reçoit l’historique à côté de ses consignes.
    */
   const ensureSession = async (requested: Conversation, currentTurnId?: string): Promise<HarnessSession> => {
     let conversation = requested;
@@ -1208,7 +1207,8 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation: conversation.id,
         model: conversation.model,
         effort: conversation.effort,
-        instructions: sessionInstructions(conversation, currentTurnId, !resumeSessionId, pageInstructions),
+        instructions: sessionInstructions(conversation, pageInstructions),
+        history: (!resumeSessionId && replayedHistory(conversation.turns, currentTurnId)) || undefined,
         resumeSessionId,
         autonomy: conversation.autonomy,
         title: conversation.title,

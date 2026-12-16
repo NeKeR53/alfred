@@ -394,6 +394,10 @@ export function lastAssistantText(turn: Turn | undefined): string {
 /** Langage du bloc de code par lequel l’agent pose une question bloquante ; le relevé le retire et en fait une carte. */
 export const QUESTION_BLOCK_LANGUAGE = "alfred-question";
 
+/** Les consignes accompagnent chaque tour : sans ce rappel, « utilise le skill X » serait rejoué à chaque message. */
+export const INSTRUCTIONS_SCOPE =
+  "Consignes valables toute la conversation : réutilise un guide, un skill ou un fichier déjà lu, sauf s’il a changé ou quitté ton contexte.";
+
 /** Consigne du bloc de question, reprise de OneApp : une seule question, zéro à quatre choix, puis le tour s’arrête. */
 export const QUESTION_INSTRUCTIONS = `Réponds en Markdown, sans JSON. Quand une décision de l’utilisateur est indispensable pour continuer, termine ta réponse par un unique bloc de code de langage ${QUESTION_BLOCK_LANGUAGE} contenant {"question":"question précise","options":["choix court","autre choix"]} avec zéro à quatre options, puis arrête ton tour. N’utilise ce bloc que pour une vraie question bloquante.`;
 
@@ -417,7 +421,7 @@ export function finalQuestion(reply: string): string | undefined {
 }
 
 /**
- * Historique rejoué dans les consignes d’une session neuve (reprise impossible, conversation repartie d’un message) :
+ * Historique rejoué à côté des consignes d’une session neuve (reprise impossible, conversation repartie d’un message) :
  * les messages de l’utilisateur et les réponses, sans les activités ni le message du tour courant, comme dans OneApp.
  */
 export function replayedHistory(turns: readonly Turn[], currentTurnId?: string): string {

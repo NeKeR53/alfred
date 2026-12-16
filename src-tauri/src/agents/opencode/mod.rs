@@ -38,6 +38,8 @@ use crate::error::{AppError, AppResult};
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
 const PREVIOUS_RUN_WAIT: Duration = Duration::from_secs(20);
 const INSTRUCTIONS_KEY: &str = "alfred";
+/// Entrée de l’historique rejoué dans une session neuve.
+const HISTORY_KEY: &str = "alfred-history";
 
 fn typed<T: DeserializeOwned>(value: &str) -> AppResult<T> {
     serde_json::from_value(Value::from(value)).map_err(|_| AppError::new("Identifiant OpenCode invalide."))
@@ -553,9 +555,12 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             created["data"]["id"].as_str().ok_or_else(unavailable)?.to_owned()
         }
     };
-    if let Some(instructions) = &options.instructions {
+    // Deux entrées : OpenCode redonne au modèle une entrée entière dès qu’un mot y change, et se tait si elle est
+    // identique. L’historique ne part qu’à la création ; à la reprise, son entrée reste en place.
+    for (key, value) in [(INSTRUCTIONS_KEY, &options.instructions), (HISTORY_KEY, &options.history)] {
+        let Some(value) = value else { continue };
         let session: types::SessionId = typed(&id)?;
-        api.experimental_session_instructions_entry_put(&session, &typed(INSTRUCTIONS_KEY)?, &body(json!({ "value": instructions }))?)
+        api.experimental_session_instructions_entry_put(&session, &typed(key)?, &body(json!({ "value": value }))?)
             .await
             .map_err(api_error)?;
     }
