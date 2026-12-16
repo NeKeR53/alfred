@@ -21,6 +21,9 @@ use crate::state::AppState;
 
 pub const MAX_SESSIONS: usize = 32;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
+/// Consignes et historique rejoué donnés par l’interface. Garde-fou sur ce que le modèle relit à chaque tour : aucun
+/// harnais ne les reçoit par sa ligne de commande (fichier pour Claude Code, protocole pour Codex et OpenCode).
+/// L’interface borne l’historique à cette taille (`MAX_INSTRUCTIONS_BYTES` de `src/features/agent/model.ts`).
 const MAX_INSTRUCTIONS_BYTES: usize = 200_000;
 const MAX_FILES: usize = 64;
 
@@ -134,6 +137,22 @@ pub struct StartOptions {
     pub work_dirs: Vec<String>,
 }
 
+/// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
+/// l’ancienne se reprend encore : ses consignes sont remises.
+struct PreviousInstructions {
+    path: PathBuf,
+    text: Option<String>,
+}
+
+impl PreviousInstructions {
+    fn restore(self) {
+        let _ = match self.text {
+            Some(text) => std::fs::write(&self.path, text),
+            None => std::fs::remove_file(&self.path),
+        };
+    }
+}
+
 impl StartOptions {
     fn validate(&mut self) -> AppResult<()> {
         if !Path::new(&self.cwd).is_dir() {
@@ -187,15 +206,16 @@ impl StartOptions {
 
     /// Les consignes se fixent une seule fois, au début de la session. OpenCode et Codex les gardent ; Claude Code les
     /// demande à chaque lancement : Alfred garde celles du début, historique rejoué compris, et les lui redonne telles
-    /// quelles à la reprise.
-    fn keep_first_instructions(&mut self, state: &AppState) -> AppResult<()> {
-        let (Some(conversation), false) = (&self.conversation, self.one_shot) else { return Ok(()) };
+    /// quelles à la reprise. Rend celles d’avant, à remettre si la session ne s’ouvre pas.
+    fn keep_first_instructions(&mut self, state: &AppState) -> AppResult<Option<PreviousInstructions>> {
+        let (Some(conversation), false) = (&self.conversation, self.one_shot) else { return Ok(None) };
         let path = first_instructions_file(state, conversation)?;
+        let previous = PreviousInstructions { text: std::fs::read_to_string(&path).ok(), path: path.clone() };
         if self.resume_session_id.is_some() {
             match std::fs::read_to_string(&path) {
                 Ok(first) => {
                     self.instructions = Some(first);
-                    return Ok(());
+                    return Ok(None);
                 }
                 // Conversation commencée avant ce fichier : les consignes du jour deviennent les siennes.
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -213,7 +233,7 @@ impl StartOptions {
                 let _ = std::fs::remove_file(&path);
             }
         }
-        Ok(())
+        Ok(Some(previous))
     }
 
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
@@ -605,14 +625,15 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     apply_scope(state, &mut options, scope.as_ref());
     options.merge_history(provider);
     options.add_skills();
-    if provider == Provider::Claude {
-        options.keep_first_instructions(state)?;
-    }
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
     }
     let program = super::resolve_program(provider.program()).ok_or_else(|| super::missing(provider))?;
     let port = state.server()?.port;
+    let previous_instructions = match provider {
+        Provider::Claude => options.keep_first_instructions(state)?,
+        _ => None,
+    };
     let token = options.conversation.as_ref().map(|conversation| {
         let token = uuid::Uuid::new_v4().simple().to_string();
         if let Ok(mut tokens) = state.agent_tokens.lock() {
@@ -643,6 +664,9 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         Ok(driver) => driver,
         Err(error) => {
             let _ = std::fs::remove_file(prompt_file(state, &handle));
+            if let Some(previous) = previous_instructions {
+                previous.restore();
+            }
             if let (Some(token), Ok(mut tokens)) = (&token, state.agent_tokens.lock()) {
                 tokens.remove(token);
             }
@@ -959,6 +983,26 @@ mod tests {
         forget_first_instructions(&state, "c1");
         assert_eq!(launch("Du jour", Some("s2")), "Du jour", "conversation d’avant ce fichier");
         assert_eq!(launch("Modifiées", Some("s2")), "Du jour");
+    }
+
+    /// Une session neuve qui ne s’ouvre pas laisse l’ancienne reprendre avec ses consignes à elle, sans l’historique
+    /// préparé pour la neuve.
+    #[test]
+    fn a_session_that_does_not_open_gives_the_first_instructions_back() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let options = |text: &str, resume: Option<&str>| StartOptions {
+            conversation: Some("c1".into()),
+            instructions: Some(text.into()),
+            resume_session_id: resume.map(str::to_string),
+            ..StartOptions::default()
+        };
+        let path = first_instructions_file(&state, "c1").unwrap();
+        options("Neuves", None).keep_first_instructions(&state).unwrap().unwrap().restore();
+        assert!(!path.exists());
+        options("Début", None).keep_first_instructions(&state).unwrap();
+        options("Début\n\nHistorique", None).keep_first_instructions(&state).unwrap().unwrap().restore();
+        assert!(options("Du jour", Some("s1")).keep_first_instructions(&state).unwrap().is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "Début");
     }
 
     #[test]

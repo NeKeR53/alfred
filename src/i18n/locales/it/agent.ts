@@ -95,6 +95,12 @@ export const agent: typeof reference = {
     systemDone: (title: string) => `${title}: fatto`,
     analysisTitle: "Analisi / output dello strumento",
     sendStopped: "L’invio è stato fermato durante l’apertura della sessione.",
+    resumeFailedTitle: "Ripresa impossibile",
+    resumeFailed: (agent: string, reason: string) =>
+      `Non è stato possibile riprendere la sessione ${agent} precedente${reason ? `: ${reason}` : "."}\nÈ stata aperta una nuova sessione con la cronologia di questa conversazione.`,
+    historyShortenedTitle: "Cronologia accorciata",
+    historyShortened:
+      "Questa conversazione è troppo lunga per essere inviata di nuovo per intero. La nuova sessione ha ricevuto solo gli scambi più recenti.",
     queueFull: (max: number) => `La coda contiene già ${max} messaggi.`,
     messageGone: "Questo messaggio non esiste più.",
     forkTitle: (title: string) => `${title} · ripresa`,

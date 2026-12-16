@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
-import type { UserMessage } from "./model";
+import { MAX_INSTRUCTIONS_BYTES, outgoingText, type UserMessage, utf8Length } from "./model";
 import {
   checkAgentSilence,
   flushAgentUpdates,
@@ -1381,6 +1381,96 @@ describe("lot 3 · sessions", () => {
     expect(lastTurn(id).error).toBeUndefined();
   });
 
+  const notices = (id: string) =>
+    lastTurn(id).items.flatMap((item) => (item.kind === "activity" ? [[item.title, item.content]] : []));
+
+  it("dit dans le fil qu’une reprise refusée a ouvert une session neuve, sans le redire au modèle", async () => {
+    const id = start();
+    const first = await answeredTurn(id, "Un", "Réponse un.");
+    first.emit({ type: "session", sessionId: "thr_1" });
+    useAgents.getState().update(id, { model: "gpt-5-mini" });
+    vi.mocked(createSession).mockRejectedValueOnce(new Error("thread introuvable"));
+    await useAgents.getState().send(id, message("Deux"));
+    expect(notices(id)).toEqual([["Reprise impossible", expect.stringContaining("thread introuvable")]]);
+    expect(lastTurn(id)).toMatchObject({ status: "running", delivery: "sending" });
+    expect(sessions.at(-1)!.session.send).toHaveBeenCalledWith("Deux", [], lastTurn(id).id);
+    sessions.at(-1)!.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    const { id: forkId } = await useAgents.getState().fork(id, lastTurn(id).id);
+    await useAgents.getState().send(forkId, message("Trois"));
+    expect(sessions.at(-1)!.options.history).toContain('"content":"Deux"');
+    expect(sessions.at(-1)!.options.history).not.toContain("Reprise impossible");
+    expect(notices(forkId)).toEqual([]);
+  });
+
+  it("Claude Code : la reprise refusée au premier message se dit aussi dans le fil", async () => {
+    const id = start({ provider: "claude", model: "opus" });
+    const first = await answeredTurn(id, "Un", "Réponse un.");
+    first.emit({ type: "session", sessionId: "sess_1" });
+    useAgents.getState().update(id, { model: "sonnet" });
+    await useAgents.getState().send(id, message("Deux"));
+    sessions.at(-1)!.emit({ type: "error", message: "No conversation found with session ID" });
+    sessions.at(-1)!.emit({ type: "status", status: "closed" });
+    await vi.waitFor(() => expect(sessions.at(-1)!.session.send).toHaveBeenCalled());
+    await vi.waitFor(() => expect(sessions).toHaveLength(3));
+    expect(notices(id)).toEqual([["Reprise impossible", expect.stringContaining("No conversation found")]]);
+    expect(conversation(id).sessionId).toBeUndefined();
+  });
+
+  it("garde la session du harnais quand la session neuve ne s’ouvre pas non plus", async () => {
+    for (const provider of ["codex", "claude"] as const) {
+      const id = start({ provider });
+      const first = await answeredTurn(id, "Un", "Réponse un.");
+      first.emit({ type: "session", sessionId: "s_1" });
+      useAgents.getState().update(id, { effort: "high" });
+      const opened = sessions.length;
+      if (provider === "codex") vi.mocked(createSession).mockRejectedValueOnce(new Error("CLI occupé"));
+      else {
+        await useAgents.getState().send(id, message("Deux"));
+        expect(sessions).toHaveLength(opened + 1);
+      }
+      vi.mocked(createSession).mockRejectedValueOnce(new Error("CLI absent"));
+      if (provider === "codex") await useAgents.getState().send(id, message("Deux"));
+      else sessions.at(-1)!.emit({ type: "status", status: "closed" });
+      await vi.waitFor(() => expect(lastTurn(id)).toMatchObject({ status: "error", error: "CLI absent" }));
+      expect(conversation(id).sessionId).toBe("s_1");
+      expect(notices(id)).toEqual([]);
+      await useAgents.getState().retry(id);
+      expect(sessions.at(-1)!.options.resumeSessionId).toBe("s_1");
+    }
+  });
+
+  it("une longue conversation repart : historique borné avec ses consignes, et le fil le dit", async () => {
+    const id = start();
+    await answeredTurn(id, "Ancien", "é".repeat(90_000));
+    await answeredTurn(id, "Récent", "è".repeat(60_000));
+    const expectBounded = (target: string) => {
+      const { instructions, history } = sessions.at(-1)!.options;
+      expect(utf8Length(instructions ?? "") + utf8Length(history ?? "")).toBeLessThanOrEqual(MAX_INSTRUCTIONS_BYTES);
+      expect(history).toContain('"content":"Récent"');
+      expect(history).not.toContain('"content":"Ancien"');
+      expect(notices(target).at(-1)?.[0]).toBe("Historique raccourci");
+    };
+    // « Repartir d’ici ».
+    const { id: forkId } = await useAgents.getState().fork(id, lastTurn(id).id);
+    await useAgents.getState().send(forkId, message("Suite"));
+    expectBounded(forkId);
+    expect(notices(forkId)).toHaveLength(1);
+    // Autre harnais.
+    useAgents.getState().update(id, { provider: "opencode", model: "a/b" });
+    await useAgents.getState().send(id, message("Suite"));
+    expectBounded(id);
+    // Reprise refusée : les deux informations.
+    sessions.at(-1)!.emit({ type: "session", sessionId: "ses_1" });
+    sessions.at(-1)!.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    useAgents.getState().update(id, { effort: "high" });
+    vi.mocked(createSession).mockRejectedValueOnce(new Error("introuvable"));
+    await useAgents.getState().send(id, message("Encore"));
+    expectBounded(id);
+    expect(notices(id).map(([title]) => title)).toEqual(["Reprise impossible", "Historique raccourci"]);
+  });
+
   it("libère le CLI d’une conversation au repos depuis 10 min, puis le rouvre au message suivant", async () => {
     const id = start();
     const first = await answeredTurn(id, "Un", "Réponse un.");
@@ -1634,16 +1724,29 @@ describe("passe moteur · comportements de OneApp", () => {
     expect(sessions.at(-1)!.options.history?.match(/"content":"Un"/g)).toHaveLength(1);
   });
 
-  it("ne glisse pas dans la réponse un message avec pièces jointes : la réponse est interrompue", async () => {
+  it("Codex : un message avec fichier, collage et référence se glisse dans la réponse, une seule fois", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));
     sessions[0].emit({ type: "status", status: "responding" });
-    await useAgents
-      .getState()
-      .send(id, { text: "Regarde", attachments: [{ path: "/a.png", name: "a.png" }], contexts: [] }, { now: true });
-    expect(sessions[0].session.steer).not.toHaveBeenCalled();
-    expect(sessions[0].session.cancel).toHaveBeenCalled();
-    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Regarde"));
+    const file = { path: "/a.png", name: "a.png" };
+    const full: UserMessage = {
+      text: "Regarde",
+      attachments: [file],
+      contexts: [{ id: "p", title: "Texte collé 1", text: "collage" }],
+      references: [{ kind: "file", name: "b.ts", path: "/w/b.ts" }],
+    };
+    await useAgents.getState().send(id, full, { now: true });
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(sessions[0].session.steer).toHaveBeenCalledTimes(1);
+    const [text, files, clientId] = sessions[0].session.steer.mock.calls[0];
+    expect(text).toBe(outgoingText(full));
+    // Le fichier joint part à côté du texte, qui ne le cite pas en double.
+    expect(text).not.toContain("/a.png");
+    expect(files).toEqual([file]);
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Regarde"]);
+    expect(lastTurn(id)).toMatchObject({ id: clientId, status: "running", user: full });
+    expect(runtime(id).queued).toEqual([]);
   });
 
   it("ne glisse pas un message pendant une demande d’accord", async () => {

@@ -41,7 +41,9 @@ import {
   INSTRUCTIONS_SCOPE,
   InvalidConversationError,
   lastAssistantText,
+  MAX_INSTRUCTIONS_BYTES,
   MAX_QUEUED_MESSAGES,
+  noticeItem,
   outgoingText,
   plainText,
   preparedMessage,
@@ -51,6 +53,7 @@ import {
   type Turn,
   type TurnItem,
   type UserMessage,
+  utf8Length,
   validateConversation,
   validateHeaders,
 } from "./model";
@@ -748,16 +751,15 @@ export const useAgents = create<AgentState>((set, get) => {
   });
 
   /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
-  const restartFresh = async (id: string) => {
+  const restartFresh = async (id: string, refusal: string) => {
     await dropSession(id);
-    patchConversation(id, (conversation) => ({ ...conversation, sessionId: undefined }));
     const conversation = current(id);
     const turn = conversation?.turns.at(-1);
     if (!conversation || turn?.status !== "running") return;
     // Le message repart dans une session neuve : il n’est plus reçu tant qu’elle n’en a pas accusé réception.
     patchTurn(id, (latest) => ({ ...latest, delivery: "sending" }));
     try {
-      const session = await ensureSession(conversation, turn.id);
+      const session = await ensureSession(conversation, turn.id, refusal);
       await session.send(outgoingText(turn.user), turn.user.attachments, turn.id);
     } catch (error) {
       failDelivery(id, turn.id, error);
@@ -849,7 +851,7 @@ export const useAgents = create<AgentState>((set, get) => {
           !turn.items.length &&
           (event.status === "closed" || pendingResume.errors.length)
         ) {
-          void restartFresh(id);
+          void restartFresh(id, pendingResume.errors.at(-1) ?? "");
           return;
         }
       }
@@ -1020,19 +1022,11 @@ export const useAgents = create<AgentState>((set, get) => {
       return;
     }
     const state = get().runtime[id];
-    // Comme OneApp : seul un message de texte se glisse dans une réponse qui s’écrit ; des pièces jointes, des
-    // collages ou des références (contexte de session dans OneApp) font interrompre la réponse.
-    // Claude Code reçoit pièces jointes et contextes comme du texte (des chemins) : tout message peut orienter sa réponse.
-    // OpenCode reçoit les pièces jointes par leur adresse, dans le message orienté comme dans un envoi.
-    const provider = current(id)?.provider;
-    const plain =
-      provider === "claude" ||
-      provider === "opencode" ||
-      (!queued.message.attachments.length && !queued.message.contexts.length && !queued.message.references?.length);
+    // Comme OneApp : tout message se glisse dans une réponse qui s’écrit. Ses collages et ses références partent dans
+    // son texte, ses pièces jointes à côté, comme dans un envoi, quel que soit le harnais.
     if (
       running &&
       live?.steer &&
-      plain &&
       state?.status === "responding" &&
       !state.approvals.length &&
       !state.questions.length &&
@@ -1133,11 +1127,25 @@ export const useAgents = create<AgentState>((set, get) => {
     );
   };
 
+  /** Inscrit un avis d’Alfred dans le tour `turnId`. */
+  const addNotice = (id: string, turnId: string | undefined, title: string, content: string) =>
+    patchConversation(id, (conversation) => ({
+      ...conversation,
+      turns: conversation.turns.map((turn) =>
+        turn.id === turnId ? { ...turn, items: [...turn.items, noticeItem(title, content)] } : turn,
+      ),
+    }));
+
   /**
    * Session vivante de la conversation. La session du harnais est reprise quand elle existe ; sinon, ou si le CLI
-   * refuse de la reprendre, une session neuve reçoit l’historique à côté de ses consignes.
+   * refuse de la reprendre, une session neuve reçoit l’historique à côté de ses consignes, et le fil le dit. `refusal` :
+   * motif d’une reprise que le CLI vient de refuser (Claude Code, au premier message) ; elle n’est pas retentée.
    */
-  const ensureSession = async (requested: Conversation, currentTurnId?: string): Promise<HarnessSession> => {
+  const ensureSession = async (
+    requested: Conversation,
+    currentTurnId?: string,
+    refusal?: string,
+  ): Promise<HarnessSession> => {
     let conversation = requested;
     await closings.get(conversation.id);
     const live = sessions.get(conversation.id);
@@ -1198,7 +1206,8 @@ export const useAgents = create<AgentState>((set, get) => {
       pageInstructions = guide?.instructions ?? undefined;
     }
     const shell = useShell.getState();
-    const open = (resumeSessionId: string | undefined) =>
+    const sessionText = sessionInstructions(conversation, pageInstructions);
+    const open = (resumeSessionId: string | undefined, history?: string) =>
       createSession({
         provider: conversation.provider,
         cwd: conversation.cwd,
@@ -1207,15 +1216,17 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation: conversation.id,
         model: conversation.model,
         effort: conversation.effort,
-        instructions: sessionInstructions(conversation, pageInstructions),
-        history: (!resumeSessionId && replayedHistory(conversation.turns, currentTurnId)) || undefined,
+        instructions: sessionText,
+        history: history || undefined,
         resumeSessionId,
         autonomy: conversation.autonomy,
         title: conversation.title,
         onEvent: onEvent(conversation.id, generation),
       });
-    let session: HarnessSession;
-    if (conversation.sessionId) {
+    let session: HarnessSession | undefined;
+    let refused = refusal;
+    let shortened = false;
+    if (conversation.sessionId && refused === undefined) {
       try {
         session = await open(conversation.sessionId);
         // Codex et OpenCode refusent une reprise dès l’ouverture ; Claude Code ne la refuse qu’au premier message.
@@ -1224,10 +1235,19 @@ export const useAgents = create<AgentState>((set, get) => {
         // Réglage refusé (modèle disparu) : une session neuve buterait sur le même refus.
         if ((error as { detail?: { kind?: string } } | undefined)?.detail?.kind === "settings") throw error;
         // Session du harnais introuvable ou refusée : une session neuve repart de l’historique.
-        patchConversation(conversation.id, (latest) => ({ ...latest, sessionId: undefined }));
-        session = await open(undefined);
+        refused = message(error);
       }
-    } else session = await open(undefined);
+    }
+    if (!session) {
+      // L’historique prend la place que laissent les consignes : une longue conversation repart toujours.
+      const replayed = replayedHistory(
+        conversation.turns,
+        currentTurnId,
+        MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""),
+      );
+      shortened = replayed.shortened;
+      session = await open(undefined, replayed.text);
+    }
     // Arrêtée ou remplacée pendant l’ouverture (« Arrêter », autre envoi) : ses événements seraient tous ignorés, et le
     // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
     if (generations.get(conversation.id) !== generation) {
@@ -1235,6 +1255,21 @@ export const useAgents = create<AgentState>((set, get) => {
       throw new Error(messages().agent.store.sendStopped);
     }
     sessions.set(conversation.id, { session, signature: wanted });
+    const t = messages().agent.store;
+    if (refused !== undefined) {
+      // L’ancienne session n’est oubliée qu’une fois la neuve ouverte ; un harnais a pu déjà donner le nouvel identifiant.
+      const old = conversation.sessionId;
+      patchConversation(conversation.id, (latest) =>
+        latest.sessionId === old ? { ...latest, sessionId: undefined } : latest,
+      );
+      addNotice(
+        conversation.id,
+        currentTurnId,
+        t.resumeFailedTitle,
+        t.resumeFailed(PROVIDER_LABEL[conversation.provider], refused),
+      );
+    }
+    if (shortened) addNotice(conversation.id, currentTurnId, t.historyShortenedTitle, t.historyShortened);
     return session;
   };
 

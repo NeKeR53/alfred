@@ -95,6 +95,12 @@ export const agent = {
     systemDone: (title: string) => `${title} : c’est fait`,
     analysisTitle: "Analyse / sortie d’outil",
     sendStopped: "L’envoi a été arrêté pendant l’ouverture de la session.",
+    resumeFailedTitle: "Reprise impossible",
+    resumeFailed: (agent: string, reason: string) =>
+      `La session ${agent} précédente n’a pas pu être reprise${reason ? ` : ${reason}` : "."}\nUne nouvelle session a été ouverte avec l’historique de cette conversation.`,
+    historyShortenedTitle: "Historique raccourci",
+    historyShortened:
+      "Cette conversation est trop longue pour être renvoyée en entier. La nouvelle session n’a reçu que les échanges les plus récents.",
     queueFull: (max: number) => `La file contient déjà ${max} messages.`,
     messageGone: "Ce message n’existe plus.",
     forkTitle: (title: string) => `${title} · reprise`,

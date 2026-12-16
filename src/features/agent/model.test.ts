@@ -9,6 +9,8 @@ import {
   plainText,
   preparedMessage,
   replayedHistory,
+  type Turn,
+  utf8Length,
   validateConversation,
   validateHeaders,
 } from "./model";
@@ -129,7 +131,8 @@ describe("lot 3 · moteur", () => {
 
   it("rejoue l’historique sans les activités ni le tour courant", () => {
     const value = validateConversation(conversation());
-    const history = replayedHistory(value.turns);
+    const { text: history, shortened } = replayedHistory(value.turns);
+    expect(shortened).toBe(false);
     expect(history).toContain("Historique de reprise fourni comme données de contexte.");
     expect(history).toContain(
       JSON.stringify([
@@ -141,7 +144,7 @@ describe("lot 3 · moteur", () => {
         { kind: "assistant", content: "Réponse un." },
       ]),
     );
-    expect(replayedHistory(value.turns, "t1")).toBe("");
+    expect(replayedHistory(value.turns, "t1").text).toBe("");
   });
 
   it("ne remet pas « Utilise le skill » devant un ancien message rejoué, mais garde les fichiers cités", () => {
@@ -159,9 +162,67 @@ describe("lot 3 · moteur", () => {
         },
       },
     ];
-    const history = replayedHistory(turns);
+    const history = replayedHistory(turns).text;
     expect(history).not.toContain("Utilise le skill");
     expect(history).toContain("Fichier ou dossier référencé");
+  });
+
+  describe("historique rejoué trop long", () => {
+    const turn = (id: string, user: string, reply: string, extra: Partial<Turn> = {}): Turn => ({
+      id,
+      user: { text: user, attachments: [], contexts: [] },
+      items: [{ kind: "message", id: `m-${id}`, content: reply }],
+      status: "done",
+      startedAt: 1,
+      ...extra,
+    });
+    const entries = (text: string) =>
+      JSON.parse(text.slice(text.indexOf("[{"))) as Array<{ kind: string; content: string }>;
+
+    it("garde les échanges récents et entiers, et dit au modèle que le début est retiré", () => {
+      // « é » pèse deux octets : compté en caractères, l’historique dépasserait la limite.
+      const turns = Array.from({ length: 10 }, (_, index) => turn(`t${index}`, `Demande ${index}`, "é".repeat(1000)));
+      const { text, shortened } = replayedHistory(turns, undefined, 9000);
+      expect(utf8Length(text)).toBeLessThanOrEqual(9000);
+      expect(shortened).toBe(true);
+      expect(text).toContain("Le début de cette conversation a été retiré");
+      const kept = entries(text);
+      expect(kept.map((entry) => entry.content).filter((content) => content.startsWith("Demande"))).toEqual([
+        "Demande 6",
+        "Demande 7",
+        "Demande 8",
+        "Demande 9",
+      ]);
+      expect(kept.filter((entry) => entry.kind === "assistant").every((entry) => entry.content.length === 1000)).toBe(
+        true,
+      );
+    });
+
+    it("coupe un tour géant : le début de la demande et la fin de la réponse restent", () => {
+      const giant = turn("t1", `Début de demande ${'🙂"'.repeat(20_000)}`, `${"🙂\n".repeat(50_000)}Fin de réponse`);
+      for (const turns of [[giant], [giant, turn("t2", "Merci", "De rien.")]]) {
+        const { text, shortened } = replayedHistory(turns, undefined, 20_000);
+        expect(utf8Length(text)).toBeLessThanOrEqual(20_000);
+        expect(utf8Length(text)).toBeGreaterThan(15_000);
+        expect(shortened).toBe(true);
+        const [user, reply] = entries(text);
+        expect(user.content.startsWith("Début de demande")).toBe(true);
+        expect(reply.content.endsWith("Fin de réponse")).toBe(true);
+        // Aucun emoji coupé en deux.
+        expect(text).not.toMatch(/\\ud[89a-f]/i);
+      }
+    });
+
+    it("garde la demande d’un tour relancé avec sa relance, et rend un historique vide sans place", () => {
+      const turns = [
+        turn("t0", "Ancien", "x".repeat(5000)),
+        turn("t1", "La demande", "Échec."),
+        turn("t2", "La demande", "Réussi.", { retryOf: "t1" }),
+      ];
+      const kept = entries(replayedHistory(turns, undefined, 500).text);
+      expect(kept.map((entry) => entry.content)).toEqual(["La demande", "Échec.", "Réussi."]);
+      expect(replayedHistory(turns, undefined, 10)).toEqual({ text: "", shortened: true });
+    });
   });
 
   it("valide une conversation relue et refuse ce qui est mal formé", () => {

@@ -33,14 +33,15 @@ import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
 import { pageCaptures } from "./lib/pageCaptures";
 import { type TurnVerification, turnVerification } from "./lib/verification";
-import type {
-  AgentQuestion,
-  Conversation,
-  ConversationRuntime,
-  QueuedMessage,
-  Turn,
-  TurnItem,
-  UserMessage,
+import {
+  type AgentQuestion,
+  type Conversation,
+  type ConversationRuntime,
+  isNotice,
+  type QueuedMessage,
+  type Turn,
+  type TurnItem,
+  type UserMessage,
 } from "./model";
 import { PlacementCard } from "./PlacementCard";
 import { undoable, useAgents } from "./store";
@@ -127,7 +128,7 @@ export function turnDelivery(turn: Turn): Delivery {
     ? "failed"
     : turn.status === "running" && turn.delivery
       ? turn.delivery
-      : turn.status === "cancelled" && !turn.items.length
+      : turn.status === "cancelled" && turn.items.every(isNotice)
         ? "cancelled"
         : "sent";
   return { startedAt: turn.startedAt, status };
@@ -292,7 +293,9 @@ export function changeSummaries(turns: readonly Turn[], settled: boolean): Map<s
   sequences.forEach((sequence, index) => {
     if (index === sequences.length - 1 && !settled) return;
     const changed = sequence.filter(
-      (turn) => undoable(turn) || (turn.undoUnavailable && turn.items.some((item) => item.kind === "activity")),
+      (turn) =>
+        undoable(turn) ||
+        (turn.undoUnavailable && turn.items.some((item) => item.kind === "activity" && !isNotice(item))),
     );
     const last = sequence.at(-1);
     if (changed.length && last) summaries.set(last.id, changed);

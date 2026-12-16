@@ -92,6 +92,12 @@ export const agent: typeof reference = {
     systemDone: (title: string) => `${title}: it is done`,
     analysisTitle: "Analysis / tool output",
     sendStopped: "Sending was stopped while the session was opening.",
+    resumeFailedTitle: "Could not resume",
+    resumeFailed: (agent: string, reason: string) =>
+      `The previous ${agent} session could not be resumed${reason ? `: ${reason}` : "."}\nA new session was opened with the history of this conversation.`,
+    historyShortenedTitle: "History shortened",
+    historyShortened:
+      "This conversation is too long to be sent again in full. The new session only received the most recent exchanges.",
     queueFull: (max: number) => `The queue already holds ${max} messages.`,
     messageGone: "This message no longer exists.",
     forkTitle: (title: string) => `${title} · continued`,

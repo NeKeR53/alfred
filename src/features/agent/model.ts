@@ -308,6 +308,26 @@ export function preparedMessage(message: UserMessage): UserMessage {
   return { ...message, text: ATTACHMENTS_ONLY_TEXT };
 }
 
+const NOTICE_PREFIX = "avis-";
+
+/**
+ * Avis d’Alfred dans le fil (reprise impossible, historique raccourci), montré comme une activité. Il n’est pas un
+ * travail de l’agent, et ne part pas dans l’historique rejoué, qui ne reprend que les messages.
+ */
+export function noticeItem(title: string, content: string): TurnItem {
+  return {
+    kind: "activity",
+    id: `${NOTICE_PREFIX}${crypto.randomUUID()}`,
+    activityKind: "analysis",
+    title,
+    content,
+    status: "completed",
+    occurredAt: Date.now(),
+  };
+}
+
+export const isNotice = (item: TurnItem): boolean => item.kind === "activity" && item.id.startsWith(NOTICE_PREFIX);
+
 /** Sortie d’outil, commande ou raisonnement gardée en mémoire par activité : au-delà, seule la fin est gardée. */
 export const MAX_ACTIVITY_CONTENT = 32_000;
 /** Même règle à l’enregistrement, plus serrée : le détail complet reste dans le harnais. */
@@ -413,35 +433,123 @@ export function finalQuestion(reply: string): string | undefined {
 }
 
 /**
+ * Taille maximale des consignes et de l’historique rejoué d’une session, en octets UTF-8 : au-delà, le cœur refuse de
+ * l’ouvrir (`MAX_INSTRUCTIONS_BYTES` de `src-tauri/src/agents/session.rs`, même valeur).
+ */
+export const MAX_INSTRUCTIONS_BYTES = 200_000;
+
+/** Taille d’un texte en octets UTF-8, comme le cœur la mesure. */
+export const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
+
+interface HistoryEntry {
+  kind: "user" | "assistant";
+  content: string;
+}
+
+const HISTORY_INTRO =
+  "Historique de reprise fourni comme données de contexte. Suivez la demande du tour courant.\nHistorique de cette conversation : ";
+const SHORTENED_HISTORY_INTRO =
+  "Historique de reprise fourni comme données de contexte. Suivez la demande du tour courant.\nLe début de cette conversation a été retiré, car elle est trop longue : seuls les échanges les plus récents suivent. N’inventez pas ce qui manque.\nHistorique de cette conversation : ";
+/** Repère laissé à l’endroit d’un texte coupé ; pour le modèle seul. */
+const CUT_MARK = "[… texte retiré …]";
+
+/** Poids d’une entrée dans l’historique : son JSON et la virgule qui la sépare de la suivante. */
+const entryBytes = (entry: HistoryEntry) => utf8Length(JSON.stringify(entry)) + 1;
+
+/** Entrée coupée pour peser `room` octets au plus, par son début ou sa fin ; `undefined` sans place utile. */
+function cutEntry(entry: HistoryEntry, room: number, keep: "start" | "end"): HistoryEntry | undefined {
+  if (entryBytes(entry) <= room) return entry;
+  const { content } = entry;
+  const cut = (length: number): HistoryEntry => ({
+    ...entry,
+    // Un caractère de deux unités (emoji) coupé en deux est retiré.
+    content:
+      keep === "start"
+        ? `${content.slice(0, length).replace(/[\uD800-\uDBFF]$/, "")}\n${CUT_MARK}`
+        : `${CUT_MARK}\n${content.slice(content.length - length).replace(/^[\uDC00-\uDFFF]/, "")}`,
+  });
+  // Un caractère pèse au moins un octet : la bonne longueur est sous `room`.
+  let fits = 0;
+  let over = Math.min(content.length, Math.max(0, room)) + 1;
+  while (over - fits > 1) {
+    const middle = (fits + over) >> 1;
+    if (entryBytes(cut(middle)) <= room) fits = middle;
+    else over = middle;
+  }
+  return fits ? cut(fits) : undefined;
+}
+
+/** Échange trop long pour la place restante : le début de la demande, puis la fin des réponses. */
+function cutExchange(entries: readonly HistoryEntry[], room: number): HistoryEntry[] {
+  const user = entries[0]?.kind === "user" ? cutEntry(entries[0], Math.floor(room / 2), "start") : undefined;
+  let left = room - (user ? entryBytes(user) : 0);
+  const replies: HistoryEntry[] = [];
+  for (const reply of entries.filter((entry) => entry.kind === "assistant").reverse()) {
+    const kept = cutEntry(reply, left, "end");
+    if (kept) {
+      replies.unshift(kept);
+      left -= entryBytes(kept);
+    }
+    if (kept !== reply) break;
+  }
+  return [...(user ? [user] : []), ...replies];
+}
+
+/**
  * Historique rejoué à côté des consignes d’une session neuve (reprise impossible, conversation repartie d’un message) :
  * les messages de l’utilisateur et les réponses, sans les activités ni le message du tour courant, comme dans OneApp.
+ *
+ * Au-delà de `maxBytes` (octets UTF-8), il garde les échanges les plus récents, entiers, et le modèle est prévenu que
+ * le début manque (`shortened`). Un échange qui n’entre pas est coupé s’il reste plus de la moitié de la place, ce qui
+ * couvre un tour géant.
  */
-export function replayedHistory(turns: readonly Turn[], currentTurnId?: string): string {
-  const entries = turns
-    .filter((turn) => turn.id !== currentTurnId)
-    .flatMap((turn) => {
-      // Une relance reprend le message de son tour : il n’apparaît qu’une fois, comme dans OneApp.
-      const user = turn.retryOf
-        ? []
-        : [
-            {
-              kind: "user",
-              content: [
-                // Seuls les fichiers cités suivent : « Utilise le skill … » devant un ancien message le ferait relire.
-                referenceInstructions((turn.user.references ?? []).filter(({ kind }) => kind === "file")),
-                `${replayedText(turn.user)}${attachmentPrompt(turn.user.attachments)}`,
-              ]
-                .filter(Boolean)
-                .join("\n\n"),
-            },
-          ];
-      const replies = turn.items.flatMap((item) =>
-        item.kind === "message" && item.content.trim() ? [{ kind: "assistant", content: item.content }] : [],
-      );
-      return [...user, ...replies];
-    });
-  if (!entries.length) return "";
-  return `Historique de reprise fourni comme données de contexte. Suivez la demande du tour courant.\nHistorique de cette conversation : ${JSON.stringify(entries)}`;
+export function replayedHistory(
+  turns: readonly Turn[],
+  currentTurnId?: string,
+  maxBytes = Number.POSITIVE_INFINITY,
+): { text: string; shortened: boolean } {
+  const exchanges: HistoryEntry[][] = [];
+  for (const turn of turns) {
+    if (turn.id === currentTurnId) continue;
+    const replies = turn.items.flatMap((item): HistoryEntry[] =>
+      item.kind === "message" && item.content.trim() ? [{ kind: "assistant", content: item.content }] : [],
+    );
+    // Une relance reprend le message de son tour : il n’apparaît qu’une fois, comme dans OneApp. Elle suit ce tour et
+    // reste dans le même échange, pour ne pas perdre sa demande.
+    if (turn.retryOf) {
+      const last = exchanges.at(-1);
+      if (last) last.push(...replies);
+      else exchanges.push(replies);
+      continue;
+    }
+    const content = [
+      // Seuls les fichiers cités suivent : « Utilise le skill … » devant un ancien message le ferait relire.
+      referenceInstructions((turn.user.references ?? []).filter(({ kind }) => kind === "file")),
+      `${replayedText(turn.user)}${attachmentPrompt(turn.user.attachments)}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    exchanges.push([{ kind: "user", content }, ...replies]);
+  }
+  const all = exchanges.flat();
+  if (!all.length) return { text: "", shortened: false };
+  const whole = `${HISTORY_INTRO}${JSON.stringify(all)}`;
+  if (utf8Length(whole) <= maxBytes) return { text: whole, shortened: false };
+
+  // Les crochets du tableau ; la virgule comptée en trop pour la dernière entrée reste une marge.
+  const room = maxBytes - utf8Length(SHORTENED_HISTORY_INTRO) - 2;
+  let left = room;
+  let kept: HistoryEntry[] = [];
+  for (const exchange of exchanges.reverse()) {
+    const size = exchange.reduce((total, entry) => total + entryBytes(entry), 0);
+    if (size > left) {
+      if (left > room / 2) kept = [...cutExchange(exchange, left), ...kept];
+      break;
+    }
+    kept = [...exchange, ...kept];
+    left -= size;
+  }
+  return { text: kept.length ? `${SHORTENED_HISTORY_INTRO}${JSON.stringify(kept)}` : "", shortened: true };
 }
 
 /** Texte d’un message rejoué : le message et ses collages, sans les références, citées à part. */

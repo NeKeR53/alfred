@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use super::content::{content_files, is_document, pretty, readable};
+use super::content::{content_files, image_data_url, is_document, pretty, readable};
 use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
     AgentTask, DeliveryState, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
@@ -265,6 +265,28 @@ pub(super) fn activity_from_item(item: &g::ThreadItem, completed: bool) -> Optio
         T::ImageViewThreadItem { id, path, .. } => {
             let path = status_text(path);
             Activity::new(id, ActivityKind::Tool, "Lecture d’image", done).detail(Some(path.clone())).images(vec![path])
+        }
+        T::ImageGenerationThreadItem(item) => {
+            use g::ImageGenerationThreadItem as I;
+            let (id, status, revised_prompt, saved_path, failure, result) = match item {
+                I::Variant0 { id, status, revised_prompt, saved_path, failure, .. } => {
+                    (id, status, revised_prompt, saved_path, failure, None)
+                }
+                I::Variant1 { id, status, revised_prompt, saved_path, failure, result, .. } => {
+                    (id, status, revised_prompt, saved_path, failure, Some(result))
+                }
+            };
+            // Le fichier enregistré par Codex d’abord : une image en ligne ne survit pas à l’enregistrement du relevé.
+            let image = saved_path
+                .as_ref()
+                .map(status_text)
+                .filter(|path| !path.is_empty())
+                .or_else(|| result.and_then(|data| image_data_url("image/png", data)));
+            let status = if failure.is_some() { ActivityStatus::Failed } else { activity_status(status, completed) };
+            Activity::new(id, ActivityKind::Tool, "Génération d’image", status)
+                .detail(revised_prompt.clone())
+                .content(failure.as_ref().and_then(|failure| pretty(&json!(failure))))
+                .images(image.into_iter().collect())
         }
         _ => return None,
     })
@@ -1305,6 +1327,55 @@ mod tests {
         let activity = activity_from_item(&command, false).unwrap();
         assert_eq!(activity.status, ActivityStatus::Running);
         assert_eq!(activity.actions.unwrap()[0].path.as_deref(), Some("/projet/a.txt"));
+    }
+
+    /// Image créée par Codex : le chemin du fichier enregistré passe avant les données en ligne, qui ne survivent pas à
+    /// l’enregistrement du relevé.
+    #[test]
+    fn a_generated_image_is_shown_from_its_saved_file() {
+        let activity = |value: Value, completed| {
+            activity_from_item(&serde_json::from_value::<g::ThreadItem>(value).unwrap(), completed).expect("activité")
+        };
+        let running = activity(json!({ "type": "imageGeneration", "id": "i1", "status": "in_progress", "result": "" }), false);
+        assert_eq!((running.kind, running.status, running.images), (ActivityKind::Tool, ActivityStatus::Running, None));
+        let saved = activity(
+            json!({ "type": "imageGeneration", "id": "i1", "status": "completed", "result": "iVBORw0KGgo=",
+                "revisedPrompt": "Un chat", "savedPath": "/codex/generated_images/i1.png" }),
+            true,
+        );
+        // Titre que le relevé reconnaît pour montrer l’image sous la réponse (`producedImages`).
+        assert_eq!(saved.title, "Génération d’image");
+        assert_eq!(saved.detail.as_deref(), Some("Un chat"));
+        assert_eq!(saved.images, Some(vec!["/codex/generated_images/i1.png".to_string()]));
+        let stored = activity(
+            json!({ "type": "imageGeneration", "id": "i2", "status": "completed", "fileId": "f", "savedPath": "/codex/i2.png" }),
+            true,
+        );
+        assert_eq!(stored.images, Some(vec!["/codex/i2.png".to_string()]));
+        let inline = activity(json!({ "type": "imageGeneration", "id": "i3", "status": "completed", "result": "iVBORw0KGgo=" }), true);
+        assert_eq!(inline.images, Some(vec!["data:image/png;base64,iVBORw0KGgo=".to_string()]));
+        let failed = activity(
+            json!({ "type": "imageGeneration", "id": "i4", "status": "completed", "result": "",
+                "failure": { "type": "usageLimitExceeded", "limitId": "images" } }),
+            true,
+        );
+        assert_eq!((failed.status, failed.images), (ActivityStatus::Failed, None));
+        assert!(failed.content.unwrap().contains("usageLimitExceeded"));
+    }
+
+    /// Orienter une réponse accepte les mêmes fichiers qu’un envoi : `turn/steer` prend images et texte.
+    #[test]
+    fn a_steered_message_carries_its_files() {
+        let files = [
+            InputFile { path: "/tmp/a.png".into(), name: "a.png".into(), mime_type: None },
+            InputFile { path: "/tmp/b.pdf".into(), name: "b.pdf".into(), mime_type: None },
+        ];
+        let sent = typed::<g::TurnSteerParams>(
+            json!({ "threadId": "t", "expectedTurnId": "u", "clientUserMessageId": "m", "input": input("Regarde", &files) }),
+        )
+        .unwrap();
+        assert_eq!(sent["input"][1], json!({ "type": "localImage", "path": "/tmp/a.png" }));
+        assert_eq!(sent["input"][0]["text"].as_str().unwrap().matches("/tmp/b.pdf").count(), 1);
     }
 
     #[test]

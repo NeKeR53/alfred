@@ -22,7 +22,7 @@ import { Markdown } from "socle-ui/markdown";
 import { Activities } from "../Activities";
 import { referencedLocalImages } from "../lib/chatImages";
 import { mentionReferences } from "../lib/composerReferences";
-import type { Conversation, ConversationRuntime, Turn } from "../model";
+import { type Conversation, type ConversationRuntime, noticeItem, type Turn } from "../model";
 import { useAgents } from "../store";
 import {
   CHAINED_TURN_GAP,
@@ -136,6 +136,9 @@ describe("présentation d’un tour", () => {
     expect(turnDelivery(turn("t", { status: "running", items: [] })).status).toBe("sent");
     expect(turnDelivery(turn("t", { status: "running" })).status).toBe("sent");
     expect(turnDelivery(turn("t", { status: "error", items: [], undelivered: true })).status).toBe("failed");
+    // Un avis d’Alfred n’est pas une réponse : un tour arrêté avant elle reste « interrompu ».
+    const notice = noticeItem("Reprise impossible", "La session n’a pas pu être reprise.");
+    expect(turnDelivery(turn("t", { status: "cancelled", items: [notice] })).status).toBe("cancelled");
     expect(turnDelivery(turn("t", { status: "cancelled", items: [] })).status).toBe("cancelled");
     expect(turnDelivery(turn("t", { status: "cancelled", items: [] })).status).toBe("cancelled");
   });

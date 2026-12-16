@@ -114,10 +114,9 @@ pub(super) fn claude_arguments(
         }
         args.extend(["--effort".to_string(), effort.clone()]);
     }
-    if let Some(prompt) = &options.append_system_prompt {
-        if prompt.len() > 200_000 {
-            return Err(AppError::new("Les consignes de l’agent sont trop longues."));
-        }
+    // La taille est contrôlée avant (`StartOptions::validate`) : la liste des skills, ajoutée ensuite par le cœur, ne
+    // refuse pas une session. Le texte part par fichier : la ligne de commande ne le borne pas.
+    if options.append_system_prompt.is_some() {
         let file = prompt_file.ok_or_else(|| AppError::new("Les consignes de l’agent n’ont pas pu être préparées."))?;
         args.extend(["--append-system-prompt-file".to_string(), file.to_string_lossy().to_string()]);
     }
@@ -1198,6 +1197,14 @@ mod tests {
         assert!(!args.iter().any(|value| value == "--append-system-prompt"));
         assert!(!args.iter().any(|value| value.contains('\n') || value.contains('\r')), "{args:?}");
         assert!(claude_arguments(&options, None, None).is_err(), "sans fichier, les consignes ne partent pas");
+    }
+
+    /// Les skills de l’espace s’ajoutent après le contrôle de taille (`StartOptions::validate`) : avec un long
+    /// historique, ils ne doivent pas empêcher la session de s’ouvrir.
+    #[test]
+    fn skills_added_to_a_long_history_do_not_block_the_session() {
+        let options = ClaudeOptions { append_system_prompt: Some("a".repeat(230_000)), ..ClaudeOptions::default() };
+        assert!(claude_arguments(&options, None, Some(Path::new("/donnees/consignes/session.md"))).is_ok());
     }
 
     #[test]

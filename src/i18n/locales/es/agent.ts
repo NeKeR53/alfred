@@ -95,6 +95,12 @@ export const agent: typeof reference = {
     systemDone: (title: string) => `${title}: hecho`,
     analysisTitle: "Análisis / salida de herramienta",
     sendStopped: "El envío se detuvo mientras se abría la sesión.",
+    resumeFailedTitle: "No se pudo reanudar",
+    resumeFailed: (agent: string, reason: string) =>
+      `No se pudo reanudar la sesión anterior de ${agent}${reason ? `: ${reason}` : "."}\nSe ha abierto una nueva sesión con el historial de esta conversación.`,
+    historyShortenedTitle: "Historial acortado",
+    historyShortened:
+      "Esta conversación es demasiado larga para volver a enviarse entera. La nueva sesión solo ha recibido los intercambios más recientes.",
     queueFull: (max: number) => `La cola ya contiene ${max} mensajes.`,
     messageGone: "Este mensaje ya no existe.",
     forkTitle: (title: string) => `${title} · continuación`,

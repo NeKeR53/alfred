@@ -95,6 +95,12 @@ export const agent: typeof reference = {
     systemDone: (title: string) => `${title}: Erledigt`,
     analysisTitle: "Analyse / Werkzeugausgabe",
     sendStopped: "Das Senden wurde beim Öffnen der Sitzung angehalten.",
+    resumeFailedTitle: "Fortsetzen nicht möglich",
+    resumeFailed: (agent: string, reason: string) =>
+      `Die vorherige ${agent}-Sitzung konnte nicht fortgesetzt werden${reason ? `: ${reason}` : "."}\nEine neue Sitzung wurde mit dem Verlauf dieser Unterhaltung geöffnet.`,
+    historyShortenedTitle: "Verlauf gekürzt",
+    historyShortened:
+      "Diese Unterhaltung ist zu lang, um vollständig erneut gesendet zu werden. Die neue Sitzung hat nur die letzten Nachrichten erhalten.",
     queueFull: (max: number) => `Die Warteschlange enthält bereits ${max} Nachrichten.`,
     messageGone: "Diese Nachricht existiert nicht mehr.",
     forkTitle: (title: string) => `${title} · fortgesetzt`,
