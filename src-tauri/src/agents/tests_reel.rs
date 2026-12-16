@@ -119,6 +119,8 @@ async fn resume(provider: &str) {
     let id = events.iter().find(|event| event["type"] == "session").expect("identifiant de session")["sessionId"].clone();
     run.close().await;
     extra["resumeSessionId"] = id;
+    // La session garde les consignes du début : celles-ci ne doivent pas atteindre le modèle (OpenCode, Codex).
+    extra["instructions"] = json!("Réponds en français. Consignes modifiées depuis.");
     let mut run = start(provider, dir.path().to_str().unwrap(), extra).await;
     run.send("Quel mot devais-tu retenir ? Réponds en un mot.").await;
     let events = run.until(idle).await;

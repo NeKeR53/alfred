@@ -301,6 +301,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             if let Ok(dir) = exchange_dir(state, &id) {
                 let _ = std::fs::remove_dir_all(dir);
             }
+            crate::agents::session::forget_first_instructions(state, &id);
             Ok(Value::Null)
         })(),
 

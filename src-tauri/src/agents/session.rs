@@ -185,6 +185,37 @@ impl StartOptions {
         }
     }
 
+    /// Les consignes se fixent une seule fois, au début de la session. OpenCode et Codex les gardent ; Claude Code les
+    /// demande à chaque lancement : Alfred garde celles du début, historique rejoué compris, et les lui redonne telles
+    /// quelles à la reprise.
+    fn keep_first_instructions(&mut self, state: &AppState) -> AppResult<()> {
+        let (Some(conversation), false) = (&self.conversation, self.one_shot) else { return Ok(()) };
+        let path = first_instructions_file(state, conversation)?;
+        if self.resume_session_id.is_some() {
+            match std::fs::read_to_string(&path) {
+                Ok(first) => {
+                    self.instructions = Some(first);
+                    return Ok(());
+                }
+                // Conversation commencée avant ce fichier : les consignes du jour deviennent les siennes.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        match &self.instructions {
+            Some(text) => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, text)?;
+            }
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        Ok(())
+    }
+
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
@@ -497,6 +528,21 @@ pub fn prompt_file(state: &AppState, handle: &str) -> PathBuf {
     state.data_dir.join("consignes").join(format!("{handle}.md"))
 }
 
+/// Consignes du début de la session Claude Code d’une conversation ; supprimées avec la conversation.
+fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
+    if conversation.is_empty() || !conversation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(AppError::new("Identifiant de conversation invalide."));
+    }
+    Ok(state.data_dir.join("consignes").join("conversations").join(format!("{conversation}.md")))
+}
+
+/// La conversation est supprimée : ses consignes aussi.
+pub fn forget_first_instructions(state: &AppState, conversation: &str) {
+    if let Ok(path) = first_instructions_file(state, conversation) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 pub fn write_prompt(state: &AppState, handle: &str, prompt: &str) -> AppResult<PathBuf> {
     let path = prompt_file(state, handle);
     if let Some(parent) = path.parent() {
@@ -559,6 +605,9 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     apply_scope(state, &mut options, scope.as_ref());
     options.merge_history(provider);
     options.add_skills();
+    if provider == Provider::Claude {
+        options.keep_first_instructions(state)?;
+    }
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
     }
@@ -888,6 +937,28 @@ mod tests {
             assert_eq!(merged.instructions.as_deref(), Some("Consignes\n\nHistorique"));
             assert_eq!(merged.history, None);
         }
+    }
+
+    #[test]
+    fn claude_keeps_the_instructions_of_its_first_launch() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let launch = |text: &str, resume: Option<&str>| {
+            let mut options = StartOptions {
+                conversation: Some("c1".into()),
+                instructions: Some(text.into()),
+                resume_session_id: resume.map(str::to_string),
+                ..StartOptions::default()
+            };
+            options.keep_first_instructions(&state).unwrap();
+            options.instructions.unwrap()
+        };
+        assert_eq!(launch("Début\n\nHistorique", None), "Début\n\nHistorique");
+        assert_eq!(launch("Modifiées", Some("s1")), "Début\n\nHistorique", "la reprise garde celles du début");
+        assert_eq!(launch("Neuves", None), "Neuves", "une session neuve prend les siennes");
+        assert_eq!(launch("Modifiées", Some("s2")), "Neuves");
+        forget_first_instructions(&state, "c1");
+        assert_eq!(launch("Du jour", Some("s2")), "Du jour", "conversation d’avant ce fichier");
+        assert_eq!(launch("Modifiées", Some("s2")), "Du jour");
     }
 
     #[test]

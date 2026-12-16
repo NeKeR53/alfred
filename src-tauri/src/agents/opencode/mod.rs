@@ -555,8 +555,12 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             created["data"]["id"].as_str().ok_or_else(unavailable)?.to_owned()
         }
     };
-    // Deux entrées : OpenCode redonne au modèle une entrée entière dès qu’un mot y change, et se tait si elle est
-    // identique. L’historique ne part qu’à la création ; à la reprise, son entrée reste en place.
+    // Les consignes partent une seule fois, à la création de la session ; ensuite, un message n’envoie que lui-même.
+    // OpenCode garde ses entrées à la reprise, et en redonnerait une entière au modèle dès qu’un mot y change. Un skill
+    // activé ou une consigne modifiée entre-temps vaut donc pour la conversation suivante, comme avec Codex.
+    if options.resume_session_id.is_some() {
+        return Ok(id);
+    }
     for (key, value) in [(INSTRUCTIONS_KEY, &options.instructions), (HISTORY_KEY, &options.history)] {
         let Some(value) = value else { continue };
         let session: types::SessionId = typed(&id)?;
