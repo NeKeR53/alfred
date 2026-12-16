@@ -551,6 +551,8 @@ describe("file d’attente", () => {
   it("pendant une réponse : « Arrêter l’agent », pas d’aide des raccourcis sous la barre, modèle modifiable", async () => {
     render(<Composer conversation={conversation("a")} responding status={<span>3 fichiers modifiés</span>} />);
     expect(screen.getByRole("button", { name: "Arrêter" })).toHaveAttribute("aria-keyshortcuts", "Escape");
+    // Il prend la place de l’envoi : pas de flèche grisée à côté (socle-ui D-653).
+    expect(screen.queryByRole("button", { name: /^Envoyer/ })).toBeNull();
     expect(screen.queryByText(/pour envoyer, .* pour mettre en file/)).toBeNull();
     // Le résumé des fichiers modifiés attend la fin : pendant la réponse, il ne laisse pas croire qu’elle est finie.
     expect(screen.queryByText("3 fichiers modifiés")).toBeNull();
