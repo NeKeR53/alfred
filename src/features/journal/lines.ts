@@ -42,8 +42,6 @@ export const JOURNAL_KINDS = [
   "log",
 ] as const;
 
-export type KindFilter = (typeof JOURNAL_KINDS)[number];
-
 /** Libellé d’une ligne : au singulier, pour la colonne Type. */
 function kindLabel(kind: string): string {
   const labels: Record<string, string> = messages().journal.kind;

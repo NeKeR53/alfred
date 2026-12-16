@@ -182,8 +182,6 @@ export function subscribeMonitor(listener: Listener) {
   };
 }
 
-export const monitorVersion = () => state.version;
-
 /** Page affichée, rattachée à chaque mesure. */
 export function setMonitorView(view: string | undefined) {
   state.view = view;
@@ -540,6 +538,3 @@ export function readMonitor(): MonitorSnapshot {
     failures: [...failures],
   };
 }
-
-/** Pour les tests : force le relevé et la publication sans attendre la seconde. */
-export const sampleMonitorNow = sample;

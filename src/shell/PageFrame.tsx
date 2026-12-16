@@ -23,7 +23,6 @@ import { frameKey } from "./frameKeys";
 import { addFrameConsole, addFrameErrorLog, addFrameLog } from "./frameLogs";
 import { registerEntryActions } from "./menuZones";
 import { notify } from "./notifications";
-import { onReveal, takeReveal } from "./pageReveal";
 import { registerSnapshotTarget } from "./pageSnapshot";
 import { registerRefreshTarget } from "./refreshShortcut";
 import { useShell } from "./store";
@@ -463,34 +462,6 @@ export function PageFrame({
       stopEntryActions();
     };
   }, [identity, identityKey, capture, kind, token, post, receiveSlot]);
-
-  // Conversation choisie dans la section de la page du menu : la page la montre, avec son document, dès qu’elle est
-  // affichée et a déclaré un emplacement de conversation (sinon de liste, qui la lui rend par `onOpen`).
-  const revealPage = identity.host ?? identity.reference;
-  useEffect(() => {
-    if (capture || !shown) return;
-    const deliver = () => {
-      const declared = [...slots.values()].map((entry) => entry.slot);
-      const conversations = declared.filter((slot) => slot.kind === "conversation");
-      const targets = conversations.length ? conversations : declared.filter((slot) => slot.kind === "list");
-      if (!targets.length) return;
-      const reveal = takeReveal(revealPage);
-      if (!reveal) return;
-      for (const target of targets)
-        post({
-          alfred: ALFRED_MESSAGE,
-          kind: "event",
-          name: "agentSlotAction",
-          payload: {
-            slot: target.slot,
-            open: reveal.conversation,
-            ...(reveal.document ? { document: reveal.document } : {}),
-          },
-        });
-    };
-    deliver();
-    return onReveal(revealPage, deliver);
-  }, [capture, shown, slots, revealPage, post]);
 
   if (!source) return null;
   return (

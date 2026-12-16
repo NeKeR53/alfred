@@ -13,6 +13,3 @@ export function useProfile(): Profile {
 export function useIsCreator(): boolean {
   return useShell((state) => state.profile === "creator");
 }
-
-/** Hors d’un composant. */
-export const isCreator = () => useShell.getState().profile === "creator";

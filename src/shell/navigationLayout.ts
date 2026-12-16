@@ -4,7 +4,7 @@
  * avant la réponse du backend (voir `snapshot()` dans `src-tauri/src/space.rs`, qui fait le même calcul).
  */
 import { messages } from "../i18n";
-import type { Layout, Override, ResolvedPage, ResolvedSection, SectionColor, Snapshot } from "../lib/types";
+import type { Layout, Override, ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 
 /** Clé des Réglages dans `activeTab` et pour l’ordre de leurs onglets. */
 export const SETTINGS_SECTION = "réglages";
@@ -97,16 +97,6 @@ function placeName(snapshot: Snapshot, sectionId: string): string {
     : text.inSection(findSection(snapshot, sectionId)?.label ?? sectionId);
 }
 
-/**
- * Remplace, dans l’ordre complet, les éléments visibles par leur nouvel ordre : un élément masqué garde sa place
- * parmi les autres quand on réordonne ce qui est affiché.
- */
-export function mergeVisibleOrder(all: string[], visibleOrder: string[]): string[] {
-  const visible = new Set(visibleOrder);
-  const queue = [...visibleOrder];
-  return all.map((id) => (visible.has(id) ? (queue.shift() ?? id) : id));
-}
-
 /** Déplace un élément d’un cran dans une liste ; `null` s’il est déjà au bord. */
 export function shift(order: string[], id: string, offset: -1 | 1): string[] | null {
   const index = order.indexOf(id);
@@ -172,17 +162,6 @@ export function setSectionIcon(snapshot: Snapshot, id: string, icon: string): La
   return {
     layout: patchOverride(readLayout(snapshot), sectionKey(id), { icon: value || undefined }),
     message: value ? text.sectionIcon(section.label, value) : text.sectionIconReset(section.label),
-  };
-}
-
-export function setSectionColor(snapshot: Snapshot, id: string, color: SectionColor): LayoutChange | null {
-  const section = findSection(snapshot, id);
-  if (!section || (section.color ?? "steel") === color) return null;
-  const text = messages().shell.layout;
-  return {
-    layout: patchOverride(readLayout(snapshot), sectionKey(id), { color }),
-    message: text.sectionColor(section.label, text.colors[color]),
-    announce: text.sectionColorAnnounce(section.label, text.colors[color]),
   };
 }
 

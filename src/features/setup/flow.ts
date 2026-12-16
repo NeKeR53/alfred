@@ -182,8 +182,6 @@ export function sectionChoices(snapshot: Snapshot, module: string) {
   });
 }
 
-export type SectionChoice = ReturnType<typeof sectionChoices>[number];
-
 /** Une carte de l’étape « Quelles pages voulez-vous ? » : une page du menu, ou une page à ajouter. */
 export interface PageDraft {
   key: string;

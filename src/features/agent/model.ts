@@ -277,14 +277,6 @@ export function cleanConversationTitle(title: string): string {
   return title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_LENGTH);
 }
 
-export const LONG_PASTE_CHARACTERS = 2000;
-export const LONG_PASTE_LINES = 40;
-
-/** Un collage devient un bloc de contexte au-delà de ces seuils, pour ne pas noyer la saisie. */
-export function isLongPaste(text: string): boolean {
-  return text.length > LONG_PASTE_CHARACTERS || text.split("\n").length > LONG_PASTE_LINES;
-}
-
 /** Texte d’un message fait seulement de collages, comme dans OneApp. */
 export const PASTES_ONLY_TEXT = "Traite les données jointes selon la demande en cours.";
 

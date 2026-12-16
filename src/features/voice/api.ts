@@ -77,42 +77,6 @@ export interface SystemVoice {
 }
 export const listSystemVoices = () => invoke<SystemVoice[]>("voice.voices");
 
-/** Télécharge la voix d’Alfred en arrière-plan ; rend l’état, avec l’avancement. */
-export const installAlfredVoice = () => invoke<VoiceStatus>("voice.qwen.install");
-
-export interface WhisperLevel {
-  id: string;
-  /** Nom affiché, « Parakeet Ultra ». */
-  label: string;
-  /** Dépôt Hugging Face. */
-  repo: string;
-  file: string;
-  bytes: number;
-  /** Ce qu’il apporte, en une ligne. */
-  summary: string;
-  installed: boolean;
-  /** Révision téléchargée, en court. */
-  revision: string | null;
-}
-
-export interface WhisperLevels {
-  levels: WhisperLevel[];
-  /** Niveau choisi ; `null` : un fichier indiqué à la main (`custom`), ou rien. */
-  current: string | null;
-  custom: string | null;
-  recommended: string;
-  recommendedReason: string;
-  downloading: { level: string; received: number; total: number } | null;
-  error: { level: string; message: string } | null;
-}
-
-export const getWhisperLevels = () => invoke<WhisperLevels>("voice.whisper.levels");
-/** Télécharge un niveau par la source des modèles ; une fois là, la dictée s’en sert. */
-export const downloadWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.download", { level });
-/** Choisit un niveau déjà téléchargé. */
-export const chooseWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.use", { level });
-/** Supprime un niveau téléchargé pour libérer la place. */
-export const removeWhisperLevel = (level: string) => invoke<WhisperLevels>("voice.whisper.remove", { level });
 /** `handler` à chaque annonce du cœur, et quand l’interface en retard se remet à jour. */
 function onVoiceNews(event: string, handler: () => void): () => void {
   const stop = onNativeEvent(event, () => handler());
@@ -122,7 +86,6 @@ function onVoiceNews(event: string, handler: () => void): () => void {
     stopCatchUp();
   };
 }
-export const onWhisperLevels = (handler: () => void) => onVoiceNews("voice:whisper", handler);
 /** La voix d’Alfred : avancement et fin de son téléchargement. */
 export const onAlfredVoice = (handler: () => void) => onVoiceNews("voice:qwen", handler);
 

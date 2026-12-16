@@ -95,12 +95,6 @@ export async function saveBlobs(conversation: string, files: File[]): Promise<Pr
   return Promise.all(files.map((file) => saveBlob(conversation, file)));
 }
 
-export async function attachmentFromPath(path: string): Promise<Attachment | undefined> {
-  const stat = await invoke<FileStat>("files.stat", { path });
-  if (!stat.exists || stat.isDirectory) return undefined;
-  return { path: stat.path, name: stat.name ?? path, mimeType: stat.mimeType };
-}
-
 /** Fichiers déposés depuis le système : 16 au plus, 20 Mo chacun, vignettes comprises. */
 export async function attachmentsFromPaths(paths: readonly string[]): Promise<PreparedAttachment[]> {
   if (paths.length > MAX_ATTACHMENTS) throw new Error(attachmentLimitMessage());

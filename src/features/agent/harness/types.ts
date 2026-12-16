@@ -113,12 +113,6 @@ export interface PlanStep {
 export type InputFile = { path: string; name: string; mimeType?: string };
 
 /**
- * Texte remis au CLI : un message qui n’a que des pièces jointes part avec la demande de OneApp, faute de quoi
- * Claude Code et Codex ignoraient un texte vide.
- */
-export const ATTACHMENTS_ONLY_TEXT = "Analyse les fichiers joints.";
-
-/**
  * Liberté d’action de l’agent : `ask` (libre dans ses dossiers, accord ailleurs), `auto` (mode complet : ne demande
  * jamais), `strict` (accord à chaque écriture et chaque commande), `workspace` (mode espace de travail : n’agit que
  * dans son dossier de travail, sans demande ; ce qui en sortirait est refusé).

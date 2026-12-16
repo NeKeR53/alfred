@@ -86,12 +86,6 @@ export function useModuleContent(moduleId: string): {
   return { usage, creation, editing: null };
 }
 
-/** Comptes des services d’un module (sans ses modèles d’IA, ses dossiers ni sa mise en route). */
-export function useModuleSettingsSections(moduleId: string): SettingsSection[] {
-  const { usage, editing } = useModuleContent(moduleId);
-  return editing ?? usage;
-}
-
 /**
  * Dossiers de l’ordinateur accordés au module (`folders.rs`, gardés dans la base d’Alfred, hors de l’espace) : l’agent
  * de ses pages y lit et y écrit sans demande, et nulle part ailleurs. L’utilisateur les choisit dans le sélecteur du

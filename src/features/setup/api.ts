@@ -2,9 +2,6 @@
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
-/** Clé de l’onglet actif qui ouvre, dans Réglages → Modules, le parcours de configuration d’un module. */
-export const SETUP_FOCUS = "réglages:configuration";
-
 /**
  * Où en est un service dont le module a besoin :
  * - `missing` : aucun service n’y répond ;

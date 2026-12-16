@@ -4,8 +4,6 @@ import type { HarnessModel, HarnessSession, Provider, SessionOptions } from "./t
 export {
   ALL_PROVIDERS,
   checkHarnesses,
-  installedOf,
-  type Probe,
   usableProvider,
   useHarnesses,
   useInstalledProviders,

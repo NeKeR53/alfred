@@ -32,13 +32,8 @@ export interface Cadence {
   at: string | null;
 }
 
-export type RunResult = { ok: true; output: unknown } | { ok: false; error: string };
-
 export const scheduleKey = (item: Pick<ScheduleItem, "module" | "id">) => `${item.module}/${item.id}`;
 
-export const listSchedules = () => invoke<ScheduleItem[]>("schedules.list");
-export const setScheduleEnabled = (schedule: string, enabled: boolean) =>
-  invoke<null>("schedules.setEnabled", { schedule, enabled });
 /**
  * Rythme choisi pour ce poste, gardé dans la base d’Alfred sans réécrire `module.json` ; tout à `null` : celui du
  * module.
@@ -50,7 +45,6 @@ export const setScheduleCadence = (schedule: string, cadence: Cadence | null) =>
     everySeconds: cadence?.everySeconds ?? null,
     at: cadence?.at ?? null,
   });
-export const runScheduleNow = (schedule: string) => invoke<RunResult>("schedules.runNow", { schedule });
 
 /** Heure dite comme on la dit : « 7 h », « 7 h 30 », « 18 h 05 ». */
 export function spokenTime(at: string): string {

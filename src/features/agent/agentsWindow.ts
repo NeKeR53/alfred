@@ -20,8 +20,6 @@ import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./
 import type { Conversation, Turn } from "./model";
 import { bindAgentQuestions, forwardTurnWaits, useAgents, waitForTurn } from "./store";
 
-/** Libellé de la fenêtre (`src-tauri/src/agents/window.rs`) : celui d’une fenêtre de page, pour en avoir les droits. */
-export const AGENTS_WINDOW_LABEL = "page-agents";
 const STATE_EVENT = "agents-window:state";
 const ACTION_EVENT = "agents-window:action";
 const REPLY_EVENT = "agents-window:reply";

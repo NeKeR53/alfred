@@ -16,7 +16,6 @@ import { errorMessage, listVault, saveVaultEntry, type VaultEntry, type VaultKin
 import {
   AUTH_TYPES,
   type AuthType,
-  type ClientConfig,
   type ClientInstanceConfig,
   type ClientInstanceItem,
   type ClientItem,
@@ -102,19 +101,6 @@ function accountName(client: ClientItem, login: string, url: string): string {
   }
   const t = messages().clients;
   return client.instances.length === 0 ? t.mainAccount : t.nthAccount(client.instances.length + 1);
-}
-
-/** Ce qu’un service à une seule adresse enregistre, repris de sa vue. */
-export function configOf(client: ClientItem): ClientConfig {
-  return {
-    id: client.id,
-    label: client.label,
-    baseUrl: client.baseUrl,
-    auth: client.auth,
-    headers: client.headers,
-    testPath: client.testPath,
-    ...(client.schemes?.length ? { schemes: client.schemes } : {}),
-  };
 }
 
 /** En-têtes saisis un par ligne, « Nom: valeur ». */

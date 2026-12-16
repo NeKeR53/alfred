@@ -294,7 +294,7 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
   };
 }
 
-export { accentLabel, useAppearance, useAppearanceSections } from "./AppearanceSettings";
+export { useAppearanceSections } from "./AppearanceSettings";
 
 /** Dernières modifications montrées dans la rubrique ; le reste s’ouvre avec « Tout voir ». */
 const RECENT = 5;

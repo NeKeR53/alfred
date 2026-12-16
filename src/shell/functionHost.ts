@@ -194,22 +194,6 @@ export function receiveStatesChanged(payload: unknown) {
 /** Des événements ont été perdus : les états affichés se relisent dans le cœur, sans requête. */
 export const rereadStates = () => stateHub.reread();
 
-/** Modules dont les lectures dépendent de `module` : lui-même et ceux qui en dépendent (`requires`), de proche en proche. */
-export function dependentModules(module: string): string[] {
-  const modules = useShell.getState().snapshot?.modules ?? [];
-  const found = new Set([module]);
-  const queue = [module];
-  while (queue.length > 0) {
-    const current = queue.shift() as string;
-    for (const candidate of modules)
-      if (!found.has(candidate.id) && candidate.requires.some((need) => need.module === current)) {
-        found.add(candidate.id);
-        queue.push(candidate.id);
-      }
-  }
-  return [...found];
-}
-
 /** JSON stable : clés d’objet triées. */
 function stableJson(value: unknown): string {
   if (value === undefined || value === null || typeof value !== "object") return JSON.stringify(value ?? null);

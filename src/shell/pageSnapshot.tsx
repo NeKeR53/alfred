@@ -478,18 +478,6 @@ export interface PageRegion {
   truncated: boolean;
 }
 
-/** Décrit l’élément que l’utilisateur a encadré sur la page affichée (coordonnées de la partie visible du cadre). */
-export async function inspectRegion(
-  reference: string,
-  rect: { x: number; y: number; width: number; height: number },
-  timeout = 5_000,
-): Promise<PageRegion> {
-  const { answer } = await askFrame(reference, "inspect", { rect }, timeout);
-  const region = (answer.region ?? {}) as Record<string, unknown>;
-  const path = Array.isArray(region.path) ? region.path.slice(0, 12).map((item) => bounded(item, 200)) : [];
-  return { path, text: bounded(region.text, 8000), truncated: region.truncated === true };
-}
-
 /** Nombre, borné, venu d’un cadre. */
 function count(value: unknown, max = 100_000): number {
   return typeof value === "number" && Number.isFinite(value)

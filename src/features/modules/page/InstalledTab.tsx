@@ -9,27 +9,12 @@
  */
 import type { ReactNode } from "react";
 import { List, type ListItemData, ListPage, type ListPageColumn, type StatusMap, type TableRowAction } from "socle-ui";
-import { type AlfredMessages, useT } from "../../../i18n";
+import { useT } from "../../../i18n";
 import { notify } from "../../../shell/notifications";
 import { errorMessage } from "../api";
 import { countPendingUpdates, type ModuleOverview, useModules } from "../store";
 import { useModuleMenu, withRowIcon } from "./moduleMenu";
 import { openModules, useModulesPage } from "./open";
-
-/** D’où vient un module, en quelques mots. */
-export function originLabel(t: AlfredMessages, module: ModuleOverview): string {
-  if (module.origin.kind === "marketplace") return t.modules.installed.fromMarketplace(module.origin.name ?? "").trim();
-  if (module.origin.kind === "detached") return t.modules.installed.detached;
-  return t.modules.installed.local;
-}
-
-/** État du partage en équipe, en un mot ; `null` pour un module qui ne partage rien. */
-export function shareLabel(t: AlfredMessages, module: ModuleOverview): string | null {
-  const states = t.modules.installed.shareStates;
-  if (!module.share) return null;
-  if (!module.share.linked) return states.unlinked;
-  return module.share.lastError ? states.failed : states.shared;
-}
 
 /**
  * Courte liste dans une section de fiche : `List` sans traits (D-400). `undefined` sans élément, pour que la section
@@ -166,5 +151,3 @@ export function useModulesTab(which: ModulesList): { main: ReactNode; detail: Re
 
 /** « Installés » : les modules venus d’un marketplace. */
 export const useInstalledTab = () => useModulesTab("installed");
-/** « Mes modules » : les modules faits dans cet espace. */
-export const useMineTab = () => useModulesTab("mine");

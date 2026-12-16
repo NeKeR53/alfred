@@ -81,14 +81,6 @@ export function localRows(list: SkillsList): SkillRow[] {
   return list.local.map((skill) => row(skill, true));
 }
 
-/** Résumé du pied de la liste : skills actifs, puis skills du poste à importer. */
-export function skillsSummary(list: SkillsList): string[] {
-  const active = list.space.filter((skill) => skill.active).length;
-  const available = list.local.filter((skill) => !skill.inSpace).length;
-  const t = messages().skills;
-  return [active ? t.summaryActive(active) : "", available ? t.summaryLocal(available) : ""].filter(Boolean);
-}
-
 /**
  * Active ou désactive : effet immédiat, et notification si le cœur refuse. La promesse se résout dans les deux cas :
  * l’interrupteur d’une case reste « en cours » jusque-là, puis montre la valeur du store (revenue si refus).

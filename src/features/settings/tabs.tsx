@@ -121,4 +121,4 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
 /** Rubriques en français, la langue de référence (tests, recherche hors d’un composant). */
 export const settingsTabs: BuiltInTab[] = buildSettingsTabs(fr);
 
-export { openMarketplaces, openModuleSettings, openSettings } from "./open";
+export { openSettings } from "./open";

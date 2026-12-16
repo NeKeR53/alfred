@@ -12,13 +12,6 @@ import { createFromTemplate, templateNeedsAccount } from "./fromTemplate";
 import type { ServiceEditing } from "./ServiceEditor";
 import { type ClientsController, targetKey } from "./useClients";
 
-/** Le service (ou l’un de ses comptes) demande-t-il quelque chose à l’utilisateur ? */
-export function serviceNeedsAttention(client: ClientItem | undefined): boolean {
-  if (!client) return true;
-  if (client.status !== "ready") return true;
-  return !client.simple && client.instances.some((instance) => instance.status !== "ready");
-}
-
 /** Nom d’un compte dans la liste : celui d’un service à un seul compte n’en a pas besoin. */
 export function accountTitle(client: ClientItem, instance: ClientInstanceItem): string {
   if (client.simple)

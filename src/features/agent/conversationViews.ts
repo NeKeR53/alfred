@@ -9,9 +9,7 @@
  */
 import type { TabItem } from "socle-ui";
 import { messages, useT } from "../../i18n";
-import type { ResolvedPage } from "../../lib/types";
 import { type FrameIdentity, frameServices, publishSelection } from "../../shell/frameBridge";
-import { useShell } from "../../shell/store";
 import { type ConversationHeader, type ConversationView, DETAILS_TAB } from "./model";
 import { useAgents } from "./store";
 
@@ -86,12 +84,6 @@ export function shownView(conversation: Pick<ConversationHeader, "views" | "tab"
   const views = conversation?.views;
   if (!views?.length || conversation?.tab === DETAILS_TAB) return undefined;
   return views.find((view) => view.key === conversation?.tab) ?? views.at(-1);
-}
-
-/** Page déclarée d’une vue (`module/vue`), dans la vue de l’espace ; `undefined` si le module ne l’a plus. */
-export function viewPage(reference: string | undefined): ResolvedPage | undefined {
-  if (!reference) return undefined;
-  return useShell.getState().snapshot?.conversationViews?.find((page) => page.reference === reference);
 }
 
 /** Ouvre ou ferme le panneau des éléments : l’utilisateur le referme, le rouvre ; ils restent enregistrés. */
