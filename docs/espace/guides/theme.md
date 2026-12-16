@@ -18,7 +18,6 @@ Les étapes sont dans `alfred guide theme`. Ce guide donne le détail.
   "label": "Bleu nuit",
   "light": { "surface": "…", "fg": "…", "accent": "…" },
   "dark": { "surface": "…", "fg": "…", "accent": "…" },
-  "radius": { "sm": "6px", "md": "10px", "lg": "14px" },
   "fonts": { "sans": "…", "mono": "…" },
   "signature": { "navIndicator": "bar", "tabs": "underline", "tableHeader": "tinted", "buttonSecondary": "outline", "focusRing": "thick" },
   "typography": { "headingWeight": "700" }
@@ -44,7 +43,7 @@ Les étapes sont dans `alfred guide theme`. Ce guide donne le détail.
 | `info` | messages d’information (souvent l’accent) |
 
   Facultatif : `success`, `warning`, `danger`, `danger-fg`, `running`, `scrim`, `tree-line`, `focus`, `highlight`, `table-head-bg`, les `side-*` (menu de gauche), `primary`, `primary-fg`, les `tip-*` (infobulles), `shadow-sm`/`md`/`lg`, `chart-1` à `chart-8`, `chart-seq-1` à `chart-seq-5`. Absents, ils suivent le thème ou gardent leur valeur neutre, déjà lisible.
-- `radius` : `sm`, `md`, `lg`, en `px` (neutre : 4, 8, 12).
+- Pas de `radius` : les arrondis sont fixes, les mêmes pour tous les thèmes. Un thème qui en donne est signalé par `alfred theme check` ; retire la clé.
 - `fonts.sans` et `fonts.mono` : une des piles sûres, recopiée telle quelle. Rien d’autre ne se charge.
   - Segoe : `"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`
   - Inter : `"Inter", "Inter Variable", system-ui, sans-serif`
@@ -53,7 +52,7 @@ Les étapes sont dans `alfred guide theme`. Ce guide donne le détail.
 - `signature` : variantes, chacune facultative ; absente, le rendu neutre (`fill`, `pill`, `plain`, `fill`, `thin`).
 - `typography.headingWeight` : graisse des titres, `"600"` par défaut, `"700"` pour des titres plus marqués.
 
-Une valeur qui n’est ni une couleur simple, ni une longueur simple, ni une pile de polices simples est refusée : jamais d’`url()`, de `var()` ni de texte libre.
+Une valeur qui n’est ni une couleur simple, ni une pile de polices simples est refusée : jamais d’`url()`, de `var()` ni de texte libre.
 
 ## Traduire une demande vague
 
@@ -63,8 +62,7 @@ Une valeur qui n’est ni une couleur simple, ni une longueur simple, ni une pil
 | « sombre », « nuit » | les fonds de `dark` profonds et teintés ; `light` reste clair : l’utilisateur choisit le mode dans Réglages |
 | « chaud », « doux » | fonds crème ou sable, accent ocre, brique ou terre |
 | « froid », « sobre », « pro » | gris bleutés, accent acier ou marine |
-| « arrondi » | `radius` 6, 10, 14 px ; « très arrondi » : 8, 14, 20 |
-| « carré », « net » | `radius` 2, 4, 6 px |
+| « arrondi », « carré », « net » | rien : les arrondis sont fixes, un thème ne les change pas. Dis-le |
 | « compact » | rien dans le thème : la densité est un réglage (Réglages → Apparence → Densité, compacte par défaut). Dis-le |
 | « gros texte », « plus lisible » | `--textScale 1.1` à `1.2` sur `alfred theme use`, et peut-être `contraste-eleve` |
 | « marqué », « affirmé » | `signature` : `navIndicator: "bar"`, `tabs: "underline"`, `tableHeader: "tinted"` ; `headingWeight: "700"` |

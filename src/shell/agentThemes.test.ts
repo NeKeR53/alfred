@@ -71,6 +71,8 @@ describe("vérification d’un thème de l’agent", () => {
     expect(issues).toMatch(/light : fg-3 \(\S+\) sur surface \(\S+\) donne 1\.\d\d:1, il faut 4\.5:1\. Fonce fg-3/);
     expect(issues).toContain("« light.accent »");
     expect(checkTheme({ ...BLEU_NUIT, name: "ardoise" }).issues.join()).toContain("thème prêt");
+    // Les arrondis sont ceux du socle : aucun thème ne les change (socle-ui D-654).
+    expect(checkTheme({ ...BLEU_NUIT, radius: { md: "10px" } }).issues.join()).toContain("« radius »");
     expect(checkTheme("{pas du json").issues[0]).toContain("JSON illisible");
   });
 });
@@ -118,7 +120,7 @@ describe("demandes de l’agent", () => {
     expect(listed.user.map((theme) => theme.name)).toEqual(["bleu-nuit"]);
     expect(await answerThemeRequest({ action: "read", name: "bleu-nuit" })).toMatchObject({
       ready: false,
-      theme: { name: "bleu-nuit", radius: { md: "10px" } },
+      theme: { name: "bleu-nuit", signature: { navIndicator: "bar" } },
     });
   });
 

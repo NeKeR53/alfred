@@ -1,20 +1,20 @@
 # Changer le thème
-Quand : « un thème bleu nuit », « plus arrondi ».
+Quand : « un thème bleu nuit », « plus chaud ».
 
-Un thème change les couleurs, les arrondis, la police et quelques variantes de toute l’application. Ce n’est pas une page : aucun module, aucun fichier de l’espace. Forme d’un thème, traduction d’une demande vague et règles de contraste : `docs/alfred/guides/theme.md`.
+Un thème change les couleurs, la police et quelques variantes de toute l’application. Ce n’est pas une page : aucun module, aucun fichier de l’espace. Forme d’un thème, traduction d’une demande vague et règles de contraste : `docs/alfred/guides/theme.md`.
 
 ## Étapes
 
 1. `alfred theme list` : le thème actif, les thèmes prêts et ceux de l’utilisateur. Un thème qui existe déjà et convient : passe à l’étape 5.
-2. Pars du thème prêt le plus proche : `alfred theme read ardoise` (froid, bleuté), `sable` (chaud, arrondi), `foret` (vert), `contraste-eleve` (lisible avant tout). Garde son JSON comme base.
-3. Écris le thème : `name` (minuscules et tirets), `label` (le nom montré), `light` ET `dark` complets, en hexadécimal à 6 chiffres ; `radius`, `fonts`, `signature`, `typography` si la demande en parle.
+2. Pars du thème prêt le plus proche : `alfred theme read ardoise` (froid, bleuté), `sable` (chaud), `foret` (vert), `contraste-eleve` (lisible avant tout). Garde son JSON comme base.
+3. Écris le thème : `name` (minuscules et tirets), `label` (le nom montré), `light` ET `dark` complets, en hexadécimal à 6 chiffres ; `fonts`, `signature`, `typography` si la demande en parle. Les arrondis sont fixes : si la demande en parle, dis-le.
 4. `alfred theme check --json -` avec `{"theme": …}`. Chaque problème dit la couleur et le fond fautifs : corrige-les tous, puis relance jusqu’à `ok`.
 5. `alfred theme save --json -` avec `{"theme": …, "use": true}` : enregistré et activé, l’écran change tout de suite. Un thème existant seul : `alfred theme use <name>`.
 6. Dis à l’utilisateur ce que tu as changé, et comment revenir en arrière : le thème d’avant (`previous` dans la réponse), ou Réglages → Apparence → Thème. S’il ne voit pas l’accent du thème, l’espace a son propre accent (`note`) : propose `--accent default`.
 
 ## Exemple complet
 
-« Fais-moi un thème bleu nuit, bien arrondi. » → « Je prépare un thème Bleu nuit, clair et sombre. »
+« Fais-moi un thème bleu nuit. » → « Je prépare un thème Bleu nuit, clair et sombre. »
 
 ```
 alfred theme save --json - <<'EOF'
@@ -27,7 +27,7 @@ alfred theme save --json - <<'EOF'
   "hover": "#25314b", "selected": "#2e3b58", "line": "#243049", "line-strong": "#3a4866", "fg": "#e6ecf5",
   "fg-2": "#a9b6cc", "fg-3": "#8f9cb4", "accent": "#7ea2e6", "accent-fg": "#0b1220", "accent-text": "#9db9ee",
   "info": "#7ea2e6"},
- "radius": {"sm": "6px", "md": "10px", "lg": "14px"}, "signature": {"navIndicator": "bar"}}}
+ "signature": {"navIndicator": "bar"}}}
 EOF
 ```
 

@@ -40,7 +40,7 @@ it("l’agent crée le thème Bleu nuit et l’active : l’écran change tout d
   expect(backend.settings.get("appearance.socleTheme")).toBe("bleu-nuit");
   // Le thème que la racine passe à SocleProvider (`src/main.tsx`) : l’écran le prend sans relancer, et le garde
   // pour le prochain lancement.
-  await waitFor(() => expect(useAppearanceStore.getState().theme?.radius?.md).toBe("10px"));
+  await waitFor(() => expect(useAppearanceStore.getState().theme?.signature?.navIndicator).toBe("bar"));
   expect(JSON.parse(localStorage.getItem("alfred.appearance") ?? "{}").themeName).toBe("bleu-nuit");
 
   // Et l’agent sait revenir en arrière.

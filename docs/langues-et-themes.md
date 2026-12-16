@@ -114,7 +114,7 @@ sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichie
 
 ### Un thème demandé à l’agent
 
-L’utilisateur le demande en mots (« un thème bleu nuit, bien arrondi ») : l’agent suit `alfred guide theme`
+L’utilisateur le demande en mots (« un thème bleu nuit ») : l’agent suit `alfred guide theme`
 (`docs/espace/marches/theme.md`, détail dans `docs/espace/guides/theme.md`, déposés dans l’espace sous `docs/alfred/`).
 Sa commande : `alfred theme list|read|check|save|use` (`save` avec `use` l’active ; `use` prend aussi `textScale`
 et `accent`). Le cœur les passe à l’interface (`agent:theme`, `src/shell/agentThemes.ts`) :
