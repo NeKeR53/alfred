@@ -177,8 +177,12 @@ fn windows_user_dirs(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
     if let Some(appdata) = var("APPDATA").filter(|value| !value.is_empty()) {
         dirs.push(format!("{appdata}\\npm"));
     }
+    // Scoop pose ses raccourcis dans `shims` : celui de `SCOOP`, sinon celui du dossier de l’utilisateur.
+    if let Some(scoop) = var("SCOOP").filter(|value| !value.is_empty()) {
+        dirs.push(format!("{scoop}\\shims"));
+    }
     if let Some(home) = var("USERPROFILE").filter(|value| !value.is_empty()) {
-        for entry in [".local\\bin", ".bun\\bin", ".opencode\\bin", ".cargo\\bin"] {
+        for entry in [".local\\bin", ".bun\\bin", ".opencode\\bin", ".cargo\\bin", "scoop\\shims"] {
             dirs.push(format!("{home}\\{entry}"));
         }
     }
@@ -452,6 +456,7 @@ mod tests {
         let dirs = windows_user_dirs(|name| env.get(name).map(|value| value.to_string()));
         assert!(dirs.contains(&"C:\\Users\\c\\AppData\\Roaming\\npm".to_string()));
         assert!(dirs.contains(&"C:\\Users\\c\\.local\\bin".to_string()));
+        assert!(dirs.contains(&"C:\\Users\\c\\scoop\\shims".to_string()));
         assert!(!dirs.iter().any(|dir| dir.starts_with('\\')), "une variable vide n’ajoute rien : {dirs:?}");
     }
 

@@ -1456,5 +1456,9 @@
   "La mémoire est en pause.": "Memory is paused.",
   "La mémoire n’est pas activée pour ce module.": "Memory is not turned on for this module.",
   "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode did not confirm that its response stopped.",
-  "Le serveur du harnais ne répond pas.": "The harness server is not responding."
+  "Le serveur du harnais ne répond pas.": "The harness server is not responding.",
+  "Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer.": "Scoop was not found on this computer: install it (https://scoop.sh), then try again.",
+  "Scoop n’existe que sous Windows.": "Scoop exists only on Windows.",
+  "`{summary}` n’a pas installé `{0}` : {tail}": "`{summary}` did not install `{0}`: {tail}",
+  "« {0} » n’est pas un nom de paquet Scoop.": "“{0}” is not a Scoop package name."
 }

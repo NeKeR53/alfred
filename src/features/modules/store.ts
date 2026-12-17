@@ -109,12 +109,14 @@ export interface ModuleCli {
   version: string | null;
   expected: string | null;
   state: "ok" | "missing" | "outdated" | "unknownVersion";
-  /** Commande d’installation pour ce système ; Alfred ne la lance jamais. */
+  /** Commande d’installation pour ce système ; Alfred ne la lance jamais (sous Windows, il propose Scoop). */
   install: string | null;
   /** Commandes d’installation déclarées, par système (`mac`, `windows`, `linux`). */
   installs: Record<string, string>;
   allow: string[];
   fromSkill: boolean;
+  /** Sous Windows, le paquet Scoop qui installe l’outil manquant ou trop vieux (onboarding). */
+  scoop?: string | null;
 }
 
 /** Environnement Python d’un module. */
@@ -226,6 +228,7 @@ export const moduleActions = {
   grantFolder: (module: string, path: string) => invoke<GrantedFolder>("folders.grant", { module, path }),
   /** Programme d’un outil choisi par l’utilisateur dans le sélecteur du système, ou `null` pour l’oublier. */
   chooseCli: (module: string, name: string, path: string | null) => invoke("cli.choose", { module, name, path }),
+  installCliWithScoop: (module: string, name: string) => invoke("cli.installScoop", { module, name }),
   testAccount: (client: string, instance?: string) => testClient(client, instance),
   deleteAccount: (client: string, instance?: string) =>
     instance ? deleteInstance(client, instance) : deleteClient(client),

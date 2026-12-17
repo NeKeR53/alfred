@@ -1456,5 +1456,9 @@
   "La mémoire est en pause.": "La memoria está en pausa.",
   "La mémoire n’est pas activée pour ce module.": "La memoria no está activada para este módulo.",
   "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode no confirmó la detención de su respuesta.",
-  "Le serveur du harnais ne répond pas.": "El servidor del arnés no responde."
+  "Le serveur du harnais ne répond pas.": "El servidor del arnés no responde.",
+  "Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer.": "No se ha encontrado Scoop en este equipo: instálelo (https://scoop.sh) y vuelva a intentarlo.",
+  "Scoop n’existe que sous Windows.": "Scoop solo existe en Windows.",
+  "`{summary}` n’a pas installé `{0}` : {tail}": "`{summary}` no ha instalado `{0}`: {tail}",
+  "« {0} » n’est pas un nom de paquet Scoop.": "«{0}» no es un nombre de paquete de Scoop."
 }

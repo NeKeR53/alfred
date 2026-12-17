@@ -40,7 +40,8 @@ pub struct CliDecl {
     /// Version attendue : `>=0.4`, `^1.2`, `1.2.3` (au moins celle-ci).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais.
+    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais ; sous
+    /// Windows, l’onboarding propose à la place `scoop install` (voir `scoop_package`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub install: BTreeMap<String, String>,
     /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
@@ -206,6 +207,80 @@ pub struct CliStatus {
     pub allow: Vec<String>,
     /// L’outil vient du skill du module.
     pub from_skill: bool,
+    /// Sous Windows, le paquet Scoop qui l’installe, quand il manque ou est trop vieux (`scoop_package`).
+    pub scoop: Option<String>,
+}
+
+/// Paquet Scoop d’un outil : celui de `install.windows` quand c’est `scoop install <paquet>`, sinon le nom du
+/// programme. Le module embarque son skill et le CLI qu’il utilise : leur nom suffit, Scoop est supposé configuré
+/// (buckets compris). `None` pour un nom qui n’est pas un paquet (`bucket/paquet` au plus).
+pub fn scoop_package(name: &str, decl: &CliDecl) -> Option<String> {
+    let declared = decl.install.get("windows").and_then(|command| {
+        let words: Vec<&str> = command.split_whitespace().collect();
+        match words.as_slice() {
+            ["scoop", "install", package] => Some(package.to_string()),
+            _ => None,
+        }
+    });
+    let package = declared.unwrap_or_else(|| decl.program(name));
+    let part = |text: &str| {
+        text.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && text.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    let valid = match package.split_once('/') {
+        Some((bucket, app)) => part(bucket) && part(app),
+        None => part(&package),
+    };
+    valid.then_some(package)
+}
+
+/// Délai de `scoop install` : un téléchargement peut être long.
+const SCOOP_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Variables de la session qu’un `scoop install` garde : la configuration de Scoop et le proxy du poste.
+const SCOOP_ENV: &[&str] = &[
+    "SCOOP", "SCOOP_GLOBAL", "SCOOP_CACHE", "PSModulePath", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy",
+    "https_proxy", "no_proxy",
+];
+
+/// Installe l’outil `name` du module par `scoop install` (bloquant, jusqu’à `SCOOP_TIMEOUT`). Windows seulement.
+fn install_with_scoop(state: &AppState, module: &str, name: &str) -> AppResult<Value> {
+    if !cfg!(windows) {
+        return Err(AppError::new("Scoop n’existe que sous Windows."));
+    }
+    let space = state.space()?;
+    let manifest = space.module(module)?;
+    let Some(decl) = manifest.cli.get(name) else {
+        return Err(AppError::new(format!("Le module « {module} » ne déclare pas l’outil « {name} ».")));
+    };
+    let Some(package) = scoop_package(name, decl) else {
+        return Err(AppError::new(format!("« {} » n’est pas un nom de paquet Scoop.", decl.program(name))));
+    };
+    let Some(scoop) = crate::agents::resolve_program("scoop") else {
+        return Err(AppError::new("Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer."));
+    };
+    let started = Instant::now();
+    let output = crate::scripts::execute(&crate::scripts::Process {
+        program: scoop,
+        args: vec!["install".to_string(), package.clone()],
+        dir: std::env::temp_dir(),
+        env: SCOOP_ENV.iter().filter_map(|key| std::env::var(key).ok().map(|value| (key.to_string(), value))).collect(),
+        input: Vec::new(),
+        timeout: SCOOP_TIMEOUT,
+        timeout_message: format!("`scoop install {package}` n’a pas fini en {} min : il a été arrêté.", SCOOP_TIMEOUT.as_secs() / 60),
+    })?;
+    let duration = Some(started.elapsed().as_millis() as u64);
+    // Scoop rend 0 même quand le paquet n’existe pas : seul le programme trouvé dit que c’est fait.
+    let found = output.success && crate::agents::resolve_program(&decl.program(name)).is_some();
+    let summary = format!("scoop install {package}");
+    crate::functions::journal(state, "cli", module, found, duration, &summary, None);
+    if found {
+        return Ok(Value::Null);
+    }
+    let text = format!("{}\n{}", output.stdout, output.stderr);
+    let tail: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let tail = tail[tail.len().saturating_sub(6)..].join("\n");
+    Err(AppError::new(format!("`{summary}` n’a pas installé `{}` : {tail}", decl.program(name))))
 }
 
 fn system() -> &'static str {
@@ -265,6 +340,7 @@ pub fn statuses(state: &AppState, space: &Space, manifest: &ModuleManifest) -> V
                 installs: decl.install.clone(),
                 allow: decl.allow.clone(),
                 from_skill: from_skill(name),
+                scoop: (cfg!(windows) && state != "ok").then(|| scoop_package(name, decl)).flatten(),
             }
         })
         .collect()
@@ -555,6 +631,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             .await,
         ),
+        // Onboarding, sous Windows : installe un outil manquant par `scoop install` (hors du fil principal).
+        "cli.installScoop" => Some(
+            async {
+                let module: String = arg(args, "module")?;
+                let name: String = arg(args, "name")?;
+                let state = state.clone();
+                blocking(move || install_with_scoop(&state, &module, &name)).await
+            }
+            .await,
+        ),
         // Création du module : ajoute, remplace (`decl`) ou retire (`decl: null`) un outil de `cli` dans module.json.
         "cli.declare" => Some(declare(state, args)),
         // Réglages du module : le programme choisi par l’utilisateur (sélecteur du système), ou `null` pour l’oublier.
@@ -682,6 +768,22 @@ mod tests {
         assert_eq!(satisfies(&[1, 2, 0], "1.2.0"), Some(true));
         assert_eq!(satisfies(&[1, 2, 0], "<1.2"), Some(false));
         assert_eq!(satisfies(&[1, 2, 0], "plus récent"), None);
+    }
+
+    #[test]
+    fn the_scoop_package_is_the_declared_one_or_the_program_name() {
+        let decl = |value: Value| serde_json::from_value::<CliDecl>(value).unwrap();
+        assert_eq!(scoop_package("gh", &decl(json!({}))).as_deref(), Some("gh"));
+        assert_eq!(scoop_package("google", &decl(json!({ "command": "gws" }))).as_deref(), Some("gws"));
+        let declared = decl(json!({ "command": "gws", "install": { "windows": "scoop install extras/gws-cli" } }));
+        assert_eq!(scoop_package("gws", &declared).as_deref(), Some("extras/gws-cli"));
+        // Une autre commande d’installation (winget, script) : le nom du programme.
+        let winget = decl(json!({ "install": { "windows": "winget install GitHub.cli" } }));
+        assert_eq!(scoop_package("gh", &winget).as_deref(), Some("gh"));
+        // Jamais un argument ni un chemin passé à Scoop.
+        let hostile = decl(json!({ "install": { "windows": "scoop install --global" } }));
+        assert_eq!(scoop_package("gh", &hostile), None);
+        assert_eq!(scoop_package("gh", &decl(json!({ "install": { "windows": "scoop install a/b/c" } }))), None);
     }
 
     #[test]
