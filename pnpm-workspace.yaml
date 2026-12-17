@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: true
+overrides:
+  # eslint-plugin-react-hooks 7.1.1 importe « zod-validation-error/v4 », absent des versions 3.x qu’autorise sa plage.
+  eslint-plugin-react-hooks>zod-validation-error: 4.0.2

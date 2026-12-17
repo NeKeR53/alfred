@@ -26,3 +26,6 @@ export function compiledByReact(filename: string): boolean {
   srcDir ??= fileURLToPath(new URL("./src/", import.meta.url));
   return compiledUnder(srcDir, filename);
 }
+
+/** Options de babel-plugin-react-compiler (`reactCompiler.ts`), lues aussi par `tests/reactCompilerBailouts.test.ts`. */
+export const reactCompilerOptions = { target: "19", sources: compiledByReact } as const;

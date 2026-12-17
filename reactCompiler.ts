@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { compiledByReact } from "./reactCompilerPaths";
+import { reactCompilerOptions } from "./reactCompilerPaths";
 
 /**
  * React Compiler (babel-plugin-react-compiler 1.0) : mémoïse au build les composants et les hooks d’Alfred (rendus,
@@ -9,8 +9,6 @@ import { compiledByReact } from "./reactCompilerPaths";
  * le même compilateur que l’app, mais leurs propres fichiers (`*.test.*`, `*.test-helper.*`, faux stores) restent hors
  * compilation.
  */
-export const reactCompilerOptions = { target: "19", sources: compiledByReact } as const;
-
 export function reactWithCompiler() {
   return react({ babel: { plugins: [["babel-plugin-react-compiler", reactCompilerOptions]] } });
 }
