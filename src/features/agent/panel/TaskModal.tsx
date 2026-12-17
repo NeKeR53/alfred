@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Accordion,
   ActivityGroup,
@@ -84,7 +84,7 @@ function CommandConsole({ conversation, task }: { conversation: Conversation; ta
   const known = activity?.kind === "activity" ? activity : undefined;
   const command = task.detail ?? known?.detail;
   const text = (task.output ? output.text : (output.text ?? known?.content))?.trimEnd();
-  const lines = useMemo(() => (text ? text.split("\n") : []), [text]);
+  const lines = text ? text.split("\n") : [];
   const running = task.status === "running";
   return (
     <>

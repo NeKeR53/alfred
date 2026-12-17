@@ -119,21 +119,18 @@ export function IconPicker({
   const more =
     query.trim() !== "" && everyIcon().filter((name) => name.includes(query.trim().toLowerCase())).length > LIMIT;
   // « Par défaut » en tête : l’icône du modèle ou le logo du service (valeur vide).
-  const options = useMemo(
-    () => [
-      {
-        value: "",
-        label: text.byDefault,
-        icon: fallback?.iconUrl ? (
-          <SectionIcon section={fallback} size={18} />
-        ) : (
-          <NamedIcon name={fallback?.icon ?? "square"} size={18} />
-        ),
-      },
-      ...shown.map((name) => ({ value: name, label: name, icon: <NamedIcon name={name} size={18} /> })),
-    ],
-    [shown, fallback, text.byDefault],
-  );
+  const options = [
+    {
+      value: "",
+      label: text.byDefault,
+      icon: fallback?.iconUrl ? (
+        <SectionIcon section={fallback} size={18} />
+      ) : (
+        <NamedIcon name={fallback?.icon ?? "square"} size={18} />
+      ),
+    },
+    ...shown.map((name) => ({ value: name, label: name, icon: <NamedIcon name={name} size={18} /> })),
+  ];
   return (
     <Stack gap={8}>
       <SearchInput label={text.search} onChange={(criteria) => setQuery(criteria.text)} />

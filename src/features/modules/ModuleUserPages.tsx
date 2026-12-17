@@ -533,7 +533,7 @@ export function ModuleUserPages({
   };
 
   // Ranger les pages au glisser : elles prennent, dans l’ordre du menu, les places qu’occupaient celles du module.
-  const items = useMemo(() => entries.map((section) => ({ id: section.id, section })), [entries]);
+  const items = entries.map((section) => ({ id: section.id, section }));
   const reorder = (order: string[], moved: string) =>
     applied(
       applyLayoutChange((current) => {

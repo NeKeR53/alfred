@@ -8,7 +8,7 @@
  * Les données viennent des stores de chaque domaine : la page n’appelle jamais `invoke` pour lire.
  */
 import { Plus } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Badge,
@@ -125,12 +125,8 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
   useRetain(runsStore);
   const runs = runsStore.useStore((state) => state.data);
   const error = runsStore.useStore((state) => state.error);
-  const names = useMemo(
-    () =>
-      new Map(
-        items.flatMap((item) => (item.journal ? [[`${item.journal.kind}:${item.journal.subject}`, item.title]] : [])),
-      ),
-    [items],
+  const names = new Map(
+    items.flatMap((item) => (item.journal ? [[`${item.journal.kind}:${item.journal.subject}`, item.title]] : [])),
   );
   const rows: RunRow[] = Object.entries(runs ?? {})
     .flatMap(([key, list]) => list.map((run, index) => ({ key, run, id: `${key}#${index}` })))

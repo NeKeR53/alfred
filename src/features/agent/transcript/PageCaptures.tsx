@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { ImageGallery } from "socle-ui";
 import { useT } from "../../../i18n";
 import { captureCaption, captureGroups, type PageCapture, SHOWN_CAPTURES_PER_PAGE } from "../lib/pageCaptures";
@@ -13,8 +12,8 @@ import { useConversationResources } from "./resources";
 export function PageCaptures({ captures }: { captures: readonly PageCapture[] }) {
   const t = useT();
   const { loadImage, files } = useConversationResources();
-  const groups = useMemo(() => captureGroups(captures), [captures]);
-  const byId = useMemo(() => new Map(captures.map((capture) => [capture.id, capture])), [captures]);
+  const groups = captureGroups(captures);
+  const byId = new Map(captures.map((capture) => [capture.id, capture]));
   const { source, fetch } = useLoadedImages(
     groups.flatMap((group) => group.shown.map((capture) => capture.image)),
     loadImage,

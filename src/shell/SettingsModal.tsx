@@ -9,7 +9,7 @@
  * la recherche de la navigation.
  */
 import { Boxes, FileText } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
   EmptyState,
   Modal,
@@ -230,18 +230,14 @@ export function SettingsModal({
   const t = useT();
   const active = useShell((state) => state.activeTab[SETTINGS_SECTION]);
   const setActiveTab = useShell((state) => state.setActiveTab);
-  const visiblePages = useMemo(() => pages.filter((page) => !page.hidden), [pages]);
+  const visiblePages = pages.filter((page) => !page.hidden);
   const modulesTitle = t.modules.settings.groupTitle;
   const moduleKeywords = t.modules.settings.aiKeywords;
-  const groups = useMemo(
-    () =>
-      buildGroups(tabs, modules, visiblePages, {
-        modules: modulesTitle,
-        spacePages: t.shell.spacePages,
-        moduleKeywords,
-      }),
-    [tabs, modules, visiblePages, modulesTitle, t.shell.spacePages, moduleKeywords],
-  );
+  const groups = buildGroups(tabs, modules, visiblePages, {
+    modules: modulesTitle,
+    spacePages: t.shell.spacePages,
+    moduleKeywords,
+  });
   const ids = groups.flatMap((group) => group.categories.map((category) => category.id));
   const selectedId = active && ids.includes(active) ? active : (ids[0] ?? "");
   const tab = tabs.find((candidate) => candidate.id === selectedId);

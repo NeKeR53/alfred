@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from "react";
+import { memo } from "react";
 import { ImageThumbnail, Text } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { mermaidRenderer } from "socle-ui/mermaid";
@@ -19,31 +19,25 @@ import { useConversationResources } from "./resources";
 export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: string; cwd: string }) {
   const t = useT();
   const { loadImage, openView } = useConversationResources();
-  const onLinkPress = useCallback(
-    (href: string) => {
-      if (openView && isViewLink(href)) return openView(href);
-      const file = fileFromLink(href);
-      if (file) return void followLink(file, cwd);
-      const url = markdownUrl(href);
-      if (url) void followLink(url, cwd);
-    },
-    [cwd, openView],
-  );
-  const renderImage = useCallback(
-    (src: string, alt: string) => {
-      if (loadImage && isLocalImageReference(src)) return <LoadedImage reference={src} alt={alt} load={loadImage} />;
-      const url = chatImageUrl(src);
-      return url ? (
-        <ImageThumbnail src={url} alt={alt || t.agent.files.image} />
-      ) : (
-        <Text as="span" tone="muted">
-          {alt || t.agent.files.imageUnavailable}
-        </Text>
-      );
-    },
-    [loadImage, t],
-  );
-  const linked = useMemo(() => linkAgentFiles(text, { views: openView !== undefined }), [text, openView]);
+  const onLinkPress = (href: string) => {
+    if (openView && isViewLink(href)) return openView(href);
+    const file = fileFromLink(href);
+    if (file) return void followLink(file, cwd);
+    const url = markdownUrl(href);
+    if (url) void followLink(url, cwd);
+  };
+  const renderImage = (src: string, alt: string) => {
+    if (loadImage && isLocalImageReference(src)) return <LoadedImage reference={src} alt={alt} load={loadImage} />;
+    const url = chatImageUrl(src);
+    return url ? (
+      <ImageThumbnail src={url} alt={alt || t.agent.files.image} />
+    ) : (
+      <Text as="span" tone="muted">
+        {alt || t.agent.files.imageUnavailable}
+      </Text>
+    );
+  };
+  const linked = linkAgentFiles(text, { views: openView !== undefined });
   return (
     <Markdown headingLevel={3} onLinkPress={onLinkPress} renderCode={mermaidRenderer} renderImage={renderImage}>
       {linked}

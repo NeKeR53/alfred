@@ -1,6 +1,6 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
 import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { AlfredError, invoke } from "../../lib/native";
@@ -450,12 +450,8 @@ function SlotList({
   const [error, setError] = useState<string>();
   const [renaming, setRenaming] = useState<ConversationHeader>();
   const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
-  const candidates = useMemo(
-    () =>
-      pageConversations(headers, page).filter(
-        (header) => slot.document === undefined || header.origin?.document?.id === slot.document,
-      ),
-    [headers, page, slot.document],
+  const candidates = pageConversations(headers, page).filter(
+    (header) => slot.document === undefined || header.origin?.document?.id === slot.document,
   );
   const count = candidates.length;
   useEffect(() => {
@@ -476,7 +472,7 @@ function SlotList({
       active = false;
     };
   }, [page, count]);
-  const listed = useMemo(() => candidates.filter((header) => own?.has(header.id)), [candidates, own]);
+  const listed = candidates.filter((header) => own?.has(header.id));
   if (error && !own) return <EmptyState size="compact" title={t.agent.slot.notRead} description={error} />;
   return (
     <Stack fill scroll>

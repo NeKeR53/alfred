@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Button, RadioButtonGroup, Select, Text as SocleText, TextInput } from "socle-ui";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
@@ -23,10 +23,9 @@ export function PlacementCard({
   const t = useT();
   const p = t.agent.placement;
   const snapshot = useShell((state) => state.snapshot);
-  const sections = useMemo(() => snapshot?.sections ?? [], [snapshot]);
-  const hosts = useMemo(
-    () => sections.flatMap((section) => section.pages.filter((page) => !page.panel).map((page) => ({ page, section }))),
-    [sections],
+  const sections = snapshot?.sections ?? [];
+  const hosts = sections.flatMap((section) =>
+    section.pages.filter((page) => !page.panel).map((page) => ({ page, section })),
   );
   const suggestion = (payload.suggestion ?? {}) as Partial<PlaceTarget> & Record<string, unknown>;
   const initialKind: Kind =

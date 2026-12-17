@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, startTransition, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AttachmentChip,
@@ -180,8 +180,8 @@ const AssistantEntry = memo(function AssistantEntry({
 }) {
   const t = useT();
   const shown = withoutAgentQuestion(content);
-  const citedImages = useMemo(() => referencedLocalImages(shown), [shown]);
-  const citedFiles = useMemo(() => referencedLocalFiles(shown), [shown]);
+  const citedImages = referencedLocalImages(shown);
+  const citedFiles = referencedLocalFiles(shown);
   return (
     <ChatMessage
       role="assistant"
@@ -355,7 +355,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
   const spacePath = useShell((state) => state.snapshot?.path);
   const confirm = useConfirm();
   const [expanded, setExpanded] = useState(false);
-  const files = useMemo(() => changedFilesOf(turns), [turns]);
+  const files = changedFilesOf(turns);
   const visible = expanded ? files : files.slice(0, 3);
   const complete = files.length > 0 && files.every((file) => file.added !== null && file.removed !== null);
   const added = files.reduce((sum, file) => sum + (file.added ?? 0), 0);
@@ -455,7 +455,7 @@ function UserBubble({
   const { attachments, text, references } = message;
   // Un contexte caché (pour l’agent seul) ne s’affiche pas dans le relevé.
   const contexts = message.contexts.filter((context) => !context.hidden);
-  const mentions = useMemo(() => mentionReferences(references ?? []), [references]);
+  const mentions = mentionReferences(references ?? []);
   const pieces =
     attachments.length || contexts.length ? (
       <>
@@ -577,36 +577,26 @@ const TurnView = memo(function TurnView({
   // tout son travail. La réponse finale reste visible sous le résumé.
   const t = useT();
   const completed = turn.status === "done";
-  const final = useMemo(() => finalMessage(turn), [turn]);
-  const blocks = useMemo(
-    () => blocksOf(final ? turn.items.filter((item) => item !== final) : turn.items),
-    [turn.items, final],
-  );
-  const finalBlocks = useMemo<Block[]>(
-    () => (final ? [{ key: final.id, message: final.content, occurredAt: final.occurredAt }] : []),
-    [final],
-  );
-  const onResend = useMemo(
-    () => (resend ? () => void resend(conversationId, turn.id).catch(report(t.agent.transcript.notResent)) : undefined),
-    [resend, conversationId, turn.id, t],
-  );
-  const forkFrom = useCallback(
-    (from: "user" | "reply") =>
-      fork &&
-      void fork(conversationId, turn.id, from)
-        .then((result) => {
-          const forked = result as { id?: string; draft?: UserMessage } | undefined;
-          if (forked?.id && forked.draft) return restoreMessageDraft(forked.id, forked.draft);
-        })
-        .catch(report(t.agent.transcript.forkFailed)),
-    [fork, conversationId, turn.id, t],
-  );
-  const onForkUser = useMemo(() => (fork ? () => forkFrom("user") : undefined), [fork, forkFrom]);
-  const onFork = useMemo(() => (fork ? () => forkFrom("reply") : undefined), [fork, forkFrom]);
-  const images = useMemo(() => (completed ? producedImages(turn) : []), [completed, turn]);
-  const files = useMemo(() => (completed ? producedFiles(turn) : []), [completed, turn]);
-  const captures = useMemo(() => pageCaptures(turn), [turn]);
-  const verification = useMemo(() => turnVerification(turn), [turn]);
+  const final = finalMessage(turn);
+  const blocks = blocksOf(final ? turn.items.filter((item) => item !== final) : turn.items);
+  const finalBlocks: Block[] = final ? [{ key: final.id, message: final.content, occurredAt: final.occurredAt }] : [];
+  const onResend = resend
+    ? () => void resend(conversationId, turn.id).catch(report(t.agent.transcript.notResent))
+    : undefined;
+  const forkFrom = (from: "user" | "reply") =>
+    fork &&
+    void fork(conversationId, turn.id, from)
+      .then((result) => {
+        const forked = result as { id?: string; draft?: UserMessage } | undefined;
+        if (forked?.id && forked.draft) return restoreMessageDraft(forked.id, forked.draft);
+      })
+      .catch(report(t.agent.transcript.forkFailed));
+  const onForkUser = fork ? () => forkFrom("user") : undefined;
+  const onFork = fork ? () => forkFrom("reply") : undefined;
+  const images = completed ? producedImages(turn) : [];
+  const files = completed ? producedFiles(turn) : [];
+  const captures = pageCaptures(turn);
+  const verification = turnVerification(turn);
   const entryProps = { cwd, onQuote, onFork, onOpenFile };
   return (
     <>
@@ -756,30 +746,22 @@ export function Transcript({
 
   const lastTurn = turns.at(-1);
 
-  const onQuote = useCallback(
-    (text: string) => window.dispatchEvent(new CustomEvent(QUOTE_EVENT, { detail: { conversationId, text } })),
-    [conversationId],
-  );
-  const onOpenFile = useCallback((path: string) => void followLink(path, cwd), [cwd]);
-  const onRetry = useCallback(
-    () => void retry(conversationId).catch(report(t.agent.transcript.notSent)),
-    [retry, conversationId, t],
-  );
-  const resources = useMemo<ConversationResources>(
-    () => ({
-      loadImage: (reference: string) => loadConversationImage(cwd, reference),
-      files: conversationFileActions(cwd),
-      quote: onQuote,
-      openView: (href: string) => void followViewLink(conversationId, href),
-    }),
-    [cwd, onQuote, conversationId],
-  );
+  const onQuote = (text: string) =>
+    window.dispatchEvent(new CustomEvent(QUOTE_EVENT, { detail: { conversationId, text } }));
+  const onOpenFile = (path: string) => void followLink(path, cwd);
+  const onRetry = () => void retry(conversationId).catch(report(t.agent.transcript.notSent));
+  const resources: ConversationResources = {
+    loadImage: (reference: string) => loadConversationImage(cwd, reference),
+    files: conversationFileActions(cwd),
+    quote: onQuote,
+    openView: (href: string) => void followViewLink(conversationId, href),
+  };
   const working =
     lastTurn?.status === "running" && runtime.status !== "idle" ? workingLabel(lastTurn, runtime) : undefined;
   // Le bilan ne vient qu’à la fin d’une suite de messages : tant que l’agent répond ou qu’un message attend, rien ne
   // marque de fin.
   const settled = conversationSettled(conversation, runtime);
-  const summaries = useStableSummaries(useMemo(() => changeSummaries(turns, settled), [turns, settled]));
+  const summaries = useStableSummaries(changeSummaries(turns, settled));
 
   return (
     <ChatTranscript
