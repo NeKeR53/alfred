@@ -9,6 +9,7 @@
  */
 import type { TabItem } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { type FrameIdentity, frameServices, publishSelection } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -114,7 +115,7 @@ export async function followViewLink(conversation: string, href: string): Promis
   } catch (error) {
     notify({
       title: messages().agent.openFailed,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     });
   }

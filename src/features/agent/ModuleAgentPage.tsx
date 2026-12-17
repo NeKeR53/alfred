@@ -10,6 +10,7 @@ import { Archive, Bot, ExternalLink } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, Alert, EmptyState, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import type { AgentPageDecl, ResolvedPage } from "../../lib/types";
 import { setAgentPageBar } from "../../shell/agentPageBar";
@@ -29,10 +30,9 @@ import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/a
 import { bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const reportLoad = (error: unknown) => {
   if (!useAgents.getState().loadError)
-    notify({ title: messages().agent.conversationsNotLoaded, description: errorText(error), tone: "error" });
+    notify({ title: messages().agent.conversationsNotLoaded, description: errorMessage(error), tone: "error" });
 };
 
 /** Autonomie initiale : accord à chaque action, sauf mode « espace de travail ». Jamais l’autonomie totale. */
@@ -112,7 +112,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         setPrepared(next);
         setProblem(next.problem);
       },
-      (error) => active && setProblem(errorText(error)),
+      (error) => active && setProblem(errorMessage(error)),
     );
     return () => {
       active = false;
@@ -126,7 +126,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     try {
       declared = declaredModel(decl);
     } catch (error) {
-      wrong = errorText(error);
+      wrong = errorMessage(error);
     }
     const model = pageAgentModelOf(defaults, pageModel, saved, declared, rule);
     return wrong ? { ...model, fallback: wrong } : model;
@@ -144,7 +144,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
       });
       setAttempt((count) => count + 1);
     } catch (error) {
-      notify({ title: t.agent.modulePage.folderNotGranted, description: errorText(error), tone: "error" });
+      notify({ title: t.agent.modulePage.folderNotGranted, description: errorMessage(error), tone: "error" });
     }
   };
 
@@ -246,7 +246,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     if (!draft || asking.current) return;
     asking.current = true;
     void send(draft.id, { text, attachments: [], contexts: [] })
-      .catch((error) => notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }))
+      .catch((error) => notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }))
       .finally(() => {
         asking.current = false;
       });

@@ -4,6 +4,7 @@
  * par `callFunction`.
  */
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { AlfredError, frameBase, invoke } from "../lib/native";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage } from "../sdk/protocol";
 import { inExampleMode } from "./examples";
@@ -123,7 +124,7 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
           kind: "response",
           id: message.id,
           error: {
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
             detail: (error as { detail?: unknown })?.detail,
           },
         }),
@@ -446,7 +447,7 @@ export function runAgentCode(request: { run: string; key: string; input: unknown
             kind: "response",
             id: message.id,
             error: {
-              message: error instanceof Error ? error.message : String(error),
+              message: errorMessage(error),
               detail: (error as { detail?: unknown })?.detail,
             },
           }),

@@ -2,15 +2,12 @@ import { type FormEvent, useState } from "react";
 import { Button, Code, type ItemSetting, Modal, type SettingTag, TextArea } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { FunctionRuntime, ResolvedFunction } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { type FunctionTests, TEST_STATE_LABELS } from "./tests";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 type Schema = {
   type?: string | string[];

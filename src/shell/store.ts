@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { onCoreCatchUp } from "./coreLag";
@@ -105,7 +106,7 @@ const keepPreference = (key: string, value: unknown, title: string) =>
   invoke("settings.set", { key, value }).catch((error: unknown) => {
     notify({
       title,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
       dedupeKey: `préférence:${key}`,
     });
@@ -245,7 +246,7 @@ function scheduleRefresh() {
         .catch((error: unknown) => {
           notify({
             title: messages().shell.preferences.spaceNotReread,
-            description: error instanceof Error ? error.message : String(error),
+            description: errorMessage(error),
             tone: "error",
             dedupeKey: "espace:relecture",
             action: { label: messages().shell.page.retry, run: scheduleRefresh },
@@ -308,7 +309,7 @@ async function backendInfo(): Promise<AppInfo> {
     try {
       return await invoke<AppInfo>("app.info");
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       if (!NOT_READY.test(message) || attempt >= BACKEND_WAIT.tries) throw error;
       await new Promise((resolve) => setTimeout(resolve, BACKEND_WAIT.delayMs));
     }
@@ -397,7 +398,7 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ theme: systemTheme() });
       });
     } catch (error) {
-      set({ startupError: error instanceof Error ? error.message : String(error), snapshot: null });
+      set({ startupError: errorMessage(error), snapshot: null });
     } finally {
       restoring = false;
       reopened();
@@ -554,7 +555,7 @@ export const useShell = create<ShellState>((set, get) => ({
       if (get().profile === profile) set({ profile: previous });
       notify({
         title: messages().shell.preferences.profileNotSaved,
-        description: error instanceof Error ? error.message : String(error),
+        description: errorMessage(error),
         tone: "error",
       });
     });
@@ -613,7 +614,7 @@ function listenToCore() {
     try {
       snapshot = await invoke<Snapshot>("space.snapshot");
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       // Espace fermé ailleurs ; toute autre panne garde ce qui est affiché.
       if (!NO_SPACE.test(message)) throw error;
       if (before && !pageWindowReference() && snapshotArrives(request))

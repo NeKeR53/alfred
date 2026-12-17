@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 import { requestReveal } from "../features/vault/SecretReveal";
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import {
   AlfredError,
   invoke,
@@ -164,7 +165,7 @@ function windowOptions(params: Params) {
 }
 
 const failed = (title: string) => (error: unknown) =>
-  notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+  notify({ title, description: errorMessage(error), tone: "error" });
 
 /**
  * Actions d’une notification (`shell.notify({ actions })`), deux au plus, vérifiées au moment de la notification :
@@ -665,7 +666,7 @@ export async function handleFrameRequest(
       try {
         view = cleanView(params, page);
       } catch (error) {
-        throw new AlfredError({ message: error instanceof Error ? error.message : String(error) });
+        throw new AlfredError({ message: errorMessage(error) });
       }
       openView(viewSection(identity), view);
       return null;

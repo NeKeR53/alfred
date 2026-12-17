@@ -13,8 +13,8 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Alert, Button, List, Modal, SearchInput, SegmentedControl, Select, Spinner, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
-import { errorMessage } from "../modules/api";
 import { type ApmHost, type ApmInstalled, type ApmStatus, apmApi, startApm, useApm } from "./apm";
 import { openSkill } from "./model";
 

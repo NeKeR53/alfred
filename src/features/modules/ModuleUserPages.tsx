@@ -22,6 +22,7 @@ import {
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import type {
   ModuleSummary,
   NewTab,
@@ -40,7 +41,6 @@ import { useShell } from "../../shell/store";
 import type { ClientInstanceItem, ClientItem, ClientNeedItem } from "../clients/api";
 import type { ServiceEditing } from "../clients/ServiceEditor";
 import { type ClientsController, STATUS } from "../clients/useClients";
-import { errorMessage } from "../vault/api";
 import { templateOfPage, userPages } from "./menuApi";
 
 /** Clé `module/besoin` d’un besoin (`jira`, ou `autre-module/jira` pour une dépendance). */

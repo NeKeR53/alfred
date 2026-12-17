@@ -13,6 +13,7 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { Commit, FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -411,7 +412,7 @@ export function ConversationList({
     await stopTask(active.id, taskId).catch((error: unknown) => {
       notify({
         title: t.agent.list.taskNotStopped,
-        description: error instanceof Error ? error.message : String(error),
+        description: errorMessage(error),
         tone: "error",
       });
     });

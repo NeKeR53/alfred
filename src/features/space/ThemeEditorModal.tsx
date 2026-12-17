@@ -19,6 +19,7 @@ import {
   themeDisplayName,
 } from "socle-ui";
 import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -69,7 +70,7 @@ export function ThemeEditorModal({
     } catch (failure) {
       notify({
         title: t.appearance.notSavedTitle,
-        description: failure instanceof Error ? failure.message : String(failure),
+        description: errorMessage(failure),
         tone: "error",
       });
     } finally {
@@ -120,7 +121,7 @@ export function ThemeEditorModal({
         } catch (failure) {
           notify({
             title: t.appearance.notDeleted,
-            description: failure instanceof Error ? failure.message : String(failure),
+            description: errorMessage(failure),
             tone: "error",
           });
         }

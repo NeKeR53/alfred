@@ -3,9 +3,9 @@ import { type FormEvent, useState } from "react";
 import { Alert, Button, Modal, TextInput } from "socle-ui";
 import { useT } from "../../../i18n";
 import { Stack } from "../../../kit";
+import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
-import { errorMessage } from "../api";
 import { moduleActions, useModules } from "../store";
 
 /** Une adresse git et un bouton : la fenêtre reste ouverte et montre l’erreur si l’opération échoue. */

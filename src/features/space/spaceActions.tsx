@@ -2,12 +2,11 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Button, Checkbox, Code, Modal, TextInput, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke, pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { type RecentSpace, useShell } from "../../shell/store";
 import { confirmLeaving } from "./switchGuard";
-
-const errorMessage = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 

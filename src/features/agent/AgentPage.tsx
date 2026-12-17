@@ -2,6 +2,7 @@ import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { type Action, ActionBar, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
@@ -17,8 +18,6 @@ import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /**
  * Archive, puis propose de revenir en arrière ; les conversations archivées se retrouvent dans Réglages › Agents.
  * Comme dans OneApp, l’affichage n’attend ni l’arrêt du travail en cours ni l’enregistrement.
@@ -29,7 +28,7 @@ export function useArchiveConversation() {
   return (id: string, title: string) => {
     const t = messages();
     void archive(id).catch((error) =>
-      notify({ title: t.agent.page.notArchived, description: errorText(error), tone: "error" }),
+      notify({ title: t.agent.page.notArchived, description: errorMessage(error), tone: "error" }),
     );
     notify({
       title: t.agent.page.archived,
@@ -89,7 +88,7 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     try {
       await invoke("agentWorkspace.openEditor", { command: textEditor.command, path: conversation.cwd });
     } catch (error) {
-      notify({ title: t.agent.page.editorFailed, description: errorText(error), tone: "error" });
+      notify({ title: t.agent.page.editorFailed, description: errorMessage(error), tone: "error" });
     }
   };
   const openInExplorer = async () => {
@@ -97,13 +96,14 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     try {
       await invoke("agentWorkspace.openExplorer", { path: conversation.cwd });
     } catch (error) {
-      notify({ title: t.agent.openFailed, description: errorText(error), tone: "error" });
+      notify({ title: t.agent.openFailed, description: errorMessage(error), tone: "error" });
     }
   };
 
   // Un brouillon abandonné ne s’accumule pas : « Nouvelle conversation » réutilise celui qui est ouvert.
   const draft = conversation && !conversation.started ? conversation : undefined;
-  const failed = (title: string) => (error: unknown) => notify({ title, description: errorText(error), tone: "error" });
+  const failed = (title: string) => (error: unknown) =>
+    notify({ title, description: errorMessage(error), tone: "error" });
   return [
     {
       id: "new",
@@ -212,7 +212,7 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   /** Sans état d’erreur dans le magasin, l’échec reste signalé par une notification. */
   const reportLoad = (error: unknown) => {
     if (!useAgents.getState().loadError)
-      notify({ title: t.agent.conversationsNotLoaded, description: errorText(error), tone: "error" });
+      notify({ title: t.agent.conversationsNotLoaded, description: errorMessage(error), tone: "error" });
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: les conversations sont celles de l’espace ouvert.

@@ -11,8 +11,9 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Accordion, Alert, Button, Checkbox, Select, TextArea, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { errorMessage, listVault, saveVaultEntry, type VaultEntry, type VaultKind } from "../vault/api";
+import { listVault, saveVaultEntry, type VaultEntry, type VaultKind } from "../vault/api";
 import {
   AUTH_TYPES,
   type AuthType,
@@ -197,7 +198,7 @@ export function AccountEditor({
       .catch((failure: unknown) =>
         notify({
           title: messages().vault.unreadable,
-          description: failure instanceof Error ? failure.message : String(failure),
+          description: errorMessage(failure),
           tone: "error",
           dedupeKey: "coffre:lecture",
         }),

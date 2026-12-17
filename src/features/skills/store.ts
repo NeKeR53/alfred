@@ -9,9 +9,9 @@
  * - panne : `failure` garde le message ; la liste connue reste, jamais remplacée par une liste vide.
  */
 import { create } from "zustand";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { errorMessage } from "../modules/api";
 
 export interface Skill {
   name: string;

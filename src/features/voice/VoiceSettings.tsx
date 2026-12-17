@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { openSettings } from "../settings/open";
@@ -29,10 +30,6 @@ const PAUSES = ["0", "1000", "1500", "2000", "3000"] as const;
 
 /** Valeur de la liste pour la voix par défaut du système : un `Select` de Socle n’a pas d’option vide. */
 const SYSTEM_DEFAULT = "__system";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Sections de la rubrique, dans l’ordre : leurs titres s’affichent avant les réglages. */
 function voiceSections(t: AlfredMessages) {

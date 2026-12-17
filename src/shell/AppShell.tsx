@@ -97,6 +97,7 @@ export type {
   PageToolsRenderer,
 } from "./types";
 
+import { errorMessage } from "../lib/errors";
 import { useViewTiming } from "./performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
@@ -185,7 +186,7 @@ function useHasSelection(page: string | undefined): boolean {
 const windowError = (error: unknown) =>
   notify({
     title: messages().shell.windowNotOpened,
-    description: error instanceof Error ? error.message : String(error),
+    description: errorMessage(error),
     tone: "error",
   });
 
@@ -232,7 +233,7 @@ export function ExampleNotice({ module }: { module: string }) {
           void setExampleMode(module, false).catch((error: unknown) =>
             notify({
               title: t.shell.examplesNotLeft,
-              description: error instanceof Error ? error.message : String(error),
+              description: errorMessage(error),
               tone: "error",
             }),
           ),

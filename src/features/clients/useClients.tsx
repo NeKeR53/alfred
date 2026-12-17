@@ -6,11 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type SettingTag, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { onNativeEvent, openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { KeyValues } from "../modules/lists";
-import { errorMessage } from "../vault/api";
 import {
   authTypeLabel,
   bindNeed,

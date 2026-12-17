@@ -227,10 +227,6 @@ export const marketplaceApi = {
     invoke<{ modules: PublishInfo[]; stale: string | null }>("marketplace.publishPlan", { marketplace }),
 };
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Problèmes précis (fichier, ligne) renvoyés par une publication refusée ; vide pour toute autre erreur. */
 export function publishProblems(error: unknown): PublishProblem[] {
   const detail = (error as { detail?: { problems?: unknown } } | null)?.detail;

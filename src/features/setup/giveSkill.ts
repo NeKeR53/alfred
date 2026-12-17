@@ -5,9 +5,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useSkills } from "../skills/store";
-import { errorMessage } from "../vault/api";
 
 /** Nom du skill dont dépend `module`, donné à l’agent quand `finished` passe à vrai ; `undefined` s’il n’y en a pas. */
 export function useGiveSkill(module: string | undefined, finished: boolean): string | undefined {

@@ -3,12 +3,11 @@ import { Button, RadioButtonGroup, TextInput, useConfirm } from "socle-ui";
 import { confirmLeaving } from "../../features/space/switchGuard";
 import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, pickFolder } from "../../lib/native";
 import { useShell } from "../store";
 
 export type SpaceMode = "create" | "open";
-
-const errorText = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
 /**
  * Le message du cœur parle d’un espace « déplacé ou supprimé » de la liste : ici, on ouvre un dossier choisi. Le cas
@@ -16,7 +15,7 @@ const errorText = (failure: unknown) => (failure instanceof Error ? failure.mess
  */
 function openError(failure: unknown): string {
   const code = (failure as { detail?: { code?: string } } | undefined)?.detail?.code;
-  return code === "notASpace" ? messages().welcome.notASpace : errorText(failure);
+  return code === "notASpace" ? messages().welcome.notASpace : errorMessage(failure);
 }
 
 function separatorOf(path: string | null | undefined) {
@@ -90,7 +89,7 @@ export function SpaceChoice({
       else await openSpace(path, undefined, { existing: true });
       onOpened?.();
     } catch (failure) {
-      setError(mode === "open" ? openError(failure) : errorText(failure));
+      setError(mode === "open" ? openError(failure) : errorMessage(failure));
     } finally {
       setBusy(false);
     }

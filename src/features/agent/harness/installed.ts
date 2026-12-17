@@ -5,6 +5,7 @@
  */
 import { useMemo } from "react";
 import { create } from "zustand";
+import { errorMessage } from "../../../lib/errors";
 import { type ProbeResult, probe } from "./native";
 import type { Provider } from "./types";
 
@@ -59,7 +60,7 @@ export function checkHarnesses(): Promise<void> {
       try {
         result = { status: "ready", value: await probe(provider) };
       } catch (error) {
-        result = { status: "error", message: error instanceof Error ? error.message : String(error) };
+        result = { status: "error", message: errorMessage(error) };
       }
       useHarnesses.setState((state) => ({ probes: { ...state.probes, [provider]: result } }));
       rememberProviders(useHarnesses.getState().probes);

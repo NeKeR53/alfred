@@ -23,6 +23,7 @@ import { listedConversations } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { messages, useT } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import type { MenuEntryStatus } from "./menuZones";
 import { notify } from "./notifications";
 import { type AgentOrder, useShell } from "./store";
@@ -84,7 +85,7 @@ export function agentZoneRows(
 }
 
 const failed = (title: string) => (error: unknown) =>
-  notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+  notify({ title, description: errorMessage(error), tone: "error" });
 
 /** Zone de l’entrée Agent ; `openWindow` ouvre une conversation seule dans sa fenêtre (absent : pas d’action). */
 export function useAgentZone(openWindow?: (conversation: string) => void): AgentZone {

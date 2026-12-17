@@ -12,10 +12,10 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Modal, type SettingsSection, TextInput } from "socle-ui";
 import { useT } from "../../../i18n";
 import { Stack } from "../../../kit";
+import { errorMessage } from "../../../lib/errors";
 import { invoke, pickFile } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
-import { errorMessage } from "../api";
 import { type ModuleCli, moduleActions, useModules } from "../store";
 
 const icon = { size: 16, "aria-hidden": true } as const;

@@ -11,10 +11,10 @@
  */
 import { create } from "zustand";
 import { messages } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import { invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { type FunctionTests, functionTestsApi } from "../../functions/tests";
-import { errorMessage } from "../api";
 
 interface CreatorModuleStatus {
   module: string;

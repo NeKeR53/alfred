@@ -6,6 +6,7 @@ import { CUSTOM, useAppearance } from "../../features/space/AppearanceSettings";
 import { describeSource, useModelSource } from "../../features/space/ModelSourceSection";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
 import { notify } from "../notifications";
 
@@ -123,7 +124,7 @@ function AppearanceBlock() {
               void appearance.changeAccent(id).catch((failure) =>
                 notify({
                   title: t.welcome.accentNotChanged,
-                  description: failure instanceof Error ? failure.message : String(failure),
+                  description: errorMessage(failure),
                   tone: "error",
                 }),
               )

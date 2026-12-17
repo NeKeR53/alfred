@@ -19,11 +19,11 @@ import {
 } from "socle-ui";
 import { useT } from "../../../../i18n";
 import { Stack } from "../../../../kit";
+import { errorMessage } from "../../../../lib/errors";
 import type { ModuleSummary } from "../../../../lib/types";
 import { notify } from "../../../../shell/notifications";
 import { openActivity } from "../../../activity/open";
 import { openModuleSettings, openSettings } from "../../../settings/open";
-import { errorMessage } from "../../api";
 import { useImposedAgentSection } from "../ModuleCreation";
 import { FEATURE_ICONS } from "./featureIcons";
 import {

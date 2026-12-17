@@ -21,16 +21,13 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { functionRow, stateOf, TryDialog } from "./FunctionParts";
 import { type FunctionTests, functionTestsApi, type TestResult } from "./tests";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Un test de la checklist : la fonction, le test, et ce qu’il faut pour le lancer. */
 interface Case {

@@ -24,6 +24,7 @@ import { accentLabel } from "../../features/space/AppearanceSettings";
 import { useT } from "../../i18n";
 import { formatList } from "../../i18n/format";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { SETTINGS_SECTION } from "../navigationLayout";
 import { useShell } from "../store";
 import { BasicsStep, harnessSummary } from "./BasicsStep";
@@ -349,7 +350,7 @@ function RecentList({
     try {
       await open(path);
     } catch (error) {
-      setFailure({ name: space?.name ?? path, message: error instanceof Error ? error.message : String(error) });
+      setFailure({ name: space?.name ?? path, message: errorMessage(error) });
     }
   };
   return (

@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, EmptyState } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import type { Snapshot, Uses } from "../../lib/types";
 import { setExampleMode, useExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
@@ -223,7 +224,7 @@ export function SetupGate({
                 .catch((error: unknown) =>
                   notify({
                     title: t.examplesFailed,
-                    description: error instanceof Error ? error.message : String(error),
+                    description: errorMessage(error),
                     tone: "error",
                   }),
                 )

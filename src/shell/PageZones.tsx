@@ -1,4 +1,5 @@
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { openPageWindow } from "../lib/native";
 import { frameServices } from "./frameBridge";
 import { deliverEntryAction, entryTarget, type MenuEntry, SECTION_ZONE, zoneModule } from "./menuZones";
@@ -14,7 +15,7 @@ function openZoneEntryWindow(zonePage: string, entry: MenuEntry) {
   }).catch((error: unknown) =>
     notify({
       title: messages().shell.windowNotOpened,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     }),
   );
@@ -44,7 +45,7 @@ export function runZoneAction(zonePage: string, entry: MenuEntry, actionId: stri
       .catch((error: unknown) =>
         notify({
           title: messages().shell.page.actionFailed(action.label),
-          description: error instanceof Error ? error.message : String(error),
+          description: errorMessage(error),
           tone: "error",
         }),
       );

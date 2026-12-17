@@ -20,6 +20,7 @@ import {
 } from "socle-ui";
 import { create } from "zustand";
 import { messages, setLocale as setInterfaceLocale } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { invoke } from "../lib/native";
 import { notify } from "./notifications";
 
@@ -106,13 +107,9 @@ function activeTheme(state: Cached & { userThemes?: UserTheme[] }): SocleTheme |
   return state.theme?.name === state.themeName ? state.theme : undefined;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 const keep = (key: string, value: unknown, title: string) =>
   invoke("settings.set", { key, value }).catch((error: unknown) => {
-    notify({ title, description: errorText(error), tone: "error", dedupeKey: `préférence:${key}` });
+    notify({ title, description: errorMessage(error), tone: "error", dedupeKey: `préférence:${key}` });
   });
 
 const cached = readCache();
@@ -182,7 +179,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
         set({ userThemes, themesError: null, themesFolder: list.folder });
         apply({});
       } catch (error) {
-        set({ themesError: errorText(error) });
+        set({ themesError: errorMessage(error) });
       }
     },
 

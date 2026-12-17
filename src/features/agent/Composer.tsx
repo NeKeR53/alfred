@@ -14,11 +14,11 @@ import {
   type MentionTrigger,
 } from "socle-ui";
 import { ALFRED_LOCALES, alfredMessages, messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, pickFolder } from "../../lib/native";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { errorMessage } from "../aiModels/api";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { useVoice } from "../voice/store";
@@ -55,7 +55,7 @@ import { WatchLines } from "./watches";
 const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
 
 function failure(title: string, error: unknown) {
-  notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+  notify({ title, description: errorMessage(error), tone: "error" });
 }
 
 /**

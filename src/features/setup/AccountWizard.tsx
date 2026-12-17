@@ -12,6 +12,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, Checkbox, RadioButtonGroup, Stack as SocleStack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -31,7 +32,7 @@ import {
 import { createFromTemplate, templateOf } from "../clients/fromTemplate";
 import { ParamFields, paramErrors, paramValues } from "../clients/ParamFields";
 import type { ClientsController } from "../clients/useClients";
-import { errorMessage, listVault, saveVaultEntry, slugify, type VaultKind } from "../vault/api";
+import { listVault, saveVaultEntry, slugify, type VaultKind } from "../vault/api";
 import type { NeedPlan } from "./flow";
 
 const VAULT_KIND: Partial<Record<AuthType, VaultKind>> = {
@@ -214,7 +215,7 @@ export function AccountWizard({
       .catch((failure: unknown) =>
         notify({
           title: messages().vault.unreadable,
-          description: failure instanceof Error ? failure.message : String(failure),
+          description: errorMessage(failure),
           tone: "error",
           dedupeKey: "coffre:lecture",
         }),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FrameView } from "socle-ui";
 import { useReadyServicesReload } from "../features/setup/useModuleSetup";
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage, parseFrameShortcut } from "../sdk/protocol";
@@ -179,7 +180,7 @@ export function PageFrame({
       (value) => active && setKey({ module: page.module, key: value }),
       (error: unknown) => {
         if (!active) return;
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         // Sans clé, le cadre reste vide : l’échec se dit, à l’utilisateur et à l’agent, et se réessaie.
         frameErrors.set(page.reference, sanitizeFrameError({ phase: "load", message }, page.module));
         if (capture || kind !== "page") return;
@@ -331,16 +332,14 @@ export function PageFrame({
           addFrameLog(
             identity.reference,
             "request",
-            `${describeCall(message.method, params)} → échec (${Date.now() - started} ms) : ${
-              error instanceof Error ? error.message : String(error)
-            }`,
+            `${describeCall(message.method, params)} → échec (${Date.now() - started} ms) : ${errorMessage(error)}`,
           );
           post({
             alfred: ALFRED_MESSAGE,
             kind: "response",
             id: message.id,
             error: {
-              message: error instanceof Error ? error.message : String(error),
+              message: errorMessage(error),
               detail: (error as { detail?: unknown })?.detail,
             },
           });

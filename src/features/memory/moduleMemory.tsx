@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Setting, SettingsSection } from "socle-ui";
 import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { onNativeEvent } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -24,7 +25,7 @@ export function useModuleMemorySection(module: ModuleSummary | undefined): Setti
       setOverview(await readMemory());
       setFailure(undefined);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(errorMessage(error));
     }
   }, [setOverview]);
 

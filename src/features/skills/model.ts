@@ -3,9 +3,9 @@
  * Skills et Plugins → Skills en sont deux vues ; chaque élément tient sur une ligne.
  */
 import { type AlfredMessages, messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { errorMessage } from "../modules/api";
 import { openModules } from "../modules/page/open";
 import type { SkillOffer } from "./offers";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";

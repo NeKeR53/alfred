@@ -7,6 +7,7 @@
  *
  * Une mesure ne doit jamais faire tomber l’interface : chaque observateur est installé sous `try`.
  */
+import { errorMessage } from "../../lib/errors";
 
 /** Durée d’un relevé : une seconde. */
 const sampleIntervalMs = 1_000;
@@ -165,7 +166,7 @@ const failures: Array<{ t: number; where: string; message: string }> = [];
  * langue de l’interface par le moniteur ; un autre nom (celui d’un observateur) s’affiche tel quel.
  */
 export function recordMonitorFailure(where: string, cause: unknown) {
-  push(failures, { t: performance.now(), where, message: cause instanceof Error ? cause.message : String(cause) }, 50);
+  push(failures, { t: performance.now(), where, message: errorMessage(cause) }, 50);
   state.dirty = true;
 }
 

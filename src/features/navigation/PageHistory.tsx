@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, EmptyState, Modal, Table, type TableColumn, useConfirm } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -47,7 +48,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       setCommits(await invoke<Commit[]>("space.history", { path: pageFile(page), limit: 100 }));
       setError(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   }, [page]);
 
@@ -71,7 +72,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       notify({ title: h.undone, description: commit.message, tone: "success" });
       await load();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setUndoing(false);
     }

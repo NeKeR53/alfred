@@ -17,13 +17,13 @@ import {
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { formatDate } from "../../../i18n/format";
+import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
 import { authTypeLabel, type ClientInstanceItem, type ClientItem, type ClientUse } from "../../clients/api";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
 import { openOnboarding } from "../../setup/Onboarding";
 import { type VaultEntry, vaultKindLabel } from "../../vault/api";
 import { VaultEntryDialog } from "../../vault/VaultEntryDialog";
-import { errorMessage } from "../api";
 import { type Accounts, moduleActions, useModules } from "../store";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";

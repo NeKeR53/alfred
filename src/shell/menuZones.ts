@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { invoke, onNativeEvent } from "../lib/native";
 import { onCoreCatchUp } from "./coreLag";
 import { findPage } from "./navigationLayout";
@@ -115,7 +116,7 @@ export function moveEntry(zonePage: string, zone: MenuZone, id: string, step: -1
     );
     notify({
       title: messages().shell.page.entryNotMoved,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     });
   });

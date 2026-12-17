@@ -8,9 +8,9 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Modal, ProgressBar, Select, TextInput } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
-import { errorMessage } from "./api";
 import { Bullets, Facts } from "./lists";
 
 const closeOn = (onClose: () => void) => (open: boolean) => {

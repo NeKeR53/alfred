@@ -15,6 +15,7 @@
  *   dossier, ses fonctions et ses skills sont ceux de la page à chaque session (`agentPages.authorize`).
  */
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { type Conversation, lastAssistantText } from "../agent/model";
@@ -187,7 +188,7 @@ async function runPageAgent(request: AgentRunRequest, page: AgentRunPage, wait: 
     conversation: request.conversation,
     status: "error",
     text: "",
-    error: error instanceof Error ? error.message : String(error),
+    error: errorMessage(error),
   });
   let model: ReturnType<typeof pageAgentModelOf>;
   try {
@@ -283,7 +284,7 @@ async function handle(request: AgentRunRequest) {
   } catch (error) {
     await invoke("ui.resolve", {
       requestId: request.requestId,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     }).catch(() => undefined);
   }
 }

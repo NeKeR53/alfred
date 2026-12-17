@@ -60,7 +60,3 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
 }
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

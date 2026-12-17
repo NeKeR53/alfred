@@ -13,6 +13,7 @@
  * développement), par un `BroadcastChannel`.
  */
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, toError } from "../../lib/native";
 import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
@@ -213,8 +214,7 @@ async function serve(channel: Transport): Promise<() => void> {
     };
     void run().then(
       (result) => channel.send(REPLY_EVENT, { id, result: result ?? null }, from),
-      (error: unknown) =>
-        channel.send(REPLY_EVENT, { id, error: error instanceof Error ? error.message : String(error) }, from),
+      (error: unknown) => channel.send(REPLY_EVENT, { id, error: errorMessage(error) }, from),
     );
   });
   channel.send(READY_EVENT, null);

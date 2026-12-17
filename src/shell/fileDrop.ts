@@ -8,6 +8,7 @@
  * dépôt (`Composer`). Le cadre ne nomme jamais un chemin : les chemins viennent du geste de l’utilisateur.
  */
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { inTauri, invoke } from "../lib/native";
 import type { FrameIdentity, FramePush } from "./frameBridge";
 import { notify } from "./notifications";
@@ -155,7 +156,7 @@ async function deliver({ accept, push, subject, source }: DropAcceptance, paths:
   } catch (error) {
     notify({
       title: messages().shell.page.filesNotAdded,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
       source,
     });

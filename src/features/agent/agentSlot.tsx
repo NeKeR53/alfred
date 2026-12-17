@@ -3,6 +3,7 @@ import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { AlfredError, invoke } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
@@ -23,8 +24,6 @@ import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { conversationState } from "./summary";
 import { useRenameConversation } from "./useRenameConversation";
-
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Page (ou page hôte d’un panneau) à qui appartiennent les conversations. */
 const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
@@ -153,7 +152,7 @@ function useOwned(identity: FrameIdentity, conversation: string | undefined) {
     let active = true;
     mine(identity).then(
       (own) => active && setState({ id: conversation, owned: own.has(conversation) }),
-      (error) => active && setState({ id: conversation, error: errorText(error) }),
+      (error) => active && setState({ id: conversation, error: errorMessage(error) }),
     );
     return () => {
       active = false;
@@ -196,7 +195,7 @@ function SlotConversation({
   useEffect(() => {
     if (!ready)
       void loaded().catch((error) =>
-        notify({ title: t.agent.conversationsNotLoaded, description: errorText(error), tone: "error" }),
+        notify({ title: t.agent.conversationsNotLoaded, description: errorMessage(error), tone: "error" }),
       );
   }, [ready, t]);
   useEffect(() => {
@@ -219,7 +218,7 @@ function SlotConversation({
         if (prepared.cwd && latest?.origin && !latest.started && !latest.cwd)
           update(id, { cwd: prepared.cwd, origin: { ...latest.origin, cwd: prepared.cwd } });
       },
-      (error) => active && setProblem(errorText(error)),
+      (error) => active && setProblem(errorMessage(error)),
     );
     return () => {
       active = false;
@@ -275,7 +274,7 @@ function SlotConversation({
         slot.managed
           ? onAction({ create: true })
           : void startLike(id).catch((error) =>
-              notify({ title: t.agent.newConversation, description: errorText(error), tone: "error" }),
+              notify({ title: t.agent.newConversation, description: errorMessage(error), tone: "error" }),
             ),
     },
     {
@@ -363,7 +362,7 @@ function SlotConversation({
               label: text,
               onPress: () =>
                 void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
-                  notify({ title: t.agent.transcript.notSent, description: errorText(error), tone: "error" }),
+                  notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
                 ),
             }))}
           />
@@ -455,7 +454,7 @@ function SlotList({
   );
   const count = candidates.length;
   useEffect(() => {
-    if (!ready) void loaded().catch((failure) => setError(errorText(failure)));
+    if (!ready) void loaded().catch((failure) => setError(errorMessage(failure)));
   }, [ready]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `count` relit quand une conversation est ajoutée ou reprise.
   useEffect(() => {
@@ -466,7 +465,7 @@ function SlotList({
         setOwn(next);
         setError(undefined);
       },
-      (failure) => active && setError(errorText(failure)),
+      (failure) => active && setError(errorMessage(failure)),
     );
     return () => {
       active = false;

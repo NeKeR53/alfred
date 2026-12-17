@@ -3,6 +3,7 @@
  * les modèles locaux et ce que chaque module utilise. Le cœur : `src-tauri/src/ai_providers.rs` et `ai_local.rs`
  * (voir `docs/capacites-ia.md`). Une clé n’est jamais renvoyée : seulement `hasKey`.
  */
+
 import { invoke } from "../../lib/native";
 import type { AiSetupStep } from "../setup/api";
 
@@ -145,8 +146,4 @@ export function providerOf(baseUrl: string): string {
 export function providerName(baseUrl: string): string {
   const id = providerOf(baseUrl);
   return PROVIDERS.find((provider) => provider.id === id)?.label ?? hostOf(baseUrl);
-}
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

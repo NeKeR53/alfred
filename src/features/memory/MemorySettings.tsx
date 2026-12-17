@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -29,10 +30,6 @@ import {
   readMemoryModel,
   updateMemory,
 } from "./api";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 const RAW_DAYS = [30, 90, 180, 365];
 

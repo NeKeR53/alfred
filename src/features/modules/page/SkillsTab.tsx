@@ -17,6 +17,7 @@ import { type Action, ListPage, type ListPageColumn, Modal, Select, Stack, Text 
 import { Markdown } from "socle-ui/markdown";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
+import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog, apmLine } from "../../skills/AddSkillsDialog";
 import {
@@ -42,7 +43,6 @@ import {
 import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
 import { elementPolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
-import { errorMessage } from "../api";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
 

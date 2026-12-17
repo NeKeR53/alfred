@@ -7,6 +7,7 @@ import { Download, Settings2, SquareArrowOutUpRight, Upload } from "lucide-react
 import { type ReactNode, useState } from "react";
 import type { Action } from "socle-ui";
 import { useT } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { canWriteTo } from "../../../shell/creatorAccess";
 import { notify } from "../../../shell/notifications";
@@ -14,7 +15,6 @@ import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
 import { ModuleExportDialog } from "../../space/ModuleDataDialog";
-import { errorMessage } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type ModuleOverview, moduleActions, useModules } from "../store";

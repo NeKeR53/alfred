@@ -10,8 +10,8 @@
 import type { ReactNode } from "react";
 import { List, type ListItemData, ListPage, type ListPageColumn, type StatusMap, type TableRowAction } from "socle-ui";
 import { useT } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
-import { errorMessage } from "../api";
 import { countPendingUpdates, type ModuleOverview, useModules } from "../store";
 import { useModuleMenu, withRowIcon } from "./moduleMenu";
 import { openModules, useModulesPage } from "./open";

@@ -1,16 +1,11 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Link, TextInput } from "socle-ui";
-import {
-  type CatalogModule,
-  catalogAccesses,
-  errorMessage,
-  type Marketplace,
-  marketplaceApi,
-} from "../../features/modules/api";
+import { type CatalogModule, catalogAccesses, type Marketplace, marketplaceApi } from "../../features/modules/api";
 import { LoadingRows } from "../../features/space/SpaceSettings";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatList } from "../../i18n/format";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { useShell } from "../store";
 import { useWelcome } from "./store";
 

@@ -1,5 +1,6 @@
 /** Fichiers échangés avec un agent : joindre (sélecteur de fichiers, dépôt, collage) et ouvrir ce qu’il cite. */
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, openExternal } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { isAgentFileReference } from "./lib/agentFileLinks";
@@ -115,7 +116,7 @@ export async function followLink(href: string, cwd: string) {
   } catch (error) {
     notify({
       title: messages().agent.openFailed,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     });
   }

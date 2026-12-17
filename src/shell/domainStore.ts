@@ -13,6 +13,7 @@
  */
 import { useEffect } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
+import { errorMessage } from "../lib/errors";
 import { onNativeEvent } from "../lib/native";
 import { useShell } from "./store";
 
@@ -77,8 +78,6 @@ const registry = new Set<() => void>();
 export function forgetDomainStores() {
   for (const forget of registry) forget();
 }
-
-const errorText = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 const currentSpace = () => useShell.getState().snapshot?.path ?? "";
 
 export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> {
@@ -122,7 +121,7 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
     } catch (failure) {
       if (current <= applied) return;
       applied = current;
-      useStore.setState({ error: errorText(failure) });
+      useStore.setState({ error: errorMessage(failure) });
     } finally {
       if (reading?.id === current) {
         reading = undefined;

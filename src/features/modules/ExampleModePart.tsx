@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Toggle } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import type { ModuleSummary, Snapshot } from "../../lib/types";
 import { inExampleMode, setExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
@@ -40,7 +41,7 @@ export function ExampleModePart({ module, snapshot }: { module: ModuleSummary; s
             .catch((error: unknown) =>
               notify({
                 title: wanted ? t.modules.examples.notOn : t.modules.examples.notOff,
-                description: error instanceof Error ? error.message : String(error),
+                description: errorMessage(error),
                 tone: "error",
               }),
             )

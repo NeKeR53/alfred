@@ -28,6 +28,7 @@ import {
   useSocle,
 } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
@@ -39,10 +40,6 @@ import { useShell } from "../../shell/store";
 const ThemeEditorModal = lazy(() => import("./ThemeEditorModal").then((m) => ({ default: m.ThemeEditorModal })));
 
 const icon = (Icon: typeof Plus) => <Icon size={16} aria-hidden="true" />;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Nom d’accent d’Alfred (`teal`…) ou couleur libre (`#2a78d6`). */
 const isHex = (value: string | null | undefined): value is string => Boolean(value && /^#[0-9a-f]{6}$/i.test(value));

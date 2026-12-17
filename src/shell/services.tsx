@@ -9,6 +9,7 @@ import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { messages, useT } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
 import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
@@ -52,9 +53,7 @@ function chosen(request: { selection?: unknown }): { value: unknown } | undefine
 }
 
 function reject(requestId: string, error: unknown) {
-  return invoke("ui.resolve", { requestId, error: error instanceof Error ? error.message : String(error) }).catch(
-    () => undefined,
-  );
+  return invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch(() => undefined);
 }
 
 /**

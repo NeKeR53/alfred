@@ -3,6 +3,7 @@ import type { Action, SettingsSection } from "socle-ui";
 import { useStore } from "zustand";
 import { messages, useT } from "../../i18n";
 import { localDateTime, localNumber } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { actOnJob, type JobAction, jobsStore } from "./store";
@@ -34,10 +35,6 @@ const TONES = {
 
 const dateTime = localDateTime({ dateStyle: "medium", timeStyle: "short" });
 const percent = localNumber({ style: "percent", maximumFractionDigits: 0 });
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Avancement lisible : pourcentage s’il est connu, sinon le nombre d’étapes faites. */
 export function advancement(job: JobItem): string {

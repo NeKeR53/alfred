@@ -16,8 +16,8 @@ import { Alert, Button, Modal, ProgressBar } from "socle-ui";
 import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { errorMessage } from "../modules/api";
 import { type CatalogEntry, moduleActions, useModules } from "../modules/store";
 import { openOnboarding } from "./Onboarding";
 

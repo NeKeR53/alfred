@@ -13,6 +13,7 @@ import {
   WorkStatus,
 } from "socle-ui";
 import { messages, useT } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import { formatDuration } from "../../journal/lines";
 import { type Activity, activityItems } from "../Activities";
 import type { AgentTask, TaskActivity } from "../harness";
@@ -60,7 +61,7 @@ function useTaskOutput(conversationId: string, task: AgentTask) {
           setError(undefined);
         }
       } catch (reason) {
-        if (open) setError(reason instanceof Error ? reason.message : String(reason));
+        if (open) setError(errorMessage(reason));
       }
     };
     void follow();

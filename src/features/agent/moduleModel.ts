@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/secret";
 import type { Autonomy } from "./harness/types";
@@ -57,8 +58,7 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
       .load(module)
       .then(
         () => undefined,
-        (error: unknown) =>
-          set({ errors: { ...get().errors, [module]: error instanceof Error ? error.message : String(error) } }),
+        (error: unknown) => set({ errors: { ...get().errors, [module]: errorMessage(error) } }),
       );
   },
   load(module) {

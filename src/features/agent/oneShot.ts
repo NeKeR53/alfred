@@ -7,6 +7,7 @@
  */
 
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
@@ -210,24 +211,14 @@ export async function oneShot(request: OneShotRequest, caller: string, module = 
       const silent = !(error instanceof Error && error.message === SCHEMA_ERROR);
       // Un module secret ne se rabat que sur un modèle secret.
       if (!silent || page.fallback || sameModel(page, agent) || (rule.allow && !rule.allow(agent))) throw error;
-      fallback = messages().agent.journal.pageModelSilent(
-        modelSummary(page),
-        error instanceof Error ? error.message : String(error),
-        modelSummary(agent),
-      );
+      fallback = messages().agent.journal.pageModelSilent(modelSummary(page), errorMessage(error), modelSummary(agent));
       used = agent;
       value = await structuredAnswer(agent, cwd, request, module);
     }
     void record(true, messages().agent.journal.oneShot(modelSummary(used)));
     return value;
   } catch (error) {
-    void record(
-      false,
-      messages().agent.journal.oneShotFailed(
-        modelSummary(used),
-        error instanceof Error ? error.message : String(error),
-      ),
-    );
+    void record(false, messages().agent.journal.oneShotFailed(modelSummary(used), errorMessage(error)));
     throw error;
   }
 }

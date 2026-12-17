@@ -6,6 +6,7 @@
 import { useEffect } from "react";
 import { Alert, type FormField, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { ALL_PROVIDERS } from "../agent/harness/installed";
@@ -16,7 +17,6 @@ import { useModuleModels } from "../agent/moduleModel";
 import { modelSummary } from "../agent/pageModel";
 import type { ModelChoice } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
-import { errorMessage } from "./api";
 import {
   ANY_MODEL,
   followSecrets,

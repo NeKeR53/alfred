@@ -12,19 +12,13 @@
  */
 import { create } from "zustand";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { type ClientsOverview, deleteClient, deleteInstance, listClients, testClient } from "../clients/api";
 import { deleteVaultEntry, listVault, type VaultEntry } from "../vault/api";
-import {
-  type CatalogModule,
-  errorMessage,
-  type Marketplace,
-  type ModulePublication,
-  type ModuleUpdate,
-  marketplaceApi,
-} from "./api";
+import { type CatalogModule, type Marketplace, type ModulePublication, type ModuleUpdate, marketplaceApi } from "./api";
 
 type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 

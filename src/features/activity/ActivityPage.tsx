@@ -31,6 +31,7 @@ import {
 import { useStore } from "zustand";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -41,7 +42,6 @@ import { journalStore, runsStore } from "../journal/store";
 import { acceptKept, removeKept } from "../scripts/store";
 import { ageOptions } from "../states/model";
 import { chooseMaxAge, statesStore } from "../states/store";
-import { errorMessage } from "../vault/api";
 import { trackActions } from "./actions";
 import { useActivityView } from "./open";
 import { counts, filtered, formatMs, relativeTime, statusOf, type Tracked, type TrackFilter, whenLabel } from "./track";

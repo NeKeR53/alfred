@@ -5,8 +5,8 @@
 import { CheckCircle2, FlaskConical, KeyRound, LogIn, Plus } from "lucide-react";
 import type { Action, SettingsSection } from "socle-ui";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { errorMessage } from "../vault/api";
 import type { ClientConfig, ClientInstanceItem, ClientItem, ClientNeedItem } from "./api";
 import { createFromTemplate, templateNeedsAccount } from "./fromTemplate";
 import type { ServiceEditing } from "./ServiceEditor";

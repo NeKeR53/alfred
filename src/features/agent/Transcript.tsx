@@ -21,6 +21,7 @@ import {
   WorkSummary,
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { Activities, type Activity, hasActivityOutput } from "./Activities";
@@ -379,7 +380,7 @@ function ChangeSummary({ conversationId, turns }: { conversationId: string; turn
     } catch (error) {
       notify({
         title: t.agent.transcript.undoFailed,
-        description: error instanceof Error ? error.message : String(error),
+        description: errorMessage(error),
         tone: "error",
       });
     }
@@ -653,8 +654,7 @@ function VerificationNote({ verification }: { verification: TurnVerification }) 
 }
 
 function report(title: string) {
-  return (error: unknown) =>
-    notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+  return (error: unknown) => notify({ title, description: errorMessage(error), tone: "error" });
 }
 
 function QuestionCard({ conversation, question }: { conversation: string; question: AgentQuestion }) {

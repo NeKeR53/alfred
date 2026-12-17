@@ -37,6 +37,7 @@ import {
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import type { ModuleSummary, NewTab } from "../../lib/types";
 import { applyLayoutChange } from "../../shell/navigationEditing";
 import { reorderSections, setSectionHidden } from "../../shell/navigationLayout";
@@ -47,7 +48,6 @@ import type { ClientsController } from "../clients/useClients";
 import { userPages } from "../modules/menuApi";
 import { openModules } from "../modules/page/open";
 import { useModules } from "../modules/store";
-import { errorMessage } from "../vault/api";
 import { AccountWizard, failureText } from "./AccountWizard";
 import { grantSetup, type ModuleSetup, type SetupGrant } from "./api";
 import {

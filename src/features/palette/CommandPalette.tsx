@@ -36,6 +36,7 @@ import {
 import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { ResolvedFunction } from "../../lib/types";
 import { useAppearanceStore } from "../../shell/appearance";
@@ -124,7 +125,7 @@ async function runFunction(fn: ResolvedFunction, input: unknown) {
     notify({
       tone: "error",
       title: t.functionFailed(fn.reference),
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       source: t.source,
     });
   }

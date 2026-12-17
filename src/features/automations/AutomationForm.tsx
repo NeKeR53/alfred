@@ -17,10 +17,10 @@ import {
   TextInput,
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { errorMessage } from "../vault/api";
 import {
   type AutomationAction,
   type AutomationDraft,

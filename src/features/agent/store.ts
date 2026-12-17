@@ -6,6 +6,7 @@
  */
 import { create } from "zustand";
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -287,7 +288,7 @@ const isNewConversationTitle = (title: string) =>
 const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
 
 const newId = (): string => crypto.randomUUID();
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = (error: unknown) => errorMessage(error);
 
 function signature(conversation: Conversation) {
   return [

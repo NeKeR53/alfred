@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -42,10 +43,6 @@ export function formatSize(bytes: number): string {
     unit += 1;
   }
   return `${formatNumber(value, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function moduleName(snapshot: Snapshot, id: string): string {

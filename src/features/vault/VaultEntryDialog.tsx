@@ -2,9 +2,9 @@ import { type FormEvent, useState } from "react";
 import { Button, Modal, Select, TextInput } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import {
-  errorMessage,
   ID_PATTERN,
   saveVaultEntry,
   slugify,

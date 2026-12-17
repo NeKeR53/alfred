@@ -7,8 +7,8 @@
  * l’espace ; un marketplace injoignable n’ajoute rien, et les skills de l’espace restent affichés.
  */
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { errorMessage } from "../modules/api";
 import { useModulesPage } from "../modules/page/open";
 import { failedOutcome } from "./AddSkillsDialog";
 import { type ApmMarketplace, type ApmPlugin, apmApi } from "./apm";

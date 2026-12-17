@@ -8,6 +8,7 @@ import { ExternalLink, X } from "lucide-react";
 import { useEffect } from "react";
 import { Drawer } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
@@ -75,13 +76,7 @@ async function startAgent(identity: FrameIdentity, options: Record<string, unkno
     void record(true, messages().agent.journal.agentConversation(modelSummary(model)), result.conversationId);
     return result.value;
   } catch (error) {
-    void record(
-      false,
-      messages().agent.journal.agentConversationFailed(
-        modelSummary(model),
-        error instanceof Error ? error.message : String(error),
-      ),
-    );
+    void record(false, messages().agent.journal.agentConversationFailed(modelSummary(model), errorMessage(error)));
     throw error;
   }
 }

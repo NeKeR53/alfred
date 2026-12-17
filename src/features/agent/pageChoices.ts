@@ -5,6 +5,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -42,7 +43,7 @@ export function rememberPageChoice(reference: string, choice: ModelChoice): void
   void invoke("settings.set", { key, value: choice }).catch((error) =>
     notify({
       title: messages().agent.pageChoice.notSaved,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     }),
   );
@@ -59,7 +60,7 @@ export async function loadPageChoice(reference: string): Promise<ModelChoice | n
   } catch (error) {
     notify({
       title: messages().agent.pageChoice.notRead,
-      description: error instanceof Error ? error.message : String(error),
+      description: errorMessage(error),
       tone: "error",
     });
   }
@@ -85,7 +86,7 @@ export function usePageChoice(reference: string): ModelChoice | null | undefined
         settle(null);
         notify({
           title: messages().agent.pageChoice.notRead,
-          description: error instanceof Error ? error.message : String(error),
+          description: errorMessage(error),
           tone: "error",
         });
       },

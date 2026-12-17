@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { Action } from "socle-ui";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openConversation } from "../automations/agentRuns";
@@ -36,7 +37,6 @@ import {
 import { automationsStore } from "../automations/store";
 import { actOnJob } from "../jobs/store";
 import { openModuleSettings } from "../settings/open";
-import { errorMessage } from "../vault/api";
 import type { Tracked } from "./track";
 
 const icon = (Icon: typeof Play, filled = false) => (

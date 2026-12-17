@@ -19,6 +19,7 @@ import {
   themeDisplayName,
   themeEditorIssues,
 } from "socle-ui";
+import { errorMessage } from "../lib/errors";
 import { invoke } from "../lib/native";
 import { accentColor } from "../runtime/accent";
 import { contrastRatio, type Rgba } from "../runtime/reviewPage";
@@ -90,7 +91,7 @@ export function checkTheme(input: unknown): ThemeCheck {
     try {
       value = JSON.parse(input);
     } catch (error) {
-      return { theme: null, issues: [`JSON illisible : ${error instanceof Error ? error.message : String(error)}`] };
+      return { theme: null, issues: [`JSON illisible : ${errorMessage(error)}`] };
     }
   }
   const parsed = parseTheme(value);

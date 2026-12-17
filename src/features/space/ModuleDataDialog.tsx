@@ -6,11 +6,11 @@
 import { useState } from "react";
 import { Alert, Button, Code, Modal, PropertyRow, Select } from "socle-ui";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke, pickSaveFile } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { errorMessage } from "../vault/api";
 
 /** Nom du gestionnaire de fichiers du système, pour le libellé du bouton. */
 function fileManager(platform: string | undefined): string {

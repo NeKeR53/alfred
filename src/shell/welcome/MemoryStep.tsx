@@ -9,14 +9,11 @@ import { describeMemoryModel } from "../../features/memory/api";
 import { useEditMemoryModel, useMemory } from "../../features/memory/MemorySettings";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../notifications";
 
 type Choice = "off" | "all" | "some";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function MemoryStep({ footer }: { footer: ReactNode }) {
   const t = useT();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOpenForm } from "socle-ui";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
@@ -18,10 +19,6 @@ export interface ModelSource {
   envToken: boolean;
   loginToken: boolean;
   cacheDir: string;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function describeSource(source: ModelSource): string {

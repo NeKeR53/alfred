@@ -4,6 +4,7 @@
  * l’utilisateur choisit de fermer quand même ou de rester. Rien en mode navigateur.
  */
 import { messages } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { inTauri } from "../lib/native";
 
 /** Fenêtre principale réduite à ce dont la fermeture a besoin. */
@@ -45,7 +46,7 @@ export function registerMainWindowClose(window: ClosableWindow, steps: MainWindo
       try {
         await within(steps.save(), SAVE_TIMEOUT_MS, messages().shell.window.saveNoAnswer);
       } catch (cause) {
-        const reason = cause instanceof Error ? cause.message : String(cause);
+        const reason = errorMessage(cause);
         let close = true;
         try {
           close = await steps.confirmUnsaved(reason);

@@ -20,6 +20,7 @@ import {
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { effortLabel } from "../agent/effort";
@@ -52,10 +53,6 @@ type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { sta
 /** Niveaux d’autonomie de l’agent, dans l’ordre du choix. */
 function autonomyLevels(t: AlfredMessages): Array<{ value: Autonomy; label: string; description: string }> {
   return (["ask", "auto", "strict"] as const).map((value) => ({ value, ...t.agentSettings.autonomyLevels[value] }));
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 const TEXT_EDITOR_DIRECTORY_PLACEHOLDER = "{{directory}}";

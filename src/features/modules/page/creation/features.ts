@@ -12,6 +12,7 @@
  */
 import { create } from "zustand";
 import type { AlfredMessages } from "../../../../i18n";
+import { errorMessage } from "../../../../lib/errors";
 import { invoke } from "../../../../lib/native";
 import type { ModuleSummary } from "../../../../lib/types";
 import { setComposerDraft } from "../../../agent/drafts";
@@ -139,7 +140,7 @@ export const useModuleFeatures = create<FeaturesState>((set, get) => ({
         set({ read: { ...get().read, [module]: map }, errors });
       })
       .catch((error: unknown) => {
-        set({ errors: { ...get().errors, [module]: error instanceof Error ? error.message : String(error) } });
+        set({ errors: { ...get().errors, [module]: errorMessage(error) } });
       })
       .finally(() => pending.delete(module));
     pending.set(module, run);

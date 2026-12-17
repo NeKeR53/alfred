@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { frameServices } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
 import {
@@ -58,7 +59,7 @@ interface VoiceState {
 }
 
 function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 /** Niveau du micro (RMS) au-dessus duquel on parle ; le bruit de fond d’une pièce calme est bien en dessous. */

@@ -10,8 +10,8 @@
  * - panne : `failure` garde le message, jamais une liste vide à la place.
  */
 import { create } from "zustand";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import { errorMessage } from "../modules/api";
 import type { UpdatePolicy } from "../updates/policy";
 
 export type ApmHost = "github" | "gitlab" | "ado";

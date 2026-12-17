@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
 import { openModuleSettings } from "../features/settings/open";
 import { messages, useT } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { inTauri, invoke, openPageWindow } from "../lib/native";
 import type { Snapshot } from "../lib/types";
 import { IconPicker } from "./IconPicker";
@@ -59,8 +60,6 @@ function NavigationAnnouncer() {
 // Commits de la navigation
 // ---------------------------------------------------------------------------------------------------------------
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 let queue: Promise<unknown> = Promise.resolve();
 /** Change à chaque refus : les gestes calculés sur l’état refusé ne sont pas envoyés. */
 let epoch = 0;
@@ -92,7 +91,7 @@ export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | 
       } catch (error) {
         epoch += 1;
         useShell.setState({ snapshot: previous });
-        notify({ tone: "error", title: messages().shell.navigation.notChanged, description: errorText(error) });
+        notify({ tone: "error", title: messages().shell.navigation.notChanged, description: errorMessage(error) });
         return false;
       }
     } finally {
@@ -133,7 +132,7 @@ export function deletePage(reference: string): Promise<boolean> {
       notify({
         tone: "error",
         title: messages().shell.navigation.pageNotDeleted(found.page.title),
-        description: errorText(error),
+        description: errorMessage(error),
       });
       return false;
     }
@@ -282,7 +281,7 @@ const icon16 = (Icon: typeof Pencil) => <Icon size={16} aria-hidden="true" />;
 const windowError = (error: unknown) =>
   notify({
     title: messages().shell.windowNotOpened,
-    description: error instanceof Error ? error.message : String(error),
+    description: errorMessage(error),
     tone: "error",
   });
 

@@ -7,6 +7,7 @@ import { FolderX, ShieldOff } from "lucide-react";
 import { Alert, EmptyState, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -21,10 +22,6 @@ const dateFormat = localDateTime({ dateStyle: "medium" });
 function formatDate(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Événements qui changent les accès : accord donné ou retiré, module installé ou retiré. */

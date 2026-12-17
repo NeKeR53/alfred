@@ -9,6 +9,7 @@ import { Crosshair } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { IconButton, RegionPicker } from "socle-ui";
 import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import type { ResolvedPage } from "../../lib/types";
 import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appScreenshot";
 import { notify } from "../../shell/notifications";
@@ -63,7 +64,7 @@ async function annotate(url: string, rect: Rect | null, scale = 1): Promise<Blob
 }
 
 function failure(title: string, error: unknown) {
-  notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+  notify({ title, description: errorMessage(error), tone: "error" });
 }
 
 /** Bouton de la barre du haut et calque de sélection posé sur la page. */

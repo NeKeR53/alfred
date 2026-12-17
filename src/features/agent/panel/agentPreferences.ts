@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { messages } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
+import { errorMessage } from "../../../lib/errors";
 import { invoke } from "../../../lib/native";
 import { effortLabel } from "../effort";
 import { type HarnessModel, listModels, PROVIDER_LABEL, type Provider } from "../harness";
@@ -65,7 +66,7 @@ export const useAgentPreferences = create<PreferencesState>((set, get) => ({
       }
       set({ values, status: "ready" });
     } catch (error) {
-      set({ status: "error", error: error instanceof Error ? error.message : String(error) });
+      set({ status: "error", error: errorMessage(error) });
     }
   },
   async save(key, value) {
@@ -124,7 +125,7 @@ export function useHarnessCatalog(provider: Provider, cwd: string, enabled = tru
         active &&
         setCatalog({
           models: [],
-          error: messages().agent.choice.listUnavailable(failure instanceof Error ? failure.message : String(failure)),
+          error: messages().agent.choice.listUnavailable(errorMessage(failure)),
         }),
     );
     return () => {

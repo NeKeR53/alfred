@@ -6,6 +6,7 @@
 import { RefreshCw } from "lucide-react";
 import type { SettingsSection } from "socle-ui";
 import { messages, useT } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
 import type { Provider } from "../../agent/harness/types";
@@ -13,7 +14,6 @@ import { type ImposedAgent, setImposedAgent } from "../../agent/moduleAgent";
 import type { ModelChoice } from "../../agent/panel/agentPreferences";
 import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
 import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
-import { errorMessage } from "../api";
 import { moduleActions, useModules } from "../store";
 
 const icon = { size: 16, "aria-hidden": true } as const;

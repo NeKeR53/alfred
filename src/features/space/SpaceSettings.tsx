@@ -18,6 +18,7 @@ import {
 } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -41,10 +42,6 @@ const icon = (Icon: typeof X) => <Icon size={16} aria-hidden="true" />;
 
 function formatDate(iso: string): string {
   return formatWith(iso, { dateStyle: "medium", timeStyle: "short" });
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Nom du gestionnaire de fichiers du système, pour le libellé de l’action. */

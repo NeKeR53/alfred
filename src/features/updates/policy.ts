@@ -10,9 +10,9 @@
  */
 import { create } from "zustand";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { errorMessage } from "../modules/api";
 
 export type UpdatePolicy = "blocked" | "manual" | "auto";
 

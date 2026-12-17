@@ -3,6 +3,7 @@
  * du système, copie enregistrée à l’emplacement choisi, lecture bornée pour l’aperçu d’un PDF.
  */
 import { messages } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import { inTauri, invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { followLink } from "../files";
@@ -60,7 +61,7 @@ async function saveConversationFile(cwd: string, reference: string): Promise<boo
 export function conversationFileActions(cwd: string) {
   const t = messages().agent.files;
   const failure = (title: string) => (error: unknown) =>
-    notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
+    notify({ title, description: errorMessage(error), tone: "error" });
   return {
     open: (reference: string) => void followLink(conversationFilePath(reference), cwd),
     save: (reference: string) =>

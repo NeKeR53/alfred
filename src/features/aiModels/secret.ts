@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { AlfredError, invoke, onNativeEvent } from "../../lib/native";
 import type { Provider } from "../agent/harness/types";
 
@@ -81,7 +82,7 @@ export const useSecrets = create<SecretsState>((set) => ({
         return listing;
       })
       .catch((error: unknown) => {
-        set({ error: error instanceof Error ? error.message : String(error) });
+        set({ error: errorMessage(error) });
         throw error;
       })
       .finally(() => {
@@ -95,7 +96,7 @@ export const useSecrets = create<SecretsState>((set) => ({
       .load()
       .then(
         () => undefined,
-        (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) }),
+        (error: unknown) => set({ error: errorMessage(error) }),
       );
   },
   apply(listing) {

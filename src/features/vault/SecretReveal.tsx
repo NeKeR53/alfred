@@ -8,8 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Code, Modal, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
-import { errorMessage } from "./api";
 
 interface RevealSubject {
   kind: string;

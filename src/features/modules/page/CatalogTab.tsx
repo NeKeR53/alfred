@@ -35,11 +35,12 @@ import {
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
+import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { type ApmMarketplace, apmApi, startApm, useApm } from "../../skills/apm";
 import { marketplacePolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
-import { errorMessage, type Marketplace as MarketplaceSource } from "../api";
+import type { Marketplace as MarketplaceSource } from "../api";
 import { type CatalogEntry, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
 import { useInstallActions } from "./installActions";

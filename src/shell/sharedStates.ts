@@ -13,6 +13,7 @@
  *   « Actualiser » montre son attente (socle-ui D-116) ;
  * - `revisit(page)` : la page revient à l’écran ; le cœur relit ses états périmés (âge maximal dépassé), seulement.
  */
+import { errorMessage } from "../lib/errors";
 
 /** Ce qu’une page demande : un état (ou une entité), ses paramètres, son compte. */
 interface StateRequest {
@@ -130,7 +131,7 @@ export function createStateHub<Owner>(services: HubServices<Owner>): StateHub<Ow
     watch.push(watch.last);
   };
 
-  const messageOf = (error: unknown) => ({ message: error instanceof Error ? error.message : String(error) });
+  const messageOf = (error: unknown) => ({ message: errorMessage(error) });
 
   /** Une lecture à la fois par abonnement : les demandes faites pendant elle n’en font qu’une autre, à sa fin. */
   const reread = async (watch: Watch<Owner>): Promise<void> => {

@@ -1,9 +1,9 @@
 /** Formulaire d’un compte, ouvert depuis la fiche d’un module ou son parcours de configuration. */
 
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { userPages } from "../modules/menuApi";
-import { errorMessage } from "../vault/api";
 import { AccountEditor } from "./AccountEditor";
 import type { ClientInstanceItem, ClientItem } from "./api";
 

@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { OffscreenStage } from "socle-ui";
+import { errorMessage } from "../lib/errors";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage } from "../sdk/protocol";
 import { takeDryRunRecord } from "./frameBridge";
@@ -584,7 +585,7 @@ export async function reviewPages(
     try {
       results.push(await reviewPage(item.page, item));
     } catch (error) {
-      results.push({ page: item.page, error: bounded(error instanceof Error ? error.message : String(error), 300) });
+      results.push({ page: item.page, error: bounded(errorMessage(error), 300) });
     }
   }
   return results;

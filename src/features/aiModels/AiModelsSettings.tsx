@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -12,7 +13,6 @@ import { describeSource, useModelSource } from "../space/ModelSourceSection";
 import {
   type AiProviders,
   downloadLocalModel,
-  errorMessage,
   type FeatureStatus,
   type LocalModels,
   type ModuleProviders,

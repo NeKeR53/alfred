@@ -18,10 +18,10 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import type { ModuleSummary } from "../../lib/types";
 import {
   type DependencyStep,
-  errorMessage,
   type Marketplace,
   type ModuleAccess,
   type ModuleUpdate,
