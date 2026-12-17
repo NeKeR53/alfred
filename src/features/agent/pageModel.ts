@@ -25,7 +25,7 @@ export function agentModel(defaults: AgentDefaults): ModelChoice {
  * Modèle des pages : le réglage s’il est installé, sinon celui de l’agent. Un harnais choisi sans modèle prend le
  * modèle et l’effort réglés pour lui dans « Modèle et raisonnement ».
  */
-export function pageModelOf(defaults: AgentDefaults, setting: ModelChoice | null | undefined): PageModel {
+function pageModelOf(defaults: AgentDefaults, setting: ModelChoice | null | undefined): PageModel {
   const agent = agentModel(defaults);
   if (!setting?.provider) return agent;
   const installed = installedOf(useHarnesses.getState().probes);

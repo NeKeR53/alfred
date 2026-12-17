@@ -67,7 +67,7 @@ const SPEECH_RMS = 0.02;
 let bound = false;
 
 /** Relaie les événements du moteur vocal dans l’état ; une seule fois. */
-export function bindVoiceEvents() {
+function bindVoiceEvents() {
   if (bound) return;
   bound = true;
   onVoiceEvent((event) => {

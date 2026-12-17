@@ -58,7 +58,7 @@ export function themeCopy(theme: SocleTheme, label: string): SocleTheme {
 }
 
 /** Nom tiré d’un libellé comme le fait `ThemeEditor` : minuscules, sans accent, tirets. */
-export function slug(label: string): string {
+function slug(label: string): string {
   return (
     label
       .normalize("NFD")

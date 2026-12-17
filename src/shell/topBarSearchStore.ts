@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { messages } from "../i18n";
 
-export interface TopBarSearchDeclaration {
+interface TopBarSearchDeclaration {
   label: string;
   placeholder: string;
 }

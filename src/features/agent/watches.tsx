@@ -28,7 +28,7 @@ let bound = false;
 let delivering: Promise<void> | undefined;
 
 /** Relance les conversations dont un suivi s’est déclenché, chacune une fois (`watch:<id>`). */
-export function deliverWatches(): Promise<void> {
+function deliverWatches(): Promise<void> {
   delivering ??= (async () => {
     try {
       const pending = await invoke<AgentWatch[] | null>("agents.watches.pending");

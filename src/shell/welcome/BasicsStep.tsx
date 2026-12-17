@@ -10,7 +10,7 @@ import { openExternal } from "../../lib/native";
 import { notify } from "../notifications";
 
 /** Page d’installation de Claude Code, le premier harnais proposé. Rien ne s’installe depuis l’accueil. */
-export const AGENT_INSTALL_URL = "https://code.claude.com/docs/fr/setup";
+const AGENT_INSTALL_URL = "https://code.claude.com/docs/fr/setup";
 
 /** État d’un harnais en une étiquette, comme dans Réglages › Agent. */
 function HarnessBadge({ probe }: { probe: Probe | undefined }) {

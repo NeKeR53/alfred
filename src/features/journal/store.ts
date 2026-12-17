@@ -17,7 +17,7 @@ export interface JournalFilter {
 }
 
 /** Nombre d’exécutions lues pour l’Historique. */
-export const JOURNAL_LIMIT = 500;
+const JOURNAL_LIMIT = 500;
 
 const keyOf = (filter: JournalFilter) => JSON.stringify([filter.kind ?? "", filter.subject ?? "", filter.module ?? ""]);
 

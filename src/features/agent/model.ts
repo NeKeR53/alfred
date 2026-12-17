@@ -104,7 +104,7 @@ export interface Turn {
   retryOf?: string;
 }
 
-export interface TurnSnapshot {
+interface TurnSnapshot {
   before: string;
   after?: string;
 }
@@ -116,7 +116,7 @@ export interface PageDocument {
 }
 
 /** Longueur maximale de l’identifiant et du titre d’un document de page. */
-export const MAX_DOCUMENT_TEXT = 200;
+const MAX_DOCUMENT_TEXT = 200;
 
 /** Document donné par une page ; mal formé, il est refusé (`undefined`). Sans titre, l’identifiant en sert. */
 export function pageDocumentOf(value: unknown): PageDocument | undefined {
@@ -274,9 +274,9 @@ export const MAX_QUEUED_MESSAGES = 50;
 /** Longueur maximale d’un titre de conversation, comme dans OneApp. */
 export const MAX_TITLE_LENGTH = 80;
 /** Message envoyé quand seules des pièces jointes partent, comme dans OneApp. */
-export const ATTACHMENTS_ONLY_TEXT = "Analyse les fichiers joints.";
+const ATTACHMENTS_ONLY_TEXT = "Analyse les fichiers joints.";
 /** Texte transmis quand le message ne contient que des références. */
-export const REFERENCES_ONLY_TEXT = "Applique les références sélectionnées.";
+const REFERENCES_ONLY_TEXT = "Applique les références sélectionnées.";
 
 /** Titre nettoyé : espaces réduits, 80 caractères au plus ; vide, il n’est pas retenu. */
 export function cleanConversationTitle(title: string): string {
@@ -284,7 +284,7 @@ export function cleanConversationTitle(title: string): string {
 }
 
 /** Texte d’un message fait seulement de collages, comme dans OneApp. */
-export const PASTES_ONLY_TEXT = "Traite les données jointes selon la demande en cours.";
+const PASTES_ONLY_TEXT = "Traite les données jointes selon la demande en cours.";
 
 /**
  * Texte réellement envoyé au harnais : le message, puis chaque bloc de contexte délimité, puis les consignes des
@@ -565,7 +565,7 @@ function replayedText(message: UserMessage): string {
 }
 
 /** Chemins des pièces jointes, dans les termes de `attachmentPrompt` de OneApp. */
-export function attachmentPrompt(attachments: readonly Attachment[]): string {
+function attachmentPrompt(attachments: readonly Attachment[]): string {
   return attachments.length
     ? `\n\nFichiers joints (chemins locaux à ouvrir avec les outils du CLI ; ouvrez les images avec un outil de vision) :\n${attachments.map(({ name, path }) => `- ${JSON.stringify(name)} : ${JSON.stringify(path)}`).join("\n")}`
     : "";
@@ -691,7 +691,7 @@ export class InvalidConversationError extends Error {}
  * Conversation enregistrée avec une seule vue (`view`, avant les onglets) : elle devient le premier élément de `views`,
  * sous la clé de sa vue.
  */
-export function withViews<T extends ConversationHeader>(conversation: T): T {
+function withViews<T extends ConversationHeader>(conversation: T): T {
   const old = (conversation as T & { view?: Omit<ConversationView, "key"> & { closed?: boolean } }).view;
   if (!old || !isObject(old)) return conversation;
   const { view: _view, ...rest } = conversation as T & { view?: unknown };

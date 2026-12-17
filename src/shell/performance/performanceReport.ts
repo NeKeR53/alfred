@@ -4,7 +4,7 @@ import type { MonitorSnapshot } from "./performanceMonitor";
 import { graphicsRenderer, type RenderingAudit } from "./renderingAudit";
 
 /** Poste et build, pour comparer deux rapports (Mac et Windows, debug et release). */
-export function performanceEnvironment(version: string) {
+function performanceEnvironment(version: string) {
   const nav = navigator as Navigator & { deviceMemory?: number };
   return {
     version,

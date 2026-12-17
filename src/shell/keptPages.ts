@@ -16,7 +16,7 @@ import { type OpenedView, useOpenViews, viewKey } from "./openViews";
  * - une page qui a quitté l’espace, qu’on vient de masquer, ou un onglet fermé : son cadre est démonté ; changer d’espace les
  *   démonte tous.
  */
-export const KEPT_PAGES = 6;
+const KEPT_PAGES = 6;
 
 export interface KeptPage {
   /** Clé du cadre : l’onglet qui le montre (`module/page`, ou la clé d’un onglet ouvert sur un élément). */

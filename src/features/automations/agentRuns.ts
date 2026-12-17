@@ -79,7 +79,7 @@ function triggerContext(context: unknown) {
 }
 
 /** Marque du message posté dans une conversation existante. */
-export const automationMarker = (name: string) => messages().automations.marker(name);
+const automationMarker = (name: string) => messages().automations.marker(name);
 
 /** Passage dans une conversation existante : le message attend son tour, puis le tour est suivi jusqu’à sa fin. */
 async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<AgentRunAnswer> {
@@ -265,7 +265,7 @@ export function runsHere(id: string): boolean {
 }
 
 /** Délai laissé à l’interface qui fait tourner une conversation existante pour réserver la demande la première. */
-export const OWNER_FIRST_MS = 1500;
+const OWNER_FIRST_MS = 1500;
 
 async function handle(request: AgentRunRequest) {
   if (handled.has(request.requestId)) return;

@@ -64,7 +64,7 @@ function size(t: AlfredMessages, bytes: number): string {
 }
 
 /** Actions d’un skill, communes à la ligne et à la fiche. */
-export function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boolean): Action[] {
+function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boolean): Action[] {
   const s = t.modules.skillsTab;
   const { skill, offer } = row;
   if (offer)

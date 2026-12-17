@@ -6,7 +6,7 @@ import { notify } from "./notifications";
 import { useShell } from "./store";
 
 /** Ouvre la page d’une entrée seule dans sa fenêtre, sur cette entrée : une fenêtre par entrée. */
-export function openZoneEntryWindow(zonePage: string, entry: MenuEntry) {
+function openZoneEntryWindow(zonePage: string, entry: MenuEntry) {
   void openPageWindow(entryTarget(zonePage, entry), {
     params: { entry: { id: entry.id, label: entry.label, zone: zonePage } },
     key: `entry:${zonePage}:${entry.id}`,

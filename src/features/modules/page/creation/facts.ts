@@ -13,7 +13,7 @@ import type { ModuleOverview } from "../../store";
 type Messages = AlfredMessages["creation"];
 
 /** Comparaison de deux versions `x.y.z` : positif si `a` est plus récente. */
-export function compareVersions(a: string, b: string): number {
+function compareVersions(a: string, b: string): number {
   const parts = (version: string) => version.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
   const [left, right] = [parts(a), parts(b)];
   for (let index = 0; index < Math.max(left.length, right.length); index++) {

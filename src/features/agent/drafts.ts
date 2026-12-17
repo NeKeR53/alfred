@@ -15,7 +15,7 @@ import { type ComposerReferenceMention, validComposerReferenceMentions } from ".
 import type { Attachment, PastedContext } from "./model";
 
 /** Pièce jointe de la saisie ; `preview` est la vignette d’une image, jamais enregistrée. */
-export type DraftAttachment = PreparedAttachment;
+type DraftAttachment = PreparedAttachment;
 
 export interface ComposerDraft {
   text: string;

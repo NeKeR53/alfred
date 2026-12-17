@@ -52,7 +52,7 @@ export interface Target {
 }
 
 /** Une option de modèle local, en une ligne : nom, taille, téléchargé ou non. */
-export function localOptionLabel(option: LocalOption): string {
+function localOptionLabel(option: LocalOption): string {
   const t = messages().aiModels.configure;
   const size = option.bytes ? ` · ${formatSize(option.bytes)}` : "";
   const state = option.installed ? t.downloaded : t.toDownload;
@@ -503,12 +503,12 @@ export function describeRecommended(step: AiSetupStep): string | null {
 }
 
 /** Le choix « suivre le réglage général », avec le modèle qu’il donne : « Comme le réglage général (Parakeet Ultra) ». */
-export function generalLabel(step: AiSetupStep): string {
+function generalLabel(step: AiSetupStep): string {
   return messages().aiModels.configure.sameAsGeneral(step.general.model ?? "");
 }
 
 /** Ce que donne le réglage de la fonctionnalité, en une phrase. */
-export function describeGeneral(step: AiSetupStep): string {
+function describeGeneral(step: AiSetupStep): string {
   const general = step.general;
   const t = messages().aiModels.configure;
   if (general.provider === "local") return t.generalLocal(general.model ?? "");

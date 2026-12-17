@@ -17,7 +17,7 @@ import { counts, type Tracked, tracked } from "./track";
 const openJobs = jobsStore("*");
 
 /** Tous les stores lus par le Suivi. */
-export const TRACK_STORES = [automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore] as const;
+const TRACK_STORES = [automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore] as const;
 
 export function useTracked(): {
   /** Ce qui est déjà lu ; `undefined` tant que rien ne l’est. Chaque domaine s’ajoute à son arrivée. */

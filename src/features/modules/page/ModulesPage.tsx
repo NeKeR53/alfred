@@ -44,7 +44,7 @@ export interface ModulesFrame {
 }
 
 /** Les onglets de la page : aucun, le tableau de bord est seul (pas même une barre d’onglets vide). */
-export function useModulesViews(): TabItem[] | undefined {
+function useModulesViews(): TabItem[] | undefined {
   return undefined;
 }
 

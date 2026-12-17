@@ -13,7 +13,7 @@ import type { ServiceEditing } from "./ServiceEditor";
 import { type ClientsController, targetKey } from "./useClients";
 
 /** Nom d’un compte dans la liste : celui d’un service à un seul compte n’en a pas besoin. */
-export function accountTitle(client: ClientItem, instance: ClientInstanceItem): string {
+function accountTitle(client: ClientItem, instance: ClientInstanceItem): string {
   if (client.simple)
     return instance.authType === "none" ? messages().clients.connection : messages().clients.yourAccount;
   return instance.label;

@@ -23,7 +23,7 @@ import { messages, setLocale as setInterfaceLocale } from "../i18n";
 import { invoke } from "../lib/native";
 import { notify } from "./notifications";
 
-export const APPEARANCE_KEYS = {
+const APPEARANCE_KEYS = {
   locale: "appearance.locale",
   textScale: "appearance.textScale",
   theme: "appearance.socleTheme",

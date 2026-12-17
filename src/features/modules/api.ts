@@ -16,7 +16,7 @@ export interface Marketplace {
   errorDetail?: string;
 }
 
-export type AccessKind = "module" | "tables" | "client" | "tool" | "webhook" | "schedule";
+type AccessKind = "module" | "tables" | "client" | "tool" | "webhook" | "schedule";
 
 /** Ce qu’un module demande au-delà de ses pages : client, fonction proposée aux agents, webhook, planification. */
 export interface ModuleAccess {
@@ -34,7 +34,7 @@ export interface DependencyStep {
   version: string;
 }
 
-export interface ModuleChanges {
+interface ModuleChanges {
   pagesAdded: string[];
   pagesRemoved: string[];
   functionsAdded: string[];
@@ -148,7 +148,7 @@ export interface UpdateAllResult {
 }
 
 /** Une ligne du plan de « Tout mettre à jour ». */
-export interface PlannedModule {
+interface PlannedModule {
   module: string;
   name: string;
   from: string;

@@ -126,7 +126,7 @@ export async function openPageWindow(reference: string, options: PageWindowOptio
   }
 }
 
-export interface NativeEvent {
+interface NativeEvent {
   name: string;
   payload: unknown;
 }

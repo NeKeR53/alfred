@@ -120,7 +120,7 @@ export type View =
 export type Theme = "light" | "dark";
 
 /** Entrée d’une zone du menu ouverte dans une page. */
-export interface OpenedEntry {
+interface OpenedEntry {
   id: string;
   label: string;
   /** Page dont la zone porte l’entrée (`module/page`). */

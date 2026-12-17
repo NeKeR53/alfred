@@ -16,7 +16,7 @@ import type { ConversationState } from "./summary";
  * Fin du titre d’un délégué (`delegation.ts`) ; sous sa coordinatrice, sa place le dit déjà. Marque enregistrée dans le
  * titre et toujours retirée à l’affichage : elle ne se traduit pas.
  */
-export const DELEGATE_SUFFIX = " · délégué";
+const DELEGATE_SUFFIX = " · délégué";
 
 export interface ConversationNode {
   header: ConversationHeader;

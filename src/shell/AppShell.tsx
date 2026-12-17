@@ -168,23 +168,18 @@ const SpacePage = memo(function SpacePage({
   );
 });
 
-/** Vrai quand la page a publié un élément choisi (`shell.publish`) : son panneau a de quoi s’afficher. */
 /** Vrai si le panneau s’affiche sans élément choisi : tout usage autre que le détail. */
 export function panelWithoutSelection(panel: Pick<ResolvedPage, "panelRole">): boolean {
   return (panel.panelRole ?? "detail") !== "detail";
 }
 
-export function useHasSelection(page: string | undefined): boolean {
+/** Vrai quand la page a publié un élément choisi (`shell.publish`) : son panneau a de quoi s’afficher. */
+function useHasSelection(page: string | undefined): boolean {
   const subscribe = useCallback(
     (changed: () => void) => onSelectionChange((published) => published === page && changed()),
     [page],
   );
   return useSyncExternalStore(subscribe, () => (page ? selectionOf(page) != null : false));
-}
-
-/** Compteur lu par un lecteur d’écran : « 3 nouveautés ». */
-export function countLabel(count: number) {
-  return messages().shell.countLabel(count);
 }
 
 const windowError = (error: unknown) =>

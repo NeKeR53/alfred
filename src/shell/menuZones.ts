@@ -13,7 +13,7 @@ import { useShell } from "./store";
 
 export type MenuEntryStatus = "ok" | "warning" | "error" | "running" | "waiting";
 
-export interface MenuEntryAction {
+interface MenuEntryAction {
   id: string;
   label: string;
   icon: string;

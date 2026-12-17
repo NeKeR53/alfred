@@ -38,7 +38,7 @@ export function delegateTasks(
 }
 
 /** « Tâche confiée à OpenCode · qwen3 (module Notes, secret) » : le changement de modèle, quand il a lieu. */
-export function entrustedLine(entrusted: NonNullable<ConversationHeader["entrusted"]>): string {
+function entrustedLine(entrusted: NonNullable<ConversationHeader["entrusted"]>): string {
   const t = messages().agent;
   return t.tree.entrusted(
     PROVIDER_LABEL[entrusted.provider],
@@ -49,7 +49,7 @@ export function entrustedLine(entrusted: NonNullable<ConversationHeader["entrust
 }
 
 /** Une commande qui bloque la réponse ne compte comme tâche qu’au-delà de cette durée : un `ls` n’est pas une tâche. */
-export const LONG_COMMAND_MS = 5000;
+const LONG_COMMAND_MS = 5000;
 
 /**
  * Tâches montrées : les commandes lancées en arrière-plan et les sous-agents, toujours ; une commande qui bloque la

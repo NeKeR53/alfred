@@ -34,7 +34,7 @@ export function shortList(
 /** Les modules d’un onglet : faits ici (« Mes modules »), venus d’un marketplace, ou tous (rubrique des Réglages). */
 export type ModulesList = "mine" | "installed" | "all";
 
-export function inList(which: ModulesList, module: ModuleOverview): boolean {
+function inList(which: ModulesList, module: ModuleOverview): boolean {
   if (which === "all") return true;
   return (module.origin.kind === "marketplace") === (which === "installed");
 }

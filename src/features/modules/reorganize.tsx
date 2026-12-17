@@ -26,7 +26,7 @@ export interface SplitPlan {
   problems: string[];
 }
 
-export const reorganizeApi = {
+const reorganizeApi = {
   merge: (source: string, target: string) =>
     invoke<{ module: string; commit: string | null }>("modules.merge", { source, target }),
   splitPlan: (module: string, pages: string[]) => invoke<SplitPlan>("modules.splitPlan", { module, pages }),

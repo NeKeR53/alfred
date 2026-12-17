@@ -10,7 +10,7 @@ import { createDomainStore } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 
-export interface SyncLink {
+interface SyncLink {
   url: string;
   lastSync: string | null;
   lastError: string | null;
@@ -28,11 +28,11 @@ export interface SyncStatus {
 }
 
 /** Modules de l’espace qui partagent des tables. */
-export const sharedModules = (modules: ModuleSummary[] | undefined) =>
+const sharedModules = (modules: ModuleSummary[] | undefined) =>
   (modules ?? []).filter((module) => (module.sync ?? []).length > 0);
 
 /** Les échecs nouveaux : un module dont l’erreur apparaît ou change (à la première lecture, toute erreur). */
-export function newFailures(next: SyncStatus[], previous: SyncStatus[] | undefined): SyncStatus[] {
+function newFailures(next: SyncStatus[], previous: SyncStatus[] | undefined): SyncStatus[] {
   return next.filter((status) => {
     const error = status.link?.lastError;
     if (!error) return false;

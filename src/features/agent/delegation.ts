@@ -83,7 +83,7 @@ export const RELAUNCH_MESSAGE =
 const extraId = (taskId: string) => `task-extra:${taskId}:`;
 
 /** Contrat lu dans le dernier message ; sans bloc lisible, la tâche est en échec. */
-export function readContract(message: string): Record<string, unknown> {
+function readContract(message: string): Record<string, unknown> {
   try {
     const value = extractJson(message);
     if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;

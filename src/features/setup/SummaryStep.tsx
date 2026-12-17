@@ -36,7 +36,7 @@ import {
 const icon = { size: 16, "aria-hidden": true } as const;
 
 /** Étapes qui restent à faire, dans l’ordre du parcours, avec leur titre. */
-export function remainingSteps(
+function remainingSteps(
   flow: FlowSteps,
   setup: ModuleSetup,
   snapshot: Snapshot,

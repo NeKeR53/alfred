@@ -19,7 +19,7 @@ export { ALFRED_LOCALES } from "./locales";
 export type { AlfredMessages } from "./locales/fr";
 
 /** Langue en cours de l’interface : posée par les préférences d’apparence (`shell/appearance.ts`). */
-export const useLocale = create<{ locale: SocleLocale }>(() => ({ locale: "fr" }));
+const useLocale = create<{ locale: SocleLocale }>(() => ({ locale: "fr" }));
 
 export function setLocale(locale: SocleLocale) {
   if (useLocale.getState().locale === locale) return;

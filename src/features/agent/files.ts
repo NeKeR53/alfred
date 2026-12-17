@@ -7,7 +7,7 @@ import type { Attachment } from "./model";
 
 /** Comme OneApp : 16 pièces jointes au plus par message, 20 Mo chacune. */
 export const MAX_ATTACHMENTS = 16;
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 /** Refus d’un lot trop lourd, dans la langue en cours ; la constante garde le libellé du chargement (français). */
 const attachmentLimitMessage = () => messages().agent.attachmentLimit;
 export const ATTACHMENT_LIMIT_MESSAGE = attachmentLimitMessage();
@@ -24,7 +24,7 @@ export function checkAttachmentLimits(files: readonly { size: number | null }[])
 export type PreparedAttachment = Attachment & { preview?: string };
 
 /** Vignette WebP d’une image, réduite à 1 600 px de côté, comme OneApp ; `undefined` si elle n’a pas pu être faite. */
-export async function imagePreview(blob: Blob): Promise<string | undefined> {
+async function imagePreview(blob: Blob): Promise<string | undefined> {
   if (blob.size > MAX_ATTACHMENT_BYTES || typeof createImageBitmap !== "function") return undefined;
   const bitmap = await createImageBitmap(blob);
   try {
@@ -128,7 +128,7 @@ export function isImage(path: string): boolean {
 const imageCache = new Map<string, Promise<string>>();
 
 /** Adresse `data:` d’une image locale citée par l’agent, lue par Rust. */
-export function loadImage(path: string, cwd: string): Promise<string> {
+function loadImage(path: string, cwd: string): Promise<string> {
   if (path.startsWith("data:image/")) return Promise.resolve(path);
   const key = `${cwd}\n${path}`;
   let loading = imageCache.get(key);

@@ -13,10 +13,10 @@ import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
 import { type AutomationItem, actionLabel, pageTitleOf, type RunResult, triggerLabel } from "./api";
 
-export type AutomationOrigin = "space" | "schedule" | "webhook";
+type AutomationOrigin = "space" | "schedule" | "webhook";
 
 /** État d’une automatisation : active, en pause, à valider (créée par l’agent, modifiée), à corriger. */
-export type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
+type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
 
 export interface Automation {
   /** Clé unique : « automation:id », « schedule:module/id », « webhook:module/id ». */

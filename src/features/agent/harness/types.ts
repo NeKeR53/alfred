@@ -8,7 +8,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   opencode: "OpenCode",
 };
 
-export type SessionStatus = "connecting" | "ready" | "responding" | "idle" | "closed";
+type SessionStatus = "connecting" | "ready" | "responding" | "idle" | "closed";
 /**
  * État d’une activité. `cancelled` (« Arrêté »), comme dans OneApp : l’activité restée ouverte quand le tour s’est
  * terminé ou a été interrompu, sans résultat ni échec du CLI.

@@ -60,13 +60,13 @@ const QUIET_MAX_MS = 6_000;
  * `check`, la zone de la page dans une fenêtre de 1440 × 900 (sous la barre du haut de 38 px et à droite du menu de
  * 240 px ; panneau de 272 px ouvert si la page en a un) et dans une fenêtre de 1024 de large.
  */
-export const VIEWPORTS = {
+const VIEWPORTS = {
   capture: { width: 1280, height: 800, window: "" },
   wide: { width: 1200, height: 862, window: "1440 × 900" },
   widePanel: { width: 928, height: 862, window: "1440 × 900, panneau ouvert" },
   narrow: { width: 784, height: 862, window: "1024 × 900" },
 } as const;
-export type Viewport = keyof typeof VIEWPORTS;
+type Viewport = keyof typeof VIEWPORTS;
 
 /**
  * Inscrit le cadre d’une page affichée. PageFrame transmet `ready`, `error` (une page en échec se décrit aussi) et
@@ -146,7 +146,7 @@ function setHidden(next: HiddenPage[]) {
 }
 
 /** Trouve une page (onglet, panneau ou page des Réglages) et, pour un panneau, la page qui l’héberge. */
-export function findPage(
+function findPage(
   snapshot: Snapshot | null | undefined,
   reference: string,
 ): { page: ResolvedPage; kind: "page" | "panel"; host?: string } | undefined {
@@ -493,7 +493,7 @@ function list<T>(value: unknown, read: (item: Record<string, unknown>) => T, lim
  * Mesures d’un examen, relues champ par champ : elles viennent du cadre, donc du code de la page. Les textes sont
  * bornés et restent une donnée pour l’agent.
  */
-export function sanitizeReview(answer: Record<string, unknown>) {
+function sanitizeReview(answer: Record<string, unknown>) {
   if (typeof answer.error === "string") throw new Error(`Examen impossible : ${bounded(answer.error, 500)}`);
   const review = (answer.review ?? {}) as Record<string, unknown>;
   const layout = (review.layout ?? {}) as Record<string, unknown>;
@@ -539,7 +539,7 @@ export function sanitizeReview(answer: Record<string, unknown>) {
   };
 }
 
-export type PageReviewMeasure = ReturnType<typeof sanitizeReview> & {
+type PageReviewMeasure = ReturnType<typeof sanitizeReview> & {
   /** Fenêtre simulée, et taille du cadre de la page. */
   window: string;
   width: number;
@@ -557,7 +557,7 @@ export interface PageReviewResult {
  * fenêtre de 1440 × 900 (panneau ouvert si la page en a un) et de 1024 de large ; contraste en clair et en sombre
  * dans le premier.
  */
-export async function reviewPage(
+async function reviewPage(
   reference: string,
   options: { examples?: boolean; panel?: boolean } = {},
   timeout = 15_000,

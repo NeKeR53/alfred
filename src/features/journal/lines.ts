@@ -57,7 +57,7 @@ export function formatDuration(ms: number | null): string {
   return `${numberFormat.format(ms / 60_000)} min`;
 }
 
-export const isFailure = (entry: JournalEntry) => entry.status !== "ok";
+const isFailure = (entry: JournalEntry) => entry.status !== "ok";
 
 function detailText(detail: unknown): string {
   if (typeof detail === "string") return detail;

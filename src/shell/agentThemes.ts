@@ -26,7 +26,7 @@ import { BASE_THEME, resolveTheme, useAppearanceStore } from "./appearance";
 import { useShell } from "./store";
 
 /** Tokens que chaque mode d’un thème de l’agent donne, comme un thème prêt (doc de socle-ui, « Ajouter un thème prêt »). */
-export const REQUIRED_TOKENS = [
+const REQUIRED_TOKENS = [
   "surface",
   "surface-side",
   "surface-raised",

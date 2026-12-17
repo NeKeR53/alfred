@@ -22,7 +22,7 @@ export function registerRefreshTarget(target: RefreshTarget): () => void {
 }
 
 /** Actualise la page affichée ; ne fait rien si elle n’a rien à actualiser ou si une modale la couvre. */
-export function refreshShownPage() {
+function refreshShownPage() {
   if (pressRefresh(document) !== "none") return;
   for (const target of targets) {
     const element = target.element();

@@ -11,7 +11,7 @@ import { Stack, Text } from "../../kit";
 import { invoke } from "../../lib/native";
 import { errorMessage } from "./api";
 
-export interface RevealSubject {
+interface RevealSubject {
   kind: string;
   module: string;
   reference: string;

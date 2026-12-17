@@ -50,7 +50,7 @@ type ProbeResult = Awaited<ReturnType<typeof probe>>;
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; message: string };
 
 /** Niveaux d’autonomie de l’agent, dans l’ordre du choix. */
-export function autonomyLevels(t: AlfredMessages): Array<{ value: Autonomy; label: string; description: string }> {
+function autonomyLevels(t: AlfredMessages): Array<{ value: Autonomy; label: string; description: string }> {
   return (["ask", "auto", "strict"] as const).map((value) => ({ value, ...t.agentSettings.autonomyLevels[value] }));
 }
 
@@ -336,7 +336,7 @@ function ButtonsFor({
  * Modèles des harnais installés, lus pour un écran : une liste par harnais, relue à la demande. Les harnais sont
  * vérifiés au démarrage d’Alfred ; tant que la première vérification n’est pas finie, tous sont proposés.
  */
-export function useHarnessCatalog() {
+function useHarnessCatalog() {
   const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
   const installed = useInstalledProviders();
   const [models, setModels] = useState<Partial<Record<Provider, Loadable<HarnessModel[]>>>>({});

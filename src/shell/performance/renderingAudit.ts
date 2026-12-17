@@ -11,7 +11,7 @@ import { recordMonitorFailure } from "./performanceMonitor";
 /** Au-delà, l’analyse s’arrête : elle ne doit pas figer la fenêtre qu’elle mesure. */
 const maxScannedElements = 25_000;
 
-export type RenderingCheck = {
+type RenderingCheck = {
   id: string;
   label: string;
   value: string;

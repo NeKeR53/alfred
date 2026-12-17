@@ -20,7 +20,7 @@ const GENERIC_TITLES = new Set([
 ]);
 
 /** Délai laissé au modèle de nommage. */
-export const TITLING_TIMEOUT_MS = 60_000;
+const TITLING_TIMEOUT_MS = 60_000;
 
 /**
  * Un titre est à déterminer quand il n’identifie pas la conversation : vide ou générique, tronqué (première ligne
@@ -70,7 +70,7 @@ export interface TitlingModel {
 export type Complete = (prompt: string, model: TitlingModel, timeoutMs: number) => Promise<string>;
 
 /** Titre d’une conversation d’après son premier message. */
-export async function titleConversation(message: string, model: TitlingModel, complete: Complete): Promise<string> {
+async function titleConversation(message: string, model: TitlingModel, complete: Complete): Promise<string> {
   return cleanTitle(await complete(titlePrompt(message), model, TITLING_TIMEOUT_MS));
 }
 

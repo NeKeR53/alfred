@@ -15,7 +15,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 
 /** Fichier de la page dans l’espace, tel que git le connaît. */
-export function pageFile(page: Pick<ResolvedPage, "module" | "id">): string {
+function pageFile(page: Pick<ResolvedPage, "module" | "id">): string {
   return `modules/${page.module}/pages/${page.id}.tsx`;
 }
 

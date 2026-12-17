@@ -22,7 +22,7 @@ export async function listDeclaredStates(): Promise<DeclaredState[]> {
   return (await invoke<{ states: DeclaredState[] }>("states.catalog")).states;
 }
 
-export type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
+type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
 
 export interface AutomationStep {
   /** `module/fonction`. */

@@ -9,7 +9,7 @@ import { messages, useT } from "../../i18n";
 import type { ClientParamDef } from "./api";
 
 /** Paramètre à saisir : sans valeur par défaut ni caractère facultatif. */
-export const paramRequired = (param: ClientParamDef) => !param.optional && !param.default;
+const paramRequired = (param: ClientParamDef) => !param.optional && !param.default;
 
 /** Erreurs des paramètres obligatoires restés vides, par identifiant. */
 export function paramErrors(

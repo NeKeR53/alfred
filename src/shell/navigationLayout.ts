@@ -47,7 +47,7 @@ export function isTabHidden(snapshot: Snapshot | null | undefined, page: Resolve
 }
 
 /** Copie modifiable du `layout` enregistré, avec toutes ses rubriques. */
-export function readLayout(snapshot: Snapshot): FullLayout {
+function readLayout(snapshot: Snapshot): FullLayout {
   const layout: Layout = snapshot.layout ?? { sections: [] };
   return {
     sections: [...(layout.sections ?? [])],

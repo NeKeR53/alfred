@@ -72,7 +72,7 @@ function stepDraft(step: AutomationStep): StepDraft {
 }
 
 /** Lit une entrée JSON : un objet, sans la clé réservée `event`. */
-export function parseInput(text: string): { value?: Record<string, unknown>; error?: string } {
+function parseInput(text: string): { value?: Record<string, unknown>; error?: string } {
   const t = messages().automations;
   try {
     const value: unknown = JSON.parse(text.trim() || "{}");

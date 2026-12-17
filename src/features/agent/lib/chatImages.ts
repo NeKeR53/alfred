@@ -2,7 +2,7 @@ import { invoke } from "../../../lib/native";
 import { citedLocalPaths, isAgentFileReference, normalizeAgentFileReference } from "./agentFileLinks";
 import { markdownUrl } from "./markdown";
 
-export const maxImagePreviewLength = 2 * 1024 * 1024;
+const maxImagePreviewLength = 2 * 1024 * 1024;
 
 export function imageDataUrl(value: string): string | undefined {
   return value.length <= maxImagePreviewLength &&

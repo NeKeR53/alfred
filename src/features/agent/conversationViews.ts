@@ -75,7 +75,7 @@ export async function answerViewRequest(request: ViewRequest): Promise<unknown> 
  * Ouvre l’élément d’un lien de vue écrit par l’agent. Sa clé, sinon l’onglet qui montre déjà ces données, sinon un
  * onglet à lui : un lien rouvre aussi un onglet fermé. La vue n’a pas à exister : son onglet dit qu’elle manque.
  */
-export async function openViewLink(conversation: string, title: string, link: ViewLink): Promise<void> {
+async function openViewLink(conversation: string, title: string, link: ViewLink): Promise<void> {
   await useAgents.getState().ensureLoaded(conversation);
   const known = header(conversation);
   // Comme `alfred view open` : une conversation liée à un module n’ouvre que ses vues.

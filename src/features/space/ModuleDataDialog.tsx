@@ -13,7 +13,7 @@ import { useShell } from "../../shell/store";
 import { errorMessage } from "../vault/api";
 
 /** Nom du gestionnaire de fichiers du système, pour le libellé du bouton. */
-export function fileManager(platform: string | undefined): string {
+function fileManager(platform: string | undefined): string {
   if (platform === "macos") return "le Finder";
   if (platform === "windows") return "l’Explorateur";
   return "le gestionnaire de fichiers";

@@ -293,7 +293,6 @@ export const es: AlfredMessages = {
     pageNotWritten: "Aún no he escrito el contenido de esta página.",
     pageNotWrittenShort: "Aún no he escrito su contenido.",
     agentPageInSettings: "Una página de agente va en una sección del menú.",
-    countLabel: (count: number) => `${count} ${plural(count, "novedad", "novedades")}`,
     windowNotOpened: "No se ha podido abrir la ventana",
     viewShown: (label: string) => `${label} (mostrada)`,
     exampleData: "Datos de ejemplo",

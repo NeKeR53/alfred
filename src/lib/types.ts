@@ -122,7 +122,7 @@ export interface ResolvedSection {
   waiting?: string | null;
 }
 
-export interface ModuleOrigin {
+interface ModuleOrigin {
   marketplace: string;
   version: string;
   commit: string;
@@ -225,7 +225,7 @@ export interface ResolvedFunction {
 export type FunctionRuntime = "ts" | "bash" | "pwsh" | "python";
 export type FunctionEffect = "read" | "write";
 
-export interface FunctionTestCase {
+interface FunctionTestCase {
   name: string;
   input: unknown;
   /** Test d’écriture : cible que l’utilisateur choisit, placée à `input[field]`. */
@@ -286,7 +286,7 @@ export interface Layout {
   overrides?: Record<string, Override>;
 }
 
-export type Placement =
+type Placement =
   | { kind: "tab"; section: string }
   | { kind: "panel"; page: string }
   | { kind: "settings" }

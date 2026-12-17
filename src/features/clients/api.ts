@@ -25,7 +25,7 @@ export interface ClientParamDef {
   optional?: boolean;
 }
 
-export interface ClientAuth {
+interface ClientAuth {
   type: AuthType;
   /** Identifiant de l’entrée du coffre, jamais la valeur. */
   secret?: string;
@@ -92,10 +92,10 @@ export interface ClientInstanceConfig {
   params?: Record<string, string>;
 }
 
-export type ClientStatus = "ready" | "toValidate" | "noInstance" | "missingSecret" | "toConnect" | "invalid";
+type ClientStatus = "ready" | "toValidate" | "noInstance" | "missingSecret" | "toConnect" | "invalid";
 
 /** Écart entre ce que l’utilisateur a validé et ce que dit le fichier du client aujourd’hui. */
-export interface ClientChange {
+interface ClientChange {
   /** `authType`, `secret`, `baseUrl`, `authorizationUrl`, `tokenUrl`, `scopes`, `header`, `queryParam`, `prefix`, `headers`. */
   field: string;
   label: string;

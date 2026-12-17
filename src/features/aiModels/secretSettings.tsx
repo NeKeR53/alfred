@@ -29,7 +29,7 @@ import {
 } from "./secret";
 
 /** La liste partagée, lue à l’ouverture de l’écran ; la dernière valeur reste affichée pendant une relecture. */
-export function useSecretListing(): { listing?: SecretListing; error?: string; reload: () => void } {
+function useSecretListing(): { listing?: SecretListing; error?: string; reload: () => void } {
   const listing = useSecrets((state) => state.listing);
   const error = useSecrets((state) => state.error);
   const reload = () => useSecrets.getState().refresh();

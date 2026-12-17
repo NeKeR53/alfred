@@ -21,7 +21,7 @@ export function queuedPreview(message: QueuedMessage["message"]): string {
 }
 
 /** Comme dans OneApp, un message avec pièces jointes ou texte collé ne se reprend pas dans la saisie. */
-export function queuedEditable(message: QueuedMessage["message"]): boolean {
+function queuedEditable(message: QueuedMessage["message"]): boolean {
   return !message.attachments.length && !message.contexts.length;
 }
 
@@ -29,7 +29,7 @@ export function queuedEditable(message: QueuedMessage["message"]): boolean {
  * Modifiable sur place, dans la pile : le texte seul change, donc pas un message à pastilles (leurs positions ne
  * suivraient pas le texte), ni un message avec pièces jointes ou texte collé.
  */
-export function queuedTextEditable(message: QueuedMessage["message"]): boolean {
+function queuedTextEditable(message: QueuedMessage["message"]): boolean {
   return queuedEditable(message) && !message.references?.length;
 }
 

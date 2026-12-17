@@ -7,7 +7,7 @@
 import { inTauri } from "../../lib/native";
 
 /** La fenêtre est-elle au premier plan ? Une fenêtre réduite ou derrière une autre ne l’est pas. */
-export function windowInFront(): boolean {
+function windowInFront(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 

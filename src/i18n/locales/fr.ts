@@ -304,7 +304,6 @@ export const fr = {
     pageNotWritten: "Je n’ai pas encore écrit le contenu de cette page.",
     pageNotWrittenShort: "Je n’ai pas encore écrit son contenu.",
     agentPageInSettings: "Une page agent se place dans une section du menu.",
-    countLabel: (count: number) => `${count} ${plural(count, "nouveauté", "nouveautés")}`,
     windowNotOpened: "La fenêtre n’a pas pu s’ouvrir",
     viewShown: (label: string) => `${label} (affichée)`,
     exampleData: "Données d’exemple",

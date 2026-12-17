@@ -22,7 +22,7 @@ import { Transcript } from "../Transcript";
 import { AgentMarkdown } from "../transcript/AgentMarkdown";
 
 /** Conversation d’un délégué, d’après sa tâche. */
-export const delegateOf = (task: AgentTask) =>
+const delegateOf = (task: AgentTask) =>
   task.taskId.startsWith("delegue:") ? task.taskId.slice("delegue:".length) : undefined;
 
 /** Outil d’un sous-agent sous la forme d’une activité du fil ; laissé ouvert par une tâche finie, il est arrêté. */

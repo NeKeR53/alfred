@@ -29,7 +29,7 @@ import { type AgentOrder, useShell } from "./store";
 import type { AgentZone, ConversationRow } from "./types";
 
 /** État d’une conversation rendu par la pastille d’une entrée du menu ; une conversation en veille n’en a pas. */
-export const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
+const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
   attention: "waiting",
   error: "error",
   working: "running",
@@ -39,18 +39,18 @@ export const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
 };
 
 /** Dernière activité d’une conversation et de ses délégués. */
-export const lastActivity = (node: ConversationNode): number =>
+const lastActivity = (node: ConversationNode): number =>
   Math.max(node.header.updatedAt ?? 0, ...node.delegates.map((delegate) => delegate.header.updatedAt ?? 0));
 
 /** Tri des conversations selon l’ordre choisi : la plus récemment créée, ou la plus récemment active, d’abord. */
-export const byOrder =
+const byOrder =
   (order: AgentOrder) =>
   (left: ConversationNode, right: ConversationNode): number =>
     order === "activity"
       ? lastActivity(right) - lastActivity(left) || right.header.createdAt - left.header.createdAt
       : right.header.createdAt - left.header.createdAt;
 
-export function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
+function conversationRow(node: ConversationNode, windowAction: boolean): ConversationRow {
   const { header } = node;
   const text = messages().shell.agentZone;
   const shown = familyState(node);
@@ -83,7 +83,7 @@ export function agentZoneRows(
     .map((node) => conversationRow(node, windowAction));
 }
 
-export const failed = (title: string) => (error: unknown) =>
+const failed = (title: string) => (error: unknown) =>
   notify({ title, description: error instanceof Error ? error.message : String(error), tone: "error" });
 
 /** Zone de l’entrée Agent ; `openWindow` ouvre une conversation seule dans sa fenêtre (absent : pas d’action). */

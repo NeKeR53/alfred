@@ -25,16 +25,16 @@ const settingsStore: DurableStore = {
 let store: DurableStore = settingsStore;
 let loaded: Promise<boolean> | undefined;
 /** Une page ne s’ouvre pas plus tard que cela pour attendre la disposition de ses panneaux. */
-export const DURABLE_WAIT_MS = 1_000;
+const DURABLE_WAIT_MS = 1_000;
 let pendingSave: ReturnType<typeof setTimeout> | undefined;
 
-export const isDurablePageKey = (key: string) => key.startsWith(DURABLE_PREFIX);
+const isDurablePageKey = (key: string) => key.startsWith(DURABLE_PREFIX);
 
 /**
  * Reprend une fois les valeurs durables enregistrées ; une valeur déjà retenue pendant la session l’emporte. Rend
  * faux si elles n’ont pas pu être lues : le prochain appel réessaie, et rien ne s’enregistre par-dessus.
  */
-export function loadDurablePageMemory(): Promise<boolean> {
+function loadDurablePageMemory(): Promise<boolean> {
   loaded ??= store
     .load()
     .then((stored) => {
@@ -87,7 +87,7 @@ function scheduleSave() {
   }, 250);
 }
 
-export function pageMemoryOf(reference: string): Record<string, unknown> {
+function pageMemoryOf(reference: string): Record<string, unknown> {
   return { ...(memory.get(reference) ?? {}) };
 }
 

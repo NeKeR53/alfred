@@ -16,7 +16,7 @@ export interface SecretModels {
   harness: { provider: Provider; model: string }[];
 }
 
-export interface SecretModule {
+interface SecretModule {
   module: string;
   name: string;
   /** Le module se déclare secret dans son `module.json` : l’utilisateur ne peut pas le retirer. */
@@ -31,7 +31,7 @@ export interface SecretListing {
   service: { name: string; secret: boolean } | null;
 }
 
-export const readSecrets = () => invoke<SecretListing>("ai.secret.list");
+const readSecrets = () => invoke<SecretListing>("ai.secret.list");
 
 export const setSecretModel = (
   args:

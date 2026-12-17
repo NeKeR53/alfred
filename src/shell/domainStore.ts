@@ -21,12 +21,12 @@ export const GROUP_DELAY = 250;
 /** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
 export const GROUP_MAX_WAIT = 1_000;
 /** Au-delà, une lecture sans réponse ne retient plus les suivantes (ms). */
-export const SLOW_READ = 5_000;
+const SLOW_READ = 5_000;
 
 /** Le cœur a dû perdre des événements de cette interface (`coreLag.ts`). */
 const LAGGED = "events:lagged";
 
-export interface DomainState<T> {
+interface DomainState<T> {
   /** Dernière valeur lue ; `undefined` avant la première lecture. */
   data: T | undefined;
   /** Échec de la dernière lecture ; la valeur précédente reste. */

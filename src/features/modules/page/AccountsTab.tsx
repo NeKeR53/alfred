@@ -46,7 +46,7 @@ interface Row {
 }
 
 /** État d’une entrée du coffre, sans jamais en montrer la valeur. */
-export function vaultStatus(t: AlfredMessages, entry: VaultEntry): { label: string; tone: StatusTone } {
+function vaultStatus(t: AlfredMessages, entry: VaultEntry): { label: string; tone: StatusTone } {
   const labels = t.modules.accounts.vault;
   if (entry.problem) return { label: labels.unreadable, tone: "danger" };
   if (entry.kind === "oauth2")
@@ -62,7 +62,7 @@ const when = (iso: string) => formatDate(iso, { dateStyle: "short", timeStyle: "
 const moduleNames = (uses: ClientUse[]) => [...new Set(uses.map((use) => use.moduleName))];
 
 /** Les comptes des services (un par compte), puis les entrées du coffre qu’aucun compte n’utilise. */
-export function accountRows(t: AlfredMessages, accounts: Accounts): Row[] {
+function accountRows(t: AlfredMessages, accounts: Accounts): Row[] {
   const rows: Row[] = [];
   const usedSecrets = new Set<string>();
   for (const client of accounts.clients.clients) {

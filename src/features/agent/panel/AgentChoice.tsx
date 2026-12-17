@@ -23,7 +23,7 @@ function modelName(choice: ModelChoice, models: readonly HarnessModel[]): string
 }
 
 /** « Élevé » ; au défaut, « Effort par défaut » (D-450). */
-export function effortChipLabel(effort: string | undefined): string {
+function effortChipLabel(effort: string | undefined): string {
   return effort ? effortLabel(effort) : messages().agent.choice.defaultEffort;
 }
 

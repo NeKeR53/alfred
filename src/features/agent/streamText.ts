@@ -79,7 +79,7 @@ export function finishedPart(
 }
 
 /** Texte affiché d’un message ; vide s’il ne l’est pas encore. */
-export function messageText(conversation: Conversation | undefined, turnId: string, itemId: string): string {
+function messageText(conversation: Conversation | undefined, turnId: string, itemId: string): string {
   const turn = conversation?.turns.at(-1);
   const item = turn?.id === turnId ? turn.items.at(-1) : undefined;
   return item?.kind === "message" && item.id === itemId ? item.content : "";

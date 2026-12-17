@@ -59,7 +59,7 @@ export function pageNeeds(steps: SetupStep[], module: string): string {
  * Teste les comptes prêts des services qui manquent : ceux jamais testés, et, avec `again`, ceux dont le test a
  * échoué. Alfred garde le résultat.
  */
-export async function verify(steps: SetupStep[], again = false) {
+async function verify(steps: SetupStep[], again = false) {
   const states = again ? ["untested", "failed"] : ["untested"];
   const wanted = new Set(steps.filter((step) => states.includes(step.state)).map((step) => step.client));
   const { clients } = await listClients();
@@ -100,14 +100,14 @@ function testOnce(client: string, instance: string | undefined) {
 }
 
 /** Au-delà, la page s’affiche sans attendre l’état de ses comptes : il la remplacera s’il lui en manque un. */
-export const SETUP_WAIT_MS = 1_000;
+const SETUP_WAIT_MS = 1_000;
 /** Au-delà, la page s’affiche pendant qu’un service lent est encore vérifié. */
 export const VERIFY_WAIT_MS = 3_000;
 
 /**
  * Vrai si ni le module ni ceux dont il dépend ne demandent de compte ni de skill : sa page n’a aucun état à attendre.
  */
-export function needsNoAccount(snapshot: Snapshot | null | undefined, module: string): boolean {
+function needsNoAccount(snapshot: Snapshot | null | undefined, module: string): boolean {
   const modules = new Map((snapshot?.modules ?? []).map((item) => [item.id, item]));
   const seen = new Set<string>();
   const queue = [module];

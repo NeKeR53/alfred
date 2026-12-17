@@ -4,7 +4,7 @@ import { useAgents } from "../agent/store";
 import { conversationState } from "../agent/summary";
 
 /** Travail en cours que le passage à un autre espace interromprait. */
-export interface BusyWork {
+interface BusyWork {
   /** Conversations d’agent au travail ou qui attendent une réponse : leur tour serait arrêté. */
   conversations: string[];
   /** Tâches de fond (imports, relevés) en cours ou en attente : elles s’arrêtent et reprennent au retour. */
@@ -12,7 +12,7 @@ export interface BusyWork {
 }
 
 /** Conversations au travail et tâches de fond de l’espace ouvert. */
-export async function busyWork(): Promise<BusyWork> {
+async function busyWork(): Promise<BusyWork> {
   const { headers, runtime } = useAgents.getState();
   const conversations = headers
     .filter((header) => !header.archived)
@@ -33,7 +33,7 @@ export async function busyWork(): Promise<BusyWork> {
 const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
 
 /** Confirmation à demander avant de quitter l’espace, ou `null` quand rien n’est en cours. */
-export function switchConfirmation(busy: BusyWork, target: string): ConfirmOptions | null {
+function switchConfirmation(busy: BusyWork, target: string): ConfirmOptions | null {
   const { conversations, jobs } = busy;
   if (!conversations.length && !jobs) return null;
   const parts: string[] = [];

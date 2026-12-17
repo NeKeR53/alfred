@@ -26,7 +26,7 @@ import {
   marketplaceApi,
 } from "./api";
 
-export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
+type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 
 /** État d’un module, calculé par le cœur (`modules.overview`). */
 export interface ModuleOverview {
@@ -78,7 +78,7 @@ export interface ModuleOverview {
 }
 
 /** Une fonction du skill d’un module, telle que le cœur la voit (`skill_modules::skill_functions`). */
-export interface SkillFunctionEntry {
+interface SkillFunctionEntry {
   id: string;
   /** Chemin du script dans le dossier du skill. */
   file?: string;
@@ -153,8 +153,8 @@ const EVENTS = [
 ];
 export const BATCH_MS = 250;
 /** Une rafale continue ne retarde pas la relecture au-delà de cette attente (ms). */
-export const BATCH_MAX_WAIT_MS = 1_000;
-export const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const BATCH_MAX_WAIT_MS = 1_000;
+const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 /** Parties lues séparément : une partie en échec ne vide ni ne retient les autres. */
 export type ModulesPart =

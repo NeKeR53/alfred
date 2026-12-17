@@ -16,7 +16,7 @@ import type { KeptScript } from "../scripts/api";
 import { duration, type Refresher } from "../states/model";
 import type { SyncStatus } from "../teamSync/store";
 
-export type TrackKind = "automation" | "state" | "job" | "sync" | "script";
+type TrackKind = "automation" | "state" | "job" | "sync" | "script";
 export type TrackStatus = "ok" | "fail" | "run" | "review" | "paused" | "waiting" | "idle";
 
 const TONES: Record<TrackStatus, StatusTone> = {

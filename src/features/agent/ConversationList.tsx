@@ -45,7 +45,7 @@ function rowState(state: ConversationState): ConversationState {
 }
 
 /** Dernière activité, comme dans OneApp : l’heure aujourd’hui, le jour et le mois avant. */
-export function lastActivity(at: number, now: number) {
+function lastActivity(at: number, now: number) {
   const date = new Date(at);
   return date.toDateString() === new Date(now).toDateString()
     ? date.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" })
@@ -61,7 +61,7 @@ export interface GitSummary {
   truncated: boolean;
 }
 
-export type GitGroup = { name: string; path: string; summary?: GitSummary; error?: boolean };
+type GitGroup = { name: string; path: string; summary?: GitSummary; error?: boolean };
 export type GitChanges = { loading: boolean; groups: GitGroup[] };
 
 const emptyGit: GitChanges = { loading: false, groups: [] };
@@ -107,7 +107,7 @@ export function useWorkspaceGit(conversation?: Conversation): GitChanges {
 }
 
 /** Totaux de la pastille sous la saisie, sur l’ensemble des dépôts lus. */
-export function gitTotals(git: GitChanges) {
+function gitTotals(git: GitChanges) {
   const changed = git.groups.filter((group) => group.summary?.files.length);
   const lineTotals =
     changed.length > 0 && changed.every((group) => group.summary?.additions != null && group.summary.deletions != null);
@@ -243,7 +243,7 @@ function ChangedFiles({ conversation, git }: { conversation: Conversation; git: 
  * Méta d’une ligne du suivi : l’état qui compte (au travail, réponse attendue, en échec, à consulter) ; pour une
  * conversation en veille, l’heure de sa dernière activité.
  */
-export function conversationMeta(node: ConversationNode, now: number) {
+function conversationMeta(node: ConversationNode, now: number) {
   const state = rowState(familyState(node));
   return state === "idle" ? lastActivity(node.header.updatedAt, now) : CONVERSATION_STATE_LABEL[state];
 }

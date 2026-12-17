@@ -22,7 +22,7 @@ export type ComposerReferenceMention = ComposerReference & { id: string; offset:
 const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Les noms passent avant les descriptions ; une abréviation ou une lettre de travers trouvent encore. */
-export function filterComposerReferences(items: ComposerReference[], query: string, limit = 50): ComposerReference[] {
+function filterComposerReferences(items: ComposerReference[], query: string, limit = 50): ComposerReference[] {
   const needle = normalizeSearch(query).trim();
   const score = (item: ComposerReference) => {
     const name = normalizeSearch(item.name);
@@ -143,7 +143,7 @@ function cached(key: string, load: () => Promise<ComposerReference[]>): Promise<
  * Skills que Codex propose vraiment, comme OneApp : Rust interroge `codex app-server` (`skills/list`), qui répond
  * avec les skills de son dossier et de son compte. Les skills désactivés sont écartés.
  */
-export function codexSkills(cwd: string): Promise<ComposerReference[]> {
+function codexSkills(cwd: string): Promise<ComposerReference[]> {
   return invoke<ComposerReference[]>("agents.skills", { cwd });
 }
 

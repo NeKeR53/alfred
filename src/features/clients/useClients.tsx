@@ -65,8 +65,7 @@ export interface Target {
 }
 
 export const targetKey = (client: string, instance?: string) => (instance ? `${client}#${instance}` : client);
-export const targetLabel = ({ client, instance }: Target) =>
-  instance ? `${client.label} — ${instance.label}` : client.label;
+const targetLabel = ({ client, instance }: Target) => (instance ? `${client.label} — ${instance.label}` : client.label);
 
 /** L’instance `default` d’un client à une seule adresse se suit sous le seul identifiant du client. */
 function connectingKey(change: ClientsChange, clients: ClientItem[] | undefined) {

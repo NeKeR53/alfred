@@ -26,7 +26,7 @@ export interface UpdatePolicies {
   skills: Record<string, UpdatePolicy>;
 }
 
-export type PolicyScope =
+type PolicyScope =
   | { scope: "marketplace"; kind: "modules" | "skills"; id: string }
   | { scope: "module"; id: string }
   | { scope: "skill"; id: string };

@@ -34,7 +34,7 @@ function unavailable(t: AlfredMessages, module: CatalogModule): string | null {
 }
 
 /** Les accès d’un module en une ligne : les comptes par leur nom, le reste compté par genre. */
-export function accessSummary(module: CatalogModule): string | null {
+function accessSummary(module: CatalogModule): string | null {
   const t = messages().welcome;
   const accesses = catalogAccesses(module);
   const of = (kind: string) => accesses.filter((access) => access.kind === kind);

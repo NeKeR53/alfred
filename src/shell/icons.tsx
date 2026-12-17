@@ -2,7 +2,7 @@ import { icons, type LucideIcon, Square } from "lucide-react";
 import { useState } from "react";
 
 /** Icône Lucide désignée par son nom en minuscules et tirets (« list-checks »), tel qu’écrit dans un manifeste. */
-export function iconByName(name: string | null | undefined): LucideIcon {
+function iconByName(name: string | null | undefined): LucideIcon {
   if (!name) return Square;
   const key = name
     .split("-")

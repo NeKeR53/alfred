@@ -135,7 +135,7 @@ export function closeView(section: string, key: string, fixedBefore?: string): b
 }
 
 /** Onglet ouvert d’une section, par sa clé. */
-export function findView(section: string, key: string | undefined): OpenedView | undefined {
+function findView(section: string, key: string | undefined): OpenedView | undefined {
   if (!key) return undefined;
   return (useOpenViews.getState().views[section] ?? []).find((view) => viewKey(view) === key);
 }

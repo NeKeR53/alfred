@@ -18,7 +18,7 @@ function bytesOf(base64: string): Uint8Array {
 }
 
 /** Contenu d’un document de l’agent, lu par Rust (20 Mo au plus). */
-export async function readConversationFile(cwd: string, reference: string): Promise<Uint8Array> {
+async function readConversationFile(cwd: string, reference: string): Promise<Uint8Array> {
   const file = await invoke<{ base64: string }>("files.read", {
     path: conversationFilePath(reference),
     base: cwd || undefined,
@@ -27,7 +27,7 @@ export async function readConversationFile(cwd: string, reference: string): Prom
 }
 
 /** Nom proposé pour la copie : celui du fichier, ou `image.png` pour une image en ligne. */
-export function suggestedCopyName(reference: string): string {
+function suggestedCopyName(reference: string): string {
   const inline = imageDataUrl(reference);
   if (!inline) return conversationFileName(reference);
   const extension = /^data:image\/([a-z]+)/.exec(inline)?.[1]?.replace("jpeg", "jpg") ?? "png";
@@ -38,7 +38,7 @@ export function suggestedCopyName(reference: string): string {
  * Enregistre une copie du document ou de l’image à l’emplacement choisi dans la boîte de dialogue du système.
  * Renvoie `false` quand l’utilisateur annule.
  */
-export async function saveConversationFile(cwd: string, reference: string): Promise<boolean> {
+async function saveConversationFile(cwd: string, reference: string): Promise<boolean> {
   requireDesktop();
   const { save } = await import("@tauri-apps/plugin-dialog");
   const destination = await save({

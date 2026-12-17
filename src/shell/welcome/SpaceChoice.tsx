@@ -24,7 +24,7 @@ function separatorOf(path: string | null | undefined) {
 }
 
 /** Dossier proposé pour un nouvel espace : `~/Alfred/<nom>`. */
-export function defaultSpacePath(home: string | null | undefined, name: string) {
+function defaultSpacePath(home: string | null | undefined, name: string) {
   const separator = separatorOf(home);
   const base = home ? `${home}${separator}Alfred` : "Alfred";
   return name.trim() ? `${base}${separator}${name.trim()}` : base;

@@ -5,7 +5,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import type { FunctionEffect } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 
-export type TestStatus = "passed" | "failed" | "skipped";
+type TestStatus = "passed" | "failed" | "skipped";
 
 export interface TestResult {
   status: TestStatus;
@@ -16,7 +16,7 @@ export interface TestResult {
   durationMs?: number;
 }
 
-export interface TestItem {
+interface TestItem {
   name: string;
   target: { field: string; label: string; hint?: string } | null;
   /** Dernier résultat, s’il vaut pour la fonction telle qu’elle est ; `null` : à vérifier. */

@@ -26,15 +26,15 @@ function cached<T extends Intl.DateTimeFormat | Intl.NumberFormat | Intl.Relativ
   return format;
 }
 
-export function dateTimeFormat(options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function dateTimeFormat(options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   return cached("date", options, (locale) => new Intl.DateTimeFormat(locale, options));
 }
 
-export function numberFormat(options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+function numberFormat(options?: Intl.NumberFormatOptions): Intl.NumberFormat {
   return cached("number", options, (locale) => new Intl.NumberFormat(locale, options));
 }
 
-export function relativeTimeFormat(options?: Intl.RelativeTimeFormatOptions): Intl.RelativeTimeFormat {
+function relativeTimeFormat(options?: Intl.RelativeTimeFormatOptions): Intl.RelativeTimeFormat {
   return cached("relative", options, (locale) => new Intl.RelativeTimeFormat(locale, options));
 }
 

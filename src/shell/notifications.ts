@@ -9,7 +9,7 @@ import { notifications } from "./socle";
  */
 export type NotificationTone = "info" | "success" | "warning" | "error";
 
-export interface AppNotification {
+interface AppNotification {
   id: number;
   title: string;
   description?: string;
@@ -49,9 +49,9 @@ export interface NotificationInput {
 }
 
 /** Surimpressions visibles en même temps, comme dans OneApp. */
-export const maximumVisibleNotifications = 3;
+const maximumVisibleNotifications = 3;
 
-export function notificationDuration(tone: NotificationTone) {
+function notificationDuration(tone: NotificationTone) {
   return tone === "error" || tone === "warning" ? 8_000 : 5_000;
 }
 

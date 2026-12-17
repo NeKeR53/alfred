@@ -45,9 +45,9 @@ export type MonitorEventKind =
   /** Étape de l’envoi d’un message à un agent, comme dans OneApp ; `subject` nomme l’étape. */
   | "agentSend";
 
-export type MonitorEvent = { t: number; kind: MonitorEventKind; durationMs: number; subject?: string };
+type MonitorEvent = { t: number; kind: MonitorEventKind; durationMs: number; subject?: string };
 
-export type MonitorCommit = {
+type MonitorCommit = {
   t: number;
   durationMs: number;
   view?: string;
@@ -57,7 +57,7 @@ export type MonitorCommit = {
   mounted: number;
 };
 
-export type MonitorFrame = {
+type MonitorFrame = {
   t: number;
   durationMs: number;
   blockingMs: number;
@@ -69,7 +69,7 @@ export type MonitorFrame = {
   view?: string;
 };
 
-export type MonitorInteraction = {
+type MonitorInteraction = {
   t: number;
   type: string;
   target: string;
@@ -93,7 +93,7 @@ export type ComponentStats = {
   maxSelfMs: number;
 };
 
-export type MonitorCapabilities = {
+type MonitorCapabilities = {
   memory: boolean;
   longFrames: boolean;
   longTasks: boolean;

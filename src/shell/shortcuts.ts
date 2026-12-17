@@ -40,7 +40,7 @@ const FIXED_KEYS: Record<string, keyof ReturnType<typeof messages>["shortcuts"][
 };
 
 /** Libellé d’une combinaison fixe dans la langue de l’interface, ou `undefined`. */
-export function fixedShortcut(keys: string): string | undefined {
+function fixedShortcut(keys: string): string | undefined {
   const key = FIXED_KEYS[keys];
   return key ? messages().shortcuts.fixed[key] : undefined;
 }
@@ -123,8 +123,7 @@ export const isMac = () => {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 };
 
-export const isShortcut = (id: ShortcutId, event: ShortcutKeys): boolean =>
-  matchesShortcut(event, shortcutOf(id), isMac());
+const isShortcut = (id: ShortcutId, event: ShortcutKeys): boolean => matchesShortcut(event, shortcutOf(id), isMac());
 
 /** Branche `action` sur le raccourci tant qu’elle est fournie. Une touche déjà traitée, ou répétée, est ignorée. */
 export function useShortcut(id: ShortcutId, action: (() => void) | undefined): void {

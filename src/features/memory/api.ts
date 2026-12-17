@@ -8,7 +8,7 @@ import { invoke } from "../../lib/native";
 /** Réglage d’une source : suit l’interrupteur global, toujours mémorisée, ou jamais. */
 export type MemoryMode = "herite" | "toujours" | "jamais";
 
-export interface MemorySettings {
+interface MemorySettings {
   enabled: boolean;
   paused: boolean;
   folder: string | null;
@@ -19,7 +19,7 @@ export interface MemorySettings {
 }
 
 /** Une source réglable : un module de l’espace, ou l’agent. */
-export interface MemorySource {
+interface MemorySource {
   id: string;
   name: string;
   mode: MemoryMode;

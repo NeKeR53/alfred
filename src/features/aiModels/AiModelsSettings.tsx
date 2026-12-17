@@ -82,7 +82,7 @@ function apiIncomplete(feature: FeatureStatus, providers: AiProviders | undefine
 }
 
 /** Une fonctionnalité en une phrase : ce qui tourne, et pourquoi. */
-export function describeFeature(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders) {
+function describeFeature(feature: FeatureStatus, local: LocalModels | undefined, providers: AiProviders) {
   const t = messages().aiModels;
   const follows = feature.via === "default" || (feature.mode === "default" && feature.via !== "none");
   const prefix = follows ? t.followsDefault : "";

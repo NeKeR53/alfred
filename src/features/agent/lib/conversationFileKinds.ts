@@ -34,7 +34,7 @@ export function conversationFileName(reference: string) {
   return conversationFilePath(reference).split(/[\\/]/).at(-1) || reference;
 }
 
-export function isConversationDocument(reference: string): boolean {
+function isConversationDocument(reference: string): boolean {
   return isAgentFileReference(reference) && documentPattern.test(conversationFilePath(reference));
 }
 

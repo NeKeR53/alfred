@@ -282,7 +282,7 @@ export function turnSequences(turns: readonly Turn[]): Turn[][] {
 }
 
 /** La conversation en a fini : l’agent ne répond plus, aucun tour ne tourne, aucun message n’attend dans la file. */
-export function conversationSettled(conversation: Conversation, runtime: ConversationRuntime): boolean {
+function conversationSettled(conversation: Conversation, runtime: ConversationRuntime): boolean {
   return runtime.status === "idle" && !runtime.queued.length && conversation.turns.at(-1)?.status !== "running";
 }
 
@@ -291,7 +291,7 @@ export function conversationSettled(conversation: Conversation, runtime: Convers
  * pour que rien ne marque une fin entre deux messages qui s’enchaînent. Y figurent les tours annulables (deux photos de
  * l’espace, ou un commit d’avant les photos), et ceux qui ont travaillé sans pouvoir être annulés (espace sans git).
  */
-export function changeSummaries(turns: readonly Turn[], settled: boolean): Map<string, Turn[]> {
+function changeSummaries(turns: readonly Turn[], settled: boolean): Map<string, Turn[]> {
   const summaries = new Map<string, Turn[]>();
   const sequences = turnSequences(turns);
   sequences.forEach((sequence, index) => {

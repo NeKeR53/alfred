@@ -12,7 +12,7 @@ import type { Autonomy } from "./harness/types";
 import type { ModuleRule } from "./pageModel";
 import type { ModelChoice } from "./panel/agentPreferences";
 
-export const moduleModelKey = (module: string) => `agents.module.${module}`;
+const moduleModelKey = (module: string) => `agents.module.${module}`;
 
 /** Ce qui est gardé dans `agents.module.<module>`. */
 interface Stored extends Partial<ModelChoice> {

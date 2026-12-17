@@ -16,26 +16,26 @@ import { notify } from "../../../shell/notifications";
 import { type FunctionTests, functionTestsApi } from "../../functions/tests";
 import { errorMessage } from "../api";
 
-export interface CreatorModuleStatus {
+interface CreatorModuleStatus {
   module: string;
   publications: Array<{ source: string; version: string; changedFiles: string[] | null }>;
   /** `null` : l’espace n’est pas un dépôt git lisible. `unpushed` est `null` sans dépôt distant suivi. */
   git: { uncommitted: number; unpushed: number | null } | null;
 }
 
-export interface CreatorStatus {
+interface CreatorStatus {
   modules: CreatorModuleStatus[];
   git: { repository: boolean; upstream: string | null; error: string | null } | null;
 }
 
-export interface CheckSummary {
+interface CheckSummary {
   ok: boolean;
   problems: number;
   failedTests: number;
   checkedAt: string;
 }
 
-export type CheckState = { running: true } | ({ running: false } & CheckSummary) | { running: false; error: string };
+type CheckState = { running: true } | ({ running: false } & CheckSummary) | { running: false; error: string };
 
 interface CreatorState {
   status?: CreatorStatus;
@@ -90,7 +90,7 @@ export function resetCreatorStatus() {
 }
 
 /** Lance `check` sur un module ; rend son résumé, ou l’erreur dans l’état du module. */
-export async function runCheck(module: string): Promise<CheckState> {
+async function runCheck(module: string): Promise<CheckState> {
   const set = (state: CheckState) =>
     useCreatorStatus.setState((current) => ({ checks: { ...current.checks, [module]: state } }));
   set({ running: true });

@@ -21,7 +21,7 @@ export interface SkillOffer {
   plugin: ApmPlugin;
 }
 
-export const offerRowId = (offer: SkillOffer) => `offer:${offer.market.name}/${offer.plugin.name}/${offer.skill}`;
+const offerRowId = (offer: SkillOffer) => `offer:${offer.market.name}/${offer.plugin.name}/${offer.skill}`;
 
 /** Les skills des marketplaces de skills qui ne sont pas déjà dans l’espace (par leur nom), sans doublon. */
 export function skillOffers(markets: ApmMarketplace[] | undefined, space: Skill[] | undefined): SkillOffer[] {

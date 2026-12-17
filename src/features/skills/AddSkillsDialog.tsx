@@ -39,7 +39,7 @@ interface Offer {
   skill: string;
 }
 
-export function installedOutcome(source: string, result: ApmInstalled): Outcome {
+function installedOutcome(source: string, result: ApmInstalled): Outcome {
   const t = messages().skills;
   if (!result.skills.length) return { tone: "warning", title: t.nothingNew, text: t.alreadyInstalled(source) };
   const names = result.skills.join(", ");

@@ -11,7 +11,7 @@ import type { SkillOffer } from "./offers";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
 
 /** État d’un skill : une clé stable, en français ; son libellé suit la langue en cours (`SKILL_STATUS`). */
-export type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé" | "Disponible";
+type SkillStatus = "Actif" | "Inactif" | "Sur le poste" | "Importé" | "Disponible";
 
 type SkillTone = "success" | "neutral" | "info";
 

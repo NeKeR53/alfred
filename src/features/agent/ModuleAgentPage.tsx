@@ -36,12 +36,12 @@ const reportLoad = (error: unknown) => {
 };
 
 /** Autonomie initiale : accord à chaque action, sauf mode « espace de travail ». Jamais l’autonomie totale. */
-export function initialAutonomy(decl: AgentPageDecl): Autonomy {
+function initialAutonomy(decl: AgentPageDecl): Autonomy {
   return decl.mode === "espace-de-travail" ? "workspace" : "strict";
 }
 
 /** Conversation affichée : celle choisie pendant la session, sinon la dernière utilisée, sinon le brouillon. */
-export function currentConversation(
+function currentConversation(
   headers: readonly ConversationHeader[],
   reference: string,
   chosen: string | undefined,

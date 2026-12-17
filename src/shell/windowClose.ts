@@ -63,7 +63,7 @@ export function registerMainWindowClose(window: ClosableWindow, steps: MainWindo
 }
 
 /** Question posée quand les conversations n’ont pas pu être enregistrées. */
-export async function confirmCloseUnsaved(reason: string): Promise<boolean> {
+async function confirmCloseUnsaved(reason: string): Promise<boolean> {
   const { ask } = await import("@tauri-apps/plugin-dialog");
   const text = messages().shell.window;
   return ask(text.unsaved(reason), {

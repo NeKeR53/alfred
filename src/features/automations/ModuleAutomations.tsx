@@ -17,7 +17,7 @@ const time = localDateTime({ hour: "2-digit", minute: "2-digit" });
 const day = localDateTime({ day: "numeric", month: "short" });
 
 /** « 14:42 » aujourd’hui, « 18 nov., 14:42 » avant. */
-export function when(iso: string): string {
+function when(iso: string): string {
   const date = new Date(iso);
   return date.toDateString() === new Date().toDateString()
     ? time.format(date)

@@ -41,12 +41,12 @@ import { useShell } from "./store";
 
 const useAnnouncements = create<{ text: string; key: number }>(() => ({ text: "", key: 0 }));
 
-export function announce(text: string) {
+function announce(text: string) {
   useAnnouncements.setState((state) => ({ text, key: state.key + 1 }));
 }
 
 /** Région vivante où la coquille annonce le résultat d’un geste fait au clavier. */
-export function NavigationAnnouncer() {
+function NavigationAnnouncer() {
   const { text, key } = useAnnouncements();
   return (
     <VisuallyHidden as="div" live>
@@ -146,10 +146,10 @@ export function deletePage(reference: string): Promise<boolean> {
 // Icônes
 // ---------------------------------------------------------------------------------------------------------------
 
-export const ICON_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const ICON_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** Vrai si le nom désigne une icône Lucide (« list-checks »). */
-export function iconExists(name: string): boolean {
+function iconExists(name: string): boolean {
   if (!ICON_NAME.test(name)) return false;
   const key = name
     .split("-")
@@ -570,5 +570,3 @@ export function useNavigationEditor() {
     ),
   };
 }
-
-export { SETTINGS_SECTION };

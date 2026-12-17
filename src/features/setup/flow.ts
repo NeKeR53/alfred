@@ -14,7 +14,7 @@ import type { AiSetupStep, ModuleSetup, SetupStep, SkillSetupStep } from "./api"
 const SETTINGS_ENTRY = SETTINGS_SECTION;
 
 /** Clé `module/besoin` d’un besoin (`jira`, ou `autre-module/jira` pour une dépendance). */
-export const needKey = (module: string, need: string) => (need.includes("/") ? need : `${module}/${need}`);
+const needKey = (module: string, need: string) => (need.includes("/") ? need : `${module}/${need}`);
 
 /** Un compte de l’espace qui peut servir à un besoin. */
 export interface AccountOption {
@@ -67,7 +67,7 @@ export interface NeedPlan {
 }
 
 /** Modèle d’un onglet de la page. */
-export function templateOfTab(snapshot: Snapshot, page: ResolvedPage): PageTemplate | undefined {
+function templateOfTab(snapshot: Snapshot, page: ResolvedPage): PageTemplate | undefined {
   return snapshot.templates?.find((template) => template.reference === templateOfPage(page));
 }
 
@@ -163,7 +163,7 @@ export function primaryTabs(plan: NeedPlan): ResolvedPage[] {
 }
 
 /** Modèles de pages proposés par le module : une carte par section qui a au moins un modèle. */
-export function sectionChoices(snapshot: Snapshot, module: string) {
+function sectionChoices(snapshot: Snapshot, module: string) {
   const templates = (snapshot.templates ?? []).filter((template) => template.module === module);
   return (snapshot.sectionTemplates ?? []).flatMap((section) => {
     const own = section.pages

@@ -27,7 +27,7 @@ import { useRenameConversation } from "./useRenameConversation";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Page (ou page hôte d’un panneau) à qui appartiennent les conversations. */
-export const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
+const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
 
 const subjectOf = (identity: FrameIdentity) => ({
   kind: identity.kind === "panel" ? "panel" : "page",

@@ -70,7 +70,7 @@ function copied(title: string) {
 }
 
 /** Exécute une automatisation maintenant et dit le résultat. */
-export async function runAutomation(automation: Automation) {
+async function runAutomation(automation: Automation) {
   const t = messages().activity.actions;
   try {
     const result = await runNow(automation);
@@ -92,7 +92,7 @@ export async function runAutomation(automation: Automation) {
 const toggle = (automation: Automation) => setAutomationEnabled(automation, automation.status !== "active");
 
 /** Active ou met en pause : l’état change tout de suite, revient et le dit si le cœur refuse. */
-export async function setAutomationEnabled(automation: Automation, enabled: boolean) {
+async function setAutomationEnabled(automation: Automation, enabled: boolean) {
   const rollback = automationsStore.patch((data) =>
     automation.origin === "space"
       ? {

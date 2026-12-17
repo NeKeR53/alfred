@@ -7,7 +7,7 @@ import { invoke } from "../../lib/native";
 import type { AiSetupStep } from "../setup/api";
 
 /** Choix d’une fonctionnalité : `default` (suit le réglage par défaut), `local`, `remote` (son API), `managed`. */
-export type AiMode = "default" | "local" | "remote" | "managed";
+type AiMode = "default" | "local" | "remote" | "managed";
 
 export interface FeatureStatus {
   capability: string;

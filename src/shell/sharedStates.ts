@@ -15,7 +15,7 @@
  */
 
 /** Ce qu’une page demande : un état (ou une entité), ses paramètres, son compte. */
-export interface StateRequest {
+interface StateRequest {
   /** `module/etat`, ou `etat` dans le module de la page. */
   name: string;
   /** Paramètres de l’état (`{ jql }`) ; normalisés par le cœur. */
@@ -26,7 +26,7 @@ export interface StateRequest {
 }
 
 /** Dernier rafraîchissement par le fournisseur. */
-export interface RefreshStatus {
+interface RefreshStatus {
   running?: boolean;
   lastRunAt?: number | null;
   lastOkAt?: number | null;
@@ -80,7 +80,7 @@ export interface HubServices<Owner> {
 }
 
 /** « Actualiser » attend la fin de sa lecture au plus ce temps. */
-export const REFRESH_WAIT_MS = 60_000;
+const REFRESH_WAIT_MS = 60_000;
 
 interface Watch<Owner> {
   id: string;

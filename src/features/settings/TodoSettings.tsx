@@ -12,10 +12,7 @@ import { type ModuleOverview, useModules } from "../modules/store";
 import { openOnboarding } from "../setup/Onboarding";
 
 /** Lignes « À faire », dans l’ordre : terminer un module, le mettre à jour, réparer un partage. */
-export function todoRows(
-  modules: readonly ModuleOverview[],
-  t: ReturnType<typeof useT>["settings"]["todo"],
-): Setting[] {
+function todoRows(modules: readonly ModuleOverview[], t: ReturnType<typeof useT>["settings"]["todo"]): Setting[] {
   const visible = modules.filter((module) => !module.hidden);
   return [
     ...visible

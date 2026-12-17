@@ -50,7 +50,7 @@ export interface AgentSlot {
 }
 
 /** Emplacements par cadre : au-delà, les suivants sont ignorés. */
-export const MAX_SLOTS = 8;
+const MAX_SLOTS = 8;
 /** Temps d’immobilité avant que la vue réponde : un déplacement sous le pointeur ne vole pas un clic. */
 export const SETTLE_MS = 400;
 const MIN_SIZE = { conversation: { width: 220, height: 240 }, list: { width: 160, height: 120 } };

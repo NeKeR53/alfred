@@ -294,7 +294,6 @@ export const it: AlfredMessages = {
     pageNotWritten: "Non ho ancora scritto il contenuto di questa pagina.",
     pageNotWrittenShort: "Non ho ancora scritto il suo contenuto.",
     agentPageInSettings: "Una pagina agente va in una sezione del menu.",
-    countLabel: (count: number) => `${count} novità`,
     windowNotOpened: "Non è stato possibile aprire la finestra",
     viewShown: (label: string) => `${label} (mostrata)`,
     exampleData: "Dati di esempio",

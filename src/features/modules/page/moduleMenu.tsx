@@ -39,7 +39,7 @@ function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (
 }
 
 /** Un module se publie s’il est fait ici, ou modifié après son import. */
-export function canPublish(module: ModuleOverview): boolean {
+function canPublish(module: ModuleOverview): boolean {
   return module.origin.kind !== "marketplace" || module.origin.edited;
 }
 

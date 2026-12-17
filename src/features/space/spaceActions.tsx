@@ -225,7 +225,7 @@ function parentOf(path: string) {
  * disponible, ou renommer un espace (le nom seul, jamais le dossier). Le dossier d’un nouvel espace suit son nom, à
  * côté de l’espace ouvert, tant qu’on ne l’a pas changé.
  */
-export function SpaceDialog({
+function SpaceDialog({
   mode,
   near,
   initialName = "",

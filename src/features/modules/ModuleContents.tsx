@@ -25,7 +25,7 @@ import { userPagesOf } from "./menuApi";
  * déclaration, sous le service du module s’il n’en a qu’un (comme `check`, qui tient alors la fonction pour un
  * relais vers ce service). Le reste est « autres ».
  */
-export function groupFunctions(
+function groupFunctions(
   functions: ResolvedFunction[],
   services: string[],
 ): { byService: Map<string, ResolvedFunction[]>; others: ResolvedFunction[] } {
