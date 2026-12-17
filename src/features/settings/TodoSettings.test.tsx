@@ -5,8 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../lib/native");
 
 import { invoke, onNativeEvent } from "../../lib/native";
+import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
-import { useModulesPage } from "../modules/page/open";
 import { renderSections } from "../modules/settingsHarness";
 import { type ModuleOverview, useModules } from "../modules/store";
 import { useOnboarding } from "../setup/Onboarding";
@@ -73,9 +73,10 @@ it("liste les modules à terminer, les mises à jour et les partages en échec, 
 
   await pressRowAction(user, "Terminer Jira", "Reprendre");
   expect(useOnboarding.getState()).toMatchObject({ module: "jira", start: "resume" });
+  // Un module installé s’ouvre sur sa page des Réglages, où sa version attend.
   await pressRowAction(user, "Mettre à jour GitLab", "Voir");
-  expect(useShell.getState().view).toEqual({ kind: "modules" });
-  expect(useModulesPage.getState().opened).toBe("gitlab");
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:gitlab");
 });
 
 it("rien à faire : « Tout est prêt. »", () => {

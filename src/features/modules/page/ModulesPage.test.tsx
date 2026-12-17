@@ -5,8 +5,11 @@
 import { act, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
+import { useModules } from "../store";
 import { useModulesDetail, useModulesFrame } from "./ModulesPage";
+import { openModules, useModulesPage } from "./open";
 
 beforeEach(() => useShell.setState({ view: { kind: "modules" } }));
 afterEach(() => useModulesDetail.setState({ detail: null, open: false }));
@@ -54,4 +57,46 @@ it("hors de la page, la fiche retirée en partant ne redessine pas la coquille",
   const settled = shellRenders;
   act(() => useModulesDetail.setState({ detail: null, open: false }));
   expect(shellRenders).toBe(settled);
+});
+
+let views: unknown;
+/** Lit les onglets que la page donne à la coquille. */
+function Views() {
+  views = useModulesFrame().views;
+  return null;
+}
+
+it("la page Création n’a plus d’onglet : seul le tableau de bord de ses modules", () => {
+  render(<Views />);
+  expect(views).toBeUndefined();
+});
+
+it("Modules, Marketplaces, Skills et Comptes s’ouvrent dans Réglages > Extensions, pour tout profil", () => {
+  for (const profile of ["creator", "user"] as const)
+    for (const tab of ["modules", "catalog", "skills", "accounts"] as const) {
+      act(() => useShell.setState({ profile, view: { kind: "modules" } }));
+      openModules({ tab, ...(tab === "catalog" ? { entry: "modules:equipe" } : {}) });
+      const shell = useShell.getState();
+      expect(shell.view.kind, `${profile} ${tab}`).toBe("settings");
+      expect(shell.activeTab[SETTINGS_SECTION]).toBe(`plugins:${tab}`);
+      expect(useModulesPage.getState().tab).toBe(tab);
+    }
+  expect(useModulesPage.getState().catalog).toBeNull();
+  openModules({ tab: "catalog", entry: "modules:equipe" });
+  expect(useModulesPage.getState().catalog).toBe("modules:equipe");
+});
+
+it("un module fait ici s’ouvre sur la page Création ; un module installé, sur sa page des Réglages", () => {
+  const overview = (module: string, kind: string) => ({ module, name: module, origin: { kind } });
+  useModules.setState({ overview: [overview("suivi", "local"), overview("factures", "marketplace")] as never });
+  act(() => useShell.setState({ profile: "creator", view: { kind: "settings" } }));
+  openModules({ module: "suivi" });
+  expect(useShell.getState().view.kind).toBe("modules");
+  expect(useModulesPage.getState()).toMatchObject({ tab: "dashboard", opened: "suivi" });
+  openModules({ module: "factures" });
+  expect(useShell.getState().view.kind).toBe("settings");
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:factures");
+  // Visiter les Réglages ne ferme pas le module ouvert sur Création.
+  openModules({ tab: "skills" });
+  expect(useModulesPage.getState().opened).toBe("suivi");
 });

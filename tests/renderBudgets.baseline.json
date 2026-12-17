@@ -11,10 +11,6 @@
     "mont\u00e9s": 566,
     "rendus": 1040
   },
-  "Modules, onglet Catalogue": {
-    "mont\u00e9s": 283,
-    "rendus": 887
-  },
   "Activit\u00e9": {
     "mont\u00e9s": 302,
     "rendus": 523
@@ -26,5 +22,9 @@
   "R\u00e9glages ferm\u00e9s": {
     "mont\u00e9s": 308,
     "rendus": 191
+  },
+  "R\u00e9glages, Marketplaces": {
+    "mont\u00e9s": 405,
+    "rendus": 279
   }
 }

@@ -1,22 +1,18 @@
 /**
- * Page Création, l’atelier du créateur : cinq onglets fixes dans la barre du haut (Tableau de bord des modules faits
- * ici, Installés, Skills, Comptes et clés, Marketplaces), le contenu de l’onglet au centre. Un module, un marketplace
- * ou un skill choisi ouvre sa fiche dans le panneau de détail, à droite, et la liste reste à sa place (recette
- * « Liste et fiche ») : un module ne s’ouvre jamais dans un onglet.
+ * Page Création, l’atelier du créateur : ce qu’il crée, rien d’autre. Le tableau de bord de ses modules, sans onglet
+ * puisqu’il est seul. Les modules installés, les marketplaces, les skills et les comptes servent à utiliser Alfred :
+ * ils sont dans Réglages > Extensions (`open.ts`).
  */
 import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
-import { useT } from "../../../i18n";
 import { useShell } from "../../../shell/store";
 import { openModulesHook } from "../store";
-import { type ModulesTab, openModules, useModulesDetail, useModulesPage } from "./open";
+import { openModules, useModulesDetail, useModulesPage } from "./open";
 
 export { useModulesDetail };
 
 // Une notification (partage en échec) ouvre la fiche du module.
 openModulesHook.current = (module) => openModules({ module });
-
-const TABS: ModulesTab[] = ["dashboard", "installed", "skills", "accounts", "catalog"];
 
 /**
  * Contenu de la page Modules : chargé à la première visite, monté seulement affiché, et seul l’onglet ouvert se
@@ -33,19 +29,13 @@ function ModulesDetail() {
   return useModulesDetail((state) => state.detail);
 }
 
-/** Élément choisi de l’onglet : le module (tableau de bord, installés), ou l’élément des autres onglets. */
-const chosenOf = (state: ReturnType<typeof useModulesPage.getState>) =>
-  state.tab === "installed" || state.tab === "dashboard" ? state.opened : state[state.tab];
-
-// Un élément choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
+// Un module choisi (clic, flèches, notification) ouvre sa fiche ; fermer le panneau garde le choix.
 useModulesPage.subscribe((state, previous) => {
-  const chosen = chosenOf(state);
-  if (chosen && (chosen !== chosenOf(previous) || state.tab !== previous.tab))
-    useModulesDetail.setState({ open: true });
+  if (state.opened && state.opened !== previous.opened) useModulesDetail.setState({ open: true });
 });
 
 export interface ModulesFrame {
-  views: TabItem[];
+  views: TabItem[] | undefined;
   activeView: string;
   onViewChange: (id: string) => void;
   detail: ReactNode;
@@ -53,34 +43,22 @@ export interface ModulesFrame {
   onDetailOpenChange: (open: boolean) => void;
 }
 
-/** Les onglets de la page, sans nombre. */
-export function useModulesViews(): TabItem[] {
-  const t = useT();
-  const c = t.modules.creator.tabs;
-  return [
-    { id: "dashboard", label: c.dashboard },
-    { id: "installed", label: c.installed },
-    // Les skills (et leurs marketplaces APM, avec les dépendances des modules) et les comptes : la création, ici.
-    { id: "skills", label: c.dependencies },
-    { id: "accounts", label: t.modules.tabs.accounts },
-    { id: "catalog", label: c.marketplaces },
-  ];
+/** Les onglets de la page : aucun, le tableau de bord est seul (pas même une barre d’onglets vide). */
+export function useModulesViews(): TabItem[] | undefined {
+  return undefined;
 }
 
 /** Les morceaux de la page Modules pour la coquille : onglets et panneau de détail (le contenu est `ModulesView`). */
 export function useModulesFrame(): ModulesFrame {
   const views = useModulesViews();
-  const tab = useModulesPage((state) => state.tab);
   // Hors de la page, la fiche ne compte pas : la vue qui la retire en partant ne redessine pas la coquille.
   const shown = useShell((state) => state.view.kind === "modules");
   const hasDetail = useModulesDetail((state) => shown && Boolean(state.detail));
   const open = useModulesDetail((state) => shown && state.open);
   return {
     views,
-    activeView: tab,
-    onViewChange: (id) => {
-      if (TABS.includes(id as ModulesTab)) useModulesPage.setState({ tab: id as ModulesTab, opened: null });
-    },
+    activeView: "dashboard",
+    onViewChange: () => undefined,
     detail: hasDetail ? <ModulesDetail /> : null,
     isDetailOpen: open,
     onDetailOpenChange: (next) => useModulesDetail.setState({ open: next }),

@@ -141,7 +141,8 @@ function renderSettings() {
 it("chaque module a son entrée dans le groupe « Modules » des Réglages, par ordre alphabétique", () => {
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
-  expect(within(nav).getByText("Modules")).toBeInTheDocument();
+  // « Modules » deux fois : la rubrique d’Extensions (installés et proposés), puis le titre du groupe des modules.
+  expect(within(nav).getAllByText("Modules")).toHaveLength(2);
   const crm = within(nav).getByText("CRM");
   const reunions = within(nav).getByText("Réunions");
   expect(crm.compareDocumentPosition(reunions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -420,17 +421,25 @@ const plugin = (module: string, name: string) =>
     status: { label: "Actif", tone: "success" },
   }) as unknown as ModuleOverview;
 
-it("Réglages : Skills et Marketplaces dans le groupe Extensions ; le groupe Modules ne tient que les modules", async () => {
+it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe Extensions ; le groupe Modules ne tient que les modules", async () => {
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
   const labels = [...nav.querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(labels.slice(labels.indexOf("Skills"))).toEqual(["Skills", "Marketplaces", "CRM", "Réunions"]);
+  expect(labels.slice(labels.indexOf("Marketplaces") - 1)).toEqual([
+    "Modules",
+    "Marketplaces",
+    "Skills",
+    "Comptes et clés",
+    "CRM",
+    "Réunions",
+  ]);
   const titles = within(nav)
     .getAllByText(/^(Extensions|Modules)$/)
+    .filter((title) => !title.closest("button"))
     .map((title) => title.textContent);
   expect(titles).toEqual(["Extensions", "Modules"]);
-  for (const label of ["Modules installés", "Mes modules", "Comptes et clés"])
+  for (const label of ["Modules installés", "Mes modules"])
     expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
   // Les marketplaces de modules et de skills, sur toute la rubrique.
   expect(await screen.findByRole("region", { name: "Marketplaces" })).toBeInTheDocument();

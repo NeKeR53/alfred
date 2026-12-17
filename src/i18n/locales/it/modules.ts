@@ -84,7 +84,29 @@ export const modules: typeof reference = {
     marketplaces: "Marketplace",
   },
   creator: {
+    list: {
+      title: "Moduli",
+      search: "i moduli",
+      name: "Nome",
+      version: "Versione",
+      state: "Stato",
+      marketplace: "Marketplace",
+      installed: "Installato",
+      install: (name: string) => `Installa ${name}`,
+      uninstall: (name: string) => `Disinstalla ${name}`,
+      installButton: "Installa",
+      states: {
+        upToDate: "Aggiornato",
+        update: (version: string) => `${version} disponibile`,
+        offered: "Disponibile",
+        unavailable: "Non disponibile",
+        unreadable: "Illeggibile",
+      },
+      empty: "Nessun modulo",
+      emptyHint: "Aggiungi un marketplace per installarne i moduli.",
+    },
     tabs: {
+      modules: "Moduli",
       dashboard: "Panoramica",
       mine: "I miei moduli",
       installed: "Installati",
@@ -559,6 +581,16 @@ export const modules: typeof reference = {
     seeModules: "Vedi i suoi moduli",
     seeSkills: "Vedi i suoi skill",
     copy: "Copia l’indirizzo",
+    actionFailed: "L’azione non è riuscita",
+    window: {
+      own: "Fatto qui: già nello spazio",
+      modules: (name: string) => `Moduli di ${name}`,
+      install: (name: string) => `Installa ${name}`,
+      uninstall: (name: string) => `Disinstalla ${name}`,
+      policy: (policy: string) => `Aggiornamenti: ${policy}`,
+      synced: (date: string) => `sincronizzato il ${date}`,
+      skillsHint: "Le sue skill si installano dalla scheda Skills",
+    },
     showcase: {
       search: "i moduli",
       market: "Marketplace",
@@ -587,6 +619,11 @@ export const modules: typeof reference = {
     },
   },
   accounts: {
+    copyAddress: "Copia l’indirizzo",
+    testedSentence: (date: string, message: string) =>
+      message ? `Testato il ${date}: ${message}` : `Testato il ${date}`,
+    neverTested: "Mai testato",
+    updatedSentence: (date: string) => `modificato il ${date}`,
     vault: {
       unreadable: "Portachiavi illeggibile",
       connected: "Collegato",
@@ -637,6 +674,7 @@ export const modules: typeof reference = {
     key: "Chiave",
   },
   skillsTab: {
+    deliveredBy: (modules: string) => `Fornito da ${modules}`,
     sizeUnits: { bytes: "B", kilo: "kB", mega: "MB" },
     installAndActivate: "Installa e attiva",
     importToSpace: "Importa nello spazio",

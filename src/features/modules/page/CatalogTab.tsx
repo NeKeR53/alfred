@@ -1,55 +1,47 @@
 /**
- * Onglet Marketplaces de la page Création (et rubrique Extensions > Marketplaces des Réglages) : une vitrine de
- * modules, faite pour installer. Au centre, chaque module proposé par les marketplaces branchés, en tableau d’une ligne : son
- * nom, sa description, sa version, son marketplace, son état, et un bouton toujours visible selon son état (Installer, Mettre à jour,
- * Ouvrir : `Table cellAction`, D-657). Une recherche et un choix du marketplace filtrent les lignes. Dessous, au second
- * plan, les marketplaces branchés (de modules ou de skills) ; un clic sur l’un ouvre sa fiche à droite : synchroniser, copier le lien,
- * politique de mise à jour, retirer. Les skills proposés restent dans l’onglet Skills. Les deux sections sont accolées
- * sous le bandeau (`PageSection joined`, D-658) : tableau et liste touchent les bords, comme une `ListPage`.
+ * Onglet Marketplaces de la page Création (et rubrique Extensions > Marketplaces des Réglages) : les marketplaces
+ * branchés, de modules ou de skills, une ligne chacun, avec peu de colonnes : son nom, ce qu’il propose, son état. Un
+ * clic ouvre sa fenêtre, le temps de choisir quoi installer : en tête, son nom, son nombre de modules et ses actions
+ * visibles (Synchroniser, Copier le lien, Politique de mise à jour, puis Retirer dans « … ») ; dessous, la liste de ses
+ * modules, chacun avec son interrupteur (allumé = installé : l’allumer ouvre l’installation, l’éteindre la
+ * désinstallation) ; un module fait ici garde son interrupteur inactif, avec la raison. Un marketplace de skills liste
+ * ses skills, qui s’installent depuis l’onglet Skills.
  *
  * Chemin de chargement :
- * - premier affichage : la barre de recherche, les titres et les modules déjà connus (catalogue gardé par le store
- *   entre deux visites) ; sinon une attente à la place du tableau seulement ;
- * - arrière-plan : la liste des marketplaces (store des modules, lecture locale), puis le catalogue (une lecture par
- *   marketplace, en parallèle, chacun affiché dès qu’il répond), les marketplaces de skills (cache d’APM) et les
- *   politiques de mise à jour ;
+ * - premier affichage : la liste des marketplaces de modules (store des modules, lecture locale) ;
+ * - arrière-plan : le catalogue (une lecture par marketplace, en parallèle, chacun affiché dès qu’il répond) remplit
+ *   les nombres et les fenêtres ; les marketplaces de skills (cache d’APM) et les politiques s’ajoutent à leur arrivée ;
  * - requêtes : `loadCatalog` une fois par session (suivi ensuite par le store), `loadMarketplaces` d’APM une fois ;
- * - panne : un marketplace injoignable garde ses modules connus, et un encart local le dit, avec « Réessayer ».
+ *   jamais une requête par ligne ;
+ * - panne : un marketplace injoignable garde sa ligne et ses modules connus ; sa fenêtre le dit dans un encart local,
+ *   avec « Réessayer ».
  */
-import { RefreshCw, Trash2 } from "lucide-react";
-import { type ReactNode, useDeferredValue, useEffect, useState } from "react";
+import { Link2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type Action,
   Alert,
-  Badge,
-  type DetailSection,
-  Drawer,
   List,
   type ListItemData,
-  Page,
-  PageSection,
-  SearchInput,
+  ListPage,
+  type ListPageColumn,
+  Modal,
   Select,
+  Stack,
   type StatusMap,
-  Table,
-  type TableCellAction,
-  type TableColumn,
+  Text,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
-import { Text } from "../../../kit";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { apmApi, startApm, useApm } from "../../skills/apm";
-import { marketplacePolicy, startPolicies, usePolicies } from "../../updates/policy";
-import { policyField } from "../../updates/policyField";
+import { marketplacePolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
 import { type CatalogEntry, useModules } from "../store";
-import { InstallFlow } from "./available";
 import { AddMarketplaceDialog } from "./dialogs";
-import { shortList } from "./InstalledTab";
-import { useModuleMenu } from "./moduleMenu";
-import { openModules, useModulesPage } from "./open";
+import { cannotInstall, useInstallToggle } from "./installToggle";
+import { useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -62,25 +54,13 @@ interface Market {
   name: string;
   type: Kind;
   address: string;
+  /** Modules ou skills proposés ; `null` tant que le catalogue n’a pas répondu. */
   count: number | null;
+  offers: string;
+  state: string;
   synced: string | null;
   error: string | null;
-  /** Skills proposés (marketplace de skills). */
   skills: Array<{ id: string; title: string }>;
-}
-
-/** Un module proposé, ligne de la vitrine. */
-interface Offer {
-  id: string;
-  name: string;
-  /** L’identifiant, quand un autre module porte le même nom. */
-  precision: string | undefined;
-  description: string;
-  version: string;
-  marketplace: string;
-  badge: { label: string; tone: "info" | "neutral" | "success" } | null;
-  /** Le bouton toujours visible de la ligne : Installer, Mettre à jour ou Ouvrir. */
-  action: TableCellAction;
   [key: string]: unknown;
 }
 
@@ -103,7 +83,7 @@ function syncText(synced: string | null): string {
   return synced ? new Date(synced).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "short" }) : "";
 }
 
-function removeAction(t: AlfredMessages, market: Market): Action {
+function removeAction(t: AlfredMessages, market: Market, onRemoved: () => void): Action {
   const skills = market.type === "Skills";
   return {
     id: "remove",
@@ -116,19 +96,183 @@ function removeAction(t: AlfredMessages, market: Market): Action {
       confirmLabel: t.modules.dialogs.remove,
     },
     onPress: () =>
-      (skills
-        ? apmApi.removeMarketplace(market.name)
-        : useModules.getState().removeMarketplace(marketId(market))
-      ).catch(failed(t.modules.marketplaces.removeFailed)),
+      (skills ? apmApi.removeMarketplace(market.name) : useModules.getState().removeMarketplace(marketId(market))).then(
+        onRemoved,
+        failed(t.modules.marketplaces.removeFailed),
+      ),
   };
 }
 
-/** Texte cherché dans une ligne : nom, identifiant, description, marketplace. */
-const haystack = (entry: CatalogEntry) =>
-  [entry.module.name, entry.module.id, entry.module.description, entry.marketplace.name]
-    .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase();
+/** La fenêtre d’un marketplace : ses modules à cocher, puis, au second plan, sa politique et son adresse. */
+function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () => void }) {
+  const t = useT();
+  const m = t.modules.marketplaces;
+  const v = m.showcase;
+  const w = m.window;
+  const catalog = useModules((state) => state.catalog);
+  const catalogFailure = useModules((state) => state.failures.catalog);
+  const checking = useModules((state) => state.checking);
+  const overview = useModules((state) => state.overview);
+  const policies = usePolicies((state) => state.policies);
+  const toggle = useInstallToggle();
+  const [policyOpen, setPolicyOpen] = useState(false);
+
+  const modules = market.type === "Modules";
+  const entries = modules
+    ? [...(catalog ?? [])]
+        .filter((entry) => entry.marketplace.id === marketId(market))
+        .sort(
+          (a, b) =>
+            (a.module.name || a.module.id).localeCompare(b.module.name || b.module.id, intlLocale()) ||
+            a.module.id.localeCompare(b.module.id),
+        )
+    : [];
+  // Deux modules du même nom (atlassian et atls) : l’identifiant les distingue, dans le sous-titre.
+  const names = new Map<string, number>();
+  for (const entry of entries) {
+    const name = entry.module.name || entry.module.id;
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
+  const installedOf = (entry: CatalogEntry) =>
+    entry.module.installed != null || overview?.some((item) => item.module === entry.module.id) === true;
+  const items: ListItemData[] = entries.map((entry) => {
+    const module = entry.module;
+    const name = module.name || module.id;
+    const twin = (names.get(name) ?? 0) > 1;
+    const subtitle = [
+      twin ? module.id : null,
+      module.own ? w.own : (module.error ?? module.blocked ?? module.description ?? null),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return {
+      id: entry.key,
+      title: name,
+      ...(subtitle ? { subtitle } : {}),
+      ...(module.version ? { meta: `v${module.version}` } : {}),
+    };
+  });
+  const policy = marketplacePolicy(policies, kindOf(market), marketId(market));
+  const unreachable = market.error ?? (modules ? catalogFailure : undefined);
+
+  return (
+    <>
+      <Modal
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        size="lg"
+        bodyPadding="none"
+        title={market.name}
+        status={unreachable ? { label: m.unreachable, tone: "danger" } : undefined}
+        description={[modules ? m.ofModules : m.ofSkills, market.count === null ? null : market.offers]
+          .filter(Boolean)
+          .join(" · ")}
+        actions={[
+          {
+            id: "sync",
+            label: checking ? m.syncing : m.sync,
+            icon: <RefreshCw {...icon} />,
+            isDisabled: checking,
+            onPress: synchronize,
+          },
+          ...(market.address
+            ? [
+                {
+                  id: "copy",
+                  label: t.modules.creator.copyLink,
+                  icon: <Link2 {...icon} />,
+                  kind: "copy" as const,
+                  copyValue: market.address,
+                },
+              ]
+            : []),
+          {
+            id: "policy",
+            label: w.policy(t.updates.policies[policy]),
+            icon: <SlidersHorizontal {...icon} />,
+            onPress: () => setPolicyOpen((open) => !open),
+          },
+          removeAction(t, market, onClose),
+        ]}
+        onActionError={(_action, failure) => failed(m.actionFailed)(failure)}
+      >
+        <Stack gap={0}>
+          {unreachable ? (
+            <Stack padding={{ x: 16, top: 12 }}>
+              <Alert tone="danger" action={{ label: v.retry, onPress: synchronize }}>
+                {v.unreachable(unreachable)}
+              </Alert>
+            </Stack>
+          ) : null}
+          {policyOpen ? (
+            <Stack padding={{ x: 16, top: 12 }} gap={8}>
+              <Select
+                label={t.updates.policy}
+                description={m.policyHint(t.updates.hints[policy], modules)}
+                width="lg"
+                options={POLICIES.map((id) => ({ id, label: t.updates.policies[id] }))}
+                value={policy}
+                onChange={(next) => {
+                  if (typeof next !== "string") return;
+                  void usePolicies
+                    .getState()
+                    .set(
+                      { scope: "marketplace", kind: kindOf(market), id: marketId(market) },
+                      next === "manual" ? null : (next as UpdatePolicy),
+                    );
+                }}
+              />
+            </Stack>
+          ) : null}
+          {modules ? (
+            items.length > 0 ? (
+              <List
+                label={w.modules(market.name)}
+                items={items}
+                selectionMode="none"
+                itemToggle={(item) => {
+                  const entry = entries.find((candidate) => candidate.key === item.id);
+                  if (!entry) return undefined;
+                  const installed = installedOf(entry);
+                  const cannot = !installed && cannotInstall(entry, "") !== undefined;
+                  return {
+                    label: installed ? w.uninstall(item.title) : w.install(item.title),
+                    isSelected: installed || Boolean(entry.module.own),
+                    isDisabled: Boolean(entry.module.own) || cannot,
+                    onChange: (next) => {
+                      if (next) toggle.install(entry);
+                      else toggle.uninstall(entry.module.id);
+                    },
+                  };
+                }}
+              />
+            ) : (
+              <Stack padding={16}>
+                <Text tone="muted">{catalog === undefined ? m.reading : m.noModule}</Text>
+              </Stack>
+            )
+          ) : market.skills.length > 0 ? (
+            <List label={v.skills} items={market.skills} selectionMode="none" />
+          ) : (
+            <Stack padding={16}>
+              <Text tone="muted">{m.noSkill}</Text>
+            </Stack>
+          )}
+          <Stack padding={16} gap={4}>
+            <Text size="meta" tone="muted">
+              {[market.address, market.synced ? w.synced(syncText(market.synced)) : null, modules ? null : w.skillsHint]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </Stack>
+        </Stack>
+      </Modal>
+      {toggle.dialogs}
+    </>
+  );
+}
 
 export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const t = useT();
@@ -136,22 +280,13 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   const v = m.showcase;
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
-  const overview = useModules((state) => state.overview);
-  const updates = useModules((state) => state.updates);
   const checking = useModules((state) => state.checking);
-  const catalogFailure = useModules((state) => state.failures.catalog);
   const listFailure = useModules((state) => state.failures.marketplaces);
+  const updatedAt = useModules((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.catalog);
   const apmInstalled = useApm((state) => state.status?.installed);
   const skillMarkets = useApm((state) => state.marketplaces);
-  const skillFailure = useApm((state) => state.marketplacesFailure);
-  const policies = usePolicies((state) => state.policies);
-  const menu = useModuleMenu();
   const [adding, setAdding] = useState<Kind | null>(null);
-  const [installing, setInstalling] = useState<CatalogEntry | null>(null);
-  const [search, setSearch] = useState("");
-  const [market, setMarket] = useState<string | null>(null);
-  const query = useDeferredValue(search.trim().toLocaleLowerCase());
 
   useEffect(() => startApm(), []);
   useEffect(() => startPolicies(), []);
@@ -163,18 +298,20 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
     if (catalog === undefined) void useModules.getState().loadCatalog();
   }, [catalog]);
 
-  const markets: Market[] | undefined =
+  const rows: Market[] | undefined =
     marketplaces === undefined && skillMarkets === undefined
       ? undefined
       : [
           ...(marketplaces ?? []).map((source): Market => {
-            const count = catalog?.filter((entry) => entry.marketplace.id === source.id).length;
+            const count = catalog ? catalog.filter((entry) => entry.marketplace.id === source.id).length : null;
             return {
               id: `modules:${source.id}`,
               name: source.name,
               type: "Modules",
               address: source.url,
-              count: count ?? null,
+              count,
+              offers: count === null ? m.reading : v.modulesCount(count),
+              state: source.error ? m.unreachable : m.linked,
               synced: source.lastChecked,
               error: source.error ?? null,
               skills: [],
@@ -190,335 +327,82 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               type: "Skills",
               address: source.url ?? "",
               count: skills.length,
+              offers: v.skillsCount(skills.length),
+              state: source.error ? m.unreachable : m.linked,
               synced: null,
               error: source.error ?? null,
               skills,
             };
           }),
         ];
-
-  // Un marketplace retiré quitte le filtre et la fiche : le panneau se ferme, la vitrine montre tout.
-  const marketGone = market !== null && marketplaces !== undefined && !marketplaces.some((x) => x.id === market);
-  const selectedGone = selected !== null && markets !== undefined && !markets.some((x) => x.id === selected);
-  useEffect(() => {
-    if (marketGone) setMarket(null);
-  }, [marketGone]);
-  useEffect(() => {
-    if (selectedGone) useModulesPage.setState({ catalog: null });
-  }, [selectedGone]);
-
-  // Les modules, par nom puis par identifiant : une installation ne les déplace pas.
-  const sorted = [...(catalog ?? [])].sort(
-    (a, b) =>
-      (a.module.name || a.module.id).localeCompare(b.module.name || b.module.id, intlLocale()) ||
-      a.module.id.localeCompare(b.module.id),
-  );
-  const matching = sorted.filter(
-    (entry) => (market === null || entry.marketplace.id === market) && (!query || haystack(entry).includes(query)),
-  );
-  // Deux modules du même nom (atlassian et atls) : l’identifiant les distingue, en précision du nom.
-  const names = new Map<string, number>();
-  for (const entry of sorted) {
-    const name = entry.module.name || entry.module.id;
-    names.set(name, (names.get(name) ?? 0) + 1);
-  }
-
-  /** Une ligne de la vitrine : le module, son état, et l’action que montre son bouton. */
-  const offerRow = (entry: CatalogEntry): Offer => {
-    const module = entry.module;
-    const name = module.name || module.id;
-    const installed = module.installed != null || overview?.some((item) => item.module === module.id) === true;
-    const update = updates.find(
-      (candidate) =>
-        candidate.module === module.id &&
-        candidate.marketplace === entry.marketplace.id &&
-        candidate.available &&
-        !candidate.blocked,
-    );
-    const known = overview?.find((item) => item.module === module.id);
-    const updateAction = update && known ? menu.primary(known) : null;
-    const action: TableCellAction =
-      updateAction?.id === "update" && updateAction.onPress
-        ? { label: v.update, onPress: updateAction.onPress }
-        : module.own || installed
-          ? { label: v.open, onPress: () => void openModules({ module: module.id }) }
-          : {
-              label: v.install,
-              onPress: () => setInstalling(entry),
-              ...((module.blocked ?? (module.conflict || module.error))
-                ? { disabledReason: module.blocked ?? t.modules.installed.cannotInstall }
-                : {}),
-            };
-    const badge = update?.available
-      ? { label: v.newVersion(update.available), tone: "info" as const }
-      : module.own
-        ? { label: v.own, tone: "neutral" as const }
-        : installed
-          ? { label: v.installed, tone: "success" as const }
-          : null;
-    return {
-      id: entry.key,
-      name,
-      precision: (names.get(name) ?? 0) > 1 ? module.id : undefined,
-      description: module.error ?? module.description ?? "",
-      version: module.version ?? "",
-      marketplace: entry.marketplace.name,
-      badge,
-      action,
-    };
+  const statuses: StatusMap = {
+    [m.linked]: { label: m.linked, tone: "success" },
+    [m.unreachable]: { label: m.unreachable, tone: "danger" },
   };
-  const offers = matching.map(offerRow);
-  const columns: TableColumn[] = [
-    // Place qui manque (D-660) : Description, puis État, puis Marketplace se masquent ; l'action reste collée à droite.
-    { id: "name", label: m.name, width: 200 },
-    { id: "description", label: t.modules.catalog.description, grow: true, priority: 3 },
-    { id: "version", label: t.modules.dialogs.version, align: "end", width: 90 },
-    { id: "marketplace", label: v.market, width: 140, priority: 1 },
-    { id: "state", label: t.modules.accounts.status, width: 150, priority: 2 },
-    { id: "action", label: v.action, width: 150, required: true, pinned: "end" },
+  const columns: ListPageColumn<Market>[] = [
+    { id: "name", label: m.name },
+    { id: "offers", label: m.count, sortable: false },
+    { id: "state", label: t.modules.accounts.status, type: "status", statuses, priority: 1 },
   ];
-  const cell = (row: Offer, column: string): ReactNode => {
-    if (column === "state") return row.badge ? <Badge tone={row.badge.tone}>{row.badge.label}</Badge> : null;
-    if (column === "action") return null;
-    return row[column as "name" | "description" | "version" | "marketplace"];
-  };
-  // Le bouton toujours visible de la ligne (D-657) : il agit sans sélectionner la ligne.
-  const cellAction = (row: Offer, column: string) => (column === "action" ? row.action : undefined);
 
-  const moduleMarkets = marketplaces ?? [];
-  const noMarket = marketplaces !== undefined && moduleMarkets.length === 0;
-  const addModules: Action = {
-    id: "add-modules",
-    label: m.addModules,
-    primary: true,
-    onPress: () => setAdding("Modules"),
-  };
-  const catalogState =
-    listFailure !== undefined && marketplaces === undefined
-      ? ("error" as const)
-      : catalog === undefined && !noMarket
-        ? ("loading" as const)
-        : ("ready" as const);
-  const empty = noMarket
-    ? { title: m.empty, description: v.emptyHint, action: addModules }
-    : catalog !== undefined && matching.length === 0
-      ? query || market
-        ? { title: v.noMatch, description: v.noMatchHint }
-        : { title: m.noModule, description: v.noModule }
-      : undefined;
-  const unreachable = [
-    catalogFailure,
-    ...moduleMarkets.filter((source) => source.error && !catalogFailure).map((source) => source.name),
-    skillFailure,
-  ].filter(Boolean);
-
-  const marketItems: ListItemData[] = (markets ?? []).map((source) => ({
-    id: source.id,
-    title: source.name,
-    subtitle: source.error
-      ? source.error
-      : source.count === null
-        ? m.kinds[source.type]
-        : source.type === "Modules"
-          ? v.modulesCount(source.count)
-          : v.skillsCount(source.count),
-    ...(source.error ? { status: { label: m.unreachable, tone: "danger" as const } } : {}),
-  }));
+  // Un marketplace retiré quitte le choix : sa fenêtre se ferme.
+  const chosen = rows?.find((candidate) => candidate.id === selected);
+  const gone = selected !== null && rows !== undefined && !chosen;
+  useEffect(() => {
+    if (gone) useModulesPage.setState({ catalog: null });
+  }, [gone]);
 
   const main = (
-    <Page
-      toolbarAppearance="band"
-      // Rien à chercher sans module (le catalogue en lecture garde sa recherche) ; le choix du marketplace à partir de deux (montés seulement s’ils servent).
-      toolbar={
-        noMarket || catalog?.length === 0 ? undefined : (
-          <>
-            <SearchInput
-              label={v.search}
-              width="fit"
-              value={search}
-              onChange={(criteria) => {
-                setSearch(criteria.text);
-              }}
-            />
-            {moduleMarkets.length > 1 ? (
-              <Select
-                label={v.market}
-                hideLabel
-                width="md"
-                options={[
-                  { id: "", label: v.allMarkets },
-                  ...moduleMarkets.map((source) => ({ id: source.id, label: source.name })),
-                ]}
-                value={market ?? ""}
-                onChange={(id) => {
-                  setMarket(id || null);
-                }}
-              />
-            ) : null}
-          </>
-        )
-      }
-    >
-      {unreachable.length > 0 ? (
-        <Alert tone="danger" action={{ label: v.retry, onPress: synchronize }}>
-          {v.unreachable(unreachable.join(" · "))}
-        </Alert>
-      ) : null}
-      <PageSection
-        title={v.title}
-        joined
-        description={noMarket ? undefined : v.hint}
-        state={catalogState}
-        onRetry={() => useModules.getState().reload()}
-        {...(empty ? { empty } : {})}
-      >
-        {offers.length > 0 ? (
-          <Table<Offer>
-            label={v.title}
-            columns={columns}
-            rows={offers}
-            selectionMode="none"
-            renderCell={cell}
-            cellAction={cellAction}
-            rowDescription={(row) => row.precision}
-            searchTerms={query ? [query] : []}
-          />
-        ) : null}
-      </PageSection>
-      <PageSection
-        title={v.markets}
-        joined
-        description={v.marketsHint}
-        state={markets === undefined ? "loading" : "ready"}
-        actions={[
-          { ...addModules, primary: !noMarket },
-          // Rien à synchroniser sans marketplace.
-          ...(marketItems.length > 0
-            ? [
-                {
-                  id: "sync",
-                  label: checking ? m.syncing : m.sync,
-                  icon: <RefreshCw {...icon} />,
-                  isDisabled: checking,
-                  onPress: synchronize,
-                },
-              ]
-            : []),
-          { id: "add-skills", label: m.addSkills, onPress: () => setAdding("Skills") },
-        ]}
-      >
-        {marketItems.length > 0 ? (
-          <List
-            label={v.markets}
-            items={marketItems}
-            selectionMode="single"
-            selectedKeys={selected ? [selected] : []}
-            onSelectionChange={(keys) => {
-              const [key] = [...keys];
-              useModulesPage.setState({ catalog: typeof key === "string" ? key : null });
-            }}
-          />
-        ) : null}
-      </PageSection>
-    </Page>
+    <ListPage<Market>
+      title={t.modules.tabs.marketplaces}
+      storageId="plugins/marketplaces"
+      rows={rows}
+      columns={columns}
+      itemName={m.itemName}
+      search={{ label: m.search }}
+      selectedId={null}
+      onSelect={(row) => {
+        if (row) useModulesPage.setState({ catalog: row.id });
+      }}
+      onOpen={(row) => useModulesPage.setState({ catalog: row.id })}
+      actions={[
+        { id: "add-modules", label: m.addModules, primary: true, onPress: () => setAdding("Modules") },
+        { id: "add-skills", label: m.addSkills, onPress: () => setAdding("Skills") },
+        ...(rows?.length
+          ? [
+              {
+                id: "sync",
+                label: checking ? m.syncing : m.sync,
+                icon: <RefreshCw {...icon} />,
+                isDisabled: checking,
+                onPress: synchronize,
+              },
+            ]
+          : []),
+      ]}
+      empty={{ title: m.empty, description: v.emptyHint }}
+      hasError={listFailure !== undefined && rows === undefined}
+      onRetry={() => useModules.getState().reload()}
+      updatedAt={updatedAt}
+    />
   );
 
-  const chosen = markets?.find((candidate) => candidate.id === selected);
-  const policyOf = (source: Market) => marketplacePolicy(policies, kindOf(source), marketId(source));
-  const sections = (source: Market): DetailSection[] => [
-    ...(source.error ? [{ id: "error", title: m.error, content: <Text tone="danger">{source.error}</Text> }] : []),
-    {
-      id: "updates",
-      title: m.updates,
-      fields: [
-        policyField({
-          t,
-          label: source.name,
-          value: m.policyFor(t.updates.policies[policyOf(source)], source.type === "Modules"),
-          selected: policyOf(source),
-          onChange: (policy) =>
-            void usePolicies
-              .getState()
-              .set(
-                { scope: "marketplace", kind: kindOf(source), id: marketId(source) },
-                policy === "manual" ? null : policy,
-              ),
-        }),
-      ],
-      content: m.policyHint(t.updates.hints[policyOf(source)], source.type === "Modules"),
-    },
-    ...(source.type === "Skills"
-      ? [
-          {
-            id: "skills",
-            title: v.skills,
-            summary: String(source.skills.length),
-            empty: m.noSkill,
-            content: shortList(v.skills, source.skills),
-          },
-        ]
-      : []),
-    {
-      id: "connection",
-      title: v.connection,
-      defaultCollapsed: true,
-      fields: [
-        { id: "address", label: m.address, value: source.address },
-        { id: "synced", label: m.synced, value: syncText(source.synced), hideEmpty: true },
-      ],
-    },
-  ];
-  const unreachableStatus: StatusMap[string] = { label: m.unreachable, tone: "danger" };
-
-  // Rien de choisi : pas de panneau (D-651). Un marketplace choisi pas encore lu : sa fiche attend à sa place.
-  const detail = chosen ? (
-    <Drawer
-      header={{
-        title: chosen.name,
-        subtitle:
-          chosen.count === null
-            ? chosen.type === "Modules"
-              ? m.ofModules
-              : m.ofSkills
-            : `${chosen.type === "Modules" ? m.ofModules : m.ofSkills} · ${
-                chosen.type === "Modules" ? v.modulesCount(chosen.count) : v.skillsCount(chosen.count)
-              }`,
-        ...(chosen.error ? { status: unreachableStatus } : {}),
-        actions: [
-          {
-            id: "open",
-            label: chosen.type === "Modules" ? m.seeModules : m.seeSkills,
-            primary: true,
-            onPress: () => {
-              if (chosen.type === "Modules") {
-                setMarket(marketId(chosen));
-              } else openModules({ tab: "skills" });
-            },
-          },
-          { id: "sync", label: m.sync, icon: <RefreshCw {...icon} />, onPress: synchronize },
-          ...(chosen.address
-            ? [{ id: "copy", label: t.modules.creator.copyLink, kind: "copy" as const, copyValue: chosen.address }]
-            : []),
-          removeAction(t, chosen),
-        ],
-      }}
-      sections={sections(chosen)}
-    />
-  ) : selected && markets === undefined ? (
-    <Drawer isLoading />
-  ) : null;
-
-  // Les fenêtres vont avec la vitrine, au centre : le panneau de droite n’est monté qu’avec un marketplace choisi.
+  // Les fenêtres vont avec la liste ; rien n’est monté tant qu’aucun marketplace n’est ouvert.
   return {
     main: (
       <>
         {main}
-        {menu.dialogs}
+        {chosen ? (
+          <MarketplaceWindow
+            key={chosen.id}
+            market={chosen}
+            onClose={() => useModulesPage.setState({ catalog: null })}
+          />
+        ) : null}
         {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
         {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
-        {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
       </>
     ),
-    detail,
+    detail: null,
   };
 }

@@ -115,7 +115,6 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
 
   // Création → tableau de bord : ce que le cœur sait, sans attendre les marketplaces ni Python.
   await user.click(footer().getByRole("row", { name: "Création" }));
-  expect(await screen.findByRole("tab", { name: "Tableau de bord" })).toBeVisible();
   expect(
     await within(await screen.findByRole("grid", { name: "Modules développés ici" })).findByRole("row", {
       name: "Suivi",
@@ -184,7 +183,6 @@ it("tableau de bord du créateur : git, tests et check muets, une ligne par modu
   await findNavigation();
   await user.click(await footer().findByRole("row", { name: "Création" }));
   // Les lignes viennent de la fiche des modules : elles n’attendent ni git ni les tests. Jamais de cartes.
-  expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true })).toBeVisible();
   const table = await screen.findByRole("grid", { name: "Modules développés ici" });
   const suivi = await within(table).findByRole("row", { name: "Suivi" });
   expect(within(table).getByRole("row", { name: "Notes" })).toBeVisible();
@@ -196,8 +194,10 @@ it("tableau de bord du créateur : git, tests et check muets, une ligne par modu
   fireEvent.contextMenu(within(suivi).getAllByRole("gridcell")[0] as HTMLElement);
   await user.click(await screen.findByRole("menuitem", { name: "Lancer check" }));
   expect(await within(suivi).findByText(/check en cours/)).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Installés" }));
-  expect(await screen.findByRole("heading", { name: "Installés" })).toBeVisible();
+  // La page répond : Réglages > Extensions > Modules s’ouvre, check toujours en cours.
+  await user.click(screen.getByRole("button", { name: "Réglages" }));
+  await user.click(await screen.findByRole("button", { name: "Modules" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Modules" })).toBeVisible();
 });
 
 it("gros volume et rafale : le menu s’affiche, et une rafale continue se relit peu, sans être repoussée", async () => {

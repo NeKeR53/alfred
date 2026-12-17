@@ -83,7 +83,29 @@ export const modules: typeof reference = {
     marketplaces: "Marketplaces",
   },
   creator: {
+    list: {
+      title: "Module",
+      search: "Module",
+      name: "Name",
+      version: "Version",
+      state: "Status",
+      marketplace: "Marketplace",
+      installed: "Installiert",
+      install: (name: string) => `${name} installieren`,
+      uninstall: (name: string) => `${name} deinstallieren`,
+      installButton: "Installieren",
+      states: {
+        upToDate: "Aktuell",
+        update: (version: string) => `${version} verfügbar`,
+        offered: "Angeboten",
+        unavailable: "Nicht verfügbar",
+        unreadable: "Unlesbar",
+      },
+      empty: "Keine Module",
+      emptyHint: "Fügen Sie einen Marketplace hinzu, um seine Module zu installieren.",
+    },
     tabs: {
+      modules: "Module",
       dashboard: "Übersicht",
       mine: "Meine Module",
       installed: "Installiert",
@@ -559,6 +581,16 @@ export const modules: typeof reference = {
     seeModules: "Seine Module ansehen",
     seeSkills: "Seine Skills ansehen",
     copy: "Adresse kopieren",
+    actionFailed: "Die Aktion ist fehlgeschlagen",
+    window: {
+      own: "Hier erstellt: bereits im Arbeitsbereich",
+      modules: (name: string) => `Module von ${name}`,
+      install: (name: string) => `${name} installieren`,
+      uninstall: (name: string) => `${name} deinstallieren`,
+      policy: (policy: string) => `Updates: ${policy}`,
+      synced: (date: string) => `synchronisiert am ${date}`,
+      skillsHint: "Seine Skills werden im Tab Skills installiert",
+    },
     showcase: {
       search: "die Module",
       market: "Marketplace",
@@ -588,6 +620,11 @@ export const modules: typeof reference = {
     },
   },
   accounts: {
+    copyAddress: "Adresse kopieren",
+    testedSentence: (date: string, message: string) =>
+      message ? `Getestet am ${date}: ${message}` : `Getestet am ${date}`,
+    neverTested: "Nie getestet",
+    updatedSentence: (date: string) => `geändert am ${date}`,
     vault: {
       unreadable: "Schlüsselbund unlesbar",
       connected: "Verbunden",
@@ -639,6 +676,7 @@ export const modules: typeof reference = {
     key: "Schlüssel",
   },
   skillsTab: {
+    deliveredBy: (modules: string) => `Geliefert von ${modules}`,
     sizeUnits: { bytes: "B", kilo: "kB", mega: "MB" },
     installAndActivate: "Installieren und aktivieren",
     importToSpace: "In den Arbeitsbereich importieren",

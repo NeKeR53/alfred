@@ -229,7 +229,7 @@ const INHERIT = "inherit";
  * Rubrique Version : pour un module installé, sa politique de mise à jour et ce qui attend ; pour un module fait ici,
  * où il est publié et le dépôt de son équipe. Lue dans la fiche des modules et la réponse groupée des mises à jour.
  */
-function useVersionSections(moduleId: string): SettingsSection[] {
+export function useVersionSections(moduleId: string): SettingsSection[] {
   const t = useT();
   const m = t.modules.installed;
   const c = t.modules.creator;

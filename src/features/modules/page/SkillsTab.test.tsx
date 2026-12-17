@@ -105,7 +105,8 @@ it("liste les skills de l’espace et du poste, une ligne chacun, et ouvre la fi
     }),
   );
   await user.click(space);
-  const card = screen.getByRole("complementary", { name: "Fiche" });
+  // La fiche s’ouvre en fenêtre, nommée par le skill.
+  const card = await screen.findByRole("dialog", { name: "pptx-maison" });
   expect(await within(card).findByRole("heading", { name: "Utilisation" })).toBeInTheDocument();
   expect(within(card).queryByText(/name: pptx-maison/)).toBeNull();
   expect(calls.find((call) => call.command === "skills.read")?.args).toEqual({ dir: "/espace/skills/pptx-maison" });
@@ -145,10 +146,11 @@ it("bascule un skill par l’interrupteur de sa ligne, sans ouvrir la fiche, et 
 
 it("crée un module pour un skill depuis sa fiche, puis ouvre la fiche du module", async () => {
   const user = userEvent.setup();
+  useShell.setState({ profile: "creator" });
   useModulesPage.setState({ tab: "skills", skills: "space:pptx-maison" });
   renderTab();
-  const card = await screen.findByRole("complementary", { name: "Fiche" });
-  expect(await within(card).findByText("Aucun")).toBeInTheDocument();
+  const card = await screen.findByRole("dialog", { name: "pptx-maison" });
+  expect(await within(card).findByRole("button", { name: "Créer un module pour ce skill" })).toBeInTheDocument();
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     calls.push({ command, args });
     if (command === "skills.createModule") return { module: "pptx-maison" };
@@ -159,6 +161,7 @@ it("crée un module pour un skill depuis sa fiche, puis ouvre la fiche du module
   await waitFor(() =>
     expect(calls.find((call) => call.command === "skills.createModule")?.args).toEqual({ name: "pptx-maison" }),
   );
+  // Le module créé est fait ici : il s’ouvre sur la page Création.
   await waitFor(() => expect(useModulesPage.getState()).toMatchObject({ opened: "pptx-maison" }));
 });
 
@@ -167,8 +170,8 @@ it("propose d’ouvrir le module d’un skill qui en a déjà un, et refuse de r
   if (list !== "hang") list.space[0]!.modules = ["presentations"];
   useModulesPage.setState({ tab: "skills", skills: "space:pptx-maison" });
   renderTab();
-  const card = await screen.findByRole("complementary", { name: "Fiche" });
-  expect(await within(card).findByText("presentations")).toBeInTheDocument();
+  const card = await screen.findByRole("dialog", { name: "pptx-maison" });
+  expect(await within(card).findByText(/Livré par presentations/)).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Ouvrir le module" })).toBeInTheDocument();
   await user.click(within(card).getByRole("button", { name: "Plus d'actions" }));
   expect(await screen.findByRole("menuitem", { name: /Retirer de l’espace/ })).toHaveAttribute("aria-disabled", "true");

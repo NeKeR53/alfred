@@ -516,6 +516,7 @@ export const es: AlfredMessages = {
     tabs: {
       todo: "Pendiente",
       installed: "Módulos instalados",
+      modules: "Módulos",
       skills: "Skills",
       accounts: "Cuentas y claves",
       marketplaces: "Marketplaces",

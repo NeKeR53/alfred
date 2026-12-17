@@ -98,26 +98,13 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Page en cours de création")).toBeVisible();
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
-  // La page Création, au pied de la barre latérale : cinq onglets fixes, le tableau de bord d’abord ; un module
-  // ouvre sa fiche dans le panneau de droite, sans onglet.
+  // La page Création, au pied de la barre latérale : ce que le créateur crée, le tableau de bord de ses modules, sans
+  // onglet. Les modules installés, les skills, les comptes et les marketplaces sont dans Réglages > Extensions.
   await user.click(within(footer).getByRole("row", { name: "Création" }));
-  expect(await screen.findByRole("tab", { name: "Tableau de bord", selected: true }, { timeout: 5000 })).toBeVisible();
-  for (const tab of ["Installés", "Skills", "Comptes et clés", "Marketplaces"])
-    expect(screen.getByRole("tab", { name: tab })).toBeVisible();
   // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
-  const modules = await screen.findByRole("grid", { name: "Modules développés ici" }, { timeout: 5000 });
-  await user.click(await within(modules).findByRole("row", { name: "Suivi" }));
-  // Sa fiche s’ouvre à droite ; le tableau de bord reste à sa place, et aucun onglet ne s’ajoute à la barre.
-  expect(await screen.findByRole("heading", { level: 2, name: "Suivi" }, { timeout: 5000 })).toBeVisible();
-  expect(screen.getByRole("group", { name: "Actions sur Suivi" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Fonctions" })).toBeVisible();
-  expect(within(modules).getByRole("row", { name: "Suivi" })).toBeVisible();
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).not.toContain("Suivi");
-  expect(screen.getByRole("button", { name: /panneau de droite/i, pressed: true })).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Marketplaces" }));
-  expect(await screen.findByText("Aucun marketplace")).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "Skills" }));
-  expect(await screen.findByRole("heading", { name: "Skills" })).toBeVisible();
+  expect(await screen.findByRole("grid", { name: "Modules développés ici" }, { timeout: 5000 })).toBeVisible();
+  for (const tab of ["Tableau de bord", "Installés", "Skills", "Comptes et clés", "Marketplaces"])
+    expect(screen.queryByRole("tab", { name: tab })).toBeNull();
 
   // Retour à la page Agent, puis les Réglages : une fenêtre par-dessus l’app, rubriques dans sa barre latérale.
   await user.click(within(footer).getByRole("row", { name: "Agent" }));
@@ -139,17 +126,20 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Voix",
     "Raccourcis",
     "Accès",
-    "Skills",
+    "Modules",
     "Marketplaces",
+    "Skills",
+    "Comptes et clés",
     "Notes",
     "Suivi",
     "Préférences du suivi",
   ]);
-  // Les rubriques d’Alfred sans titre de groupe ; puis les Extensions (skills, marketplaces), le groupe Modules
-  // (titre seul ici), puis les pages de l’espace placées dans les Réglages, titrées.
+  // Les rubriques d’Alfred sans titre de groupe ; puis les Extensions (modules, marketplaces, skills, comptes), le
+  // groupe Modules (titre seul ici), puis les pages de l’espace placées dans les Réglages, titrées.
   expect(
     within(nav())
       .getAllByText(/^(Espace de travail|Alfred|Extensions|Modules|Pages de l’espace de travail)$/)
+      .filter((title) => !title.closest("button"))
       .map((title) => title.textContent),
   ).toEqual(["Extensions", "Modules", "Pages de l’espace de travail"]);
   // Les Réglages s’ouvrent sur « À faire » ; Général montre la liste des espaces de travail.

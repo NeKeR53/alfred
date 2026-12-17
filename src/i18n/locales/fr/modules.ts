@@ -79,7 +79,29 @@ export const modules = {
   },
   /** Page Plugins du créateur : ses modules, les installés, les marketplaces, les dépendances. */
   creator: {
+    list: {
+      title: "Modules",
+      search: "les modules",
+      name: "Nom",
+      version: "Version",
+      state: "État",
+      marketplace: "Marketplace",
+      installed: "Installé",
+      install: (name: string) => `Installer ${name}`,
+      uninstall: (name: string) => `Désinstaller ${name}`,
+      installButton: "Installer",
+      states: {
+        upToDate: "À jour",
+        update: (version: string) => `${version} disponible`,
+        offered: "Proposé",
+        unavailable: "Indisponible",
+        unreadable: "Illisible",
+      },
+      empty: "Aucun module",
+      emptyHint: "Ajoutez un marketplace pour installer ses modules.",
+    },
     tabs: {
+      modules: "Modules",
       dashboard: "Tableau de bord",
       mine: "Mes modules",
       installed: "Installés",
@@ -565,6 +587,16 @@ export const modules = {
     seeModules: "Voir ses modules",
     seeSkills: "Voir ses skills",
     copy: "Copier l’adresse",
+    actionFailed: "L’action n’a pas abouti",
+    window: {
+      own: "Fait ici : déjà dans l’espace",
+      modules: (name: string) => `Modules de ${name}`,
+      install: (name: string) => `Installer ${name}`,
+      uninstall: (name: string) => `Désinstaller ${name}`,
+      policy: (policy: string) => `Mises à jour : ${policy}`,
+      synced: (date: string) => `synchronisé le ${date}`,
+      skillsHint: "Ses skills s’installent depuis l’onglet Skills",
+    },
     showcase: {
       search: "les modules",
       market: "Marketplace",
@@ -594,6 +626,10 @@ export const modules = {
     },
   },
   accounts: {
+    copyAddress: "Copier l’adresse",
+    testedSentence: (date: string, message: string) => (message ? `Testé le ${date} : ${message}` : `Testé le ${date}`),
+    neverTested: "Jamais testé",
+    updatedSentence: (date: string) => `modifié le ${date}`,
     /** État d’une entrée du coffre ; ces libellés servent aussi de clés de statut. */
     vault: {
       unreadable: "Trousseau illisible",
@@ -644,6 +680,7 @@ export const modules = {
     key: "Clé",
   },
   skillsTab: {
+    deliveredBy: (modules: string) => `Livré par ${modules}`,
     sizeUnits: { bytes: "o", kilo: "ko", mega: "Mo" },
     installAndActivate: "Installer et activer",
     importToSpace: "Importer dans l’espace",

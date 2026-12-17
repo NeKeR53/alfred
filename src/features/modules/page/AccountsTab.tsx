@@ -3,19 +3,20 @@
  * pour tous les modules. Un compte se modifie par le parcours de configuration du module qui s’en sert ; une clé
  * seule, par sa fenêtre.
  */
-import { Copy, Pencil, PlugZap, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { Link2, Pencil, PlugZap, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type Action,
-  type DetailSection,
-  Drawer,
   ListPage,
   type ListPageColumn,
+  Modal,
+  Stack,
   type StatusMap,
   type StatusTone,
+  Text,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
-import { Text } from "../../../kit";
+import { formatDate } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { authTypeLabel, type ClientInstanceItem, type ClientItem, type ClientUse } from "../../clients/api";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
@@ -26,7 +27,6 @@ import { errorMessage } from "../api";
 import { type Accounts, moduleActions, useModules } from "../store";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
-import { accountsSummary } from "./summary";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
@@ -55,6 +55,9 @@ export function vaultStatus(t: AlfredMessages, entry: VaultEntry): { label: stri
       : { label: labels.disconnected, tone: "neutral" };
   return entry.hasSecret ? { label: labels.saved, tone: "success" } : { label: labels.missing, tone: "pending" };
 }
+
+/** Date et heure courtes, dans la langue de l’app. */
+const when = (iso: string) => formatDate(iso, { dateStyle: "short", timeStyle: "short" });
 
 const moduleNames = (uses: ClientUse[]) => [...new Set(uses.map((use) => use.moduleName))];
 
@@ -150,14 +153,6 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={a.itemName}
-      summary={
-        rows
-          ? accountsSummary(
-              rows.map((row) => STATUSES[row.status]?.tone),
-              t,
-            )
-          : undefined
-      }
       filters={[
         {
           id: "type",
@@ -173,8 +168,11 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
         },
       ]}
       search={{ label: a.search }}
-      selectedId={selected}
-      onSelect={(row) => useModulesPage.setState({ accounts: row?.id ?? null })}
+      selectedId={null}
+      onSelect={(row) => {
+        if (row) useModulesPage.setState({ accounts: row.id });
+      }}
+      onOpen={(row) => useModulesPage.setState({ accounts: row.id })}
       actions={[{ id: "add", label: a.addKey, icon: <Plus {...icon} />, primary: true, onPress: () => setEditing({}) }]}
       empty={{
         title: a.empty,
@@ -188,6 +186,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
   );
 
   const row = rows?.find((candidate) => candidate.id === selected);
+  const close = () => useModulesPage.setState({ accounts: null });
 
   const accountDetail = (client: ClientItem, instance: ClientInstanceItem | undefined, current: Row) => {
     const firstUse = client.usedBy[0];
@@ -196,6 +195,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       {
         id: "test",
         label: a.test,
+        primary: true,
         icon: <PlugZap {...icon} />,
         disabledReason: (instance?.status ?? client.status) === "ready" ? undefined : a.notReady,
         onPress: async () => {
@@ -231,117 +231,95 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       },
     ];
     const problem = instance?.problem ?? client.problem;
-    const sections: DetailSection[] = [
-      // Un problème se lit d’abord ; puis à quoi sert le compte, son dernier test, et sa connexion.
-      ...(problem ? [{ id: "problem", title: a.problem, content: <Text tone="danger">{problem}</Text> }] : []),
-      {
-        id: "uses",
-        title: a.usedBy,
-        summary: client.usedBy.length ? String(client.usedBy.length) : undefined,
-        empty: a.noModule,
-        content: shortList(
-          a.usedBy,
-          client.usedBy.map((use) => ({ id: use.key, title: use.moduleName, subtitle: use.label })),
-          (item) => {
-            const use = client.usedBy.find((candidate) => candidate.key === item.id);
-            return use
-              ? [
-                  {
-                    icon: <SquareArrowOutUpRight {...icon} />,
-                    label: a.openModule(use.moduleName),
-                    onPress: () => openModules({ module: use.module }),
-                  },
-                ]
-              : [];
-          },
-        ),
+    const tested = instance?.lastTest;
+    const secret = (instance?.hasSecret ?? client.hasSecret) ? a.inKeychain : a.none;
+    const uses = shortList(
+      a.usedBy,
+      client.usedBy.map((use) => ({ id: use.key, title: use.moduleName, subtitle: use.label })),
+      (item) => {
+        const use = client.usedBy.find((candidate) => candidate.key === item.id);
+        return use
+          ? [
+              {
+                icon: <SquareArrowOutUpRight {...icon} />,
+                label: a.openModule(use.moduleName),
+                onPress: () => openModules({ module: use.module }),
+              },
+            ]
+          : [];
       },
-      {
-        id: "check",
-        title: a.check,
-        fields: [
-          { id: "tested", label: a.tested, value: instance?.lastTest?.testedAt, type: "relative" },
-          { id: "result", label: a.result, value: instance?.lastTest?.message },
-        ],
-      },
-      {
-        id: "identity",
-        title: a.connection,
-        fields: [
-          {
-            id: "url",
-            label: t.modules.marketplaces.address,
-            value: url,
-            type: "url",
-            ...(url
-              ? {
-                  action: {
-                    type: "icon" as const,
-                    icon: <Copy {...icon} />,
-                    label: t.modules.marketplaces.copy,
-                    onPress: () => void navigator.clipboard.writeText(url),
-                  },
-                }
-              : {}),
-          },
-          { id: "method", label: a.method, value: current.type },
-          {
-            id: "secret",
-            label: a.secret,
-            value: (instance?.hasSecret ?? client.hasSecret) ? a.inKeychain : a.none,
-          },
-        ],
-      },
-    ];
+    );
     return (
-      <Drawer
-        header={{
-          title: current.name,
-          subtitle: current.type,
-          status: STATUSES[current.status],
-          actions,
+      <Modal
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) close();
         }}
-        sections={sections}
+        size="md"
+        title={current.name}
+        status={STATUSES[current.status]}
+        description={[current.type, secret].join(" · ")}
+        actions={[
+          ...actions,
+          ...(url
+            ? [{ id: "copy", label: a.copyAddress, icon: <Link2 {...icon} />, kind: "copy" as const, copyValue: url }]
+            : []),
+        ]}
         onActionError={(_action, failure) => failed(a.actionFailed)(failure)}
-      />
+      >
+        <Stack gap={16}>
+          {/* Un problème se lit d’abord ; puis à quoi sert le compte, et son dernier test. */}
+          {problem ? <Text tone="danger">{problem}</Text> : null}
+          <Stack gap={8}>
+            <Text as="h3" weight="strong">
+              {a.usedBy}
+            </Text>
+            {uses ?? <Text tone="muted">{a.noModule}</Text>}
+          </Stack>
+          <Text size="meta" tone="muted">
+            {[tested ? a.testedSentence(when(tested.testedAt), tested.message) : a.neverTested, url]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </Stack>
+      </Modal>
     );
   };
 
   const vaultDetail = (entry: VaultEntry) => (
-    <Drawer
-      header={{
-        title: entry.label,
-        subtitle: vaultKindLabel(entry.kind),
-        status: vaultStatus(t, entry),
-        actions: [
-          { id: "edit", label: a.edit, icon: <Pencil {...icon} />, onPress: () => setEditing({ entry }) },
-          {
-            id: "delete",
-            label: a.delete,
-            danger: true,
-            confirm: {
-              title: a.deleteTitle(entry.label),
-              message: a.deleteKey,
-              confirmLabel: t.common.delete,
-            },
-            onPress: () => moduleActions.deleteVault(entry.id).catch(failed(a.keyNotDeleted)),
-          },
-        ],
+    <Modal
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
-      sections={[
+      size="md"
+      title={entry.label}
+      status={vaultStatus(t, entry)}
+      description={[vaultKindLabel(entry.kind), entry.hasSecret ? a.inKeychain : a.none].join(" · ")}
+      actions={[
+        { id: "edit", label: a.edit, icon: <Pencil {...icon} />, primary: true, onPress: () => setEditing({ entry }) },
         {
-          id: "identity",
-          title: a.key,
-          fields: [
-            { id: "id", label: a.identity, value: entry.id, type: "code" },
-            ...Object.entries(entry.meta).map(([key, value]) => ({ id: `meta:${key}`, label: key, value })),
-            { id: "secret", label: a.secret, value: entry.hasSecret ? a.inKeychain : a.none },
-            { id: "updated", label: a.updated, value: entry.updatedAt, type: "relative" },
-          ],
+          id: "delete",
+          label: a.delete,
+          danger: true,
+          confirm: {
+            title: a.deleteTitle(entry.label),
+            message: a.deleteKey,
+            confirmLabel: t.common.delete,
+          },
+          onPress: () => moduleActions.deleteVault(entry.id).catch(failed(a.keyNotDeleted)),
         },
-        { id: "uses", title: a.usedBy, empty: a.noModule },
       ]}
-    />
+    >
+      <Stack gap={12}>
+        <Text size="meta" tone="muted">
+          {[entry.id, ...Object.values(entry.meta), a.updatedSentence(when(entry.updatedAt))]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        <Text tone="muted">{a.noModule}</Text>
+      </Stack>
+    </Modal>
   );
 
   // Un élément retiré quitte le choix : le panneau se ferme.
@@ -350,20 +328,18 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
     if (gone) useModulesPage.setState({ accounts: null });
   }, [gone]);
 
-  // Rien de choisi : pas de panneau (D-651). Un élément choisi pas encore lu : sa fiche attend à sa place.
-  const detail =
-    row?.item.kind === "account" ? (
-      accountDetail(row.item.client, row.item.instance, row)
-    ) : row?.item.kind === "vault" ? (
-      vaultDetail(row.item.entry)
-    ) : selected && rows === undefined ? (
-      <Drawer isLoading />
-    ) : null;
-  // La fenêtre va avec la liste, au centre : le panneau de droite fermé n’est pas monté.
+  // Rien de choisi : pas de fenêtre. Un élément pas encore lu n’ouvre rien.
+  const opened =
+    row?.item.kind === "account"
+      ? accountDetail(row.item.client, row.item.instance, row)
+      : row?.item.kind === "vault"
+        ? vaultDetail(row.item.entry)
+        : null;
   return {
     main: (
       <>
         {main}
+        {editing ? null : opened}
         {editing ? (
           <VaultEntryDialog
             key={editing.entry?.id ?? "nouvelle"}
@@ -377,6 +353,6 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
         ) : null}
       </>
     ),
-    detail,
+    detail: null,
   };
 }

@@ -11,9 +11,9 @@
  * manque) ; un marketplace injoignable laisse la liste des skills de l’espace telle quelle ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
  * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
  */
-import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { Blocks, Download, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { type Action, type DetailSection, Drawer, ListPage, type ListPageColumn } from "socle-ui";
+import { type Action, ListPage, type ListPageColumn, Modal, Select, Stack, Text } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
@@ -32,9 +32,7 @@ import {
   useApm,
 } from "../../skills/apm";
 import {
-  chooseAndImportSkill,
   createSkillModule,
-  importLocalSkill,
   removeSkill,
   SKILL_STATUS,
   type SkillRow,
@@ -43,14 +41,7 @@ import {
 } from "../../skills/model";
 import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
-import {
-  elementPolicy,
-  elementPolicyText,
-  startPolicies,
-  type UpdatePolicies,
-  usePolicies,
-} from "../../updates/policy";
-import { policyField } from "../../updates/policyField";
+import { elementPolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
 import { shortList } from "./InstalledTab";
 import { openModules, useModulesPage } from "./open";
@@ -91,7 +82,7 @@ export function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boole
     ];
   if (row.local)
     return [
-      // Actif pour l’espace sans import ; une fois importé, c’est la copie de l’espace qui s’active.
+      // Un skill du poste sert là où il est, actif pour l’espace ; un skill de ce nom déjà dans l’espace s’active par lui.
       ...(skill.inSpace
         ? []
         : [
@@ -103,13 +94,6 @@ export function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boole
               onPress: () => toggleSkill(skill),
             },
           ]),
-      {
-        id: "import",
-        label: s.importToSpace,
-        icon: <Download {...icon} />,
-        disabledReason: skill.inSpace ? s.alreadyInSpace : undefined,
-        onPress: () => importLocalSkill(skill),
-      },
       { id: "copy", label: s.copyPath, kind: "copy", copyValue: skill.path },
     ];
   return [
@@ -310,11 +294,11 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       itemName={s.itemName}
       filters={[{ id: "origin", label: s.origin, allLabel: s.allOrigins, options: origins }]}
       search={{ label: s.search }}
-      selectedId={selected}
-      onSelect={(row) => useModulesPage.setState({ skills: row?.id ?? null })}
-      rowActions={(row) =>
-        skillActions(t, row, true).filter((action) => action.id === "import" || action.id === "remove")
-      }
+      selectedId={null}
+      onSelect={(row) => {
+        if (row) useModulesPage.setState({ skills: row.id });
+      }}
+      onOpen={(row) => useModulesPage.setState({ skills: row.id })}
       actions={[
         {
           id: "add",
@@ -322,12 +306,6 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
           icon: <PackagePlus {...icon} />,
           primary: true,
           onPress: () => setAdding(true),
-        },
-        {
-          id: "import",
-          label: s.import,
-          icon: <FolderInput {...icon} />,
-          onPress: () => chooseAndImportSkill(),
         },
         ...(apm?.installed
           ? [
@@ -355,95 +333,107 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const card = useCard(row?.skill.dir || undefined);
   const shown = card && card.dir === row?.skill.dir ? card : undefined;
 
-  const offerSections = (row: SkillRow): DetailSection[] => [
-    {
-      id: "about",
-      title: s.provenance,
-      fields: [
-        { id: "description", label: t.modules.catalog.description, value: row.description },
-        { id: "origin", label: s.origin, value: row.origin },
-        { id: "package", label: s.package, value: row.offer?.plugin.install ?? "" },
-        { id: "arrival", label: s.onActivation, value: s.onActivationValue },
-      ],
-    },
-    {
-      id: "package",
-      title: s.packageSkills,
-      summary: String(row.offer?.plugin.skills.length ?? 0),
-      content: shortList(
-        s.packageSkills,
-        (row.offer?.plugin.skills ?? []).map((skill) => ({ id: skill, title: skill })),
-      ),
-    },
-  ];
+  const close = () => useModulesPage.setState({ skills: null });
+  const heading = (text: string) => (
+    <Text as="h3" weight="strong">
+      {text}
+    </Text>
+  );
 
-  const sections = (row: SkillRow): DetailSection[] => [
-    {
-      id: "about",
-      title: s.provenance,
-      fields: [
-        { id: "description", label: t.modules.catalog.description, value: row.description },
-        { id: "origin", label: s.origin, value: row.origin },
-        ...(row.local
-          ? []
-          : [
-              {
-                id: "module",
-                label: t.modules.accounts.module,
-                value: row.skill.modules?.join(", ") || t.modules.accounts.none,
-              },
-            ]),
-        ...(row.skill.source === "APM"
-          ? [
-              { id: "package", label: s.package, value: row.skill.package ?? "" },
-              { id: "version", label: t.modules.dialogs.version, value: versionText(t, row) },
-              { id: "range", label: s.follows, value: rangeText(t, row) },
-              skillPolicyField(t, row, policies),
-              { id: "update", label: s.update, value: apmUpdateValue(t, row.name, apm) },
-            ]
-          : []),
-        { id: "path", label: "SKILL.md", value: row.skill.path },
-      ],
-    },
-    {
-      id: "skill-md",
-      title: s.instructions,
-      empty: shown?.error ?? (shown ? s.emptySkillMd : t.modules.marketplaces.reading),
-      content: shown?.value ? (
-        <Markdown headingLevel={3}>
-          {skillBody(shown.value.body) + (shown.value.truncated ? `\n\n*${s.truncated}*` : "")}
-        </Markdown>
-      ) : undefined,
-    },
-    {
-      id: "files",
-      title: s.files,
-      summary: shown?.value ? String(shown.value.files.length) + (shown.value.complete ? "" : "+") : undefined,
-      empty: shown?.error ?? (shown ? s.noFile : t.modules.marketplaces.reading),
-      defaultCollapsed: true,
-      content: shown?.value
-        ? shortList(
-            s.files,
-            shown.value.files.map((file) => ({ id: file.path, title: file.path, meta: size(t, file.size) })),
-          )
-        : undefined,
-    },
-  ];
+  /** Un skill disponible dans un marketplace : ce qu’il fait, d’où il vient, et les skills de son paquet. */
+  const offerBody = (row: SkillRow) => (
+    <Stack gap={16}>
+      {row.description ? <Text>{row.description}</Text> : null}
+      <Text size="meta" tone="muted">
+        {[row.offer?.plugin.install, s.onActivationValue].filter(Boolean).join(" · ")}
+      </Text>
+      <Stack gap={8}>
+        {heading(`${s.packageSkills} · ${row.offer?.plugin.skills.length ?? 0}`)}
+        {shortList(
+          s.packageSkills,
+          (row.offer?.plugin.skills ?? []).map((skill) => ({ id: skill, title: skill })),
+        )}
+      </Stack>
+    </Stack>
+  );
 
-  // Rien de choisi : pas de panneau (D-651).
-  const detail = row ? (
-    <Drawer
-      header={{
-        title: row.name,
-        subtitle: row.origin,
-        status: SKILL_STATUS[row.status],
-        actions: [...skillActions(t, row, true), ...apmActions(t, row, apm)],
+  /** Un skill de l’espace ou du poste : ce qu’il fait, ses instructions, ses fichiers ; sa version s’il vient d’APM. */
+  const skillPanel = (row: SkillRow) => {
+    const apmSkill = row.skill.source === "APM";
+    const policy = apmSkill ? elementPolicy(policies, "skills", row.name, row.skill.marketplace) : null;
+    return (
+      <Stack gap={16}>
+        {row.description ? <Text>{row.description}</Text> : null}
+        <Text size="meta" tone="muted">
+          {[
+            row.local ? null : row.skill.modules?.length ? s.deliveredBy(row.skill.modules.join(", ")) : null,
+            apmSkill ? row.skill.package : null,
+            apmSkill ? `${versionText(t, row)} · ${rangeText(t, row)}` : null,
+            apmSkill ? apmUpdateValue(t, row.name, apm) : null,
+            row.skill.path,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        {policy ? (
+          <Select
+            label={t.updates.policy}
+            width="lg"
+            options={[
+              ...(policy.inherited
+                ? [{ id: "inherit", label: t.updates.likeMarketplace(t.updates.policies[policy.inherited]) }]
+                : []),
+              ...POLICIES.map((id) => ({ id, label: t.updates.policies[id] })),
+            ]}
+            value={policy.own ?? "inherit"}
+            onChange={(next) => {
+              if (typeof next !== "string") return;
+              void usePolicies
+                .getState()
+                .set({ scope: "skill", id: row.name }, next === "inherit" ? null : (next as UpdatePolicy));
+            }}
+          />
+        ) : null}
+        <Stack gap={8}>
+          {heading(s.instructions)}
+          {shown?.value ? (
+            <Markdown headingLevel={4}>
+              {skillBody(shown.value.body) + (shown.value.truncated ? `\n\n*${s.truncated}*` : "")}
+            </Markdown>
+          ) : (
+            <Text tone="muted">{shown?.error ?? (shown ? s.emptySkillMd : t.modules.marketplaces.reading)}</Text>
+          )}
+        </Stack>
+        {shown?.value && shown.value.files.length > 0 ? (
+          <Stack gap={8}>
+            {heading(`${s.files} · ${shown.value.files.length}${shown.value.complete ? "" : "+"}`)}
+            {shortList(
+              s.files,
+              shown.value.files.map((file) => ({ id: file.path, title: file.path, meta: size(t, file.size) })),
+            )}
+          </Stack>
+        ) : null}
+      </Stack>
+    );
+  };
+
+  // Rien de choisi : pas de fenêtre.
+  const opened = row ? (
+    <Modal
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
-      sections={row.offer ? offerSections(row) : sections(row)}
-      isLoading={!row.offer && !shown}
-    />
-  ) : selected && list === undefined ? (
-    <Drawer isLoading />
+      size="lg"
+      title={row.name}
+      status={SKILL_STATUS[row.status]}
+      description={row.origin}
+      actions={[...skillActions(t, row, true), ...apmActions(t, row, apm)].map((action, index) =>
+        index === 0 && !action.danger ? { ...action, primary: true } : action,
+      )}
+    >
+      {row.offer ? offerBody(row) : skillPanel(row)}
+    </Modal>
   ) : null;
   // Un skill retiré quitte le choix : le panneau se ferme.
   const gone = selected !== null && rows !== undefined && !row;
@@ -454,10 +444,11 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     main: (
       <>
         {main}
+        {opened}
         {adding ? <AddSkillsDialog onClose={() => setAdding(false)} /> : null}
       </>
     ),
-    detail,
+    detail: null,
   };
 }
 
@@ -518,19 +509,6 @@ function rangeText(t: AlfredMessages, row: SkillRow): string {
     return s.rangeLine(range, line);
   }
   return s.rangeExact(range);
-}
-
-/** Politique de mise à jour d’un skill APM : la sienne, ou celle de son marketplace. */
-function skillPolicyField(t: AlfredMessages, row: SkillRow, policies: UpdatePolicies | undefined) {
-  const policy = elementPolicy(policies, "skills", row.name, row.skill.marketplace);
-  return policyField({
-    t,
-    label: row.name,
-    value: elementPolicyText(t, policy),
-    selected: policy.own,
-    inherited: policy.inherited,
-    onChange: (next) => void usePolicies.getState().set({ scope: "skill", id: row.name }, next),
-  });
 }
 
 /** État de mise à jour d’un skill APM, pour sa fiche. */

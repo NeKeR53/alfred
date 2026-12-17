@@ -510,6 +510,7 @@ export const en: AlfredMessages = {
     tabs: {
       todo: "To do",
       installed: "Installed modules",
+      modules: "Modules",
       skills: "Skills",
       accounts: "Accounts and keys",
       marketplaces: "Marketplaces",

@@ -523,11 +523,12 @@ export const fr = {
       recheck: "Vérifier mes droits",
       backToUser: "Retour au profil Utilisateur",
     },
-    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
+    /** Groupe des Réglages : modules installés et proposés, marketplaces, skills, comptes et clés. */
     extensionsGroup: "Extensions",
     tabs: {
       todo: "À faire",
       installed: "Modules installés",
+      modules: "Modules",
       skills: "Skills",
       accounts: "Comptes et clés",
       marketplaces: "Marketplaces",

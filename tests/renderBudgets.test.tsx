@@ -179,18 +179,12 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   });
   await step("Modules", async () => {
     await user.click(footer().getByRole("row", { name: "Création" }));
-    expect(await screen.findByRole("tab", { name: "Tableau de bord" })).toBeVisible();
-    // La vue est chargée à part (lazy) : l’étape attend son contenu, pas seulement les onglets de la barre.
+    // La vue est chargée à part (lazy) : l’étape attend son contenu.
     expect(
       await within(await screen.findByRole("grid", { name: "Modules développés ici" })).findByRole("row", {
         name: "Suivi",
       }),
     ).toBeVisible();
-  });
-  await step("Modules, onglet Catalogue", async () => {
-    await user.click(screen.getByRole("tab", { name: /Marketplaces/ }));
-    expect(await screen.findByRole("tab", { name: /Marketplaces/, selected: true })).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Modules proposés" })).toBeVisible();
   });
   await step("Activité", async () => {
     await user.click(footer().getByRole("row", { name: "Activité" }));
@@ -202,6 +196,15 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   });
   await step("Réglages fermés", async () => {
     await user.keyboard("{Escape}");
+  });
+  // Les marketplaces sont dans Réglages > Extensions : la liste, sans fenêtre ni panneau tant que rien n’est choisi.
+  // Mesurée à part, après les autres étapes, pour qu’elles gardent leur point de départ.
+  await user.click(screen.getByRole("button", { name: "Réglages" }));
+  expect(await screen.findByRole("dialog", { name: /Réglages/ })).toBeVisible();
+  await settled();
+  await step("Réglages, Marketplaces", async () => {
+    await user.click(screen.getByRole("button", { name: "Marketplaces" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Marketplaces" })).toBeVisible();
   });
 
   const over = Object.entries(measured).flatMap(([name, { montés, rendus }]) => {

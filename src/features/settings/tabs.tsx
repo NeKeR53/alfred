@@ -5,8 +5,10 @@ import {
   Cpu,
   FolderOpen,
   Keyboard,
+  KeyRound,
   ListTodo,
   Mic,
+  Package,
   Palette,
   ShieldCheck,
   Sparkles,
@@ -43,9 +45,9 @@ function useAppearanceAndMenuSections() {
  * « À faire » d’abord (ce qui manque, chaque ligne avec son bouton ; les Réglages s’ouvrent dessus), puis Général
  * (les espaces de travail, les sauvegardes, l’historique), Apparence et menu, Agent, Modèles d’IA (tous les modèles,
  * par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers de
- * l’ordinateur). Puis le groupe Modules : le Catalogue (rubrique pleine, la liste et sa fiche), l’Activité en mini
- * tableau de bord, puis une page par module installé (SettingsModal). Rien de la création des modules : c’est Plugins. Les pages de l’espace de travail placées dans les Réglages
- * suivent. Libellés et mots-clés dans la langue de l’interface.
+ * l’ordinateur). Puis Extensions : Modules, Marketplaces, Skills, Comptes et clés (rubriques pleines, chaque élément dans
+ * sa fenêtre). Puis le groupe Modules : une page par module installé (SettingsModal). Rien de la création des modules :
+ * c’est la page Création. Les pages de l’espace de travail placées dans les Réglages suivent. Libellés et mots-clés dans la langue de l’interface.
  */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
   const { tabs, keywords } = t.settings;
@@ -96,15 +98,16 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       useSections: useAccessSections,
       keywords: keywords.access,
     },
-    // Tout profil, dans leur propre groupe : les skills (installés, APM ou globaux, à activer ou couper) et les
-    // marketplaces de modules et de skills. Le groupe « Modules » ne garde que la page de chaque module.
+    // Extensions, pour tout profil : ce qui sert à utiliser Alfred. Les modules installés et ceux que proposent les
+    // marketplaces, les marketplaces, les skills, puis les comptes et clés dont les modules se servent. La création
+    // des modules est sur la page Création ; le groupe « Modules » garde la page de chaque module installé.
     {
-      id: "plugins:skills",
-      label: tabs.skills,
+      id: "plugins:modules",
+      label: tabs.modules,
       group: "extensions",
       groupTitle: t.settings.extensionsGroup,
-      icon: icon(Sparkles),
-      content: () => <PluginsRubric tab="skills" />,
+      icon: icon(Package),
+      content: () => <PluginsRubric tab="modules" />,
       keywords: keywords.plugins,
     },
     {
@@ -113,6 +116,22 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "extensions",
       icon: icon(Store),
       content: () => <PluginsRubric tab="catalog" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:skills",
+      label: tabs.skills,
+      group: "extensions",
+      icon: icon(Sparkles),
+      content: () => <PluginsRubric tab="skills" />,
+      keywords: keywords.plugins,
+    },
+    {
+      id: "plugins:accounts",
+      label: tabs.accounts,
+      group: "extensions",
+      icon: icon(KeyRound),
+      content: () => <PluginsRubric tab="accounts" />,
       keywords: keywords.plugins,
     },
   ];

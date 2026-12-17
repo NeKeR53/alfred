@@ -79,7 +79,29 @@ export const modules: typeof reference = {
     marketplaces: "Marketplaces",
   },
   creator: {
+    list: {
+      title: "Modules",
+      search: "modules",
+      name: "Name",
+      version: "Version",
+      state: "Status",
+      marketplace: "Marketplace",
+      installed: "Installed",
+      install: (name: string) => `Install ${name}`,
+      uninstall: (name: string) => `Uninstall ${name}`,
+      installButton: "Install",
+      states: {
+        upToDate: "Up to date",
+        update: (version: string) => `${version} available`,
+        offered: "Available",
+        unavailable: "Unavailable",
+        unreadable: "Unreadable",
+      },
+      empty: "No modules",
+      emptyHint: "Add a marketplace to install its modules.",
+    },
     tabs: {
+      modules: "Modules",
       dashboard: "Dashboard",
       mine: "My modules",
       installed: "Installed",
@@ -548,6 +570,16 @@ export const modules: typeof reference = {
     seeModules: "See its modules",
     seeSkills: "See its skills",
     copy: "Copy the address",
+    actionFailed: "The action failed",
+    window: {
+      own: "Made here: already in the workspace",
+      modules: (name: string) => `Modules of ${name}`,
+      install: (name: string) => `Install ${name}`,
+      uninstall: (name: string) => `Uninstall ${name}`,
+      policy: (policy: string) => `Updates: ${policy}`,
+      synced: (date: string) => `synced on ${date}`,
+      skillsHint: "Its skills are installed from the Skills tab",
+    },
     showcase: {
       search: "modules",
       market: "Marketplace",
@@ -576,6 +608,11 @@ export const modules: typeof reference = {
     },
   },
   accounts: {
+    copyAddress: "Copy address",
+    testedSentence: (date: string, message: string) =>
+      message ? `Tested on ${date}: ${message}` : `Tested on ${date}`,
+    neverTested: "Never tested",
+    updatedSentence: (date: string) => `changed on ${date}`,
     vault: {
       unreadable: "Keychain unreadable",
       connected: "Connected",
@@ -625,6 +662,7 @@ export const modules: typeof reference = {
     key: "Key",
   },
   skillsTab: {
+    deliveredBy: (modules: string) => `Delivered by ${modules}`,
     sizeUnits: { bytes: "B", kilo: "kB", mega: "MB" },
     installAndActivate: "Install and activate",
     importToSpace: "Import into the workspace",

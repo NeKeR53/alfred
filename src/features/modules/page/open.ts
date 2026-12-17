@@ -5,43 +5,48 @@ import { isCreator, useShell } from "../../../shell/store";
 import { useModules } from "../store";
 
 /**
- * Onglets de la page Création (le créateur) : le tableau de bord des modules faits ici, les modules installés d’un
- * marketplace, les skills, les comptes et clés, les marketplaces.
+ * Création = ce que le créateur crée ; Réglages = comment on utilise Alfred. La page Création n’a que le tableau de
+ * bord de ses modules (`dashboard`). Les modules installés et proposés, les marketplaces, les skills, les comptes et
+ * clés sont des rubriques de Réglages > Extensions (`plugins:<onglet>`), pour tous les profils.
  */
-export type ModulesTab = "dashboard" | "installed" | "catalog" | "skills" | "accounts";
+export type ModulesTab = "dashboard" | "modules" | "catalog" | "skills" | "accounts";
 
 interface ModulesPageState {
+  /** `dashboard` sur la page Création ; sinon la rubrique d’Extensions ouverte. */
   tab: ModulesTab;
-  /** Module choisi : sa fiche de création est dans le panneau de détail, à côté de la liste. */
+  /** Module fait ici, ouvert sur la page Création. */
   opened: string | null;
+  /** Module proposé par un marketplace, ouvert dans sa fenêtre (clé du catalogue). */
+  offer: string | null;
   catalog: string | null;
   /** `space:<nom>` ou `local:<dossier>`. */
   skills: string | null;
   accounts: string | null;
 }
 
-/** État de la page Création : onglet ouvert, module ouvert, élément choisi dans les onglets à fiche. */
+/** État de la page Création et des rubriques d’Extensions : rubrique ouverte, élément ouvert dans chacune. */
 export const useModulesPage = create<ModulesPageState>(() => ({
   tab: "dashboard",
   opened: null,
+  offer: null,
   catalog: null,
   skills: null,
   accounts: null,
 }));
 
-// Changer d’onglet oublie le choix des autres onglets : en revenant, aucun panneau ne se rouvre tout seul.
+// Changer de rubrique ferme les fenêtres des autres : en revenant, aucune ne se rouvre toute seule. Le module ouvert
+// sur la page Création reste : une visite des Réglages ne le ferme pas.
 useModulesPage.subscribe((state, previous) => {
   if (state.tab === previous.tab) return;
   const kept = (tab: ModulesTab) => state.tab === tab;
-  const moduleTab = kept("dashboard") || kept("installed");
   const stale =
-    (!moduleTab && state.opened !== null) ||
+    (!kept("modules") && state.offer !== null) ||
     (!kept("catalog") && state.catalog !== null) ||
     (!kept("skills") && state.skills !== null) ||
     (!kept("accounts") && state.accounts !== null);
   if (!stale) return;
   useModulesPage.setState({
-    ...(moduleTab ? {} : { opened: null }),
+    ...(kept("modules") ? {} : { offer: null }),
     ...(kept("catalog") ? {} : { catalog: null }),
     ...(kept("skills") ? {} : { skills: null }),
     ...(kept("accounts") ? {} : { accounts: null }),
@@ -49,50 +54,50 @@ useModulesPage.subscribe((state, previous) => {
 });
 
 /**
- * Fiche publiée par l’onglet ouvert, pour le panneau de détail de la coquille, et ouverture du panneau. Fermer le
+ * Fiche publiée par la page Création, pour le panneau de détail de la coquille, et ouverture du panneau. Fermer le
  * panneau garde le choix.
  */
 export const useModulesDetail = create<{ detail: ReactNode; open: boolean }>(() => ({ detail: null, open: false }));
 
-/** L’onglet d’un module : « Installés » s’il vient d’un marketplace, sinon le tableau de bord. */
-export function tabOfModule(module: string): ModulesTab {
+/**
+ * Un module fait ici (pas venu d’un marketplace) : sa création est sur la page Création. Un module encore inconnu de la
+ * fiche des modules vient d’être créé (skill, agent) : il est fait ici.
+ */
+function isOwnModule(module: string): boolean {
   const found = useModules.getState().overview?.find((candidate) => candidate.module === module);
-  return found?.origin.kind === "marketplace" ? "installed" : "dashboard";
+  return found?.origin?.kind !== "marketplace";
 }
 
 /**
- * Ouvre la page Création, sur un onglet ; `module` ouvre la fiche d’un module dans le panneau, `entry` celle d’un
- * marketplace, d’un skill (`space:<nom>`) ou d’un compte. Un module s’ouvre toujours sur la page Création, même depuis
- * les Réglages : sa création n’y a pas sa place.
+ * Ouvre l’endroit d’un élément. Une rubrique d’Extensions (`modules`, `catalog`, `skills`, `accounts`) s’ouvre dans
+ * les Réglages ; `entry` y ouvre un marketplace, un skill (`space:<nom>`) ou un compte. Un module fait ici s’ouvre sur la
+ * page Création (profil créateur) ; un module installé, sur sa page des Réglages.
  */
 export function openModules(options: { tab?: ModulesTab; module?: string; entry?: string } = {}) {
-  const tab = options.tab ?? (options.module ? tabOfModule(options.module) : useModulesPage.getState().tab);
-  useModulesPage.setState((state) => ({
-    tab,
-    opened: options.module ?? (options.tab ? null : state.opened),
-    ...(options.entry && tab !== "installed" && tab !== "dashboard" ? { [tab]: options.entry } : {}),
-  }));
   const shell = useShell.getState();
-  // Les Réglages ont les Skills, les Marketplaces et la page d’usage de chaque module ; le reste est la création, sur la
-  // page Création, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
-  const creator = isCreator(shell);
-  if ((tab === "catalog" || tab === "skills") && (shell.view.kind === "settings" || !creator)) {
+  const toSettings = (tab: string) => {
     if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
-    shell.setActiveTab(SETTINGS_SECTION, `plugins:${tab}`);
+    shell.setActiveTab(SETTINGS_SECTION, tab);
+  };
+  const tab = options.tab;
+  if (tab && tab !== "dashboard") {
+    useModulesPage.setState({ tab, ...(options.entry && tab !== "modules" ? { [tab]: options.entry } : {}) });
+    toSettings(`plugins:${tab}`);
     return;
   }
-  if (!creator) {
-    if (options.module) {
-      if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
-      shell.setActiveTab(SETTINGS_SECTION, `module:${options.module}`);
-    }
+  const module = options.module;
+  const creator = isCreator(shell);
+  if (module && !(creator && (tab === "dashboard" || isOwnModule(module)))) {
+    toSettings(`module:${module}`);
     return;
   }
+  if (!creator) return;
+  useModulesPage.setState((state) => ({ tab: "dashboard", opened: module ?? (tab ? null : state.opened) }));
   shell.setView({ kind: "modules" });
-  if (options.module) useModulesDetail.setState({ open: true });
+  if (module) useModulesDetail.setState({ open: true });
 }
 
-/** Oublie le module choisi : sa fiche quitte le panneau. */
+/** Oublie le module ouvert et le module proposé ouvert : leur fenêtre se ferme. */
 export function closeModule() {
-  useModulesPage.setState({ opened: null });
+  useModulesPage.setState({ opened: null, offer: null });
 }

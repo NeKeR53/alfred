@@ -19,6 +19,7 @@ import {
   type SettingsSection,
   Stack,
 } from "socle-ui";
+import { useVersionSections } from "../features/modules/page/ModuleCreation";
 import { MODULE_SETTINGS_PREFIX, useModulePageSections } from "../features/modules/page/ModuleSettings";
 import { messages, useT } from "../i18n";
 import type { ModuleSummary, ResolvedPage } from "../lib/types";
@@ -164,10 +165,17 @@ function SettingsSections({
 
 type DescribedProps = Omit<HostProps, "tab" | "page">;
 
-/** Page d’un module : ses sections, tous ses réglages. */
+/**
+ * Page d’un module : ses sections, tous ses réglages ; pour un module installé depuis un marketplace, sa version et sa
+ * politique de mise à jour en dernier (Réglages > Extensions > Modules y mène).
+ */
 function ModuleSettingsHost({ module, ...props }: DescribedProps & { module: string }) {
+  const t = useT();
   const sections = useModulePageSections(module);
-  return <SettingsSections {...props} sections={sections} />;
+  const version = useVersionSections(module)
+    .filter((section) => section.id === "version")
+    .map((section) => ({ ...section, title: section.title ?? t.modules.dialogs.version }));
+  return <SettingsSections {...props} sections={[...sections, ...version]} />;
 }
 type UseSections = NonNullable<BuiltInTab["useSections"]>;
 

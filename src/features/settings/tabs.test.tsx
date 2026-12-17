@@ -33,7 +33,9 @@ it("range les rubriques : À faire, Général, Apparence et menu, Agent, Modèle
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(order).not.toContain(-1);
   expect(labels).not.toContain("Ordre du menu");
-  for (const moved of ["Modules", "Marketplace", "Mots de passe et clés"]) expect(labels).not.toContain(moved);
+  for (const moved of ["Marketplace", "Mots de passe et clés"]) expect(labels).not.toContain(moved);
+  // Extensions, en dernier : ce qui sert à utiliser Alfred, la création des modules restant sur la page Création.
+  expect(labels.slice(-4)).toEqual(["Modules", "Marketplaces", "Skills", "Comptes et clés"]);
   expect(settingsTabs[0]).toMatchObject({ id: "todo" });
   for (const moved of ["Automatisations", "Scripts de l’agent", "États", "Journal"])
     expect(labels).not.toContain(moved);
