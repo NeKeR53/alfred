@@ -175,6 +175,8 @@ export function useModulesListTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={t.modules.installed.itemName}
+      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
+      count={false}
       search={{ label: l.search, text: (row) => `${row.name} ${row.module} ${row.marketplace}` }}
       selectedId={null}
       onSelect={(row) => {

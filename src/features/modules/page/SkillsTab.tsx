@@ -292,6 +292,8 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={s.itemName}
+      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
+      count={false}
       filters={[{ id: "origin", label: s.origin, allLabel: s.allOrigins, options: origins }]}
       search={{ label: s.search }}
       selectedId={null}

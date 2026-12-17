@@ -153,6 +153,8 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={a.itemName}
+      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
+      count={false}
       filters={[
         {
           id: "type",

@@ -359,6 +359,8 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       rows={rows}
       columns={columns}
       itemName={m.itemName}
+      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
+      count={false}
       search={{ label: m.search }}
       selectedId={null}
       onSelect={(row) => {
