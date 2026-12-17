@@ -269,12 +269,13 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   };
   const offers = matching.map(offerRow);
   const columns: TableColumn[] = [
+    // Place qui manque (D-660) : Description, puis État, puis Marketplace se masquent ; l'action reste collée à droite.
     { id: "name", label: m.name, width: 200 },
-    { id: "description", label: t.modules.catalog.description, grow: true },
+    { id: "description", label: t.modules.catalog.description, grow: true, priority: 3 },
     { id: "version", label: t.modules.dialogs.version, align: "end", width: 90 },
-    { id: "marketplace", label: v.market, width: 140 },
-    { id: "state", label: t.modules.accounts.status, width: 150 },
-    { id: "action", label: v.action, width: 150, required: true },
+    { id: "marketplace", label: v.market, width: 140, priority: 1 },
+    { id: "state", label: t.modules.accounts.status, width: 150, priority: 2 },
+    { id: "action", label: v.action, width: 150, required: true, pinned: "end" },
   ];
   const cell = (row: Offer, column: string): ReactNode => {
     if (column === "state") return row.badge ? <Badge tone={row.badge.tone}>{row.badge.label}</Badge> : null;
