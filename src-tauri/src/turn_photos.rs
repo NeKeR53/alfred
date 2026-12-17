@@ -1,11 +1,13 @@
 //! Photos de départ des tours de l’agent, sur le modèle de T3 Code (`CheckpointService`, `RunExecutionService`).
 //!
 //! La photo de fin du tour N sert de photo de départ au tour N+1 de la même conversation : seul le premier message
-//! (ou celui dont la photo précédente manque) prend une photo neuve. La photo de départ a un budget de 5 s
-//! (`BASELINE_CAPTURE_BUDGET_MS`), attente de la photo de fin précédente comprise : au-delà, le message part sans elle
-//! et le tour ne pourra pas être annulé. Après deux dépassements dans un espace (`BASELINE_TIMEOUTS_BEFORE_SKIP`),
-//! plus de photo de départ neuve ; une photo réussie, de départ ou de fin, remet le compte à zéro. Contrepartie, la
-//! même que T3 Code : une modification faite à la main entre deux messages compte dans le tour suivant.
+//! (ou celui dont la photo précédente manque) prend une photo neuve. Chaque photo attendue par un départ a un budget de
+//! 5 s (`BASELINE_CAPTURE_BUDGET_MS`), compté depuis le début de cette photo, comme T3 Code et OneApp : au-delà, le
+//! message part sans elle et le tour ne pourra pas être annulé. Après deux dépassements dans un espace
+//! (`BASELINE_TIMEOUTS_BEFORE_SKIP`), plus de photo de départ neuve ; toute photo finie sans dépassement, réussie ou en
+//! échec, de départ ou de fin, remet le compte à zéro (`timeouts_after`). Une photo de départ neuve qui a dépassé son
+//! budget ne compte plus : T3 Code l’interrompt. Contrepartie, la même que T3 Code : une modification faite à la main
+//! entre deux messages compte dans le tour suivant.
 //!
 //! Le budget vit ici, dans le cœur : l’interface n’a pas de minuterie (`tests/loadingContracts.test.ts`).
 
@@ -30,6 +32,8 @@ type Outcome = Option<Option<String>>;
 /// Photo de fin du dernier tour d’une conversation.
 struct End {
     space: PathBuf,
+    /// Début de la photo : le budget d’attente d’un départ part de là.
+    started: tokio::time::Instant,
     /// Tour qu’elle clôt : seul le tour qui le suit la reprend.
     turn: String,
     done: watch::Receiver<Outcome>,
@@ -48,15 +52,28 @@ fn photos() -> &'static Mutex<Photos> {
     PHOTOS.get_or_init(Default::default)
 }
 
-fn note_timeout(space: &Path) {
-    if let Ok(mut photos) = photos().lock() {
-        *photos.timeouts.entry(space.to_path_buf()).or_default() += 1;
+/// Fin d’une photo, pour le compte des dépassements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+    /// Finie sans dépassement, réussie ou en échec.
+    Finished,
+    /// Dépassement : un départ ne l’attend plus, ou elle a passé sa durée maximale.
+    TimedOut,
+}
+
+/// Compte des dépassements après une photo, comme T3 Code (`captureWorkspaceCheckpoint`) : un dépassement l’augmente,
+/// toute autre fin le remet à zéro.
+fn timeouts_after(timeouts: u32, ending: Ending) -> u32 {
+    match ending {
+        Ending::Finished => 0,
+        Ending::TimedOut => timeouts + 1,
     }
 }
 
-fn note_success(space: &Path) {
+fn note(space: &Path, ending: Ending) {
     if let Ok(mut photos) = photos().lock() {
-        photos.timeouts.remove(space);
+        let timeouts = photos.timeouts.entry(space.to_path_buf()).or_default();
+        *timeouts = timeouts_after(*timeouts, ending);
     }
 }
 
@@ -94,18 +111,18 @@ async fn start_with(
     budget: Duration,
     take: fn(&Path) -> AppResult<Option<String>>,
 ) -> Start {
-    let deadline = tokio::time::Instant::now() + budget;
     let reused = photos().lock().ok().and_then(|photos| {
         photos
             .ends
             .get(conversation)
             .filter(|end| end.space == space && previous == Some(end.turn.as_str()))
-            .map(|end| (end.done.clone(), end.late.clone()))
+            .map(|end| (end.started, end.done.clone(), end.late.clone()))
     });
     let mut waited = None;
-    if let Some((mut done, late)) = reused {
+    if let Some((started, mut done, late)) = reused {
         let began = Instant::now();
-        let outcome = tokio::time::timeout_at(deadline, async {
+        // Le budget part du début de la photo de fin : rien n’attend une photo qui l’a déjà épuisé.
+        let outcome = tokio::time::timeout_at(started + budget, async {
             done.wait_for(Option::is_some).await.map(|outcome| outcome.clone()).ok().flatten()
         })
         .await;
@@ -116,7 +133,7 @@ async fn start_with(
             Ok(_) => {}
             Err(_) => {
                 late.store(true, Ordering::SeqCst);
-                note_timeout(space);
+                note(space, Ending::TimedOut);
                 return Start::TimedOut { waited };
             }
         }
@@ -125,18 +142,24 @@ async fn start_with(
         return Start::Skipped;
     }
     let root = space.to_path_buf();
+    // Photo neuve : son propre budget, depuis son début, même après l’attente d’une photo de fin en échec.
+    let started = tokio::time::Instant::now();
     let photo = tokio::task::spawn_blocking(move || take(&root));
-    match tokio::time::timeout_at(deadline, photo).await {
+    match tokio::time::timeout_at(started + budget, photo).await {
         Ok(Ok(Ok(Some(tree)))) => {
-            note_success(space);
+            note(space, Ending::Finished);
             Start::Tree { tree, waited }
         }
         Ok(Ok(Ok(None))) => Start::NoGit,
-        Ok(Ok(Err(error))) => Start::Failed(error.message),
+        Ok(Ok(Err(error))) => {
+            note(space, Ending::Finished);
+            Start::Failed(error.message)
+        }
         Ok(Err(error)) => Start::Failed(error.to_string()),
-        // La photo continue sur son fil ; ce tour ne l’attend plus.
+        // La photo continue sur son fil, mais ne compte plus : ce tour ne l’attend plus, et sa fin ne remet pas le
+        // compte à zéro (T3 Code l’interrompt).
         Err(_) => {
-            note_timeout(space);
+            note(space, Ending::TimedOut);
             Start::TimedOut { waited }
         }
     }
@@ -157,7 +180,13 @@ async fn end_with(
     let (sender, done) = watch::channel(None);
     let late = Arc::new(AtomicBool::new(false));
     if let Ok(mut photos) = photos().lock() {
-        let end = End { space: space.to_path_buf(), turn: turn.to_string(), done, late: late.clone() };
+        let end = End {
+            space: space.to_path_buf(),
+            started: tokio::time::Instant::now(),
+            turn: turn.to_string(),
+            done,
+            late: late.clone(),
+        };
         photos.ends.insert(conversation.to_string(), end);
     }
     let root = space.to_path_buf();
@@ -166,9 +195,10 @@ async fn end_with(
         .map_err(|error| AppError::new(error.to_string()))
         .and_then(|result| result);
     let tree = result.as_ref().ok().cloned().flatten();
-    // Une photo réussie remet à zéro les dépassements de l’espace, comme T3 Code.
-    if tree.is_some() {
-        note_success(space);
+    // Une photo de fin finie, réussie ou en échec, remet à zéro les dépassements de l’espace, même si un départ ne l’a
+    // pas attendue : T3 Code ne l’interrompt jamais. Sans git, pas de photo, le compte ne change pas.
+    if !matches!(result, Ok(None)) {
+        note(space, Ending::Finished);
     }
     sender.send_replace(Some(tree));
     Ok((result?, late.load(Ordering::SeqCst)))
@@ -195,6 +225,20 @@ mod tests {
     fn slow(_: &Path) -> AppResult<Option<String>> {
         std::thread::sleep(Duration::from_millis(400));
         Ok(Some("lente".into()))
+    }
+
+    fn broken(_: &Path) -> AppResult<Option<String>> {
+        Err(AppError::new("photo en échec"))
+    }
+
+    fn broken_late(_: &Path) -> AppResult<Option<String>> {
+        std::thread::sleep(Duration::from_millis(200));
+        Err(AppError::new("photo en échec"))
+    }
+
+    fn medium(_: &Path) -> AppResult<Option<String>> {
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(Some("moyenne".into()))
     }
 
     /// Photos neuves prises, une par test : les tests tournent en parallèle.
@@ -254,6 +298,52 @@ mod tests {
         // Le tour suivant a pu écrire pendant la photo : elle le dit à son tour.
         let (tree, late) = ending.await.unwrap().unwrap();
         assert_eq!((tree.as_deref(), late), (Some("lente"), true));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn le_budget_part_du_debut_de_la_photo() {
+        // Photo de fin commencée avant le départ et qui a déjà épuisé son budget : le message part sans attendre.
+        let space = Path::new("/espace-budget-epuise");
+        let ending = tokio::spawn(async move { end_with(space, "b1", "t1", slow).await });
+        tokio::time::sleep(BUDGET + Duration::from_millis(70)).await;
+        let began = Instant::now();
+        let start = start_with(space, "b1", Some("t1"), BUDGET, fast).await;
+        assert!(matches!(start, Start::TimedOut { waited: Some(_) }), "{start:?}");
+        assert!(began.elapsed() < Duration::from_millis(30), "{:?}", began.elapsed());
+        ending.await.unwrap().unwrap();
+        // Photo de fin en échec au bout de 200 ms : la photo neuve qui la remplace a ses 300 ms à elle, comptées
+        // depuis son début et non depuis l’appel du départ.
+        let space = Path::new("/espace-budget-neuf");
+        let budget = Duration::from_millis(300);
+        let ending = tokio::spawn(async move { end_with(space, "b2", "t1", broken_late).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let start = start_with(space, "b2", Some("t1"), budget, medium).await;
+        assert!(matches!(start, Start::Tree { ref tree, waited: Some(_) } if tree == "moyenne"), "{start:?}");
+        assert!(ending.await.unwrap().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn une_photo_finie_sans_depassement_remet_le_compte_a_zero() {
+        let space = Path::new("/espace-compte");
+        assert_eq!(start_with(space, "k1", None, BUDGET, slow).await, Start::TimedOut { waited: None });
+        // Une photo de départ neuve en échec remet le compte à zéro : un seul dépassement ensuite ne suffit pas.
+        assert_eq!(start_with(space, "k2", None, BUDGET, broken).await, Start::Failed("photo en échec".into()));
+        assert_eq!(start_with(space, "k3", None, BUDGET, slow).await, Start::TimedOut { waited: None });
+        assert_eq!(
+            start_with(space, "k4", None, BUDGET, fast).await,
+            Start::Tree { tree: "neuve".into(), waited: None }
+        );
+        assert_eq!(start_with(space, "k5", None, BUDGET, slow).await, Start::TimedOut { waited: None });
+        assert_eq!(start_with(space, "k6", None, BUDGET, slow).await, Start::TimedOut { waited: None });
+        // Les photos lentes finissent en retard et réussies : elles ne remettent pas le compte à zéro.
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        assert_eq!(start_with(space, "k7", None, BUDGET, fast).await, Start::Skipped);
+        // Une photo de fin en échec le remet à zéro, comme T3 Code.
+        assert!(end_with(space, "k1", "t1", broken).await.is_err());
+        assert_eq!(
+            start_with(space, "k8", None, BUDGET, fast).await,
+            Start::Tree { tree: "neuve".into(), waited: None }
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
