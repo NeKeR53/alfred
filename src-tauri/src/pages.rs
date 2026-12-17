@@ -184,7 +184,7 @@ pub fn respond(state: &AppState, path: &str, prefix: &str, origin: &str) -> Page
 /// Clé qui ouvre le code d’un module à son cadre : signée par le secret du lancement, inconnue des pages.
 pub fn frame_key(state: &AppState, module: &str) -> String {
     let mac = crate::webhooks::hmac_sha256(&state.frame_secret, format!("cadre:{module}").as_bytes());
-    mac[..16].iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&mac[..16])
 }
 
 /// `pages.frameKey` : la coquille demande la clé du module d’un cadre qu’elle va créer.

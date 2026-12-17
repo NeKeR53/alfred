@@ -496,17 +496,14 @@ fn cache_file(data_dir: &Path, image_sha256: &str, backend: &VisionBackend) -> O
     if image_sha256.len() != 64 || !image_sha256.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
-    let model = to_hex(&sha2::Sha256::digest(format!("{}|{DESCRIBE_VERSION}", backend.id()))[..6]);
+    let model = crate::hex::encode(&sha2::Sha256::digest(format!("{}|{DESCRIBE_VERSION}", backend.id()))[..6]);
     Some(cache_dir(data_dir).join(format!("{}-{model}.json", image_sha256.to_ascii_lowercase())))
 }
 
-fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    to_hex(&sha2::Sha256::digest(bytes))
+    crate::hex::encode(&sha2::Sha256::digest(bytes))
 }
 
 /// Décrit une image, ou rend la description déjà faite par le même modèle. `sha256` : son empreinte, si on la

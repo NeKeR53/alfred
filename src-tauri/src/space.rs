@@ -1165,26 +1165,38 @@ pub struct PlacedPage {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Identifiant sûr pour un dossier et une URL : minuscules ASCII, chiffres et tirets.
-pub fn slug(text: &str) -> String {
+/// Le cœur des trois `slug` (ici, `folders`, `automations`) : chaque caractère gardé passe par `keep`, chaque suite
+/// d’autres caractères devient un seul tiret, jamais en tête. Le tiret final, la longueur et le repli restent à chacun.
+///
+/// Les trois ne sont pas fusionnés : leurs noms sont enregistrés sur le disque (dossiers de modules, de l’espace,
+/// automatisations) et ils diffèrent déjà. `slug` connaît plus d’accents (á, ã, í, ó, ú et les majuscules),
+/// `folders::slug` ne garde que 40 caractères, ne connaît que À, Â, É, È en majuscules et vérifie `valid_id` ;
+/// `automations::slug` met tout le texte en minuscules d’abord (« İ » devient « i » suivi d’un tiret) et garde 48
+/// caractères. Les replis diffèrent aussi : « element », « dossier », « automatisation ».
+pub(crate) fn dashed(characters: impl Iterator<Item = char>, keep: impl Fn(char) -> Option<char>) -> String {
     let mut slug = String::new();
-    for character in text.chars() {
-        let mapped = match character {
-            'a'..='z' | '0'..='9' => Some(character),
-            'A'..='Z' => Some(character.to_ascii_lowercase()),
-            'à' | 'â' | 'ä' | 'á' | 'ã' | 'À' | 'Â' | 'Ä' => Some('a'),
-            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some('e'),
-            'î' | 'ï' | 'í' | 'Î' | 'Ï' => Some('i'),
-            'ô' | 'ö' | 'ó' | 'Ô' | 'Ö' => Some('o'),
-            'ù' | 'û' | 'ü' | 'ú' | 'Ù' | 'Û' | 'Ü' => Some('u'),
-            'ç' | 'Ç' => Some('c'),
-            _ => None,
-        };
-        match mapped {
+    for character in characters {
+        match keep(character) {
             Some(character) => slug.push(character),
             None if !slug.is_empty() && !slug.ends_with('-') => slug.push('-'),
             None => {}
         }
     }
+    slug
+}
+
+pub fn slug(text: &str) -> String {
+    let slug = dashed(text.chars(), |character| match character {
+        'a'..='z' | '0'..='9' => Some(character),
+        'A'..='Z' => Some(character.to_ascii_lowercase()),
+        'à' | 'â' | 'ä' | 'á' | 'ã' | 'À' | 'Â' | 'Ä' => Some('a'),
+        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some('e'),
+        'î' | 'ï' | 'í' | 'Î' | 'Ï' => Some('i'),
+        'ô' | 'ö' | 'ó' | 'Ô' | 'Ö' => Some('o'),
+        'ù' | 'û' | 'ü' | 'ú' | 'Ù' | 'Û' | 'Ü' => Some('u'),
+        'ç' | 'Ç' => Some('c'),
+        _ => None,
+    });
     let slug = slug.trim_matches('-').to_string();
     if slug.is_empty() {
         "element".to_string()
@@ -2404,6 +2416,33 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Les trois `slug` (identifiants de module, de dossier, d’automatisation) donnent des noms déjà enregistrés sur
+    /// le disque : leurs sorties ne changent jamais. Chacune garde sa table d’accents, sa longueur et son repli.
+    #[test]
+    fn the_three_slugs_keep_their_outputs() {
+        let expected: [(&str, &str, &str, &str); 14] = [
+            ("Relance des impayés !", "relance-des-impayes", "relance-des-impayes", "relance-des-impayes"),
+            ("   ", "element", "dossier", "automatisation"),
+            ("Été 2026 — Rapport", "ete-2026-rapport", "ete-2026-rapport", "ete-2026-rapport"),
+            ("ÀÉÈÊËÎÏÔÖÙÛÜÇ", "aeeeeiioouuuc", "aee", "aeeeeiioouuuc"),
+            ("àâäáã éèêë îïí ôöó ùûüú ç", "aaaaa-eeee-iii-ooo-uuuu-c", "aaa-eeee-ii-oo-uuu-c", "aaa-eeee-ii-oo-uuu-c"),
+            ("Ñandú über Straße", "andu-uber-stra-e", "and-uber-stra-e", "and-uber-stra-e"),
+            ("--déjà--vu--", "deja-vu", "deja-vu", "deja-vu"),
+            ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ("Projet : Alpha/Beta_2", "projet-alpha-beta-2", "projet-alpha-beta-2", "projet-alpha-beta-2"),
+            ("İstanbul", "stanbul", "stanbul", "i-stanbul"),
+            ("日本語", "element", "dossier", "automatisation"),
+            ("x", "x", "x", "x"),
+            ("Suivi des congés de l’équipe commerciale 2026 (version longue)", "suivi-des-conges-de-l-equipe-commerciale-2026-version-longue", "suivi-des-conges-de-l-equipe-commerciale", "suivi-des-conges-de-l-equipe-commerciale-2026-ve"),
+            ("2026", "2026", "2026", "2026"),
+        ];
+        for (input, space, folder, automation) in expected {
+            assert_eq!(slug(input), space, "space::slug({input:?})");
+            assert_eq!(crate::folders::slug(input), folder, "folders::slug({input:?})");
+            assert_eq!(crate::automations::slug(input), automation, "automations::slug({input:?})");
+        }
+    }
 
     #[test]
     fn the_code_fingerprint_changes_only_with_the_module_files() {

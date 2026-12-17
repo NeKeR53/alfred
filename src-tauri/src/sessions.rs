@@ -159,7 +159,7 @@ fn pointed<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
 fn session_key(client: &Client, username: &str) -> String {
     let login = client.auth.login.as_ref().map(|login| login.path.as_str()).unwrap_or_default();
     let digest = Sha256::digest(format!("{}\n{login}\n{username}\n{:?}", client.base_url, client.params));
-    digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&digest[..12])
 }
 
 fn missing(client: &Client) -> AppError {

@@ -95,7 +95,7 @@ pub struct Report {
 
 fn digest(text: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes()).iter().take(10).map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&Sha256::digest(text.as_bytes())[..10])
 }
 
 fn strings(value: &Value) -> Vec<String> {

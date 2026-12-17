@@ -95,7 +95,7 @@ pub fn altered_files(module_dir: &Path) -> Vec<String> {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&Sha256::digest(bytes))
 }
 
 fn valid_package(name: &str) -> bool {

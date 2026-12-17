@@ -133,10 +133,10 @@ pub fn plain(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Identifiant d’un dossier tiré de son nom : minuscules, chiffres et tirets.
-fn slug(label: &str) -> String {
-    let mut slug = String::new();
-    for c in label.chars() {
+/// Identifiant d’un dossier tiré de son nom : minuscules, chiffres et tirets. Ses sorties sont enregistrées : voir
+/// `space::dashed` pour ce qui le distingue des deux autres `slug`.
+pub(crate) fn slug(label: &str) -> String {
+    let slug = crate::space::dashed(label.chars(), |c| {
         let c = match c {
             'à' | 'â' | 'ä' | 'À' | 'Â' => 'a',
             'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' => 'e',
@@ -146,12 +146,8 @@ fn slug(label: &str) -> String {
             'ç' => 'c',
             c => c.to_ascii_lowercase(),
         };
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            slug.push(c);
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
+        (c.is_ascii_lowercase() || c.is_ascii_digit()).then_some(c)
+    });
     let slug: String = slug.trim_end_matches('-').chars().take(40).collect();
     let slug = slug.trim_end_matches('-').to_string();
     if slug.is_empty() || !crate::space::valid_id(&slug) {

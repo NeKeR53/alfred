@@ -632,7 +632,7 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::hex::encode(&hasher.finalize()))
 }
 
 /// Le client HTTP d’un téléchargement depuis un miroir : le jeton ne part qu’à l’hôte de la source.
@@ -869,7 +869,7 @@ async fn fetch_file(
     }
     out.flush().await.map_err(io)?;
     drop(out);
-    let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest: String = crate::hex::encode(&hasher.finalize());
     if let Some(expected) = &expected_sha {
         if digest != *expected {
             crate::best_effort::remove_file_async(&partial).await;
@@ -1104,7 +1104,7 @@ mod tests {
 
     fn sha(bytes: &[u8]) -> String {
         use sha2::{Digest, Sha256};
-        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+        crate::hex::encode(&Sha256::digest(bytes))
     }
 
     #[derive(Clone)]

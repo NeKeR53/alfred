@@ -51,12 +51,9 @@ fn space_key(space: &Space) -> String {
     space.root.to_string_lossy().to_string()
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 fn generate_secret() -> String {
-    hex(&rand::random::<[u8; 32]>())
+    crate::hex::encode(&rand::random::<[u8; 32]>())
 }
 
 fn read_secret(state: &AppState, space: &str, hook: &str) -> AppResult<Option<String>> {
@@ -162,7 +159,7 @@ pub(crate) fn verified(secret: &str, headers: &HeaderMap, query: &[(String, Stri
     for (_, value) in query.iter().filter(|(name, _)| name == "secret") {
         ok |= same(value.as_bytes(), expected);
     }
-    let signature = hex(&hmac_sha256(expected, body));
+    let signature = crate::hex::encode(&hmac_sha256(expected, body));
     for name in ["x-hub-signature-256", "x-alfred-signature"] {
         if let Some(value) = header(headers, name) {
             let value = value.strip_prefix("sha256=").unwrap_or(value).to_ascii_lowercase();
@@ -526,7 +523,7 @@ mod tests {
 
         // Chaque forme de preuve est acceptée.
         let body = r#"{"montant":42}"#;
-        let signature = hex(&hmac_sha256(secret.as_bytes(), body.as_bytes()));
+        let signature = crate::hex::encode(&hmac_sha256(secret.as_bytes(), body.as_bytes()));
         let requests = [
             http.post(&url).header("X-Alfred-Secret", &secret),
             http.post(&url).header("Authorization", format!("Bearer {secret}")),
@@ -608,13 +605,13 @@ mod tests {
     fn hmac_matches_the_rfc_4231_vector() {
         let key = [0x0b; 20];
         assert_eq!(
-            hex(&hmac_sha256(&key, b"Hi There")),
+            crate::hex::encode(&hmac_sha256(&key, b"Hi There")),
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
         );
         // Clé plus longue qu’un bloc (cas 6 de la RFC).
         let long = [0xaa; 131];
         assert_eq!(
-            hex(&hmac_sha256(&long, b"Test Using Larger Than Block-Size Key - Hash Key First")),
+            crate::hex::encode(&hmac_sha256(&long, b"Test Using Larger Than Block-Size Key - Hash Key First")),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
     }

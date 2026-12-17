@@ -49,7 +49,7 @@ pub fn key(
 ) -> String {
     use sha2::{Digest, Sha256};
     let material = serde_json::json!([module, client_fingerprint, method, path, sorted(query), sorted(headers)]).to_string();
-    Sha256::digest(material.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&Sha256::digest(material.as_bytes()))
 }
 
 /// Réponse gardée et encore valable, marquée `cached` avec son âge.

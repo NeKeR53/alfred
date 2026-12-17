@@ -848,7 +848,7 @@ fn fingerprint(space: &Space, reference: &str) -> String {
         Ok(bytes) => hasher.update(&bytes),
         Err(_) => hasher.update(b"absent"),
     }
-    hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&hasher.finalize())
 }
 
 /// État d’un script gardé : `toValidate` ou `accepted` ; `None` pour une fonction ordinaire.

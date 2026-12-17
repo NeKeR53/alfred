@@ -103,7 +103,7 @@ fn update_link(state: &AppState, space: &Space, module: &str, change: impl FnOnc
 
 fn clone_dir(state: &AppState, space: &Space, module: &str) -> PathBuf {
     let digest: String =
-        Sha256::digest(link_key(space, module).as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+        crate::hex::encode(&Sha256::digest(link_key(space, module).as_bytes())[..8]);
     state.data_dir.join("team-sync").join(digest)
 }
 
@@ -147,14 +147,14 @@ fn to_sql(value: &Value) -> SqlValue {
 
 fn digest(row: &Map<String, Value>) -> String {
     // `serde_json::Map` est trié par clé : la même ligne donne toujours la même empreinte.
-    Sha256::digest(Value::Object(row.clone()).to_string().as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&Sha256::digest(Value::Object(row.clone()).to_string().as_bytes()))
 }
 
 /// Nom de fichier sûr et stable pour une clé de ligne, quelle qu’elle soit.
 fn file_name(key: &str) -> String {
     let readable: String =
         key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
-    let hash: String = Sha256::digest(key.as_bytes()).iter().take(6).map(|byte| format!("{byte:02x}")).collect();
+    let hash: String = crate::hex::encode(&Sha256::digest(key.as_bytes())[..6]);
     format!("{readable}-{hash}.json")
 }
 

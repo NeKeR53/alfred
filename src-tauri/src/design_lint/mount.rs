@@ -235,13 +235,7 @@ impl Files<'_> {
     }
 
     fn resolve(&mut self, from: &Path, specifier: &str) -> Option<(PathBuf, std::rc::Rc<Facts>)> {
-        let base = super::rows::normalize(&from.parent()?.join(specifier));
-        let mut candidates = vec![base.clone()];
-        for extension in ["tsx", "ts", "jsx", "js"] {
-            candidates.push(super::rows::with_appended_extension(&base, extension));
-            candidates.push(base.join(format!("index.{extension}")));
-        }
-        candidates.into_iter().find_map(|path| self.facts(&path).map(|facts| (path, facts)))
+        super::rows::import_candidates(from, specifier)?.into_iter().find_map(|path| self.facts(&path).map(|facts| (path, facts)))
     }
 
     /// Fonctions d’Alfred appelées, de proche en proche, par `calls` lu dans `file`.

@@ -379,7 +379,7 @@ fn code_hash(space: &Space, reference: &str) -> String {
         Ok(bytes) => hasher.update(&bytes),
         Err(_) => hasher.update(b"absent"),
     }
-    hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&hasher.finalize())
 }
 
 impl Automation {
@@ -542,13 +542,13 @@ fn record_run(state: &AppState, space: &str, id: &str, status: &str, error: Opti
 }
 
 fn generate_secret() -> String {
-    rand::random::<[u8; 32]>().iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&rand::random::<[u8; 32]>())
 }
 
-/// Identifiant tiré du nom : minuscules sans accents, chiffres et tirets.
-fn slug(name: &str) -> String {
-    let mut out = String::new();
-    for c in name.to_lowercase().chars() {
+/// Identifiant tiré du nom : minuscules sans accents, chiffres et tirets. Ses sorties sont enregistrées : voir
+/// `space::dashed` pour ce qui le distingue des deux autres `slug`.
+pub(crate) fn slug(name: &str) -> String {
+    let out = crate::space::dashed(name.to_lowercase().chars(), |c| {
         let c = match c {
             'à' | 'â' | 'ä' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',
@@ -558,12 +558,8 @@ fn slug(name: &str) -> String {
             'ç' => 'c',
             other => other,
         };
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-    }
+        c.is_ascii_alphanumeric().then_some(c)
+    });
     let out = out.trim_end_matches('-').chars().take(48).collect::<String>();
     if out.is_empty() {
         "automatisation".into()
@@ -1056,7 +1052,7 @@ async fn run_agent(
     max_minutes: u32,
     event: Value,
 ) -> (AppResult<Value>, Option<String>) {
-    let suffix: String = rand::random::<[u8; 8]>().iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix: String = crate::hex::encode(&rand::random::<[u8; 8]>());
     let conversation = format!("auto-{suffix}");
     // Dossier de travail et base d’Alfred : hors du fil asynchrone.
     let prepared = crate::blocking::run(|| -> AppResult<std::path::PathBuf> {
@@ -1103,7 +1099,7 @@ async fn run_page_agent(
     max_minutes: u32,
     event: Value,
 ) -> (AppResult<Value>, Option<String>) {
-    let suffix: String = rand::random::<[u8; 8]>().iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix: String = crate::hex::encode(&rand::random::<[u8; 8]>());
     let conversation = format!("auto-{suffix}");
     // Base d’Alfred et manifeste du module : hors du fil asynchrone.
     let prepared = crate::blocking::run(|| -> AppResult<crate::agent_pages::AutomationPage> {

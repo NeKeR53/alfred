@@ -237,7 +237,7 @@ fn fingerprint(decl: &PythonDecl, base: Option<&Path>) -> String {
     let base = if version.is_none() { base.map(|path| path.to_string_lossy().to_string()) } else { None };
     let canonical = json!({ "format": FORMAT, "requirements": requirements, "version": version, "base": base });
     let digest = Sha256::digest(canonical.to_string().as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&digest)
 }
 
 struct Paths {

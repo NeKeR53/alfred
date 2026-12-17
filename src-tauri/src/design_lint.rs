@@ -1120,6 +1120,18 @@ fn panel_root_problem(body: &[Statement], socle: &BTreeMap<String, String>) -> O
 mod tests {
     use super::*;
 
+    /// Un fichier passe avant le dossier du même nom, comme pour le protocole des pages (`pages.rs`).
+    #[test]
+    fn an_import_tries_files_before_a_folder_index() {
+        let from = std::path::Path::new("/m/pages/page.tsx");
+        let candidates = rows::import_candidates(from, "../lib/etats.jobs").unwrap();
+        let names: Vec<String> = candidates.iter().map(|path| path.to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(names[..3], ["/m/lib/etats.jobs", "/m/lib/etats.jobs.tsx", "/m/lib/etats.jobs.ts"]);
+        let file = names.iter().position(|name| name == "/m/lib/etats.jobs.js").unwrap();
+        let index = names.iter().position(|name| name == "/m/lib/etats.jobs/index.tsx").unwrap();
+        assert!(file < index, "{names:?}");
+    }
+
     fn messages(source: &str) -> Vec<String> {
         lint(source, Placement::Page).into_iter().map(|found| format!("{}: {}", found.line.unwrap_or(0), found.message)).collect()
     }

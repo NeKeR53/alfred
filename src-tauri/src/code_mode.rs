@@ -86,7 +86,7 @@ impl Drop for Registered {
 /// Clé qui ouvre le code d’une exécution à son cadre : signée par le secret du lancement, inconnue des pages.
 pub fn frame_key(state: &AppState) -> String {
     let mac = crate::webhooks::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
-    mac[..16].iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&mac[..16])
 }
 
 /// Code transpilé d’une exécution en cours, servi au cadre par `pages.rs`.

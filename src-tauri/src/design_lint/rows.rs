@@ -311,6 +311,18 @@ pub(crate) fn with_appended_extension(base: &Path, extension: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Fichiers qu’un import relatif peut désigner, dans l’ordre où on les essaie : le chemin tel quel, puis avec chaque
+/// extension, puis l’index d’un dossier. Un fichier passe avant un dossier, comme pour le protocole des pages
+/// (`pages.rs`), TypeScript et Vite ; `.tsx` avant `.ts`, comme `pages.rs`.
+pub(super) fn import_candidates(from: &Path, specifier: &str) -> Option<Vec<PathBuf>> {
+    const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
+    let base = normalize(&from.parent()?.join(specifier));
+    let mut candidates = vec![base.clone()];
+    candidates.extend(EXTENSIONS.map(|extension| with_appended_extension(&base, extension)));
+    candidates.extend(EXTENSIONS.map(|extension| base.join(format!("index.{extension}"))));
+    Some(candidates)
+}
+
 pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -345,15 +357,7 @@ impl<'r> Sources<'r> {
 
     /// Fichier visé par un import relatif : chemin exact, puis avec une extension, puis `index`.
     fn resolve(&self, from: &Path, specifier: &str) -> Option<(PathBuf, Rc<Facts>)> {
-        let base = normalize(&from.parent()?.join(specifier));
-        let mut candidates = vec![base.clone()];
-        for extension in ["tsx", "ts", "jsx", "js"] {
-            candidates.push(with_appended_extension(&base, extension));
-        }
-        for extension in ["tsx", "ts", "jsx", "js"] {
-            candidates.push(base.join(format!("index.{extension}")));
-        }
-        candidates.into_iter().find_map(|path| self.facts(&path).map(|facts| (path, facts)))
+        import_candidates(from, specifier)?.into_iter().find_map(|path| self.facts(&path).map(|facts| (path, facts)))
     }
 
     /// Le champ de saisie de socle-ui que rend `name` (directement ou par ce qu’il rend), s’il y en a un.

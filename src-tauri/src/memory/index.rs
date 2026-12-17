@@ -111,7 +111,7 @@ fn save_json(path: &Path, value: &impl Serialize) -> AppResult<()> {
 }
 
 fn hash(content: &[u8]) -> String {
-    Sha256::digest(content).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+    crate::hex::encode(&Sha256::digest(content)[..12])
 }
 
 fn modified(meta: &fs::Metadata) -> u64 {

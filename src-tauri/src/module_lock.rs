@@ -134,9 +134,6 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 /// Empreinte de chaque fichier : chemin relatif → hachage.
 pub type Digests = BTreeMap<String, String>;
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 /// Un fichier texte (sans octet nul) compte avec des fins de ligne LF : le même module donne la même empreinte sous
 /// Windows et sous macOS.
@@ -158,7 +155,7 @@ fn normalized(bytes: &[u8]) -> Cow<'_, [u8]> {
 }
 
 pub fn digest(bytes: &[u8]) -> String {
-    hex(&Sha256::digest(normalized(bytes)))
+    crate::hex::encode(&Sha256::digest(normalized(bytes)))
 }
 
 /// Fichiers d’un dossier de module, triés ; les liens symboliques et `SKIPPED` sont ignorés, comme à la copie.
@@ -204,7 +201,7 @@ pub fn fingerprint(digests: &Digests) -> String {
         hasher.update(digest.as_bytes());
         hasher.update(b"\n");
     }
-    format!("sha256:{}", hex(&hasher.finalize()))
+    format!("sha256:{}", crate::hex::encode(&hasher.finalize()))
 }
 
 pub fn dir_fingerprint(dir: &Path) -> String {

@@ -306,7 +306,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     file.flush().await?;
     file.sync_all().await?;
     drop(file);
-    let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest: String = crate::hex::encode(&hasher.finalize());
     match incoming {
         Some(incoming) => {
             let info = crate::blocking::run(|| incoming.finish(size, digest))?;
@@ -895,7 +895,7 @@ mod tests {
         assert_eq!(bytes.len(), expected.len());
         assert!(bytes == expected, "contenu intact, secret masqué");
         assert!(!bytes.windows(TOKEN.len()).any(|window| window == TOKEN.as_bytes()));
-        let digest: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest: String = crate::hex::encode(&Sha256::digest(&bytes));
         assert_eq!(info.sha256, digest);
         assert_eq!(info.size, bytes.len() as u64);
 
@@ -1183,7 +1183,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"ID3-episode-complet");
         assert!(path.starts_with(temporary_dir(&state.space().unwrap())), "{}", path.display());
         assert_eq!((temporary["name"].clone(), temporary["mime"].clone(), temporary["size"].clone()), (json!("episode"), json!("audio/mpeg"), json!(19)));
-        let digest: String = Sha256::digest(b"ID3-episode-complet").iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest: String = crate::hex::encode(&Sha256::digest(b"ID3-episode-complet"));
         assert_eq!(temporary["sha256"], json!(digest));
         let headers = seen.lock().unwrap().last().cloned().unwrap();
         assert!(headers.get("authorization").is_none() && headers.get("x-client").is_none(), "{headers:?}");

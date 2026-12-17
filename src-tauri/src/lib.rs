@@ -43,6 +43,7 @@ mod functions;
 mod git;
 mod i18n;
 mod git_network;
+mod hex;
 mod jobs;
 mod kept_scripts;
 mod libraries;
