@@ -4,12 +4,12 @@
  * parcours tient dans un budget d’appels. Un budget ne se relève pas.
  */
 import "./support/dom";
-import { act, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
-import { resetCreatorStatus } from "../src/features/modules/page/creatorStatus";
+import { resetCreatorStatus, useCreatorStatus } from "../src/features/modules/page/creatorStatus";
 import { useModulesPage } from "../src/features/modules/page/open";
 import { resetModules, useModules } from "../src/features/modules/store";
 import { statesStore } from "../src/features/states/store";
@@ -182,18 +182,22 @@ it("tableau de bord du créateur : git, tests et check muets, une ligne par modu
   render(<App />);
   await findNavigation();
   await user.click(await footer().findByRole("row", { name: "Création" }));
-  // Les lignes viennent de la fiche des modules : elles n’attendent ni git ni les tests. Jamais de cartes.
+  // Les lignes viennent de l’espace et de la fiche des modules : elles n’attendent ni git ni les tests.
   const table = await screen.findByRole("grid", { name: "Modules développés ici" });
-  const suivi = await within(table).findByRole("row", { name: "Suivi" });
-  expect(within(table).getByRole("row", { name: "Notes" })).toBeVisible();
-  // Les états en attente le disent, sans valeur inventée.
-  expect(within(suivi).getByText("Lecture de l’état git")).toBeVisible();
-  // Une seule lecture git pour tous les modules, pas une par ligne.
-  expect(backend.calls.filter((call) => call.command === "modules.creatorStatus")).toHaveLength(1);
-  // check muet : la ligne le dit en cours, la page répond toujours.
-  fireEvent.contextMenu(within(suivi).getAllByRole("gridcell")[0] as HTMLElement);
-  await user.click(await screen.findByRole("menuitem", { name: "Lancer check" }));
-  expect(await within(suivi).findByText(/check en cours/)).toBeVisible();
+  const suivi = await within(table).findByRole("row", { name: /^Suivi/ });
+  expect(within(table).getByRole("row", { name: /^Notes/ })).toBeVisible();
+  // Le tableau ne lit pas git : seule la page d’un module le fait, en une lecture pour tous les modules.
+  expect(backend.calls.filter((call) => call.command === "modules.creatorStatus")).toHaveLength(0);
+  await user.click(within(suivi).getAllByRole("gridcell")[0] as HTMLElement);
+  expect(await screen.findByRole("heading", { level: 1, name: "Suivi" })).toBeVisible();
+  await waitFor(() => expect(backend.calls.filter((call) => call.command === "modules.creatorStatus")).toHaveLength(1));
+  // check muet : le bouton le dit en cours, la page répond toujours.
+  // Les actions du module viennent avec la fiche des modules, lue en arrière-plan.
+  await user.click(await screen.findByRole("button", { name: "Plus d'actions" }, { timeout: 3000 }));
+  await user.click(await screen.findByRole("menuitem", { name: "Vérifier le module" }));
+  // Le « … » attend la fin de check : il montre son chargement, et Alfred garde la vérification en cours.
+  expect(await screen.findByRole("button", { name: "Plus d'actions Chargement…" })).toBeVisible();
+  expect(useCreatorStatus.getState().checks.suivi?.running).toBe(true);
   // La page répond : Réglages > Extensions > Modules s’ouvre, check toujours en cours.
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   await user.click(await screen.findByRole("button", { name: "Modules" }));

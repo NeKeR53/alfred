@@ -64,6 +64,7 @@ mod module_semantic;
 mod modules_overview;
 mod creator_access;
 mod creator_status;
+mod module_features;
 mod agent_pages;
 mod conversation_views;
 mod agent_tools;

@@ -5,6 +5,7 @@ import { agentSettings } from "./de/agentSettings";
 import { aiModels } from "./de/aiModels";
 import { automations } from "./de/automations";
 import { clients } from "./de/clients";
+import { creation } from "./de/creation";
 import { functions } from "./de/functions";
 import { jobs } from "./de/jobs";
 import { journal } from "./de/journal";
@@ -843,6 +844,7 @@ export const de: AlfredMessages = {
   clients,
   skills,
   functions,
+  creation,
   vault,
   teamSync,
   updates,

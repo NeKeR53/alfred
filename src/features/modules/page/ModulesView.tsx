@@ -1,23 +1,18 @@
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useShell } from "../../../shell/store";
-import { readCreatorStatus } from "./creatorStatus";
-import { useModulesDetail, useModulesPage } from "./open";
+import { useModulesPage } from "./open";
 
-/** Donne la fiche au panneau de détail de la coquille ; la retire quand la vue part. */
-function useDetail(detail: ReactNode) {
-  useLayoutEffect(() => {
-    useModulesDetail.setState({ detail });
-  }, [detail]);
-  useLayoutEffect(() => () => useModulesDetail.setState({ detail: null }), []);
-}
-
-const ModuleDetail = lazy(() => import("./ModuleDetail"));
 const DashboardTab = lazy(() => import("./DashboardTab"));
+const ModulePage = lazy(() => import("./creation/ModulePage"));
 
-/** Fiche du module choisi, au panneau de détail de la page Création. */
-function ModuleFiche() {
+/**
+ * Contenu de la page Création : le tableau des modules faits ici, ou la page de création du module ouvert, à sa place
+ * (retour « Modules »). Rien ne va au panneau de détail. Les rubriques d’usage (modules installés, marketplaces,
+ * skills, comptes) sont dans Réglages > Extensions (`PluginsSettings`).
+ */
+export default function ModulesView() {
   const opened = useModulesPage((state) => state.opened);
-  // Un module retiré de l’espace quitte le choix : son panneau se ferme.
+  // Un module retiré de l’espace ferme sa page : le tableau revient.
   const gone = useShell(
     (state) =>
       opened !== null &&
@@ -28,31 +23,7 @@ function ModuleFiche() {
   useEffect(() => {
     if (gone) useModulesPage.setState({ opened: null });
   }, [gone]);
-  useDetail(
-    opened ? (
-      <Suspense fallback={null}>
-        <ModuleDetail key={opened} moduleId={opened} />
-      </Suspense>
-    ) : null,
-  );
-  return null;
-}
-
-/**
- * Contenu de la page Création : le tableau de bord des modules faits ici. Les rubriques d’usage (modules installés,
- * marketplaces, skills, comptes) sont dans Réglages > Extensions (`PluginsSettings`).
- */
-export default function ModulesView() {
-  // L’état git et les tests se lisent dès l’ouverture, pendant que le tableau de bord se charge : il s’affiche avec.
-  useEffect(() => {
-    void readCreatorStatus();
-  }, []);
   return (
-    <>
-      <Suspense fallback={null}>
-        <DashboardTab />
-      </Suspense>
-      <ModuleFiche />
-    </>
+    <Suspense fallback={null}>{opened ? <ModulePage key={opened} moduleId={opened} /> : <DashboardTab />}</Suspense>
   );
 }

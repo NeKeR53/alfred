@@ -11,6 +11,7 @@ import { agentSettings } from "./fr/agentSettings";
 import { aiModels } from "./fr/aiModels";
 import { automations } from "./fr/automations";
 import { clients } from "./fr/clients";
+import { creation } from "./fr/creation";
 import { functions } from "./fr/functions";
 import { jobs } from "./fr/jobs";
 import { journal } from "./fr/journal";
@@ -840,6 +841,7 @@ export const fr = {
   clients,
   skills,
   functions,
+  creation,
   vault,
   teamSync,
   updates,

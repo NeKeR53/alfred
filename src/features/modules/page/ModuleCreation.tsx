@@ -1,164 +1,28 @@
 /**
- * Rubriques de création d’un module, pour qui le fabrique : ses pages, ses fonctions (avec leur provenance, leur
- * vérification, et les fonctions de son skill qu’il n’a pas reçues), son activité (ce qu’il lance de lui-même, et ses
- * réglages : `ModuleActivity`), ses skills, ses données d’exemple, sa version. Elles vont en sections au panneau de
- * détail du module (`ModuleDetail`). L’usage (modèle, comptes, dossiers, mise en route) reste dans Réglages → Modules.
- * Rien ici n’écrit dans le dossier d’un skill : le donner à l’agent ou non est un réglage d’Alfred.
+ * Morceaux de la création d’un module, partagés : l’agent qu’il impose (page de création, `creation/ModulePage`) et
+ * sa rubrique Version (politique de mise à jour d’un module installé, publications d’un module fait ici), reprise par
+ * la fenêtre d’un module installé. Rien ici n’écrit dans le dossier d’un skill.
  */
-import { Activity, BookOpen, Bot, Database, FileText, FunctionSquare, RefreshCw, Sparkles, Tag } from "lucide-react";
-import { useEffect } from "react";
-import type { Action, Setting, SettingsCategory, SettingsSection } from "socle-ui";
-import { type AlfredMessages, messages, useT } from "../../../i18n";
+import { RefreshCw } from "lucide-react";
+import type { SettingsSection } from "socle-ui";
+import { messages, useT } from "../../../i18n";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
 import type { Provider } from "../../agent/harness/types";
 import { type ImposedAgent, setImposedAgent } from "../../agent/moduleAgent";
 import type { ModelChoice } from "../../agent/panel/agentPreferences";
 import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
-import { useSkills } from "../../skills/store";
 import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { errorMessage } from "../api";
-import { moduleActions, type SkillFunctionEntry, useModules } from "../store";
-import { useModuleActivitySections } from "./ModuleActivity";
-import { useModuleContent } from "./ModuleSettings";
-import { openModules } from "./open";
+import { moduleActions, useModules } from "../store";
 
 const icon = { size: 16, "aria-hidden": true } as const;
-
-/**
- * Fonctions du skill que le module n’a pas reçues, avec la raison du cœur. Les scripts que rien ne décrit ne sont pas
- * là : le cœur en fait des fonctions lui-même (`skill_modules::infer_functions`).
- */
-export function skillLeftovers(
-  t: AlfredMessages,
-  skill: { name: string; functions?: SkillFunctionEntry[] },
-): SettingsSection | null {
-  const c = t.modules.creation;
-  const refused = (skill.functions ?? []).filter((entry) => entry.state === "refused");
-  if (refused.length === 0) return null;
-  return {
-    id: "skill-leftovers",
-    title: c.leftovers(skill.name),
-    description: c.leftoversHint,
-    settings: refused.map((entry) => ({
-      id: `skill-function:${entry.id}`,
-      type: "item" as const,
-      label: entry.id,
-      description: entry.reason,
-      code: entry.file,
-      tags: [{ label: c.refused, tone: "warning" as const }],
-    })),
-  };
-}
-
-/** Le skill du module (donné à l’agent ou non), puis les autres skills que l’agent de ses pages suit. */
-function useSkillsSection(moduleId: string): SettingsSection {
-  const t = useT();
-  const m = t.modules.settings;
-  const c = t.modules.creation;
-  const entry = useModules((state) => state.overview?.find((candidate) => candidate.module === moduleId));
-  const skill = entry?.skill;
-  const others = (entry?.skills ?? []).filter((name) => name !== skill?.name);
-  const skills = useSkills((state) => state.list);
-  useEffect(() => {
-    if ((skill || others.length) && !useSkills.getState().list) void useSkills.getState().load();
-  }, [skill, others.length]);
-  const delivered = skill ? skills?.space.find((candidate) => candidate.name === skill.name) : undefined;
-  const open = (name: string): Action => ({
-    id: "open",
-    label: m.openSkill,
-    icon: <BookOpen {...icon} />,
-    onPress: () => openModules({ tab: "skills", entry: `space:${name}` }),
-  });
-  const rows: Setting[] = [
-    ...(skill
-      ? [
-          {
-            id: "skill",
-            type: "item" as const,
-            label: m.skill(skill.name),
-            description: [c.mainSkillHint, skill.source ? m.skillSource(skill.source) : null, ...skill.problems]
-              .filter(Boolean)
-              .join(" "),
-            tags: skill.problems.length ? [{ label: m.skillToCheck, tone: "warning" as const }] : [],
-            actions: [open(skill.name)],
-          },
-          // Donner le skill à l’agent ou le lui retirer : un oui / non, donc un interrupteur (D-454).
-          ...(delivered
-            ? [
-                {
-                  id: "skill:active",
-                  type: "switch" as const,
-                  label: m.skillActive,
-                  value: delivered.active,
-                  onChange: (active: boolean) => useSkills.getState().setActive(delivered.name, active),
-                },
-              ]
-            : []),
-        ]
-      : []),
-    ...others.map((name) => ({
-      id: `skills:${name}`,
-      type: "item" as const,
-      label: m.skill(name),
-      actions: [open(name)],
-    })),
-  ];
-  return { id: "skills", emptyMessage: c.noSkill, settings: rows };
-}
-
-/** Rubriques de la vue Création, avec leurs sections ; l’édition d’un compte prend la rubrique Pages. */
-export function useCreationCategories(module: ModuleSummary): SettingsCategory[] {
-  const t = useT();
-  const c = t.modules.creation;
-  const content = useModuleContent(module.id);
-  const skills = useSkillsSection(module.id);
-  const skill = useModules((state) => state.overview?.find((candidate) => candidate.module === module.id)?.skill);
-  // La fiche des modules (skill et ses fonctions) se lit en fond si personne ne l’a encore lue.
-  useEffect(() => {
-    if (!useModules.getState().overview) void useModules.getState().reload();
-  }, []);
-  const of = (test: (id: string) => boolean) => content.creation.filter((section) => test(section.id));
-  const pages = content.editing ?? of((id) => id === "pages");
-  const leftovers = skill ? skillLeftovers(t, skill) : null;
-  const functions = [...of((id) => id.startsWith("functions:")), ...(leftovers ? [leftovers] : [])];
-  const examples = of((id) => id === "examples");
-  const version = useVersionSections(module.id);
-  const agent = useImposedAgentSection(module);
-  const activity = useModuleActivitySections(module);
-  // Une section qui porte le nom de sa rubrique ne le répète pas.
-  const untitled = (sections: SettingsSection[], label: string) =>
-    sections.map((section) => (section.title === label ? { ...section, title: undefined } : section));
-  return [
-    {
-      id: "pages",
-      label: c.pages,
-      icon: <FileText {...icon} />,
-      sections: pages.length ? untitled(pages, c.pages) : [{ id: "pages", emptyMessage: c.noPage }],
-    },
-    {
-      id: "functions",
-      label: c.functions,
-      icon: <FunctionSquare {...icon} />,
-      sections: functions.length ? untitled(functions, c.functions) : [{ id: "functions", emptyMessage: c.noFunction }],
-    },
-    { id: "activity", label: c.activity.title, icon: <Activity {...icon} />, sections: activity },
-    { id: "skills", label: c.skills, icon: <Sparkles {...icon} />, sections: [skills] },
-    ...(examples.length
-      ? [{ id: "examples", label: c.examples, icon: <Database {...icon} />, sections: examples }]
-      : []),
-    { id: "agent", label: t.modules.moduleAgent.title, icon: <Bot {...icon} />, sections: [agent] },
-    ...(version.length
-      ? [{ id: "version", label: t.modules.creator.version, icon: <Tag {...icon} />, sections: version }]
-      : []),
-  ];
-}
 
 /**
  * Rubrique Agent : ce que le créateur impose à l’agent du module, devant le choix de l’utilisateur. Harnais, modèle
  * et effort (mêmes menus que Réglages → Agent), puis l’autorisation ; l’autonomie totale ne s’impose pas.
  */
-function useImposedAgentSection(module: ModuleSummary): SettingsSection {
+export function useImposedAgentSection(module: ModuleSummary): SettingsSection {
   const t = useT();
   const a = t.modules.moduleAgent;
   const levels = t.agentSettings.autonomyLevels;

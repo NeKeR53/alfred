@@ -40,6 +40,8 @@ export interface FakeModule {
   functions: Array<{ id: string; description: string; tool?: boolean }>;
   /** Empreinte du code (`ModuleSummary.code`) : la changer recharge les pages du module. */
   code?: string;
+  /** Réponse de `modules.features` : fonctionnalités utilisées, avec leurs preuves. */
+  features?: Record<string, { manifest: string[]; files: string[] }>;
 }
 
 interface SpaceState {
@@ -907,6 +909,12 @@ export class FakeBackend {
       })),
       git: { repository: true, upstream: "origin/main", error: null },
     }),
+    // Fonctionnalités d’un module (`modules.features`) : celles que le faux module déclare, aucune sinon.
+    "modules.features": (args) => {
+      const module = (this.space?.modules ?? []).find((candidate) => candidate.id === args.module);
+      if (!module) throw new Error(`Module inconnu : ${String(args.module)}`);
+      return { features: module.features ?? {} };
+    },
     "modules.check": (args) => ({
       module: args.module,
       ok: true,
