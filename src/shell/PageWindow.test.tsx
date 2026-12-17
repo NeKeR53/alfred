@@ -146,6 +146,27 @@ it("dit qu’un espace illisible est une panne, pas une absence, et le relit sur
   expect(useShell.getState().startupError).toBeNull();
 });
 
+it("en panne, la barre du haut ne dit pas « introuvable » ni ne répète le titre de l’encart", async () => {
+  (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
+  useShell.setState({ snapshot: undefined, info: null, startupError: null });
+  coreAnswering(() => Promise.reject(new Error("Le cœur ne répond pas.")));
+  await useShell.getState().start();
+  render(<PageWindow reference="jira/tickets@acme" />);
+  expect(screen.getByRole("heading", { name: "Page" })).toBeInTheDocument();
+  expect(screen.queryByText("Page introuvable")).not.toBeInTheDocument();
+  expect(screen.getAllByText("L’espace de travail n’a pas pu être lu")).toHaveLength(1);
+});
+
+it("en panne avec l’espace déjà reçu, la page garde son nom", async () => {
+  (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
+  useShell.setState({ startupError: null });
+  coreAnswering(() => Promise.reject(new Error("Le cœur ne répond pas.")));
+  await useShell.getState().start();
+  render(<PageWindow reference="jira/tickets@acme" />);
+  expect(screen.getByRole("heading", { name: "Tickets" })).toBeInTheDocument();
+  expect(screen.queryByText("Page introuvable")).not.toBeInTheDocument();
+});
+
 it("garde l’espace déjà reçu quand sa relecture échoue", async () => {
   (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
   useShell.setState({ startupError: null });

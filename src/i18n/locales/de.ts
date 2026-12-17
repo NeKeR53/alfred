@@ -412,6 +412,7 @@ export const de: AlfredMessages = {
         "Diese Seite ist nicht mehr in der Navigation des geöffneten Arbeitsbereichs. Sie können dieses Fenster schließen.",
       noSpaceOpen: "Kein Arbeitsbereich ist geöffnet. Öffnen Sie einen im Hauptfenster von Alfred.",
       spaceNotRead: "Der Arbeitsbereich konnte nicht gelesen werden",
+      untitled: "Seite",
       content: "Inhalt",
       rightPanel: "Rechter Bereich",
       enlargeConversation: "Vergrößern Sie diesen Bereich, um sie anzuzeigen.",

@@ -52,7 +52,8 @@ export function PageWindow({
     }
   }, [reference]);
   const frame = useSectionFrame({
-    title: found?.page.title ?? t.shell.page.notFound,
+    // Une panne n’est pas une absence : sans la page, la barre dit « Page », l’encart dit la panne.
+    title: found?.page.title ?? (startupError ? t.shell.page.untitled : t.shell.page.notFound),
     sectionId: `fenêtre:${reference}`,
     // Masquée du menu ou non, la page est tout ce que montre sa fenêtre.
     pages: found ? [{ ...found.page, hidden: false }] : [],
