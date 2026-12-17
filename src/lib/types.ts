@@ -84,6 +84,8 @@ export interface SectionTemplate {
   iconUrl: string | null;
   color: string | null;
   pages: string[];
+  /** Le module la propose hors du menu : elle s’ouvre par Ctrl+K ou par un lien. */
+  hiddenByDefault?: boolean;
 }
 
 /** Onglet demandé à la création d’une page ou d’un onglet. */
@@ -289,7 +291,7 @@ export type Placement =
   | { kind: "conversation" };
 
 export type PlaceTarget =
-  | { kind: "menu"; label: string; icon?: string; color?: string }
+  | { kind: "menu"; label: string; icon?: string; color?: string; hiddenByDefault?: boolean }
   | { kind: "tab"; section: string }
   | { kind: "panel"; page: string; role?: PanelRole }
   | { kind: "settings" };

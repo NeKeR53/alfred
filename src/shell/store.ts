@@ -4,6 +4,7 @@ import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { onCoreCatchUp } from "./coreLag";
 import { type CreatorAccess, creationBlocked } from "./creatorAccess";
+import { isTabHidden } from "./navigationLayout";
 import { notify } from "./notifications";
 import { isSecondaryWindow, pageWindowReference } from "./pageWindowMode";
 
@@ -450,7 +451,7 @@ export const useShell = create<ShellState>((set, get) => ({
       if (view.kind !== "section" || state.activeTab[view.id]) return next;
       const first = state.snapshot?.sections
         .find((section) => section.id === view.id)
-        ?.pages.find((page) => !page.hidden);
+        ?.pages.find((page) => !isTabHidden(state.snapshot, page));
       return first ? { ...next, activeTab: { ...state.activeTab, [view.id]: first.reference } } : next;
     }),
   closeSettings: () => set((state) => (state.view.kind === "settings" ? { view: state.behind } : {})),

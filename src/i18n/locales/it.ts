@@ -613,6 +613,7 @@ export const it: AlfredMessages = {
     historyLabel: "Attività › Cronologia",
     historyDescription: "Registro di esecuzione",
     section: "Sezione",
+    offMenu: "Fuori dal menu",
     settingsItem: (label: string) => `Impostazioni › ${label}`,
     inputRequired: "Input richiesto",
     newConversation: "Nuova conversazione",

@@ -34,7 +34,10 @@ import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import type { ModuleSummary, Snapshot } from "../../lib/types";
 import { SectionIcon } from "../../shell/icons";
+import { applyLayoutChange } from "../../shell/navigationEditing";
+import { setSectionHidden } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
+import { useShortcutLabel } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { type ClientItem, type FailureReason, testClient, validateClient } from "../clients/api";
 import type { ClientsController } from "../clients/useClients";
@@ -197,6 +200,7 @@ export function SetupFlow({
   const [current, setCurrent] = useState<string>();
   const [sub, setSub] = useState<Sub>({ view: "choose" });
   const [drafts, setDrafts] = useState<PageDraft[]>();
+  const paletteKeys = useShortcutLabel("palette");
   const [applying, setApplying] = useState(false);
   /** Compte en cours de vérification (`client#instance`), et dernier échec de chaque compte. */
   const [checking, setChecking] = useState<string>();
@@ -558,10 +562,13 @@ export function SetupFlow({
   /** Enregistre les cartes au menu : retraits, noms, ajouts, chacun comme depuis la fiche du module. */
   async function applyPages() {
     if (!drafts || !snapshot) return;
-    const { remove, rename, add } = draftChanges(drafts, snapshot);
+    const { remove, hide, show, rename, add } = draftChanges(drafts, snapshot);
     setApplying(true);
     try {
       for (const entry of remove) await userPages.remove(entry);
+      // Un refus est déjà signalé et annulé : l’étape reste ouverte.
+      for (const entry of [...hide, ...show])
+        if (!(await applyLayoutChange((current) => setSectionHidden(current, entry, hide.includes(entry))))) return;
       for (const { entry, label } of rename) await userPages.configure(entry, { label });
       for (const page of add) await userPages.addPage(page.section, page.tabs, page.label);
       const fresh = useShell.getState().snapshot;
@@ -729,11 +736,13 @@ export function SetupFlow({
   };
 
   const entries = entriesOf(snapshot, setup.module);
+  const inMenu = entries.filter((entry) => !entry.hidden);
+  const offMenu = entries.filter((entry) => entry.hidden);
   const open = plans.filter((candidate) => !pageDone(candidate, snapshot, overview));
   const done = (
     <PageSection
       title={open.length === 0 ? t.allReady : t.almostReady}
-      description={entries.length === 0 ? t.noPageAdded(setup.name) : t.menuHere}
+      description={inMenu.length === 0 ? t.noPageAdded(setup.name) : t.menuHere}
     >
       <Stack>
         {open.length > 0 ? (
@@ -749,8 +758,11 @@ export function SetupFlow({
           </Alert>
         ) : null}
         {givenSkill ? <Text>{t.skillGiven(setup.name, givenSkill)}</Text> : null}
-        {entries.length > 0 ? (
-          <MenuPreview snapshot={snapshot} highlighted={new Set(entries.map((entry) => entry.id))} />
+        {inMenu.length > 0 ? (
+          <MenuPreview snapshot={snapshot} highlighted={new Set(inMenu.map((entry) => entry.id))} />
+        ) : null}
+        {offMenu.length > 0 ? (
+          <Text>{t.offMenuPages(offMenu.map((entry) => entry.label).join(", "), paletteKeys)}</Text>
         ) : null}
       </Stack>
     </PageSection>
@@ -767,7 +779,8 @@ export function SetupFlow({
       </Button>
     );
   } else if (shown === PAGES) {
-    const chosen = drafts?.filter((draft) => draft.checked).length ?? 0;
+    // Une page laissée hors du menu reste ouvrable : le module n’est pas « sans page ».
+    const chosen = drafts?.filter((draft) => draft.checked || draft.section.hiddenByDefault).length ?? 0;
     action = (
       <Button variant="primary" isPending={applying} onPress={() => void applyPages()}>
         {chosen === 0 ? t.continueWithout : t.continue}
@@ -868,6 +881,7 @@ function PagesChoice({
 }) {
   const [renaming, setRenaming] = useState<string>();
   const t = useT().setup.flow;
+  const paletteKeys = useShortcutLabel("palette");
   const update = (key: string, change: Partial<PageDraft>) =>
     onChange(drafts.map((draft) => (draft.key === key ? { ...draft, ...change } : draft)));
   /** Une page de plus pour le même modèle, cochée, avec un nom libre (« Jira 2 »). */
@@ -906,6 +920,7 @@ function PagesChoice({
             const description = [
               draft.templates[0]?.description,
               draft.templates.length > 1 ? t.tabs(draft.templates.map((item) => item.title).join(", ")) : "",
+              draft.section.hiddenByDefault ? t.offMenuHint(paletteKeys) : "",
             ]
               .filter(Boolean)
               .join(" · ");
@@ -963,7 +978,7 @@ function PagesChoice({
 /** Le menu de gauche tel qu’il sera, les pages du module marquées « Nouveau », avec leurs onglets. */
 function MenuPreview({ snapshot, highlighted }: { snapshot: Snapshot; highlighted: Set<string> }) {
   const t = useT().setup.flow;
-  const visible = snapshot.sections.filter((section) => !section.hidden || highlighted.has(section.id));
+  const visible = snapshot.sections.filter((section) => !section.hidden);
   return (
     <List
       label={t.menuPreview}

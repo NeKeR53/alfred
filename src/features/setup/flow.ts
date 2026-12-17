@@ -193,7 +193,10 @@ export interface PageDraft {
   checked: boolean;
 }
 
-/** Cartes de départ : les pages déjà au menu, et une carte décochée pour un modèle qui n’y est pas. */
+/**
+ * Cartes de départ : les pages déjà au menu, cochées ; décochées, celles qui en sont masquées (dont celles que le
+ * module propose hors du menu) et celles d’un modèle qui n’y est pas.
+ */
 export function initialDrafts(snapshot: Snapshot, module: string): PageDraft[] {
   const entries = entriesOf(snapshot, module);
   return sectionChoices(snapshot, module).flatMap(({ section, templates }): PageDraft[] => {
@@ -205,22 +208,32 @@ export function initialDrafts(snapshot: Snapshot, module: string): PageDraft[] {
       templates,
       entry: entry.id,
       label: entry.label,
-      checked: true,
+      checked: !entry.hidden,
     }));
   });
 }
 
-/** Ce que les cartes changent au menu : pages à retirer, à renommer et à ajouter. */
+/**
+ * Ce que les cartes changent au menu : pages à retirer, à masquer, à afficher, à renommer et à ajouter. Une page que le
+ * module propose hors du menu se masque au lieu de partir : elle reste ouvrable par Ctrl+K.
+ */
 export function draftChanges(drafts: PageDraft[], snapshot: Snapshot) {
   const remove: string[] = [];
+  const hide: string[] = [];
+  const show: string[] = [];
   const rename: Array<{ entry: string; label: string }> = [];
   const add: Array<{ section: string; label: string; tabs: Array<{ page: string }> }> = [];
   for (const draft of drafts) {
     const label = draft.label.trim();
     if (draft.entry) {
       const current = snapshot.sections.find((section) => section.id === draft.entry);
-      if (!draft.checked) remove.push(draft.entry);
-      else if (current && label && label !== current.label) rename.push({ entry: draft.entry, label });
+      if (!draft.checked) {
+        if (current?.hidden) continue;
+        (draft.section.hiddenByDefault ? hide : remove).push(draft.entry);
+        continue;
+      }
+      if (current?.hidden) show.push(draft.entry);
+      if (current && label && label !== current.label) rename.push({ entry: draft.entry, label });
     } else if (draft.checked) {
       add.push({
         section: draft.section.id,
@@ -229,7 +242,7 @@ export function draftChanges(drafts: PageDraft[], snapshot: Snapshot) {
       });
     }
   }
-  return { remove, rename, add };
+  return { remove, hide, show, rename, add };
 }
 
 /** Nom libre pour une autre page du même modèle : « Prefect 2 », « Prefect 3 »… */

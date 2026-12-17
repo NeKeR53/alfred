@@ -514,7 +514,7 @@ mod tests {
     fn a_migration_rewritten_after_it_ran_is_reported() {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
-        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None }, None).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         let migrations = space.module_dir("notes").join("migrations");
         std::fs::create_dir_all(&migrations).unwrap();
         let original = "CREATE TABLE notes_notes (id INTEGER PRIMARY KEY);\n";
@@ -540,7 +540,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
         space
-            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None }, None)
+            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let migrations = space.module_dir("suivi").join("migrations");
         std::fs::create_dir_all(&migrations).unwrap();
@@ -568,7 +568,7 @@ mod tests {
         let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
         for label in ["Suivi", "Notes"] {
             space
-                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
         }
         let migrations = space.module_dir("suivi").join("migrations");

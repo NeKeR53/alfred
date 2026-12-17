@@ -3504,7 +3504,7 @@ mod tests {
     /// Module local « suivi » avec une page et une fonction, comme l’agent l’aurait écrit.
     fn author_module(space: &Space) {
         let page = space
-            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None }, None)
+            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         fs::write(&page.file, PAGE).unwrap();
         let mut manifest = space.module("suivi").unwrap();
@@ -4163,7 +4163,7 @@ httpd.serve_forever()
         let (author, author_space) = desk(root.path(), "auteur");
         for label in ["CRM", "Devis"] {
             let page = author_space
-                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
             fs::write(&page.file, PAGE).unwrap();
         }
@@ -4243,7 +4243,7 @@ httpd.serve_forever()
         let remote = bare_remote(root.path());
         let (author, author_space) = desk(root.path(), "auteur");
         let page = author_space
-            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None }, None)
+            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         fs::write(&page.file, PAGE).unwrap();
         git::commit_all(&author_space.root, "CRM").unwrap();
@@ -4347,7 +4347,7 @@ httpd.serve_forever()
         let (author, author_space) = desk(root.path(), "auteur");
         for label in ["CRM", "Devis"] {
             let page = author_space
-                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
             fs::write(&page.file, PAGE).unwrap();
         }

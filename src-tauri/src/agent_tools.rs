@@ -492,7 +492,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             { "type": "object", "required": ["kind", "label"], "properties": {
                 "kind": { "const": "menu" }, "label": { "type": "string", "description": "Nom de la nouvelle entrée du menu de gauche." },
                 "icon": { "type": "string", "description": "Nom d’icône Lucide, minuscules et tirets (ex. list-checks)." },
-                "color": { "enum": ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] } } },
+                "color": { "enum": ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] },
+                "hiddenByDefault": { "type": "boolean", "description": "true : la page n’est pas dans le menu à l’installation ; elle s’ouvre par Ctrl+K, la fiche du module ou `shell.navigate`, et l’utilisateur l’affiche s’il la veut. Pour une page d’appoint, ou quand l’utilisateur la veut hors du menu ; jamais de toi-même pour la page qu’il vient de demander." } } },
             { "type": "object", "required": ["kind", "section"], "properties": {
                 "kind": { "const": "tab" }, "section": { "type": "string", "description": "Section existante, « module/section »." } } },
             { "type": "object", "required": ["kind", "page", "role"], "properties": {
@@ -843,7 +844,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "set_visibility",
-            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages → Modules ou Réglages → Ordre du menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
+            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par Ctrl+K (« Hors menu »), la fiche du module et `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages → Modules ou Réglages → Ordre du menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
             json!({
                 "target": { "type": "string", "description": "« module:<module> », « section:<module>/<section> » ou « page:<module>/<page> » ; ajouter « @<instance> » pour la copie d’une section par instance (« section:jira/principal@acme »)." },
                 "hidden": { "type": "boolean", "description": "true pour masquer, false pour réafficher." },
@@ -1663,6 +1664,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 label: title.clone(),
                 icon: icon.clone(),
                 color: None,
+                hidden_by_default: false,
             });
             let agent = match opt_arg::<Value>(args, "agent")? {
                 Some(agent) if matches!(target, PlaceTarget::Menu { .. } | PlaceTarget::Tab { .. }) => {
@@ -2784,7 +2786,7 @@ mod tests {
         let (state, _dir) = crate::clients::testing::test_state();
         let space = state.space().unwrap();
         let page = space
-            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None }, None)
+            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let mut installed = space.module(&page.module).unwrap();
         installed.origin = Some(crate::space::Origin { marketplace: "git@exemple:mp.git".into(), version: "1.0.0".into(), ..Default::default() });
@@ -2902,7 +2904,7 @@ mod tests {
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
         space
-            .place_page("Tickets", None, "", &PlaceTarget::Menu { label: "Jira".into(), icon: Some("list-checks".into()), color: None }, None)
+            .place_page("Tickets", None, "", &PlaceTarget::Menu { label: "Jira".into(), icon: Some("list-checks".into()), color: None, hidden_by_default: false }, None)
             .unwrap();
         let module = space.module("jira").unwrap();
         let section = format!("jira/{}", module.sections[0].id);
@@ -3008,7 +3010,7 @@ mod tests {
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
-        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Outils".into(), icon: None, color: None }, None).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Outils".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
 
         let declared = call(&state, "declare_function", json!({
             "module": "outils", "id": "saluer", "description": "Salue quelqu’un.", "runtime": "bash", "tool": true,
@@ -3156,7 +3158,7 @@ mod tests {
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
         for label in ["CRM", "Devis"] {
-            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None).unwrap();
+            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         }
         let mut devis = space.module("devis").unwrap();
         devis.requires = vec![crate::space::Requirement { module: "crm".into(), min_version: None }];
@@ -3184,7 +3186,7 @@ mod tests {
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
-        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None }, None).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         crate::git::commit_all(&space.root, "Module").unwrap();
 
         let listed = call(&state, "user_pages", json!({ "action": "list" })).await.unwrap();

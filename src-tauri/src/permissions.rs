@@ -208,7 +208,7 @@ mod tests {
         let space = state.space().unwrap();
         for label in ["Notes", "Banque"] {
             space
-                .place_page("Liste", None, "", &crate::space::PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &crate::space::PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
         }
         let root = space.root.to_string_lossy().to_string();

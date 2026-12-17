@@ -209,6 +209,9 @@ export const setup: typeof reference = {
     almostReady: "Casi listo",
     noPageAdded: (module: string) => `${module} no ha añadido ninguna página a su menú.`,
     menuHere: "Este es su menú, con sus nuevas páginas:",
+    offMenuPages: (pages: string, keys: string) =>
+      `Fuera del menú: ${pages}. Se abre con ${keys}; «Mostrar en el menú», en el «…» de la página, lo añade.`,
+    offMenuHint: (keys: string) => `Fuera del menú: se abre con ${keys}`,
     oneLeft: "Queda una cuenta por elegir",
     leftBefore: "Para ",
     leftAfter: ". Estas páginas se lo recordarán.",

@@ -79,6 +79,18 @@ pub struct SectionTemplate {
     pub color: Option<String>,
     /// Modèles rangés dans cette section, dans leur ordre de déclaration.
     pub pages: Vec<String>,
+    /// Le module la propose hors du menu (`hiddenByDefault`) : elle s’ouvre par Ctrl+K ou par un lien.
+    pub hidden_by_default: bool,
+}
+
+/// Menu calculé, à écrire dans `alfred.json` quand il diffère de celui du disque.
+#[derive(Debug, Clone)]
+pub struct PendingMenu {
+    pub menu: Vec<MenuPage>,
+    /// Modèles déjà proposés à l’utilisateur (`layout.menuTemplates`).
+    pub known: Vec<String>,
+    /// Sections qui viennent d’arriver et que leur module propose hors du menu.
+    pub hidden: Vec<String>,
 }
 
 /// Onglet demandé à la création d’une page ou d’un onglet.
@@ -140,6 +152,11 @@ pub fn split_account(value: &str) -> (Option<&str>, &str) {
 /// Référence déclarée, sans le suffixe d’une copie.
 pub fn base(reference: &str) -> &str {
     reference.split('@').next().unwrap_or(reference)
+}
+
+/// Masque une section dans le layout, comme le ferait l’utilisateur.
+pub(crate) fn hide_section(manifest: &mut SpaceManifest, id: &str) {
+    manifest.layout.overrides.entry(format!("section:{id}")).or_default().hidden = true;
 }
 
 fn suffix(reference: &str) -> Option<&str> {
@@ -211,12 +228,16 @@ impl Space {
     /// Menu à afficher : celui de l’utilisateur, complété des modèles qu’il n’a encore jamais vus (un module installé,
     /// une page ajoutée par l’agent ou par une mise à jour), chacun ajouté une fois. Un espace d’avant ce menu le
     /// reçoit d’après les règles d’alors (pages par compte, comptes en onglets), pour que rien ne bouge.
+    /// Une section que son module propose hors du menu (`hidden_by_default`) y entre masquée, cette fois-là seulement :
+    /// ensuite, le choix de l’utilisateur vaut seul, et une section déjà là ne disparaît pas à une mise à jour.
     pub(crate) fn effective_menu(
         &self,
         manifest: &SpaceManifest,
         declared: &[ResolvedSection],
+        hidden_by_default: &BTreeSet<String>,
         problems: &mut Vec<Problem>,
-    ) -> (Vec<MenuPage>, Vec<String>) {
+    ) -> PendingMenu {
+        let mut hidden = Vec::new();
         let (mut menu, mut known) = match &manifest.layout.menu {
             Some(menu) => (menu.clone(), manifest.layout.menu_templates.clone()),
             None => {
@@ -244,16 +265,17 @@ impl Space {
                 };
                 match menu.iter_mut().find(|entry| entry.section == section.id) {
                     Some(entry) => entry.tabs.push(tab),
-                    None => menu.push(MenuPage {
-                        id: unique(&section.id, None, &used),
-                        section: section.id.clone(),
-                        tabs: vec![tab],
-                        ..MenuPage::default()
-                    }),
+                    None => {
+                        let id = unique(&section.id, None, &used);
+                        if hidden_by_default.contains(&section.id) {
+                            hidden.push(id.clone());
+                        }
+                        menu.push(MenuPage { id, section: section.id.clone(), tabs: vec![tab], ..MenuPage::default() });
+                    }
                 }
             }
         }
-        (menu, known)
+        PendingMenu { menu, known, hidden }
     }
 
     /// Menu d’un espace d’avant : chaque entrée et chaque onglet que montraient les règles d’alors, avec leurs
@@ -365,7 +387,12 @@ impl Space {
             };
             let base_override = overrides.get(&format!("section:{}", entry.section));
             if entry.id != entry.section {
-                section.hidden = section.hidden || own.is_some_and(|o| o.hidden);
+                // Une copie suit la section déclarée, sauf si celle-ci a sa propre entrée : le masquage est alors celui
+                // de cette entrée, et une page ajoutée à côté d’elle s’affiche.
+                let module_hidden =
+                    overrides.get(&crate::space::module_key(&section.module)).is_some_and(|o| o.hidden);
+                let inherited = if menu.iter().any(|other| other.id == entry.section) { module_hidden } else { section.hidden };
+                section.hidden = inherited || own.is_some_and(|o| o.hidden);
                 section.color = own.and_then(|o| o.color.clone()).or(section.color);
                 section.instance_of = Some(entry.section.clone());
             }
@@ -523,10 +550,13 @@ impl Space {
     /// s’il a changé.
     pub fn persist_menu(&self) -> AppResult<bool> {
         let snapshot = self.snapshot()?;
-        let Some((menu, known)) = snapshot.pending_menu else { return Ok(false) };
+        let Some(pending) = snapshot.pending_menu else { return Ok(false) };
         let mut manifest = self.manifest()?;
-        manifest.layout.menu = Some(menu);
-        manifest.layout.menu_templates = known;
+        manifest.layout.menu = Some(pending.menu);
+        manifest.layout.menu_templates = pending.known;
+        for id in &pending.hidden {
+            hide_section(&mut manifest, id);
+        }
         self.write_manifest(&manifest)?;
         Ok(true)
     }
@@ -889,7 +919,10 @@ pub fn rewrite(manifest: &mut SpaceManifest, map: &dyn Fn(&str) -> String) {
 }
 
 /// Modèles de la vue : les pages déclarées en onglet d’une section, avec leurs besoins.
-pub fn templates(declared: &[ResolvedSection]) -> (Vec<PageTemplate>, Vec<SectionTemplate>) {
+pub fn templates(
+    declared: &[ResolvedSection],
+    hidden_by_default: &BTreeSet<String>,
+) -> (Vec<PageTemplate>, Vec<SectionTemplate>) {
     let mut pages = Vec::new();
     let mut sections = Vec::new();
     for section in declared {
@@ -913,6 +946,7 @@ pub fn templates(declared: &[ResolvedSection]) -> (Vec<PageTemplate>, Vec<Sectio
             icon_url: section.icon_url.clone(),
             color: section.color.clone(),
             pages: section.pages.iter().map(|page| page.reference.clone()).collect(),
+            hidden_by_default: hidden_by_default.contains(&section.id),
         });
     }
     (pages, sections)
@@ -968,7 +1002,7 @@ mod tests {
 
     /// Un module « jira » : Accueil commune, Tickets et Sprints pour chaque compte (`perInstance`).
     fn jira_module(space: &Space) {
-        let menu = PlaceTarget::Menu { label: "Jira".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Jira".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Accueil", None, "", &menu, None).unwrap();
         let tab = PlaceTarget::Tab { section: "jira/principal".into() };
         for title in ["Tickets", "Sprints"] {
@@ -986,7 +1020,7 @@ mod tests {
     /// Un module « prefect » : Accueil commune, Déploiements (avec son panneau Historique) et Files pour chaque
     /// compte, dans une section aux comptes en onglets.
     fn prefect_module(space: &Space, tabs: bool) {
-        let menu = PlaceTarget::Menu { label: "Prefect".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Prefect".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Accueil", None, "", &menu, None).unwrap();
         let tab = PlaceTarget::Tab { section: "prefect/principal".into() };
         for title in ["Déploiements", "Files"] {
@@ -1336,7 +1370,7 @@ mod tests {
         let space = state.space().unwrap();
         let equipe = remote().await;
         // Module A, Atlassian : le service bitbucket et son compte « Équipe ».
-        let menu = PlaceTarget::Menu { label: "Atlassian".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Atlassian".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Dépôts", None, "", &menu, None).unwrap();
         let mut atlassian = space.module("atlassian").unwrap();
         atlassian.clients.push(ClientNeed { id: "bitbucket".into(), label: "Bitbucket".into(), ..Default::default() });
@@ -1362,7 +1396,7 @@ mod tests {
         .await
         .unwrap();
         // Module B, Revues : il a besoin de Bitbucket, relié à un service à lui, sans compte.
-        let menu = PlaceTarget::Menu { label: "Revues".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Revues".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Revues", None, "", &menu, None).unwrap();
         let mut revues = space.module("revues").unwrap();
         revues.clients.push(ClientNeed { id: "bitbucket".into(), label: "Bitbucket".into(), ..Default::default() });
@@ -1493,7 +1527,7 @@ mod tests {
         assert!(!space.persist_menu().unwrap());
 
         // Un autre module : sa section devient une page.
-        let menu = PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Notes", None, "", &menu, None).unwrap();
         assert!(space.snapshot().unwrap().sections.iter().any(|section| section.id == "notes/principal"));
 
@@ -1524,6 +1558,54 @@ mod tests {
             manifest.layout.menu.unwrap().iter().flat_map(|entry| entry.tabs.clone()).filter(|tab| tab.page == "jira/tickets").collect();
         assert_eq!(tabs.len(), 1, "{tabs:?}");
         assert!(manifest.layout.menu_templates.contains(&"jira/tickets".to_string()));
+    }
+
+    /// `hiddenByDefault` : la section arrive hors du menu, s’affiche quand l’utilisateur le veut, et une page ajoutée à
+    /// côté d’elle est au menu. Posé après coup sur une section déjà là, il ne change rien.
+    #[tokio::test]
+    async fn a_section_hidden_by_default_enters_out_of_the_menu_once() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        space.persist_menu().unwrap();
+        let hidden = |space: &Space, id: &str| {
+            space.snapshot().unwrap().sections.iter().find(|section| section.id == id).map(|section| section.hidden)
+        };
+        let target = |label: &str, hidden_by_default| PlaceTarget::Menu {
+            label: label.into(),
+            icon: None,
+            color: None,
+            hidden_by_default,
+        };
+        space.place_page("Jira", None, "", &target("Jira", true), None).unwrap();
+        space.place_page("Notes", None, "", &target("Notes", false), None).unwrap();
+        // Dès la première vue, avant même d’être écrit ; le layout rendu à la coquille le dit aussi.
+        assert_eq!(hidden(&space, "jira/principal"), Some(true));
+        assert_eq!(hidden(&space, "notes/principal"), Some(false));
+        let snapshot = space.snapshot().unwrap();
+        assert!(snapshot.layout.overrides["section:jira/principal"].hidden);
+        assert!(snapshot.section_templates.iter().any(|section| section.id == "jira/principal" && section.hidden_by_default));
+
+        // Affichée sans que le menu ait été écrit avant : le choix de l’utilisateur tient.
+        assert!(space.set_visibility("section:jira/principal", false).unwrap().is_some());
+        assert_eq!(hidden(&space, "jira/principal"), Some(false));
+        assert!(!space.persist_menu().unwrap());
+        assert_eq!(hidden(&space, "jira/principal"), Some(false));
+
+        // Masquée de nouveau, une seconde page du même modèle s’affiche quand même.
+        space.set_visibility("section:jira/principal", true).unwrap();
+        let copy = space
+            .add_menu_page("jira/principal", vec![new_tab("jira/jira", None, None)], Some("Jira Bis".into()), None)
+            .unwrap();
+        assert_eq!((hidden(&space, "jira/principal"), hidden(&space, &copy)), (Some(true), Some(false)));
+        // Le module masqué les masque toutes.
+        space.set_visibility("module:jira", true).unwrap();
+        assert_eq!(hidden(&space, &copy), Some(true));
+
+        // Une mise à jour qui ajoute `hiddenByDefault` ne retire pas une page déjà au menu.
+        let mut module = space.module("notes").unwrap();
+        module.sections[0].hidden_by_default = true;
+        space.write_module(&module).unwrap();
+        assert_eq!(hidden(&space, "notes/principal"), Some(false));
     }
 
     /// La coquille renvoie le layout sans les pages de l’utilisateur : elles restent.

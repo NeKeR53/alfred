@@ -144,7 +144,7 @@ mod tests {
     use crate::space::PlaceTarget;
 
     fn projets(space: &Space) {
-        let menu = PlaceTarget::Menu { label: "Projets".into(), icon: None, color: None };
+        let menu = PlaceTarget::Menu { label: "Projets".into(), icon: None, color: None, hidden_by_default: false };
         space.place_page("Liste", None, "", &menu, None).unwrap();
         let tab = PlaceTarget::Tab { section: "projets/principal".into() };
         space.place_page("Projet", None, "", &tab, Some("projets")).unwrap();

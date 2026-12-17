@@ -212,6 +212,9 @@ export const setup: typeof reference = {
     almostReady: "Fast bereit",
     noPageAdded: (module: string) => `${module} hat Ihrem Menü keine Seite hinzugefügt.`,
     menuHere: "Hier ist Ihr Menü, mit seinen neuen Seiten:",
+    offMenuPages: (pages: string, keys: string) =>
+      `Nicht im Menü: ${pages}. Öffnen mit ${keys}; „Im Menü anzeigen“ im „…“ der Seite nimmt sie ins Menü auf.`,
+    offMenuHint: (keys: string) => `Nicht im Menü: öffnet sich mit ${keys}`,
     oneLeft: "Ein Konto ist noch zu wählen",
     leftBefore: "Für ",
     leftAfter: ". Diese Seiten erinnern Sie daran.",

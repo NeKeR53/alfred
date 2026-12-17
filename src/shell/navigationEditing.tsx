@@ -17,6 +17,7 @@ import {
   baseReference,
   findPage,
   findSection,
+  isTabHidden,
   type LayoutChange,
   movePage,
   pagesOf,
@@ -412,7 +413,7 @@ export function useNavigationEditor() {
     const copy = page.reference.includes("@");
     const targets = snapshot.sections.filter((candidate) => candidate.id !== section?.id);
     const order = pagesOf(snapshot, sectionId)
-      .filter((candidate) => !candidate.hidden)
+      .filter((candidate) => !isTabHidden(snapshot, candidate))
       .map((candidate) => candidate.reference);
     const index = order.indexOf(reference);
     const moveTab = (offset: -1 | 1) => {
@@ -437,7 +438,18 @@ export function useNavigationEditor() {
       })),
       ...(section && !copy ? [{ id: SETTINGS_SECTION, label: t.settings.title }] : []),
     ];
+    const tabHidden = isTabHidden(snapshot, page);
     return [
+      {
+        // Page ouverte hors du menu (Ctrl+K, lien, fiche du module) : l’y mettre, elle et sa section.
+        id: "page-show",
+        label: t.modules.userPages.show,
+        isHidden: !tabHidden && !section?.hidden,
+        onPress: () => {
+          if (section) void applyLayoutChange((state) => setSectionHidden(state, section.id, false));
+          if (tabHidden) void applyLayoutChange((state) => setPageHidden(state, page.reference, false));
+        },
+      },
       {
         id: "page-rename",
         label: text.renameTab,
@@ -497,7 +509,13 @@ export function useNavigationEditor() {
       {
         id: "page-hide",
         label: text.hideTab,
-        onPress: () => void applyLayoutChange((state) => setPageHidden(state, page.reference, true)),
+        isHidden: tabHidden,
+        onPress: () => {
+          // L’onglet masqué laisse la place à son voisin, au lieu de rester ouvert hors du menu.
+          const next = order.find((candidate) => candidate !== page.reference);
+          if (next) useShell.getState().setActiveTab(sectionId, next);
+          void applyLayoutChange((state) => setPageHidden(state, page.reference, true));
+        },
       },
       {
         id: "page-delete",

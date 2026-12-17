@@ -511,6 +511,72 @@ describe("sections par instance", () => {
   });
 });
 
+describe("page hors du menu", () => {
+  const withOverrides = (overrides: FullLayout["overrides"]) => {
+    const next = project(fixture(), { sections: [], tabs: {}, settings: [], overrides });
+    backend = next;
+    useShell.setState({ snapshot: next, view: { kind: "agent" }, activeTab: {} });
+  };
+
+  it("s’ouvre par un lien sans entrer au menu, puis s’y affiche depuis le « … » de la page", async () => {
+    const user = userEvent.setup();
+    withOverrides({ "section:suivi/principal": { hidden: true } });
+    renderShell();
+    expect(sidebarLabels()).toEqual(["Clients", "Compta"]);
+    act(() => useShell.getState().openPage("suivi/notes"));
+    // Ouverte avec ses onglets, comme depuis le menu, qui ne change pas.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Tâches", "Notes"]);
+    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+    expect(sidebarLabels()).toEqual(["Clients", "Compta"]);
+    const menu = await openPageMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Afficher dans le menu" }));
+    expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
+    await waitFor(() => expect(lastLayoutCall()?.layout.overrides).toEqual({}));
+    expect(within(await openPageMenu(user)).queryByRole("menuitem", { name: "Afficher dans le menu" })).toBeNull();
+  });
+
+  it("d’un module masqué : ses onglets s’affichent, et l’afficher ne ramène pas les autres pages du module", async () => {
+    const user = userEvent.setup();
+    const base = fixture();
+    base.sections.push(section("suivi/archives", "Archives", [page("suivi", "vieux", "Vieux")]));
+    backend = project(base, { sections: [], tabs: {}, settings: [], overrides: { "module:suivi": { hidden: true } } });
+    useShell.setState({ snapshot: backend, view: { kind: "agent" }, activeTab: {} });
+    renderShell();
+    act(() => useShell.getState().openPage("suivi/taches"));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Tâches", "Notes"]);
+    const menu = await openPageMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Afficher dans le menu" }));
+    expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
+    await waitFor(() =>
+      expect(lastLayoutCall()?.layout.overrides).toEqual({ "section:suivi/archives": { hidden: true } }),
+    );
+  });
+
+  it("onglet masqué : ouvert, il se ferme ; masqué pendant qu’il est affiché, son voisin prend la place", async () => {
+    const user = userEvent.setup();
+    withOverrides({ "page:suivi/notes": { hidden: true } });
+    useShell.setState({ view: { kind: "section", id: "suivi/principal" } });
+    renderShell();
+    expect(screen.queryByRole("tab", { name: "Notes" })).toBeNull();
+    act(() => useShell.getState().openPage("suivi/notes"));
+    expect(screen.getByRole("tab", { name: /Notes/ })).toHaveAttribute("aria-selected", "true");
+    const menu = await openPageMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Afficher dans le menu" }));
+    await waitFor(() => expect(lastLayoutCall()?.layout.overrides).toEqual({}));
+    await user.click(within(await openPageMenu(user)).getByRole("menuitem", { name: /Masquer l’onglet/ }));
+    expect(useShell.getState().activeTab["suivi/principal"]).toBe("suivi/taches");
+    expect(screen.queryByRole("tab", { name: /Notes/ })).toBeNull();
+  });
+
+  it("une copie ne suit plus la section déclarée quand celle-ci a sa propre entrée", () => {
+    const base = fixture();
+    base.sections.push(section("compta/principal@bis", "Compta Bis", [], { instanceOf: "compta/principal" }));
+    const overrides = { "section:compta/principal": { hidden: true } };
+    const projected = project(base, { sections: [], tabs: {}, settings: [], overrides });
+    expect(projected.sections.filter((s) => s.module === "compta").map((s) => s.hidden)).toEqual([true, false]);
+  });
+});
+
 describe("logo d’un service comme icône d’une entrée du menu", () => {
   const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
   const withLogo = (extra: Partial<ResolvedSection> = {}): Snapshot => {

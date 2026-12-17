@@ -612,6 +612,7 @@ export const es: AlfredMessages = {
     historyLabel: "Actividad › Historial",
     historyDescription: "Registro de ejecución",
     section: "Sección",
+    offMenu: "Fuera del menú",
     settingsItem: (label: string) => `Ajustes › ${label}`,
     inputRequired: "Entrada obligatoria",
     newConversation: "Nueva conversación",

@@ -650,6 +650,10 @@ pub struct SectionDecl {
     /// une seule entrée avec un onglet par compte (`"tabs"`).
     #[serde(skip_serializing_if = "InstancesAs::is_sections")]
     pub instances_as: InstancesAs,
+    /// La section n’entre pas d’office au menu : elle s’ouvre par Ctrl+K, un lien ou la fiche du module, et
+    /// l’utilisateur l’affiche s’il la veut. Ne vaut qu’à l’arrivée de la section dans l’espace (`effective_menu`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden_by_default: bool,
 }
 
 /// Affichage des comptes d’une section dont les pages sont pour chaque compte.
@@ -962,7 +966,7 @@ pub struct Snapshot {
     pub compatible_clients: BTreeMap<String, Vec<String>>,
     /// Menu calculé qui n’est pas encore sur le disque (espace d’avant, modèles nouveaux) : `persist_menu` l’écrit.
     #[serde(skip)]
-    pub pending_menu: Option<(Vec<crate::menu::MenuPage>, Vec<String>)>,
+    pub pending_menu: Option<crate::menu::PendingMenu>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1129,6 +1133,8 @@ pub enum PlaceTarget {
         icon: Option<String>,
         #[serde(default)]
         color: Option<String>,
+        #[serde(default, rename = "hiddenByDefault", skip_serializing_if = "std::ops::Not::not")]
+        hidden_by_default: bool,
     },
     Tab { section: String },
     Panel {
@@ -1463,7 +1469,7 @@ impl Space {
             return Err(AppError::new("La page doit avoir un titre."));
         }
         let (mut module, placement) = match target {
-            PlaceTarget::Menu { label, icon: section_icon, color } => {
+            PlaceTarget::Menu { label, icon: section_icon, color, hidden_by_default } => {
                 let label = if label.trim().is_empty() { title } else { label.trim() };
                 let section = |id: String| SectionDecl {
                     id,
@@ -1472,6 +1478,7 @@ impl Space {
                     color: color.clone(),
                     per_instance: None,
                     instances_as: InstancesAs::Sections,
+                    hidden_by_default: *hidden_by_default,
                 };
                 match module_hint {
                     // Une entrée du menu dans un module donné (celui d’un skill) : une section de plus, à lui.
@@ -1680,6 +1687,10 @@ impl Space {
             }
             _ => return Err(AppError::new(format!("Type de cible inconnu : « {kind} ». Attendu : module, section ou page."))),
         };
+        // Une section arrivée hors du menu (`hiddenByDefault`) peut n’être masquée que dans la vue : on l’écrit d’abord.
+        if kind != "module" {
+            self.persist_menu()?;
+        }
         let mut manifest = self.manifest()?;
         let entry = manifest.layout.overrides.entry(target.to_string()).or_default();
         if entry.hidden == hidden {
@@ -1955,7 +1966,7 @@ impl Space {
     }
 
     pub fn snapshot(&self) -> AppResult<Snapshot> {
-        let manifest = self.manifest()?;
+        let mut manifest = self.manifest()?;
         let mut problems = Vec::new();
         let mut modules = Vec::new();
         for id in self.module_ids() {
@@ -1992,8 +2003,12 @@ impl Space {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }
-        let module_hidden =
-            |module: &str| manifest.layout.overrides.get(&module_key(module)).is_some_and(|o| o.hidden);
+        let hidden_modules: BTreeSet<String> = modules
+            .iter()
+            .filter(|module| manifest.layout.overrides.get(&module_key(&module.id)).is_some_and(|o| o.hidden))
+            .map(|module| module.id.clone())
+            .collect();
+        let module_hidden = |module: &str| hidden_modules.contains(module);
         let page_override = |reference: &str| manifest.layout.overrides.get(&format!("page:{reference}"));
         let mut pages: Vec<(ResolvedPage, Placement)> = Vec::new();
         let libraries = |module: &str| crate::libraries::entries(&self.module_dir(module));
@@ -2130,7 +2145,14 @@ impl Space {
                 }
             }
         }
-        let (templates, section_templates) = crate::menu::templates(&sections);
+        let hidden_by_default: BTreeSet<String> = modules
+            .iter()
+            .flat_map(|module| {
+                let hidden = module.sections.iter().filter(|section| section.hidden_by_default);
+                hidden.map(|section| format!("{}/{}", module.id, section.id))
+            })
+            .collect();
+        let (templates, section_templates) = crate::menu::templates(&sections, &hidden_by_default);
         let mut compatible_clients = BTreeMap::new();
         for template in &templates {
             for need in &template.needs {
@@ -2140,9 +2162,18 @@ impl Space {
                 });
             }
         }
-        let (menu, known) = self.effective_menu(&manifest, &sections, &mut problems);
-        let pending_menu = (manifest.layout.menu.as_ref() != Some(&menu) || manifest.layout.menu_templates != known)
-            .then(|| (menu.clone(), known));
+        let pending = self.effective_menu(&manifest, &sections, &hidden_by_default, &mut problems);
+        // Une page qui arrive hors du menu : masquée dans la vue tout de suite, dans `alfred.json` avec le menu.
+        for id in &pending.hidden {
+            crate::menu::hide_section(&mut manifest, id);
+            if let Some(section) = sections.iter_mut().find(|section| &section.id == id) {
+                section.hidden = true;
+            }
+        }
+        let menu = pending.menu.clone();
+        let pending_menu = (manifest.layout.menu.as_ref() != Some(&menu)
+            || manifest.layout.menu_templates != pending.known)
+            .then_some(pending);
         let template_pages: Vec<ResolvedPage> =
             sections.iter().flat_map(|section| section.pages.iter().cloned()).collect();
         let elsewhere: BTreeSet<String> = pages.iter().map(|(page, _)| page.reference.clone()).collect();
@@ -2412,7 +2443,7 @@ mod tests {
                 "Tableau de bord",
                 None,
                 "",
-                &PlaceTarget::Menu { label: "Suivi".into(), icon: Some("list".into()), color: None },
+                &PlaceTarget::Menu { label: "Suivi".into(), icon: Some("list".into()), color: None, hidden_by_default: false },
                 None,
             )
             .unwrap();
@@ -2460,7 +2491,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
         for label in ["CRM", "Devis", "Boucle"] {
-            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None).unwrap();
+            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         }
         let require = |id: &str, requires: Vec<Requirement>| {
             let mut module = space.module(id).unwrap();

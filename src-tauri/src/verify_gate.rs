@@ -267,7 +267,7 @@ mod tests {
     fn une_page_modifiee_sans_verify_reussi_renvoie_l_agent_au_travail() {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
-        let placed = space.place_page("Factures", None, "", &crate::space::PlaceTarget::Menu { label: "Factures".into(), icon: None, color: None }, None).unwrap();
+        let placed = space.place_page("Factures", None, "", &crate::space::PlaceTarget::Menu { label: "Factures".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         let reference = placed.reference.clone();
         let (module, page) = reference.split_once('/').unwrap();
         write_page(&space, module, page, "export default function A() { return null; }\n");

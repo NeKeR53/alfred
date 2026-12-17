@@ -30,9 +30,10 @@ type Opened =
   | { kind: "updateAll" }
   | { kind: "publishMany" };
 
-/** Ouvre la première section du menu d’un module. */
+/** Ouvre la première section d’un module : celle du menu, sinon celle qui en est masquée. */
 function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (() => void) | undefined {
-  const section = snapshot?.sections.find((candidate) => candidate.module === module && !candidate.hidden);
+  const own = snapshot?.sections.filter((candidate) => candidate.module === module) ?? [];
+  const section = own.find((candidate) => !candidate.hidden) ?? own[0];
   if (!section) return undefined;
   return () => useShell.getState().setView({ kind: "section", id: section.id });
 }

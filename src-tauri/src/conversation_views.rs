@@ -258,7 +258,7 @@ mod tests {
     fn module_with_view(state: &Arc<AppState>) -> String {
         let space = state.space().unwrap();
         let page = space
-            .place_page("Présentations", None, "", &PlaceTarget::Menu { label: "Présentations".into(), icon: None, color: None }, None)
+            .place_page("Présentations", None, "", &PlaceTarget::Menu { label: "Présentations".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let view = space.place_page("Aperçu", None, "La présentation en cours.", &PlaceTarget::Conversation, Some(&page.module)).unwrap();
         assert!(view.reference.ends_with("/apercu"), "{}", view.reference);

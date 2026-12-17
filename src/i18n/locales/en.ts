@@ -606,6 +606,7 @@ export const en: AlfredMessages = {
     historyLabel: "Activity › History",
     historyDescription: "Execution log",
     section: "Section",
+    offMenu: "Not in the menu",
     settingsItem: (label: string) => `Settings › ${label}`,
     inputRequired: "Input required",
     newConversation: "New conversation",

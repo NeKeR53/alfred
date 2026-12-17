@@ -14,6 +14,7 @@ import type {
   SectionTemplate,
   Snapshot,
 } from "../../lib/types";
+import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
 import { renderWithSocle } from "../modules/settingsHarness";
@@ -557,6 +558,57 @@ it("choix des pages : chaque modèle coché une fois, une page décochée, une d
   expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
   // Pas de vocabulaire technique.
   expect(dialog.textContent).not.toMatch(/service|instance|panneau|besoin|client/i);
+});
+
+/** Jira proposée hors du menu par son module : masquée à l’arrivée, comme le fait `effective_menu`. */
+function jiraOffMenu() {
+  sectionTemplates.splice(
+    0,
+    sectionTemplates.length,
+    ...SECTION_TEMPLATES.map((item) => (item.id === "atlassian/jira" ? { ...item, hiddenByDefault: true } : item)),
+  );
+  setSnapshot(freshMenu().map((item) => (item.id === "atlassian/jira" ? { ...item, hidden: true } : item)));
+}
+
+it("une page proposée hors du menu est décochée, et le reste sans être retirée", async () => {
+  const user = userEvent.setup();
+  jiraOffMenu();
+  const dialog = await open("atlassian");
+  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
+  const jira = within(dialog).getByRole("checkbox", { name: choice("Jira") });
+  expect(jira).not.toBeChecked();
+  expect(dialog.textContent).toMatch(/Hors du menu : s’ouvre avec (Ctrl\+K|⌘K)/);
+  expect(within(dialog).getByRole("checkbox", { name: choice("Bitbucket") })).toBeChecked();
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  // Son compte se règle quand même : la page s’ouvre par Ctrl+K.
+  expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
+  expect(lastCall("space.menu.remove")).toBeUndefined();
+  expect(lastCall("space.updateLayout")).toBeUndefined();
+});
+
+it("cocher une page hors du menu l’y affiche ; la décocher ensuite la masque, sans la retirer", async () => {
+  const user = userEvent.setup();
+  jiraOffMenu();
+  const fallback = vi.mocked(invoke).getMockImplementation() as typeof invoke;
+  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+    if (command !== "space.updateLayout") return fallback(command, args);
+    calls.push({ command, args });
+    const snapshot = useShell.getState().snapshot as Snapshot;
+    return project(snapshot, (args as { layout: FullLayout }).layout);
+  });
+  const dialog = await open("atlassian");
+  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
+  await user.click(within(dialog).getByRole("checkbox", { name: choice("Jira") }));
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" });
+  const hidden = () => sections().find((item) => item.id === "atlassian/jira")?.hidden;
+  expect(hidden()).toBe(false);
+
+  await user.click(within(dialog).getByRole("button", { name: "Précédent" }));
+  await user.click(await within(dialog).findByRole("checkbox", { name: choice("Jira") }));
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await waitFor(() => expect(hidden()).toBe(true));
+  expect(lastCall("space.menu.remove")).toBeUndefined();
 });
 
 it("reprend un compte déjà connecté par un autre module, puis ajoute un onglet pour un second compte", async () => {

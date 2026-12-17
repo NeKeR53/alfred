@@ -13,7 +13,7 @@ import { type OpenedView, useOpenViews, viewKey } from "./openViews";
  *   montre sa barre du haut et sa sélection (`PageFrame`), chacun garde ses flux et ses objets Python ;
  * - l’ordre de rendu ne change jamais : déplacer un `<iframe>` dans le DOM le recharge. Seule la récence décide
  *   de qui part ;
- * - une page qui a quitté l’espace, masquée, ou un onglet fermé : son cadre est démonté ; changer d’espace les
+ * - une page qui a quitté l’espace, qu’on vient de masquer, ou un onglet fermé : son cadre est démonté ; changer d’espace les
  *   démonte tous.
  */
 export const KEPT_PAGES = 6;
@@ -39,7 +39,8 @@ export const emptyKept = (): KeptState => ({ space: null, pages: [], recency: []
 function refreshed(entry: KeptPage, snapshot: Snapshot | null | undefined): KeptPage | null {
   if (!snapshot) return null;
   const page = findPage(snapshot, entry.page.reference)?.page;
-  if (!page || page.hidden) return null;
+  // Masquée pendant qu’elle était gardée : démontée. Ouverte hors du menu (elle l’était déjà) : gardée comme une autre.
+  if (!page || (page.hidden && !entry.page.hidden)) return null;
   if (entry.view) {
     const open = useOpenViews.getState().views[entry.view.section] ?? [];
     if (!open.some((view) => viewKey(view) === entry.key)) return null;

@@ -624,6 +624,7 @@ export const fr = {
     historyLabel: "Activité › Historique",
     historyDescription: "Journal d’exécution",
     section: "Section",
+    offMenu: "Hors menu",
     settingsItem: (label: string) => `Réglages › ${label}`,
     inputRequired: "Entrée requise",
     newConversation: "Nouvelle conversation",

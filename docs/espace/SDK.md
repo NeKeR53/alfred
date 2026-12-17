@@ -1035,7 +1035,7 @@ export default function Dicter() {
 
 ```ts
 shell.notify(options: NotifyOptions): Promise<void>;   // section « Notifications » ci-dessous : actions, persistante
-shell.navigate(reference: string): Promise<void>;       // ouvre la page « module/page » (« module/page@suffixe » pour l’une de ses copies)
+shell.navigate(reference: string): Promise<void>;       // ouvre la page « module/page » (« module/page@suffixe » pour l’une de ses copies), même hors du menu
 shell.openWindow(reference?: string, options?: { params?: object; key?: string; title?: string }): Promise<void>;
 // ouvre la page (sans argument : celle-ci) seule dans sa fenêtre ; avec `params`, sur un élément précis
 views.open(options: { id: string; label: string; params?: object; page?: string }): Promise<void>;
