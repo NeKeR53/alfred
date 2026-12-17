@@ -39,8 +39,8 @@ import {
 import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
-import { openModuleSettings } from "../features/modules/page/open";
 import { useIsCreator } from "../features/profile/profile";
+import { openModuleSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { messages, useT } from "../i18n";
