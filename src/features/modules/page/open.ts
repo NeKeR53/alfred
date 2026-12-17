@@ -97,6 +97,13 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
   if (module) useModulesDetail.setState({ open: true });
 }
 
+/** Ouvre la page d’un module dans les Réglages, là où se règlent ses comptes : c’est son usage, pas sa création. */
+export function openModuleSettings(module: string) {
+  const shell = useShell.getState();
+  if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
+  shell.setActiveTab(SETTINGS_SECTION, `module:${module}`);
+}
+
 /** Oublie le module ouvert et le module proposé ouvert : leur fenêtre se ferme. */
 export function closeModule() {
   useModulesPage.setState({ opened: null, offer: null });

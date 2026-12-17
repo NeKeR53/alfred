@@ -416,9 +416,9 @@ describe("sections par instance", () => {
     expect(screen.getByText("En attente d’un compte")).toBeInTheDocument();
     expect(screen.getByText("Le client « Mail » n’a encore aucune instance.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
-    // La fiche du module Mail s’ouvre dans la page Modules.
-    expect(useShell.getState().view).toEqual({ kind: "modules" });
-    expect(useModulesPage.getState().opened).toBe("mail");
+    // La page du module Mail s’ouvre dans les Réglages : ses comptes s’y règlent.
+    expect(useShell.getState().view).toEqual({ kind: "settings" });
+    expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:mail");
   });
 
   it("sans compte, montre les pages communes d’une section et fait attendre seulement ses pages par compte", () => {

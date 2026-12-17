@@ -39,7 +39,7 @@ import {
 import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
-import { openModules } from "../features/modules/page/open";
+import { openModuleSettings } from "../features/modules/page/open";
 import { useIsCreator } from "../features/profile/profile";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
@@ -380,8 +380,8 @@ export function useSectionFrame({
       action={
         <Button
           variant="primary"
-          // Ouvre la fiche du module de la section, dans la page Modules : ses comptes s’y règlent.
-          onPress={() => openModules({ module: sectionId.split("/")[0] ?? "" })}
+          // Ouvre la page du module dans les Réglages : ses comptes s’y règlent.
+          onPress={() => openModuleSettings(sectionId.split("/")[0] ?? "")}
         >
           {t.shell.addAccount}
         </Button>
