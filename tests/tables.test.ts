@@ -1,6 +1,7 @@
 // Tous les tableaux d’Alfred suivent deux règles :
 // 1. ils touchent les bords de leur zone : `joined` sur la section qui les porte (`PageSection`, `DetailPage.Section`,
-//    D-666), ou `bodyPadding` sur la modale (D-638) ;
+//    D-666 ; section de `SettingsPage`, D-668), ou `bodyPadding` sur la modale (D-638). Une `ListPage` touche les bords
+//    sous la barre du haut (D-608) et dans une rubrique pleine de `SettingsPage` (D-669) ;
 // 2. toutes leurs colonnes se règlent, la première comprise. En largeur `fill`, socle-ui ne met la poignée de la
 //    première colonne que si une autre colonne est `grow` (Table, D-477, D-530) : sans elle, la première prend la
 //    place restante et ne se règle pas. `width="content"` règle aussi toutes les colonnes. `ListPage` met lui-même
@@ -16,27 +17,22 @@ const ROOT = process.cwd();
 
 /** Tableaux que socle-ui ne sait pas encore coller aux bords, par fichier, avec la raison. */
 const HORS_DESIGN: Record<string, string> = {
-  "src/features/access/AccessSettings.tsx":
-    "tableau dans le `content` d’une section de SettingsPage : la section n’a pas d’option `joined`",
-  "src/features/skills/SkillsSettings.tsx":
-    "tableaux dans le `content` de sections de SettingsPage : la section n’a pas d’option `joined`",
-  "src/features/space/BackupsSection.tsx":
-    "tableau dans le `content` d’une section de SettingsPage : la section n’a pas d’option `joined`",
-  "src/features/modules/page/ModulesTab.tsx":
-    "ListPage d’une rubrique pleine de SettingsPage : hors TopBarActionsProvider, ListPage garde une marge (D-608)",
-  "src/features/modules/page/CatalogTab.tsx":
-    "tableaux dans le `content` de sections de SettingsPage : la section n’a pas d’option `joined`",
-  "src/features/modules/page/SkillsTab.tsx":
-    "ListPage d’une rubrique pleine de SettingsPage : hors TopBarActionsProvider, ListPage garde une marge (D-608)",
-  "src/features/modules/page/AccountsTab.tsx":
-    "ListPage d’une rubrique pleine de SettingsPage : hors TopBarActionsProvider, ListPage garde une marge (D-608)",
   "src/features/modules/page/InstalledTab.tsx":
-    "ListPage sans appelant aujourd’hui (`useModulesTab`) ; hors TopBarActionsProvider, il garderait une marge (D-608)",
+    "ListPage sans appelant aujourd’hui (`useModulesTab`) : sa zone n’est pas connue ; dans une rubrique pleine, elle toucherait les bords (D-669)",
 };
 
-/** ListPage qui touchent les bords : sous le TopBarActionsProvider d’AppShell (D-608). */
-const LIST_PAGES_UNDER_TOP_BAR: Record<string, string> = {
+/**
+ * ListPage qui touchent les bords : sous le TopBarActionsProvider d’AppShell (D-608), ou dans une rubrique pleine de
+ * SettingsPage (D-669), où socle-ui l’accole d’office.
+ */
+const LIST_PAGES_AT_EDGE: Record<string, string> = {
   "src/features/modules/page/DashboardTab.tsx": "page Création, dessinée par AppShell sous TopBarActionsProvider",
+  "src/features/modules/page/ModulesTab.tsx":
+    "rubrique pleine Réglages > Modules (PluginsRubric, `content` de la rubrique)",
+  "src/features/modules/page/SkillsTab.tsx":
+    "rubrique pleine Réglages > Skills (PluginsRubric, `content` de la rubrique)",
+  "src/features/modules/page/AccountsTab.tsx":
+    "rubrique pleine Réglages > Comptes (PluginsRubric, `content` de la rubrique)",
 };
 
 function sources(dir: string): string[] {
@@ -142,9 +138,42 @@ function listPageResizes(file: ts.SourceFile, node: ts.JsxOpeningLikeElement): b
   });
 }
 
-/** La zone qui porte le tableau : la section ou la modale JSX la plus proche. */
-function edgeOf(node: ts.Node): "joined" | "padded" | "none" {
+type Edge = "joined" | "padded" | "none";
+
+/** Les endroits du fichier qui emploient un nom (`<MarketTable …>`, `{table}`), hors sa déclaration. */
+function usesOf(file: ts.SourceFile, name: ts.Identifier): ts.Identifier[] {
+  const found: ts.Identifier[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && node !== name && node.text === name.text) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+/**
+ * La zone qui porte le tableau : la section ou la modale JSX la plus proche, ou la section de SettingsPage dont il est
+ * le `content` (`joined`, D-668). Un tableau rangé dans une variable ou rendu par un composant du fichier suit ses
+ * emplois : il touche les bords si chacun d’eux les touche.
+ */
+function edgeOf(file: ts.SourceFile, node: ts.Node, depth = 0): Edge {
   for (let current = node.parent; current; current = current.parent) {
+    if (
+      ts.isPropertyAssignment(current) &&
+      current.name.getText() === "content" &&
+      ts.isObjectLiteralExpression(current.parent)
+    )
+      return property(current.parent, "joined")?.kind === ts.SyntaxKind.TrueKeyword ? "joined" : "padded";
+    if (
+      depth < 3 &&
+      (ts.isVariableDeclaration(current) || ts.isFunctionDeclaration(current)) &&
+      current.name &&
+      ts.isIdentifier(current.name)
+    ) {
+      const uses = usesOf(file, current.name).map((use) => edgeOf(file, use, depth + 1));
+      if (uses.length > 0)
+        return uses.every((edge) => edge === "joined") ? "joined" : uses.includes("padded") ? "padded" : "none";
+    }
     if (!ts.isJsxElement(current)) continue;
     const opening = current.openingElement;
     const name = tagName(opening);
@@ -164,7 +193,7 @@ interface Found {
   line: number;
   kind: "Table" | "ListPage";
   resizes: boolean | "unreadable";
-  edge: "joined" | "padded" | "none";
+  edge: Edge;
 }
 
 function tables(): Found[] {
@@ -181,7 +210,7 @@ function tables(): Found[] {
             line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1,
             kind,
             resizes: kind === "Table" ? tableResizes(file, node) : listPageResizes(file, node),
-            edge: kind === "Table" ? edgeOf(node) : name in LIST_PAGES_UNDER_TOP_BAR ? "joined" : "none",
+            edge: kind === "Table" ? edgeOf(file, node) : name in LIST_PAGES_AT_EDGE ? "joined" : "none",
           });
         }
       }
@@ -216,6 +245,6 @@ describe("tableaux d’Alfred", () => {
     const used = new Set(all.filter((table) => table.edge !== "joined").map((table) => table.file));
     expect(Object.keys(HORS_DESIGN).filter((file) => !used.has(file))).toEqual([]);
     const listPages = new Set(all.filter((table) => table.kind === "ListPage").map((table) => table.file));
-    expect(Object.keys(LIST_PAGES_UNDER_TOP_BAR).filter((file) => !listPages.has(file))).toEqual([]);
+    expect(Object.keys(LIST_PAGES_AT_EDGE).filter((file) => !listPages.has(file))).toEqual([]);
   });
 });

@@ -272,6 +272,8 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
           ]
         : []),
     ],
+    // Le tableau touche les bords de la rubrique ; les lignes de réglage et l’alerte gardent la marge (D-668).
+    joined: true,
     content: (
       <>
         {error ? (

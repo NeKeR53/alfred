@@ -89,6 +89,8 @@ export function useSkillsSections(): SettingsSection[] {
         },
       ],
       emptyMessage: failed ? t.unreadable(failure) : t.emptySpace,
+      // Les tableaux touchent les bords de la rubrique (D-668).
+      joined: true,
       content: space.length ? (
         <Table<SkillRow>
           label={t.spaceTable}
@@ -108,6 +110,7 @@ export function useSkillsSections(): SettingsSection[] {
       description: t.localDescription,
       isLoading: list === undefined && !failed,
       emptyMessage: failed ? t.localUnreadable : t.localEmpty,
+      joined: true,
       content: local.length ? (
         <Table<SkillRow>
           label={t.localTitle}

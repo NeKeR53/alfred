@@ -426,6 +426,8 @@ export function useCatalogSections(): SettingsSection[] {
       ],
       isLoading: moduleRows === undefined && listFailure === undefined,
       emptyMessage: m.noModuleMarket,
+      // Les tableaux touchent les bords de la rubrique ; l’alerte garde la marge (D-668).
+      joined: true,
       content: (
         <>
           {moduleRows === undefined && listFailure !== undefined
@@ -446,6 +448,7 @@ export function useCatalogSections(): SettingsSection[] {
       ],
       isLoading: !skillsKnown,
       emptyMessage: m.noSkillMarket,
+      joined: true,
       content:
         skillRows === undefined && skillsFailure !== undefined ? (
           failure(skillsFailure, () => void useApm.getState().loadMarketplaces(true))
