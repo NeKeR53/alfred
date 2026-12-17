@@ -4,7 +4,7 @@
  * seule, par sa fenêtre.
  */
 import { Link2, Pencil, PlugZap, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type Action,
   ListPage,
@@ -133,7 +133,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
   const selected = useModulesPage((state) => state.accounts);
   const [editing, setEditing] = useState<{ entry?: VaultEntry } | null>(null);
 
-  const rows = useMemo(() => (accounts ? accountRows(t, accounts) : undefined), [t, accounts]);
+  const rows = accounts ? accountRows(t, accounts) : undefined;
   const distinct = (values: string[]) => [...new Set(values)].sort().map((value) => ({ id: value, label: value }));
   const columns: ListPageColumn<Row>[] = [
     { id: "name", label: t.modules.marketplaces.name },

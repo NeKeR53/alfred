@@ -3,7 +3,7 @@
  * `space.updateLayout` (sans commit), retour en arrière si le backend refuse ; menus contextuels et dialogues de la coquille.
  */
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
 import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
@@ -297,25 +297,22 @@ export function useNavigationEditor() {
   const confirm = useConfirm();
   const openForm = useOpenForm();
 
-  const rename = useCallback(
-    (title: string, initial: string, apply: (value: string) => void) =>
-      void openForm({
-        title,
-        fields: [
-          {
-            name: "name",
-            label: text.name,
-            description: text.nameDescription,
-            autoComplete: "off",
-            maxLength: 120,
-          },
-        ],
-        initialValues: { name: initial },
-        submitLabel: text.rename,
-        onSubmit: (values) => apply(String(values.name ?? "")),
-      }),
-    [openForm, text],
-  );
+  const rename = (title: string, initial: string, apply: (value: string) => void) =>
+    void openForm({
+      title,
+      fields: [
+        {
+          name: "name",
+          label: text.name,
+          description: text.nameDescription,
+          autoComplete: "off",
+          maxLength: 120,
+        },
+      ],
+      initialValues: { name: initial },
+      submitLabel: text.rename,
+      onSubmit: (values) => apply(String(values.name ?? "")),
+    });
 
   const askDelete = async (reference: string) => {
     const current = useShell.getState().snapshot;

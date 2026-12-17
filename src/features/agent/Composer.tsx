@@ -1,5 +1,5 @@
 import { BookMarked, File, Folder, FolderOpen, Terminal } from "lucide-react";
-import { type ReactNode, startTransition, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type ReactNode, startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Alert,
@@ -152,19 +152,16 @@ function ModuleChoice({ conversation, disabled }: { conversation: Conversation; 
   const update = useAgents((state) => state.update);
   const modules = useShell((state) => state.snapshot?.modules);
   const views = useShell((state) => state.snapshot?.conversationViews);
-  const choices = useMemo(
-    () => [
-      { value: "", label: t.agent.views.noModule },
-      ...(modules ?? [])
-        .filter(
-          (module) =>
-            module.id === conversation.module ||
-            (!module.hidden && (views ?? []).some((view) => view.module === module.id)),
-        )
-        .map((module) => ({ value: module.id, label: module.name || module.id })),
-    ],
-    [modules, views, conversation.module, t],
-  );
+  const choices = [
+    { value: "", label: t.agent.views.noModule },
+    ...(modules ?? [])
+      .filter(
+        (module) =>
+          module.id === conversation.module ||
+          (!module.hidden && (views ?? []).some((view) => view.module === module.id)),
+      )
+      .map((module) => ({ value: module.id, label: module.name || module.id })),
+  ];
   if (!conversation.module && choices.length < 2) return null;
   return (
     <ChoicePicker

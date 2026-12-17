@@ -3,7 +3,7 @@
  * HTTP local, script, un état qui change) lance une action (des fonctions dans l’ordre, un script, ou une
  * conversation avec l’agent). Il s’ouvre en modale depuis la page Activité.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -19,6 +19,7 @@ import {
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
+import type { Snapshot } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import {
@@ -88,6 +89,49 @@ function parseInput(text: string): { value?: Record<string, unknown>; error?: st
  * Formulaire de création ou de modification, en modale. `preset` préremplit une création (nom et étapes). Après
  * l’enregistrement, le cœur émet `automations:changed` : le store relit, le formulaire ne relit rien.
  */
+/** Pages avec un agent : celles qui le déclarent dans module.json, et celles qui ont déjà placé une conversation. */
+function agentPagesOf(
+  snapshot: Snapshot | null | undefined,
+  conversations: ConversationChoice[] | undefined,
+  pageRef: string | null,
+) {
+  const titles = new Map<string, string>();
+  for (const section of snapshot?.sections ?? [])
+    for (const page of section.pages) if (page.agent) titles.set(page.reference, page.title);
+  for (const choice of conversations ?? [])
+    if (choice.origin?.agent && !titles.has(choice.origin.reference))
+      titles.set(choice.origin.reference, choice.origin.title);
+  if (pageRef && !titles.has(pageRef)) titles.set(pageRef, pageRef);
+  return [...titles].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Documents de la page qui ont une conversation, le plus récent d’abord (la liste vient triée du cœur). */
+function pageDocumentsOf(
+  conversations: ConversationChoice[] | undefined,
+  pageRef: string | null,
+  action: AutomationAction | undefined,
+  documentId: string,
+) {
+  const found = new Map<string, string>();
+  for (const choice of conversations ?? [])
+    if (choice.origin?.agent && choice.origin.reference === pageRef && choice.origin.document)
+      if (!found.has(choice.origin.document.id)) found.set(choice.origin.document.id, choice.origin.document.title);
+  const saved = action?.kind === "agent" ? action.page?.document : undefined;
+  if (saved && saved.id === documentId && !found.has(saved.id)) found.set(saved.id, saved.title ?? saved.id);
+  return [...found].map(([id, label]) => ({ id, label }));
+}
+
+/** Fonctions proposées pour une étape, par module. */
+function functionSections(functions: AutomationFunction[]) {
+  const byModule = new Map<string, { title: string; options: Array<{ id: string; label: string }> }>();
+  for (const fn of functions) {
+    const section = byModule.get(fn.module) ?? { title: fn.moduleName, options: [] };
+    section.options.push({ id: fn.reference, label: fn.description ? `${fn.id} — ${fn.description}` : fn.id });
+    byModule.set(fn.module, section);
+  }
+  return [...byModule.values()];
+}
+
 export function AutomationForm({
   initial,
   preset,
@@ -137,26 +181,9 @@ export function AutomationForm({
   }, [actionKind, target, agentOf, conversations]);
   const snapshot = useShell((state) => state.snapshot);
   // Pages avec un agent : celles qui le déclarent dans module.json, et celles qui ont déjà placé une conversation.
-  const agentPages = useMemo(() => {
-    const titles = new Map<string, string>();
-    for (const section of snapshot?.sections ?? [])
-      for (const page of section.pages) if (page.agent) titles.set(page.reference, page.title);
-    for (const choice of conversations ?? [])
-      if (choice.origin?.agent && !titles.has(choice.origin.reference))
-        titles.set(choice.origin.reference, choice.origin.title);
-    if (pageRef && !titles.has(pageRef)) titles.set(pageRef, pageRef);
-    return [...titles].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [snapshot, conversations, pageRef]);
+  const agentPages = agentPagesOf(snapshot, conversations, pageRef);
   // Documents de la page qui ont une conversation, le plus récent d’abord (la liste vient triée du cœur).
-  const pageDocuments = useMemo(() => {
-    const found = new Map<string, string>();
-    for (const choice of conversations ?? [])
-      if (choice.origin?.agent && choice.origin.reference === pageRef && choice.origin.document)
-        if (!found.has(choice.origin.document.id)) found.set(choice.origin.document.id, choice.origin.document.title);
-    const saved = action?.kind === "agent" ? action.page?.document : undefined;
-    if (saved && saved.id === documentId && !found.has(saved.id)) found.set(saved.id, saved.title ?? saved.id);
-    return [...found].map(([id, label]) => ({ id, label }));
-  }, [conversations, pageRef, action, documentId]);
+  const pageDocuments = pageDocumentsOf(conversations, pageRef, action, documentId);
   const chosenDocument = pageDocuments.find((document) => document.id === documentId);
   const [kind, setKind] = useState<AutomationTrigger["kind"]>(initial?.trigger.kind ?? "cron");
   const [cron, setCron] = useState(initial?.trigger.kind === "cron" ? initial.trigger.cron : "0 8 * * 1-5");
@@ -185,15 +212,7 @@ export function AutomationForm({
   const [creating, setCreating] = useState<"python" | "ts">();
   const [error, setError] = useState<string>();
 
-  const sections = useMemo(() => {
-    const byModule = new Map<string, { title: string; options: Array<{ id: string; label: string }> }>();
-    for (const fn of functions) {
-      const section = byModule.get(fn.module) ?? { title: fn.moduleName, options: [] };
-      section.options.push({ id: fn.reference, label: fn.description ? `${fn.id} — ${fn.description}` : fn.id });
-      byModule.set(fn.module, section);
-    }
-    return [...byModule.values()];
-  }, [functions]);
+  const sections = functionSections(functions);
 
   const update = (key: string, patch: Partial<StepDraft>) =>
     setSteps((current) => current.map((step) => (step.key === key ? { ...step, ...patch } : step)));

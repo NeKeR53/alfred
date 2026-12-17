@@ -10,7 +10,7 @@
  * La page ne donne que de la géométrie. Elle ne peut pas s’en servir pour tromper un clic : la vue ne répond que
  * montrée presque entière, assez grande, sans recouvrement, et immobile depuis un instant.
  */
-import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EmptyState, FrameView } from "socle-ui";
 import { useT } from "../i18n";
 import { type FrameIdentity, frameServices } from "./frameBridge";
@@ -248,7 +248,7 @@ type Slots = Map<string, { slot: AgentSlot; geometry: SlotGeometry }>;
 /** Emplacements d’un cadre, d’après ses messages. */
 export function useAgentSlots() {
   const [slots, setSlots] = useState<Slots>(() => new Map());
-  const receive = useCallback((payload: unknown) => {
+  const receive = (payload: unknown) => {
     const parsed = parseSlot(payload);
     if (!parsed) return;
     setSlots((current) => {
@@ -261,7 +261,7 @@ export function useAgentSlots() {
       next.set(parsed.slot.slot, parsed);
       return next;
     });
-  }, []);
-  const clear = useCallback(() => setSlots((current) => (current.size ? new Map() : current)), []);
+  };
+  const clear = () => setSlots((current) => (current.size ? new Map() : current));
   return { slots, receive, clear };
 }

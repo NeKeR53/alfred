@@ -1,6 +1,6 @@
 import socleNames from "virtual:socle-component-names";
 import { Download, Eraser, ScanSearch } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Alert, Chart, Modal, Page, PageGrid, PageSection, SegmentedControl, Table } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { intlLocale, localDateTime, localNumber } from "../../i18n/format";
@@ -373,32 +373,35 @@ function componentColumns(t: AlfredMessages["performance"]) {
   ];
 }
 
+/** Lignes du tableau des composants : filtrées par origine, triées, les 300 premières. */
+function componentRows(components: MonitorSnapshot["components"], origin: string, sort: Sort): ComponentRow[] {
+  const all: ComponentRow[] = components.map((stats) => ({
+    ...stats,
+    id: stats.name,
+    live: stats.mounts - stats.unmounts,
+    socle: isSocle(stats.name),
+  }));
+  const shown =
+    origin === "socle" ? all.filter((row) => row.socle) : origin === "alfred" ? all.filter((row) => !row.socle) : all;
+  const column = String(sort.column) as keyof ComponentRow;
+  const factor = sort.direction === "ascending" ? 1 : -1;
+  return shown
+    .sort((a, b) => {
+      const left = a[column];
+      const right = b[column];
+      return (
+        (typeof left === "number" && typeof right === "number"
+          ? left - right
+          : String(left).localeCompare(String(right), intlLocale())) * factor
+      );
+    })
+    .slice(0, 300);
+}
+
 function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origin: string }) {
   const t = useT().performance;
   const [sort, setSort] = useState<Sort>({ column: "selfMs", direction: "descending" });
-  const rows = useMemo(() => {
-    const all: ComponentRow[] = snapshot.components.map((stats) => ({
-      ...stats,
-      id: stats.name,
-      live: stats.mounts - stats.unmounts,
-      socle: isSocle(stats.name),
-    }));
-    const shown =
-      origin === "socle" ? all.filter((row) => row.socle) : origin === "alfred" ? all.filter((row) => !row.socle) : all;
-    const column = String(sort.column) as keyof ComponentRow;
-    const factor = sort.direction === "ascending" ? 1 : -1;
-    return shown
-      .sort((a, b) => {
-        const left = a[column];
-        const right = b[column];
-        return (
-          (typeof left === "number" && typeof right === "number"
-            ? left - right
-            : String(left).localeCompare(String(right), intlLocale())) * factor
-        );
-      })
-      .slice(0, 300);
-  }, [snapshot.components, origin, sort]);
+  const rows = componentRows(snapshot.components, origin, sort);
   const commits = [...snapshot.commits].reverse().slice(0, 100);
 
   return (

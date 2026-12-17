@@ -5,7 +5,7 @@
  */
 
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { List, SettingsPage, type SettingsSection, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
@@ -57,13 +57,9 @@ export function useArchivedSection(): SettingsSection {
     if (!ready) void load().catch(() => undefined);
   }, [ready, load]);
 
-  const archived = useMemo(
-    () =>
-      headers
-        .filter((header) => header.archived && header.started)
-        .sort((left, right) => archivedAt(right) - archivedAt(left)),
-    [headers],
-  );
+  const archived = headers
+    .filter((header) => header.archived && header.started)
+    .sort((left, right) => archivedAt(right) - archivedAt(left));
 
   const restore = async (header: ConversationHeader) => {
     try {

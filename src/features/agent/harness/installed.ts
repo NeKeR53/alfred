@@ -3,7 +3,6 @@
  * demande (Réglages → Agent). Un harnais absent n’est proposé nulle part ; sans aucun harnais, l’entrée Agent du
  * menu disparaît.
  */
-import { useMemo } from "react";
 import { create } from "zustand";
 import { errorMessage } from "../../../lib/errors";
 import { type ProbeResult, probe } from "./native";
@@ -97,7 +96,7 @@ export function installedOf(probes: Partial<Record<Provider, Probe>>): Provider[
 /** Harnais installés, ou `null` tant que la première vérification n’est pas finie. */
 export function useInstalledProviders(): Provider[] | null {
   const probes = useHarnesses((state) => state.probes);
-  return useMemo(() => installedOf(probes), [probes]);
+  return installedOf(probes);
 }
 
 /** Harnais à utiliser pour une nouvelle conversation : celui demandé s’il est installé, sinon le premier installé. */

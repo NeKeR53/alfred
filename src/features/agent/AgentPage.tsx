@@ -1,5 +1,5 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Action, ActionBar, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -57,7 +57,7 @@ function ConversationDetails({ withList }: { withList: boolean }) {
   const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
-  const visible = useMemo(() => listedConversations(headers), [headers]);
+  const visible = listedConversations(headers);
   const git = useWorkspaceGit(conversation);
   const archiveConversation = useArchiveConversation();
   return (
@@ -228,7 +228,7 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
     detached && conversation?.started && !renaming ? () => setRenaming(true) : undefined,
   );
 
-  const visible = useMemo(() => listedConversations(headers), [headers]);
+  const visible = listedConversations(headers);
 
   // Une conversation est toujours ouverte : la saisie est disponible dès l’arrivée sur la page.
   useEffect(() => {

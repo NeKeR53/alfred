@@ -2,7 +2,7 @@
  * Une conversation en pleine page : barre d’outils, relevé, question de l’agent et saisie (`ChatPage` de socle-ui).
  * Partagée par la page Agent et par les pages agent des modules.
  */
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   type Action,
   Alert,
@@ -83,7 +83,7 @@ export function AgentChat({
 }) {
   const t = useT();
   const surface = useRef<HTMLDivElement>(null);
-  const withinSurface = useCallback(() => surface.current, []);
+  const withinSurface = () => surface.current;
   const spacePath = useShell((state) => state.snapshot?.path);
   const runtime = useAgents((state) => (conversation ? state.runtime[conversation.id] : undefined)) ?? idle;
   const rename = useAgents((state) => state.rename);

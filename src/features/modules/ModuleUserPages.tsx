@@ -7,7 +7,7 @@
  * module qui les a créés ; rien n’est deviné quand il y en a plusieurs.
  */
 import { Boxes, MoreHorizontal } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   Button,
   DropdownMenu,
@@ -68,35 +68,33 @@ interface Lookup {
 function useLookup(services: ClientsController, modules: ModuleSummary[], snapshot: Snapshot): Lookup {
   const overview = services.overview;
   const compatible = snapshot.compatibleClients;
-  return useMemo(() => {
-    const needOf = (module: string, need: string) =>
-      overview?.needs.find((candidate) => candidate.key === needKey(module, need));
-    const clientOf = (module: string, need: string) => {
-      const found = needOf(module, need);
-      return found?.client ? overview?.clients.find((client) => client.id === found.client) : undefined;
-    };
-    const helpOf = (module: string, need: string) => {
-      const found = needOf(module, need);
-      return (
-        modules.find((candidate) => candidate.id === found?.module)?.clients.find((item) => item.id === found?.id)
-          ?.help || undefined
-      );
-    };
-    const optionsOf = (module: string, need: string) => {
-      const own = clientOf(module, need);
-      const ids = compatible?.[needKey(module, need)] ?? (own ? [own.id] : []);
-      return ids.flatMap((id) => {
-        const client = overview?.clients.find((candidate) => candidate.id === id);
-        if (!client || client.simple) return [];
-        return client.instances.map((instance) => ({
-          value: client.id === own?.id ? instance.id : `${client.id}/${instance.id}`,
-          client,
-          instance,
-        }));
-      });
-    };
-    return { overview, needOf, clientOf, helpOf, optionsOf };
-  }, [overview, modules, compatible]);
+  const needOf = (module: string, need: string) =>
+    overview?.needs.find((candidate) => candidate.key === needKey(module, need));
+  const clientOf = (module: string, need: string) => {
+    const found = needOf(module, need);
+    return found?.client ? overview?.clients.find((client) => client.id === found.client) : undefined;
+  };
+  const helpOf = (module: string, need: string) => {
+    const found = needOf(module, need);
+    return (
+      modules.find((candidate) => candidate.id === found?.module)?.clients.find((item) => item.id === found?.id)
+        ?.help || undefined
+    );
+  };
+  const optionsOf = (module: string, need: string) => {
+    const own = clientOf(module, need);
+    const ids = compatible?.[needKey(module, need)] ?? (own ? [own.id] : []);
+    return ids.flatMap((id) => {
+      const client = overview?.clients.find((candidate) => candidate.id === id);
+      if (!client || client.simple) return [];
+      return client.instances.map((instance) => ({
+        value: client.id === own?.id ? instance.id : `${client.id}/${instance.id}`,
+        client,
+        instance,
+      }));
+    });
+  };
+  return { overview, needOf, clientOf, helpOf, optionsOf };
 }
 
 /** « Prod · Prefect · testé » : le compte, son service et son état. */
@@ -241,41 +239,38 @@ function AddDialog({
     templates.some((template) => template.section === section.id),
   );
   /** Choix proposés : une section entière (tous ses modèles), ou un seul modèle. */
-  const choices = useMemo(() => {
-    const list: Array<{
-      key: string;
-      section: SectionTemplate;
-      templates: PageTemplate[];
-      label: string;
-      hint?: string;
-    }> = [];
-    for (const section of sections) {
-      const own = section.pages
-        .map((reference) => templates.find((template) => template.reference === reference))
-        .filter((template): template is PageTemplate => Boolean(template));
-      if (mode === "page" && own.length > 0) {
-        list.push({
-          key: `section:${section.id}`,
-          section,
-          templates: own,
-          label: section.label,
-          hint:
-            own.length > 1 ? t.modules.userPages.tabsHint(own.map((template) => template.title).join(", ")) : undefined,
-        });
-      }
-      if (mode === "tab" || own.length > 1) {
-        for (const template of own)
-          list.push({
-            key: `page:${template.reference}`,
-            section,
-            templates: [template],
-            label: mode === "page" ? t.modules.userPages.templateAlone(section.label, template.title) : template.title,
-            hint: template.description || undefined,
-          });
-      }
+  const choices: Array<{
+    key: string;
+    section: SectionTemplate;
+    templates: PageTemplate[];
+    label: string;
+    hint?: string;
+  }> = [];
+  for (const section of sections) {
+    const own = section.pages
+      .map((reference) => templates.find((template) => template.reference === reference))
+      .filter((template): template is PageTemplate => Boolean(template));
+    if (mode === "page" && own.length > 0) {
+      choices.push({
+        key: `section:${section.id}`,
+        section,
+        templates: own,
+        label: section.label,
+        hint:
+          own.length > 1 ? t.modules.userPages.tabsHint(own.map((template) => template.title).join(", ")) : undefined,
+      });
     }
-    return list;
-  }, [mode, sections, templates, t]);
+    if (mode === "tab" || own.length > 1) {
+      for (const template of own)
+        choices.push({
+          key: `page:${template.reference}`,
+          section,
+          templates: [template],
+          label: mode === "page" ? t.modules.userPages.templateAlone(section.label, template.title) : template.title,
+          hint: template.description || undefined,
+        });
+    }
+  }
   const [choice, setChoice] = useState(choices[0]?.key ?? "");
   const chosen = choices.find((candidate) => candidate.key === choice);
   const needs = [...new Set((chosen?.templates ?? []).flatMap((template) => choosableNeeds(template, lookup)))];
@@ -662,7 +657,7 @@ function EntryRows({
   handle: ReactNode;
 }) {
   const t = useT();
-  const items = useMemo(() => section.pages.map((page) => ({ id: page.reference, page })), [section.pages]);
+  const items = section.pages.map((page) => ({ id: page.reference, page }));
   const removable = !section.pages.some((page) => page.module !== module.id);
   // Une page à un seul onglet tient sur une ligne : l’onglet porte le même nom, le répéter dessous ferait doublon.
   const only = section.pages.length === 1 ? section.pages[0] : undefined;

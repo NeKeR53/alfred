@@ -4,7 +4,6 @@
  * émet `automations:changed` ou `schedules:changed` au début et à la fin de chaque passage, `webhooks:changed` à
  * chaque appel reçu. Les actions (`model.ts`) ne relisent pas : elles attendent ces événements.
  */
-import { useMemo } from "react";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore, useRetain } from "../../shell/domainStore";
@@ -69,10 +68,7 @@ export function useAutomations(module?: string): {
   const runs = runsStore.useStore((state) => state.data);
   // Les libellés en clair (déclencheur, action, problème) suivent la langue : un changement de langue les recalcule.
   const labels = useT().automations;
-  const automations = useMemo(() => {
-    if (!data) return undefined;
-    const all = unify(data, runs, labels);
-    return module ? all.filter((automation) => automation.module === module) : all;
-  }, [data, runs, module, labels]);
+  const all = data ? unify(data, runs, labels) : undefined;
+  const automations = all && module ? all.filter((automation) => automation.module === module) : all;
   return { automations, data, error };
 }

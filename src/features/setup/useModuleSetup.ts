@@ -1,5 +1,5 @@
 /** État de configuration des modules, relu à chaque changement des services, du coffre ou de l’espace. */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { onNativeEvent } from "../../lib/native";
 import type { Uses } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -105,12 +105,12 @@ export function useModuleSetup({ listen = true }: { listen?: boolean } = {}) {
   const space = useShell((state) => state.snapshot?.path ?? null);
   const read = useSyncExternalStore(subscribe, () => shared);
   const modules = read && read.space === space ? read.modules : undefined;
-  const load = useCallback(() => loadShared(), []);
+  const load = () => loadShared();
   useEffect(() => {
     void loadShared();
     return listen ? follow() : undefined;
   }, [listen]);
-  const of = useCallback((module: string) => modules?.find((item) => item.module === module), [modules]);
+  const of = (module: string) => modules?.find((item) => item.module === module);
   return { modules, load, of };
 }
 

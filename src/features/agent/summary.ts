@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { messages } from "../../i18n";
 import type { AgentSummary } from "../../shell/types";
 import type { ConversationHeader, ConversationRuntime } from "./model";
@@ -50,9 +49,7 @@ export function conversationState(
 export function useAgentSummary(): AgentSummary | undefined {
   const headers = useAgents((state) => state.headers);
   const runtime = useAgents((state) => state.runtime);
-  return useMemo(() => {
-    return agentSummary(listedConversations(headers).map((header) => conversationState(header, runtime[header.id])));
-  }, [headers, runtime]);
+  return agentSummary(listedConversations(headers).map((header) => conversationState(header, runtime[header.id])));
 }
 
 /** Pastille et compteurs à partir des états des conversations visibles. */

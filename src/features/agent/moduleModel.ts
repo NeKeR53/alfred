@@ -4,7 +4,7 @@
  * l’agent de ses pages. Préférence `agents.module.<module>` : `{ provider?, model?, effort?, autonomy? }`. Un module secret n’a que des modèles secrets (`ai_secret.rs`) : la règle passe par
  * `ModuleRule`, et le cœur la vérifie de nouveau à l’ouverture de chaque session.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
@@ -143,5 +143,5 @@ export function useModuleRule(module: string): ModuleRule & { secret: boolean } 
     useModuleModels.getState().refresh(module);
     if (!useSecrets.getState().listing) useSecrets.getState().refresh();
   }, [module]);
-  return useMemo(() => ruleOf(choice, listing, module), [choice, listing, module]);
+  return ruleOf(choice, listing, module);
 }

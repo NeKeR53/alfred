@@ -11,18 +11,7 @@
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
 import { Activity, AppWindow, Bot, Boxes, ListFilter, MoreHorizontal, Plus } from "lucide-react";
-import {
-  createRef,
-  lazy,
-  memo,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createRef, lazy, memo, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import {
   type Action,
   ActionBar,
@@ -177,10 +166,7 @@ export function panelWithoutSelection(panel: Pick<ResolvedPage, "panelRole">): b
 
 /** Vrai quand la page a publié un élément choisi (`shell.publish`) : son panneau a de quoi s’afficher. */
 function useHasSelection(page: string | undefined): boolean {
-  const subscribe = useCallback(
-    (changed: () => void) => onSelectionChange((published) => published === page && changed()),
-    [page],
-  );
+  const subscribe = (changed: () => void) => onSelectionChange((published) => published === page && changed());
   return useSyncExternalStore(subscribe, () => (page ? selectionOf(page) != null : false));
 }
 
@@ -302,7 +288,7 @@ export function useSectionFrame({
   const snapshot = useShell((state) => state.snapshot);
   const counts = useBadges((state) => state.counts);
   const setActiveTab = useShell((state) => state.setActiveTab);
-  const visible = useMemo(() => pages.filter((page) => !isTabHidden(snapshot, page)), [pages, snapshot]);
+  const visible = pages.filter((page) => !isTabHidden(snapshot, page));
   // Page masquée ouverte autrement que par le menu (Ctrl+K, lien) : un onglet fermable, le temps de la lire.
   const offMenu = pages.find((page) => page.reference === activeTab && !visible.includes(page));
   const fixed: TabItem[] = [
@@ -718,12 +704,12 @@ export function AppShell({
   useEffect(() => startOpenViews(), []);
   // Toutes les sections s’ouvrent ; le menu ne montre que celles qui n’en sont pas masquées.
   const allSections = snapshot?.sections ?? [];
-  const sections = useMemo(() => (snapshot?.sections ?? []).filter((section) => !section.hidden), [snapshot]);
+  const sections = (snapshot?.sections ?? []).filter((section) => !section.hidden);
   const activityTab = useActivityView((state) => state.tab);
   // Les éléments en échec, sur l’entrée Activité ; un échec de partage notifie même page fermée.
   const activityAttention = useActivityAttention();
 
-  const hueOf = useMemo(() => sectionHues(sections), [sections]);
+  const hueOf = sectionHues(sections);
   const current = view.kind === "section" ? allSections.find((section) => section.id === view.id) : undefined;
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.

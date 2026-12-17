@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { createNotifications, type Platform, type WindowControls } from "socle-ui";
 import { inTauri } from "../lib/native";
 
@@ -94,18 +94,16 @@ export function useWindowControls(): WindowControls | undefined {
       unlisten?.();
     };
   }, [enabled]);
-  return useMemo(() => {
-    if (!enabled) return undefined;
-    const run = (action: (window: TauriWindow) => Promise<void>) => {
-      void currentWindow()
-        .then(action)
-        .catch(() => undefined);
-    };
-    return {
-      onMinimize: () => run((window) => window.minimize()),
-      onToggleMaximize: () => run((window) => window.toggleMaximize()),
-      onClose: () => run((window) => window.close()),
-      isMaximized: maximized,
-    };
-  }, [enabled, maximized]);
+  if (!enabled) return undefined;
+  const run = (action: (window: TauriWindow) => Promise<void>) => {
+    void currentWindow()
+      .then(action)
+      .catch(() => undefined);
+  };
+  return {
+    onMinimize: () => run((window) => window.minimize()),
+    onToggleMaximize: () => run((window) => window.toggleMaximize()),
+    onClose: () => run((window) => window.close()),
+    isMaximized: maximized,
+  };
 }

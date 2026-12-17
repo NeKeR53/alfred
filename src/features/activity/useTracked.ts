@@ -2,7 +2,6 @@
  * Les éléments suivis de la page Activité, assemblés depuis les stores de chaque domaine. Le hook garde ces stores
  * abonnés tant qu’un composant l’utilise (la page, l’entrée Activité de la barre latérale).
  */
-import { useMemo } from "react";
 import { useT } from "../../i18n";
 import { useRetain } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
@@ -49,24 +48,21 @@ export function useTracked(): {
   const syncError = teamSyncStore.useStore((state) => state.error);
   const modules = useShell((state) => state.snapshot?.modules);
 
-  const items = useMemo(
-    () =>
-      automations || states || jobs || syncs || kept
-        ? tracked(
-            {
-              automations: automations ? unify(automations, runs, labels.automations) : undefined,
-              refreshers: states?.refreshers,
-              jobs,
-              syncs,
-              kept,
-              runs,
-              modules,
-            },
-            labels.activity,
-          )
-        : undefined,
-    [automations, runs, states, jobs, syncs, kept, modules, labels],
-  );
+  const items =
+    automations || states || jobs || syncs || kept
+      ? tracked(
+          {
+            automations: automations ? unify(automations, runs, labels.automations) : undefined,
+            refreshers: states?.refreshers,
+            jobs,
+            syncs,
+            kept,
+            runs,
+            modules,
+          },
+          labels.activity,
+        )
+      : undefined;
   const errors = [
     automationsError && t.automations(automationsError),
     statesError && t.states(statesError),

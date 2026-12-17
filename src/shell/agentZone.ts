@@ -8,7 +8,6 @@
  * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état et s’ouvre
  * dépliée quand l’un d’eux attend une réponse ou a échoué.
  */
-import { useMemo } from "react";
 import {
   type ConversationNode,
   conversationTree,
@@ -94,31 +93,23 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
   const runtime = useAgents((state) => state.runtime);
   const activeId = useAgents((state) => state.activeId);
   const order = useShell((state) => state.agentOrder);
-  return useMemo(
-    () => ({
-      rows: agentZoneRows(
-        headers,
-        (header) => conversationState(header, runtime[header.id]),
-        Boolean(openWindow),
-        order,
-      ),
-      activeId: activeId ?? undefined,
-      visible: 8,
-      onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),
-      onAction: (id, action, value) => {
-        const agents = useAgents.getState();
-        if (action === "rename" && value) void agents.rename(id, value).catch(failed(text.notRenamed));
-        else if (action === "archive") void agents.archive(id).catch(failed(text.notArchived));
-        else if (action === "window") openWindow?.(id);
-      },
-      onNew: () => {
-        const agents = useAgents.getState();
-        const open = agents.activeId ? agents.loaded[agents.activeId] : undefined;
-        const id = open && !open.started ? open.id : agents.create().id;
-        void agents.open(id).catch(failed(text.notOpened));
-        useShell.getState().setView({ kind: "agent" });
-      },
-    }),
-    [headers, runtime, activeId, openWindow, text, order],
-  );
+  return {
+    rows: agentZoneRows(headers, (header) => conversationState(header, runtime[header.id]), Boolean(openWindow), order),
+    activeId: activeId ?? undefined,
+    visible: 8,
+    onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),
+    onAction: (id, action, value) => {
+      const agents = useAgents.getState();
+      if (action === "rename" && value) void agents.rename(id, value).catch(failed(text.notRenamed));
+      else if (action === "archive") void agents.archive(id).catch(failed(text.notArchived));
+      else if (action === "window") openWindow?.(id);
+    },
+    onNew: () => {
+      const agents = useAgents.getState();
+      const open = agents.activeId ? agents.loaded[agents.activeId] : undefined;
+      const id = open && !open.started ? open.id : agents.create().id;
+      void agents.open(id).catch(failed(text.notOpened));
+      useShell.getState().setView({ kind: "agent" });
+    },
+  };
 }

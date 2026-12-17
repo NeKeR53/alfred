@@ -4,7 +4,7 @@
  * « Vérifier… » lance ses tests fonction par fonction sous les yeux de l’utilisateur.
  */
 import { ShieldCheck } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Accordion,
   Button,
@@ -113,7 +113,7 @@ export function VerifyDialog({
   functions: ResolvedFunction[];
   onClose: () => void;
 }) {
-  const cases = useMemo(() => casesOf(functions), [functions]);
+  const cases = casesOf(functions);
   const reads = cases.filter((item) => item.read);
   const writes = cases.filter((item) => !item.read);
   const [live, setLive] = useState<Record<string, Live>>({});
