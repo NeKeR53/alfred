@@ -118,6 +118,36 @@ function AgentPageAndPanel({ panel }: { panel: boolean }) {
 }
 
 describe("page Agent", () => {
+  it("fenêtre détachée : un espace illisible se dit dans un encart, la conversation affichée reste, « Réessayer » relit", async () => {
+    const realStart = useShell.getState().start;
+    const start = vi.fn(async () => useShell.setState({ startupError: null }));
+    useShell.setState({ startupError: "Le cœur ne répond pas.", start });
+    try {
+      render(<AgentPageWithTracking />);
+      await findConversationTitle("Factures");
+      expect(await screen.findByText("Bonjour Factures")).toBeInTheDocument();
+      expect(screen.getByText("L’espace de travail n’a pas pu être lu")).toBeInTheDocument();
+      expect(screen.getByText("Le cœur ne répond pas.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+      expect(start).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByText("Le cœur ne répond pas.")).toBeNull());
+      expect(screen.getByText("Bonjour Factures")).toBeInTheDocument();
+    } finally {
+      useShell.setState({ startupError: null, start: realStart });
+    }
+  });
+
+  it("fenêtre principale : la panne du démarrage reste à l’accueil, pas dans la page Agent", async () => {
+    useShell.setState({ startupError: "Le cœur ne répond pas." });
+    try {
+      render(<MainAgentPage />);
+      await findConversationTitle("Factures");
+      expect(screen.queryByText("Le cœur ne répond pas.")).toBeNull();
+    } finally {
+      useShell.setState({ startupError: null });
+    }
+  });
+
   it("F2 met le titre de la conversation ouverte en édition", async () => {
     render(<AgentPageWithTracking />);
     await findConversationTitle("Factures");

@@ -1,6 +1,6 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Action, ActionBar, EmptyState, NotificationCenter, Stack } from "socle-ui";
+import { type Action, ActionBar, Alert, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke } from "../../lib/native";
@@ -206,6 +206,9 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   const open = useAgents((state) => state.open);
   const create = useAgents((state) => state.create);
   const loadError = useAgents((state) => state.loadError);
+  // Fenêtre détachée : l’espace relu au démarrage (`space.snapshot`) peut être en panne. Les conversations déjà
+  // affichées restent ; la panne se dit dans un encart, au-dessus de la saisie, comme dans une fenêtre de page.
+  const startupError = useShell((state) => (detached ? state.startupError : null));
   const [renaming, setRenaming] = useState(false);
   const git = useWorkspaceGit(conversation);
 
@@ -252,6 +255,17 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
         renaming={renaming}
         onRenamingChange={setRenaming}
         toolbarEnd={<NotificationCenter />}
+        alerts={
+          startupError ? (
+            <Alert
+              tone="danger"
+              title={t.shell.page.spaceNotRead}
+              action={{ label: t.shell.page.retry, onPress: () => void useShell.getState().start() }}
+            >
+              {startupError}
+            </Alert>
+          ) : undefined
+        }
         {...(detached ? { aside: <ConversationTracking />, asideLabel: t.agent.page.tracking } : {})}
         empty={<EmptyState title={t.agent.page.emptyTitle} description={t.agent.page.emptyDescription} />}
       />
