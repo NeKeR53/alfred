@@ -35,7 +35,10 @@ import { openModules, useModulesPage } from "./open";
  * Les réglages d’un module vivent dans Réglages, groupe « Modules », une page par module : son modèle d’IA, les
  * modèles de ses fonctionnalités, son contenu (fonctions avec leur provenance), puis son skill et sa mise en route.
  */
-const tabs = settingsTabs.map((tab) => ({ ...tab, useSections: undefined, render: () => <p>Rubrique {tab.label}</p> }));
+// Marketplaces garde ses sections : ses tests passent par elles.
+const tabs = settingsTabs.map((tab) =>
+  tab.id === "plugins:catalog" ? tab : { ...tab, useSections: undefined, render: () => <p>Rubrique {tab.label}</p> },
+);
 
 function summary(id: string, name: string): ModuleSummary {
   return {
@@ -425,19 +428,21 @@ it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe E
   expect(titles).toEqual(["Extensions", "Modules"]);
   for (const label of ["Modules installés", "Mes modules"])
     expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
-  // Les marketplaces de modules et de skills, sur toute la rubrique.
-  expect(await screen.findByRole("region", { name: "Marketplaces" })).toBeInTheDocument();
+  // Les marketplaces de modules, puis ceux de skills, une section chacun.
+  expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Marketplaces de skills" })).toBeInTheDocument();
   expect(useModulesPage.getState().tab).toBe("catalog");
 });
 
-it("Réglages, Marketplaces : « Ajouter un marketplace de modules » ouvre sa fenêtre, panneau de droite fermé", async () => {
+it("Réglages, Marketplaces : « Ajouter… » des marketplaces de modules ouvre sa fenêtre", async () => {
   const user = userEvent.setup();
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   useModules.setState({ marketplaces: [], catalog: [] });
   useModulesPage.setState({ catalog: null });
   renderSettings();
-  const list = await screen.findByRole("region", { name: "Marketplaces" });
-  await user.click(within(list).getByRole("button", { name: /Ajouter un marketplace de modules/ }));
+  await screen.findByRole("heading", { name: "Marketplaces de modules" });
+  // Le premier « Ajouter… » est celui des modules, la première section.
+  await user.click(screen.getAllByRole("button", { name: "Ajouter…" })[0]!);
   expect(await screen.findByRole("dialog", { name: "Ajouter un marketplace" })).toBeInTheDocument();
 });
 

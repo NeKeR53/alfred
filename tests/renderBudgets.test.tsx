@@ -204,7 +204,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   await settled();
   await step("Réglages, Marketplaces", async () => {
     await user.click(screen.getByRole("button", { name: "Marketplaces" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Marketplaces" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeVisible();
   });
 
   const over = Object.entries(measured).flatMap(([name, { montés, rendus }]) => {

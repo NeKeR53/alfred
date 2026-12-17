@@ -18,7 +18,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { SocleProvider } from "socle-ui";
+import { SettingsPage, SocleProvider } from "socle-ui";
 import { invoke, onNativeEvent } from "../../../lib/native";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
@@ -26,6 +26,7 @@ import { useApm } from "../../skills/apm";
 import { type SkillsList, useSkills } from "../../skills/store";
 import { type UpdatePolicies, usePolicies } from "../../updates/policy";
 import { useModules } from "../store";
+import { useCatalogSections } from "./CatalogTab";
 import { closeModule, useModulesDetail, useModulesPage } from "./open";
 import { PluginsRubric } from "./PluginsSettings";
 import { useSkillsTab } from "./SkillsTab";
@@ -58,10 +59,26 @@ function Tab({ use }: { use: () => { main: ReactNode; detail: ReactNode } }) {
   );
 }
 
+/** La rubrique Marketplaces, à sections, dans un gabarit de Réglages. */
+function Marketplaces() {
+  const sections = useCatalogSections();
+  return (
+    <SettingsPage
+      groups={[
+        {
+          id: "extensions",
+          categories: [{ id: "plugins:catalog", label: "Marketplaces", icon: null, sections }],
+        },
+      ]}
+    />
+  );
+}
+
 /** Réglages > Extensions comme les Réglages le montent : la rubrique ouverte (`useModulesPage.tab`). */
 function Extensions() {
   const tab = useModulesPage((state) => state.tab);
-  return tab === "dashboard" ? null : <PluginsRubric tab={tab} />;
+  if (tab === "dashboard") return null;
+  return tab === "catalog" ? <Marketplaces /> : <PluginsRubric tab={tab} />;
 }
 
 const showExtensions = () =>
@@ -283,17 +300,19 @@ it("le catalogue ne répond jamais : Modules et Marketplaces s’affichent quand
   await screen.findByRole("grid", { name: /^Modules/ });
   expect(gridRows(/^Modules/)).toEqual([expect.stringContaining("Factures PDF")]);
   act(() => useModulesPage.setState({ tab: "catalog" }));
-  expect(await screen.findByRole("grid", { name: /^Marketplaces/ }, { timeout: 5000 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Marketplaces de modules" }, { timeout: 5000 })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Marketplaces de skills" })).toBeVisible();
 });
 
-it("Marketplaces : une ligne par marketplace, de modules et de skills ; ni adresse ni fenêtre sans choix", async () => {
+it("Marketplaces : modules puis skills, une section chacune ; ni adresse ni fenêtre sans choix", async () => {
   useModulesPage.setState({ tab: "catalog" });
   showExtensions();
-  await screen.findByRole("grid", { name: /^Marketplaces/ });
-  expect(gridRows(/^Marketplaces/)).toEqual([
-    expect.stringMatching(/Équipe.*2 modules/),
-    expect.stringMatching(/outils.*2 skills/),
-  ]);
+  await screen.findByRole("grid", { name: "Marketplaces de modules" });
+  expect(gridRows(/^Marketplaces de modules/)).toEqual([expect.stringMatching(/Équipe.*2 modules/)]);
+  await screen.findByRole("grid", { name: "Marketplaces de skills" });
+  expect(gridRows(/^Marketplaces de skills/)).toEqual([expect.stringMatching(/outils.*2 skills/)]);
+  const [modules, skills] = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+  expect([modules, skills]).toEqual(["Marketplaces de modules", "Marketplaces de skills"]);
   expect(screen.queryByText("https://git.example/equipe.git")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });

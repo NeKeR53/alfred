@@ -1,43 +1,45 @@
 /**
- * Onglet Marketplaces de la page Création (et rubrique Extensions > Marketplaces des Réglages) : les marketplaces
- * branchés, de modules ou de skills, une ligne chacun, avec peu de colonnes : son nom, ce qu’il propose, son état. Un
- * clic ouvre sa fenêtre, le temps de choisir quoi installer : en tête, son nom, son nombre de modules et ses actions
+ * Rubrique Réglages > Extensions > Marketplaces : deux sections l’une sous l’autre, les marketplaces de modules puis
+ * ceux de skills, un tableau chacune, avec peu de colonnes : son nom, ce qu’il propose, son état. Un clic ouvre la
+ * fenêtre du marketplace, le temps de choisir quoi installer : en tête, son nom, son nombre de modules et ses actions
  * visibles (Synchroniser, Copier le lien, Politique de mise à jour, puis Retirer dans « … ») ; dessous, la liste de ses
  * modules, chacun avec son interrupteur (allumé = installé : l’allumer ouvre l’installation, l’éteindre la
  * désinstallation) ; un module fait ici garde son interrupteur inactif, avec la raison. Un marketplace de skills liste
- * ses skills, qui s’installent depuis l’onglet Skills.
+ * ses skills, qui s’installent depuis la rubrique Skills.
  *
  * Chemin de chargement :
- * - premier affichage : la liste des marketplaces de modules (store des modules, lecture locale) ;
+ * - premier affichage : les deux titres de section tout de suite ; les marketplaces de modules (store des modules,
+ *   lecture locale) ;
  * - arrière-plan : le catalogue (une lecture par marketplace, en parallèle, chacun affiché dès qu’il répond) remplit
- *   les nombres et les fenêtres ; les marketplaces de skills (cache d’APM) et les politiques s’ajoutent à leur arrivée ;
+ *   les nombres et les fenêtres ; les marketplaces de skills (cache d’APM) et les politiques s’ajoutent à leur arrivée,
+ *   chaque section attend seule ;
  * - requêtes : `loadCatalog` une fois par session (suivi ensuite par le store), `loadMarketplaces` d’APM une fois ;
  *   jamais une requête par ligne ;
- * - panne : un marketplace injoignable garde sa ligne et ses modules connus ; sa fenêtre le dit dans un encart local,
- *   avec « Réessayer ».
+ * - panne : une liste illisible le dit dans sa section, avec « Réessayer » ; un marketplace injoignable garde sa ligne
+ *   et ses modules connus ; sa fenêtre le dit dans un encart local, avec « Réessayer ».
  */
 import { Link2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   type Action,
   Alert,
+  Badge,
   List,
   type ListItemData,
-  ListPage,
-  type ListPageColumn,
   Modal,
   Select,
+  type SettingsSection,
   Stack,
-  type StatusMap,
+  Table,
   Text,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
-import { apmApi, startApm, useApm } from "../../skills/apm";
+import { type ApmMarketplace, apmApi, startApm, useApm } from "../../skills/apm";
 import { marketplacePolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
-import { errorMessage } from "../api";
+import { errorMessage, type Marketplace as MarketplaceSource } from "../api";
 import { type CatalogEntry, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
 import { cannotInstall, useInstallToggle } from "./installToggle";
@@ -71,11 +73,12 @@ const marketId = (market: Market) => market.id.slice(market.id.indexOf(":") + 1)
 const failed = (title: string) => (failure: unknown) =>
   notify({ title, description: errorMessage(failure), tone: "error" });
 
-/** Relit les deux sortes de marketplaces sur le réseau : mises à jour et catalogue des modules, catalogues d’APM. */
-function synchronize() {
-  void useModules.getState().check();
-  void useModules.getState().loadCatalog();
-  if (useApm.getState().status?.installed) void useApm.getState().loadMarketplaces(true);
+/** Relit une sorte de marketplaces sur le réseau : mises à jour et catalogue des modules, ou catalogues d’APM. */
+function synchronize(kind: Kind) {
+  if (kind === "Modules") {
+    void useModules.getState().check();
+    void useModules.getState().loadCatalog();
+  } else if (useApm.getState().status?.installed) void useApm.getState().loadMarketplaces(true);
 }
 
 /** Dernière synchronisation, en date courte ; vide quand le marketplace ne la dit pas (APM). */
@@ -175,7 +178,7 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
             label: checking ? m.syncing : m.sync,
             icon: <RefreshCw {...icon} />,
             isDisabled: checking,
-            onPress: synchronize,
+            onPress: () => synchronize(market.type),
           },
           ...(market.address
             ? [
@@ -201,7 +204,7 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
         <Stack gap={0}>
           {unreachable ? (
             <Stack padding={{ x: 16, top: 12 }}>
-              <Alert tone="danger" action={{ label: v.retry, onPress: synchronize }}>
+              <Alert tone="danger" action={{ label: v.retry, onPress: () => synchronize(market.type) }}>
                 {v.unreachable(unreachable)}
               </Alert>
             </Stack>
@@ -274,137 +277,181 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
   );
 }
 
-export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
+/** La ligne d’un marketplace de modules : son nom, le nombre de ses modules (dès que le catalogue répond), son état. */
+function moduleMarket(t: AlfredMessages, source: MarketplaceSource, catalog: CatalogEntry[] | undefined): Market {
+  const m = t.modules.marketplaces;
+  const count = catalog ? catalog.filter((entry) => entry.marketplace.id === source.id).length : null;
+  return {
+    id: `modules:${source.id}`,
+    name: source.name,
+    type: "Modules",
+    address: source.url,
+    count,
+    offers: count === null ? m.reading : m.showcase.modulesCount(count),
+    state: source.error ? m.unreachable : m.linked,
+    synced: source.lastChecked,
+    error: source.error ?? null,
+    skills: [],
+  };
+}
+
+/** La ligne d’un marketplace de skills (APM) : son nom, ses skills, son état. */
+function skillMarket(t: AlfredMessages, source: ApmMarketplace): Market {
+  const m = t.modules.marketplaces;
+  const skills = source.plugins.flatMap((plugin) =>
+    plugin.skills.map((skill) => ({ id: `${plugin.name}/${skill}`, title: skill })),
+  );
+  return {
+    id: `skills:${source.name}`,
+    name: source.name,
+    type: "Skills",
+    address: source.url ?? "",
+    count: skills.length,
+    offers: m.showcase.skillsCount(skills.length),
+    state: source.error ? m.unreachable : m.linked,
+    synced: null,
+    error: source.error ?? null,
+    skills,
+  };
+}
+
+/** Le tableau d’une sorte de marketplaces : un clic ouvre la fenêtre du marketplace. */
+function MarketTable({ label, rows }: { label: string; rows: Market[] }) {
   const t = useT();
   const m = t.modules.marketplaces;
-  const v = m.showcase;
+  const open = (id: string) => useModulesPage.setState({ catalog: id });
+  return (
+    <Table<Market>
+      label={label}
+      rows={rows}
+      columns={[
+        { id: "name", label: m.name },
+        { id: "offers", label: m.count, grow: true },
+        { id: "state", label: t.modules.accounts.status, width: 140 },
+      ]}
+      renderCell={(row, column) =>
+        column === "state" ? (
+          <Badge tone={row.error ? "danger" : "success"}>{row.state}</Badge>
+        ) : (
+          String(row[column] ?? "")
+        )
+      }
+      selectionMode="single"
+      selectedKeys={[]}
+      onSelectionChange={(keys) => {
+        const [id] = [...keys];
+        if (typeof id === "string") open(id);
+      }}
+      onAction={open}
+    />
+  );
+}
+
+/**
+ * Rubrique Réglages > Extensions > Marketplaces : deux sections l’une sous l’autre, les marketplaces de modules puis
+ * ceux de skills, chacune avec son tableau et ses actions (Ajouter, Synchroniser). Il y en a peu : ni recherche ni tri.
+ */
+export function useCatalogSections(): SettingsSection[] {
+  const t = useT();
+  const m = t.modules.marketplaces;
   const catalog = useModules((state) => state.catalog);
   const marketplaces = useModules((state) => state.marketplaces);
   const checking = useModules((state) => state.checking);
   const listFailure = useModules((state) => state.failures.marketplaces);
-  const updatedAt = useModules((state) => state.updatedAt);
   const selected = useModulesPage((state) => state.catalog);
-  const apmInstalled = useApm((state) => state.status?.installed);
+  const apmStatus = useApm((state) => state.status);
   const skillMarkets = useApm((state) => state.marketplaces);
+  const skillsFailure = useApm((state) => state.marketplacesFailure);
   const [adding, setAdding] = useState<Kind | null>(null);
 
+  // La rubrique ouverte, avant le premier dessin : elle ferme les fenêtres des autres rubriques d’Extensions.
+  useLayoutEffect(() => {
+    if (useModulesPage.getState().tab !== "catalog") useModulesPage.setState({ tab: "catalog" });
+  }, []);
   useEffect(() => startApm(), []);
   useEffect(() => startPolicies(), []);
   useEffect(() => {
-    if (apmInstalled && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
-  }, [apmInstalled, skillMarkets]);
+    if (apmStatus?.installed && skillMarkets === undefined) void useApm.getState().loadMarketplaces();
+  }, [apmStatus?.installed, skillMarkets]);
   // Le catalogue se lit une fois, puis le store le suit.
   useEffect(() => {
     if (catalog === undefined) void useModules.getState().loadCatalog();
   }, [catalog]);
 
-  const rows: Market[] | undefined =
-    marketplaces === undefined && skillMarkets === undefined
-      ? undefined
-      : [
-          ...(marketplaces ?? []).map((source): Market => {
-            const count = catalog ? catalog.filter((entry) => entry.marketplace.id === source.id).length : null;
-            return {
-              id: `modules:${source.id}`,
-              name: source.name,
-              type: "Modules",
-              address: source.url,
-              count,
-              offers: count === null ? m.reading : v.modulesCount(count),
-              state: source.error ? m.unreachable : m.linked,
-              synced: source.lastChecked,
-              error: source.error ?? null,
-              skills: [],
-            };
-          }),
-          ...(skillMarkets ?? []).map((source): Market => {
-            const skills = source.plugins.flatMap((plugin) =>
-              plugin.skills.map((skill) => ({ id: `${plugin.name}/${skill}`, title: skill })),
-            );
-            return {
-              id: `skills:${source.name}`,
-              name: source.name,
-              type: "Skills",
-              address: source.url ?? "",
-              count: skills.length,
-              offers: v.skillsCount(skills.length),
-              state: source.error ? m.unreachable : m.linked,
-              synced: null,
-              error: source.error ?? null,
-              skills,
-            };
-          }),
-        ];
-  const statuses: StatusMap = {
-    [m.linked]: { label: m.linked, tone: "success" },
-    [m.unreachable]: { label: m.unreachable, tone: "danger" },
-  };
-  const columns: ListPageColumn<Market>[] = [
-    { id: "name", label: m.name },
-    { id: "offers", label: m.count, sortable: false },
-    { id: "state", label: t.modules.accounts.status, type: "status", statuses, priority: 1 },
-  ];
+  const moduleRows = marketplaces?.map((source) => moduleMarket(t, source, catalog));
+  const skillRows = skillMarkets?.map((source) => skillMarket(t, source));
+  // Sans APM sur le poste, aucun marketplace de skills : la section le dit, sans attente.
+  const skillsKnown = skillRows !== undefined || skillsFailure !== undefined || apmStatus?.installed === false;
 
   // Un marketplace retiré quitte le choix : sa fenêtre se ferme.
-  const chosen = rows?.find((candidate) => candidate.id === selected);
-  const gone = selected !== null && rows !== undefined && !chosen;
+  const chosen = [...(moduleRows ?? []), ...(skillRows ?? [])].find((candidate) => candidate.id === selected);
+  const gone = selected !== null && moduleRows !== undefined && skillsKnown && !chosen;
   useEffect(() => {
     if (gone) useModulesPage.setState({ catalog: null });
   }, [gone]);
 
-  const main = (
-    <ListPage<Market>
-      title={t.modules.tabs.marketplaces}
-      storageId="plugins/marketplaces"
-      rows={rows}
-      columns={columns}
-      itemName={m.itemName}
-      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
-      count={false}
-      search={{ label: m.search }}
-      selectedId={null}
-      onSelect={(row) => {
-        if (row) useModulesPage.setState({ catalog: row.id });
-      }}
-      onOpen={(row) => useModulesPage.setState({ catalog: row.id })}
-      actions={[
-        { id: "add-modules", label: m.addModules, primary: true, onPress: () => setAdding("Modules") },
-        { id: "add-skills", label: m.addSkills, onPress: () => setAdding("Skills") },
-        ...(rows?.length
-          ? [
-              {
-                id: "sync",
-                label: checking ? m.syncing : m.sync,
-                icon: <RefreshCw {...icon} />,
-                isDisabled: checking,
-                onPress: synchronize,
-              },
-            ]
-          : []),
-      ]}
-      empty={{ title: m.empty, description: v.emptyHint }}
-      hasError={listFailure !== undefined && rows === undefined}
-      onRetry={() => useModules.getState().reload()}
-      updatedAt={updatedAt}
-    />
+  const syncAction = (kind: Kind): Action => ({
+    id: "sync",
+    label: checking && kind === "Modules" ? m.syncing : m.sync,
+    icon: <RefreshCw {...icon} />,
+    isDisabled: kind === "Modules" && checking,
+    onPress: () => synchronize(kind),
+  });
+
+  // Les fenêtres vont avec la rubrique ; rien n’est monté tant qu’aucun marketplace n’est ouvert.
+  const windows = (
+    <>
+      {chosen ? (
+        <MarketplaceWindow key={chosen.id} market={chosen} onClose={() => useModulesPage.setState({ catalog: null })} />
+      ) : null}
+      {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
+      {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
+    </>
   );
 
-  // Les fenêtres vont avec la liste ; rien n’est monté tant qu’aucun marketplace n’est ouvert.
-  return {
-    main: (
-      <>
-        {main}
-        {chosen ? (
-          <MarketplaceWindow
-            key={chosen.id}
-            market={chosen}
-            onClose={() => useModulesPage.setState({ catalog: null })}
-          />
-        ) : null}
-        {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
-        {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
-      </>
-    ),
-    detail: null,
-  };
+  const failure = (detail: string, retry: () => void) => (
+    <Alert tone="danger" action={{ label: m.showcase.retry, onPress: retry }}>
+      {detail}
+    </Alert>
+  );
+
+  return [
+    {
+      id: "modules",
+      title: m.modulesTitle,
+      description: m.modulesHint,
+      actions: [
+        { id: "add", label: m.add, primary: true, onPress: () => setAdding("Modules") },
+        ...(moduleRows?.length ? [syncAction("Modules")] : []),
+      ],
+      isLoading: moduleRows === undefined && listFailure === undefined,
+      emptyMessage: m.noModuleMarket,
+      content: (
+        <>
+          {moduleRows === undefined && listFailure !== undefined
+            ? failure(listFailure, () => void useModules.getState().reload())
+            : null}
+          {moduleRows?.length ? <MarketTable label={m.modulesTitle} rows={moduleRows} /> : null}
+          {windows}
+        </>
+      ),
+    },
+    {
+      id: "skills",
+      title: m.skillsTitle,
+      description: m.skillsHint,
+      actions: [
+        { id: "add", label: m.add, primary: true, onPress: () => setAdding("Skills") },
+        ...(skillRows?.length ? [syncAction("Skills")] : []),
+      ],
+      isLoading: !skillsKnown,
+      emptyMessage: m.noSkillMarket,
+      content:
+        skillRows === undefined && skillsFailure !== undefined ? (
+          failure(skillsFailure, () => void useApm.getState().loadMarketplaces(true))
+        ) : skillRows?.length ? (
+          <MarketTable label={m.skillsTitle} rows={skillRows} />
+        ) : undefined,
+    },
+  ];
 }

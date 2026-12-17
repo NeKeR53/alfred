@@ -23,6 +23,7 @@ import { useActivitySections } from "../activity/ActivitySettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useAiModelsSections } from "../aiModels/AiModelsSettings";
 import { useMemorySections } from "../memory/MemorySettings";
+import { useCatalogSections } from "../modules/page/CatalogTab";
 import { PluginsRubric } from "../modules/page/PluginsSettings";
 import { useNavigationSections } from "../navigation/NavigationSettings";
 import { useAppearanceSections, useSpaceSections } from "../space/SpaceSettings";
@@ -45,8 +46,8 @@ function useAppearanceAndMenuSections() {
  * « À faire » d’abord (ce qui manque, chaque ligne avec son bouton ; les Réglages s’ouvrent dessus), puis Général
  * (les espaces de travail, les sauvegardes, l’historique), Apparence et menu, Agent, Modèles d’IA (tous les modèles,
  * par défaut, par fonctionnalité et par module), Mémoire, Voix, Raccourcis, puis Accès (accès accordés et dossiers de
- * l’ordinateur). Puis Extensions : Modules, Marketplaces, Skills, Comptes et clés (rubriques pleines, chaque élément dans
- * sa fenêtre). Puis le groupe Modules : une page par module installé (SettingsModal). Rien de la création des modules :
+ * l’ordinateur). Puis Extensions : Modules, Skills, Comptes et clés (rubriques pleines, chaque élément dans sa fenêtre) et
+ * Marketplaces (deux sections : modules, puis skills). Puis le groupe Modules : une page par module installé (SettingsModal). Rien de la création des modules :
  * c’est la page Création. Les pages de l’espace de travail placées dans les Réglages suivent. Libellés et mots-clés dans la langue de l’interface.
  */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
@@ -115,7 +116,7 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       label: tabs.marketplaces,
       group: "extensions",
       icon: icon(Store),
-      content: () => <PluginsRubric tab="catalog" />,
+      useSections: useCatalogSections,
       keywords: keywords.plugins,
     },
     {
