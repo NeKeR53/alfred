@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
+import { TopBarActionsProvider } from "socle-ui";
+import { setBuiltInTopBar } from "../../../shell/builtInTopBar";
 import { useShell } from "../../../shell/store";
 import { useModulesPage } from "./open";
 
@@ -23,7 +25,13 @@ export default function ModulesView() {
   useEffect(() => {
     if (gone) useModulesPage.setState({ opened: null });
   }, [gone]);
+  // La page partie, ses actions quittent la barre du haut.
+  useEffect(() => () => setBuiltInTopBar(null, {}), []);
+  // Sous la barre du haut d’AppShell : pas de titre répété, Actualiser monte dans la barre, recherche et filtres dans
+  // le bandeau, tableau accolé au bandeau et aux bords (D-561, D-575, D-608).
   return (
-    <Suspense fallback={null}>{opened ? <ModulePage key={opened} moduleId={opened} /> : <DashboardTab />}</Suspense>
+    <TopBarActionsProvider onChange={setBuiltInTopBar}>
+      <Suspense fallback={null}>{opened ? <ModulePage key={opened} moduleId={opened} /> : <DashboardTab />}</Suspense>
+    </TopBarActionsProvider>
   );
 }

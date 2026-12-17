@@ -49,6 +49,7 @@ import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from
 import { accountName } from "./accountName";
 import { useAgentPageBars } from "./agentPageBar";
 import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
+import { useBuiltInTopBar } from "./builtInTopBar";
 import { type DetailTabs, detailOpen, detailZone } from "./DetailZone";
 import { setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
@@ -106,6 +107,13 @@ const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ defaul
  * rendu ; elle lit elle-même ses notifications).
  */
 const notificationCenter = <NotificationCenter />;
+
+/** Actualiser de la page Création, remis par son `ListPage` (`builtInTopBar.ts`). */
+function BuiltInTopBarActions() {
+  const actions = useBuiltInTopBar((state) => state.actions);
+  const subject = useBuiltInTopBar((state) => state.subject);
+  return actions?.length ? <ActionBar actions={actions} zone="topbar" {...(subject ? { subject } : {})} /> : null;
+}
 
 /**
  * Contenu d’une page de l’espace : son cadre, ou l’état qui explique pourquoi il n’y a encore rien à afficher.
@@ -1048,6 +1056,7 @@ export function AppShell({
           ) : (
             <>
               {onAgent && agentAvailable ? agentActions : null}
+              {onModules ? <BuiltInTopBarActions /> : null}
               {notificationCenter}
             </>
           )

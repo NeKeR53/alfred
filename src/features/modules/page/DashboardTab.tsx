@@ -93,6 +93,8 @@ export default function DashboardTab() {
       rows={rows}
       columns={columns}
       itemName={t.itemName}
+      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
+      count={false}
       search={{ label: t.search }}
       filters={[
         {

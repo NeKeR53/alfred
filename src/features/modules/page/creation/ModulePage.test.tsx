@@ -19,6 +19,7 @@ vi.hoisted(() => {
 import { SocleProvider } from "socle-ui";
 import { invoke } from "../../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../../lib/types";
+import { useBuiltInTopBar } from "../../../../shell/builtInTopBar";
 import { useShell } from "../../../../shell/store";
 import { type ModuleOverview, useModules } from "../../store";
 import { useCreatorStatus } from "../creatorStatus";
@@ -165,6 +166,10 @@ it("le tableau s’affiche tout de suite quand le cœur ne répond jamais : les 
   // Aucune action dans les lignes : ni bouton à texte, ni menu au survol.
   expect(within(grid).queryByRole("button", { name: /Publier|Ouvrir|Installer/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Publier des modules/ })).not.toBeInTheDocument();
+  // Sous la barre du haut : pas de titre répété, pas de pied qui compte, Actualiser remis à la barre du haut.
+  expect(screen.queryByRole("heading", { name: "Modules développés ici" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/^\d+ modules?$/)).not.toBeInTheDocument();
+  expect(useBuiltInTopBar.getState().actions?.map((action) => action.kind)).toEqual(["refresh"]);
 });
 
 it("le tableau dit l’état de publication et le marketplace de chaque module", async () => {
