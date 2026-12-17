@@ -355,18 +355,26 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
           emptyMessage={a.select}
         />
       )}
-      {editing ? (
-        <VaultEntryDialog
-          key={editing.entry?.id ?? "nouvelle"}
-          entry={editing.entry}
-          onClose={() => setEditing(null)}
-          onSaved={(saved) => {
-            setEditing(null);
-            useModulesPage.setState({ accounts: `vault:${saved.id}` });
-          }}
-        />
-      ) : null}
     </>
   );
-  return { main, detail };
+  // La fenêtre va avec la liste, au centre : le panneau de droite fermé n’est pas monté.
+  return {
+    main: (
+      <>
+        {main}
+        {editing ? (
+          <VaultEntryDialog
+            key={editing.entry?.id ?? "nouvelle"}
+            entry={editing.entry}
+            onClose={() => setEditing(null)}
+            onSaved={(saved) => {
+              setEditing(null);
+              useModulesPage.setState({ accounts: `vault:${saved.id}` });
+            }}
+          />
+        ) : null}
+      </>
+    ),
+    detail,
+  };
 }

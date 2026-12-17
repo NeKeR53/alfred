@@ -437,6 +437,17 @@ it("Réglages : Skills et Marketplaces dans le groupe Extensions ; le groupe Mod
   expect(useModulesPage.getState().tab).toBe("catalog");
 });
 
+it("Réglages, Marketplaces : « Ajouter un marketplace de modules » ouvre sa fenêtre, panneau de droite fermé", async () => {
+  const user = userEvent.setup();
+  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
+  useModules.setState({ marketplaces: [], catalog: [] });
+  useModulesPage.setState({ catalog: null });
+  renderSettings();
+  const list = await screen.findByRole("region", { name: "Marketplaces" });
+  await user.click(within(list).getByRole("button", { name: /Ajouter un marketplace de modules/ }));
+  expect(await screen.findByRole("dialog", { name: "Ajouter un marketplace" })).toBeInTheDocument();
+});
+
 it("profil utilisateur : les skills, à activer ou couper, sont dans les Réglages", async () => {
   useShell.setState({ profile: "user", activeTab: { [SETTINGS_SECTION]: "plugins:skills" } });
   renderSettings();

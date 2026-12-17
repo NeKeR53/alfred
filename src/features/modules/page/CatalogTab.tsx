@@ -286,41 +286,46 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
     },
   ];
 
-  const detail = (
-    <>
-      {row ? (
-        <Drawer
-          header={{
-            title: row.name,
-            subtitle: row.type === "Modules" ? t.modules.marketplaces.ofModules : t.modules.marketplaces.ofSkills,
-            status: states(t)[row.state],
-            actions: [
-              {
-                id: "open",
-                label: row.type === "Modules" ? t.modules.marketplaces.seeModules : t.modules.marketplaces.seeSkills,
-                primary: true,
-                onPress: () => openModules({ tab: row.type === "Modules" ? "installed" : "skills" }),
-              },
-              { id: "sync", label: t.modules.marketplaces.sync, icon: <RefreshCw {...icon} />, onPress: synchronize },
-              ...(row.address
-                ? [{ id: "copy", label: t.modules.creator.copyLink, kind: "copy" as const, copyValue: row.address }]
-                : []),
-              removeAction(t, row),
-            ],
-          }}
-          sections={sections(row)}
-        />
-      ) : (
-        <Drawer
-          isNotFound={Boolean(selected) && rows !== undefined}
-          isLoading={Boolean(selected) && rows === undefined}
-          emptyMessage={t.modules.marketplaces.select}
-        />
-      )}
-      {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
-      {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
-      {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
-    </>
+  const detail = row ? (
+    <Drawer
+      header={{
+        title: row.name,
+        subtitle: row.type === "Modules" ? t.modules.marketplaces.ofModules : t.modules.marketplaces.ofSkills,
+        status: states(t)[row.state],
+        actions: [
+          {
+            id: "open",
+            label: row.type === "Modules" ? t.modules.marketplaces.seeModules : t.modules.marketplaces.seeSkills,
+            primary: true,
+            onPress: () => openModules({ tab: row.type === "Modules" ? "installed" : "skills" }),
+          },
+          { id: "sync", label: t.modules.marketplaces.sync, icon: <RefreshCw {...icon} />, onPress: synchronize },
+          ...(row.address
+            ? [{ id: "copy", label: t.modules.creator.copyLink, kind: "copy" as const, copyValue: row.address }]
+            : []),
+          removeAction(t, row),
+        ],
+      }}
+      sections={sections(row)}
+    />
+  ) : (
+    <Drawer
+      isNotFound={Boolean(selected) && rows !== undefined}
+      isLoading={Boolean(selected) && rows === undefined}
+      emptyMessage={t.modules.marketplaces.select}
+    />
   );
-  return { main, detail };
+  // Les fenêtres vont avec la liste, au centre : le panneau de droite fermé n’est pas monté, et une fenêtre posée
+  // dedans ne s’ouvrirait pas.
+  return {
+    main: (
+      <>
+        {main}
+        {adding === "Modules" ? <AddMarketplaceDialog onClose={() => setAdding(null)} /> : null}
+        {adding === "Skills" ? <AddSkillsDialog onClose={() => setAdding(null)} /> : null}
+        {installing ? <InstallFlow entry={installing} onClose={() => setInstalling(null)} /> : null}
+      </>
+    ),
+    detail,
+  };
 }
