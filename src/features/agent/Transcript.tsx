@@ -239,7 +239,8 @@ const Entries = memo(function Entries({
 export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
   const t = messages().agent.transcript;
   if (runtime.approvals.length) return t.approvalRequired;
-  if (runtime.status === "connecting") return t.connecting;
+  // La session déjà ouverte sert : le tour se prépare, rien ne se connecte.
+  if (runtime.status === "connecting" && runtime.launching) return t.connecting;
   const latest = turn.items.at(-1);
   if (latest?.kind === "message") return t.writing;
   if (latest?.kind === "activity" && !["completed", "failed", "cancelled", "stopped"].includes(latest.status))

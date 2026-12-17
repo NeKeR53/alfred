@@ -11,6 +11,7 @@ import {
   resetAgentEngine,
   useAgents,
 } from "./store";
+import { runningLabel } from "./Transcript";
 
 const native = vi.hoisted(() => {
   // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
@@ -272,6 +273,23 @@ describe("conversation d’agent · un tour", () => {
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(sessions[0].session.send).toHaveBeenCalledTimes(2);
     expect(conversation(id).turns.map((turn) => turn.status)).toEqual(["done", "done"]);
+  });
+
+  it("n’annonce une connexion qu’à l’ouverture de la session, pas à chaque message", async () => {
+    const id = start();
+    const first = useAgents.getState().send(id, message("Un"));
+    expect(runtime(id)).toMatchObject({ status: "connecting", launching: true });
+    await first;
+    const live = sessions[0];
+    live.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    const second = useAgents.getState().send(id, message("Deux"));
+    expect(runtime(id)).toMatchObject({ status: "connecting", launching: false });
+    await second;
+    expect(runningLabel(lastTurn(id), runtime(id)!)).toBe("Travail en cours");
+    // Le harnais relance sa session : la connexion se montre de nouveau.
+    live.emit({ type: "status", status: "connecting" });
+    expect(runningLabel(lastTurn(id), runtime(id)!)).toBe("Connexion en cours");
   });
 
   it("verify obligatoire : une page modifiée sans « Vérifié » renvoie l’agent au travail, avec la consigne d’Alfred", async () => {

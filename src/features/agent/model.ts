@@ -237,6 +237,11 @@ export interface AgentQuestion {
 /** État vivant d’une conversation, jamais enregistré. */
 export interface ConversationRuntime {
   status: "idle" | "connecting" | "responding";
+  /**
+   * Un harnais se lance ou reprend sa session pour ce tour. Faux quand la session déjà ouverte sert : le tour se
+   * prépare (photo de l’espace), sans connexion. Non enregistré.
+   */
+  launching?: boolean;
   approvals: ApprovalRequest[];
   questions: AgentQuestion[];
   /** Messages écrits pendant une réponse : envoyés l’un après l’autre dès que l’agent a fini. Non enregistrés. */

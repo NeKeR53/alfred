@@ -960,6 +960,7 @@ export const useAgents = create<AgentState>((set, get) => {
           patchRuntime(id, (runtime) => ({
             ...runtime,
             status: event.status === "connecting" ? "connecting" : "responding",
+            launching: event.status === "connecting",
           }));
         else if (event.status === "idle") {
           const turn = current(id)?.turns.at(-1);
@@ -1390,7 +1391,9 @@ export const useAgents = create<AgentState>((set, get) => {
         pendingQuestion: undefined,
       };
     });
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", planLive: false }));
+    const live = sessions.get(id);
+    const launching = live?.signature !== signature(current(id) ?? conversation);
+    patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
     // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
