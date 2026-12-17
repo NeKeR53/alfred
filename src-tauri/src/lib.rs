@@ -62,6 +62,7 @@ mod module_lock;
 mod module_search;
 mod module_semantic;
 mod modules_overview;
+mod creator_access;
 mod creator_status;
 mod agent_pages;
 mod conversation_views;
@@ -367,6 +368,7 @@ pub fn run() {
             memory::start(state.clone());
             file_text::start(state.clone());
             team_sync::start(state.clone());
+            creator_access::start(state.clone());
             automations::start(state.clone());
             state_refresh::start(state.clone());
             app_update::start(state.clone());
@@ -417,6 +419,11 @@ pub mod testing {
             let _ = axum::serve(listener, router).await;
         });
         port
+    }
+
+    /// Donne le droit de créer sans interroger de marketplace, aux parcours qui ne portent pas sur lui.
+    pub fn grant_creation(state: &AppState) {
+        state.creator.grant(true);
     }
 
     /// Lance la boucle qui rafraîchit les états partagés, comme au démarrage d’Alfred.

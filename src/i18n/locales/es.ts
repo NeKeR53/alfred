@@ -504,6 +504,12 @@ export const es: AlfredMessages = {
       userDescription: "Alfred y las páginas de sus módulos.",
       creator: "Creador",
       creatorDescription: "Además: Plugins y Actividad, para crear módulos.",
+      blockedNone: "Añada primero un marketplace en el que pueda escribir.",
+      blockedRefused: "Ninguno de sus marketplaces le permite escribir.",
+      blockedUnreachable: "Sus marketplaces no responden: no se pudo comprobar su permiso de escritura.",
+      checking: "Comprobando su permiso de escritura en sus marketplaces…",
+      recheck: "Comprobar mis permisos",
+      backToUser: "Vuelta al perfil Usuario",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
     extensionsGroup: "Extensiones",

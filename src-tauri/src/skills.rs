@@ -88,6 +88,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let command = command.to_string();
         let home = crate::dispatch::home_dir();
         let created = command == "skills.createModule";
+        if created {
+            crate::creator_access::require(state).await?;
+        }
         let state2 = state.clone();
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
             match command.as_str() {

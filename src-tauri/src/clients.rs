@@ -897,7 +897,7 @@ fn clients_dir(space: &Space) -> PathBuf {
     space.root.join(CLIENTS_DIR)
 }
 
-fn client_path(space: &Space, id: &str) -> PathBuf {
+pub(crate) fn client_path(space: &Space, id: &str) -> PathBuf {
     clients_dir(space).join(format!("{id}.json"))
 }
 

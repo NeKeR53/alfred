@@ -324,6 +324,7 @@ impl Desk {
     pub async fn open_in(root: &Path, name: &str) -> Self {
         memory_keyring();
         let state = AppState::new(&root.join(format!("{name}-donnees"))).unwrap();
+        testing::grant_creation(&state);
         let port = testing::start_server(&state).await;
         let ui = Arc::new(Ui::default());
         ui.start(&state);

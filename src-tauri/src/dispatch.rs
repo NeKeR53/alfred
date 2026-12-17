@@ -45,7 +45,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
     if let Some(result) = crate::python::objects::handle(&state, command, &args).await {
         return result;
     }
-    delegate!(module_agent, kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, module_cli, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, ai_secret, commands, functions, agents, conversations, agent_tools, agent_pages, verify_gate, mockup_gate, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, skills, skills_apm, update_policy, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, creator_status, team_sync, spaces, user_themes, conversation_views);
+    delegate!(module_agent, kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, module_cli, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, ai_secret, commands, functions, agents, conversations, agent_tools, agent_pages, verify_gate, mockup_gate, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, skills, skills_apm, update_policy, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, creator_access, creator_status, team_sync, spaces, user_themes, conversation_views);
     match command {
         "app.info" => {
             let server = state.server()?;
@@ -96,6 +96,9 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         "settings.set" => {
             let key: String = arg(&args, "key")?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);
+            if key == crate::creator_access::PROFILE_SETTING && value == "creator" {
+                crate::creator_access::require(&state).await?;
+            }
             let db = lock_db(&state)?;
             app_db::set_setting(&db, &key, &value)?;
             // La langue de l’interface est aussi celle des messages du cœur.

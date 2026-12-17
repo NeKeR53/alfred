@@ -245,10 +245,15 @@ fn write_lock() -> &'static tokio::sync::Mutex<()> {
 /// au journal. C’est le chemin commun de la CLI `alfred` (`agent_cli.rs`).
 pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arguments: &Value) -> AppResult<Value> {
     let started = std::time::Instant::now();
+    // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
+    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await;
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
     // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
     let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
-    let mut outcome = call_tool(state, conversation, name, arguments).await;
+    let mut outcome = match allowed {
+        Ok(()) => call_tool(state, conversation, name, arguments).await,
+        Err(refused) => Err(refused),
+    };
     if let (Ok(report), "check") = (&mut outcome, name) {
         compact_check(report);
     }
@@ -1623,6 +1628,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let shared = crate::states::agent_overview(&space);
             view["states"] = shared["states"].clone();
             view["entities"] = shared["entities"].clone();
+            if let Some(notice) = crate::creator_access::notice(state) {
+                view["creation"] = json!({ "allowed": false, "reason": notice });
+            }
             Ok(view)
         }
         "place_page" => {
