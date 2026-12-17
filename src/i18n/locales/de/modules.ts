@@ -432,7 +432,7 @@ export const modules: typeof reference = {
     installHint: (marketplace: string) =>
       `Aus dem Marketplace ${marketplace}, in diesen Arbeitsbereich. Das Modul kommt schreibgeschützt an und erhält die Updates dieses Marketplace; um es anzupassen, wählen Sie „Vor Ort bearbeiten…“ in seinem Steckbrief.`,
     withSkill: (skill: string) =>
-      `Liefert den Skill ${skill}. Er kommt inaktiv zu den Skills des Arbeitsbereichs; ein bereits vorhandener Skill dieses Namens bleibt unverändert.`,
+      `Benötigt den Skill ${skill}, der nicht mit dem Modul geliefert wird. Ohne ihn funktioniert das Modul nicht: Installieren Sie ihn unter Plugins → Skills.`,
     accesses: "Angeforderte Zugriffe",
     clientToLink:
       "Ein angeforderter Client muss mit einem Client des Arbeitsbereichs verknüpft werden, bevor er dient.",
@@ -815,7 +815,7 @@ export const modules: typeof reference = {
     configuration: "Konfiguration",
     description: "Beschreibung",
     skill: "Skill",
-    withSkill: (skill: string) => `Liefert den Skill ${skill}`,
+    withSkill: (skill: string) => `Benötigt den Skill ${skill}`,
     setup: "Einrichtung",
     accountsAsked: (count: number) => `${count} ${plural(count, "Konto", "Konten")} nach dem Import angefragt`,
     nothingToSet: "Nichts zu konfigurieren",

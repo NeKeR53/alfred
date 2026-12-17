@@ -1066,6 +1066,8 @@ pub struct ModuleSummary {
     pub pages: usize,
     pub functions: usize,
     pub clients: Vec<ClientNeed>,
+    /// Skills dont le module dépend (`skill`, puis `skills`) : sans eux, ses pages ne s’affichent pas.
+    pub skills: Vec<String>,
     pub webhooks: Vec<WebhookDecl>,
     pub schedules: Vec<ScheduleDecl>,
     pub setup: Option<SetupDecl>,
@@ -1215,6 +1217,7 @@ fn summaries(modules: &[ModuleManifest], hidden: &dyn Fn(&str) -> bool, code: im
             pages: module.pages.len(),
             functions: module.functions.len(),
             clients: module.clients.clone(),
+            skills: module.skill.iter().chain(&module.skills).cloned().collect(),
             webhooks: module.webhooks.clone(),
             schedules: module.schedules.clone(),
             setup: module.setup.clone(),

@@ -168,6 +168,8 @@ export interface ModuleSummary {
   pages: number;
   functions: number;
   clients: ClientNeed[];
+  /** Skills dont le module dépend (`skill`, puis `skills`) : sans eux, ses pages ne s’affichent pas. */
+  skills?: string[];
   webhooks: Array<{ id: string; description: string; function: string }>;
   schedules: Array<{
     id: string;

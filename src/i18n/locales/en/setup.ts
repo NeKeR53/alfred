@@ -16,6 +16,7 @@ export const setup: typeof reference = {
   testFailed: (label: string) => `Test failed for ${label}: check the account, then test again.`,
   toFinish: (label: string) => `${label} account to finish (key, approval or sign-in).`,
   toAdd: (label: string) => `${label} account to add.`,
+  skillToInstall: (name: string) => `Skill “${name}” to install (Plugins → Skills).`,
   configure: (name: string) => `Set up ${name}`,
   ai: {
     here: (model: string) => `${model}, on this computer,`,
@@ -69,6 +70,11 @@ export const setup: typeof reference = {
     configure: "Set up",
     examplesFailed: "The sample data could not be shown",
     seeExamples: "View with sample data",
+    skillOne: "This page is missing a skill",
+    skillMany: "This page is missing skills",
+    installSkills: (names: string) => `To show it, install ${names} in Plugins → Skills.`,
+    skillName: (name: string) => `the “${name}” skill`,
+    openSkills: "Open skills",
   },
   wizard: {
     fields: {

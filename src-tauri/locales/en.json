@@ -1035,15 +1035,11 @@
   "Le service répond ({status}).": "The service responds ({status}).",
   "le service répond {0}": "the service answers {0}",
   "Le service répond par une erreur ({status}).": "The service responds with an error ({status}).",
-  "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.": "The skill “{name}” cannot be found in the workspace: the module cannot go without it.",
-  "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace.": "The skill “{name}” is on this computer, not in the workspace: import it into the workspace (Plugins → Skills), then publish. The module goes with the workspace’s copy.",
   "Le skill « {name} » n’a pas pu aller à la corbeille : {error}": "The skill “{name}” could not be moved to the trash: {error}",
-  "Le skill « {name} » n’a pas pu être mis en place. Rien n’a changé.": "The skill “{name}” could not be set up. Nothing changed.",
   "Le skill « {name} » n’est pas dans l’espace de travail.": "The skill “{name}” is not in the workspace.",
   "Le skill « {name} » ne vient pas d’APM.": "The skill “{name}” does not come from APM.",
   "Le skill « {name} » sert au module « {0} » : retirez d’abord le module, ou son champ `skill`.": "The skill “{name}” is used by the module “{0}”: first remove the module, or its `skill` field.",
   "Le skill « {skill} » n’est pas dans l’espace de travail.": "The skill “{skill}” is not in the workspace.",
-  "Le skill de « {0} » est en cours d’utilisation. Rien n’a changé.": "The skill of “{0}” is in use. Nothing changed.",
   "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "The system audio stayed silent: if participants were speaking in a video call, allow Alfred in System Settings → Privacy & Security → Screen & System Audio Recording.",
   "Le suivi n’a pas pu être enregistré.": "The tracking could not be saved.",
   "Le SVG est mal formé : ce n’est pas un document XML lisible.": "The SVG is malformed: it is not a readable XML document.",
@@ -1459,5 +1455,6 @@
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "Sending to memory is not turned on in this module’s settings.",
   "La mémoire est en pause.": "Memory is paused.",
   "La mémoire n’est pas activée pour ce module.": "Memory is not turned on for this module.",
-  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode did not confirm that its response stopped."
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode did not confirm that its response stopped.",
+  "Le serveur du harnais ne répond pas.": "The harness server is not responding."
 }

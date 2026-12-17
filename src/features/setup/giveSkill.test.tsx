@@ -7,7 +7,7 @@ import { invoke } from "../../lib/native";
 import { type Skill, useSkills } from "../skills/store";
 import { useGiveSkill } from "./giveSkill";
 
-/** La mise en route donne à l’agent le skill que le module a livré, une fois, quand elle arrive au bout. */
+/** La mise en route donne à l’agent le skill dont dépend le module, une fois, quand elle arrive au bout. */
 const calls: unknown[] = [];
 
 beforeEach(() => {
@@ -18,13 +18,13 @@ beforeEach(() => {
       return null;
     }
     if (command === "skills.list")
-      return { space: [{ name: "bonjour", active: false, deliveredBy: "reunions" } as Skill], local: [] };
+      return { space: [{ name: "bonjour", active: false, modules: ["reunions"] } as Skill], local: [] };
     throw new Error(`${command} : absent du test`);
   });
   useSkills.setState({ list: undefined });
 });
 
-it("pas avant la fin du parcours ; à la fin, active le skill livré par le module et le nomme", async () => {
+it("pas avant la fin du parcours ; à la fin, active le skill dont dépend le module et le nomme", async () => {
   const { result, rerender } = renderHook(({ finished }) => useGiveSkill("reunions", finished), {
     initialProps: { finished: false },
   });
@@ -40,7 +40,7 @@ it("pas avant la fin du parcours ; à la fin, active le skill livré par le modu
 
 it("un skill déjà actif n’est pas réactivé, et un module sans skill ne fait rien", async () => {
   useSkills.setState({
-    list: { space: [{ name: "bonjour", active: true, deliveredBy: "reunions" } as Skill], local: [] },
+    list: { space: [{ name: "bonjour", active: true, modules: ["reunions"] } as Skill], local: [] },
   });
   const given = renderHook(() => useGiveSkill("reunions", true));
   await waitFor(() => expect(given.result.current).toBe("bonjour"));

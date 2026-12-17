@@ -129,7 +129,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 
 ## 3. Règles non négociables
 
-1. Ne modifie jamais `AGENTS.md`, `CLAUDE.md`, `docs/alfred/`, `.alfred/`, ni les fichiers d’un module installé.
+1. Ne modifie jamais `AGENTS.md`, `CLAUDE.md`, `docs/alfred/`, `.alfred/`, un skill (`skills/`), ni un module installé.
 2. Ne touche pas à `alfred.json` : il garde la navigation que l’utilisateur a réorganisée et les liaisons de clients qu’il a choisies.
 3. Ne modifie que les fichiers de ta tâche, même si `check` signale autre chose : dis-le en une phrase. Un service sans compte que ta tâche n’utilise pas ne se demande pas.
 4. Imports autorisés : `react`, `react-dom`, `react/jsx-runtime`, `lucide-react`, `socle-ui`, `socle-ui/markdown`, `socle-ui/markdown-editor`, `@alfred/sdk`, `@alfred/kit` (`Stack`, `Row`, `Text`), les `.ts`/`.tsx` du module par chemin relatif, et les librairies npm installées dans le module par `set_libraries`, par leur nom exact. Rien d’autre : ni chemin interne de socle-ui, ni `@alfred/ui`, qui n’existe plus (DESIGN.md, section 15).

@@ -226,6 +226,7 @@ mod tests {
             pages: 0,
             functions: 0,
             clients: Vec::new(),
+            skills: Vec::new(),
             webhooks: Vec::new(),
             schedules: Vec::new(),
             setup: None,

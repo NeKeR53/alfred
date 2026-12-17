@@ -25,7 +25,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
-use crate::skills::SKILLS_DIR;
 use crate::space::{valid_id, ClientNeed, FunctionDecl, ModuleManifest, PythonDecl, SetupDecl, Space};
 
 /// Fichier facultatif d’un skill qui décrit ce qu’il expose à un module.
@@ -640,162 +639,32 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     Ok(id)
 }
 
-// Distribution par un marketplace. Tout passe par ces quatre fonctions (`bundle`, `pose`, `copy_skill`,
-// `bundle_warning`), pour qu’un gestionnaire de paquets (APM) puisse les remplacer sans toucher au reste.
+// Distribution par un marketplace. Un skill est une dépendance du module, jamais une partie : la publication ne
+// l’emporte pas, l’installation ne le pose pas, et Alfred n’écrit jamais dans `skills/`. Sans lui, le module n’est
+// pas utilisable (`missing_skills`) : l’utilisateur l’installe lui-même (Plugins → Skills).
 
-/// Dossier, dans un module publié (et donc installé), de la copie de son skill : `.skill/<nom>/`.
+/// Ancien dossier, dans un module publié, d’une copie de son skill : `.skill/`. Il n’est plus jamais écrit.
 pub const BUNDLE_DIR: &str = ".skill";
 
-/// Champ `skill` du `module.json` d’un dossier de module.
-fn skill_in(module_dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(module_dir.join("module.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value.get("skill")?.as_str().filter(|name| valid_id(name)).map(str::to_string)
-}
-
-/// Copie du skill livrée avec un module : son nom et son dossier, s’il y en a une.
-fn bundled(module_dir: &Path) -> Option<(String, PathBuf)> {
-    let name = skill_in(module_dir)?;
-    let dir = module_dir.join(BUNDLE_DIR).join(&name);
-    dir.join("SKILL.md").is_file().then_some((name, dir))
-}
-
-/// Le skill qu’un module a livré à l’import (sa copie `.skill/<nom>/`), s’il est celui de l’espace. Un skill de ce
-/// nom gardé tel quel (déjà là, ou changé depuis) n’est pas livré par le module (`bundle_warning`).
-pub fn delivered(space: &Space, module: &str) -> Option<String> {
-    let (name, _) = bundled(&space.module_dir(module))?;
-    bundle_warning(space, module).is_none().then_some(name)
-}
-
-/// Copie un skill, sans liens symboliques ni fichiers système.
-pub fn copy_skill(from: &Path, to: &Path) -> AppResult<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if crate::module_lock::SKIPPED.iter().any(|skipped| name == *skipped) {
-            continue;
-        }
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            copy_skill(&entry.path(), &to.join(&name))?;
-        } else if kind.is_file() {
-            fs::copy(entry.path(), to.join(&name))?;
-        }
-    }
-    Ok(())
-}
-
-/// Publication : le dossier publié du module (`published`, dans le clone du marketplace) reçoit `.skill/<nom>/`, la
-/// copie du skill de l’espace sur lequel il s’appuie. Une copie plus ancienne est retirée d’abord ; un module sans
-/// skill n’en garde aucune. Refusé si le skill manque dans l’espace.
-pub fn bundle(space_root: &Path, published: &Path) -> AppResult<()> {
+/// Publication : retire du dossier publié (`published`, dans le clone du marketplace) une ancienne copie du skill.
+pub fn drop_bundle(published: &Path) -> AppResult<()> {
     let old = published.join(BUNDLE_DIR);
     if old.exists() {
         fs::remove_dir_all(&old)?;
     }
-    let Some(name) = skill_in(published) else { return Ok(()) };
-    let dir = skill_dir(space_root, &name).ok_or_else(|| {
-        // Un skill du poste n’est pas dans l’espace : il s’importe d’abord, et c’est cette copie qui part.
-        let on_desk = crate::composer::skill_roots(space_root, &crate::dispatch::home_dir())
-            .iter()
-            .any(|root| root.join(&name).join("SKILL.md").is_file());
-        AppError::new(if on_desk {
-            format!(
-                "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace."
-            )
-        } else {
-            format!("Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.")
-        })
-    })?;
-    copy_skill(&dir, &old.join(&name))?;
-    fs::write(old.join(SOURCE_FILE), serde_json::to_string_pretty(&skill_source(space_root, &name, &dir))?)?;
     Ok(())
 }
 
-/// Fichier, dans `.skill/`, qui dit d’où vient la copie publiée du skill : à côté de `<nom>/`, pour ne pas partir
-/// dans `skills/<nom>/` à l’installation.
-pub const SOURCE_FILE: &str = "source.json";
-
-/// D’où vient le skill qui part avec le module : un skill APM (son paquet, son tag, sa version, son commit) ou un
-/// skill de l’espace (le dernier commit de l’espace qui l’a changé, s’il est commité). L’empreinte du contenu dit
-/// la version exacte dans les deux cas.
-fn skill_source(space_root: &Path, name: &str, dir: &Path) -> Value {
-    let mut source = serde_json::json!({ "skill": name, "fingerprint": crate::module_lock::dir_fingerprint(dir) });
-    if crate::skills::space_skill_dir(space_root, name).is_none() {
-        let project = space_root.join(crate::space::LOCAL_DIR).join("apm");
-        let package = crate::skills_apm::packages(&project)
-            .unwrap_or_default()
-            .into_iter()
-            .find(|package| package.skills.iter().any(|skill| skill == name));
-        source["origin"] = "apm".into();
-        if let Some(package) = package {
-            source["package"] = package.key.into();
-            source["commit"] = package.commit.into();
-            source["version"] = serde_json::json!(package.version);
-            source["tag"] = serde_json::json!(package.tag);
-            source["marketplace"] = serde_json::json!(package.marketplace);
+/// Skills dont le module dépend (`skill`, puis `skills`) et qui manquent dans l’espace. Tant qu’il en manque un, le
+/// module n’est pas prêt et ses pages ne s’affichent pas.
+pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for name in manifest.skill.iter().chain(&manifest.skills) {
+        if valid_id(name) && skill_dir(root, name).is_none() && !missing.contains(name) {
+            missing.push(name.clone());
         }
-    } else {
-        source["origin"] = "space".into();
-        let path = format!("{}/{name}", crate::skills::SKILLS_DIR);
-        let commit = crate::git::log(space_root, 1, Some(&path)).ok().and_then(|commits| commits.into_iter().next());
-        source["commit"] = serde_json::json!(commit.map(|commit| commit.id));
     }
-    source
-}
-
-/// Ce que dit la copie livrée avec un module installé sur l’origine de son skill (`.skill/source.json`).
-pub fn delivered_source(module_dir: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(module_dir.join(BUNDLE_DIR).join(SOURCE_FILE)).ok()?).ok()
-}
-
-/// Origine du skill livré, en une ligne pour la fiche du module.
-fn source_text(source: &Value) -> Option<String> {
-    let short = |commit: &str| commit.chars().take(7).collect::<String>();
-    match source["origin"].as_str()? {
-        "apm" => {
-            let package = source["package"].as_str().unwrap_or("APM");
-            let version = source["version"].as_str().map(|version| format!(" {version}")).unwrap_or_default();
-            let commit = source["commit"].as_str().map(|commit| format!(", commit {}", short(commit))).unwrap_or_default();
-            Some(format!("APM · {package}{version}{commit}"))
-        }
-        _ => Some(match source["commit"].as_str() {
-            Some(commit) => format!("Skill de l’espace de l’auteur, commit {}", short(commit)),
-            None => "Skill de l’espace de l’auteur, non commité".to_string(),
-        }),
-    }
-}
-
-/// Installation ou mise à jour : le skill livré avec `staged` (copie du module prête à prendre sa place) et où le
-/// poser, `(copie livrée, skills/<nom>)`. `None` s’il n’y a rien à poser : pas de skill livré, ou un skill de ce nom
-/// déjà dans l’espace et gardé tel quel. Exception : un skill resté identique à celui livré avec la version installée
-/// (`previous`) suit la mise à jour.
-pub fn pose(space_root: &Path, staged: &Path, previous: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    let (name, source) = bundled(staged)?;
-    let target = space_root.join(SKILLS_DIR).join(&name);
-    if !target.exists() {
-        return Some((source, target));
-    }
-    let fingerprint = crate::module_lock::dir_fingerprint;
-    let current = fingerprint(&target);
-    let untouched = previous
-        .and_then(bundled)
-        .is_some_and(|(previous_name, previous_dir)| previous_name == name && fingerprint(&previous_dir) == current);
-    (untouched && fingerprint(&source) != current).then_some((source, target))
-}
-
-/// Avertissement pour la fiche du module : le skill de l’espace n’est pas celui livré avec le module (un skill de ce
-/// nom était déjà là, ou il a changé depuis), et il a été gardé tel quel.
-pub fn bundle_warning(space: &Space, module: &str) -> Option<String> {
-    let (name, delivered) = bundled(&space.module_dir(module))?;
-    let present = skill_dir(&space.root, &name)?;
-    let fingerprint = crate::module_lock::dir_fingerprint;
-    (fingerprint(&present) != fingerprint(&delivered)).then(|| {
-        format!(
-            "skills/{name}/ gardé tel quel : il diffère du skill livré."
-        )
-    })
+    missing
 }
 
 /// Skill du module pour sa fiche : son nom et ce qu’il faut savoir (`check` et avertissement de livraison).
@@ -807,16 +676,13 @@ pub fn overview(space: &Space, module: &str) -> Value {
 }
 
 /// `overview`, avec le manifeste déjà lu.
-pub fn overview_of(space: &Space, manifest: &ModuleManifest) -> Value {
+pub fn overview_of(_space: &Space, manifest: &ModuleManifest) -> Value {
     let Some(name) = manifest.skill.clone() else { return Value::Null };
-    let mut problems = problems(manifest);
-    problems.extend(bundle_warning(space, &manifest.id));
-    // Module installé : d’où vient le skill qu’il a livré, tel que l’auteur l’a publié.
-    let source = delivered_source(&space.module_dir(&manifest.id)).and_then(|source| source_text(&source));
+    let problems = problems(manifest);
     let functions = skill_functions(manifest);
     // Le skill a-t-il un `alfred.skill.json` lisible ? Sans lui, ses scripts ne deviennent pas des fonctions.
     let described = manifest.skill_link.as_ref().is_some_and(|link| link.described);
-    serde_json::json!({ "name": name, "problems": problems, "source": source, "functions": functions, "described": described })
+    serde_json::json!({ "name": name, "problems": problems, "functions": functions, "described": described })
 }
 
 /// Toutes les fonctions que le skill du module expose, pour la vue Création : celles que le module a reçues
@@ -844,6 +710,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::skills::SKILLS_DIR;
     use crate::clients::testing::{invoke, test_state};
 
     /// Skill « bonjour » : un SKILL.md, un script Python et son `alfred.skill.json`.

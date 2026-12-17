@@ -15,6 +15,7 @@ export const setup = {
   testFailed: (label: string) => `Test échoué pour ${label} : vérifiez le compte, puis testez à nouveau.`,
   toFinish: (label: string) => `Compte ${label} à terminer (clé, approbation ou connexion).`,
   toAdd: (label: string) => `Compte ${label} à ajouter.`,
+  skillToInstall: (name: string) => `Skill « ${name} » à installer (Plugins → Skills).`,
   configure: (name: string) => `Configurer ${name}`,
   // Modèle d’IA d’un module
   ai: {
@@ -72,6 +73,11 @@ export const setup = {
     configure: "Configurer",
     examplesFailed: "Les données d’exemple n’ont pas pu être affichées",
     seeExamples: "Voir avec des données d’exemple",
+    skillOne: "Il manque un skill à cette page",
+    skillMany: "Il manque des skills à cette page",
+    installSkills: (names: string) => `Pour l’afficher, installez ${names} dans Plugins → Skills.`,
+    skillName: (name: string) => `le skill « ${name} »`,
+    openSkills: "Ouvrir les skills",
   },
   // Assistant d’un compte
   wizard: {

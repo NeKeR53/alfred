@@ -437,7 +437,7 @@ export const modules = {
     installHint: (marketplace: string) =>
       `Depuis le marketplace ${marketplace}, dans cet espace de travail. Le module arrive en lecture seule et recevra les mises à jour de ce marketplace ; pour l’adapter, choisir « Modifier sur place… » dans sa fiche.`,
     withSkill: (skill: string) =>
-      `Livre le skill ${skill}. Il rejoint les skills de l’espace, inactif ; un skill de ce nom déjà là est gardé tel quel.`,
+      `Dépend du skill ${skill}, qui n’est pas livré avec le module. Sans lui, le module ne sert pas : installez-le dans Plugins → Skills.`,
     accesses: "Accès demandés",
     clientToLink: "Un client demandé reste à relier à un client de l’espace de travail avant de servir.",
     noAccess: "Ce module ne demande aucun accès.",
@@ -819,7 +819,7 @@ export const modules = {
     configuration: "Configuration",
     description: "Description",
     skill: "Skill",
-    withSkill: (skill: string) => `Livre le skill ${skill}`,
+    withSkill: (skill: string) => `Dépend du skill ${skill}`,
     setup: "Parcours",
     accountsAsked: (count: number) => `${count} ${plural(count, "compte demandé", "comptes demandés")} après l’import`,
     nothingToSet: "Rien à configurer",

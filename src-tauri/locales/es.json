@@ -1035,15 +1035,11 @@
   "Le service répond ({status}).": "El servicio responde ({status}).",
   "le service répond {0}": "el servicio responde {0}",
   "Le service répond par une erreur ({status}).": "El servicio responde con un error ({status}).",
-  "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.": "No se encuentra el skill «{name}» en el espacio de trabajo: el módulo no puede publicarse sin él.",
-  "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace.": "El skill «{name}» está en el equipo, no en el espacio de trabajo: impórtelo al espacio (Plugins › Skills) y luego publique. El módulo se publica con la copia del espacio.",
   "Le skill « {name} » n’a pas pu aller à la corbeille : {error}": "No se ha podido mover el skill «{name}» a la papelera: {error}",
-  "Le skill « {name} » n’a pas pu être mis en place. Rien n’a changé.": "No se ha podido instalar el skill «{name}». No ha cambiado nada.",
   "Le skill « {name} » n’est pas dans l’espace de travail.": "El skill «{name}» no está en el espacio de trabajo.",
   "Le skill « {name} » ne vient pas d’APM.": "El skill «{name}» no viene de APM.",
   "Le skill « {name} » sert au module « {0} » : retirez d’abord le module, ou son champ `skill`.": "El skill «{name}» lo usa el módulo «{0}»: quite primero el módulo, o su campo `skill`.",
   "Le skill « {skill} » n’est pas dans l’espace de travail.": "El skill «{skill}» no está en el espacio de trabajo.",
-  "Le skill de « {0} » est en cours d’utilisation. Rien n’a changé.": "El skill de «{0}» está en uso. No ha cambiado nada.",
   "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "El audio del sistema se ha quedado mudo: si los participantes hablaban por videollamada, autorice a Alfred en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema.",
   "Le suivi n’a pas pu être enregistré.": "No se ha podido guardar el seguimiento.",
   "Le SVG est mal formé : ce n’est pas un document XML lisible.": "El SVG está mal formado: no es un documento XML legible.",
@@ -1459,5 +1455,6 @@
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "El envío a la memoria no está activado en los ajustes de este módulo.",
   "La mémoire est en pause.": "La memoria está en pausa.",
   "La mémoire n’est pas activée pour ce module.": "La memoria no está activada para este módulo.",
-  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode no confirmó la detención de su respuesta."
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode no confirmó la detención de su respuesta.",
+  "Le serveur du harnais ne répond pas.": "El servidor del arnés no responde."
 }

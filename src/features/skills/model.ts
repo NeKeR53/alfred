@@ -58,9 +58,7 @@ function row(skill: Skill, local: boolean): SkillRow {
       ? `${skill.origin ?? t.originLocal} · ${skill.folder ?? ""}`
       : skill.source === "APM"
         ? `APM · ${skill.marketplace ?? skill.package ?? ""}`
-        : skill.deliveredBy
-          ? t.originModule(skill.deliveredBy)
-          : t.originSpace,
+        : t.originSpace,
     status: skill.active ? "Actif" : local ? (skill.inSpace ? "Importé" : "Sur le poste") : "Inactif",
     skill,
     local,

@@ -5,7 +5,8 @@
 //!
 //! Les skills que les harnais trouvent déjà sur le poste (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`,
 //! OpenCode, et ceux du dossier de l’espace) sont listés en lecture seule, avec leur origine ; « Importer » en fait une
-//! copie dans l’espace. Toutes les lectures et écritures passent hors des fils d’exécution (`spawn_blocking`).
+//! copie dans l’espace. Alfred ne modifie jamais un skill : un module en dépend (`skill`, `skills`), sans jamais le
+//! livrer ni l’écrire. Toutes les lectures et écritures passent hors des fils d’exécution (`spawn_blocking`).
 
 use std::collections::HashSet;
 use std::fs;
@@ -61,9 +62,6 @@ pub struct Skill {
     /// Skill de l’espace : les modules qui s’appuient sur lui (`skill` de leur `module.json`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<String>,
-    /// Skill de l’espace livré par un module importé (sa copie `.skill/<nom>/`) : ce module.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub delivered_by: Option<String>,
     /// Skill de l’espace venu d’APM : « APM », et le paquet qui l’a posé (`.alfred/apm/`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -161,7 +159,6 @@ fn describe(dir: &Path, file: &Path) -> Skill {
         folder: None,
         in_space: false,
         modules: Vec::new(),
-        delivered_by: None,
         source: None,
         package: None,
         marketplace: None,
@@ -221,11 +218,6 @@ pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
     for skill in &mut skills {
         skill.active = active.contains(&skill.name);
         skill.modules = modules.remove(&skill.name).unwrap_or_default();
-        skill.delivered_by = skill
-            .modules
-            .iter()
-            .find(|module| crate::skill_modules::delivered(space, module).as_deref() == Some(skill.name.as_str()))
-            .cloned();
     }
     skills.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(skills)
@@ -531,7 +523,7 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
         ""
     };
     Some(format!(
-        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, une seule fois dans la conversation, puis suis-le ; ses chemins relatifs partent de son dossier. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
+        "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, une seule fois dans la conversation, puis suis-le ; ses chemins relatifs partent de son dossier. Ne modifie jamais un skill (ni son SKILL.md, ni ses fichiers) : il appartient à son auteur, et ce qu’Alfred y ajoute va dans le module. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
         lines.join("\n")
     ))
 }

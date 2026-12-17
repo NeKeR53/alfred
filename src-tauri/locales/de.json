@@ -1035,15 +1035,11 @@
   "Le service répond ({status}).": "Der Dienst antwortet ({status}).",
   "le service répond {0}": "der Dienst antwortet {0}",
   "Le service répond par une erreur ({status}).": "Der Dienst antwortet mit einem Fehler ({status}).",
-  "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.": "Der Skill „{name}“ ist im Arbeitsbereich nicht auffindbar: Das Modul kann ohne ihn nicht veröffentlicht werden.",
-  "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace.": "Der Skill „{name}“ liegt auf dem Computer, nicht im Arbeitsbereich: Importieren Sie ihn in den Arbeitsbereich (Plugins → Skills) und veröffentlichen Sie dann. Das Modul geht mit der Kopie des Arbeitsbereichs hinaus.",
   "Le skill « {name} » n’a pas pu aller à la corbeille : {error}": "Der Skill „{name}“ konnte nicht in den Papierkorb verschoben werden: {error}",
-  "Le skill « {name} » n’a pas pu être mis en place. Rien n’a changé.": "Der Skill „{name}“ konnte nicht eingerichtet werden. Nichts hat sich geändert.",
   "Le skill « {name} » n’est pas dans l’espace de travail.": "Der Skill „{name}“ ist nicht im Arbeitsbereich.",
   "Le skill « {name} » ne vient pas d’APM.": "Der Skill „{name}“ stammt nicht aus APM.",
   "Le skill « {name} » sert au module « {0} » : retirez d’abord le module, ou son champ `skill`.": "Der Skill „{name}“ dient dem Modul „{0}“: Entfernen Sie zuerst das Modul oder sein Feld `skill`.",
   "Le skill « {skill} » n’est pas dans l’espace de travail.": "Der Skill „{skill}“ ist nicht im Arbeitsbereich.",
-  "Le skill de « {0} » est en cours d’utilisation. Rien n’a changé.": "Der Skill von „{0}“ wird gerade verwendet. Nichts hat sich geändert.",
   "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Der Systemton blieb stumm: Wenn Teilnehmende in einer Videokonferenz sprachen, erlauben Sie Alfred unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme.",
   "Le suivi n’a pas pu être enregistré.": "Die Verfolgung konnte nicht gespeichert werden.",
   "Le SVG est mal formé : ce n’est pas un document XML lisible.": "Das SVG ist fehlerhaft: Es ist kein lesbares XML-Dokument.",
@@ -1459,5 +1455,6 @@
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "Das Senden ins Gedächtnis ist in den Einstellungen dieses Moduls nicht aktiviert.",
   "La mémoire est en pause.": "Das Gedächtnis ist pausiert.",
   "La mémoire n’est pas activée pour ce module.": "Das Gedächtnis ist für dieses Modul nicht aktiviert.",
-  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode hat den Abbruch seiner Antwort nicht bestätigt."
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode hat den Abbruch seiner Antwort nicht bestätigt.",
+  "Le serveur du harnais ne répond pas.": "Der Server des Harness antwortet nicht."
 }

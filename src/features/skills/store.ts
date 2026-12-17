@@ -37,8 +37,6 @@ export interface Skill {
   version?: string;
   /** Skill APM : la référence suivie dans apm.yml : une plage (`^1.2.0`) ou une version exacte (`v1.2.0`). */
   range?: string;
-  /** Skill de l’espace livré par un module importé : ce module. */
-  deliveredBy?: string;
 }
 
 export interface SkillsList {

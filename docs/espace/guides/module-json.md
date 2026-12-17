@@ -156,7 +156,7 @@ Les programmes du poste dont le module dépend ; ses pages les appellent par `cl
 
 Chaque script du skill, à sa racine ou dans `scripts/` (`.py`, `.sh`, `.ps1` ; pas `_x.py` ni un sous-dossier), devient de lui-même une fonction du module : `make_slides.py` donne `make-slides`. Alfred lit sa docstring, son `description=` argparse ou son commentaire de tête, et ses options argparse ou click. Elle s’appelle comme le script à la main : `{ "args": ["--titre", "Bilan"], "stdin": "…" }`, sortie JSON ou texte. L’agent d’une page du module la lance sans carte d’accord.
 
-Pour préciser une fonction (entrée JSON, `effect`, tests), décris-la dans `skills/<nom>/alfred.skill.json`, facultatif :
+L’auteur d’un skill peut préciser ses fonctions (entrée JSON, `effect`, tests) dans `skills/<nom>/alfred.skill.json`, facultatif. Alfred le lit, jamais ne l’écrit : il fait partie du skill. S’il manque une précision, déclare la fonction dans le `module.json` du module (même `id` : elle passe avant celle du skill). Sa forme :
 
 ```json
 {
@@ -180,7 +180,7 @@ Rien de cela ne s’écrit dans `module.json` : Alfred l’ajoute à la lecture.
 
 Dans Alfred, un skill avec un module passe par lui : pages et agents appellent ses fonctions par `api.<module>.<fonction>` (`alfred run`), qui joint les comptes, demande l’accord avant une écriture et note l’appel au journal ; l’agent ne lance pas ses scripts. Un skill sans module s’utilise comme partout : l’agent lit son `SKILL.md` et lance ses scripts, sans carte d’accord.
 
-Publié sur un marketplace, le module emporte une copie de son skill, rangée dans son dossier publié sous `.skill/<nom>/` ; un module dont le skill manque n’est pas publié. À l’installation et à la mise à jour, Alfred pose cette copie dans `skills/<nom>/`, dans la même opération que le module : tout, ou rien. Un skill de ce nom déjà dans l’espace est gardé tel quel, et la fiche du module le signale ; seul un skill resté tel qu’il avait été livré suit une mise à jour. N’écris jamais dans `.skill/` : c’est la copie livrée, pas le skill.
+Un skill (`skill` et `skills`) est une dépendance du module, jamais une partie. Alfred ne modifie jamais un skill : ni son `SKILL.md`, ni ses fichiers ; ce qu’il faut dire à l’agent va dans le module (description d’une page ou d’une vue). Publié sur un marketplace, le module part sans son skill. À l’installation et à la mise à jour, Alfred n’écrit rien dans `skills/`. Tant qu’un skill dont il dépend manque dans l’espace, le module n’est pas prêt : ses pages montrent « Il manque un skill à cette page » et mènent à Plugins → Skills, où l’utilisateur l’installe.
 
 ### Page agent : le champ `agent` d’une page
 

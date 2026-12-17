@@ -431,7 +431,7 @@ export const modules: typeof reference = {
     installHint: (marketplace: string) =>
       `Desde el marketplace ${marketplace}, en este espacio de trabajo. El módulo llega en solo lectura y recibirá las actualizaciones de este marketplace; para adaptarlo, elija «Modificar en su sitio…» en su ficha.`,
     withSkill: (skill: string) =>
-      `Incluye el skill ${skill}. Se une a los skills del espacio, inactivo; un skill con este nombre ya presente se conserva tal cual.`,
+      `Depende del skill ${skill}, que no viene con el módulo. Sin él, el módulo no funciona: instálelo en Plugins → Skills.`,
     accesses: "Accesos solicitados",
     clientToLink: "Un cliente solicitado debe vincularse a un cliente del espacio de trabajo antes de servir.",
     noAccess: "Este módulo no pide ningún acceso.",
@@ -807,7 +807,7 @@ export const modules: typeof reference = {
     configuration: "Configuración",
     description: "Descripción",
     skill: "Skill",
-    withSkill: (skill: string) => `Incluye el skill ${skill}`,
+    withSkill: (skill: string) => `Depende del skill ${skill}`,
     setup: "Configuración guiada",
     accountsAsked: (count: number) =>
       `${count} ${plural(count, "cuenta solicitada", "cuentas solicitadas")} tras la importación`,

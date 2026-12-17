@@ -219,7 +219,7 @@ export function SetupFlow({
     () => (setup && snapshot ? flowSteps(setup, snapshot, overview) : undefined),
     [setup, snapshot, overview],
   );
-  // Arrivé au bout, le skill que le module a livré est donné à l’agent.
+  // Arrivé au bout, le skill dont dépend le module, installé par l’utilisateur, est donné à l’agent.
   const givenSkill = useGiveSkill(setup?.module, current === DONE);
 
   useEffect(() => {

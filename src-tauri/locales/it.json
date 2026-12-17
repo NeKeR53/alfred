@@ -1035,15 +1035,11 @@
   "Le service répond ({status}).": "Il servizio risponde ({status}).",
   "le service répond {0}": "il servizio risponde {0}",
   "Le service répond par une erreur ({status}).": "Il servizio risponde con un errore ({status}).",
-  "Le skill « {name} » est introuvable dans l’espace de travail : le module ne peut pas partir sans lui.": "Lo skill «{name}» non si trova nello spazio di lavoro: il modulo non può partire senza di esso.",
-  "Le skill « {name} » est sur le poste, pas dans l’espace de travail : importez-le dans l’espace (Plugins → Skills), puis publiez. Le module part avec la copie de l’espace.": "Lo skill «{name}» è sul computer, non nello spazio di lavoro: importalo nello spazio (Plugin → Skill), poi pubblica. Il modulo parte con la copia dello spazio.",
   "Le skill « {name} » n’a pas pu aller à la corbeille : {error}": "Non è stato possibile spostare lo skill «{name}» nel cestino: {error}",
-  "Le skill « {name} » n’a pas pu être mis en place. Rien n’a changé.": "Non è stato possibile installare lo skill «{name}». Non è cambiato nulla.",
   "Le skill « {name} » n’est pas dans l’espace de travail.": "Lo skill «{name}» non è nello spazio di lavoro.",
   "Le skill « {name} » ne vient pas d’APM.": "Lo skill «{name}» non viene da APM.",
   "Le skill « {name} » sert au module « {0} » : retirez d’abord le module, ou son champ `skill`.": "Lo skill «{name}» serve al modulo «{0}»: rimuovi prima il modulo, o il suo campo `skill`.",
   "Le skill « {skill} » n’est pas dans l’espace de travail.": "Lo skill «{skill}» non è nello spazio di lavoro.",
-  "Le skill de « {0} » est en cours d’utilisation. Rien n’a changé.": "Lo skill di «{0}» è in uso. Non è cambiato nulla.",
   "Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "L’audio di sistema è rimasto muto: se i partecipanti parlavano in videochiamata, autorizza Alfred in Impostazioni di Sistema → Privacy e sicurezza → Registrazione schermo e audio di sistema.",
   "Le suivi n’a pas pu être enregistré.": "Non è stato possibile salvare il monitoraggio.",
   "Le SVG est mal formé : ce n’est pas un document XML lisible.": "L’SVG è malformato: non è un documento XML leggibile.",
@@ -1459,5 +1455,6 @@
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "L’invio alla memoria non è attivo nelle impostazioni di questo modulo.",
   "La mémoire est en pause.": "La memoria è in pausa.",
   "La mémoire n’est pas activée pour ce module.": "La memoria non è attiva per questo modulo.",
-  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode non ha confermato l’interruzione della sua risposta."
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode non ha confermato l’interruzione della sua risposta.",
+  "Le serveur du harnais ne répond pas.": "Il server dell’harness non risponde."
 }

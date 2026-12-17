@@ -44,6 +44,8 @@ let vault: VaultEntry[];
 let tests: Record<string, { ok: boolean; message: string }>;
 let testOk: boolean;
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
+/** Skills installés dans l’espace. */
+let installedSkills: string[];
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
 function emit(name: string, payload: unknown = {}) {
@@ -114,14 +116,26 @@ function setupOf(module: ModuleSummary): ModuleSetup {
       };
     }),
   );
+  const skillSteps = owners.flatMap((owner) =>
+    (owner.skills ?? []).map((skill) => ({
+      key: `${owner.id}/skill:${skill}`,
+      module: owner.id,
+      moduleName: owner.name,
+      skill,
+      state: installedSkills.includes(skill) ? ("ready" as const) : ("missing" as const),
+    })),
+  );
   return {
     module: module.id,
     name: module.name,
     description: module.description,
     welcome: module.setup?.welcome ?? "",
     installed: true,
-    ready: steps.every((step) => step.optional || step.state === "ready"),
+    ready:
+      steps.every((step) => step.optional || step.state === "ready") &&
+      skillSteps.every((step) => step.state === "ready"),
     steps,
+    skillSteps,
   };
 }
 
@@ -132,6 +146,7 @@ beforeEach(() => {
   tests = {};
   testOk = true;
   calls = [];
+  installedSkills = [];
   listeners.clear();
   useNotifications.getState().clear();
   vi.mocked(onNativeEvent).mockImplementation((name, handler) => {
@@ -321,6 +336,39 @@ it("une page à qui il manque un service affiche la page d’attente, et son bou
   ]);
   await user.click(screen.getByRole("button", { name: "Configurer" }));
   expect(useOnboarding.getState()).toEqual({ module: "boite", start: "resume", step: "boite/gmail" });
+});
+
+it("sans le skill dont dépend le module, la page ne s’affiche pas ; installé, elle s’affiche", async () => {
+  const user = userEvent.setup();
+  modules = [summary("atls", "Atlassian", { skills: ["atls"] })];
+  renderWithSocle(
+    <SetupGate module="atls">
+      <p>Vraie page</p>
+    </SetupGate>,
+  );
+  expect(await screen.findByText("Il manque un skill à cette page")).toBeTruthy();
+  expect(screen.getByText("Pour l’afficher, installez le skill « atls » dans Plugins → Skills.")).toBeTruthy();
+  expect(screen.queryByText("Vraie page")).toBeNull();
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Ouvrir les skills"]);
+  await user.click(screen.getByRole("button", { name: "Ouvrir les skills" }));
+  // L’utilisateur installe le skill lui-même : la page s’affiche sans recharger.
+  installedSkills = ["atls"];
+  act(() => emit("skills:changed"));
+  expect(await screen.findByText("Vraie page")).toBeTruthy();
+});
+
+it("le résumé de la fiche nomme le skill à installer", () => {
+  const setup: ModuleSetup = {
+    module: "atls",
+    name: "Atlassian",
+    description: "",
+    welcome: "",
+    installed: true,
+    ready: false,
+    steps: [],
+    skillSteps: [{ key: "atls/skill:atls", module: "atls", moduleName: "Atlassian", skill: "atls", state: "missing" }],
+  };
+  expect(remainingSummary(setup)).toBe("Skill « atls » à installer (Plugins → Skills).");
 });
 
 it("la page d’attente cède la place à la vraie page dès que le service est prêt, sans recharger", async () => {

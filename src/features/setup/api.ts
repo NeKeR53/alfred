@@ -67,6 +67,19 @@ export interface AiSetupStep {
   choice: { mode: string; baseUrl: string; model: string; hasKey: boolean };
 }
 
+/**
+ * Un skill dont le module (ou l’une de ses dépendances) a besoin. Alfred ne l’installe jamais : l’utilisateur le
+ * fait (Plugins → Skills). `missing` : le module n’est pas utilisable.
+ */
+export interface SkillSetupStep {
+  /** `module/skill:nom`. */
+  key: string;
+  module: string;
+  moduleName: string;
+  skill: string;
+  state: "ready" | "missing";
+}
+
 export interface ModuleSetup {
   module: string;
   name: string;
@@ -80,6 +93,8 @@ export interface ModuleSetup {
   steps: SetupStep[];
   /** Modèles d’IA dont le module a besoin. */
   aiSteps?: AiSetupStep[];
+  /** Skills dont le module dépend. */
+  skillSteps?: SkillSetupStep[];
   /** Avertissements pour l’éditeur du module (une clé lisible dans `module.json`). */
   warnings?: string[];
 }
@@ -106,10 +121,12 @@ const joined = (items: string[]) =>
 export function remainingSummary(setup: ModuleSetup, accountsOf?: (step: SetupStep) => SetupAccount[]): string {
   const left = setup.steps.filter((step) => !step.optional && step.state !== "ready");
   const models = (setup.aiSteps ?? []).filter((step) => !step.optional && step.state !== "ready");
+  const skills = (setup.skillSteps ?? []).filter((step) => step.state !== "ready");
   const t = messages().setup;
-  if (left.length === 0 && models.length === 0) return t.allReady;
+  if (left.length === 0 && models.length === 0 && skills.length === 0) return t.allReady;
   const modelText = models.map((step) => t.modelToChoose(step.label));
   return [
+    ...skills.map((step) => t.skillToInstall(step.skill)),
     ...left.map((step) => {
       const accounts = accountsOf?.(step) ?? [];
       const ready = accounts.filter((account) => account.status === "ready");

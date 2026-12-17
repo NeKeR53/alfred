@@ -66,6 +66,8 @@ function follow(): () => void {
       "semantic:changed",
       "ocr:changed",
       "decisions:changed",
+      // Un skill installé ou retiré : le module qui en dépend devient utilisable, ou ne l’est plus.
+      "skills:changed",
     ].map((event) => onNativeEvent(event, () => void loadShared()));
     stops.push(onCoreCatchUp(loadShared));
     stopEvents = () => {

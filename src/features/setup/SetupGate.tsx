@@ -5,6 +5,10 @@
  * module attendent encore. Elle ne nomme que les comptes qui manquent à cette page. Un service facultatif qui manque
  * ne retient pas la page. Un module en mode « données d’exemple » n’attend rien : sa page s’affiche avec les
  * exemples de ses fonctions, et la page d’attente propose d’entrer dans ce mode.
+ *
+ * Un skill dont le module dépend (`skill`, `skills`) et qui manque retient toujours la page, données d’exemple
+ * comprises : le module n’est pas utilisable sans lui. Alfred ne l’installe jamais ; la page d’attente mène aux
+ * Skills, où l’utilisateur l’installe.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, EmptyState } from "socle-ui";
@@ -15,6 +19,7 @@ import { setExampleMode, useExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { listClients, testClient } from "../clients/api";
+import { openModules } from "../modules/page/open";
 import type { SetupStep, SetupStepState } from "./api";
 import { openOnboarding } from "./Onboarding";
 import { stepsOfPage, useModuleSetup } from "./useModuleSetup";
@@ -100,7 +105,9 @@ export const SETUP_WAIT_MS = 1_000;
 /** Au-delà, la page s’affiche pendant qu’un service lent est encore vérifié. */
 export const VERIFY_WAIT_MS = 3_000;
 
-/** Vrai si ni le module ni ceux dont il dépend ne demandent de compte : sa page n’a aucun état à attendre. */
+/**
+ * Vrai si ni le module ni ceux dont il dépend ne demandent de compte ni de skill : sa page n’a aucun état à attendre.
+ */
 export function needsNoAccount(snapshot: Snapshot | null | undefined, module: string): boolean {
   const modules = new Map((snapshot?.modules ?? []).map((item) => [item.id, item]));
   const seen = new Set<string>();
@@ -109,7 +116,7 @@ export function needsNoAccount(snapshot: Snapshot | null | undefined, module: st
     if (seen.has(id)) continue;
     seen.add(id);
     const item = modules.get(id);
-    if (!item || (item.clients ?? []).length > 0) return false;
+    if (!item || (item.clients ?? []).length > 0 || (item.skills ?? []).length > 0) return false;
     queue.push(...(item.requires ?? []).map((need) => need.module));
   }
   return true;
@@ -146,6 +153,7 @@ export function SetupGate({
   const [entering, setEntering] = useState(false);
   const t = useT().setup.gate;
   const setup = of(module);
+  const skills = (setup?.skillSteps ?? []).filter((step) => step.state !== "ready").map((step) => step.skill);
   const left = examples
     ? []
     : setup
@@ -173,13 +181,27 @@ export function SetupGate({
   const unreadTooLong = useOverdue(unread && !free && !examples, SETUP_WAIT_MS);
   const checkingTooLong = useOverdue(checking, VERIFY_WAIT_MS);
 
+  const size = compact ? "compact" : "default";
+  if (skills.length > 0) {
+    return (
+      <EmptyState
+        size={size}
+        title={skills.length === 1 ? t.skillOne : t.skillMany}
+        description={t.installSkills(joined(skills.map(t.skillName)))}
+        action={
+          <Button variant="primary" onPress={() => openModules({ tab: "skills" })}>
+            {t.openSkills}
+          </Button>
+        }
+      />
+    );
+  }
   if (examples || free) return <>{children}</>;
   // L’état n’est pas encore lu : rien un instant, plutôt qu’une page qui céderait aussitôt la place à celle d’attente.
   if (unread) return unreadTooLong ? children : null;
   // Un service lent ne retient pas la page : ses comptes sont prêts, seul leur test est en cours.
   if (checking && checkingTooLong) return <>{children}</>;
   if (left.length === 0) return <>{children}</>;
-  const size = compact ? "compact" : "default";
   if (checking) {
     return <EmptyState size={size} title={t.checking(joined(left.map((step) => step.label)))} />;
   }

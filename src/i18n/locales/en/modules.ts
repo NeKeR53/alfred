@@ -425,7 +425,7 @@ export const modules: typeof reference = {
     installHint: (marketplace: string) =>
       `From the marketplace ${marketplace}, into this workspace. The module arrives read-only and will receive updates from this marketplace; to adapt it, choose “Edit in place…” in its card.`,
     withSkill: (skill: string) =>
-      `Ships the skill ${skill}. It joins the workspace skills, inactive; a skill with this name already there is kept as is.`,
+      `Depends on the skill ${skill}, which does not ship with the module. Without it, the module does not work: install it in Plugins → Skills.`,
     accesses: "Requested access",
     clientToLink: "A requested client must be linked to a workspace client before it can be used.",
     noAccess: "This module asks for no access.",
@@ -796,7 +796,7 @@ export const modules: typeof reference = {
     configuration: "Configuration",
     description: "Description",
     skill: "Skill",
-    withSkill: (skill: string) => `Ships the skill ${skill}`,
+    withSkill: (skill: string) => `Depends on the skill ${skill}`,
     setup: "Setup",
     accountsAsked: (count: number) => `${count} ${plural(count, "account", "accounts")} requested after the import`,
     nothingToSet: "Nothing to configure",

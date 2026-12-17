@@ -11,7 +11,6 @@ export const skills = {
   },
   // Lignes et actions communes
   originLocal: "Poste",
-  originModule: (module: string) => `Module ${module}`,
   originSpace: "Espace de travail",
   summaryActive: (count: number) => `${count} ${plural(count, "actif", "actifs")}`,
   summaryLocal: (count: number) => `${count} sur le poste`,

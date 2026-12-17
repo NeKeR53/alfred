@@ -8,8 +8,8 @@ Une **vue de conversation** est un panneau d’un module, ouvert à droite d’u
 1. Après une maquette acceptée (`alfred mockup`) : `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : rend le fichier `.tsx` à écrire.
 2. Écris la vue : un `Drawer` de socle-ui, qui montre un seul élément, celui de `data`, sans onglets à elle. `useConversationView()` (`@alfred/sdk`) rend `data` (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
 3. Actions, dans les `actions` du `Drawer` : un geste local (`files.open`, `files.export`), une fonction du module (`functions.call`) ou un message à l’agent (`conversation.send("…")`).
-4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue. La `description` de la vue dit les champs de `data` : l’agent s’y fie.
-5. Dans le skill du module, dis à l’agent quand ouvrir la vue. Un élément = un onglet = un `alfred view open <module>/<vue> --key <élément> --title "<nom>" --data '{…}'`. La même clé met l’onglet à jour ; `alfred view close --key <élément>` le ferme.
+4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue.
+5. La `description` de la vue dit quand l’ouvrir, avec clé, titre et `data` par sorte d’élément : l’agent la lit. Jamais dans un skill. Un élément = un onglet = un `alfred view open <module>/<vue> --key <élément> --title "<nom>" --data '{…}'`. La même clé met l’onglet à jour ; `alfred view close --key <élément>` le ferme.
 6. Dans un message, un élément que la vue sait montrer est un **lien**, un par ligne d’une liste : `[<nom>](<vue:<module>/<vue>#<élément> {…}>)`, avec la clé et les données de `view open`, qui le rend tout fait (`link`). Un clic ouvre son onglet à droite, même fermé entre-temps.
 7. `alfred check`, puis essaie dans une conversation liée au module : la vue s’ouvre, puis par son lien.
 

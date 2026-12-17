@@ -46,6 +46,12 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
                 item["ready"] = json!(false);
             }
             item["aiSteps"] = json!(ai);
+            // Skills dont dépendent le module et ceux qu’il requiert : un skill absent le rend inutilisable.
+            let skills = skill_steps(&space.root, &modules, module);
+            if skills.iter().any(|step| step["state"] != json!("ready")) {
+                item["ready"] = json!(false);
+            }
+            item["skillSteps"] = json!(skills);
             item["warnings"] = json!(crate::ai_providers::module_warnings(module));
             item
         })
@@ -71,6 +77,43 @@ fn needs_of<'a>(
             needs_of(modules, required, seen, out);
         }
     }
+}
+
+/// Skills dont `module` et ses dépendances ont besoin (`skill`, puis `skills`), chacun une fois : `ready` s’il est
+/// dans l’espace, sinon `missing`. Alfred ne les installe jamais lui-même : l’utilisateur le fait (Plugins → Skills).
+fn skill_steps(root: &std::path::Path, modules: &[ModuleManifest], module: &ModuleManifest) -> Vec<Value> {
+    let mut chain = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![module];
+    while let Some(current) = queue.pop() {
+        if !seen.insert(current.id.clone()) {
+            continue;
+        }
+        chain.push(current);
+        for requirement in current.requires.iter().rev() {
+            if let Some(required) = modules.iter().find(|candidate| candidate.id == requirement.module) {
+                queue.push(required);
+            }
+        }
+    }
+    let mut names = BTreeSet::new();
+    let mut steps = Vec::new();
+    for owner in chain {
+        let missing = crate::skill_modules::missing_skills(root, owner);
+        for name in owner.skill.iter().chain(&owner.skills) {
+            if !crate::space::valid_id(name) || !names.insert(name.clone()) {
+                continue;
+            }
+            steps.push(json!({
+                "key": format!("{}/skill:{name}", owner.id),
+                "module": owner.id,
+                "moduleName": if owner.name.is_empty() { &owner.id } else { &owner.name },
+                "skill": name,
+                "state": if missing.contains(name) { "missing" } else { "ready" },
+            }));
+        }
+    }
+    steps
 }
 
 fn module_status(modules: &[ModuleManifest], module: &ModuleManifest, overview: &Value) -> Value {

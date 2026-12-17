@@ -12,7 +12,6 @@ export const skills: typeof reference = {
     available: "Disponibile",
   },
   originLocal: "Computer",
-  originModule: (module: string) => `Modulo ${module}`,
   originSpace: "Spazio di lavoro",
   summaryActive: (count: number) => `${count} ${plural(count, "attivo", "attivi")}`,
   summaryLocal: (count: number) => `${count} sul computer`,
