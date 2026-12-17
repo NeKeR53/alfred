@@ -1029,7 +1029,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "view",
-            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre un onglet du panneau et lui passe `data`, gardées avec la conversation ; `key` nomme l’élément montré, par défaut la vue : rouvrir la même clé met son onglet à jour, une autre clé ajoute un onglet), `close` (l’onglet de `key`, ou tous). Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
+            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre un onglet du panneau et lui passe `data`, gardées avec la conversation ; `key` nomme l’élément montré, par défaut la vue : rouvrir la même clé met son onglet à jour, une autre clé ajoute un onglet), `close` (l’onglet de `key`, ou tous). Dis à l’utilisateur ce que montre la vue quand tu l’ouvres. Dans tes messages, nomme chaque élément qu’une vue sait montrer par un lien, `[Bilan T4](<vue:module/vue#clé {\"champ\":\"valeur\"}>)` (mêmes clé et données ; `open` rend le sien dans `link`) : un clic l’ouvre à droite.",
             json!({
                 "action": { "enum": ["list", "open", "close"] },
                 "view": { "type": "string", "description": "`open` : vue, « module/vue » (voir `list`)." },

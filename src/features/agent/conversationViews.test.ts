@@ -2,10 +2,12 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { selectionOf } from "../../shell/frameBridge";
+import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import {
   answerViewRequest,
   closeViewTab,
+  followViewLink,
   MAX_VIEWS,
   selectViewTab,
   sendFromView,
@@ -15,6 +17,7 @@ import {
   viewHost,
 } from "./conversationViews";
 import { createSession, type HarnessSession, type SessionOptions } from "./harness";
+import { viewHref } from "./lib/viewLinks";
 import { DETAILS_TAB, validateConversation, validateHeaders } from "./model";
 import { resetAgentEngine, useAgents } from "./store";
 
@@ -30,6 +33,11 @@ vi.mock("../../lib/native", async (importOriginal) => ({
 vi.mock("./harness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./harness")>()),
   createSession: vi.fn(),
+}));
+
+vi.mock("../../shell/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shell/notifications")>()),
+  notify: vi.fn(),
 }));
 
 let commands: Array<[string, Record<string, unknown> | undefined]>;
@@ -116,6 +124,64 @@ describe("conversation Alfred liée à un module", () => {
     const id = start();
     await useAgents.getState().send(id, { text: "Bonjour", attachments: [], contexts: [] });
     expect(commands.some(([command]) => command === "agentModules.bind")).toBe(false);
+  });
+});
+
+describe("lien de vue dans un message", () => {
+  const follow = (id: string, title: string, target: string) => followViewLink(id, viewHref(title, target));
+
+  it("ouvre l’onglet de l’élément, le rouvre une fois fermé, et affiche le panneau", async () => {
+    const id = start("presentations");
+    await useAgents.getState().open(id);
+    await follow(id, "Bilan T4", 'vue:presentations/apercu#bilan {"fichier":"f_1"}');
+    expect(conversation(id).views).toMatchObject([
+      { key: "bilan", view: "presentations/apercu", title: "Bilan T4", data: { fichier: "f_1" } },
+    ]);
+    expect(selectionOf(viewHost(id, "bilan"))).toEqual({ fichier: "f_1" });
+    closeViewTab(id, "bilan");
+    expect(conversation(id).views).toBeUndefined();
+    await follow(id, "Bilan T4", 'vue:presentations/apercu#bilan {"fichier":"f_1"}');
+    expect(shownView(conversation(id))?.key).toBe("bilan");
+    setViewOpen(id, false);
+    await follow(id, "le bilan", "vue:presentations/apercu#bilan");
+    // Sans données : l’onglet ouvert garde les siennes, et son titre.
+    expect(conversation(id).views).toMatchObject([{ key: "bilan", title: "Bilan T4", data: { fichier: "f_1" } }]);
+    expect(conversation(id).viewsHidden).toBeUndefined();
+  });
+
+  it("sans clé, reprend l’onglet qui montre ces données, sinon ouvre un onglet par élément", async () => {
+    const id = start("presentations");
+    await answerViewRequest({
+      action: "open",
+      conversation: id,
+      view: "presentations/apercu",
+      title: "Bilan",
+      key: "bilan",
+      data: { fichier: "f_1" },
+    });
+    await follow(id, "Devis", 'vue:presentations/apercu {"fichier":"f_2"}');
+    await follow(id, "Plan", 'vue:presentations/apercu {"fichier":"f_3"}');
+    await follow(id, "Bilan", 'vue:presentations/apercu {"fichier":"f_1"}');
+    expect(conversation(id).views?.map((view) => view.title)).toEqual(["Bilan", "Devis", "Plan"]);
+    expect(shownView(conversation(id))?.key).toBe("bilan");
+  });
+
+  it("depuis une page, affiche la conversation dans la page Agent, où se trouve le panneau", async () => {
+    const id = start();
+    useShell.setState({ view: { kind: "page", reference: "notes/liste" } as never });
+    await follow(id, "Bilan", 'vue:presentations/apercu {"fichier":"f_1"}');
+    expect(useShell.getState().view.kind).toBe("agent");
+    expect(useAgents.getState().activeId).toBe(id);
+  });
+
+  it("refuse la vue d’un autre module et un lien illisible, et le dit", async () => {
+    const id = start("presentations");
+    await follow(id, "Devis", "vue:devis/fiche");
+    await follow(id, "Bilan", 'vue:presentations/apercu {"fichier":}');
+    expect(conversation(id).views).toBeUndefined();
+    const shown = JSON.stringify(vi.mocked(notify).mock.calls);
+    expect(shown).toContain("liée à un autre module");
+    expect(shown).toContain("mal écrit");
   });
 });
 

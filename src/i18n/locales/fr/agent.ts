@@ -142,6 +142,8 @@ export const agent = {
       `Message envoyé par une action de la vue « ${title} » (${view}), au nom de l’utilisateur.`,
     missing: (title: string) => `La vue « ${title} » n’est plus dans l’espace`,
     missingDescription: "Le module qui la fournissait a été retiré ou ne la déclare plus.",
+    otherModule: "Cette conversation est liée à un autre module : elle n’ouvre que ses vues.",
+    unreadableLink: "Le lien est mal écrit. Demandez à Alfred de le refaire.",
     module: "Module",
     noModule: "Sans module",
   },

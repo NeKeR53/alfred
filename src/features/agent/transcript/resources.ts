@@ -10,6 +10,8 @@ export type ConversationResources = {
   files?: ConversationFileActions;
   /** Cite un passage de l’agent dans la réponse en cours. */
   quote?: (text: string) => void;
+  /** Ouvre la vue d’un lien (`viewFromLink`) à droite de la conversation ; absente, ces liens restent du texte. */
+  openView?: (href: string) => void;
 };
 
 export const ConversationResourcesContext = createContext<ConversationResources>({});

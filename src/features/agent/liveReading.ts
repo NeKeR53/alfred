@@ -8,6 +8,7 @@
  */
 import { addStreamedSpeech, beginStreamedSpeech, endStreamedSpeech } from "../voice/api";
 import { useVoice } from "../voice/store";
+import { maskViewLinks } from "./lib/viewLinks";
 import { plainText, QUESTION_BLOCK_LANGUAGE, type Turn } from "./model";
 
 interface Reading {
@@ -34,7 +35,7 @@ export function completeSentences(markdown: string): string {
   const fences = text.split("```").length - 1;
   if (fences % 2 === 1) text = text.slice(0, text.lastIndexOf("```"));
   let end = -1;
-  for (const match of text.matchAll(/[.!?…:;](?=\s)|\n/g)) end = (match.index ?? 0) + match[0].length;
+  for (const match of maskViewLinks(text).matchAll(/[.!?…:;](?=\s)|\n/g)) end = (match.index ?? 0) + match[0].length;
   return end < 0 ? "" : text.slice(0, end);
 }
 

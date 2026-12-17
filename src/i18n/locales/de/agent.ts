@@ -142,6 +142,8 @@ export const agent: typeof reference = {
       `Nachricht, gesendet durch eine Aktion der Ansicht „${title}“ (${view}), im Namen des Benutzers.`,
     missing: (title: string) => `Die Ansicht „${title}“ ist nicht mehr im Arbeitsbereich`,
     missingDescription: "Das Modul, das sie bereitstellte, wurde entfernt oder deklariert sie nicht mehr.",
+    otherModule: "Diese Unterhaltung ist mit einem anderen Modul verbunden: Sie öffnet nur dessen Ansichten.",
+    unreadableLink: "Der Link ist fehlerhaft. Bitten Sie Alfred, ihn neu zu schreiben.",
     module: "Modul",
     noModule: "Kein Modul",
   },

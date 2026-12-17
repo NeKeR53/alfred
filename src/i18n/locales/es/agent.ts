@@ -142,6 +142,8 @@ export const agent: typeof reference = {
       `Mensaje enviado por una acción de la vista «${title}» (${view}), en nombre del usuario.`,
     missing: (title: string) => `La vista «${title}» ya no está en el espacio`,
     missingDescription: "El módulo que la proporcionaba se ha quitado o ya no la declara.",
+    otherModule: "Esta conversación está vinculada a otro módulo: solo abre sus vistas.",
+    unreadableLink: "El enlace está mal escrito. Pida a Alfred que lo rehaga.",
     module: "Módulo",
     noModule: "Sin módulo",
   },

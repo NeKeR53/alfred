@@ -14,6 +14,7 @@ import type {
   TaskActivity,
 } from "./harness";
 import { type ComposerReference, type ComposerReferenceMention, referenceInstructions } from "./lib/composerReferences";
+import { VIEW_LINK } from "./lib/viewLinks";
 
 export interface Attachment {
   path: string;
@@ -385,6 +386,7 @@ export function conversationTitle(text: string): string {
 export function plainText(markdown: string): string {
   return markdown
     .replace(/```[^\n]*\n?/g, "")
+    .replace(VIEW_LINK, "$1")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|__)(.+?)\1/g, "$2")
     .replace(/(^|[^\w*])[*_](?=\S)(.+?)(?<=\S)[*_](?![\w*])/g, "$1$2")

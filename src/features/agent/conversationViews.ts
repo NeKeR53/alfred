@@ -1,6 +1,6 @@
 /**
  * Vues de conversation : les éléments qu’un module montre à droite d’une conversation Alfred, ouverts par l’agent
- * (`alfred view open`).
+ * (`alfred view open`) ou par l’utilisateur, d’un lien de l’agent (`lib/viewLinks.ts`).
  *
  * Le cœur vérifie la vue, puis demande à l’interface de l’ouvrir (`agent:view`). Chaque élément a sa clé et son onglet
  * dans le panneau de droite, après « Détails » ; ils sont enregistrés avec la conversation (`Conversation.views`) et
@@ -10,6 +10,10 @@
 import type { TabItem } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { type FrameIdentity, frameServices, publishSelection } from "../../shell/frameBridge";
+import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
+import { showOnAgentPage } from "./agentsWindow";
+import { type ViewLink, viewFromLink } from "./lib/viewLinks";
 import { type ConversationHeader, type ConversationView, DETAILS_TAB } from "./model";
 import { useAgents } from "./store";
 
@@ -65,6 +69,55 @@ export async function answerViewRequest(request: ViewRequest): Promise<unknown> 
   agents.update(request.conversation, { views: next, tab: key, viewsHidden: undefined });
   publishSelection(viewHost(request.conversation, key), view.data);
   return { shown: true };
+}
+
+/**
+ * Ouvre l’élément d’un lien de vue écrit par l’agent. Sa clé, sinon l’onglet qui montre déjà ces données, sinon un
+ * onglet à lui : un lien rouvre aussi un onglet fermé. La vue n’a pas à exister : son onglet dit qu’elle manque.
+ */
+export async function openViewLink(conversation: string, title: string, link: ViewLink): Promise<void> {
+  await useAgents.getState().ensureLoaded(conversation);
+  const known = header(conversation);
+  // Comme `alfred view open` : une conversation liée à un module n’ouvre que ses vues.
+  const module = known?.module ?? (known?.origin?.agent ? known.origin.reference.split("/")[0] : undefined);
+  if (module && !link.view.startsWith(`${module}/`)) throw new Error(messages().agent.views.otherModule);
+  const views = known?.views ?? [];
+  const data = JSON.stringify(link.data ?? null);
+  const open = link.key
+    ? views.find((view) => view.key === link.key)
+    : views.find((view) => view.view === link.view && JSON.stringify(view.data ?? null) === data);
+  const declared = useShell.getState().snapshot?.conversationViews?.find((page) => page.reference === link.view);
+  await answerViewRequest({
+    action: "open",
+    conversation,
+    key: open?.key ?? link.key ?? (link.data ? `${link.view} ${data}` : link.view),
+    view: link.view,
+    title: open?.title || title || declared?.title || link.view,
+    data: link.data ?? open?.data,
+  });
+  await showOnAgentPage(conversation);
+}
+
+function readLink(href: string) {
+  try {
+    return viewFromLink(href);
+  } catch (cause) {
+    throw new Error(messages().agent.views.unreadableLink, { cause });
+  }
+}
+
+/** Clic sur un lien de vue d’un message : un lien illisible ou refusé le dit. */
+export async function followViewLink(conversation: string, href: string): Promise<void> {
+  try {
+    const { title, link } = readLink(href);
+    await openViewLink(conversation, title, link);
+  } catch (error) {
+    notify({
+      title: messages().agent.openFailed,
+      description: error instanceof Error ? error.message : String(error),
+      tone: "error",
+    });
+  }
 }
 
 /** L’utilisateur ferme l’onglet d’un élément. */
