@@ -10,7 +10,6 @@ export const updates: typeof reference = {
   },
   policy: "Policy",
   title: "Update policy",
-  changePolicy: (name: string) => `Change the update policy of ${name}`,
   likeMarketplace: (policy: string) => `Same as the marketplace (${policy.toLowerCase()})`,
   notChanged: "Update policy unchanged",
 };

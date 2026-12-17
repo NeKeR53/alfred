@@ -13,8 +13,6 @@ export const skills: typeof reference = {
   },
   originLocal: "Computer",
   originSpace: "Workspace",
-  summaryActive: (count: number) => `${count} active`,
-  summaryLocal: (count: number) => `${count} on this computer`,
   notActivated: (name: string) => `${name} was not enabled`,
   notDeactivated: (name: string) => `${name} was not disabled`,
   imported: (name: string) => `${name} imported`,

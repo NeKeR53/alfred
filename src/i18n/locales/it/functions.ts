@@ -93,7 +93,5 @@ export const functions: typeof reference = {
   failing: (count: number) => `${count} non ${plural(count, "riuscita", "riuscite")}`,
   toVerify: (count: number) => `${count} da verificare`,
   withoutTest: (count: number) => `${count} senza test`,
-  readCount: (count: number) => `${count} in lettura`,
-  writeCount: (count: number) => `${count} in scrittura`,
   verify: (group: string) => `Verifica: ${group}`,
 };

@@ -9,7 +9,7 @@
  * revient en arrière, avec un message, si le cœur refuse.
  */
 import { create } from "zustand";
-import { type AlfredMessages, messages } from "../../i18n";
+import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { errorMessage } from "../modules/api";
@@ -101,11 +101,6 @@ export function elementPolicy(
   const own = policies?.[kind][id];
   const inherited = marketplacePolicy(policies, kind, marketplace);
   return { own, inherited, effective: own ?? inherited };
-}
-
-/** Texte de la politique d’un élément, pour sa fiche (noms des politiques : `t.updates.policies`). */
-export function elementPolicyText(t: AlfredMessages, policy: ReturnType<typeof elementPolicy>): string {
-  return policy.own ? t.updates.policies[policy.own] : t.updates.likeMarketplace(t.updates.policies[policy.inherited]);
 }
 
 let users = 0;

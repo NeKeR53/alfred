@@ -12,8 +12,6 @@ export const skills = {
   // Lignes et actions communes
   originLocal: "Poste",
   originSpace: "Espace de travail",
-  summaryActive: (count: number) => `${count} ${plural(count, "actif", "actifs")}`,
-  summaryLocal: (count: number) => `${count} sur le poste`,
   notActivated: (name: string) => `${name} n’a pas été activé`,
   notDeactivated: (name: string) => `${name} n’a pas été désactivé`,
   imported: (name: string) => `${name} importé`,

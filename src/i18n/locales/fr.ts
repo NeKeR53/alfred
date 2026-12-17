@@ -382,8 +382,6 @@ export const fr = {
       nameResetAnnounce: "Nom d’origine rétabli.",
       sectionIcon: (label: string, icon: string) => `Changement de l’icône de la section ${label} en ${icon}`,
       sectionIconReset: (label: string) => `Retour à l’icône d’origine de la section ${label}`,
-      sectionColor: (label: string, color: string) => `Changement de la couleur de la section ${label} en ${color}`,
-      sectionColorAnnounce: (label: string, color: string) => `Couleur de la section ${label} : ${color}.`,
       colors: {
         steel: "acier",
         blue: "bleu",

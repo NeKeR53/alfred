@@ -8,7 +8,6 @@ export const updates = {
   },
   policy: "Politique",
   title: "Politique de mise à jour",
-  changePolicy: (name: string) => `Changer la politique de mise à jour de ${name}`,
   /** `policy` : nom de la politique du marketplace (`policies`), mis en minuscules ici. */
   likeMarketplace: (policy: string) => `Comme le marketplace (${policy.toLowerCase()})`,
   notChanged: "Politique de mise à jour inchangée",

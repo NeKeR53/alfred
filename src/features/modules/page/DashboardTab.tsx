@@ -10,29 +10,11 @@
  */
 import { useEffect } from "react";
 import { ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
-import { type AlfredMessages, useT } from "../../../i18n";
-import type { ModuleSummary } from "../../../lib/types";
+import { useT } from "../../../i18n";
 import { useShell } from "../../../shell/store";
-import { type ModuleOverview, useModules } from "../store";
+import { useModules } from "../store";
 import { isOwn, PUBLICATION_TONES, type PublicationState, publicationState } from "./creation/facts";
 import { useModulesPage } from "./open";
-
-export { compareVersions } from "./creation/facts";
-
-/** Le contenu d’un module, en court : « 3 pages · 2 fonctions · 1 automatisation · 2 skills · agent imposé ». */
-export function contentLine(t: AlfredMessages, summary: ModuleSummary | undefined, module: ModuleOverview): string {
-  const d = t.modules.creator.dashboard.content;
-  const automations = summary ? summary.schedules.length + summary.webhooks.length : 0;
-  const skills = new Set([...(module.skill ? [module.skill.name] : []), ...(module.skills ?? [])]).size;
-  const parts = [
-    summary?.pages ? d.pages(summary.pages) : null,
-    summary?.functions ? d.functions(summary.functions) : null,
-    automations ? d.automations(automations) : null,
-    skills ? d.skills(skills) : null,
-    summary?.agent ? d.agent : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : d.empty;
-}
 
 interface Row {
   id: string;

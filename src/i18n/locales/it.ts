@@ -372,8 +372,6 @@ export const it: AlfredMessages = {
       nameResetAnnounce: "Nome originale ripristinato.",
       sectionIcon: (label: string, icon: string) => `Cambio dell’icona della sezione ${label} in ${icon}`,
       sectionIconReset: (label: string) => `Ritorno all’icona originale della sezione ${label}`,
-      sectionColor: (label: string, color: string) => `Cambio del colore della sezione ${label} in ${color}`,
-      sectionColorAnnounce: (label: string, color: string) => `Colore della sezione ${label}: ${color}.`,
       colors: {
         steel: "acciaio",
         blue: "blu",

@@ -13,8 +13,6 @@ export const skills: typeof reference = {
   },
   originLocal: "Equipo",
   originSpace: "Espacio de trabajo",
-  summaryActive: (count: number) => `${count} ${plural(count, "activo", "activos")}`,
-  summaryLocal: (count: number) => `${count} en el equipo`,
   notActivated: (name: string) => `${name} no se ha activado`,
   notDeactivated: (name: string) => `${name} no se ha desactivado`,
   imported: (name: string) => `${name} importado`,

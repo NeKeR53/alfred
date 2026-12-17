@@ -95,7 +95,5 @@ export const functions = {
   failing: (count: number) => `${count} en échec`,
   toVerify: (count: number) => `${count} à vérifier`,
   withoutTest: (count: number) => `${count} sans test`,
-  readCount: (count: number) => `${count} en lecture`,
-  writeCount: (count: number) => `${count} en écriture`,
   verify: (group: string) => `Vérifier : ${group}`,
 };

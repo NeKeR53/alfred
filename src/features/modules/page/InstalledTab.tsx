@@ -148,6 +148,3 @@ export function useModulesTab(which: ModulesList): { main: ReactNode; detail: Re
   );
   return { main, detail: menu.dialogs };
 }
-
-/** « Installés » : les modules venus d’un marketplace. */
-export const useInstalledTab = () => useModulesTab("installed");

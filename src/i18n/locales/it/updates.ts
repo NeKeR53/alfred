@@ -10,7 +10,6 @@ export const updates: typeof reference = {
   },
   policy: "Politica",
   title: "Politica di aggiornamento",
-  changePolicy: (name: string) => `Cambia la politica di aggiornamento di ${name}`,
   likeMarketplace: (policy: string) => `Come il marketplace (${policy.toLowerCase()})`,
   notChanged: "Politica di aggiornamento invariata",
 };

@@ -1,6 +1,5 @@
 /** Commandes `schedules.*` du backend (voir `src-tauri/src/schedules.rs`). */
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
 
 export interface ScheduleItem {
   module: string;
@@ -33,18 +32,6 @@ export interface Cadence {
 }
 
 export const scheduleKey = (item: Pick<ScheduleItem, "module" | "id">) => `${item.module}/${item.id}`;
-
-/**
- * Rythme choisi pour ce poste, gardé dans la base d’Alfred sans réécrire `module.json` ; tout à `null` : celui du
- * module.
- */
-export const setScheduleCadence = (schedule: string, cadence: Cadence | null) =>
-  invoke<null>("schedules.setCadence", {
-    schedule,
-    everyMinutes: cadence?.everyMinutes ?? null,
-    everySeconds: cadence?.everySeconds ?? null,
-    at: cadence?.at ?? null,
-  });
 
 /** Heure dite comme on la dit : « 7 h », « 7 h 30 », « 18 h 05 ». */
 export function spokenTime(at: string): string {
