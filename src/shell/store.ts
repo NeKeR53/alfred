@@ -380,9 +380,13 @@ export const useShell = create<ShellState>((set, get) => ({
       listenToCore();
       void readCreatorAccess().catch((error: unknown) => console.warn("Droit de créer non lu :", error));
       const request = snapshotRequest();
-      // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir.
+      // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir. Seul le refus « aucun
+      // espace ouvert » vaut `null` ; toute autre panne part dans `startupError`, que la fenêtre affiche.
       const snapshot = isSecondaryWindow()
-        ? await invoke<Snapshot | null>("space.snapshot").catch(() => null)
+        ? await invoke<Snapshot>("space.snapshot").catch((error: unknown) => {
+            if (NO_SPACE.test(errorMessage(error))) return null;
+            throw error;
+          })
         : await invoke<Snapshot | null>("space.restore");
       // Sans espace à rouvrir, l’accueil dépend des espaces récents (premier démarrage ou non) : il les attend.
       if (!snapshot) await recent;
@@ -398,7 +402,10 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ theme: systemTheme() });
       });
     } catch (error) {
-      set({ startupError: errorMessage(error), snapshot: null });
+      // Une fenêtre secondaire garde l’espace déjà reçu, s’il y en a un ; la fenêtre principale montre l’accueil, avec
+      // l’erreur.
+      const kept = isSecondaryWindow() ? (get().snapshot ?? null) : null;
+      set({ startupError: errorMessage(error), snapshot: kept });
     } finally {
       restoring = false;
       reopened();

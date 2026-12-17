@@ -416,6 +416,7 @@ export const fr = {
       notInNavigation:
         "Cette page n’est plus dans la navigation de l’espace de travail ouvert. Vous pouvez fermer cette fenêtre.",
       noSpaceOpen: "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred.",
+      spaceNotRead: "L’espace de travail n’a pas pu être lu",
       content: "Contenu",
       rightPanel: "Panneau de droite",
       enlargeConversation: "Agrandissez cette zone pour l’afficher.",

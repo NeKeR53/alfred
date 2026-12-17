@@ -1,6 +1,6 @@
 import { FileText } from "lucide-react";
 import { useEffect } from "react";
-import { EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
+import { Alert, EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
 import { useT } from "../i18n";
 import { useSectionFrame } from "./AppShell";
 import { detailOpen, detailZone } from "./DetailZone";
@@ -29,6 +29,7 @@ export function PageWindow({
 }) {
   const t = useT();
   const snapshot = useShell((state) => state.snapshot);
+  const startupError = useShell((state) => state.startupError);
   const found = snapshot ? findPage(snapshot, reference) : undefined;
   // Fenêtre ouverte sur une entrée du menu : la page la lit dans `usePageContext().entry`, comme dans la principale.
   useEffect(() => {
@@ -88,6 +89,15 @@ export function PageWindow({
         ...detailOpen(found ? frame : undefined),
         children: found ? (
           frame.main
+        ) : startupError ? (
+          // L’espace n’a pas pu être lu : la panne se dit, elle ne passe pas pour « aucun espace ouvert ».
+          <Alert
+            tone="danger"
+            title={t.shell.page.spaceNotRead}
+            action={{ label: t.shell.page.retry, onPress: () => void useShell.getState().start() }}
+          >
+            {startupError}
+          </Alert>
         ) : (
           <EmptyState
             title={t.shell.page.notFound}

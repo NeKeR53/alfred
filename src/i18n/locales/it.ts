@@ -406,6 +406,7 @@ export const it: AlfredMessages = {
       notInNavigation:
         "Questa pagina non è più nella navigazione dello spazio di lavoro aperto. Puoi chiudere questa finestra.",
       noSpaceOpen: "Nessuno spazio di lavoro è aperto. Aprine uno nella finestra principale di Alfred.",
+      spaceNotRead: "Impossibile leggere lo spazio di lavoro",
       content: "Contenuto",
       rightPanel: "Pannello destro",
       enlargeConversation: "Allarga questa zona per mostrarla.",

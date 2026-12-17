@@ -399,6 +399,7 @@ export const en: AlfredMessages = {
       notFound: "Page not found",
       notInNavigation: "This page is no longer in the navigation of the open workspace. You can close this window.",
       noSpaceOpen: "No workspace is open. Open one in Alfred’s main window.",
+      spaceNotRead: "The workspace could not be read",
       content: "Content",
       rightPanel: "Right panel",
       enlargeConversation: "Enlarge this area to show it.",

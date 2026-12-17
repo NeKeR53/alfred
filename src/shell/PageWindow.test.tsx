@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
@@ -116,4 +116,52 @@ it("affiche la conversation d’une page agent", async () => {
     />,
   );
   expect(await screen.findByText("Conversation de la page", {}, { timeout: 3_000 })).toBeInTheDocument();
+});
+
+/** Cœur simulé pour `start()` : `space.snapshot` répond par `snapshotAnswer`. */
+function coreAnswering(snapshotAnswer: () => Promise<unknown>) {
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === "app.info") return { version: "test" };
+    if (command === "space.snapshot") return snapshotAnswer();
+    if (command === "settings.getMany") return {};
+    return null;
+  });
+}
+
+it("dit qu’un espace illisible est une panne, pas une absence, et le relit sur « Réessayer »", async () => {
+  (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
+  useShell.setState({ snapshot: undefined, info: null, startupError: null });
+  coreAnswering(() => Promise.reject(new Error("Le cœur ne répond pas.")));
+  await useShell.getState().start();
+  expect(useShell.getState().startupError).toBe("Le cœur ne répond pas.");
+  expect(useShell.getState().snapshot).toBeNull();
+  render(<PageWindow reference="jira/tickets@acme" />);
+  expect(screen.getByText("L’espace de travail n’a pas pu être lu")).toBeInTheDocument();
+  expect(screen.getByText("Le cœur ne répond pas.")).toBeInTheDocument();
+  expect(screen.queryByText(/Aucun espace de travail n’est ouvert/)).not.toBeInTheDocument();
+
+  coreAnswering(async () => snapshot());
+  fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+  expect(await screen.findByRole("heading", { name: "Tickets" })).toBeInTheDocument();
+  expect(useShell.getState().startupError).toBeNull();
+});
+
+it("garde l’espace déjà reçu quand sa relecture échoue", async () => {
+  (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
+  useShell.setState({ startupError: null });
+  coreAnswering(() => Promise.reject(new Error("Le cœur ne répond pas.")));
+  await useShell.getState().start();
+  expect(useShell.getState().snapshot?.path).toBe("/espace");
+  expect(useShell.getState().startupError).toBe("Le cœur ne répond pas.");
+});
+
+it("ne prend pour une absence que le refus « aucun espace ouvert » du cœur", async () => {
+  (window as { __ALFRED_PAGE_WINDOW__?: unknown }).__ALFRED_PAGE_WINDOW__ = { reference: "jira/tickets@acme" };
+  useShell.setState({ snapshot: undefined, startupError: null });
+  coreAnswering(() => Promise.reject(new Error("Aucun espace de travail n’est ouvert.")));
+  await useShell.getState().start();
+  expect(useShell.getState().snapshot).toBeNull();
+  expect(useShell.getState().startupError).toBeNull();
+  render(<PageWindow reference="jira/tickets@acme" />);
+  expect(screen.getByText(/Aucun espace de travail n’est ouvert/)).toBeInTheDocument();
 });
