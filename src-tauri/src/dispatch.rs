@@ -210,27 +210,45 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             }
             Ok(snapshot)
         }
-        // Photo de l’espace au début d’un tour de l’agent : un arbre git, sans commit ni index de l’utilisateur.
+        // Photo de l’espace au début d’un tour de l’agent : un arbre git, sans commit ni index de l’utilisateur. C’est la
+        // photo de fin du tour précédent de la conversation quand elle existe ; sinon une photo neuve, dans un budget
+        // de 5 s (`turn_photos`, comme T3 Code). `slow` : le message part sans photo, et la photo de fin du tour sert
+        // quand même de départ au suivant.
         "space.turnStart" => {
             let space = state.space()?;
-            Ok(match crate::blocking::run(|| crate::space_snapshots::take(&space.root)) {
-                Ok(Some(tree)) => json!({ "tree": tree }),
-                Ok(None) => json!({ "tree": null, "reason": crate::i18n::tr(crate::space_snapshots::NO_GIT) }),
-                Err(error) => json!({ "tree": null, "reason": crate::i18n::tr(&format!("Ce tour ne pourra pas être annulé : {}", error.message)) }),
+            let conversation: Option<String> = opt_arg(&args, "conversation")?;
+            let previous: Option<String> = opt_arg(&args, "previous")?;
+            let start = crate::turn_photos::start(&space.root, conversation.as_deref().unwrap_or(""), previous.as_deref()).await;
+            let waited = |waited: Option<std::time::Duration>| waited.map(|waited| waited.as_millis() as u64);
+            Ok(match start {
+                crate::turn_photos::Start::Tree { tree, waited: wait } => json!({ "tree": tree, "waitedMs": waited(wait) }),
+                crate::turn_photos::Start::NoGit => json!({ "tree": null, "reason": crate::i18n::tr(crate::space_snapshots::NO_GIT) }),
+                crate::turn_photos::Start::TimedOut { waited: wait } => json!({ "tree": null, "slow": "timeout", "waitedMs": waited(wait) }),
+                crate::turn_photos::Start::Skipped => json!({ "tree": null, "slow": "skipped" }),
+                crate::turn_photos::Start::Failed(error) => json!({ "tree": null, "reason": crate::i18n::tr(&format!("Ce tour ne pourra pas être annulé : {}", error)) }),
             })
         }
-        // Photo de fin de tour et fichiers changés depuis celle du début.
+        // Photo de fin de tour : l’arbre seul. Le message suivant n’attend qu’elle, et elle devient sa photo de départ.
+        // `late` : un message est parti sans l’attendre, son agent a pu écrire pendant.
         "space.turnEnd" => {
             let space = state.space()?;
-            let before: String = arg(&args, "before")?;
-            // Deux passes de git : hors des fils d’exécution.
-            crate::blocking::run(|| {
-                let after = crate::space_snapshots::take(&space.root)?
-                    .ok_or_else(|| AppError::new(crate::space_snapshots::NO_GIT))?;
-                let changes = crate::space_snapshots::changes(&space.root, &before, &after)?;
-                let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
-                Ok(json!({ "tree": after, "files": files, "lines": lines }))
+            let conversation: Option<String> = opt_arg(&args, "conversation")?;
+            let turn: Option<String> = opt_arg(&args, "turn")?;
+            let (tree, late) =
+                crate::turn_photos::end(&space.root, conversation.as_deref().unwrap_or(""), turn.as_deref().unwrap_or("")).await?;
+            Ok(match tree {
+                Some(tree) => json!({ "tree": tree, "late": late }),
+                None => json!({ "tree": null, "reason": crate::i18n::tr(crate::space_snapshots::NO_GIT) }),
             })
+        }
+        // Fichiers et lignes changés entre deux photos : calculés après la photo de fin, sans retenir le message suivant.
+        "space.turnChanges" => {
+            let space = state.space()?;
+            let before: String = arg(&args, "before")?;
+            let after: String = arg(&args, "after")?;
+            let changes = crate::blocking::run(|| crate::space_snapshots::changes(&space.root, &before, &after))?;
+            let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
+            Ok(json!({ "files": files, "lines": lines }))
         }
         "space.undoTurn" => {
             let space = state.space()?;
@@ -243,6 +261,8 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
                 };
                 crate::space_snapshots::undo(&space.root, &before, &after)
             })?;
+            // L’espace est remis en arrière : le prochain tour prend une photo neuve.
+            crate::turn_photos::forget(&space.root);
             state.emit("space:changed", Value::Null);
             Ok(json!({ "restored": restored }))
         }

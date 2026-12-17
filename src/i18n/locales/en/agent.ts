@@ -112,6 +112,9 @@ export const agent: typeof reference = {
     choosePlacement: "Choose where to place the page.",
     cannotUndoLater: (error: string) => `This turn will not be able to be undone: ${error}`,
     cannotUndo: (error: string) => `This turn cannot be undone: ${error}`,
+    photoTooSlow: "the workspace snapshot took more than 5 s. The file summary of this turn could not be established.",
+    photosSkipped:
+      "the workspace snapshot went over 5 s twice, Alfred no longer takes new ones. The file summary of this turn could not be established.",
   },
   pageModel: {
     pageHarnessGone: (page: string, agent: string) =>

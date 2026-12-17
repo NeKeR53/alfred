@@ -591,13 +591,18 @@ export class FakeBackend {
       this.changed = [];
       return { tree };
     },
+    // Photo de fin : l’arbre seul ; les fichiers changés depuis la photo précédente se lisent par `space.turnChanges`.
     "space.turnEnd": () => {
       if (!this.space) throw new Error("Aucun espace n’est ouvert.");
       const tree = `t${this.photos.size + 1}`;
       const files = [...new Set(this.changed)];
       this.photos.set(tree, { space: clone(this.space), files });
       this.changed = [];
-      return { tree, files, lines: files.map(() => null) };
+      return { tree };
+    },
+    "space.turnChanges": (args) => {
+      const files = this.photos.get(String(args.after))?.files ?? [];
+      return { files, lines: files.map(() => null) };
     },
     "space.undoTurn": (args) => {
       const before = this.photos.get(String(args.before));
@@ -624,6 +629,7 @@ export class FakeBackend {
     "conversations.get": (args) => this.conversations.get(String(args.id)) ?? null,
     // `alfred verify` obligatoire (`verify_gate.rs`) : le faux espace n’exige rien.
     "agents.verifyGate.begin": () => null,
+    "agents.verifyGate.end": () => null,
     "agents.verifyGate.gate": () => ({ text: null }),
     "agents.mockupGate.said": () => null,
     "conversations.save": (args) => {

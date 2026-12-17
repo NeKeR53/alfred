@@ -115,6 +115,10 @@ export const agent: typeof reference = {
     choosePlacement: "Wählen, wo die Seite platziert wird.",
     cannotUndoLater: (error: string) => `Dieser Durchgang kann später nicht rückgängig gemacht werden: ${error}`,
     cannotUndo: (error: string) => `Dieser Durchgang kann nicht rückgängig gemacht werden: ${error}`,
+    photoTooSlow:
+      "der Schnappschuss des Arbeitsbereichs hat mehr als 5 s gedauert. Die Dateibilanz dieses Durchgangs konnte nicht erstellt werden.",
+    photosSkipped:
+      "der Schnappschuss des Arbeitsbereichs hat zweimal 5 s überschritten, Alfred erstellt keine neuen mehr. Die Dateibilanz dieses Durchgangs konnte nicht erstellt werden.",
   },
   pageModel: {
     pageHarnessGone: (page: string, agent: string) =>

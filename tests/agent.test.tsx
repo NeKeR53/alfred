@@ -80,7 +80,7 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   expect(await within(navigation).findByRole("row", { name: "Cuisine" })).toBeVisible();
   const summary = await screen.findByRole("region", { name: "Bilan des modifications" });
   expect(within(summary).getByText("2 fichiers de l’espace de travail modifiés")).toBeVisible();
-  expect(backend.lastCall("space.turnEnd")).toEqual({ before: "t1" });
+  expect(backend.lastCall("space.turnChanges")).toEqual({ before: "t1", after: "t2" });
   expect(backend.photos.get("t2")?.files).toEqual([
     "modules/cuisine/module.json",
     "modules/cuisine/pages/recettes.tsx",

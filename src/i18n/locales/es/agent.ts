@@ -115,6 +115,10 @@ export const agent: typeof reference = {
     choosePlacement: "Elegir dónde colocar la página.",
     cannotUndoLater: (error: string) => `Este turno no se podrá deshacer: ${error}`,
     cannotUndo: (error: string) => `Este turno no se puede deshacer: ${error}`,
+    photoTooSlow:
+      "la instantánea del espacio tardó más de 5 s. No se pudo establecer el balance de archivos de este turno.",
+    photosSkipped:
+      "la instantánea del espacio superó 5 s dos veces, Alfred ya no toma nuevas. No se pudo establecer el balance de archivos de este turno.",
   },
   pageModel: {
     pageHarnessGone: (page: string, agent: string) =>

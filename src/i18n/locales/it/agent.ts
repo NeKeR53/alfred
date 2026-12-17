@@ -115,6 +115,10 @@ export const agent: typeof reference = {
     choosePlacement: "Scegli dove posizionare la pagina.",
     cannotUndoLater: (error: string) => `Questo turno non potrà essere annullato: ${error}`,
     cannotUndo: (error: string) => `Questo turno non può essere annullato: ${error}`,
+    photoTooSlow:
+      "l’istantanea dello spazio ha richiesto più di 5 s. Non è stato possibile stabilire il bilancio dei file di questo turno.",
+    photosSkipped:
+      "l’istantanea dello spazio ha superato 5 s due volte, Alfred non ne scatta più di nuove. Non è stato possibile stabilire il bilancio dei file di questo turno.",
   },
   pageModel: {
     pageHarnessGone: (page: string, agent: string) =>

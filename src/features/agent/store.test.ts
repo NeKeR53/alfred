@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
+import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
 import { MAX_INSTRUCTIONS_BYTES, outgoingText, type UserMessage, utf8Length } from "./model";
@@ -10,6 +11,7 @@ import {
   releaseIdleAgentSessions,
   resetAgentEngine,
   useAgents,
+  waitForTurn,
 } from "./store";
 import { runningLabel } from "./Transcript";
 
@@ -40,6 +42,14 @@ let commands: Array<[string, Record<string, unknown> | undefined]>;
 /** Fichiers que le prochain tour aura changés, et numéro des photos de l’espace (`debut1`, `fin1`…). */
 let nextFiles: string[];
 let photos: number;
+let endPhotos: number;
+/**
+ * Photo de fin du dernier tour de chaque conversation, comme la garde le cœur (`turn_photos.rs`) : le tour suivant
+ * en part, et l’attend si elle n’est pas finie.
+ */
+let ends: Map<string, { turn: string; tree: Promise<string> }>;
+/** Retient la prochaine photo de fin jusqu’à ce que le test la libère. */
+let holdEnd: Promise<void> | undefined;
 /** Raison donnée par `space.turnStart` pour un espace sans git ; `undefined` : la photo est prise. */
 let noGit: string | undefined;
 
@@ -48,21 +58,33 @@ beforeEach(() => {
   commands = [];
   nextFiles = ["modules/factures/page.tsx"];
   photos = 0;
+  endPhotos = 0;
+  ends = new Map();
+  holdEnd = undefined;
   noGit = undefined;
   native.onNativeEvent.mockReturnValue(() => undefined);
   native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     commands.push([command, args]);
     if (command === "space.turnStart") {
       if (noGit) return { tree: null, reason: noGit };
+      const end = ends.get(String(args?.conversation));
+      if (end && end.turn === args?.previous) return { tree: await end.tree, waitedMs: 0 };
       photos += 1;
       return { tree: `debut${photos}` };
     }
-    if (command === "space.turnEnd")
-      return {
-        tree: String(args?.before).replace("debut", "fin"),
-        files: nextFiles,
-        lines: nextFiles.map(() => ({ added: 3, removed: 1 })),
-      };
+    if (command === "space.turnEnd") {
+      if (noGit) return { tree: null, reason: noGit };
+      endPhotos += 1;
+      const tree = `fin${endPhotos}`;
+      const done = (holdEnd ?? Promise.resolve()).then(() => tree);
+      holdEnd = undefined;
+      ends.set(String(args?.conversation), { turn: String(args?.turn), tree: done });
+      return { tree: await done, late: false };
+    }
+    if (command === "space.turnChanges")
+      return { files: nextFiles, lines: nextFiles.map(() => ({ added: 3, removed: 1 })) };
+    // Le cœur oublie les photos de fin de l’espace remis en arrière.
+    if (command === "space.undoTurn") ends.clear();
     return null;
   });
   vi.mocked(createSession).mockImplementation(async (options) => {
@@ -112,14 +134,16 @@ function start(options: Parameters<ReturnType<typeof useAgents.getState>["create
   return created.id;
 }
 
-/** Un tour complet : message envoyé, réponse, fin. */
+/** Un tour complet : message envoyé, réponse, fin, puis photo de fin et fichiers changés (calculés après). */
 async function answeredTurn(id: string, text: string, reply: string) {
   await useAgents.getState().send(id, message(text));
   const live = sessions.at(-1)!;
+  const ended = waitForTurn(id);
   live.emit({ type: "status", status: "responding" });
   live.emit({ type: "message", itemId: `m-${text}`, content: reply, replace: true });
   live.emit({ type: "status", status: "idle" });
   await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+  await ended;
   return live;
 }
 
@@ -230,10 +254,12 @@ describe("conversation d’agent · un tour", () => {
 
     live.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    // Deux photos de l’espace, sans commit : au début et à la fin du tour. La seconde complète le tour déjà fini.
+    // Deux photos de l’espace, sans commit : au début et à la fin du tour. La seconde complète le tour déjà fini ; les
+    // fichiers changés se calculent ensuite entre les deux.
     await vi.waitFor(() => expect(called("conversations.save")).not.toEqual([]));
     expect(called("space.turnStart")).toHaveLength(1);
-    expect(called("space.turnEnd")).toEqual([{ before: "debut1" }]);
+    expect(called("space.turnEnd")).toHaveLength(1);
+    expect(called("space.turnChanges")).toEqual([{ before: "debut1", after: "fin1" }]);
     expect(called("space.commit")).toEqual([]);
     expect(lastTurn(id)).toMatchObject({
       snapshot: { before: "debut1", after: "fin1" },
@@ -308,7 +334,12 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     // La coquille relance l’agent : un tour de plus, avec la consigne en contexte caché.
     await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
-    expect(called("agents.verifyGate.begin")).toEqual([{ conversation: id }, { conversation: id }]);
+    // Le cœur reprend l’état relevé à la fin du tour précédent (`agents.verifyGate.end`).
+    expect(called("agents.verifyGate.begin")).toEqual([
+      { conversation: id, previous: undefined },
+      { conversation: id, previous: conversation(id).turns[0].id },
+    ]);
+    expect(called("agents.verifyGate.end")).toContainEqual({ conversation: id, turn: conversation(id).turns[0].id });
     expect(lastTurn(id).user.contexts[0]).toMatchObject({
       hidden: true,
       text: expect.stringContaining("alfred verify"),
@@ -873,8 +904,9 @@ describe("conversation d’agent · accords et erreurs", () => {
       id,
       turns.map((turn) => turn.id),
     );
+    // La photo de départ du second tour est la photo de fin du premier.
     expect(called("space.undoTurn")).toEqual([
-      { before: "debut2", after: "fin2" },
+      { before: "fin1", after: "fin2" },
       { before: "debut1", after: "fin1" },
     ]);
     expect(conversation(id).turns.every((turn) => turn.snapshot === undefined)).toBe(true);
@@ -919,6 +951,161 @@ describe("conversation d’agent · accords et erreurs", () => {
   });
 });
 
+/**
+ * Envoi d’un message : il n’attend ni une photo git neuve, ni le calcul des fichiers du tour précédent (T3 Code). Le
+ * budget et l’abandon des photos lentes vivent dans le cœur (`turn_photos.rs`, testés en Rust) ; l’interface suit ce
+ * qu’il répond.
+ */
+describe("conversation d’agent · envoi sans attente", () => {
+  /** Le cœur répond à `space.turnStart` (ou `space.turnEnd`) par `answer`. */
+  function coreAnswers(command: string, answer: (args?: Record<string, unknown>) => unknown) {
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      if (name !== command) return base(name, args);
+      commands.push([name, args]);
+      return answer(args);
+    });
+  }
+
+  it("le deuxième message part sans nouvelle photo git : sa photo de départ est la fin du tour précédent", async () => {
+    const id = start();
+    await answeredTurn(id, "Un", "Réponse un.");
+    await answeredTurn(id, "Deux", "Réponse deux.");
+    const [first, second] = conversation(id).turns;
+    expect(called("space.turnStart")).toEqual([
+      { conversation: id, previous: undefined },
+      { conversation: id, previous: first.id },
+    ]);
+    expect(called("space.turnEnd")).toEqual([
+      { conversation: id, turn: first.id },
+      { conversation: id, turn: second.id },
+    ]);
+    expect(photos).toBe(1);
+    expect(conversation(id).turns.map((turn) => turn.snapshot)).toEqual([
+      { before: "debut1", after: "fin1" },
+      { before: "fin1", after: "fin2" },
+    ]);
+    expect(called("space.turnChanges")).toEqual([
+      { before: "debut1", after: "fin1" },
+      { before: "fin1", after: "fin2" },
+    ]);
+  });
+
+  it("garde la photo de fin d’un tour qui n’a rien changé, pour le départ du suivant", async () => {
+    nextFiles = [];
+    const id = start();
+    await answeredTurn(id, "Un", "Rien à faire.");
+    expect(lastTurn(id).snapshot).toBeUndefined();
+    nextFiles = ["a.md"];
+    await answeredTurn(id, "Deux", "Fait.");
+    expect(photos).toBe(1);
+    expect(lastTurn(id).snapshot).toEqual({ before: "fin1", after: "fin2" });
+  });
+
+  it("le message n’attend pas le calcul des fichiers changés du tour précédent", async () => {
+    const base = native.invoke.getMockImplementation()!;
+    let release: (() => void) | undefined;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "space.turnChanges" && args?.after === "fin1")
+        await new Promise<void>((resolve) => (release = resolve));
+      return base(command, args);
+    });
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "idle" });
+    // Le calcul des fichiers du premier tour est en cours, et ne répond pas.
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(2);
+    expect(lastTurn(id).snapshot).toEqual({ before: "fin1" });
+    // Les fichiers du premier tour arrivent ensuite, sur le premier tour.
+    release?.();
+    await vi.waitFor(() => expect(conversation(id).turns[0].snapshot).toEqual({ before: "debut1", after: "fin1" }));
+    expect(conversation(id).turns[0].changedFiles).toEqual(["modules/factures/page.tsx"]);
+  });
+
+  it("une photo de départ hors budget : le message part, sans annulation, et la photo de fin sert au suivant", async () => {
+    coreAnswers("space.turnStart", (args) =>
+      args?.previous ? { tree: "fin1", waitedMs: 0 } : { tree: null, slow: "timeout" },
+    );
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(lastTurn(id).snapshot).toBeUndefined();
+    expect(lastTurn(id).undoUnavailable).toBe(
+      "Ce tour ne pourra pas être annulé : la photo de l’espace a pris plus de 5 s. Le bilan des fichiers de ce tour n’a pas pu être établi.",
+    );
+    const ended = waitForTurn(id);
+    sessions[0].emit({ type: "status", status: "idle" });
+    await ended;
+    // Sans photo de départ, pas de bilan ; la photo de fin est prise quand même.
+    expect(called("space.turnEnd")).toEqual([{ conversation: id, turn: lastTurn(id).id }]);
+    expect(called("space.turnChanges")).toEqual([]);
+    await useAgents.getState().send(id, message("Deux"));
+    expect(lastTurn(id).snapshot).toEqual({ before: "fin1" });
+  });
+
+  it("après deux dépassements, le cœur ne prend plus de photo neuve : le tour le dit", async () => {
+    coreAnswers("space.turnStart", () => ({ tree: null, slow: "skipped" }));
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(lastTurn(id).undoUnavailable).toBe(
+      "Ce tour ne pourra pas être annulé : la photo de l’espace a dépassé 5 s deux fois, Alfred n’en prend plus de neuve. Le bilan des fichiers de ce tour n’a pas pu être établi.",
+    );
+  });
+
+  it("une photo de fin qui a dépassé le budget du message suivant : le tour qu’elle clôt n’est plus annulable", async () => {
+    coreAnswers("space.turnEnd", () => ({ tree: "fin1", late: true }));
+    const id = start();
+    await answeredTurn(id, "Un", "Fait.");
+    expect(lastTurn(id).snapshot).toBeUndefined();
+    expect(lastTurn(id).undoUnavailable).toBe(
+      "Ce tour ne peut pas être annulé : la photo de l’espace a pris plus de 5 s. Le bilan des fichiers de ce tour n’a pas pu être établi.",
+    );
+    expect(called("space.turnChanges")).toEqual([]);
+  });
+
+  it("après une annulation, le tour suivant reprend une photo neuve", async () => {
+    const id = start();
+    await answeredTurn(id, "Un", "Fait.");
+    await useAgents.getState().undoTurn(id, lastTurn(id).id);
+    await answeredTurn(id, "Deux", "Fait.");
+    expect(photos).toBe(2);
+    expect(lastTurn(id).snapshot).toEqual({ before: "debut2", after: "fin2" });
+  });
+
+  it("après un arrêt, la photo de départ attend que la photo de fin du tour arrêté soit demandée", async () => {
+    const id = start({ provider: "opencode" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    sessions[0].emit({ type: "message", itemId: "m1", content: "Début", replace: true });
+    await useAgents.getState().cancel(id);
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    await vi.waitFor(() => expect(called("space.turnStart")).toHaveLength(2));
+    const names = commands
+      .map(([name]) => name)
+      .filter((name) => name === "space.turnStart" || name === "space.turnEnd");
+    expect(names).toEqual(["space.turnStart", "space.turnEnd", "space.turnStart"]);
+    expect(conversation(id).turns[1].snapshot?.before).toBe("fin1");
+  });
+
+  it("note chaque étape de l’envoi dans le moniteur de performance, sous les noms de OneApp", async () => {
+    clearPerformanceMonitor();
+    const id = start();
+    await answeredTurn(id, "Un", "Fait.");
+    await useAgents.getState().send(id, message("Deux"));
+    const steps = readMonitor().events.filter((event) => event.kind === "agentSend");
+    expect(new Set(steps.map((event) => event.subject))).toEqual(
+      new Set(["baseline", "previousTurn", "verifyGate", "session", "send"]),
+    );
+    // Deux messages : chaque étape deux fois, sauf l’attente du tour précédent (second message seulement).
+    expect(steps.filter((event) => event.subject === "send")).toHaveLength(2);
+    expect(steps.filter((event) => event.subject === "previousTurn")).toHaveLength(1);
+    expect(steps.every((event) => event.durationMs >= 0)).toBe(true);
+  });
+});
+
 /** Régressions corrigées dans `store.ts` : fin de tour unique et tour interrompu marqué annulé. */
 describe("conversation d’agent · défauts connus", () => {
   it("deux fins de tour rapprochées ne prennent qu’une photo de fin", async () => {
@@ -959,13 +1146,8 @@ describe("conversation d’agent · arrêt et message suivant", () => {
   }
 
   it("un message envoyé pendant la photo de fin a son propre tour et sa réponse", async () => {
-    const base = native.invoke.getMockImplementation()!;
     let release = () => {};
-    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
-      if (command === "space.turnEnd" && args?.before === "debut1")
-        await new Promise<void>((resolve) => (release = resolve));
-      return base(command, args);
-    });
+    holdEnd = new Promise<void>((resolve) => (release = resolve));
     const id = await answering();
     sessions[0].emit({ type: "status", status: "idle" });
     // La réponse est finie à l’écran sans attendre la photo.

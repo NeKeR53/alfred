@@ -10,6 +10,7 @@ export const performance = {
     slowForegroundRequest: "Requête lente (premier plan)",
     slowBackgroundRequest: "Requête lente (arrière-plan)",
     startup: "Démarrage de la fenêtre",
+    agentSend: "Envoi à un agent (étape)",
   },
   megabytes: (value: string) => `${value} Mo`,
   auditFailed: "Analyse de l’affichage impossible",

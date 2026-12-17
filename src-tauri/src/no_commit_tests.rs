@@ -104,7 +104,16 @@ async fn no_operation_of_alfred_commits_nor_touches_the_users_index() {
         "modules/suivi/pages/echeances.tsx",
         "export default function Vue() { return null; }\n",
     );
-    let end = invoke(&state, "space.turnEnd", json!({ "before": before })).await;
+    let after = invoke(&state, "space.turnEnd", json!({})).await["tree"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let end = invoke(
+        &state,
+        "space.turnChanges",
+        json!({ "before": before, "after": after }),
+    )
+    .await;
     assert!(
         end["files"]
             .as_array()

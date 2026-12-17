@@ -10,6 +10,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
+import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { useVoice } from "../voice/store";
@@ -237,8 +238,11 @@ const turnWaiters = new Map<string, Array<(turn: Turn) => void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Conversations dont le dernier enregistrement a échoué : retentées par `retrySave` et à la fermeture. */
 const failedSaves = new Set<string>();
-/** Photos de fin en cours : le message suivant attend la sienne, pour que son agent n’écrive pas pendant. */
-const endings = new Map<string, Promise<unknown>>();
+/**
+ * Tours partis sans photo de départ (budget dépassé, photos trop lentes) : leur photo de fin est prise quand même, pour
+ * servir de départ au tour suivant. Photos et budget vivent dans le cœur (`turn_photos.rs`, comme T3 Code).
+ */
+const photoless = new Set<string>();
 /**
  * Réponses interrompues dont la session est gardée, tant que le harnais n’a pas confirmé l’arrêt : ses derniers
  * événements sont ignorés. La fonction rend le verdict : confirmé (`true`), ou session à fermer.
@@ -613,11 +617,15 @@ export const useAgents = create<AgentState>((set, get) => {
     }));
     // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
     // l’annuler. Le dépôt git de l’espace reste à l’utilisateur. Après un arrêt, elle attend que l’agent n’écrive plus.
+    // Le cœur la garde comme photo de départ du tour suivant ; les fichiers changés se calculent après.
     const stopping = closings.get(id);
-    const photo = stopping ? stopping.then(() => endSnapshot(turn)) : endSnapshot(turn);
-    endings.set(id, photo);
-    const ending = await photo;
-    if (endings.get(id) === photo) endings.delete(id);
+    const before = turn.snapshot?.before;
+    const ending = before || photoless.delete(turn.id) ? await endSnapshot(id, turn.id, before, stopping) : {};
+    // État du code à la fin du tour : le début du suivant le reprend au lieu de reparcourir les modules.
+    void (async () => {
+      await stopping;
+      await invoke("agents.verifyGate.end", { conversation: id, turn: turn.id });
+    })().catch((error: unknown) => console.error("verify obligatoire", error));
     if (Object.keys(ending).length)
       patchConversation(id, (latest) => ({
         ...latest,
@@ -1360,10 +1368,42 @@ export const useAgents = create<AgentState>((set, get) => {
     return session;
   };
 
+  /**
+   * Photo de départ d’un tour, prise par le cœur (`turn_photos.rs`, comme T3 Code) : la photo de fin du tour précédent
+   * de la conversation, sinon une photo neuve. Elle a 5 s ; au-delà, le message part et le tour dit qu’il ne pourra pas
+   * être annulé. Après un arrêt, elle attend que la photo de fin du tour arrêté soit demandée.
+   */
+  const startBaseline = async (
+    id: string,
+    turnId: string,
+    previous: string | undefined,
+  ): Promise<Pick<Turn, "snapshot" | "undoUnavailable">> => {
+    const t = messages().agent.store;
+    await closings.get(id);
+    try {
+      const result = await invoke<{
+        tree: string | null;
+        reason?: string;
+        slow?: "timeout" | "skipped";
+        waitedMs?: number;
+      }>("space.turnStart", { conversation: id, previous });
+      if (typeof result?.waitedMs === "number") recordMonitorEvent("agentSend", result.waitedMs, "previousTurn");
+      if (result?.tree) return { snapshot: { before: result.tree } };
+      if (result?.slow) {
+        photoless.add(turnId);
+        return { undoUnavailable: t.cannotUndoLater(result.slow === "skipped" ? t.photosSkipped : t.photoTooSlow) };
+      }
+      return { undoUnavailable: result?.reason };
+    } catch (error) {
+      return { undoUnavailable: t.cannotUndoLater(message(error)) };
+    }
+  };
+
   /** Commence un tour : le message rejoint le fil et part dans la session de la conversation. */
   const startTurn = async (id: string, userMessage: UserMessage, turnId = newId(), retryOf?: string) => {
     const conversation = current(id);
     if (!conversation) return;
+    const previousTurn = conversation.turns.at(-1)?.id;
     const first = conversation.turns.length === 0;
     const turn: Turn = {
       id: turnId,
@@ -1400,22 +1440,23 @@ export const useAgents = create<AgentState>((set, get) => {
     // le message ne part qu’après la photo, avant que l’agent puisse écrire.
     const opening = ensureSession(current(id) ?? conversation, turn.id);
     opening.catch(() => undefined);
-    // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit.
-    // État du code au début de la demande : à la fin, `alfred verify` est exigé pour chaque page modifiée.
-    const [start] = await Promise.all([
-      startSnapshot(),
-      invoke("agents.verifyGate.begin", { conversation: id }).catch((error: unknown) =>
-        console.error("verify obligatoire", error),
-      ),
-      // La photo de fin du tour précédent, si elle n’est pas finie : cet agent ne doit pas y paraître.
-      endings.get(id),
-    ]);
+    timeStep("session", opening);
+    // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit. C’est la photo
+    // de fin du tour précédent quand elle existe, et elle a un budget : le message ne l’attend jamais plus de 5 s.
+    const baseline = timeStep("baseline", startBaseline(id, turn.id, previousTurn));
+    // État du code au début de la demande : à la fin, `alfred verify` est exigé pour chaque page modifiée. Le cœur
+    // reprend l’état relevé à la fin du tour précédent.
+    const gate = invoke("agents.verifyGate.begin", { conversation: id, previous: previousTurn }).catch(
+      (error: unknown) => console.error("verify obligatoire", error),
+    );
+    timeStep("verifyGate", gate);
+    const [start] = await Promise.all([baseline, gate]);
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await opening;
       // Arrêté pendant l’ouverture : le message ne part pas.
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
-      await session.send(outgoingText(userMessage), userMessage.attachments, turn.id);
+      await timeStep("send", session.send(outgoingText(userMessage), userMessage.attachments, turn.id));
     } catch (error) {
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       failDelivery(id, turn.id, error);
@@ -2049,7 +2090,7 @@ export function resetAgentEngine() {
   announced.clear();
   lastEventAt.clear();
   resuming.clear();
-  endings.clear();
+  photoless.clear();
   for (const settle of interrupts.values()) settle(false);
   interrupts.clear();
 }
@@ -2130,27 +2171,55 @@ export function undoable(turn: Turn): boolean {
   return Boolean(turn.snapshot?.after || turn.commit);
 }
 
-/** Photo de l’espace au début d’un tour ; sinon, la raison pour laquelle il ne pourra pas être annulé. */
-async function startSnapshot(): Promise<Pick<Turn, "snapshot" | "undoUnavailable">> {
-  try {
-    const result = await invoke<{ tree: string | null; reason?: string }>("space.turnStart");
-    return result.tree ? { snapshot: { before: result.tree } } : { undoUnavailable: result.reason };
-  } catch (error) {
-    return { undoUnavailable: messages().agent.store.cannotUndoLater(message(error)) };
-  }
+/** Étapes de l’envoi d’un message, nommées comme dans OneApp. */
+type SendStep = "baseline" | "previousTurn" | "verifyGate" | "session" | "send";
+
+/**
+ * Note dans le moniteur de performance (Ctrl+K, export JSON) la durée d’une étape de l’envoi d’un message, comme
+ * OneApp : un événement `agentSend` dont le sujet est l’étape. Rend `work`, inchangé.
+ */
+function timeStep<T>(step: SendStep, work: Promise<T>): Promise<T> {
+  const began = performance.now();
+  const done = () => recordMonitorEvent("agentSend", performance.now() - began, step);
+  work.then(done, done);
+  return work;
 }
 
-/** Photo de fin et fichiers changés depuis celle du début. */
-async function endSnapshot(turn: Turn): Promise<Partial<Turn>> {
-  const before = turn.snapshot?.before;
-  if (!before) return {};
+/**
+ * Fin d’un tour : sa photo de fin (le cœur la garde pour le départ du tour suivant), puis les fichiers changés depuis
+ * la photo de début, calculés après coup. Un message parti sans attendre cette photo (`late`) a pu y écrire : le tour
+ * ne peut plus être annulé.
+ */
+async function endSnapshot(
+  conversation: string,
+  turn: string,
+  before: string | undefined,
+  stopping: Promise<void> | undefined,
+): Promise<Partial<Turn>> {
+  const t = messages().agent.store;
+  const cannot = (reason: string) => ({ snapshot: undefined, undoUnavailable: t.cannotUndo(reason) });
+  let after: string;
   try {
-    const result = await invoke<{ tree: string; files: string[]; lines: (FileLines | null)[] }>("space.turnEnd", {
+    await stopping;
+    const result = await invoke<{ tree: string | null; reason?: string; late?: boolean }>("space.turnEnd", {
+      conversation,
+      turn,
+    });
+    if (!before) return {};
+    if (!result?.tree) return cannot(result?.reason ?? "");
+    if (result.late) return cannot(t.photoTooSlow);
+    after = result.tree;
+  } catch (error) {
+    return before ? cannot(message(error)) : {};
+  }
+  try {
+    const result = await invoke<{ files: string[]; lines: (FileLines | null)[] }>("space.turnChanges", {
       before,
+      after,
     });
     if (!result.files.length) return { snapshot: undefined };
     return {
-      snapshot: { before, after: result.tree },
+      snapshot: { before, after },
       changedFiles: result.files,
       changedLines: Object.fromEntries(
         result.files.flatMap((file, index) => {
@@ -2160,7 +2229,7 @@ async function endSnapshot(turn: Turn): Promise<Partial<Turn>> {
       ),
     };
   } catch (error) {
-    return { snapshot: undefined, undoUnavailable: messages().agent.store.cannotUndo(message(error)) };
+    return cannot(message(error));
   }
 }
 

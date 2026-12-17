@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
-use crate::error::{arg, AppResult};
+use crate::error::{arg, opt_arg, AppResult};
 use crate::space::{ResolvedPage, Snapshot, Space};
 use crate::state::AppState;
 
@@ -80,25 +80,102 @@ fn module_prints(space: &Space) -> HashMap<String, String> {
     }).collect()
 }
 
+/// Une page de l’espace, telle que la vérification la suit.
+#[derive(Clone)]
+struct PageRef {
+    module: String,
+    key: String,
+    reference: String,
+}
+
+/// L’état du code d’un espace à un instant : empreinte de chaque module et du fichier de chaque page.
+#[derive(Clone)]
+struct Code {
+    modules: HashMap<String, String>,
+    pages: HashMap<String, String>,
+    list: Vec<PageRef>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Parcours complets faits sur ce fil : les tests comptent ceux que le début d’un tour s’épargne.
+    static CAPTURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Relevé complet du code : un seul parcours des modules et des pages.
+fn capture(space: &Space) -> Option<Code> {
+    #[cfg(test)]
+    CAPTURES.with(|count| count.set(count.get() + 1));
+    let snapshot = space.snapshot().ok()?;
+    let found = pages(&snapshot);
+    let list = found
+        .iter()
+        .map(|page| PageRef { module: page.module.clone(), key: page_key(page), reference: page.reference.clone() })
+        .collect();
+    let pages = found.into_iter().map(|page| (page_key(page), page_print(space, page))).collect();
+    Some(Code { modules: module_prints(space), pages, list })
+}
+
+/// État du code relevé à la fin du dernier tour de chaque conversation (`end`) : le début du tour suivant le reprend
+/// au lieu de reparcourir les modules, comme la photo git de départ reprend celle de fin (T3 Code fait de même). Une
+/// modification faite à la main entre deux messages compte donc dans le tour suivant.
+struct Ready {
+    space: String,
+    /// Tour dont la fin a été relevée : seul le tour qui le suit reprend ce relevé.
+    turn: String,
+    code: Code,
+}
+
+fn ready() -> &'static Mutex<HashMap<String, Ready>> {
+    static READY: OnceLock<Mutex<HashMap<String, Ready>>> = OnceLock::new();
+    READY.get_or_init(Default::default)
+}
+
+/// Fin d’un tour : relève l’état du code, que le message suivant reprendra au lieu de reparcourir l’espace.
+pub fn end(space: &Space, conversation: &str, turn: &str) {
+    let Some(code) = capture(space) else { return };
+    remember(space, conversation, turn, code);
+}
+
+fn remember(space: &Space, conversation: &str, turn: &str, code: Code) {
+    if let Ok(mut ready) = ready().lock() {
+        let space = space.root.to_string_lossy().into_owned();
+        ready.insert(conversation.to_string(), Ready { space, turn: turn.to_string(), code });
+    }
+}
+
 /// Début d’un tour : l’état du code, pour savoir à la fin ce que le tour a changé. La relance envoyée par la coquille
-/// ne le remet pas à zéro.
-pub fn begin(space: &Space, conversation: &str) {
+/// ne le remet pas à zéro. `previous` : le tour précédent de la conversation ; son relevé de fin sert de départ, sinon
+/// le code est relevé maintenant (un seul parcours).
+pub fn begin(space: &Space, conversation: &str, previous: Option<&str>) {
     let root = space.root.to_string_lossy().into_owned();
+    // La relance de la coquille garde l’état du tour de l’utilisateur : rien à relever.
+    if let Ok(mut turns) = turns().lock() {
+        if let Some(turn) = turns.get_mut(conversation).filter(|turn| turn.space == root && turn.follow_up) {
+            turn.follow_up = false;
+            return;
+        }
+    }
+    let kept = ready().lock().ok().and_then(|mut ready| ready.remove(conversation)).filter(|ready| {
+        ready.space == root && previous.is_some_and(|previous| previous == ready.turn)
+    });
+    let Some(code) = kept.map(|ready| ready.code).or_else(|| capture(space)) else { return };
+    let verified = verified().lock().map(|verified| verified.clone()).unwrap_or_default();
+    let Ok(mut turns) = turns().lock() else { return };
     // Pages encore à vérifier d’une demande précédente : un message mis en file pendant le travail, ou la réponse à
     // une question finale, ouvre un nouveau tour avant la relance. L’état de départ est gardé, pour que la fin de ce
     // tour exige toujours leur `verify`.
-    let carried = !pending(space, conversation).is_empty();
-    let Ok(mut turns) = turns().lock() else { return };
-    if let Some(turn) = turns.get_mut(conversation).filter(|turn| turn.space == root && (turn.follow_up || carried)) {
-        if !turn.follow_up {
-            turn.relances = 0;
+    if let Some(turn) = turns.get_mut(conversation).filter(|turn| turn.space == root) {
+        let print = |page: &PageRef| code.pages.get(&page.key).cloned().unwrap_or_default();
+        if turn.follow_up || !pending_in(turn, &root, &code.list, &code.modules, print, &verified).is_empty() {
+            if !turn.follow_up {
+                turn.relances = 0;
+            }
+            turn.follow_up = false;
+            return;
         }
-        turn.follow_up = false;
-        return;
     }
-    let Ok(snapshot) = space.snapshot() else { return };
-    let pages = pages(&snapshot).into_iter().map(|page| (page_key(page), page_print(space, page))).collect();
-    turns.insert(conversation.to_string(), Turn { space: root, modules: module_prints(space), pages, relances: 0, follow_up: false });
+    turns.insert(conversation.to_string(), Turn { space: root, modules: code.modules, pages: code.pages, relances: 0, follow_up: false });
 }
 
 /// Issue d’un `verify` sur une page : l’empreinte du code de son module à ce moment, et « Vérifié » ou non.
@@ -125,15 +202,35 @@ pub fn pending(space: &Space, conversation: &str) -> Vec<Pending> {
     let Ok(turns) = turns().lock() else { return Vec::new() };
     let Some(turn) = turns.get(conversation).filter(|turn| turn.space == root) else { return Vec::new() };
     let Ok(snapshot) = space.snapshot() else { return Vec::new() };
+    let found = pages(&snapshot);
+    let list: Vec<PageRef> = found
+        .iter()
+        .map(|page| PageRef { module: page.module.clone(), key: page_key(page), reference: page.reference.clone() })
+        .collect();
+    let files: HashMap<String, &ResolvedPage> = found.iter().map(|page| (page_key(page), *page)).collect();
     let now = module_prints(space);
     let verified = verified().lock().map(|verified| verified.clone()).unwrap_or_default();
+    // Seules les pages des modules changés sont relues.
+    let print = |page: &PageRef| files.get(&page.key).map(|found| page_print(space, found)).unwrap_or_default();
+    pending_in(turn, &root, &list, &now, print, &verified)
+}
+
+/// Pages en attente de `verify` pour l’état `now` du code, par rapport au début du tour `turn`.
+fn pending_in(
+    turn: &Turn,
+    root: &str,
+    list: &[PageRef],
+    now: &HashMap<String, String>,
+    print: impl Fn(&PageRef) -> String,
+    verified: &HashMap<String, (String, bool)>,
+) -> Vec<Pending> {
     let state = |reference: &str, module: &str| -> Option<bool> {
         let (print, ok) = verified.get(&format!("{root}::{reference}"))?;
         (Some(print) == now.get(module)).then_some(*ok)
     };
     let mut found = Vec::new();
-    let mut by_module: HashMap<&str, Vec<&ResolvedPage>> = HashMap::new();
-    for page in pages(&snapshot) {
+    let mut by_module: HashMap<&str, Vec<&PageRef>> = HashMap::new();
+    for page in list {
         by_module.entry(page.module.as_str()).or_default().push(page);
     }
     let mut modules: Vec<&&str> = by_module.keys().collect();
@@ -143,8 +240,8 @@ pub fn pending(space: &Space, conversation: &str) -> Vec<Pending> {
             continue;
         }
         let list = &by_module[*module];
-        let changed: Vec<&&ResolvedPage> =
-            list.iter().filter(|page| turn.pages.get(&page_key(page)) != Some(&page_print(space, page))).collect();
+        let changed: Vec<&&PageRef> =
+            list.iter().filter(|page| turn.pages.get(&page.key) != Some(&print(page))).collect();
         if changed.is_empty() {
             // Le module a changé hors de ses pages : une page vérifiée sur ce code suffit.
             if list.iter().any(|page| state(&page.reference, module) == Some(true)) {
@@ -195,27 +292,38 @@ pub fn gate(space: &Space, conversation: &str) -> Option<String> {
     Some(text)
 }
 
-/// L’interface appelle `begin` quand l’utilisateur envoie un message à l’agent, et `gate` quand le tour se termine.
+/// L’interface appelle `begin` quand l’utilisateur envoie un message à l’agent, `end` quand un tour s’arrête, et `gate`
+/// quand il se termine. Parcours des modules et écriture du fichier : hors des fils d’exécution.
 pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    let run = |gate_it: bool| -> AppResult<Value> {
+    if !matches!(command, "agents.verifyGate.begin" | "agents.verifyGate.end" | "agents.verifyGate.gate") {
+        return None;
+    }
+    let run = || -> AppResult<Value> {
         let conversation: String = arg(args, "conversation")?;
         let space = state.space()?;
-        if gate_it {
-            return Ok(json!({ "text": gate(&space, &conversation) }));
-        }
-        begin(&space, &conversation);
-        Ok(Value::Null)
+        let file = state.data_dir.join("verify-gate.json");
+        Ok(match command {
+            "agents.verifyGate.gate" => {
+                let text = gate(&space, &conversation);
+                save(&file);
+                json!({ "text": text })
+            }
+            // Relevé gardé en mémoire seulement : rien à écrire.
+            "agents.verifyGate.end" => {
+                end(&space, &conversation, &arg::<String>(args, "turn")?);
+                Value::Null
+            }
+            _ => {
+                begin(&space, &conversation, opt_arg::<String>(args, "previous")?.as_deref());
+                save(&file);
+                Value::Null
+            }
+        })
     };
-    let gate_it = match command {
-        "agents.verifyGate.begin" => false,
-        "agents.verifyGate.gate" => true,
-        _ => return None,
-    };
-    let file = state.data_dir.join("verify-gate.json");
-    restore(&file);
-    let result = run(gate_it);
-    save(&file);
-    Some(result)
+    Some(crate::blocking::run(|| {
+        restore(&state.data_dir.join("verify-gate.json"));
+        run()
+    }))
 }
 
 /// Ce que la vérification obligatoire attend survit à un redémarrage d’Alfred (`pnpm tauri dev` relance le binaire à
@@ -273,24 +381,24 @@ mod tests {
         write_page(&space, module, page, "export default function A() { return null; }\n");
 
         // Un tour qui ne change rien se termine.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         assert_eq!(gate(&space, "c1"), None);
 
         // Un tour qui modifie la page sans `verify` : relancé, avec la commande.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         write_page(&space, module, page, "export default function A() { return 1; }\n");
         let text = gate(&space, "c1").expect("relance");
         assert!(text.contains(&format!("`alfred verify {reference}`")) && text.contains("Relance 1 sur 3"), "{text}");
 
         // La relance de la coquille ne remet pas le tour à zéro ; un `verify` en échec est dit comme tel.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         let print = crate::space::code_fingerprint(&space.module_dir(module));
         record(&space, &reference, &print, false);
         let text = gate(&space, "c1").expect("relance");
         assert!(text.contains("n’a pas rendu « Vérifié »") && text.contains("Relance 2 sur 3"), "{text}");
 
         // « Vérifié » sur le code actuel : le tour se termine.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         record(&space, &reference, &print, true);
         assert_eq!(gate(&space, "c1"), None);
 
@@ -299,19 +407,57 @@ mod tests {
         assert!(gate(&space, "c1").is_some(), "verify sur un code plus ancien");
 
         // Trois relances au plus par demande : ensuite, le tour s’arrête.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         assert_eq!(gate(&space, "c1"), None);
         assert_eq!(pending(&space, "c1").len(), 1, "la page reste à vérifier : l’encart le dit");
 
         // Un nouveau message de l’utilisateur (file d’attente, réponse à une question) ne fait pas oublier la page :
         // la demande suivante la réclame encore, avec trois nouvelles relances.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         assert!(gate(&space, "c1").expect("relance").contains("Relance 1 sur 3"));
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         record(&space, &reference, &crate::space::code_fingerprint(&space.module_dir(module)), true);
         assert_eq!(gate(&space, "c1"), None);
         // Tout est vérifié : la demande suivante repart de l’état du moment.
-        begin(&space, "c1");
+        begin(&space, "c1", None);
         assert_eq!(gate(&space, "c1"), None);
+    }
+
+    #[test]
+    fn le_debut_d_un_tour_reprend_le_releve_de_fin_du_precedent_et_exige_toujours_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let placed = space.place_page("Devis", None, "", &crate::space::PlaceTarget::Menu { label: "Devis".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
+        let reference = placed.reference.clone();
+        let (module, page) = reference.split_once('/').unwrap();
+        write_page(&space, module, page, "export default function A() { return null; }\n");
+        let kept = |conversation: &str| ready().lock().unwrap().contains_key(conversation);
+        let captures = || CAPTURES.with(|count| count.get());
+
+        // Premier message : un seul parcours des modules (il y en avait deux).
+        begin(&space, "r1", None);
+        assert_eq!(captures(), 1);
+        assert_eq!(gate(&space, "r1"), None);
+
+        // Le relevé de fin d’un autre tour (arrivé en retard) ne sert pas : le départ est relevé à nouveau.
+        end(&space, "r1", "t1");
+        assert_eq!(captures(), 2);
+        begin(&space, "r1", Some("t0"));
+        assert_eq!(captures(), 3);
+        assert!(!kept("r1"), "un relevé ne sert qu’une fois");
+
+        // Message suivant : le relevé de fin du tour précédent sert de départ, sans reparcourir les modules.
+        end(&space, "r1", "t2");
+        assert!(kept("r1"));
+        begin(&space, "r1", Some("t2"));
+        assert_eq!(captures(), 4, "aucun parcours de plus au début du tour");
+        assert!(!kept("r1"));
+
+        // Départ repris : une page que l’agent modifie exige toujours son `verify`, jusqu’à « Vérifié ».
+        write_page(&space, module, page, "export default function A() { return 3; }\n");
+        let text = gate(&space, "r1").expect("verify exigé");
+        assert!(text.contains(&format!("`alfred verify {reference}`")), "{text}");
+        record(&space, &reference, &crate::space::code_fingerprint(&space.module_dir(module)), true);
+        assert_eq!(gate(&space, "r1"), None);
     }
 }

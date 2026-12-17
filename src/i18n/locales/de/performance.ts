@@ -11,6 +11,7 @@ export const performance: typeof reference = {
     slowForegroundRequest: "Langsame Anfrage (Vordergrund)",
     slowBackgroundRequest: "Langsame Anfrage (Hintergrund)",
     startup: "Start des Fensters",
+    agentSend: "Nachricht an einen Agenten (Schritt)",
   },
   megabytes: (value: string) => `${value} MB`,
   auditFailed: "Analyse der Darstellung nicht möglich",

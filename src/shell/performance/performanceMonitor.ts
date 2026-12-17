@@ -41,7 +41,9 @@ export type MonitorEventKind =
   | "firstContent"
   | "slowForegroundRequest"
   | "slowBackgroundRequest"
-  | "startup";
+  | "startup"
+  /** Étape de l’envoi d’un message à un agent, comme dans OneApp ; `subject` nomme l’étape. */
+  | "agentSend";
 
 export type MonitorEvent = { t: number; kind: MonitorEventKind; durationMs: number; subject?: string };
 
@@ -187,7 +189,7 @@ export function setMonitorView(view: string | undefined) {
   state.view = view;
 }
 
-/** Inscrit une mesure de `performanceMetrics` : navigation, premier contenu, requête lente, démarrage. */
+/** Inscrit une mesure : navigation, premier contenu, requête lente, démarrage, étape de l’envoi d’un message. */
 export function recordMonitorEvent(kind: MonitorEventKind, durationMs: number, subject?: string) {
   push(state.events, { t: performance.now(), kind, durationMs, subject });
   changed();

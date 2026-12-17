@@ -482,6 +482,29 @@ mod tests {
     }
 
     #[test]
+    fn the_end_photo_of_a_turn_is_the_start_photo_of_the_next() {
+        let dir = repo();
+        let root = dir.path();
+        // Comme T3 Code : une seule photo neuve au premier message, puis chaque fin sert de départ au tour suivant.
+        let first = take(root).unwrap().unwrap();
+        fs::write(root.join("changed.md"), "tour un\n").unwrap();
+        let end_one = take(root).unwrap().unwrap();
+        fs::write(root.join("new.md"), "tour deux\n").unwrap();
+        let end_two = take(root).unwrap().unwrap();
+        let files = |before: &str, after: &str| -> Vec<String> {
+            changes(root, before, after).unwrap().into_iter().map(|(path, _)| path).collect()
+        };
+        assert_eq!(files(&first, &end_one), ["changed.md"]);
+        assert_eq!(files(&end_one, &end_two), ["new.md"], "le second tour ne compte que ses fichiers");
+        // Chaque tour se défait seul, du plus récent au plus ancien.
+        assert_eq!(undo(root, &end_one, &end_two).unwrap(), ["new.md"]);
+        assert!(!root.join("new.md").exists());
+        assert_eq!(fs::read_to_string(root.join("changed.md")).unwrap(), "tour un\n");
+        assert_eq!(undo(root, &first, &end_one).unwrap(), ["changed.md"]);
+        assert_eq!(fs::read_to_string(root.join("changed.md")).unwrap(), "avant\n");
+    }
+
+    #[test]
     fn undo_refuses_when_a_file_of_the_turn_changed_since() {
         let dir = repo();
         let root = dir.path();

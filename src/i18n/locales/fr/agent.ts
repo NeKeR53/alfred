@@ -115,6 +115,9 @@ export const agent = {
     choosePlacement: "Choisir où placer la page.",
     cannotUndoLater: (error: string) => `Ce tour ne pourra pas être annulé : ${error}`,
     cannotUndo: (error: string) => `Ce tour ne peut pas être annulé : ${error}`,
+    photoTooSlow: "la photo de l’espace a pris plus de 5 s. Le bilan des fichiers de ce tour n’a pas pu être établi.",
+    photosSkipped:
+      "la photo de l’espace a dépassé 5 s deux fois, Alfred n’en prend plus de neuve. Le bilan des fichiers de ce tour n’a pas pu être établi.",
   },
   pageModel: {
     pageHarnessGone: (page: string, agent: string) =>
