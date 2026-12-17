@@ -1211,6 +1211,7 @@
   "Onglet {id} ajouté à la page {page}",
   "Onglet {tab} déplacé vers {to}",
   "OpenCode a refusé la demande d’Alfred.",
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.",
   "OpenCode n’a pas démarré son serveur local. Vérifiez son installation (version 2.1 ou plus).",
   "OpenCode ne prépare plus de réponse à orienter.",
   "OpenCode prépare déjà une réponse dans cette session.",

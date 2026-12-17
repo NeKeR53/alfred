@@ -1,11 +1,14 @@
 //! `opencode serve` privé à Alfred : 127.0.0.1, port libre, mot de passe aléatoire passé par l'environnement (jamais
 //! en argument ni dans un journal), appairage dont le jeton reste dans le client Rust. Ce n'est pas le service
-//! d'arrière-plan de l'utilisateur. Repris de OneApp (ADR 0022).
+//! d'arrière-plan de l'utilisateur. Repris de OneApp (ADR 0022). `pool.rs` le partage entre les conversations.
 use super::generated::Client;
 use crate::error::AppError;
 use crate::process_tree::OwnedProcess;
 use std::io::{BufRead, BufReader};
-use std::{path::Path, process::Stdio, time::Duration};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::{path::Path, process::Stdio, time::{Duration, Instant}};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -17,7 +20,14 @@ pub(super) struct Server {
     /// Client du flux SSE, sans délai global.
     pub stream: Client,
     process: OwnedProcess,
-    exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    exited: std::sync::Arc<AtomicBool>,
+    stopped: AtomicBool,
+    /// Emprunts en cours, et leur nombre depuis le lancement (`pool.rs`).
+    pub borrowers: AtomicUsize,
+    pub loans: AtomicU64,
+    /// Dossiers déjà ouverts sur ce serveur, avec l’heure : OpenCode charge les fournisseurs de chacun à sa première
+    /// lecture (`models_on`).
+    opened: Mutex<HashMap<String, Instant>>,
 }
 
 impl std::fmt::Debug for Server {
@@ -67,7 +77,7 @@ fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, A
 }
 
 impl Server {
-    /// Lance le serveur avec `env` (configuration de la session) et l'appaire.
+    /// Lance le serveur avec `env` (réglages communs à ses sessions) et l'appaire.
     pub async fn start(program: &Path, cwd: &str, env: Vec<(&'static str, String)>) -> Result<Self, AppError> {
         let port = free_port()?;
         let password = random_secret();
@@ -94,11 +104,11 @@ impl Server {
                 }
             }
         });
-        let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let exited = std::sync::Arc::new(AtomicBool::new(false));
         let flag = exited.clone();
         std::thread::spawn(move || {
             let _ = child.wait();
-            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            flag.store(true, Ordering::SeqCst);
         });
         let ready = tokio::time::timeout(STARTUP_TIMEOUT, ready).await.ok().and_then(Result::ok).unwrap_or(false);
         let base_url = format!("http://127.0.0.1:{port}");
@@ -108,6 +118,10 @@ impl Server {
             base_url,
             process,
             exited,
+            stopped: AtomicBool::new(false),
+            borrowers: AtomicUsize::new(0),
+            loans: AtomicU64::new(0),
+            opened: Mutex::default(),
         };
         if !ready {
             server.stop();
@@ -156,10 +170,20 @@ impl Server {
 
     /// Arrête le serveur et tout ce qu'il a lancé (commandes, serveurs MCP).
     pub fn stop(&self) {
-        let _ = self.process.terminate();
+        if !self.stopped.swap(true, Ordering::SeqCst) {
+            let _ = self.process.terminate();
+        }
     }
 
     pub fn exited(&self) -> bool {
-        self.exited.load(std::sync::atomic::Ordering::SeqCst)
+        self.exited.load(Ordering::SeqCst) || self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Première lecture de ce dossier sur ce serveur.
+    pub fn opened_at(&self, cwd: &str) -> Instant {
+        match self.opened.lock() {
+            Ok(mut opened) => *opened.entry(cwd.to_owned()).or_insert_with(Instant::now),
+            Err(_) => Instant::now(),
+        }
     }
 }

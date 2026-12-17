@@ -198,7 +198,8 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     stopTask: (taskId) => invoke<void>("agents.stopTask", { handle, taskId }),
     taskOutput: (taskId, known) =>
       invoke<TaskOutput>("agents.taskOutput", { handle, taskId, ...(known === undefined ? {} : { known }) }),
-    cancel: () => invoke<void>("agents.cancel", { handle }),
+    cancel: async () =>
+      (await invoke<{ interrupted: boolean } | null>("agents.cancel", { handle }))?.interrupted ?? false,
     close,
   };
 }

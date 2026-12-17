@@ -98,6 +98,30 @@ async fn conversation(provider: &str) {
     run.close().await;
 }
 
+/// Arrêt au milieu d’une réponse, puis un nouveau message dans la même session : rien de l’ancien tour n’y arrive.
+async fn interrupted(provider: &str) {
+    let cwd = tempfile::tempdir().unwrap();
+    let mut extra = model(provider);
+    if let Ok(chosen) = std::env::var("ALFRED_TEST_MODEL") {
+        extra["model"] = json!(chosen);
+    }
+    let mut run = start(provider, cwd.path().to_str().unwrap(), extra).await;
+    run.send("Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.").await;
+    run.until(|event| event["type"] == "message").await;
+    let asked = std::time::Instant::now();
+    let reply = session::handle(&run.state, "agents.cancel", &json!({ "handle": run.handle })).await.unwrap().unwrap();
+    println!("{provider} : arrêt confirmé en {} ms", asked.elapsed().as_millis());
+    assert_eq!(reply["interrupted"], true);
+    run.until(idle).await;
+    let sent = std::time::Instant::now();
+    run.send("Réponds exactement : reprise-ok").await;
+    let mut events = run.until(|event| event["type"] == "message").await;
+    println!("{provider} : premier texte {} ms après le nouveau message", sent.elapsed().as_millis());
+    events.extend(run.until(idle).await);
+    assert_eq!(answer(&events).trim(), "reprise-ok", "{provider} : {events:?}");
+    run.close().await;
+}
+
 /// Une conversation fermée puis reprise dans un nouveau processus, avec ses consignes : l’agent se souvient.
 /// `ALFRED_TEST_MODEL` et `ALFRED_TEST_EFFORT` choisissent le modèle et l’effort.
 async fn resume(provider: &str) {
@@ -386,6 +410,9 @@ reel!(claude_conversation, "claude", conversation);
 reel!(claude_message_pendant_le_travail, "claude", steering);
 reel!(claude_plan, "claude", plan);
 reel!(claude_taches_de_fond, "claude", background_tasks);
+reel!(claude_arret_puis_message, "claude", interrupted);
+reel!(codex_arret_puis_message, "codex", interrupted);
+reel!(opencode_arret_puis_message, "opencode", interrupted);
 reel!(codex_conversation, "codex", conversation);
 reel!(opencode_conversation, "opencode", conversation);
 reel!(opencode_reprise, "opencode", resume);

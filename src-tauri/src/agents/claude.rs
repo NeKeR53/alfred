@@ -968,7 +968,8 @@ impl Claude {
         self.inner.respond(&pending.request_id, response)
     }
 
-    pub fn cancel(&self) -> AppResult<()> {
+    /// `true` : l’interruption est demandée, le résultat du tour la confirmera ; `false` : rien ne tournait.
+    pub fn cancel(&self) -> AppResult<bool> {
         let (approvals, responding, sequence) = {
             let mut state = self.inner.state.lock().map_err(|_| unavailable())?;
             state.sequence += 1;
@@ -980,9 +981,10 @@ impl Claude {
             self.inner.emit(HarnessEvent::ApprovalClosed { id });
         }
         if !responding {
-            return Ok(());
+            return Ok(false);
         }
-        self.process.write(&json!({ "type": "control_request", "request_id": format!("alfred-{sequence}"), "request": { "subtype": "interrupt" } }))
+        self.process.write(&json!({ "type": "control_request", "request_id": format!("alfred-{sequence}"), "request": { "subtype": "interrupt" } }))?;
+        Ok(true)
     }
 
     /// Arrête une seule tâche de l’agent (commande de fond, sous-agent) par la requête de contrôle `stop_task` de

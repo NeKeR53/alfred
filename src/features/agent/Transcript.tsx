@@ -69,6 +69,8 @@ export const QUOTE_EVENT = "alfred:agent-quote";
 
 /** Tours affichés dès l’ouverture d’une conversation (les 12 derniers blocs de OneApp : message et travail). */
 export const RECENT_TURNS = 6;
+/** Échanges plus anciens ajoutés à chaque paquet : montés d’un coup, 120 échanges bloquaient la page 365 ms (× 4). */
+const EARLIER_TURNS = 12;
 
 /** Un message de l’utilisateur long (2 000 caractères ou 20 lignes) s’affiche en pièce « Message », comme un collage. */
 export const isLongChatText = isLongPaste;
@@ -734,16 +736,21 @@ export function Transcript({
   const sent = useAgents((state) => (state as unknown as TurnActions).follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
 
-  // Une longue conversation s’ouvre sur ses derniers échanges ; les précédents suivent en transition, interruptible,
-  // pour que l’interface ne se fige pas à l’ouverture.
-  const [shown, setShown] = useState({ id: conversationId, all: turns.length <= RECENT_TURNS });
-  const complete = (shown.id === conversationId && shown.all) || turns.length <= RECENT_TURNS;
+  // Une longue conversation s’ouvre sur ses derniers échanges ; les précédents suivent par paquets, en transition
+  // interruptible, pour que l’interface ne se fige ni à l’ouverture ni quand ils arrivent.
+  // Compté depuis le début : un nouvel échange n’en masque aucun.
+  const older = Math.max(0, turns.length - RECENT_TURNS);
+  const [opening, setOpening] = useState({ id: conversationId, hidden: older });
+  if (opening.id !== conversationId) setOpening({ id: conversationId, hidden: older });
+  const hidden = Math.min(opening.id === conversationId ? opening.hidden : older, older);
   useEffect(() => {
-    if (complete) return;
-    const frame = requestAnimationFrame(() => startTransition(() => setShown({ id: conversationId, all: true })));
+    if (!hidden) return;
+    const frame = requestAnimationFrame(() =>
+      startTransition(() => setOpening({ id: conversationId, hidden: Math.max(0, hidden - EARLIER_TURNS) })),
+    );
     return () => cancelAnimationFrame(frame);
-  }, [complete, conversationId]);
-  const visibleTurns = complete ? turns : turns.slice(-RECENT_TURNS);
+  }, [hidden, conversationId]);
+  const visibleTurns = hidden ? turns.slice(hidden) : turns;
 
   const lastTurn = turns.at(-1);
 

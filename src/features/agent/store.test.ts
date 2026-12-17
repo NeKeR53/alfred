@@ -229,7 +229,8 @@ describe("conversation d’agent · un tour", () => {
 
     live.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    // Deux photos de l’espace, sans commit : au début et à la fin du tour.
+    // Deux photos de l’espace, sans commit : au début et à la fin du tour. La seconde complète le tour déjà fini.
+    await vi.waitFor(() => expect(called("conversations.save")).not.toEqual([]));
     expect(called("space.turnStart")).toHaveLength(1);
     expect(called("space.turnEnd")).toEqual([{ before: "debut1" }]);
     expect(called("space.commit")).toEqual([]);
@@ -300,8 +301,8 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
     // Vérifié : plus de relance.
+    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(2));
     expect(conversation(id).turns).toHaveLength(2);
-    expect(called("agents.verifyGate.gate")).toHaveLength(2);
   });
 
   it("met en file un message écrit pendant que l’agent répond et l’envoie à la fin du tour", async () => {
@@ -379,7 +380,7 @@ describe("conversation d’agent · un tour", () => {
     await useAgents.getState().send(id, message("Deux"));
     sessions[0].emit({ type: "error", message: "Le modèle a échoué." });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
-    expect(sessions[0].session.close).toHaveBeenCalled();
+    await vi.waitFor(() => expect(sessions[0].session.close).toHaveBeenCalled());
     expect(runtime(id).queued.map((item) => item.message.text)).toEqual(["Deux"]);
     expect(conversation(id).turns).toHaveLength(1);
     // Le message suivant part dans une session neuve.
@@ -924,6 +925,140 @@ describe("conversation d’agent · défauts connus", () => {
   });
 });
 
+describe("conversation d’agent · arrêt et message suivant", () => {
+  /** Une réponse en cours d’écriture, prise par le modèle. */
+  async function answering(provider: "claude" | "codex" | "opencode" = "opencode") {
+    const id = start({ provider });
+    await useAgents.getState().send(id, message("Premier"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    sessions[0].emit({
+      type: "message",
+      itemId: "m1",
+      content: "Début",
+      replace: true,
+    });
+    return id;
+  }
+
+  it("un message envoyé pendant la photo de fin a son propre tour et sa réponse", async () => {
+    const base = native.invoke.getMockImplementation()!;
+    let release = () => {};
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "space.turnEnd" && args?.before === "debut1")
+        await new Promise<void>((resolve) => (release = resolve));
+      return base(command, args);
+    });
+    const id = await answering();
+    sessions[0].emit({ type: "status", status: "idle" });
+    // La réponse est finie à l’écran sans attendre la photo.
+    expect(lastTurn(id).status).toBe("done");
+    expect(runtime(id).status).toBe("idle");
+
+    const sending = useAgents.getState().send(id, message("Deuxième"), { now: true });
+    expect(lastTurn(id)).toMatchObject({
+      status: "running",
+      user: { text: "Deuxième" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // L’agent n’écrit pas pendant la photo du tour précédent : le message ne part qu’après.
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    release();
+    await sending;
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(2);
+    sessions[0].emit({ type: "status", status: "responding" });
+    sessions[0].emit({
+      type: "message",
+      itemId: "m2",
+      content: "Deuxième réponse",
+      replace: true,
+    });
+    sessions[0].emit({ type: "status", status: "idle" });
+    flushAgentUpdates();
+    await vi.waitFor(() => expect(lastTurn(id).changedFiles).toBeDefined());
+    expect(
+      conversation(id).turns.map((turn) => [
+        turn.status,
+        turn.snapshot?.after,
+        turn.items.map((item) => item.kind === "message" && item.content),
+      ]),
+    ).toEqual([
+      ["done", "fin1", ["Début"]],
+      ["done", "fin2", ["Deuxième réponse"]],
+    ]);
+  });
+
+  it("garde la session arrêtée une fois l’arrêt confirmé : le message suivant y repart", async () => {
+    const id = await answering();
+    const [{ session, emit }] = sessions;
+    session.cancel.mockImplementation(async () => {
+      emit({
+        type: "message",
+        itemId: "m1",
+        content: "Fin tardive",
+        replace: true,
+      });
+      emit({ type: "error", message: "interrompu" });
+      emit({ type: "status", status: "idle" });
+      return true;
+    });
+    await useAgents.getState().cancel(id);
+    expect(lastTurn(id)).toMatchObject({
+      status: "cancelled",
+      items: [{ content: "Début" }],
+    });
+    expect(lastTurn(id).error).toBeUndefined();
+
+    await useAgents.getState().send(id, message("Deuxième"), { now: true });
+    expect(sessions).toHaveLength(1);
+    expect(session.close).not.toHaveBeenCalled();
+    expect(session.send).toHaveBeenLastCalledWith("Deuxième", [], lastTurn(id).id);
+    emit({ type: "message", itemId: "m2", content: "Réponse", replace: true });
+    emit({ type: "status", status: "idle" });
+    await vi.waitFor(() =>
+      expect(lastTurn(id)).toMatchObject({
+        status: "done",
+        items: [{ content: "Réponse" }],
+      }),
+    );
+  });
+
+  it("ferme la session quand le harnais ne confirme pas l’arrêt, et le message suivant en ouvre une autre", async () => {
+    const id = await answering();
+    let answer = (_interrupted: boolean) => {};
+    sessions[0].session.cancel.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    const cancelling = useAgents.getState().cancel(id);
+    expect(lastTurn(id).status).toBe("cancelled");
+    const sending = useAgents.getState().send(id, message("Deuxième"), { now: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sessions).toHaveLength(1);
+    answer(false);
+    await cancelling;
+    await sending;
+    expect(sessions[0].session.close).toHaveBeenCalledTimes(1);
+    expect(sessions).toHaveLength(2);
+    expect(sessions[1].session.send).toHaveBeenCalledWith("Deuxième", [], lastTurn(id).id);
+  });
+
+  it("arrêter avec une commande de fond ferme la session : tout s’arrête", async () => {
+    const id = await answering("claude");
+    sessions[0].emit({
+      type: "task",
+      taskId: "b1",
+      kind: "command",
+      title: "npm run dev",
+      background: true,
+      status: "running",
+      startedAt: 1,
+      stoppable: true,
+    });
+    sessions[0].session.cancel.mockResolvedValue(true);
+    await useAgents.getState().cancel(id);
+    expect(sessions[0].session.close).toHaveBeenCalledTimes(1);
+    expect(runtime(id).tasks?.b1.status).toBe("stopped");
+  });
+});
+
 describe("lot 3 · envoi et file", () => {
   it("refuse un message vide et envoie « Analyse les fichiers joints. » pour des pièces jointes seules", async () => {
     const id = start();
@@ -1168,6 +1303,7 @@ describe("lot 3 · enregistrement et chargement", () => {
     live.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
 
+    await vi.waitFor(() => expect(called("conversations.save")).not.toEqual([]));
     const saved = called("conversations.save").at(-1)?.conversation as Record<string, unknown>;
     expect(saved.plan).toEqual(conversation(id).plan);
     resetAgentEngine();

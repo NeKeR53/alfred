@@ -1,6 +1,7 @@
 //! OpenCode : `opencode serve` privé (API v2, HTTP + SSE), piloté par le client généré depuis l’OpenAPI vendu
-//! (`generated.rs`, voir `src-tauri/codegen`). Repris de OneApp (ADR 0022), avec un serveur par session d’Alfred : le
-//! jeton de la CLI `alfred` est propre à chaque conversation (variables d’environnement du processus).
+//! (`generated.rs`, voir `src-tauri/codegen`). Repris de OneApp (ADR 0022). Les conversations partagent un serveur
+//! (`pool.rs`) ; le jeton de la CLI `alfred`, propre à chacune, est donné à sa session (`session.environment`), et à
+//! celles de ses sous-agents.
 //!
 //! - Le mot de passe du serveur, le jeton d’appairage et le jeton des outils restent dans ce module.
 //! - Chaque demande passe par la boîte de réception d’OpenCode : `session.inbox.enqueued` en accuse réception,
@@ -14,6 +15,7 @@
 #[allow(clippy::all)]
 mod generated;
 mod mapping;
+mod pool;
 mod server;
 mod tasks;
 
@@ -37,6 +39,15 @@ use crate::error::{AppError, AppResult};
 
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
 const PREVIOUS_RUN_WAIT: Duration = Duration::from_secs(20);
+/// Attente de la confirmation d’une interruption.
+const INTERRUPT_WAIT: Duration = Duration::from_secs(3);
+/// Veille d’une conversation fermée avec un travail de fond (`stay_asleep`) : au plus, entre deux lectures, et nombre
+/// de lectures calmes de suite qui la terminent.
+const WAKE_WAIT: Duration = Duration::from_secs(3);
+const WAKE_POLL: Duration = Duration::from_millis(100);
+const WAKE_QUIET: u32 = 3;
+/// Sous-agents d’une conversation reprise qui reçoivent son environnement.
+const MAX_DESCENDANTS: usize = 200;
 const INSTRUCTIONS_KEY: &str = "alfred";
 /// Entrée de l’historique rejoué dans une session neuve.
 const HISTORY_KEY: &str = "alfred-history";
@@ -159,14 +170,19 @@ struct State {
     last_seq: Option<i64>,
     /// Message de l’utilisateur de la demande en cours : point de départ d’un rattrapage.
     user_message_id: Option<String>,
+    /// Un trou s’est vu avant que la demande en cours ait son message : le rattrapage attend de le connaître.
+    missed: bool,
     /// Demandes d’accord en attente, et la session qui les pose (la conversation ou un sous-agent).
     permissions: HashMap<String, String>,
     tasks: tasks::Tasks,
 }
 
 pub struct OpenCode {
-    server: Server,
+    server: pool::Lease,
     id: String,
+    cwd: String,
+    /// Environnement des commandes de la conversation, donné aussi à chacun de ses sous-agents.
+    environment: types::SessionEnvironmentBody,
     sink: Sink,
     autonomy: Autonomy,
     one_shot: bool,
@@ -192,31 +208,33 @@ impl OpenCode {
     pub async fn start(launch: Launch) -> AppResult<Arc<Self>> {
         let options = &launch.options;
         launch.sink.emit(HarnessEvent::status(SessionStatus::Connecting));
-        // La CLI `alfred` et son jeton passent par l’environnement : rien n’est écrit dans les fichiers de l’utilisateur.
-        let mut env = Vec::new();
-        if let Some(token) = &launch.token {
-            env.extend(crate::agent_cli::harness_env(&launch.state, launch.port, token));
-        }
+        // Réglages du processus : les conversations qui ont les mêmes partagent leur serveur.
+        let mut flags = Vec::new();
         if options.without_space_guide {
             // OpenCode cherche AGENTS.md et CLAUDE.md du dossier vers ses parents, sauf sans configuration de projet.
-            env.push(("OPENCODE_DISABLE_PROJECT_CONFIG", "1".to_string()));
+            flags.push("OPENCODE_DISABLE_PROJECT_CONFIG");
         }
         if options.page_skills_only {
             // Les skills de ~/.claude/skills ne se chargent pas ; les autres sont refusés par la règle `skill`.
-            env.push(("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "1".to_string()));
+            flags.push("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS");
         }
-        let server = Server::start(&launch.program, &options.cwd, env).await?;
-        let opened = open_session(&server, &launch).await;
-        let id = match opened {
-            Ok(id) => id,
-            Err(error) => {
-                server.stop();
-                return Err(error);
-            }
-        };
+        let environment = session_environment(&launch)?;
+        let dir = launch.state.data_dir.join("opencode");
+        let mut server = pool::borrow(&launch.program, &dir, flags.clone()).await?;
+        let mut opened = open_session(&server, &launch, &environment).await;
+        // Réglage refusé par un serveur lancé il y a un moment : un compte ajouté depuis peut lui manquer. Un serveur
+        // neuf tranche ; les conversations en cours gardent l’ancien.
+        if server.reused && opened.as_ref().is_err_and(|error| error.detail.is_some()) {
+            server.retire();
+            server = pool::borrow(&launch.program, &dir, flags).await?;
+            opened = open_session(&server, &launch, &environment).await;
+        }
+        let id = opened?;
         let session = Arc::new(Self {
             server,
             id,
+            cwd: options.cwd.clone(),
+            environment,
             sink: launch.sink.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,
@@ -226,7 +244,7 @@ impl OpenCode {
             stopped: AtomicBool::new(false),
         });
         if let Err(error) = watch_events(Arc::downgrade(&session), launch.on_exit()).await {
-            session.stop_now();
+            session.stopped.store(true, Ordering::SeqCst);
             return Err(error);
         }
         session.emit(HarnessEvent::Session { session_id: session.id.clone() });
@@ -279,6 +297,18 @@ impl OpenCode {
         for event in events {
             self.emit(event);
         }
+        // Une session fille n’hérite pas de l’environnement : sans lui, la CLI `alfred` de ce sous-agent n’aurait pas
+        // de jeton. Sa première commande attend la réponse du modèle, donc arrive après.
+        if event.kind == "session.created" {
+            if let Some(child) = event.data["sessionID"].as_str().filter(|child| self.owns(child)).map(str::to_owned) {
+                let session = self.clone();
+                crate::blocking::spawn(async move {
+                    if let Err(error) = give_environment(&session.server, &child, &session.environment).await {
+                        log::warn!("environnement d’un sous-agent OpenCode : {}", error.message);
+                    }
+                });
+            }
+        }
         // La demande d’accord d’un sous-agent attend une réponse comme celles de la conversation.
         if child && event.kind == "permission.asked" {
             self.on_permission(&event.data);
@@ -289,6 +319,10 @@ impl OpenCode {
                 }
             }
         }
+    }
+
+    fn owns(&self, session: &str) -> bool {
+        session == self.id || self.state.lock().is_ok_and(|state| state.tasks.owns(session))
     }
 
     /// Interrompt un seul sous-agent : sa session. OpenCode n’arrête pas une commande de fond seule.
@@ -358,7 +392,7 @@ impl OpenCode {
         Ok(())
     }
 
-    pub async fn send(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
+    pub async fn send(self: &Arc<Self>, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
         let text = message_text(text, files);
         if text.is_empty() {
             return Ok(());
@@ -377,7 +411,7 @@ impl OpenCode {
 
     /// Glisse un message dans l’exécution en cours : OpenCode le donne au modèle entre deux étapes, et la même exécution
     /// se poursuit ; sa fin clôt le tour du message orienté. Hors exécution, c’est un envoi ordinaire.
-    pub async fn steer(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
+    pub async fn steer(self: &Arc<Self>, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
         let text = message_text(text, files);
         if text.is_empty() {
             return Ok(());
@@ -393,7 +427,7 @@ impl OpenCode {
     }
 
     /// `POST /api/session/{id}/prompt` : la demande entre dans la boîte de réception d’OpenCode.
-    async fn prompt(&self, text: &str, files: &[InputFile], client_id: Option<&str>, steer: bool) -> AppResult<()> {
+    async fn prompt(self: &Arc<Self>, text: &str, files: &[InputFile], client_id: Option<&str>, steer: bool) -> AppResult<()> {
         let files = files
             .iter()
             .map(|file| {
@@ -411,15 +445,24 @@ impl OpenCode {
         // son tour (`finish` ne dit la fin qu’une fois, d’une exécution en cours).
         let started = !self.running.send_replace(true);
         if started {
+            // Un rattrapage qui partirait du message précédent lirait la fin de son exécution, et clorait celle-ci.
+            if let Ok(mut state) = self.state.lock() {
+                state.user_message_id = None;
+            }
             self.emit(HarnessEvent::status(SessionStatus::Responding));
         }
         match tolerant(self.server.api.session_prompt(&self.opencode_id()?, &prompt).await) {
             Ok(message) => {
+                let mut missed = false;
                 if let (Ok(mut state), Some(id)) = (self.state.lock(), message["data"]["id"].as_str()) {
                     // Un message orienté ne remplace pas le point de départ d’un rattrapage : celui de l’exécution.
                     if !steer || state.user_message_id.is_none() {
                         state.user_message_id = Some(id.to_owned());
                     }
+                    missed = std::mem::take(&mut state.missed);
+                }
+                if missed {
+                    crate::blocking::spawn(resync(self.clone()));
                 }
                 Ok(())
             }
@@ -442,22 +485,26 @@ impl OpenCode {
         self.reply(&asker, approval, option).await
     }
 
-    pub async fn cancel(&self) -> AppResult<()> {
+    /// Interrompt l’exécution en cours. `true` : OpenCode l’a confirmé, la session prend un autre message ; `false` :
+    /// rien ne tournait. Une erreur dit qu’il ne l’a pas confirmé : la session est à fermer.
+    pub async fn cancel(&self) -> AppResult<bool> {
         if !*self.running.borrow() {
-            return Ok(());
+            return Ok(false);
         }
         self.server.api.session_interrupt(&self.opencode_id()?, None).await.map_err(api_error)?;
         // `session.execution.interrupted` termine normalement le tour ; sans lui (flux coupé), il est clos ici.
         let mut running = self.running.subscribe();
-        let ended = tokio::time::timeout(Duration::from_secs(5), running.wait_for(|running| !running))
+        let ended = tokio::time::timeout(INTERRUPT_WAIT, running.wait_for(|running| !running))
             .await
             .is_ok_and(|ended| ended.is_ok());
         if !ended {
             self.finish(ExecutionEnd::Interrupted);
+            return Err(AppError::new("OpenCode n’a pas confirmé l’arrêt de sa réponse."));
         }
-        Ok(())
+        Ok(true)
     }
 
+    /// Ferme la conversation. Son serveur sert peut-être à d’autres : seul ce qu’elle a lancé s’arrête.
     pub async fn close(&self) {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
@@ -466,25 +513,125 @@ impl OpenCode {
             if *self.running.borrow() {
                 let _ = self.server.api.session_interrupt(&id, None).await;
             }
+            if self.stop_background().await {
+                self.stay_asleep().await;
+            }
             // Un appel unique n’a pas sa place dans l’historique d’OpenCode.
             if self.one_shot {
                 let _ = self.server.api.session_remove(&id).await;
             }
         }
         self.running.send_replace(false);
-        self.server.stop();
         self.emit(HarnessEvent::status(SessionStatus::Closed));
     }
 
-    /// Arrêt immédiat, à la fermeture d’Alfred.
+    /// Arrête les sous-agents et les commandes de fond de la conversation ; vrai s’il y en avait.
+    async fn stop_background(&self) -> bool {
+        let api = &self.server.api;
+        let mut stopped = false;
+        let children = self.state.lock().map(|state| state.tasks.running_sessions()).unwrap_or_default();
+        for child in children {
+            if let Ok(child) = typed(&child) {
+                stopped |= api.session_interrupt(&child, None).await.is_ok();
+            }
+        }
+        let Ok(shells) = tolerant(api.shell_list(Some(&self.cwd)).await) else { return stopped };
+        for shell in shells["data"].as_array().into_iter().flatten() {
+            if !shell["metadata"]["sessionID"].as_str().is_some_and(|session| self.owns(session)) {
+                continue;
+            }
+            if let Some(Ok(id)) = shell["id"].as_str().map(typed) {
+                stopped |= api.shell_remove(&id, Some(&self.cwd)).await.is_ok();
+            }
+        }
+        stopped
+    }
+
+    /// OpenCode annonce au modèle la fin d’un travail de fond, même tué, et relance pour cela la session : une
+    /// conversation fermée travaillerait sans personne. Chaque réveil est interrompu, jusqu’au calme.
+    async fn stay_asleep(&self) {
+        let deadline = tokio::time::Instant::now() + WAKE_WAIT;
+        let mut quiet = 0;
+        while quiet < WAKE_QUIET && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(WAKE_POLL).await;
+            let Ok(active) = tolerant(self.server.api.session_active().await) else { return };
+            let awake: Vec<&String> =
+                active["data"].as_object().into_iter().flatten().map(|(id, _)| id).filter(|id| self.owns(id)).collect();
+            quiet = if awake.is_empty() { quiet + 1 } else { 0 };
+            for id in awake {
+                if let Ok(id) = typed(id) {
+                    let _ = self.server.api.session_interrupt(&id, None).await;
+                }
+            }
+        }
+    }
+
+    /// Arrêt immédiat, à la fermeture d’Alfred : le serveur s’arrête avec toutes ses conversations.
     pub fn stop_now(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.server.stop();
     }
 }
 
+/// Arrête aussi les serveurs que plus aucune conversation n’emprunte.
+pub fn shutdown() {
+    pool::shutdown();
+}
+
+#[cfg(test)]
+pub use pool::addresses;
+
+/// Environnement des commandes d’une conversation : celui d’Alfred, avec la CLI `alfred` et son jeton. Il remplace
+/// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent.
+fn session_environment(launch: &Launch) -> AppResult<types::SessionEnvironmentBody> {
+    let mut variables: serde_json::Map<String, Value> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, Value::from(value.into_string().ok()?))))
+        // Windows garde des variables cachées (`=C:`) qu’un processus ne reçoit pas par son environnement.
+        .filter(|(name, _)| !name.is_empty() && !name.starts_with('='))
+        .collect();
+    let mut set = |name: &str, value: String| {
+        // Sous Windows, les noms ignorent la casse : `Path` et `PATH` sont la même variable.
+        variables.retain(|known, _| if cfg!(windows) { !known.eq_ignore_ascii_case(name) } else { known != name });
+        variables.insert(name.to_owned(), Value::from(value));
+    };
+    set("PATH", super::search_path().to_owned());
+    if let Some(token) = &launch.token {
+        for (name, value) in crate::agent_cli::harness_env(&launch.state, launch.port, token) {
+            set(name, value);
+        }
+    }
+    body(json!({ "variables": variables }))
+}
+
+async fn give_environment(server: &Server, session: &str, environment: &types::SessionEnvironmentBody) -> AppResult<()> {
+    server.api.session_environment(&typed(session)?, environment).await.map_err(api_error)?;
+    Ok(())
+}
+
+/// Sessions des sous-agents d’une conversation reprise, petits-enfants compris : le serveur ne garde leur
+/// environnement que pendant sa vie, et l’agent peut poursuivre l’un d’eux.
+async fn descendants(server: &Server, session: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut next = vec![session.to_owned()];
+    while let Some(parent) = next.pop().filter(|_| found.len() < MAX_DESCENDANTS) {
+        let Ok(parent) = typed::<types::SessionId>(&parent) else { continue };
+        let parent = types::SessionListParentId::SessionId(parent);
+        let page = server.api.session_list(None, None, None, Some("100"), None, Some(&parent), None, None, None).await;
+        let Ok(page) = tolerant(page) else { continue };
+        for child in page["data"].as_array().into_iter().flatten().filter_map(|child| child["id"].as_str()) {
+            found.push(child.to_owned());
+            next.push(child.to_owned());
+        }
+    }
+    found
+}
+
 /// Crée ou reprend la session OpenCode ; rend son identifiant.
-async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
+async fn open_session(
+    server: &Server,
+    launch: &Launch,
+    environment: &types::SessionEnvironmentBody,
+) -> AppResult<String> {
     let options = &launch.options;
     let api = &server.api;
     let model_ref = match &options.model {
@@ -555,10 +702,15 @@ async fn open_session(server: &Server, launch: &Launch) -> AppResult<String> {
             created["data"]["id"].as_str().ok_or_else(unavailable)?.to_owned()
         }
     };
+    // Avant tout message : une commande lancée sans lui aurait l’environnement du serveur.
+    give_environment(server, &id, environment).await?;
     // Les consignes partent une seule fois, à la création de la session ; ensuite, un message n’envoie que lui-même.
     // OpenCode garde ses entrées à la reprise, et en redonnerait une entière au modèle dès qu’un mot y change. Un skill
     // activé ou une consigne modifiée entre-temps vaut donc pour la conversation suivante, comme avec Codex.
     if options.resume_session_id.is_some() {
+        for child in descendants(server, &id).await {
+            let _ = give_environment(server, &child, environment).await;
+        }
         return Ok(id);
     }
     for (key, value) in [(INSTRUCTIONS_KEY, &options.instructions), (HISTORY_KEY, &options.history)] {
@@ -592,6 +744,10 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
                 while let Some(Ok(chunk)) = stream.next().await {
                     let Some(live) = session.upgrade() else { return };
                     for payload in decoder.push(&chunk) {
+                        // Fermée : ses derniers événements n’intéressent plus personne.
+                        if live.stopped.load(Ordering::SeqCst) {
+                            continue;
+                        }
                         if let Some(event) = ServerEvent::parse(&payload) {
                             if event.session_id.as_deref() == Some(live.id.as_str()) {
                                 live.handle_event(&event);
@@ -635,7 +791,12 @@ async fn resync(session: Arc<OpenCode>) {
     if !*session.running.borrow() {
         return;
     }
-    let Some(user_message) = session.state.lock().ok().and_then(|state| state.user_message_id.clone()) else { return };
+    let user_message = {
+        let Ok(mut state) = session.state.lock() else { return };
+        state.missed = state.user_message_id.is_none();
+        state.user_message_id.clone()
+    };
+    let Some(user_message) = user_message else { return };
     let Ok(id) = session.opencode_id() else { return };
     let api = &session.server.api;
     let page = api.session_message_list(&id, None, Some("50"), Some(types::SessionMessageListOrder::Desc), None).await;
@@ -660,7 +821,10 @@ async fn resync(session: Arc<OpenCode>) {
         }
     }
     if let Some(end) = end {
-        session.finish(end);
+        // Une autre demande a pu partir pendant la lecture : cette fin n’est pas la sienne.
+        if session.state.lock().is_ok_and(|state| state.user_message_id.as_deref() == Some(&user_message)) {
+            session.finish(end);
+        }
         return;
     }
     if let Ok(pending) = tolerant(api.session_permission_list(&id).await) {
@@ -673,6 +837,9 @@ async fn resync(session: Arc<OpenCode>) {
 /// Attente des fournisseurs chargés par les plugins d’OpenCode, juste après le démarrage du serveur.
 const PLUGINS_WAIT: Duration = Duration::from_secs(10);
 const PLUGINS_POLL: Duration = Duration::from_millis(500);
+/// Un modèle cherché arrive en 0,1 à 0,6 s : l’ouverture de la conversation l’attend de près au début.
+const MODEL_POLL: Duration = Duration::from_millis(50);
+const MODEL_POLL_FOR: Duration = Duration::from_secs(2);
 
 /// `/api/model` lu en JSON brut : la forme d’un modèle évolue à chaque version d’OpenCode (`type`, `compatibility`,
 /// `cost` en liste…), et le type généré depuis l’OpenAPI vendu refusait toute la réponse ; la liste restait vide.
@@ -702,9 +869,10 @@ async fn read_models(server: &Server, cwd: &str) -> AppResult<Vec<Value>> {
 /// Modèles d’un serveur qui vient de démarrer. Depuis OpenCode 2.4, les plugins se chargent en arrière-plan : juste
 /// après le démarrage, la liste est vide ou partielle. On la relit jusqu’à trouver `wanted` (fournisseur, modèle), ou,
 /// sans modèle cherché, jusqu’à ce qu’elle ne change plus d’une lecture à l’autre ; au bout de `PLUGINS_WAIT`, on garde
-/// la dernière lecture.
+/// la dernière lecture. Le délai part de la première lecture de ce dossier par le serveur : un serveur qui tourne déjà
+/// répond tout de suite, même pour un modèle qui n’existe plus.
 async fn models_on(server: &Server, cwd: &str, wanted: Option<(&str, &str)>) -> AppResult<Vec<Value>> {
-    let deadline = tokio::time::Instant::now() + PLUGINS_WAIT;
+    let opened = server.opened_at(cwd);
     let mut models = read_models(server, cwd).await?;
     loop {
         let found = |models: &[Value]| {
@@ -712,10 +880,10 @@ async fn models_on(server: &Server, cwd: &str, wanted: Option<(&str, &str)>) -> 
                 models.iter().any(|candidate| candidate["providerID"] == provider && candidate["id"] == id)
             })
         };
-        if found(&models) || tokio::time::Instant::now() >= deadline {
+        if found(&models) || opened.elapsed() >= PLUGINS_WAIT {
             return Ok(models);
         }
-        tokio::time::sleep(PLUGINS_POLL).await;
+        tokio::time::sleep(if wanted.is_some() && opened.elapsed() < MODEL_POLL_FOR { MODEL_POLL } else { PLUGINS_POLL }).await;
         let next = read_models(server, cwd).await?;
         if wanted.is_none() && !next.is_empty() && next.len() == models.len() {
             return Ok(next);

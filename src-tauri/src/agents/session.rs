@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::event::HarnessEvent;
+use super::event::{HarnessEvent, SessionStatus};
 use super::{claude, codex, opencode, Output, Provider};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
@@ -285,11 +285,16 @@ impl StartOptions {
     }
 }
 
+/// Attente du retour au repos après une interruption ; au-delà, l’interface ferme la session.
+const INTERRUPT_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Destination des événements d’une session, avec sa poignée.
 #[derive(Clone)]
 pub struct Sink {
     state: Arc<AppState>,
     output: Output,
+    /// Réveillé à chaque retour au repos du harnais : `agents.cancel` s’en sert de confirmation.
+    rest: Arc<tokio::sync::Notify>,
     handle: String,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
@@ -313,6 +318,9 @@ impl Sink {
             Output::Channel(channel) => {
                 let _ = channel.send(payload);
             }
+        }
+        if matches!(event, HarnessEvent::Status { status: SessionStatus::Idle }) {
+            self.rest.notify_waiters();
         }
     }
 }
@@ -645,6 +653,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let sink = Sink {
         state: state.clone(),
         output,
+        rest: Default::default(),
         handle: handle.clone(),
         plan_calls: Default::default(),
     };
@@ -746,14 +755,24 @@ async fn answer(args: &Value) -> AppResult<Value> {
     Ok(Value::Null)
 }
 
+/// Interrompt la réponse en cours. `interrupted` : le harnais l’arrête et l’annoncera par un état « idle », après quoi
+/// sa session prend le message suivant ; `false` : rien ne tournait, aucun état ne suivra.
+/// Interrompt la réponse. `interrupted` est vrai une fois le harnais revenu au repos : la session peut alors servir au
+/// message suivant. Un harnais muet rend faux au bout du délai.
 async fn cancel(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
-    match &entry(&handle)?.driver {
+    let entry = entry(&handle)?;
+    let rest = entry.sink.rest.notified();
+    tokio::pin!(rest);
+    // Inscrit avant la demande : un repos immédiat n’est pas manqué.
+    rest.as_mut().enable();
+    let accepted = match &entry.driver {
         Driver::Claude(claude) => claude.cancel(),
         Driver::Codex(codex) => codex.cancel().await,
         Driver::Opencode(opencode) => opencode.cancel().await,
     }?;
-    Ok(Value::Null)
+    let interrupted = accepted && tokio::time::timeout(INTERRUPT_WAIT, rest).await.is_ok();
+    Ok(json!({ "interrupted": interrupted }))
 }
 
 /// Arrête une seule tâche de l’agent (commande de fond, sous-agent). Claude Code arrête les deux (`stop_task`) ;
@@ -828,6 +847,7 @@ pub fn shutdown() {
             Driver::Opencode(opencode) => opencode.stop_now(),
         }
     }
+    opencode::shutdown();
 }
 
 /// Catalogue des modèles d’un harnais.

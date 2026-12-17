@@ -1025,7 +1025,8 @@ impl Codex {
         self.rpc.write(&json!({ "id": rpc_id, "result": { "decision": option } }))
     }
 
-    pub async fn cancel(&self) -> AppResult<()> {
+    /// `true` : Codex a arrêté son tour ; `false` : aucun tour ne tournait.
+    pub async fn cancel(&self) -> AppResult<bool> {
         self.inner.close_approvals(&self.rpc, Some("cancel"));
         let (thread, turn) = {
             let mut state = self.inner.state.lock().map_err(|_| unavailable())?;
@@ -1034,11 +1035,11 @@ impl Codex {
                     state.interrupted.insert(turn.clone());
                     (thread, turn)
                 }
-                _ => return Ok(()),
+                _ => return Ok(false),
             }
         };
         let result = match typed::<g::TurnInterruptParams>(json!({ "threadId": thread, "turnId": turn })) {
-            Ok(params) => self.rpc.request("turn/interrupt", params).await.map(|_| ()),
+            Ok(params) => self.rpc.request("turn/interrupt", params).await.map(|_| true),
             Err(error) => Err(error),
         };
         self.inner.emit(HarnessEvent::status(SessionStatus::Idle));

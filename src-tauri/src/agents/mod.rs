@@ -17,6 +17,8 @@ pub mod window;
 #[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]
+mod tests_opencode;
+#[cfg(test)]
 mod tests_reel;
 
 use std::path::{Path, PathBuf};

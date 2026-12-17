@@ -1455,5 +1455,6 @@
   "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.": "This module’s data is secret: it does not go to memory.",
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "Sending to memory is not turned on in this module’s settings.",
   "La mémoire est en pause.": "Memory is paused.",
-  "La mémoire n’est pas activée pour ce module.": "Memory is not turned on for this module."
+  "La mémoire n’est pas activée pour ce module.": "Memory is not turned on for this module.",
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode did not confirm that its response stopped."
 }

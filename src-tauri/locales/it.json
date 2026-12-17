@@ -1455,5 +1455,6 @@
   "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.": "I dati di questo modulo sono segreti: non vanno nella memoria.",
   "L’envoi dans la mémoire n’est pas activé dans les réglages de ce module.": "L’invio alla memoria non è attivo nelle impostazioni di questo modulo.",
   "La mémoire est en pause.": "La memoria è in pausa.",
-  "La mémoire n’est pas activée pour ce module.": "La memoria non è attiva per questo modulo."
+  "La mémoire n’est pas activée pour ce module.": "La memoria non è attiva per questo modulo.",
+  "OpenCode n’a pas confirmé l’arrêt de sa réponse.": "OpenCode non ha confermato l’interruzione della sua risposta."
 }

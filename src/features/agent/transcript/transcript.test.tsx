@@ -250,6 +250,16 @@ describe("relevé", () => {
     expect(screen.getByText(`Demande t${RECENT_TURNS + 3}`)).toBeInTheDocument();
   });
 
+  it("un nouvel échange n’en masque aucun, même quand la conversation dépasse les derniers tours", () => {
+    const turns = Array.from({ length: RECENT_TURNS + 1 }, (_, index) => turn(`t${index}`));
+    const { rerender } = render(
+      <Transcript conversation={conversation(turns.slice(0, RECENT_TURNS))} runtime={idle} />,
+    );
+    rerender(<Transcript conversation={conversation(turns)} runtime={idle} />);
+    expect(screen.getByText("Demande t0")).toBeInTheDocument();
+    expect(screen.getByText(`Demande t${RECENT_TURNS}`)).toBeInTheDocument();
+  });
+
   it("montre l’en-tête avec le modèle, la remise, un long message en carte et les pastilles", async () => {
     const long = "x".repeat(2500);
     render(

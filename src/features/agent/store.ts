@@ -58,6 +58,7 @@ import {
   validateHeaders,
 } from "./model";
 import { listedConversations } from "./pageOrigin";
+import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
@@ -236,8 +237,13 @@ const turnWaiters = new Map<string, Array<(turn: Turn) => void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Conversations dont le dernier enregistrement a échoué : retentées par `retrySave` et à la fermeture. */
 const failedSaves = new Set<string>();
-/** Tours en train de se terminer : deux signaux de fin rapprochés ne doivent donner qu’un commit. */
-const finishing = new Set<string>();
+/** Photos de fin en cours : le message suivant attend la sienne, pour que son agent n’écrive pas pendant. */
+const endings = new Map<string, Promise<unknown>>();
+/**
+ * Réponses interrompues dont la session est gardée, tant que le harnais n’a pas confirmé l’arrêt : ses derniers
+ * événements sont ignorés. La fonction rend le verdict : confirmé (`true`), ou session à fermer.
+ */
+const interrupts = new Map<string, (confirmed: boolean) => void>();
 /** Dernier signe du CLI pour le tour en cours de chaque conversation, pour la surveillance du silence. */
 const lastEventAt = new Map<string, number>();
 /**
@@ -370,6 +376,8 @@ export const useAgents = create<AgentState>((set, get) => {
    */
   const pendingStream = new Map<string, Conversation>();
   let streamTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Dernier instant où une réponse en cours d’écriture a montré du nouveau (`streamText.ts`). */
+  const shownAt = new Map<string, number>();
 
   /** État le plus récent d’une conversation, annonces retenues comprises. */
   const current = (id: string): Conversation | undefined => pendingStream.get(id) ?? get().loaded[id];
@@ -396,7 +404,18 @@ export const useAgents = create<AgentState>((set, get) => {
   const settleStream = () => {
     streamTimer = undefined;
     if (!pendingStream.size) return;
-    flushStream();
+    const now = Date.now();
+    const changed: Conversation[] = [];
+    for (const [id, next] of pendingStream) {
+      const shown = get().loaded[id];
+      // Une phrase pas encore finie attend ici ; `current` la garde, et la suite du flux la complète.
+      const part = finishedPart(next, shown, now - (shownAt.get(id) ?? now), now - (lastEventAt.get(id) ?? 0));
+      if (part === next) pendingStream.delete(id);
+      if (sameDisplay(shown, part)) continue;
+      shownAt.set(id, now);
+      changed.push(part);
+    }
+    commit(changed);
     streamTimer = setTimeout(settleStream, STREAM_INTERVAL_MS);
   };
 
@@ -446,8 +465,8 @@ export const useAgents = create<AgentState>((set, get) => {
     clearTimeout(saveTimers.get(id));
     saveTimers.delete(id);
     if (get().loadError) return false;
-    flushStream();
-    const conversation = get().loaded[id];
+    // Lue avec ses annonces retenues, sans les publier : enregistrer ne change pas l’affichage.
+    const conversation = current(id);
     if (!conversation) {
       failedSaves.delete(id);
       return true;
@@ -548,56 +567,69 @@ export const useAgents = create<AgentState>((set, get) => {
     flushStream();
     const conversation = current(id);
     const turn = conversation?.turns.at(-1);
-    if (!conversation || !turn || turn.status !== "running" || finishing.has(turn.id)) return;
-    finishing.add(turn.id);
+    if (!conversation || !turn || turn.status !== "running") return;
     resuming.delete(id);
     lastEventAt.delete(id);
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "idle", approvals: [], questions: [] }));
-    // Comme `finishTurn` de OneApp : une activité restée ouverte est close, terminée pour une réflexion d’un tour
-    // mené à son terme, arrêtée sinon. Les CLI n’annoncent pas toujours cette fin eux-mêmes.
-    patchTurn(id, (latest) => ({
-      ...latest,
-      items: latest.items.map((item) =>
-        item.kind === "activity" && !SETTLED_ACTIVITY.has(item.status)
-          ? { ...item, status: status === "done" && item.activityKind === "analysis" ? "completed" : "cancelled" }
-          : item,
-      ),
-    }));
-    // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
-    // l’annuler. Le dépôt git de l’espace reste à l’utilisateur.
-    const ending = await endSnapshot(turn);
-
     const silent = silentStops.delete(id);
     const viewed = silent || isViewed(id);
+    const waiters = turnWaiters.get(id) ?? [];
+    turnWaiters.delete(id);
     let question: string | undefined;
+    // Le tour est fini dès que le harnais le dit. La photo de l’espace vient après et le complète : pendant ce temps,
+    // un nouveau message commence son propre tour, au lieu de prendre celui-ci pour une réponse en cours.
+    // Comme `finishTurn` de OneApp : une activité restée ouverte est close, terminée pour une réflexion d’un tour
+    // mené à son terme, arrêtée sinon. Les CLI n’annoncent pas toujours cette fin eux-mêmes.
     patchConversation(id, (latest) => {
-      const turns = [...latest.turns];
-      const last = turns.at(-1);
-      if (!last) return latest;
-      // Une réponse qui se termine par une question bloquante attend l’utilisateur, comme dans OneApp.
-      question = status === "done" ? finalQuestion(lastAssistantText(last)) : undefined;
-      const { delivery: _delivery, ...settled } = last;
-      const finished = {
-        ...settled,
+      const { delivery: _delivery, ...last } = latest.turns.at(-1) ?? turn;
+      const finished: Turn = {
+        ...last,
         status,
         endedAt: Date.now(),
-        ...ending,
+        items: last.items.map((item) =>
+          item.kind === "activity" && !SETTLED_ACTIVITY.has(item.status)
+            ? {
+                ...item,
+                status: status === "done" && item.activityKind === "analysis" ? "completed" : "cancelled",
+              }
+            : item,
+        ),
       };
-      turns[turns.length - 1] = finished;
+      // Une réponse qui se termine par une question bloquante attend l’utilisateur, comme dans OneApp.
+      question = status === "done" ? finalQuestion(lastAssistantText(finished)) : undefined;
       return {
         ...latest,
-        turns,
+        turns: [...latest.turns.slice(0, -1), finished],
         updatedAt: Date.now(),
         unread: !viewed,
         preview: plainText(lastAssistantText(finished)).slice(0, 200) || latest.preview,
         pendingQuestion: question,
       };
     });
+    patchRuntime(id, (runtime) => ({
+      ...runtime,
+      status: "idle",
+      approvals: [],
+      questions: [],
+    }));
+    // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
+    // l’annuler. Le dépôt git de l’espace reste à l’utilisateur. Après un arrêt, elle attend que l’agent n’écrive plus.
+    const stopping = closings.get(id);
+    const photo = stopping ? stopping.then(() => endSnapshot(turn)) : endSnapshot(turn);
+    endings.set(id, photo);
+    const ending = await photo;
+    if (endings.get(id) === photo) endings.delete(id);
+    if (Object.keys(ending).length)
+      patchConversation(id, (latest) => ({
+        ...latest,
+        turns: latest.turns.map((item) => (item.id === turn.id ? { ...item, ...ending } : item)),
+      }));
     await save(id);
-    const finished = get().loaded[id]?.turns.at(-1);
-    if (finished) {
-      for (const resolve of turnWaiters.get(id) ?? []) resolve(finished);
-      turnWaiters.delete(id);
+    const finished = get().loaded[id]?.turns.find((item) => item.id === turn.id);
+    if (finished) for (const resolve of waiters) resolve(finished);
+    // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
+    if (current(id)?.turns.at(-1)?.id !== turn.id) {
+      if (finished) finishReading(id, finished, status);
+      return;
     }
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
@@ -685,13 +717,16 @@ export const useAgents = create<AgentState>((set, get) => {
   /** Sessions en cours de fermeture : la suivante de la même conversation attend que le CLI soit arrêté. */
   const closings = new Map<string, Promise<void>>();
 
+  /** Ferme le CLI d’une session abandonnée ; un échec dit qu’il est déjà arrêté. */
+  const shut = (live: Live) => live.session.close().catch(() => undefined);
+
   /**
-   * Interrompt et ferme la session, comme OneApp à l’arrêt d’un tour : ses derniers événements sont ignorés et le
-   * message suivant ouvre une session neuve qui reprend la conversation. Garder la session interrompue laissait un
-   * CLI encore occupé (OpenCode) refuser le message suivant.
+   * Interrompt et ferme la session : ses derniers événements sont ignorés et le message suivant ouvre une session
+   * neuve qui reprend la conversation.
    */
   const stopSession = (id: string) => {
     settleTasks(id);
+    interrupts.get(id)?.(false);
     const live = sessions.get(id);
     sessions.delete(id);
     resuming.delete(id);
@@ -699,7 +734,46 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!live) return;
     const closing = (async () => {
       await live.session.cancel().catch(() => undefined);
-      await live.session.close().catch(() => undefined);
+      await shut(live);
+    })();
+    closings.set(id, closing);
+    void closing.finally(() => {
+      if (closings.get(id) === closing) closings.delete(id);
+    });
+  };
+
+  /**
+   * Interrompt la réponse en cours et garde la session, comme T3 Code : le message suivant repart sans relancer le CLI.
+   * Il attend que le harnais confirme l’arrêt (sa réponse à l’interruption, puis son retour au repos) ; sans cette
+   * confirmation, la session est fermée. Elle l’est aussi d’emblée quand un reste pourrait atteindre le tour suivant :
+   * message pas encore pris par le modèle, reprise non confirmée, tâche de fond (« Arrêter » arrête tout).
+   */
+  const interruptSession = (id: string) => {
+    const live = sessions.get(id);
+    const turn = current(id)?.turns.at(-1);
+    const background = Object.values(get().runtime[id]?.tasks ?? {}).some(
+      (task) => task.background && task.status === "running",
+    );
+    if (!live || turn?.status !== "running" || turn.delivery || resuming.has(id) || interrupts.has(id) || background) {
+      stopSession(id);
+      return;
+    }
+    settleTasks(id);
+    const closing = (async () => {
+      const idle = new Promise<boolean>((resolve) => interrupts.set(id, resolve));
+      // Le cœur confirme le retour au repos, ou refuse (harnais muet au bout de son délai). L’événement de repos peut
+      // arriver après sa réponse : il est attendu pour que rien de ce tour n’atteigne le suivant.
+      const accepted = live.session.cancel().then(
+        (interrupted) => interrupted && idle,
+        () => false,
+      );
+      const confirmed = await Promise.race([accepted, idle.then((settled) => settled && accepted)]);
+      interrupts.delete(id);
+      // Fermée entre-temps par un autre chemin (archivage, erreur, autre espace) : rien de plus à faire.
+      if (confirmed || sessions.get(id) !== live) return;
+      sessions.delete(id);
+      nextGeneration(id);
+      await shut(live);
     })();
     closings.set(id, closing);
     void closing.finally(() => {
@@ -710,11 +784,12 @@ export const useAgents = create<AgentState>((set, get) => {
   /** Ferme la session d’une conversation : ses derniers événements sont ignorés, le prochain message en rouvre une. */
   const dropSession = async (id: string) => {
     settleTasks(id);
+    interrupts.get(id)?.(false);
     const live = sessions.get(id);
     sessions.delete(id);
     resuming.delete(id);
     nextGeneration(id);
-    await live?.session.close().catch(() => undefined);
+    if (live) await shut(live);
   };
 
   /** Arrêt d’un tour par la surveillance du silence : le CLI muet est fermé, le tour finit en erreur. */
@@ -815,7 +890,7 @@ export const useAgents = create<AgentState>((set, get) => {
    */
   const patchItem = (id: string, itemId: string, change: (turn: Turn) => Turn) => {
     const last = current(id)?.turns.at(-1);
-    if (last?.status !== "running" || finishing.has(last.id)) return;
+    if (last?.status !== "running") return;
     const turns = itemTurns.get(id) ?? new Map<string, string>();
     itemTurns.set(id, turns);
     const turnId = turns.get(itemId) ?? last.id;
@@ -837,6 +912,13 @@ export const useAgents = create<AgentState>((set, get) => {
 
   const onEvent = (id: string, generation: number) => (event: HarnessEvent) => {
     if (generations.get(id) !== generation) return;
+    const interrupted = interrupts.get(id);
+    if (interrupted) {
+      // Réponse arrêtée : il n’en reste que la confirmation du harnais, et l’état de ses tâches.
+      if (event.type === "status" && event.status === "idle") interrupted(true);
+      else if (event.type === "status" && event.status === "closed") interrupted(false);
+      if (event.type !== "session" && event.type !== "task") return;
+    }
     lastEventAt.set(id, Date.now());
     const pendingResume = resuming.get(id);
     if (pendingResume) {
@@ -1022,6 +1104,7 @@ export const useAgents = create<AgentState>((set, get) => {
       return;
     }
     const state = get().runtime[id];
+    let refused = false;
     // Comme OneApp : tout message se glisse dans une réponse qui s’écrit. Ses collages et ses références partent dans
     // son texte, ses pièces jointes à côté, comme dans un envoi, quel que soit le harnais.
     if (
@@ -1089,6 +1172,7 @@ export const useAgents = create<AgentState>((set, get) => {
       } catch {
         // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part. Si la session s’est fermée
         // entre-temps, un message de la file y attend ; un message envoyé par Entrée part dans son propre tour.
+        refused = true;
         earlyDeliveries.delete(queuedId);
         setQueue(id, release);
         if (sessions.get(id)?.session !== live && !queued.immediate) return;
@@ -1099,8 +1183,10 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
     // La réponse en cours est gardée : le message attend son tour dans la file.
     if (keepReply) return;
-    // Comme OneApp : la réponse est arrêtée, puis ce message part aussitôt, dans une session neuve.
+    // Comme OneApp : la réponse est arrêtée, puis ce message part aussitôt.
     if (current(id)?.turns.at(-1)?.status === "running") silentStops.add(id);
+    // Après une orientation refusée, rien ne dit ce que le CLI a gardé du message : il repart dans une session neuve.
+    if (refused) stopSession(id);
     await get().cancel(id);
     silentStops.delete(id);
     if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
@@ -1154,7 +1240,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const generation = nextGeneration(conversation.id);
     if (live) {
       sessions.delete(conversation.id);
-      await live.session.close().catch(() => undefined);
+      await shut(live);
     }
     // Page agent : l’accord, le dossier et le périmètre sont revus par le cœur avant chaque session, quel que soit le
     // harnais ou le modèle choisi ; sans eux, rien ne s’ouvre. Une reprise (« Repartir d’ici ») passe aussi par là.
@@ -1318,6 +1404,8 @@ export const useAgents = create<AgentState>((set, get) => {
       invoke("agents.verifyGate.begin", { conversation: id }).catch((error: unknown) =>
         console.error("verify obligatoire", error),
       ),
+      // La photo de fin du tour précédent, si elle n’est pas finie : cet agent ne doit pas y paraître.
+      endings.get(id),
     ]);
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
@@ -1465,6 +1553,7 @@ export const useAgents = create<AgentState>((set, get) => {
       steering.clear();
       earlyDeliveries.clear();
       pendingStream.clear();
+      shownAt.clear();
       clearTimeout(streamTimer);
       streamTimer = undefined;
       silenceWatch.stop();
@@ -1638,7 +1727,7 @@ export const useAgents = create<AgentState>((set, get) => {
         unread: false,
       }));
       if (busy) await get().cancel(id);
-      else void dropSession(id);
+      void dropSession(id);
       if (get().activeId === id) {
         set({ activeId: null });
         rememberSelected(null);
@@ -1827,9 +1916,9 @@ export const useAgents = create<AgentState>((set, get) => {
     },
 
     async cancel(id) {
-      // Comme OneApp : le tour est arrêté tout de suite et sa session fermée, sans attendre la confirmation du CLI.
+      // Le tour est arrêté tout de suite à l’écran, sans attendre la confirmation du CLI.
       const running = current(id)?.turns.at(-1)?.status === "running";
-      stopSession(id);
+      interruptSession(id);
       if (running) await finishTurn(id, "cancelled");
     },
 
@@ -1866,6 +1955,7 @@ export const useAgents = create<AgentState>((set, get) => {
       patchRuntime(id, (runtime) => ({ ...runtime, queued: [] }));
       await dropSession(id);
       pendingStream.delete(id);
+      shownAt.delete(id);
       clearTimeout(saveTimers.get(id));
       saveTimers.delete(id);
       failedSaves.delete(id);
@@ -1956,6 +2046,9 @@ export function resetAgentEngine() {
   announced.clear();
   lastEventAt.clear();
   resuming.clear();
+  endings.clear();
+  for (const settle of interrupts.values()) settle(false);
+  interrupts.clear();
 }
 
 let remoteWait: ((id: string) => Promise<Turn>) | undefined;

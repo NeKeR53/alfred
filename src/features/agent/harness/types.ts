@@ -130,7 +130,11 @@ export interface HarnessSession {
   stopTask?(taskId: string): Promise<void>;
   /** Fin de la sortie d’une commande de fond (`AgentTask.output`) ; avec `known`, dès que sa taille a changé. */
   taskOutput?(taskId: string, known?: number): Promise<TaskOutput>;
-  cancel(): Promise<void>;
+  /**
+   * Interrompt la réponse en cours. `true` : le harnais l’arrête, puis l’annonce par un état « idle », après quoi la
+   * session prend un autre message ; `false` : rien ne tournait, aucun état ne suivra.
+   */
+  cancel(): Promise<boolean>;
   close(): Promise<void>;
 }
 

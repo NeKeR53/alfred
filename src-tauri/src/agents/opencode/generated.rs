@@ -1872,6 +1872,74 @@ pub mod types {
             value.parse()
         }
     }
+    ///`SessionActive`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionActive {
+        #[serde(rename = "type")]
+        pub type_: SessionActiveType,
+    }
+    ///`SessionActiveResponse`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionActiveResponse {
+        pub data: SessionActiveResponseData,
+    }
+    ///`SessionActiveResponseData`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionActiveResponseData {}
+    ///`SessionActiveType`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum SessionActiveType {
+        #[serde(rename = "running")]
+        Running,
+    }
+    impl ::std::fmt::Display for SessionActiveType {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Running => f.write_str("running"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for SessionActiveType {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "running" => Ok(Self::Running),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for SessionActiveType {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for SessionActiveType {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
     ///`SessionCreateBody`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
@@ -1901,6 +1969,15 @@ pub mod types {
     #[serde(deny_unknown_fields)]
     pub struct SessionCreateResponse {
         pub data: SessionInfo,
+    }
+    ///`SessionEnvironmentBody`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionEnvironmentBody {
+        pub variables: ::std::collections::HashMap<
+            ::std::string::String,
+            ::std::string::String,
+        >,
     }
     ///`SessionForkBoundary`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2282,6 +2359,222 @@ pub mod types {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String> for SessionInterruptResume {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///`SessionListArchived`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum SessionListArchived {
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+    }
+    impl ::std::fmt::Display for SessionListArchived {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::True => f.write_str("true"),
+                Self::False => f.write_str("false"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for SessionListArchived {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "true" => Ok(Self::True),
+                "false" => Ok(Self::False),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for SessionListArchived {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for SessionListArchived {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///Session order for the first page. Use desc for newest first or asc for oldest first.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum SessionListOrder {
+        #[serde(rename = "asc")]
+        Asc,
+        #[serde(rename = "desc")]
+        Desc,
+    }
+    impl ::std::fmt::Display for SessionListOrder {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Asc => f.write_str("asc"),
+                Self::Desc => f.write_str("desc"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for SessionListOrder {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "asc" => Ok(Self::Asc),
+                "desc" => Ok(Self::Desc),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for SessionListOrder {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for SessionListOrder {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///Filter by parent session. Use null to return only root sessions.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(untagged)]
+    pub enum SessionListParentId {
+        SessionId(SessionId),
+        String(SessionListParentIdString),
+    }
+    impl ::std::fmt::Display for SessionListParentId {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match self {
+                Self::SessionId(x) => x.fmt(f),
+                Self::String(x) => x.fmt(f),
+            }
+        }
+    }
+    impl ::std::str::FromStr for SessionListParentId {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if let Ok(v) = value.parse() {
+                Ok(Self::SessionId(v))
+            } else if let Ok(v) = value.parse() {
+                Ok(Self::String(v))
+            } else {
+                Err("string conversion failed for all variants".into())
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for SessionListParentId {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for SessionListParentId {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::From<SessionId> for SessionListParentId {
+        fn from(value: SessionId) -> Self {
+            Self::SessionId(value)
+        }
+    }
+    impl ::std::convert::From<SessionListParentIdString> for SessionListParentId {
+        fn from(value: SessionListParentIdString) -> Self {
+            Self::String(value)
+        }
+    }
+    ///`SessionListParentIdString`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum SessionListParentIdString {
+        #[serde(rename = "null")]
+        Null,
+    }
+    impl ::std::fmt::Display for SessionListParentIdString {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Null => f.write_str("null"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for SessionListParentIdString {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "null" => Ok(Self::Null),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for SessionListParentIdString {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for SessionListParentIdString {
         type Error = self::error::ConversionError;
         fn try_from(
             value: ::std::string::String,
@@ -5108,6 +5401,63 @@ pub mod types {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub title: ::std::option::Option<::std::string::String>,
     }
+    ///Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    #[serde(transparent)]
+    pub struct SessionsCursor(pub ::std::string::String);
+    impl ::std::ops::Deref for SessionsCursor {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<SessionsCursor> for ::std::string::String {
+        fn from(value: SessionsCursor) -> Self {
+            value.0
+        }
+    }
+    impl ::std::convert::From<::std::string::String> for SessionsCursor {
+        fn from(value: ::std::string::String) -> Self {
+            Self(value)
+        }
+    }
+    impl ::std::fmt::Display for SessionsCursor {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl ::std::str::FromStr for SessionsCursor {
+        type Err = ::std::convert::Infallible;
+        fn from_str(value: &str) -> ::std::result::Result<Self, Self::Err> {
+            Ok(Self(value.to_string()))
+        }
+    }
+    ///`SessionsResponse`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionsResponse {
+        pub cursor: SessionsResponseCursor,
+        pub data: ::std::vec::Vec<SessionInfo>,
+    }
+    ///`SessionsResponseCursor`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct SessionsResponseCursor {
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub next: ::std::option::Option<SessionsCursor>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub previous: ::std::option::Option<SessionsCursor>,
+    }
     ///`ShellId`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
@@ -5163,6 +5513,104 @@ pub mod types {
                     <D::Error as ::serde::de::Error>::custom(e.to_string())
                 })
         }
+    }
+    ///`ShellInfo`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct ShellInfo {
+        pub command: ::std::string::String,
+        pub cwd: ::std::string::String,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub exit: ::std::option::Option<f64>,
+        pub file: ::std::string::String,
+        pub id: ShellId,
+        pub metadata: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub pid: ::std::option::Option<u64>,
+        pub shell: ::std::string::String,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub signal: ::std::option::Option<::std::string::String>,
+        pub status: ShellInfoStatus,
+        pub time: ShellInfoTime,
+    }
+    ///`ShellInfoStatus`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum ShellInfoStatus {
+        #[serde(rename = "running")]
+        Running,
+        #[serde(rename = "exited")]
+        Exited,
+        #[serde(rename = "timeout")]
+        Timeout,
+        #[serde(rename = "killed")]
+        Killed,
+    }
+    impl ::std::fmt::Display for ShellInfoStatus {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Running => f.write_str("running"),
+                Self::Exited => f.write_str("exited"),
+                Self::Timeout => f.write_str("timeout"),
+                Self::Killed => f.write_str("killed"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for ShellInfoStatus {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "running" => Ok(Self::Running),
+                "exited" => Ok(Self::Exited),
+                "timeout" => Ok(Self::Timeout),
+                "killed" => Ok(Self::Killed),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for ShellInfoStatus {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for ShellInfoStatus {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///`ShellInfoTime`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct ShellInfoTime {
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub completed: ::std::option::Option<f64>,
+        ///Start time in milliseconds since the Unix epoch
+        pub started: f64,
+    }
+    ///`ShellListResponse`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct ShellListResponse {
+        pub data: ::std::vec::Vec<ShellInfo>,
+        pub location: LocationPublicRef,
     }
     ///`SkillId`
     #[derive(
@@ -5918,6 +6366,69 @@ Sends a `POST` request to `/api/pair`
             _ => Err(Error::UnexpectedResponse(response)),
         }
     }
+    /**List sessions
+
+Retrieve sessions in the requested order. Items keep that order across pages; use cursor.next or cursor.previous to move through the ordered list.
+
+Sends a `GET` request to `/api/session`
+
+*/
+    pub async fn session_list<'a>(
+        &'a self,
+        archived: Option<types::SessionListArchived>,
+        cursor: Option<&'a types::SessionsCursor>,
+        directory: Option<&'a types::AbsolutePath>,
+        limit: Option<&'a str>,
+        order: Option<types::SessionListOrder>,
+        parent_id: Option<&'a types::SessionListParentId>,
+        project: Option<&'a types::ProjectId>,
+        search: Option<&'a str>,
+        subpath: Option<&'a types::RelativePath>,
+    ) -> Result<
+        ResponseValue<types::SessionsResponse>,
+        Error<::serde_json::Map<::std::string::String, ::serde_json::Value>>,
+    > {
+        let url = format!("{}/api/session", self.baseurl,);
+        let mut header_map = reqwest013::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                reqwest013::header::HeaderName::from_static("api-version"),
+                reqwest013::header::HeaderValue::from_static(Self::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = self
+            .client
+            .get(url)
+            .header(
+                reqwest013::header::ACCEPT,
+                reqwest013::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("archived", &archived))
+            .query(&QueryParam::new("cursor", &cursor))
+            .query(&QueryParam::new("directory", &directory))
+            .query(&QueryParam::new("limit", &limit))
+            .query(&QueryParam::new("order", &order))
+            .query(&QueryParam::new("parentID", &parent_id))
+            .query(&QueryParam::new("project", &project))
+            .query(&QueryParam::new("search", &search))
+            .query(&QueryParam::new("subpath", &subpath))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "session_list",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
     /**Create session
 
 Create a session at the requested location. A parentID creates a linked child session at its parent's location.
@@ -5952,6 +6463,51 @@ Sends a `POST` request to `/api/session`
             .build()?;
         let info = OperationInfo {
             operation_id: "session_create",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+    /**List active sessions
+
+Retrieve foreground Session drains currently owned by this OpenCode process. Sessions absent from the result are inactive.
+
+Sends a `GET` request to `/api/session/active`
+
+*/
+    pub async fn session_active<'a>(
+        &'a self,
+    ) -> Result<
+        ResponseValue<types::SessionActiveResponse>,
+        Error<::serde_json::Map<::std::string::String, ::serde_json::Value>>,
+    > {
+        let url = format!("{}/api/session/active", self.baseurl,);
+        let mut header_map = reqwest013::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                reqwest013::header::HeaderName::from_static("api-version"),
+                reqwest013::header::HeaderValue::from_static(Self::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = self
+            .client
+            .get(url)
+            .header(
+                reqwest013::header::ACCEPT,
+                reqwest013::header::HeaderValue::from_static("application/json"),
+            )
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "session_active",
         };
         self.pre(&mut request, &info).await?;
         let result = self.exec(request, &info).await;
@@ -6098,6 +6654,57 @@ Sends a `PATCH` request to `/api/session/{sessionID}`
             .build()?;
         let info = OperationInfo {
             operation_id: "session_update",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            204u16 => Ok(ResponseValue::empty(response)),
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+    /**Set session environment
+
+Replace the process environment used by local shell commands for this session.
+
+Sends a `PUT` request to `/api/session/{sessionID}/environment`
+
+*/
+    pub async fn session_environment<'a>(
+        &'a self,
+        session_id: &'a types::SessionId,
+        body: &'a types::SessionEnvironmentBody,
+    ) -> Result<
+        ResponseValue<()>,
+        Error<::serde_json::Map<::std::string::String, ::serde_json::Value>>,
+    > {
+        let url = format!(
+            "{}/api/session/{}/environment", self.baseurl, encode_path(& session_id
+            .to_string()),
+        );
+        let mut header_map = reqwest013::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                reqwest013::header::HeaderName::from_static("api-version"),
+                reqwest013::header::HeaderValue::from_static(Self::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = self
+            .client
+            .put(url)
+            .header(
+                reqwest013::header::ACCEPT,
+                reqwest013::header::HeaderValue::from_static("application/json"),
+            )
+            .json(&body)
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "session_environment",
         };
         self.pre(&mut request, &info).await?;
         let result = self.exec(request, &info).await;
@@ -6416,6 +7023,103 @@ Sends a `POST` request to `/api/session/{sessionID}/prompt`
         let response = result?;
         match response.status().as_u16() {
             200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+    /**List running shell commands
+
+List currently running shell commands for a location. Exited commands are not included.
+
+Sends a `GET` request to `/api/shell`
+
+*/
+    pub async fn shell_list<'a>(
+        &'a self,
+        location_directory: Option<&'a str>,
+    ) -> Result<
+        ResponseValue<types::ShellListResponse>,
+        Error<::serde_json::Map<::std::string::String, ::serde_json::Value>>,
+    > {
+        let url = format!("{}/api/shell", self.baseurl,);
+        let mut header_map = reqwest013::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                reqwest013::header::HeaderName::from_static("api-version"),
+                reqwest013::header::HeaderValue::from_static(Self::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = self
+            .client
+            .get(url)
+            .header(
+                reqwest013::header::ACCEPT,
+                reqwest013::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("location[directory]", &location_directory))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "shell_list",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+    /**Remove shell command
+
+Terminate and remove one shell command and its retained output.
+
+Sends a `DELETE` request to `/api/shell/{id}`
+
+*/
+    pub async fn shell_remove<'a>(
+        &'a self,
+        id: &'a types::ShellId,
+        location_directory: Option<&'a str>,
+    ) -> Result<
+        ResponseValue<()>,
+        Error<::serde_json::Map<::std::string::String, ::serde_json::Value>>,
+    > {
+        let url = format!(
+            "{}/api/shell/{}", self.baseurl, encode_path(& id.to_string()),
+        );
+        let mut header_map = reqwest013::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                reqwest013::header::HeaderName::from_static("api-version"),
+                reqwest013::header::HeaderValue::from_static(Self::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = self
+            .client
+            .delete(url)
+            .header(
+                reqwest013::header::ACCEPT,
+                reqwest013::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("location[directory]", &location_directory))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "shell_remove",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            204u16 => Ok(ResponseValue::empty(response)),
             400u16..=499u16 => {
                 Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
             }

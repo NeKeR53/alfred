@@ -44,6 +44,15 @@ impl Tasks {
         self.tasks.get(task).is_some_and(|task| task.stoppable && !task.status.finished())
     }
 
+    /// Sessions des sous-agents encore au travail, avec celles qu’ils ont lancées.
+    pub fn running_sessions(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|(_, root)| self.tasks.get(*root).is_some_and(|task| !task.status.finished()))
+            .map(|(session, _)| session.clone())
+            .collect()
+    }
+
     /// Tâches qui tournaient, arrêtées avec le serveur.
     pub fn stop_all(&mut self) -> Vec<HarnessEvent> {
         self.tasks
