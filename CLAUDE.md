@@ -48,3 +48,8 @@ comme dans la coquille. Les modules suivent l'ordre de priorité de docs/espace/
   n'a pas été vérifié (vrai service, Windows).
 - Une nouvelle page ou lecture externe de la coquille ajoute un test où le service ne répond jamais : la page
   s'affiche quand même. Ne jamais assouplir un test pour faire passer un changement.
+
+## Git
+
+- Commit et push sans demander : quand un travail est fini et vérifié, commite puis pousse la branche courante, sans demander de confirmation.
+- Jamais de force-push ni de réécriture de l'historique déjà poussé sans demande explicite.
