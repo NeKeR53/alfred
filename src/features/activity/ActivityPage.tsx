@@ -359,7 +359,8 @@ function Track() {
   } else {
     grid = (
       <>
-        <PageGrid columns={3}>
+        {/* Un trait entre les activités, sans cadre : Alfred n’a plus de cartes (D-656). */}
+        <PageGrid columns={3} dividers>
           {visible.map((item) => (
             <PageSection
               key={item.key}
