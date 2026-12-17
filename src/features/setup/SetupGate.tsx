@@ -7,8 +7,8 @@
  * exemples de ses fonctions, et la page d’attente propose d’entrer dans ce mode.
  *
  * Un skill dont le module dépend (`skill`, `skills`) et qui manque retient toujours la page, données d’exemple
- * comprises : le module n’est pas utilisable sans lui. Alfred ne l’installe jamais ; la page d’attente mène aux
- * Skills, où l’utilisateur l’installe.
+ * comprises : le module n’est pas utilisable sans lui. La page d’attente rouvre l’onboarding à l’étape des skills :
+ * il les télécharge depuis le marketplace de skills et les installe tels quels, sans jamais les écrire.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, EmptyState } from "socle-ui";
@@ -19,7 +19,6 @@ import { setExampleMode, useExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { listClients, testClient } from "../clients/api";
-import { openModules } from "../modules/page/open";
 import type { SetupStep, SetupStepState } from "./api";
 import { openOnboarding } from "./Onboarding";
 import { stepsOfPage, useModuleSetup } from "./useModuleSetup";
@@ -189,8 +188,8 @@ export function SetupGate({
         title={skills.length === 1 ? t.skillOne : t.skillMany}
         description={t.installSkills(joined(skills.map(t.skillName)))}
         action={
-          <Button variant="primary" onPress={() => openModules({ tab: "skills" })}>
-            {t.openSkills}
+          <Button variant="primary" onPress={() => openOnboarding(module, "resume")}>
+            {t.installNow}
           </Button>
         }
       />

@@ -1,9 +1,10 @@
 /**
  * Réglages > Extensions > Modules : les modules installés depuis un marketplace et ceux que les marketplaces proposent,
  * dans un seul tableau, une ligne chacun. Colonnes : nom, version, état (à jour, mise à jour disponible), marketplace,
- * et la case « Installé » (interrupteur, `ListPageColumn.switch`) : cocher installe, décocher désinstalle après
- * confirmation. Pas de bouton à texte dans une case. Un clic sur un module installé ouvre sa page des Réglages ; sur
- * un module proposé, sa fenêtre. Les modules faits ici sont sur la page Création.
+ * et la case d’actions (boutons icônes, `ListPageColumn.iconActions`, D-667) : « Installer » sur un module proposé (un
+ * clic installe, puis l’onboarding s’ouvre) ; « Lancer la configuration » et « Désinstaller » sur un module installé.
+ * Pas de bouton à texte dans une case. Un clic sur un module installé ouvre sa page des Réglages ; sur un module
+ * proposé, sa fenêtre, qui garde le détail. Les modules faits ici sont sur la page Création.
  *
  * Chemin de chargement :
  * - premier affichage : les modules de l’espace (`modules.overview`, lecture locale gardée entre deux visites) ;
@@ -18,9 +19,10 @@ import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { notify } from "../../../shell/notifications";
 import { openModuleSettings } from "../../settings/open";
+import { installModule } from "../../setup/install";
 import { errorMessage, type ModuleUpdate } from "../api";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, useModules } from "../store";
-import { cannotInstall, useInstallToggle } from "./installToggle";
+import { useInstallActions } from "./installActions";
 import { ModuleWindow } from "./ModuleWindow";
 import { useModuleMenu } from "./moduleMenu";
 import { useModulesPage } from "./open";
@@ -68,7 +70,7 @@ export function useModulesListTab(): { main: ReactNode; detail: ReactNode } {
   const checking = useModules((state) => state.checking);
   const offer = useModulesPage((state) => state.offer);
   const menu = useModuleMenu();
-  const toggle = useInstallToggle();
+  const buttons = useInstallActions();
 
   // La fiche des modules se lit si personne ne l’a lue ; le catalogue une fois par session, puis le store le suit.
   useEffect(() => {
@@ -141,18 +143,15 @@ export function useModulesListTab(): { main: ReactNode; detail: ReactNode } {
     { id: "state", label: l.state, type: "status", statuses },
     { id: "marketplace", label: l.marketplace, priority: 1 },
     {
-      id: "installed",
-      label: l.installed,
-      switch: {
-        label: (row) => (row.installed ? l.uninstall(row.name) : l.install(row.name)),
-        isDisabled: (row) =>
-          Boolean(row.overview?.readOnly) ||
-          (!row.installed && row.entry !== undefined && cannotInstall(row.entry, "") !== undefined),
-        onChange: (row, next) => {
-          if (next && row.entry) toggle.install(row.entry);
-          else if (!next) toggle.uninstall(row.module);
-        },
-      },
+      id: "actions",
+      label: l.actions,
+      iconActions: (row) =>
+        buttons.cell({
+          module: row.module,
+          name: row.name,
+          installed: row.installed,
+          ...(row.entry ? { entry: row.entry } : {}),
+        }),
     },
   ];
   const pending = countPendingUpdates(updates);
@@ -217,12 +216,16 @@ export function useModulesListTab(): { main: ReactNode; detail: ReactNode } {
       <>
         {main}
         {menu.dialogs}
-        {toggle.dialogs}
+        {buttons.dialogs}
         {openedEntry ? (
           <ModuleWindow
             key={openedEntry.key}
             entry={openedEntry}
-            onInstall={() => toggle.install(openedEntry)}
+            onInstall={() => {
+              // La fenêtre laisse la place au panneau de l’installation, puis à l’onboarding.
+              useModulesPage.setState({ offer: null });
+              void installModule(openedEntry);
+            }}
             onClose={() => useModulesPage.setState({ offer: null })}
           />
         ) : null}

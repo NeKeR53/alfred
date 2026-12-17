@@ -81,6 +81,7 @@ export const modules = {
   creator: {
     list: {
       title: "Modules",
+      actions: "Actions",
       search: "les modules",
       name: "Nom",
       version: "Version",
@@ -89,6 +90,7 @@ export const modules = {
       installed: "Installé",
       install: (name: string) => `Installer ${name}`,
       uninstall: (name: string) => `Désinstaller ${name}`,
+      onboarding: (name: string) => `Lancer la configuration de ${name}`,
       installButton: "Installer",
       states: {
         upToDate: "À jour",
@@ -454,15 +456,7 @@ export const modules = {
     data: "Données enregistrées par ce module",
     keepData: "Garder les données (elles resserviront si le module revient)",
     deleteData: "Supprimer les données (définitif)",
-    installTitle: (name: string, version: string) => `Importer ${name} v${version}`,
-    install: "Importer",
-    installHint: (marketplace: string) =>
-      `Depuis le marketplace ${marketplace}, dans cet espace de travail. Le module arrive en lecture seule et recevra les mises à jour de ce marketplace ; pour l’adapter, choisir « Modifier sur place… » dans sa fiche.`,
-    withSkill: (skill: string) =>
-      `Dépend du skill ${skill}, qui n’est pas livré avec le module. Sans lui, le module ne sert pas : installez-le dans Plugins → Skills.`,
     accesses: "Accès demandés",
-    clientToLink: "Un client demandé reste à relier à un client de l’espace de travail avant de servir.",
-    noAccess: "Ce module ne demande aucun accès.",
     publishedUnread: (error: string) => `La dernière version publiée n’a pas pu être lue : ${error}`,
     publishedLoading: "Recherche de la dernière version publiée…",
     publishedLast: (version: string) => `Dernière version publiée : ${version}. La nouvelle doit être supérieure.`,
@@ -592,8 +586,6 @@ export const modules = {
     window: {
       own: "Fait ici : déjà dans l’espace",
       modules: (name: string) => `Modules de ${name}`,
-      install: (name: string) => `Installer ${name}`,
-      uninstall: (name: string) => `Désinstaller ${name}`,
       policy: (policy: string) => `Mises à jour : ${policy}`,
       synced: (date: string) => `synchronisé le ${date}`,
       skillsHint: "Ses skills s’installent depuis l’onglet Skills",

@@ -85,6 +85,7 @@ export const modules: typeof reference = {
   creator: {
     list: {
       title: "Módulos",
+      actions: "Acciones",
       search: "los módulos",
       name: "Nombre",
       version: "Versión",
@@ -93,6 +94,7 @@ export const modules: typeof reference = {
       installed: "Instalado",
       install: (name: string) => `Instalar ${name}`,
       uninstall: (name: string) => `Desinstalar ${name}`,
+      onboarding: (name: string) => `Iniciar la configuración de ${name}`,
       installButton: "Instalar",
       states: {
         upToDate: "Al día",
@@ -448,15 +450,7 @@ export const modules: typeof reference = {
     data: "Datos guardados por este módulo",
     keepData: "Conservar los datos (volverán a servir si el módulo vuelve)",
     deleteData: "Eliminar los datos (definitivo)",
-    installTitle: (name: string, version: string) => `Importar ${name} v${version}`,
-    install: "Importar",
-    installHint: (marketplace: string) =>
-      `Desde el marketplace ${marketplace}, en este espacio de trabajo. El módulo llega en solo lectura y recibirá las actualizaciones de este marketplace; para adaptarlo, elija «Modificar en su sitio…» en su ficha.`,
-    withSkill: (skill: string) =>
-      `Depende del skill ${skill}, que no viene con el módulo. Sin él, el módulo no funciona: instálelo en Plugins → Skills.`,
     accesses: "Accesos solicitados",
-    clientToLink: "Un cliente solicitado debe vincularse a un cliente del espacio de trabajo antes de servir.",
-    noAccess: "Este módulo no pide ningún acceso.",
     publishedUnread: (error: string) => `No se pudo leer la última versión publicada: ${error}`,
     publishedLoading: "Buscando la última versión publicada…",
     publishedLast: (version: string) => `Última versión publicada: ${version}. La nueva debe ser superior.`,
@@ -583,8 +577,6 @@ export const modules: typeof reference = {
     window: {
       own: "Hecho aquí: ya está en el espacio",
       modules: (name: string) => `Módulos de ${name}`,
-      install: (name: string) => `Instalar ${name}`,
-      uninstall: (name: string) => `Desinstalar ${name}`,
       policy: (policy: string) => `Actualizaciones: ${policy}`,
       synced: (date: string) => `sincronizado el ${date}`,
       skillsHint: "Sus skills se instalan desde la pestaña Skills",

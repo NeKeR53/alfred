@@ -17,7 +17,7 @@ import type { Snapshot } from "../../lib/types";
 import { renderWithSocle } from "../space/sections.test-helper";
 import { AiNeedStep, describeAiStep } from "./AiNeedStep";
 import type { AiSetupStep, ModuleSetup } from "./api";
-import { flowSteps } from "./SetupFlow";
+import { flowSteps, SETTINGS } from "./flow";
 
 function step(extra: Partial<AiSetupStep> = {}): AiSetupStep {
   return {
@@ -78,8 +78,10 @@ beforeEach(() => {
 
 it("ne demande rien quand le service IA d’Alfred couvre la capacité", () => {
   const covered = step({ state: "ready", via: "service", provider: "managed", model: "paddle", service: "Service IA" });
-  expect(flowSteps(setup([covered]), snapshot, undefined).ids).not.toContain("ia:reunions/ai:ocr");
-  expect(flowSteps(setup([step()]), snapshot, undefined).ids).toContain("ia:reunions/ai:ocr");
+  // Couvert : pas d’étape des réglages pour lui ; à choisir : l’étape des réglages le montre.
+  expect(flowSteps(setup([covered]), snapshot).ids).not.toContain(SETTINGS);
+  expect(flowSteps(setup([step()]), snapshot).models.map((model) => model.key)).toEqual(["reunions/ai:ocr"]);
+  expect(flowSteps(setup([step()]), snapshot).ids).toContain(SETTINGS);
   expect(describeAiStep(covered)).toBe("Service IA s’en charge (modèle paddle).");
 });
 
@@ -104,7 +106,7 @@ it("montre le modèle recommandé par l’éditeur et où partent les données",
     host: "api.mistral.ai",
     recommended: { mode: "remote", host: "api.mistral.ai", model: "pixtral-large", usable: true },
   });
-  expect(flowSteps(setup([recommended]), snapshot, undefined).ids).toContain("ia:reunions/ai:ocr");
+  expect(flowSteps(setup([recommended]), snapshot).models.map((model) => model.key)).toEqual(["reunions/ai:ocr"]);
   renderWithSocle(<AiNeedStep step={recommended} moduleName="Réunions" onChanged={() => {}} />);
   expect(
     screen.getByText(

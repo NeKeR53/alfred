@@ -1,6 +1,7 @@
 /**
- * Réglages > Extensions : Modules liste les modules installés et proposés, avec une case « Installé » ; Marketplaces
- * liste les marketplaces, et leurs modules se cochent dans leur fenêtre ; Skills liste les skills et ce que les
+ * Réglages > Extensions : Modules liste les modules installés et proposés, avec des boutons icônes (installer ; lancer
+ * la configuration, désinstaller) ; Marketplaces liste les marketplaces, et leurs modules s’installent de même dans
+ * leur fenêtre ; Skills liste les skills et ce que les
  * marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -22,6 +23,8 @@ import { SettingsPage, SocleProvider } from "socle-ui";
 import { invoke, onNativeEvent } from "../../../lib/native";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
+import { InstallPanel, useInstall } from "../../setup/install";
+import { useOnboarding } from "../../setup/Onboarding";
 import { useApm } from "../../skills/apm";
 import { type SkillsList, useSkills } from "../../skills/store";
 import { type UpdatePolicies, usePolicies } from "../../updates/policy";
@@ -34,6 +37,7 @@ import { useSkillsTab } from "./SkillsTab";
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
 let skills: SkillsList;
 let installReply: () => Promise<unknown>;
+let moduleInstall: () => Promise<unknown>;
 let policies: UpdatePolicies;
 
 const equipe = {
@@ -81,10 +85,12 @@ function Extensions() {
   return tab === "catalog" ? <Marketplaces /> : <PluginsRubric tab={tab} />;
 }
 
+/** Les Extensions, avec le panneau d’installation que l’app monte à côté de l’onboarding. */
 const showExtensions = () =>
   render(
     <SocleProvider>
       <Extensions />
+      <InstallPanel />
     </SocleProvider>,
   );
 
@@ -115,6 +121,10 @@ beforeEach(() => {
   policies = { marketplaces: {}, modules: {}, skills: {} };
   usePolicies.setState({ policies: undefined, failure: undefined });
   installReply = async () => ({ skills: ["pptx"], hidden: [] });
+  // L’installation d’un module ne finit pas : le panneau « Installation en cours » reste affiché.
+  moduleInstall = () => new Promise(() => {});
+  useInstall.setState({ entry: null, failure: null, shown: false });
+  useOnboarding.setState({ module: null, start: "resume" });
   skills = {
     space: [
       {
@@ -183,6 +193,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     calls.push({ command, args });
     if (command === "skillsApm.install") return installReply();
+    if (command === "marketplace.install") return moduleInstall();
     if (command === "updatePolicy.get") return policies;
     if (command === "folders.list") return [];
     if (command === "updatePolicy.set") {
@@ -210,7 +221,7 @@ const gridRows = (name: RegExp) =>
     .slice(1)
     .map((row) => row.textContent ?? "");
 
-it("Modules : installés et proposés dans un seul tableau, avec la case « Installé »", async () => {
+it("Modules : installés et proposés dans un seul tableau, avec des boutons icônes", async () => {
   const user = userEvent.setup();
   showExtensions();
   await screen.findByRole("grid", { name: /^Modules/ });
@@ -220,21 +231,58 @@ it("Modules : installés et proposés dans un seul tableau, avec la case « Inst
       expect.stringMatching(/Factures PDF.*1\.0\.0.*À jour.*Équipe/),
     ]),
   );
-  // Pas de bouton à texte dans une case : un interrupteur.
-  expect(screen.queryByRole("button", { name: /^Installer/ })).toBeNull();
-  expect(screen.getByRole("switch", { name: "Désinstaller Factures PDF" })).toBeChecked();
-  const install = screen.getByRole("switch", { name: "Installer Bonjour" });
-  expect(install).not.toBeChecked();
-  // Cocher lance l’installation ; la case reste décochée tant que le module n’est pas installé.
-  await user.click(install);
-  expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
-  expect(screen.getByRole("switch", { name: "Installer Bonjour", hidden: true })).not.toBeChecked();
+  // Pas de bouton à texte dans une case, ni d’interrupteur : des icônes, nommées pour le lecteur d’écran.
+  expect(screen.queryByRole("switch")).toBeNull();
+  for (const button of screen.getAllByRole("button", { name: /Bonjour|Factures PDF/ })) {
+    expect(button.textContent?.trim()).toBe("");
+  }
+  expect(screen.getByRole("button", { name: "Lancer la configuration de Factures PDF" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Désinstaller Factures PDF" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Désinstaller Bonjour" })).toBeNull();
+  // Un clic installe tout de suite : ni fenêtre d’accès, ni détail ; le panneau « Installation en cours ».
+  await user.click(screen.getByRole("button", { name: "Installer Bonjour" }));
+  const panel = await screen.findByRole("dialog", { name: "Installation de Bonjour" });
+  expect(within(panel).getByText("Installation de Bonjour en cours…")).toBeInTheDocument();
+  expect(calls.filter((call) => call.command === "marketplace.install").map((call) => call.args)).toEqual([
+    { marketplace: "equipe", module: "bonjour", version: "1.2.0" },
+  ]);
+  expect(screen.queryByRole("dialog", { name: /Importer/ })).toBeNull();
 });
 
-it("Modules : décocher un module installé demande la confirmation de la désinstallation", async () => {
+it("Modules : une installation qui échoue le dit dans le panneau, et le module reste à installer", async () => {
+  const user = userEvent.setup();
+  moduleInstall = async () => {
+    throw new Error("Le dépôt « Équipe » ne répond pas.");
+  };
+  showExtensions();
+  await user.click(await screen.findByRole("button", { name: "Installer Bonjour" }));
+  const panel = await screen.findByRole("dialog", { name: "Installation de Bonjour" });
+  expect(await within(panel).findByText("Bonjour n’a pas pu être installé")).toBeInTheDocument();
+  expect(within(panel).getByText(/Le dépôt « Équipe » ne répond pas/)).toBeInTheDocument();
+  // Rien n’est installé : pas d’onboarding, la ligne garde son icône « Installer ».
+  expect(useOnboarding.getState().module).toBeNull();
+  expect(useModules.getState().catalog?.find((entry) => entry.key === "equipe/bonjour")?.module.installed).toBeFalsy();
+  // « Réessayer » relance l’installation ; elle réussit cette fois, et l’onboarding s’ouvre.
+  moduleInstall = async () => null;
+  await user.click(within(panel).getByRole("button", { name: "Réessayer" }));
+  await waitFor(() => expect(useOnboarding.getState()).toMatchObject({ module: "bonjour", start: "first" }));
+  expect(screen.queryByRole("dialog", { name: "Installation de Bonjour" })).toBeNull();
+  expect(calls.filter((call) => call.command === "marketplace.install")).toHaveLength(2);
+});
+
+it("Modules : l’icône « Lancer la configuration » reprend l’onboarding d’un module installé", async () => {
   const user = userEvent.setup();
   showExtensions();
-  await user.click(await screen.findByRole("switch", { name: "Désinstaller Factures PDF" }));
+  await user.click(await screen.findByRole("button", { name: "Lancer la configuration de Factures PDF" }));
+  expect(useOnboarding.getState()).toMatchObject({ module: "factures", start: "resume" });
+  // L’icône ne choisit pas la ligne : la page des Réglages du module ne s’ouvre pas.
+  expect(useShell.getState().view.kind).toBe("modules");
+});
+
+it("Modules : l’icône « Désinstaller » demande la confirmation de la désinstallation", async () => {
+  const user = userEvent.setup();
+  showExtensions();
+  await user.click(await screen.findByRole("button", { name: "Désinstaller Factures PDF" }));
   expect(await screen.findByRole("dialog", { name: /Factures PDF/ })).toBeInTheDocument();
   expect(calls.map((call) => call.command)).not.toContain("modules.uninstall");
 });
@@ -254,8 +302,9 @@ it("Modules : deux modules du même nom (Atlassian) ont chacun leur ligne, disti
     expect.stringMatching(/Atlassian \(atlassian\)/),
     expect.stringMatching(/Atlassian \(atls\)/),
   ]);
-  await user.click(screen.getByRole("switch", { name: "Installer Atlassian (atls)" }));
-  expect(await screen.findByRole("dialog", { name: /Importer Atlassian/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Installer Atlassian (atls)" }));
+  expect(await screen.findByRole("dialog", { name: "Installation de Atlassian" })).toBeVisible();
+  expect(calls.find((call) => call.command === "marketplace.install")?.args).toMatchObject({ module: "atls" });
 });
 
 it("Modules : un module installé ouvre sa page des Réglages ; un module proposé, sa fenêtre", async () => {
@@ -269,7 +318,9 @@ it("Modules : un module installé ouvre sa page des Réglages ; un module propos
   const offered = await screen.findByRole("dialog", { name: /Bonjour/ });
   expect(within(offered).getByText("Salue")).toBeVisible();
   await user.click(within(offered).getByRole("button", { name: "Installer" }));
-  expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
+  // La fenêtre du module se ferme ; le panneau d’installation la remplace.
+  expect(await screen.findByRole("dialog", { name: "Installation de Bonjour" })).toBeVisible();
+  expect(screen.queryByText("Salue")).toBeNull();
   act(() => closeModule());
 });
 
@@ -317,18 +368,20 @@ it("Marketplaces : modules puis skills, une section chacune ; ni adresse ni fen�
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("Marketplaces : la fenêtre d’un marketplace installe un module par son interrupteur, et désinstalle", async () => {
+it("Marketplaces : la fenêtre d’un marketplace installe un module par son icône, et désinstalle", async () => {
   const user = userEvent.setup();
   useModulesPage.setState({ tab: "catalog" });
   showExtensions();
   await user.click(await screen.findByRole("row", { name: /Équipe/ }));
   const window = await screen.findByRole("dialog", { name: /Équipe/ });
-  const installed = within(window).getByRole("switch", { name: "Désinstaller Factures PDF" });
-  expect(installed).toBeChecked();
-  const offered = within(window).getByRole("switch", { name: "Installer Bonjour" });
-  expect(offered).not.toBeChecked();
-  await user.click(offered);
-  expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
+  expect(within(window).queryByRole("switch")).toBeNull();
+  expect(within(window).getByRole("button", { name: "Lancer la configuration de Factures PDF" })).toBeInTheDocument();
+  await user.click(within(window).getByRole("button", { name: "Désinstaller Factures PDF" }));
+  expect(await screen.findByRole("dialog", { name: /Désinstaller Factures PDF|Factures PDF/ })).toBeInTheDocument();
+  expect(calls.map((call) => call.command)).not.toContain("marketplace.uninstall");
+  await user.keyboard("{Escape}");
+  await user.click(within(window).getByRole("button", { name: "Installer Bonjour" }));
+  expect(await screen.findByRole("dialog", { name: "Installation de Bonjour" })).toBeVisible();
 });
 
 it("Marketplaces : la fenêtre donne le lien à partager", async () => {
@@ -350,7 +403,7 @@ it("Marketplaces : un marketplace injoignable garde ses modules connus, et un en
   showExtensions();
   await user.click(await screen.findByRole("row", { name: /Équipe/ }));
   const window = await screen.findByRole("dialog", { name: /Équipe/ });
-  expect(within(window).getByRole("switch", { name: "Installer Bonjour" })).toBeInTheDocument();
+  expect(within(window).getByRole("button", { name: "Installer Bonjour" })).toBeInTheDocument();
   expect(within(window).getByText(/dépôt injoignable/)).toBeVisible();
   expect(within(window).getByRole("button", { name: "Réessayer" })).toBeVisible();
 });

@@ -106,7 +106,8 @@ export function failureText(
   }
 }
 
-const hostOf = (url: string) => {
+/** Hôte d’une adresse (`api.acme.fr`), ou vide si l’adresse ne se lit pas. */
+export const hostOf = (url: string) => {
   try {
     return new URL(url.trim()).host;
   } catch {

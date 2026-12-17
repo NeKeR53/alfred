@@ -347,11 +347,13 @@ it("sans le skill dont dépend le module, la page ne s’affiche pas ; installé
     </SetupGate>,
   );
   expect(await screen.findByText("Il manque un skill à cette page")).toBeTruthy();
-  expect(screen.getByText("Pour l’afficher, installez le skill « atls » dans Plugins → Skills.")).toBeTruthy();
+  expect(screen.getByText("Pour l’afficher, installez le skill « atls ».")).toBeTruthy();
   expect(screen.queryByText("Vraie page")).toBeNull();
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Ouvrir les skills"]);
-  await user.click(screen.getByRole("button", { name: "Ouvrir les skills" }));
-  // L’utilisateur installe le skill lui-même : la page s’affiche sans recharger.
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Installer"]);
+  // Le bouton reprend l’onboarding, qui installe le skill depuis le marketplace de skills.
+  await user.click(screen.getByRole("button", { name: "Installer" }));
+  expect(useOnboarding.getState()).toEqual({ module: "atls", start: "resume" });
+  // Le skill installé : la page s’affiche sans recharger.
   installedSkills = ["atls"];
   act(() => emit("skills:changed"));
   expect(await screen.findByText("Vraie page")).toBeTruthy();
@@ -368,7 +370,7 @@ it("le résumé de la fiche nomme le skill à installer", () => {
     steps: [],
     skillSteps: [{ key: "atls/skill:atls", module: "atls", moduleName: "Atlassian", skill: "atls", state: "missing" }],
   };
-  expect(remainingSummary(setup)).toBe("Skill « atls » à installer (Plugins → Skills).");
+  expect(remainingSummary(setup)).toBe("Skill « atls » à installer.");
 });
 
 it("la page d’attente cède la place à la vraie page dès que le service est prêt, sans recharger", async () => {
@@ -511,13 +513,15 @@ it("un service facultatif qui manque ne retient pas la page", async () => {
   expect(await screen.findByText("Vraie page")).toBeTruthy();
 });
 
-it("l’agent ouvre l’onboarding d’un module : le panneau s’ouvre sur sa présentation", async () => {
+it("l’agent ouvre l’onboarding d’un module : le panneau s’ouvre sur sa première étape", async () => {
   modules = [summary("boite", "Boîte", { description: "Vos mails importants.", clients: [GMAIL] })];
   renderModules();
   act(() => emit("onboarding:open", { module: "boite" }));
   expect(await screen.findByRole("heading", { name: "Configurer Boîte" })).toBeTruthy();
-  expect(screen.getByText("Vos mails importants.")).toBeTruthy();
-  expect(useOnboarding.getState()).toEqual({ module: "boite", start: "intro" });
+  // Plus de présentation : le parcours commence par le compte Gmail, la première étape.
+  expect(await screen.findByText("Étape 1 sur 2")).toBeTruthy();
+  expect(screen.queryByText("Vos mails importants.")).toBeNull();
+  expect(useOnboarding.getState()).toEqual({ module: "boite", start: "first" });
 });
 
 it("lit la raison d’un échec dans son code, pas dans son texte traduit", () => {

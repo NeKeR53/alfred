@@ -85,6 +85,7 @@ export const modules: typeof reference = {
   creator: {
     list: {
       title: "Module",
+      actions: "Aktionen",
       search: "Module",
       name: "Name",
       version: "Version",
@@ -93,6 +94,7 @@ export const modules: typeof reference = {
       installed: "Installiert",
       install: (name: string) => `${name} installieren`,
       uninstall: (name: string) => `${name} deinstallieren`,
+      onboarding: (name: string) => `Einrichtung von ${name} starten`,
       installButton: "Installieren",
       states: {
         upToDate: "Aktuell",
@@ -449,16 +451,7 @@ export const modules: typeof reference = {
     data: "Von diesem Modul gespeicherte Daten",
     keepData: "Daten behalten (sie werden wieder genutzt, wenn das Modul zurückkommt)",
     deleteData: "Daten löschen (endgültig)",
-    installTitle: (name: string, version: string) => `${name} v${version} importieren`,
-    install: "Importieren",
-    installHint: (marketplace: string) =>
-      `Aus dem Marketplace ${marketplace}, in diesen Arbeitsbereich. Das Modul kommt schreibgeschützt an und erhält die Updates dieses Marketplace; um es anzupassen, wählen Sie „Vor Ort bearbeiten…“ in seinem Steckbrief.`,
-    withSkill: (skill: string) =>
-      `Benötigt den Skill ${skill}, der nicht mit dem Modul geliefert wird. Ohne ihn funktioniert das Modul nicht: Installieren Sie ihn unter Plugins → Skills.`,
     accesses: "Angeforderte Zugriffe",
-    clientToLink:
-      "Ein angeforderter Client muss mit einem Client des Arbeitsbereichs verknüpft werden, bevor er dient.",
-    noAccess: "Dieses Modul verlangt keinen Zugriff.",
     publishedUnread: (error: string) => `Die zuletzt veröffentlichte Version konnte nicht gelesen werden: ${error}`,
     publishedLoading: "Suche nach der zuletzt veröffentlichten Version…",
     publishedLast: (version: string) => `Zuletzt veröffentlichte Version: ${version}. Die neue muss höher sein.`,
@@ -586,8 +579,6 @@ export const modules: typeof reference = {
     window: {
       own: "Hier erstellt: bereits im Arbeitsbereich",
       modules: (name: string) => `Module von ${name}`,
-      install: (name: string) => `${name} installieren`,
-      uninstall: (name: string) => `${name} deinstallieren`,
       policy: (policy: string) => `Updates: ${policy}`,
       synced: (date: string) => `synchronisiert am ${date}`,
       skillsHint: "Seine Skills werden im Tab Skills installiert",

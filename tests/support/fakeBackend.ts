@@ -817,6 +817,8 @@ export class FakeBackend {
         steps: [],
       })),
     }),
+    // Fin de l’onboarding : sans service, aucun accès à accorder.
+    "setup.grant": () => ({ granted: [] }),
     "webhooks.list": () => clone(this.webhooks),
     "schedules.list": () => clone(this.schedules),
     // Page Activité : l’entrée de la barre latérale lit ce qui tourne seul (vide ici).

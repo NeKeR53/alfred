@@ -20,8 +20,6 @@ import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import type { ModuleSummary } from "../../lib/types";
 import {
-  type CatalogModule,
-  catalogAccesses,
   type DependencyStep,
   errorMessage,
   type Marketplace,
@@ -230,80 +228,6 @@ export function UninstallDialog({
           <RadioButtonGroup.Option value="keep">{t.modules.dialogs.keepData}</RadioButtonGroup.Option>
           <RadioButtonGroup.Option value="delete">{t.modules.dialogs.deleteData}</RadioButtonGroup.Option>
         </RadioButtonGroup>
-      </Stack>
-    </Modal>
-  );
-}
-
-/** Confirmation d’import : ce que le module contient, les modules dont il dépend et les accès qu’il demande. */
-export function InstallDialog({
-  module,
-  marketplace,
-  onClose,
-  onConfirm,
-}: {
-  module: CatalogModule;
-  marketplace: Marketplace;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-}) {
-  const t = useT();
-  const { busy, error, apply } = useApply(onConfirm);
-  const accesses = catalogAccesses(module, t);
-  return (
-    <Modal
-      isOpen
-      size="lg"
-      title={t.modules.dialogs.installTitle(module.name, module.version ?? "")}
-      isBusy={busy}
-      onOpenChange={closeOn(onClose)}
-      footer={
-        <>
-          <Button onPress={onClose} isDisabled={busy}>
-            {t.common.cancel}
-          </Button>
-          <Button variant="primary" isPending={busy} isDisabled={Boolean(module.blocked)} onPress={() => void apply()}>
-            {t.modules.dialogs.install}
-          </Button>
-        </>
-      }
-    >
-      <Stack gap="md">
-        <Text>{t.modules.dialogs.installHint(marketplace.name)}</Text>
-        {error ? (
-          <Alert announce tone="danger">
-            {error}
-          </Alert>
-        ) : null}
-        {module.blocked ? (
-          <Alert announce tone="danger">
-            {module.blocked}
-          </Alert>
-        ) : null}
-        {module.description ? <Text>{module.description}</Text> : null}
-        {module.skill ? <Text>{t.modules.dialogs.withSkill(module.skill)}</Text> : null}
-        <DependencySteps steps={module.dependencies ?? []} />
-        <SocleStack as="section" aria-label={t.modules.dialogs.accesses}>
-          <Stack gap="xs">
-            <Text weight="strong">{t.modules.dialogs.accesses}</Text>
-            {accesses.length > 0 ? (
-              <>
-                <AccessList accesses={accesses} />
-                {accesses.some((access) => access.kind === "client") ? (
-                  <Text>{t.modules.dialogs.clientToLink}</Text>
-                ) : null}
-              </>
-            ) : (
-              <Text>{t.modules.dialogs.noAccess}</Text>
-            )}
-          </Stack>
-        </SocleStack>
-        <Facts title={t.modules.contents.pages} items={(module.pages ?? []).map((page) => page.title)} count />
-        <Facts
-          title={t.modules.contents.functions}
-          items={(module.functions ?? []).map((fn) => (fn.description ? `${fn.id} — ${fn.description}` : fn.id))}
-          count
-        />
       </Stack>
     </Modal>
   );

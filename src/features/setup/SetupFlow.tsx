@@ -1,28 +1,33 @@
 /**
- * Parcours de configuration d’un module, de la page vers le compte, pour quelqu’un qui n’y connaît rien :
+ * Parcours de configuration d’un module (onboarding), pour quelqu’un qui n’y connaît rien. Étapes, chacune seulement
+ * si le module en a besoin :
  *
- * 1. ce que le module apporte, en une phrase, avec un aperçu de ses pages ;
- * 2. « Quelles pages voulez-vous ? » : une carte par modèle de page, cochée une fois par défaut ; on en décoche, on
- *    en ajoute une deuxième d’un même modèle, on les renomme sur place ;
- * 3. une étape par page qui a besoin d’un compte : « À quel compte Prefect se connecter pour « Prefect » ? », en
- *    grandes cartes, les comptes déjà connectés de tout l’espace (y compris ceux d’un autre module), puis
- *    « Connecter un nouveau compte », qui ouvre l’assistant ;
- * 4. après le premier compte d’une page, « Vous avez un autre compte Prefect ? » : un onglet de plus dans la page ;
- * 5. la fin : le menu tel qu’il sera, et « Ouvrir … ».
+ * 1. Skills requis : télécharger et installer, en un clic, ceux qui manquent, tels quels (`SkillsStep`) ;
+ * 2. un compte par besoin (`clients` du module, puis de ses dépendances) : choisir un compte déjà connecté de tout
+ *    l’espace ou en connecter un nouveau, et le tester ; prêt = compte prêt ET test réussi ;
+ * 3. les autres réglages : modèle d’IA à choisir, outils du poste (`SettingsStep`) ;
+ * 4. les pages : activer chacune ou non, et choisir sa place dans le menu (`PagesStep`) ;
+ * 5. le récapitulatif de tout ce qui a été fait, avec « Ouvrir <module> » (`SummaryStep`). En y arrivant, le parcours
+ *    accorde aux fonctions du module l’accès à leurs comptes (`setup.grant`) et donne son skill à l’agent : la page
+ *    s’ouvre sans étape manuelle restante.
  *
- * L’onboarding écrit les mêmes pages, onglets et comptes que la fiche du module (`space.menu.*`). Rien n’est
- * mémorisé : chaque étape se lit dans l’état réel, et la reprise repart de la première étape incomplète.
+ * Rien n’est mémorisé : chaque étape se lit dans l’état réel, et la reprise repart de la première étape incomplète.
+ *
+ * Chemin de chargement :
+ * - premier affichage : la modale tout de suite ; l’attente dure le temps de lire la configuration du module
+ *   (`modules.setup`) et les comptes (`clients.list`), déjà partagés avec les autres écrans ; des comptes illisibles
+ *   ne retiennent pas le parcours ;
+ * - arrière-plan : les outils du poste (`cli.list`) et les catalogues de skills s’ajoutent à leur arrivée, sans
+ *   retenir l’écran ;
+ * - requêtes : une écriture par geste (compte choisi, page ajoutée, place changée) ; jamais une lecture par ligne ;
+ * - panne : chaque échec se dit dans un encart de son étape, ou par une notification pour un geste ; la dernière
+ *   valeur connue reste affichée.
  */
-import { Boxes, Plus } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Button,
-  Checkbox,
-  CheckboxGroup,
-  InlineEdit,
-  Link,
-  List,
   Modal,
   PageSection,
   ProgressBar,
@@ -31,50 +36,51 @@ import {
   useConfirm,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
-import { Row, Stack, Text } from "../../kit";
-import type { ModuleSummary, Snapshot } from "../../lib/types";
-import { SectionIcon } from "../../shell/icons";
+import { Row, Stack } from "../../kit";
+import type { ModuleSummary, NewTab } from "../../lib/types";
 import { applyLayoutChange } from "../../shell/navigationEditing";
-import { setSectionHidden } from "../../shell/navigationLayout";
+import { reorderSections, setSectionHidden } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
-import { useShortcutLabel } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { type ClientItem, type FailureReason, testClient, validateClient } from "../clients/api";
 import type { ClientsController } from "../clients/useClients";
-import { templateOfPage, userPages } from "../modules/menuApi";
+import { userPages } from "../modules/menuApi";
+import { openModules } from "../modules/page/open";
+import { useModules } from "../modules/store";
 import { errorMessage } from "../vault/api";
 import { AccountWizard, failureText } from "./AccountWizard";
-import { AiNeedStep } from "./AiNeedStep";
-import type { ModuleSetup } from "./api";
+import { grantSetup, type ModuleSetup, type SetupGrant } from "./api";
 import {
   type AccountOption,
   type AccountState,
   accountState,
+  accountStep,
   currentOption,
+  DONE,
   draftChanges,
   entriesOf,
+  flowSteps,
   initialDrafts,
-  mainNeed,
   type NeedPlan,
   needDone,
-  nextLabel,
+  needPlan,
   optionsOf,
   ownClient,
+  PAGES,
   type PageDraft,
-  type PagePlan,
-  pageDone,
-  planOf,
+  placedOrder,
   primaryTabs,
-  sectionChoices,
+  resumeStep,
+  SETTINGS,
+  SKILLS,
+  settingsDone,
 } from "./flow";
 import { useGiveSkill } from "./giveSkill";
-
-const INTRO = "intro";
-const PAGES = "pages";
-const DONE = "fin";
-const pageStep = (entry: string) => `page:${entry}`;
-const accountStep = (key: string) => `compte:${key}`;
-const aiStep = (key: string) => `ia:${key}`;
+import type { OnboardingStart } from "./Onboarding";
+import { defaultPlace, PagesStep, type Places } from "./PagesStep";
+import { SettingsStep } from "./SettingsStep";
+import { installSkills, SkillsStep, useSkillSources } from "./SkillsStep";
+import { SummaryStep } from "./SummaryStep";
 
 /** Compte choisi qui n’est pas prêt : ce qu’il lui manque, et le geste qui le termine (comme un nouveau clic). */
 function pendingAction(t: AlfredMessages["setup"]["flow"], state: AccountState) {
@@ -102,72 +108,8 @@ export function reasonOf(lastTest: { message: string; reason?: FailureReason | n
   return "error";
 }
 
-/** Toutes les étapes du parcours, dans l’ordre, et ce qu’il reste à faire dans chacune. */
-export function flowSteps(setup: ModuleSetup, snapshot: Snapshot, overview: ClientsController["overview"]) {
-  const pages = sectionChoices(snapshot, setup.module).length > 0;
-  const plans = entriesOf(snapshot, setup.module)
-    .map((entry) => planOf(snapshot, entry, setup, overview))
-    .filter((plan) => plan.needs.length > 0);
-  // Un compte qu’une page du module demande se règle dans l’étape de cette page, même si l’utilisateur ne l’a pas
-  // gardée : il n’en veut pas, on ne le lui redemande pas.
-  const covered = new Set([
-    ...plans.flatMap((plan) => plan.needs.map((need) => need.key)),
-    ...(snapshot.templates ?? [])
-      .filter((template) => template.module === setup.module)
-      .flatMap((template) => template.needs.map((need) => (need.includes("/") ? need : `${template.module}/${need}`))),
-  ]);
-  // Un compte dont aucune page n’a besoin (fonctions seules, dépendance) a sa propre étape.
-  const orphans = setup.steps.filter((step) => !step.optional && !covered.has(step.key));
-  // Un modèle d’IA a son étape s’il ne tourne pas, si le module recommande un modèle (l’utilisateur voit où partent
-  // ses données et peut le remplacer), ou si l’utilisateur a déjà fait un choix pour ce module (il le retrouve).
-  // Couvert par le service IA d’Alfred ou le modèle installé, sans recommandation : rien à demander.
-  const models = (setup.aiSteps ?? []).filter(
-    (step) => step.state !== "ready" || step.choice.mode !== "auto" || step.via === "recommended",
-  );
-  return {
-    pages,
-    plans,
-    orphans,
-    models,
-    ids: [
-      INTRO,
-      ...(pages ? [PAGES] : []),
-      ...plans.map((plan) => pageStep(plan.entry.id)),
-      ...orphans.map((step) => accountStep(step.key)),
-      ...models.map((step) => aiStep(step.key)),
-      DONE,
-    ],
-  };
-}
-
-/** Étape de la reprise : la première page (ou le premier compte) qui n’est pas prête, sinon la fin ; `need`, celle d’un compte précis. */
-export function resumeStep(
-  setup: ModuleSetup,
-  snapshot: Snapshot,
-  overview: ClientsController["overview"],
-  need?: string,
-): string {
-  const { plans, orphans, models } = flowSteps(setup, snapshot, overview);
-  const open = plans.filter((plan) => !pageDone(plan, snapshot, overview));
-  const lonely = orphans.filter((step) => step.state !== "ready");
-  const waiting = models.filter((step) => !step.optional && step.state !== "ready");
-  if (need) {
-    const page = open.find((plan) => plan.needs.some((item) => item.key === need));
-    if (page) return pageStep(page.entry.id);
-    if (lonely.some((step) => step.key === need)) return accountStep(need);
-  }
-  if (open[0]) return pageStep(open[0].entry.id);
-  if (lonely[0]) return accountStep(lonely[0].key);
-  if (waiting[0]) return aiStep(waiting[0].key);
-  return DONE;
-}
-
-/** Ce qui se passe dans l’étape d’une page : choisir, connecter un nouveau compte, ou un autre compte de plus. */
-type Sub =
-  | { view: "choose" }
-  | { view: "wizard"; need: string; extra?: boolean; editing?: AccountOption }
-  | { view: "another"; need: string }
-  | { view: "extra"; need: string };
+/** Ce que montre l’étape d’un compte : les comptes à choisir, ou l’assistant d’un nouveau compte (ou à compléter). */
+type Sub = { view: "choose" } | { view: "wizard"; need: string; editing?: AccountOption };
 
 export function SetupFlow({
   title,
@@ -185,50 +127,78 @@ export function SetupFlow({
   setup: ModuleSetup | undefined;
   modules: ModuleSummary[];
   services: ClientsController;
-  /** `intro` juste après l’installation ; `resume` pour reprendre à la première étape incomplète. */
-  start: "intro" | "resume";
-  /** Compte (`module/besoin`) qui manque à une page : le parcours s’ouvre sur l’étape de cette page. */
+  /** `first` : depuis la première étape ; `resume` : à la première étape incomplète. */
+  start: OnboardingStart;
+  /** Compte (`module/besoin`) qui manque à une page : le parcours s’ouvre sur son étape. */
   step?: string;
   onClose: () => void;
   /** Ferme le parcours et ouvre une page du menu. */
   onOpenSection: (id: string) => void;
-  /** Relit la configuration du module (après le choix d’un modèle d’IA). */
+  /** Relit la configuration du module (après un skill installé, un modèle d’IA choisi). */
   onSetupChanged?: () => void;
 }) {
   const snapshot = useShell((state) => state.snapshot);
   const overview = services.overview;
+  const module = setup?.module;
+  const tools = useModules((state) => (module ? state.cli[module] : undefined));
   const [current, setCurrent] = useState<string>();
   const [sub, setSub] = useState<Sub>({ view: "choose" });
-  const [drafts, setDrafts] = useState<PageDraft[]>();
-  const paletteKeys = useShortcutLabel("palette");
+  /** Compte choisi pendant le parcours, par besoin (`module/besoin`), pour les pages ajoutées ensuite. */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  /** Pages telles que l’utilisateur les a cochées ; sans geste de sa part, elles suivent le menu. */
+  const [editedDrafts, setDrafts] = useState<PageDraft[]>();
+  const [places, setPlaces] = useState<Places>({});
   const [applying, setApplying] = useState(false);
   /** Compte en cours de vérification (`client#instance`), et dernier échec de chaque compte. */
   const [checking, setChecking] = useState<string>();
   const [failures, setFailures] = useState<Record<string, { reason?: FailureReason | null; message: string }>>({});
-  /**
-   * Assistant ouvert d’office faute de compte à proposer : il reste ouvert quand le compte qu’il vient de créer
-   * apparaît dans la liste, jusqu’à ce qu’il ait fini.
-   */
-  const sticky = useRef<string | undefined>(undefined);
-  /** Pages pour lesquelles « Vous avez un autre compte ? » a déjà été posé. */
-  const asked = useRef(new Set<string>());
+  const [installingSkills, setInstallingSkills] = useState(false);
+  const [skillError, setSkillError] = useState<string>();
+  const [grants, setGrants] = useState<SetupGrant[]>();
+  const [grantFailure, setGrantFailure] = useState<string>();
+  const [grantRun, setGrantRun] = useState(0);
   const confirm = useConfirm();
   const t = useT().setup.flow;
 
-  const flow = useMemo(
-    () => (setup && snapshot ? flowSteps(setup, snapshot, overview) : undefined),
-    [setup, snapshot, overview],
-  );
-  // Arrivé au bout, le skill dont dépend le module, installé par l’utilisateur, est donné à l’agent.
-  const givenSkill = useGiveSkill(setup?.module, current === DONE);
+  const flow = setup && snapshot ? flowSteps(setup, snapshot, tools) : undefined;
+  // Le menu d’un module tout juste installé arrive après l’ouverture : les cases le suivent jusqu’au premier geste.
+  const drafts = editedDrafts ?? (snapshot && module ? initialDrafts(snapshot, module) : undefined);
+  const missingSkills = (setup?.skillSteps ?? []).filter((item) => item.state !== "ready").map((item) => item.skill);
+  const skillSources = useSkillSources(missingSkills, missingSkills.length > 0);
+  const atDone = current === DONE;
+  // Arrivé au bout, le skill dont dépend le module est donné à l’agent.
+  const givenSkill = useGiveSkill(module, atDone);
 
+  // Les outils du poste se lisent une fois, en arrière-plan : ils ne retiennent pas l’ouverture.
   useEffect(() => {
-    if (current || !setup || !snapshot || (overview === undefined && !services.error)) return;
-    setCurrent(start === "intro" && !wanted ? INTRO : resumeStep(setup, snapshot, overview, wanted));
-  }, [current, setup, snapshot, overview, services.error, start, wanted]);
+    if (module) void useModules.getState().loadCli(module);
+  }, [module]);
+
+  const accountsKnown = overview !== undefined || Boolean(services.error);
   useEffect(() => {
-    if (snapshot && setup && drafts === undefined) setDrafts(initialDrafts(snapshot, setup.module));
-  }, [snapshot, setup, drafts]);
+    if (current || !setup || !snapshot || !accountsKnown) return;
+    const steps = flowSteps(setup, snapshot, useModules.getState().cli[setup.module]);
+    const first =
+      start === "first" && !wanted ? steps.ids[0] : resumeStep(steps, setup, snapshot, overview, {}, wanted);
+    setCurrent(first ?? DONE);
+  }, [current, setup, snapshot, overview, accountsKnown, start, wanted]);
+  // Arrivé au récapitulatif : les fonctions du module reçoivent l’accès à leurs comptes, sans question plus tard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `grantRun` redemande les accès (« Réessayer »).
+  useEffect(() => {
+    if (!atDone || !module) return;
+    let live = true;
+    setGrantFailure(undefined);
+    grantSetup(module)
+      .then((granted) => {
+        if (live) setGrants(granted);
+      })
+      .catch((failure: unknown) => {
+        if (live) setGrantFailure(errorMessage(failure));
+      });
+    return () => {
+      live = false;
+    };
+  }, [atDone, module, grantRun]);
 
   /** La modale du parcours : les étapes et l’étape en cours, puis le pied (« Terminer plus tard », l’action). */
   const frame = (body: ReactNode, footer?: ReactNode, description?: string) => (
@@ -246,28 +216,30 @@ export function SetupFlow({
     </Modal>
   );
 
-  // Les comptes illisibles n’empêchent pas de présenter le module ni de choisir ses pages.
-  if (!setup || !snapshot || !flow || !current || (overview === undefined && !services.error))
-    return frame(<ProgressBar label={t.loading} />);
+  if (!setup || !snapshot || !flow || !current || !accountsKnown) return frame(<ProgressBar label={t.loading} />);
 
-  const { ids, plans, orphans, models } = flow;
-  // Une page retirée entre-temps : on reprend à l’étape suivante qui existe encore.
-  const shown = ids.includes(current) ? current : resumeStep(setup, snapshot, overview);
+  const { ids } = flow;
+  // Une étape disparue entre-temps (compte retiré, outil trouvé) : on reprend à la première étape incomplète.
+  const shown = ids.includes(current) ? current : resumeStep(flow, setup, snapshot, overview, chosen);
   const index = ids.indexOf(shown);
+  const options = (key: string) => optionsOf(snapshot, overview, key);
+  const keyOf = (option: AccountOption) => `${option.client.id}#${option.instance.id}`;
+  const needStep = flow.needs.find((candidate) => accountStep(candidate.key) === shown);
+  const plan = needStep ? needPlan(snapshot, setup, needStep) : undefined;
+
+  /** Va à une étape ; celle d’un compte sans compte possible ouvre tout de suite l’assistant. */
   const go = (id: string) => {
-    sticky.current = undefined;
-    setSub({ view: "choose" });
+    const target = flow.needs.find((candidate) => accountStep(candidate.key) === id);
+    setSub(target && options(target.key).length === 0 ? { view: "wizard", need: target.key } : { view: "choose" });
     setCurrent(id);
   };
   const next = () => go(ids[Math.min(ids.length - 1, index + 1)] ?? DONE);
-  const previous = () => go(ids[Math.max(0, index - 1)] ?? INTRO);
-  const plan = plans.find((candidate) => pageStep(candidate.entry.id) === shown);
-  const orphan = orphans.find((candidate) => accountStep(candidate.key) === shown);
-  const model = models.find((candidate) => aiStep(candidate.key) === shown);
-  const options = (key: string) => optionsOf(snapshot, overview, key);
-  const keyOf = (option: AccountOption) => `${option.client.id}#${option.instance.id}`;
+  const previous = () => go(ids[Math.max(0, index - 1)] ?? DONE);
+  // Première arrivée sur l’étape d’un compte sans compte possible : l’assistant, sans clic de plus.
+  const view: Sub =
+    plan && sub.view === "choose" && options(plan.key).length === 0 ? { view: "wizard", need: plan.key } : sub;
 
-  /** Teste un compte et garde l’échec pour l’afficher sur sa carte. Rend vrai s’il répond. */
+  /** Teste un compte et garde l’échec pour l’afficher sous le groupe. Rend vrai s’il répond. */
   async function verify(option: AccountOption): Promise<boolean> {
     const key = keyOf(option);
     setChecking(key);
@@ -287,8 +259,9 @@ export function SetupFlow({
     }
   }
 
-  /** Donne le compte aux onglets de la page qui ont ce besoin (ceux qui n’ont pas déjà un autre compte). */
+  /** Le compte devient celui du besoin : gardé pour les pages à venir, et donné aux onglets qui en ont besoin. */
   async function assign(need: NeedPlan, value: string) {
+    setChosen((all) => ({ ...all, [need.key]: value }));
     for (const tab of primaryTabs(need)) {
       const accounts = { ...(tab.accounts ?? {}) };
       if (value) accounts[need.need] = value;
@@ -298,37 +271,11 @@ export function SetupFlow({
     }
   }
 
-  /** Un onglet de plus dans la page, pour un autre compte ; le premier onglet prend alors le nom de son compte. */
-  async function addTabFor(page: PagePlan, need: NeedPlan, option: AccountOption) {
-    const [first] = need.tabs;
-    if (!first) return;
-    const template = snapshot?.templates?.find((item) => item.reference === templateOfPage(first));
-    const firstAccount = currentOption(need, options(need.key));
-    await userPages.addTab(page.entry.id, {
-      page: templateOfPage(first),
-      label: option.instance.label,
-      accounts: option.value ? { [need.need]: option.value } : {},
-    });
-    if (firstAccount && template && first.title === template.title)
-      await userPages.configure(first.reference, { label: firstAccount.instance.label });
-    notify({ title: t.tabAdded(option.instance.label, page.entry.label), tone: "success" });
-  }
-
-  /** Après le premier compte d’une page, une seule fois : « Vous avez un autre compte … ? ». */
-  function afterAccount(page: PagePlan, need: NeedPlan) {
-    const main = mainNeed(page);
-    const own = ownClient(overview, need.key);
-    if (main?.key === need.key && !asked.current.has(page.entry.id) && !own?.simple) {
-      asked.current.add(page.entry.id);
-      setSub({ view: "another", need: need.key });
-    } else setSub({ view: "choose" });
-  }
-
-  /** Clic sur la carte d’un compte : il devient celui de la page, après ce qu’il lui manque (accord, test, connexion). */
-  async function pick(page: PagePlan | undefined, need: NeedPlan | undefined, option: AccountOption, extra = false) {
+  /** Clic sur un compte : il devient celui du besoin, après ce qu’il lui manque (accord, connexion, test). */
+  async function pick(need: NeedPlan, option: AccountOption) {
     const state = accountState(option.instance);
     if (state === "secret" || state === "invalid") {
-      if (need) setSub({ view: "wizard", need: need.key, extra, editing: option });
+      setSub({ view: "wizard", need: need.key, editing: option });
       return;
     }
     try {
@@ -342,51 +289,130 @@ export function SetupFlow({
         await validateClient(option.client);
         await services.load();
       }
-      if (page && need) {
-        if (extra) await addTabFor(page, need, option);
-        else await assign(need, option.value);
-      }
+      await assign(need, option.value);
       if (state === "connect") {
         await services.connect({ client: option.client, instance: option.client.simple ? undefined : option.instance });
         return;
       }
-      const ok = state === "ready" || (await verify(option));
-      if (ok && page && need) {
-        // Un onglet de plus : on redemande, pour un troisième compte.
-        if (extra) setSub({ view: "another", need: need.key });
-        else afterAccount(page, need);
-      }
+      if (state !== "ready") await verify(option);
     } catch (failure) {
       notify({ title: t.notChosen, description: errorMessage(failure), tone: "error" });
     }
   }
 
-  /** Sous le titre de la modale : où l’on en est. */
-  const description = shown === INTRO ? t.introDescription : t.stepOf(index + 1, ids.length);
+  /** Installe d’un clic les skills manquants, depuis leurs marketplaces. */
+  async function installMissingSkills() {
+    setInstallingSkills(true);
+    setSkillError(undefined);
+    try {
+      const installed = await installSkills(missingSkills, skillSources.sources);
+      if (installed.length > 0) notify({ title: t.skillsInstalled(installed.join(", ")), tone: "success" });
+      onSetupChanged();
+    } catch (failure) {
+      setSkillError(errorMessage(failure));
+    } finally {
+      setInstallingSkills(false);
+    }
+  }
+
+  /**
+   * Enregistre les pages : retraits, masquages, ajouts (avec les comptes choisis), puis la place de chacune dans le
+   * menu, chacun comme depuis la fiche du module.
+   */
+  async function applyPages() {
+    if (!drafts || !snapshot || !setup || !flow) return;
+    const { remove, hide, show, rename, add } = draftChanges(drafts, snapshot);
+    setApplying(true);
+    try {
+      for (const entry of remove) await userPages.remove(entry);
+      // Un refus est déjà signalé et annulé : l’étape reste ouverte.
+      for (const entry of [...hide, ...show])
+        if (!(await applyLayoutChange((now) => setSectionHidden(now, entry, hide.includes(entry))))) return;
+      for (const { entry, label } of rename) await userPages.configure(entry, { label });
+      /** Page du menu de chaque carte cochée : la sienne, ou celle qui vient d’être ajoutée. */
+      const placed: Array<{ entry: string; after: string }> = [];
+      for (const draft of drafts) {
+        if (!draft.checked) continue;
+        const after = places[draft.key] ?? defaultPlace(snapshot, draft);
+        if (draft.entry) {
+          placed.push({ entry: draft.entry, after });
+          continue;
+        }
+        const page = add.find((candidate) => candidate.section === draft.section.id);
+        if (!page) continue;
+        const tabs: NewTab[] = draft.templates.map((template) => ({
+          page: template.reference,
+          ...accountsFor(template),
+        }));
+        const created = await userPages.addPage(page.section, tabs, page.label);
+        if (created) placed.push({ entry: created, after });
+      }
+      // Une page déjà à sa place, parmi les pages visibles du menu, n’écrit rien.
+      for (const { entry, after } of placed) {
+        const now = useShell.getState().snapshot?.sections ?? [];
+        const seen = (id: string) => id === entry || now.some((section) => section.id === id && !section.hidden);
+        const order = now.map((section) => section.id);
+        const wanted = placedOrder(order, entry, after);
+        if (wanted.filter(seen).join("\n") === order.filter(seen).join("\n")) continue;
+        await applyLayoutChange((now) =>
+          reorderSections(
+            now,
+            placedOrder(
+              now.sections.map((section) => section.id),
+              entry,
+              after,
+            ),
+            entry,
+          ),
+        );
+      }
+      setDrafts(undefined);
+      setPlaces({});
+      go(DONE);
+    } catch (failure) {
+      notify({ title: t.pagesNotSaved, description: errorMessage(failure), tone: "error" });
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  /** Comptes d’un onglet ajouté : ceux choisis pour ses besoins (un compte par défaut n’a rien à écrire). */
+  function accountsFor(template: { module: string; needs: string[] }): Pick<NewTab, "accounts"> {
+    if (!snapshot || !setup) return {};
+    const accounts: Record<string, string> = {};
+    for (const need of template.needs) {
+      const key = need.includes("/") ? need : `${template.module}/${need}`;
+      const found = flow?.needs.find((candidate) => candidate.key === key);
+      if (!found) continue;
+      const value = currentOption(needPlan(snapshot, setup, found), options(key), chosen[key])?.value;
+      if (value) accounts[need] = value;
+    }
+    return Object.keys(accounts).length > 0 ? { accounts } : {};
+  }
+
+  const stepTitle = (id: string): string => {
+    if (id === SKILLS) return t.stepSkills;
+    if (id === SETTINGS) return t.stepSettings;
+    if (id === PAGES) return t.stepPages;
+    if (id === DONE) return t.stepDone;
+    return t.account(flow.needs.find((candidate) => accountStep(candidate.key) === id)?.label ?? "");
+  };
+  const stepDone = (id: string): boolean => {
+    if (id === SKILLS) return flow.skills.every((item) => item.state === "ready");
+    if (id === SETTINGS) return settingsDone(flow);
+    const need = flow.needs.find((candidate) => accountStep(candidate.key) === id);
+    if (need) return needDone(needPlan(snapshot, setup, need), options(need.key), chosen[need.key]);
+    return false;
+  };
 
   const stepper = (
     <ProgressIndicator
       label={t.steps(setup.name)}
-      steps={ids.map((id) => {
-        if (id === INTRO) return { id, title: t.stepIntro };
-        if (id === PAGES) return { id, title: t.stepPages };
-        if (id === DONE) return { id, title: t.stepDone };
-        const page = plans.find((candidate) => pageStep(candidate.entry.id) === id);
-        if (page)
-          return {
-            id,
-            title: page.entry.label,
-            description: pageDone(page, snapshot, overview) ? t.pageReady : t.accountToChoose,
-          };
-        const ai = models.find((candidate) => aiStep(candidate.key) === id);
-        if (ai) return { id, title: ai.label, description: ai.state === "ready" ? t.ready : t.modelToChoose };
-        const lone = orphans.find((candidate) => accountStep(candidate.key) === id);
-        return {
-          id,
-          title: t.account(lone?.label ?? ""),
-          description: lone?.state === "ready" ? t.ready : t.toConnect,
-        };
-      })}
+      steps={ids.map((id) => ({
+        id,
+        title: stepTitle(id),
+        ...(id === PAGES || id === DONE ? {} : { description: stepDone(id) ? t.ready : t.toDo }),
+      }))}
       current={shown}
       onSelect={go}
     />
@@ -396,14 +422,7 @@ export function SetupFlow({
    * Choix d’un compte : un bouton radio par compte du bon type (son adresse, son état), puis « Connecter un nouveau
    * compte ». Un compte en échec, ou choisi mais pas prêt, a son encart sous le groupe.
    */
-  const cards = (
-    need: Pick<NeedPlan, "key" | "label" | "optional">,
-    list: AccountOption[],
-    selected: AccountOption | undefined,
-    onPick: (option: AccountOption) => void,
-    onNew: () => void,
-    several = false,
-  ) => {
+  const cards = (need: NeedPlan, list: AccountOption[], selected: AccountOption | undefined) => {
     const rows = list.map((option) => {
       const key = keyOf(option);
       const state = accountState(option.instance);
@@ -426,19 +445,19 @@ export function SetupFlow({
       return { option, key, state, failure, name, detail };
     });
     const selectedKey = selected ? keyOf(selected) : null;
-    const chosen = rows.find((row) => row.key === selectedKey);
-    const pending = chosen && !chosen.failure && checking !== chosen.key ? pendingAction(t, chosen.state) : undefined;
+    const picked = rows.find((row) => row.key === selectedKey);
+    const pending = picked && !picked.failure && checking !== picked.key ? pendingAction(t, picked.state) : undefined;
     return (
       <Stack gap="sm">
         <RadioButtonGroup
           label={t.account(need.label)}
-          hideLabel={!several}
+          hideLabel
           isRequired={!need.optional}
           value={selectedKey}
           isDisabled={checking !== undefined}
           onChange={(value) => {
             const row = rows.find((candidate) => candidate.key === value);
-            if (row) onPick(row.option);
+            if (row) void pick(need, row.option);
           }}
         >
           {rows.map((row) => (
@@ -467,11 +486,11 @@ export function SetupFlow({
               )}
             </Alert>
           ))}
-        {chosen && pending ? (
+        {picked && pending ? (
           <Alert
             tone="warning"
-            title={chosen.name}
-            action={{ label: pending.action, onPress: () => onPick(chosen.option) }}
+            title={picked.name}
+            action={{ label: pending.action, onPress: () => void pick(need, picked.option) }}
           >
             {pending.text}
           </Alert>
@@ -480,8 +499,7 @@ export function SetupFlow({
           <Button
             icon={<Plus size={16} aria-hidden="true" />}
             isDisabled={checking !== undefined}
-            aria-label={several ? t.connectNewNamed(need.label) : undefined}
-            onPress={onNew}
+            onPress={() => setSub({ view: "wizard", need: need.key })}
           >
             {t.connectNew}
           </Button>
@@ -492,298 +510,81 @@ export function SetupFlow({
 
   const helpOf = (key: string) => {
     const [owner, id] = key.split("/");
-    return modules.find((module) => module.id === owner)?.clients.find((item) => item.id === id)?.help || undefined;
+    return modules.find((item) => item.id === owner)?.clients.find((item) => item.id === id)?.help || undefined;
   };
 
-  /** L’assistant d’un nouveau compte (ou d’un compte à compléter) pour un besoin de la page. */
-  const wizard = (
-    page: PagePlan | undefined,
-    need: NeedPlan,
-    mode: Extract<Sub, { view: "wizard" }>,
-    back?: () => void,
-  ) => (
-    <AccountWizard
-      key={`${need.key}:${mode.editing ? keyOf(mode.editing) : "nouveau"}:${mode.extra ? "onglet" : ""}`}
-      plan={need}
-      modules={modules}
-      services={services}
-      client={mode.editing?.client ?? ownClient(overview, need.key)}
-      editing={mode.editing?.instance}
-      help={helpOf(need.key)}
-      onSaved={async (client: ClientItem, instance: string) => {
-        if (!page) return;
-        const own = ownClient(overview, need.key);
-        const value = client.simple ? "" : !own || own.id === client.id ? instance : `${client.id}/${instance}`;
-        const option = client.instances.find((item) => item.id === instance);
-        if (mode.extra && option) await addTabFor(page, need, { value, client, instance: option, shared: false });
-        else await assign(need, value);
-      }}
-      onConnected={() => {
-        sticky.current = undefined;
-        notify({ title: t.connected(need.label), tone: "success" });
-        if (page && !mode.extra) afterAccount(page, need);
-        else if (page && mode.extra) setSub({ view: "another", need: need.key });
-        else setSub({ view: "choose" });
-      }}
-      onBack={back}
-    />
-  );
-
-  const intro = (
-    <PageSection title={setup.name}>
-      <Stack>
-        <Text>{setup.welcome || setup.description || t.addsPages(setup.name)}</Text>
-        {flow.pages ? (
-          <>
-            <Text tone="muted">{t.pagesInMenu}</Text>
-            <List
-              label={t.pagesPreview}
-              selectionMode="none"
-              leading="icon"
-              items={sectionChoices(snapshot, setup.module).map(({ section, templates }) => ({
-                id: section.id,
-                title: section.label,
-                subtitle: templates[0]?.description || undefined,
-                visual: sectionVisual(section, 16),
-              }))}
-            />
-          </>
-        ) : null}
-      </Stack>
-    </PageSection>
-  );
-
-  const pagesStep = drafts ? (
-    <PagesChoice drafts={drafts} onChange={setDrafts} disabled={applying} />
-  ) : (
-    <ProgressBar label={t.loadingPages} />
-  );
-
-  /** Enregistre les cartes au menu : retraits, noms, ajouts, chacun comme depuis la fiche du module. */
-  async function applyPages() {
-    if (!drafts || !snapshot) return;
-    const { remove, hide, show, rename, add } = draftChanges(drafts, snapshot);
-    setApplying(true);
-    try {
-      for (const entry of remove) await userPages.remove(entry);
-      // Un refus est déjà signalé et annulé : l’étape reste ouverte.
-      for (const entry of [...hide, ...show])
-        if (!(await applyLayoutChange((current) => setSectionHidden(current, entry, hide.includes(entry))))) return;
-      for (const { entry, label } of rename) await userPages.configure(entry, { label });
-      for (const page of add) await userPages.addPage(page.section, page.tabs, page.label);
-      const fresh = useShell.getState().snapshot;
-      if (fresh && setup) {
-        setDrafts(initialDrafts(fresh, setup.module));
-        const after = flowSteps(setup, fresh, overview);
-        const at = after.ids.indexOf(PAGES);
-        go(after.ids[at + 1] ?? DONE);
-      }
-    } catch (failure) {
-      notify({ title: t.pagesNotSaved, description: errorMessage(failure), tone: "error" });
-    } finally {
-      setApplying(false);
-    }
-  }
-
-  /** Étape d’une page : une question par compte dont elle a besoin. */
-  const pageView = (page: PagePlan) => {
-    if (sub.view === "wizard") {
-      const need = page.needs.find((item) => item.key === sub.need);
-      if (need) {
-        const list = options(need.key);
-        const back =
-          list.length > 0 || sub.editing
-            ? () => setSub(sub.extra ? { view: "extra", need: need.key } : { view: "choose" })
-            : undefined;
-        return (
-          <PageSection
-            title={sub.editing ? t.yourAccount(need.label) : t.connectAccount(need.label)}
-            description={sub.extra ? t.ownTab(page.entry.label) : t.forPage(page.entry.label)}
-          >
-            {wizard(page, need, sub, back)}
-          </PageSection>
-        );
-      }
-    }
-    if (sub.view === "another" || sub.view === "extra") {
-      const need = page.needs.find((item) => item.key === sub.need);
-      if (need && sub.view === "another")
-        return (
-          <PageSection title={t.another(need.label)} description={t.anotherHint(page.entry.label)}>
-            <Row>
-              <Button onPress={() => setSub({ view: "extra", need: need.key })}>{t.addTab}</Button>
-            </Row>
-          </PageSection>
-        );
-      if (need) {
-        const used = new Set(need.tabs.map((tab) => tab.accounts?.[need.need]).filter(Boolean));
-        const first = currentOption(need, options(need.key));
-        const list = options(need.key).filter((option) => !used.has(option.value) && option.value !== first?.value);
-        const stuck = `${shown}|${need.key}|onglet`;
-        if (list.length === 0 || sticky.current === stuck) {
-          sticky.current = stuck;
-          return wizardScreen(page, need);
-        }
-        return (
-          <PageSection title={t.whichOther(need.label)} description={t.ownTab(page.entry.label)}>
-            {cards(
-              need,
-              list,
-              undefined,
-              (option) => void pick(page, need, option, true),
-              () => setSub({ view: "wizard", need: need.key, extra: true }),
-            )}
-          </PageSection>
-        );
-      }
-    }
-    const several = page.needs.length > 1;
-    const [only] = page.needs;
-    // Aucun compte du bon type dans l’espace : l’assistant s’ouvre tout de suite.
-    const stuck = only ? `${shown}|${only.key}|` : undefined;
-    if (!several && only && (options(only.key).length === 0 || sticky.current === stuck)) {
-      sticky.current = stuck;
-      return wizardScreen(page, only);
-    }
-    const others = page.entry.pages.filter((tab) =>
-      page.needs.some((need) => tab.accounts?.[need.need] && !primaryTabs(need).includes(tab)),
-    );
-    return (
-      <PageSection
-        title={several || !only ? t.whichAccounts(page.entry.label) : t.whichAccount(only.label, page.entry.label)}
-        description={t.chooseHint}
-      >
-        <Stack gap="lg">
-          {page.needs.map((need) => {
-            const list = options(need.key);
-            return (
-              <Fragment key={need.key}>
-                {cards(
-                  need,
-                  list,
-                  currentOption(need, list),
-                  (option) => void pick(page, need, option),
-                  () => setSub({ view: "wizard", need: need.key }),
-                  several,
-                )}
-              </Fragment>
-            );
-          })}
-          {others.length > 0 ? (
-            <Text size="meta" tone="muted">
-              {t.otherTabs(others.map((tab) => tab.title).join(", "))}
-            </Text>
-          ) : null}
-        </Stack>
-      </PageSection>
-    );
-  };
-
-  function wizardScreen(page: PagePlan, need: NeedPlan) {
-    const extra = sub.view === "extra";
-    return (
-      <PageSection
-        title={extra ? t.connectAnother(need.label) : t.connectYours(need.label)}
-        description={extra ? t.ownTab(page.entry.label) : t.forPage(page.entry.label)}
-      >
-        {wizard(
-          page,
-          need,
-          { view: "wizard", need: need.key, extra },
-          extra ? () => setSub({ view: "choose" }) : undefined,
-        )}
-      </PageSection>
-    );
-  }
-
-  /** Un compte dont aucune page n’a besoin : seulement le choisir ou le connecter, et le vérifier. */
-  const orphanView = (key: string, label: string) => {
-    const need: NeedPlan = {
-      key,
-      module: key.split("/")[0] ?? "",
-      need: key.split("/")[1] ?? key,
-      label,
-      optional: false,
-      tabs: [],
-      followed: false,
-    };
-    const list = options(key);
-    const stuck = `${shown}|${key}|`;
-    if (list.length === 0) sticky.current = stuck;
-    const purpose = t.purpose(setup.name);
-    if (sub.view === "wizard" || sticky.current === stuck)
+  /** Étape d’un compte : le choisir (ou en connecter un nouveau), et le tester. */
+  const accountView = (need: NeedPlan) => {
+    const list = options(need.key);
+    const purpose =
+      need.module === setup.module
+        ? helpOf(need.key) || t.purpose(setup.name)
+        : t.dependencyPurpose(modules.find((item) => item.id === need.module)?.name ?? need.module, setup.name);
+    if (view.view === "wizard") {
+      const editing = view.editing;
       return (
-        <PageSection title={t.connectYours(label)} description={purpose}>
-          {wizard(
-            undefined,
-            need,
-            sub.view === "wizard" ? sub : { view: "wizard", need: key },
-            list.length > 0 ? () => setSub({ view: "choose" }) : undefined,
-          )}
+        <PageSection title={editing ? t.yourAccount(need.label) : t.connectYours(need.label)} description={purpose}>
+          <AccountWizard
+            key={`${need.key}:${editing ? keyOf(editing) : "nouveau"}`}
+            plan={need}
+            modules={modules}
+            services={services}
+            client={editing?.client ?? ownClient(overview, need.key)}
+            editing={editing?.instance}
+            help={helpOf(need.key)}
+            onSaved={async (client: ClientItem, instance: string) => {
+              // L’assistant ouvert de lui-même (aucun compte encore) reste ouvert : un test raté s’y corrige.
+              if (sub.view === "choose") setSub({ view: "wizard", need: need.key });
+              const own = ownClient(overview, need.key);
+              const value = client.simple ? "" : !own || own.id === client.id ? instance : `${client.id}/${instance}`;
+              await assign(need, value);
+            }}
+            onConnected={() => {
+              notify({ title: t.connected(need.label), tone: "success" });
+              setSub({ view: "choose" });
+            }}
+            onBack={list.length > 0 || editing ? () => setSub({ view: "choose" }) : undefined}
+          />
         </PageSection>
       );
+    }
     return (
-      <PageSection title={t.whichToUse(label)} description={purpose}>
-        {cards(
-          need,
-          list,
-          list.find((option) => !option.shared && option.instance.default),
-          (option) => void pick(undefined, undefined, option),
-          () => setSub({ view: "wizard", need: key }),
-        )}
+      <PageSection title={t.whichToUse(need.label)} description={purpose}>
+        {cards(need, list, currentOption(need, list, chosen[need.key]))}
       </PageSection>
     );
   };
 
-  const entries = entriesOf(snapshot, setup.module);
-  const inMenu = entries.filter((entry) => !entry.hidden);
-  const offMenu = entries.filter((entry) => entry.hidden);
-  const open = plans.filter((candidate) => !pageDone(candidate, snapshot, overview));
-  const done = (
-    <PageSection
-      title={open.length === 0 ? t.allReady : t.almostReady}
-      description={inMenu.length === 0 ? t.noPageAdded(setup.name) : t.menuHere}
-    >
-      <Stack>
-        {open.length > 0 ? (
-          <Alert tone="warning" title={t.oneLeft}>
-            {t.leftBefore}
-            {open.map((candidate, position) => (
-              <Fragment key={candidate.entry.id}>
-                {position > 0 ? ", " : ""}
-                <Link onPress={() => go(pageStep(candidate.entry.id))}>{candidate.entry.label}</Link>
-              </Fragment>
-            ))}
-            {t.leftAfter}
-          </Alert>
-        ) : null}
-        {givenSkill ? <Text>{t.skillGiven(setup.name, givenSkill)}</Text> : null}
-        {inMenu.length > 0 ? (
-          <MenuPreview snapshot={snapshot} highlighted={new Set(inMenu.map((entry) => entry.id))} />
-        ) : null}
-        {offMenu.length > 0 ? (
-          <Text>{t.offMenuPages(offMenu.map((entry) => entry.label).join(", "), paletteKeys)}</Text>
-        ) : null}
-      </Stack>
-    </PageSection>
-  );
-
   // Pied de l’étape : un seul bouton principal.
-  const pageReady = plan ? pageDone(plan, snapshot, overview) : false;
+  const entries = entriesOf(snapshot, setup.module);
   const firstEntry = entries.find((entry) => !entry.hidden) ?? entries[0];
-  let action: React.ReactNode;
-  if (shown === INTRO) {
-    action = (
-      <Button variant="primary" onPress={next}>
-        {t.start}
-      </Button>
-    );
+  const skillsToInstall = missingSkills.filter((name) => skillSources.sources.has(name) || !skillSources.loading);
+  let action: ReactNode;
+  if (shown === SKILLS) {
+    action =
+      missingSkills.length === 0 ? (
+        <Button variant="primary" onPress={next}>
+          {t.continue}
+        </Button>
+      ) : (
+        <>
+          <Button isDisabled={installingSkills} onPress={next}>
+            {t.skip}
+          </Button>
+          <Button
+            variant="primary"
+            isPending={installingSkills}
+            isDisabled={skillsToInstall.length === 0}
+            onPress={() => void installMissingSkills()}
+          >
+            {t.installSkills(missingSkills.length)}
+          </Button>
+        </>
+      );
   } else if (shown === PAGES) {
-    // Une page laissée hors du menu reste ouvrable : le module n’est pas « sans page ».
-    const chosen = drafts?.filter((draft) => draft.checked || draft.section.hiddenByDefault).length ?? 0;
     action = (
       <Button variant="primary" isPending={applying} onPress={() => void applyPages()}>
-        {chosen === 0 ? t.continueWithout : t.continue}
+        {t.continue}
       </Button>
     );
   } else if (shown === DONE) {
@@ -791,7 +592,7 @@ export function SetupFlow({
       <>
         <Button onPress={onClose}>{t.close}</Button>
         <Button variant="primary" onPress={() => onOpenSection(firstEntry.id)}>
-          {t.open(firstEntry.label)}
+          {t.open(setup.name)}
         </Button>
       </>
     ) : (
@@ -799,201 +600,92 @@ export function SetupFlow({
         {t.finish}
       </Button>
     );
-  } else if (plan && sub.view === "another") {
+  } else if (plan && view.view === "wizard") {
+    // L’assistant d’un compte a ses propres boutons ; le pied permet seulement de passer l’étape.
     action = (
-      <Button variant="primary" onPress={next}>
-        {t.thatsAll}
+      <Button onPress={next} isDisabled={checking !== undefined}>
+        {plan.optional ? t.skipOptional : t.skip}
       </Button>
     );
-  } else if ((plan || orphan) && sub.view !== "choose") {
-    // L’assistant d’un compte a ses propres boutons.
-    action = null;
   } else {
-    const ready = plan ? pageReady : orphan ? orphan.state === "ready" : model ? model.state === "ready" : true;
+    const ready = plan ? needDone(plan, options(plan.key), chosen[plan.key]) : settingsDone(flow);
     action = (
-      <Button
-        variant={ready ? "primary" : "secondary"}
-        onPress={() => {
-          const main = plan ? mainNeed(plan) : undefined;
-          // Le premier compte de la page est là : avant de passer, une autre question.
-          if (
-            plan &&
-            main &&
-            ready &&
-            !asked.current.has(plan.entry.id) &&
-            !ownClient(overview, main.key)?.simple &&
-            needDone(main, options(main.key))
-          ) {
-            asked.current.add(plan.entry.id);
-            setSub({ view: "another", need: main.key });
-          } else next();
-        }}
-      >
-        {ready ? t.continue : t.skip}
+      <Button variant={ready ? "primary" : "secondary"} onPress={next}>
+        {ready ? t.continue : plan?.optional ? t.skipOptional : t.skip}
       </Button>
     );
   }
 
+  let body: ReactNode = null;
+  if (shown === SKILLS)
+    body = (
+      <SkillsStep
+        moduleName={setup.name}
+        steps={flow.skills}
+        sources={skillSources.sources}
+        loading={skillSources.loading}
+        failure={skillSources.failure}
+        error={skillError}
+        onOpenSkills={() => {
+          onClose();
+          openModules({ tab: "skills" });
+        }}
+      />
+    );
+  else if (plan) body = accountView(plan);
+  else if (shown === SETTINGS)
+    body = (
+      <SettingsStep
+        module={setup.module}
+        moduleName={setup.name}
+        models={flow.models}
+        tools={flow.tools}
+        onSetupChanged={onSetupChanged}
+      />
+    );
+  else if (shown === PAGES)
+    body = drafts ? (
+      <PagesStep
+        snapshot={snapshot}
+        drafts={drafts}
+        places={places}
+        disabled={applying}
+        onDrafts={setDrafts}
+        onPlaces={setPlaces}
+      />
+    ) : (
+      <ProgressBar label={t.loadingPages} />
+    );
+  else if (shown === DONE)
+    body = (
+      <SummaryStep
+        setup={setup}
+        flow={flow}
+        snapshot={snapshot}
+        overview={overview}
+        chosen={chosen}
+        grants={grants}
+        grantFailure={grantFailure}
+        givenSkill={givenSkill}
+        onRetryGrant={() => setGrantRun((run) => run + 1)}
+        onGo={go}
+      />
+    );
+
   return frame(
     <Stack gap="lg">
       {stepper}
-      {shown === INTRO ? (
-        intro
-      ) : shown === PAGES ? (
-        pagesStep
-      ) : shown === DONE ? (
-        done
-      ) : plan ? (
-        pageView(plan)
-      ) : orphan ? (
-        orphanView(orphan.key, orphan.label)
-      ) : model ? (
-        <AiNeedStep step={model} moduleName={setup.name} onChanged={onSetupChanged} />
-      ) : null}
+      {body}
     </Stack>,
     <>
-      <Button variant="subtle" onPress={onClose}>
-        {t.later}
-      </Button>
-      {action !== null && index > 0 && !(plan && sub.view !== "choose") ? (
-        <Button onPress={previous}>{t.previous}</Button>
-      ) : null}
+      {shown === DONE ? null : (
+        <Button variant="subtle" onPress={onClose}>
+          {t.later}
+        </Button>
+      )}
+      {index > 0 ? <Button onPress={previous}>{t.previous}</Button> : null}
       {action}
     </>,
-    description,
-  );
-}
-
-/** Icône d’une page du menu, pour un aperçu. */
-function sectionVisual(section: { icon?: string | null; iconUrl?: string | null }, size: number) {
-  return section.icon || section.iconUrl ? <SectionIcon section={section} size={size} /> : <Boxes size={size} />;
-}
-
-/** « Quelles pages voulez-vous ? » : une case par page, puis leurs noms, à changer ou à doubler. */
-function PagesChoice({
-  drafts,
-  onChange,
-  disabled,
-}: {
-  drafts: PageDraft[];
-  onChange: (drafts: PageDraft[]) => void;
-  disabled: boolean;
-}) {
-  const [renaming, setRenaming] = useState<string>();
-  const t = useT().setup.flow;
-  const paletteKeys = useShortcutLabel("palette");
-  const update = (key: string, change: Partial<PageDraft>) =>
-    onChange(drafts.map((draft) => (draft.key === key ? { ...draft, ...change } : draft)));
-  /** Une page de plus pour le même modèle, cochée, avec un nom libre (« Jira 2 »). */
-  const addCopy = (model: PageDraft) => {
-    const own = drafts.filter((draft) => draft.section.id === model.section.id);
-    const after = drafts.indexOf(own.at(-1) ?? model) + 1;
-    onChange([
-      ...drafts.slice(0, after),
-      {
-        key: `${model.section.id}#${drafts.length}`,
-        section: model.section,
-        templates: model.templates,
-        label: own.some((draft) => draft.checked || draft.entry)
-          ? nextLabel(
-              model.section.label,
-              drafts.map((draft) => draft.label),
-            )
-          : model.section.label,
-        checked: true,
-      },
-      ...drafts.slice(after),
-    ]);
-  };
-  const kept = drafts.filter((draft) => draft.checked);
-  return (
-    <Stack gap="lg">
-      <PageSection title={t.pagesQuestion} description={t.pagesQuestionHint}>
-        <CheckboxGroup
-          label={t.proposed}
-          hideLabel
-          isDisabled={disabled}
-          value={kept.map((draft) => draft.key)}
-          onChange={(keys) => onChange(drafts.map((draft) => ({ ...draft, checked: keys.includes(draft.key) })))}
-        >
-          {drafts.map((draft) => {
-            const description = [
-              draft.templates[0]?.description,
-              draft.templates.length > 1 ? t.tabs(draft.templates.map((item) => item.title).join(", ")) : "",
-              draft.section.hiddenByDefault ? t.offMenuHint(paletteKeys) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <Checkbox key={draft.key} value={draft.key} description={description || undefined}>
-                {draft.label || draft.section.label}
-              </Checkbox>
-            );
-          })}
-        </CheckboxGroup>
-      </PageSection>
-      {kept.length > 0 ? (
-        <PageSection title={t.names} description={t.namesHint}>
-          <Stack gap="sm">
-            {kept.map((draft) => (
-              <Row key={draft.key} wrap>
-                <InlineEdit
-                  label={t.pageName(draft.section.label)}
-                  value={draft.label}
-                  isRequired
-                  isDisabled={disabled}
-                  isEditing={renaming === draft.key}
-                  onEditingChange={(editing) => setRenaming(editing ? draft.key : undefined)}
-                  onSave={(label) => update(draft.key, { label })}
-                />
-                <Button
-                  size="sm"
-                  variant="subtle"
-                  isDisabled={disabled}
-                  aria-label={t.renamePage(draft.label)}
-                  onPress={() => setRenaming(draft.key)}
-                >
-                  {t.rename}
-                </Button>
-                {kept.filter((other) => other.section.id === draft.section.id).at(-1)?.key === draft.key ? (
-                  <Button
-                    size="sm"
-                    icon={<Plus size={14} aria-hidden="true" />}
-                    isDisabled={disabled}
-                    aria-label={t.anotherPage(draft.section.label)}
-                    onPress={() => addCopy(draft)}
-                  >
-                    {t.anotherShort}
-                  </Button>
-                ) : null}
-              </Row>
-            ))}
-          </Stack>
-        </PageSection>
-      ) : null}
-    </Stack>
-  );
-}
-
-/** Le menu de gauche tel qu’il sera, les pages du module marquées « Nouveau », avec leurs onglets. */
-function MenuPreview({ snapshot, highlighted }: { snapshot: Snapshot; highlighted: Set<string> }) {
-  const t = useT().setup.flow;
-  const visible = snapshot.sections.filter((section) => !section.hidden);
-  return (
-    <List
-      label={t.menuPreview}
-      selectionMode="none"
-      leading="icon"
-      items={visible.map((section) => {
-        const mine = highlighted.has(section.id);
-        return {
-          id: section.id,
-          title: section.label,
-          subtitle: mine && section.pages.length > 1 ? section.pages.map((page) => page.title).join(", ") : undefined,
-          status: mine ? { label: t.new, tone: "info" as const } : undefined,
-          visual: sectionVisual(section, 16),
-        };
-      })}
-    />
+    t.stepOf(index + 1, ids.length),
   );
 }

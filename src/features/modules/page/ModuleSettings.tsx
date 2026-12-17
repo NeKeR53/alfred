@@ -157,7 +157,7 @@ function useModuleSetupSection(moduleId: string): SettingsSection {
         label: ready ? m.reconfigure : next ? m.configureNext(next) : m.configureModule,
         icon: ready ? <RotateCcw {...icon} /> : <Play {...icon} />,
         primary: !ready,
-        onPress: () => (ready ? openOnboarding(moduleId, "intro") : openOnboarding(moduleId, "resume", step?.key)),
+        onPress: () => (ready ? openOnboarding(moduleId, "first") : openOnboarding(moduleId, "resume", step?.key)),
       },
     ],
   };

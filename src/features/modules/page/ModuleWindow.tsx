@@ -9,7 +9,7 @@ import { Modal, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { CatalogEntry } from "../store";
 import { shortList } from "./InstalledTab";
-import { cannotInstall } from "./installToggle";
+import { cannotInstall } from "./installActions";
 
 /** La fenêtre d’un module proposé. */
 export function ModuleWindow({

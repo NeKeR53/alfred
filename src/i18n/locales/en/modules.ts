@@ -81,6 +81,7 @@ export const modules: typeof reference = {
   creator: {
     list: {
       title: "Modules",
+      actions: "Actions",
       search: "modules",
       name: "Name",
       version: "Version",
@@ -89,6 +90,7 @@ export const modules: typeof reference = {
       installed: "Installed",
       install: (name: string) => `Install ${name}`,
       uninstall: (name: string) => `Uninstall ${name}`,
+      onboarding: (name: string) => `Start the setup of ${name}`,
       installButton: "Install",
       states: {
         upToDate: "Up to date",
@@ -442,15 +444,7 @@ export const modules: typeof reference = {
     data: "Data saved by this module",
     keepData: "Keep the data (it will be used again if the module comes back)",
     deleteData: "Delete the data (permanent)",
-    installTitle: (name: string, version: string) => `Import ${name} v${version}`,
-    install: "Import",
-    installHint: (marketplace: string) =>
-      `From the marketplace ${marketplace}, into this workspace. The module arrives read-only and will receive updates from this marketplace; to adapt it, choose “Edit in place…” in its card.`,
-    withSkill: (skill: string) =>
-      `Depends on the skill ${skill}, which does not ship with the module. Without it, the module does not work: install it in Plugins → Skills.`,
     accesses: "Requested access",
-    clientToLink: "A requested client must be linked to a workspace client before it can be used.",
-    noAccess: "This module asks for no access.",
     publishedUnread: (error: string) => `The last published version could not be read: ${error}`,
     publishedLoading: "Looking for the last published version…",
     publishedLast: (version: string) => `Last published version: ${version}. The new one must be higher.`,
@@ -575,8 +569,6 @@ export const modules: typeof reference = {
     window: {
       own: "Made here: already in the workspace",
       modules: (name: string) => `Modules of ${name}`,
-      install: (name: string) => `Install ${name}`,
-      uninstall: (name: string) => `Uninstall ${name}`,
       policy: (policy: string) => `Updates: ${policy}`,
       synced: (date: string) => `synced on ${date}`,
       skillsHint: "Its skills are installed from the Skills tab",

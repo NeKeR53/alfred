@@ -99,7 +99,7 @@ export function useModuleMenu(): ModuleMenu {
       ...(summary && canPublish(module) && main?.id !== "publish"
         ? [{ id: "publish", label: m.publish, onPress: () => setOpened({ kind: "publish", module: summary }) }]
         : []),
-      { id: "configure", label: m.configure, onPress: () => openOnboarding(module.module, "intro") },
+      { id: "configure", label: m.configure, onPress: () => openOnboarding(module.module, "first") },
       ...(imported && update?.rollback
         ? [
             {

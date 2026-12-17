@@ -226,7 +226,7 @@ it("tout est prêt : « Reconfigurer » reprend le parcours du début", async ()
   expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText(/Configurer/)).not.toBeInTheDocument());
   await pressSectionAction(user, document.body, "Reconfigurer");
-  expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "intro" });
+  expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "first" });
 });
 
 it("un module sans fonctionnalité d’IA n’en montre pas la section", async () => {

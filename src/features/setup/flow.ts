@@ -1,13 +1,17 @@
 /**
- * Logique du parcours de configuration d’un module, sans écran : de la page vers le compte. Chaque page du menu qui
- * vient du module devient une étape quand ses onglets ont besoin d’un compte ; chaque besoin y est une question
- * (« À quel compte Prefect se connecter pour « Prefect » ? »). Tout se lit dans l’état réel (menu, comptes, tests) :
- * le parcours reprend toujours à la première étape incomplète.
+ * Logique du parcours de configuration d’un module, sans écran : skills requis, comptes, autres réglages, pages, puis
+ * le récapitulatif. Tout se lit dans l’état réel (skills de l’espace, menu, comptes, tests) : le parcours reprend
+ * toujours à la première étape incomplète.
  */
 import type { PageTemplate, ResolvedPage, ResolvedSection, SectionTemplate, Snapshot } from "../../lib/types";
+import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import type { ClientInstanceItem, ClientItem, ClientsOverview } from "../clients/api";
 import { templateOfPage, templateOfSection, userPagesOf } from "../modules/menuApi";
-import type { ModuleSetup } from "./api";
+import type { ModuleCli } from "../modules/store";
+import type { AiSetupStep, ModuleSetup, SetupStep, SkillSetupStep } from "./api";
+
+/** Entrée des Réglages dans le menu : jamais une place où ranger une page. */
+const SETTINGS_ENTRY = SETTINGS_SECTION;
 
 /** Clé `module/besoin` d’un besoin (`jira`, ou `autre-module/jira` pour une dépendance). */
 export const needKey = (module: string, need: string) => (need.includes("/") ? need : `${module}/${need}`);
@@ -43,25 +47,23 @@ export function accountState(instance: ClientInstanceItem): AccountState {
   }
 }
 
-/** Un besoin d’une page : ses onglets qui en ont besoin, et le compte qu’ils utilisent aujourd’hui. */
+/**
+ * Un besoin du module : les onglets de ses pages qui en ont besoin, et le compte qu’ils utilisent aujourd’hui. Sans
+ * page encore, `tabs` est vide : le compte choisi ira aux pages ajoutées ensuite.
+ */
 export interface NeedPlan {
   /** `module/besoin`. */
   key: string;
-  /** Module du modèle de l’onglet, et besoin tel qu’il l’écrit (`jira`, `atlassian/jira`). */
+  /** Module qui déclare le besoin, et besoin tel que l’écrivent les onglets (`jira`, `atlassian/jira`). */
   module: string;
   need: string;
   /** Nom du compte, tel que l’utilisateur le connaît : « Jira », « Prefect ». */
   label: string;
   optional: boolean;
-  /** Onglets de la page qui ont besoin de ce compte. */
+  /** Onglets des pages du module qui ont besoin de ce compte. */
   tabs: ResolvedPage[];
-  /** Un onglet de la page montre un compte par onglet (Prefect) : sans compte choisi, il attend. */
+  /** Un onglet montre un compte par onglet (Prefect) : sans compte choisi, il attend. */
   followed: boolean;
-}
-
-export interface PagePlan {
-  entry: ResolvedSection;
-  needs: NeedPlan[];
 }
 
 /** Modèle d’un onglet de la page. */
@@ -74,34 +76,28 @@ export function entriesOf(snapshot: Snapshot, module: string): ResolvedSection[]
   return userPagesOf(snapshot, module);
 }
 
-/** Les besoins d’une page, onglet par onglet, regroupés : une question par besoin. */
-export function planOf(snapshot: Snapshot, entry: ResolvedSection, setup: ModuleSetup, overview?: ClientsOverview) {
-  const needs = new Map<string, NeedPlan>();
-  for (const page of entry.pages) {
+/** Le besoin d’une étape « compte », avec les onglets des pages du module qui s’en servent. */
+export function needPlan(snapshot: Snapshot, setup: ModuleSetup, step: SetupStep): NeedPlan {
+  const tabs: ResolvedPage[] = [];
+  let written: string | undefined;
+  let followed = false;
+  for (const page of entriesOf(snapshot, setup.module).flatMap((entry) => entry.pages)) {
     const template = templateOfTab(snapshot, page);
-    if (!template) continue;
-    for (const need of template.needs) {
-      const key = needKey(template.module, need);
-      const step = setup.steps.find((candidate) => candidate.key === key);
-      const known = needs.get(key);
-      const followed = page.perInstance === need || template.perInstance === need;
-      if (known) {
-        known.tabs.push(page);
-        known.followed ||= followed;
-        continue;
-      }
-      needs.set(key, {
-        key,
-        module: template.module,
-        need,
-        label: step?.label ?? overview?.needs.find((candidate) => candidate.key === key)?.label ?? need,
-        optional: step?.optional ?? false,
-        tabs: [page],
-        followed,
-      });
-    }
+    const need = template?.needs.find((candidate) => needKey(template.module, candidate) === step.key);
+    if (!template || !need) continue;
+    tabs.push(page);
+    written ??= need;
+    followed ||= page.perInstance === need || template.perInstance === need;
   }
-  return { entry, needs: [...needs.values()] } satisfies PagePlan;
+  return {
+    key: step.key,
+    module: step.module,
+    need: written ?? (step.module === setup.module ? step.need : step.key),
+    label: step.label,
+    optional: step.optional,
+    tabs,
+    followed,
+  };
 }
 
 /** Service qui répond au besoin aujourd’hui (le sien), s’il existe. */
@@ -132,31 +128,31 @@ export function optionsOf(snapshot: Snapshot, overview: ClientsOverview | undefi
 }
 
 /**
- * Compte qu’utilisent aujourd’hui les onglets d’un besoin : celui choisi sur le premier onglet, sinon, pour un
- * onglet qui ne suit pas de compte, le compte par défaut de son service.
+ * Compte qu’utilise le besoin : celui choisi sur le premier onglet ; sinon celui choisi pendant le parcours
+ * (`chosen`) ; sinon, quand aucun onglet n’attend un compte à lui, le compte par défaut de son service.
  */
-export function currentOption(plan: NeedPlan, options: AccountOption[]): AccountOption | undefined {
-  const chosen = plan.tabs.map((tab) => tab.accounts?.[plan.need]).find(Boolean);
-  if (chosen) return options.find((option) => option.value === chosen);
-  if (plan.followed) return undefined;
+export function currentOption(plan: NeedPlan, options: AccountOption[], chosen?: string): AccountOption | undefined {
+  const fromTab = plan.tabs.map((tab) => tab.accounts?.[plan.need]).find(Boolean);
+  if (fromTab) return options.find((option) => option.value === fromTab);
+  if (chosen !== undefined) {
+    const picked = options.find((option) => option.value === chosen);
+    if (picked) return picked;
+  }
+  if (plan.followed && plan.tabs.length > 0) return undefined;
   return (
     options.find((option) => !option.shared && option.instance.default) ?? options.find((option) => !option.shared)
   );
 }
 
 /** Un besoin est réglé quand son compte est prêt et que son dernier test a réussi. */
-export function needDone(plan: NeedPlan, options: AccountOption[]): boolean {
-  const current = currentOption(plan, options);
+export function needDone(plan: NeedPlan, options: AccountOption[], chosen?: string): boolean {
+  const current = currentOption(plan, options, chosen);
   return current !== undefined && accountState(current.instance) === "ready";
 }
 
-export function pageDone(plan: PagePlan, snapshot: Snapshot, overview: ClientsOverview | undefined): boolean {
-  return plan.needs.every((need) => need.optional || needDone(need, optionsOf(snapshot, overview, need.key)));
-}
-
 /**
- * Onglets dont on change le compte quand on en choisit un pour la page : ceux qui n’en ont pas encore, et ceux qui
- * ont le même que le premier. Un onglet ajouté pour un autre compte garde le sien.
+ * Onglets dont on change le compte quand on en choisit un : ceux qui n’en ont pas encore, et ceux qui ont le même que
+ * le premier. Un onglet ajouté pour un autre compte garde le sien.
  */
 export function primaryTabs(plan: NeedPlan): ResolvedPage[] {
   const first = plan.tabs.map((tab) => tab.accounts?.[plan.need]).find(Boolean);
@@ -164,11 +160,6 @@ export function primaryTabs(plan: NeedPlan): ResolvedPage[] {
     const value = tab.accounts?.[plan.need];
     return !value || value === first;
   });
-}
-
-/** Besoin dont un second compte ferait un second onglet : celui que la page suit, sinon le premier. */
-export function mainNeed(plan: PagePlan): NeedPlan | undefined {
-  return plan.needs.find((need) => need.followed) ?? plan.needs[0];
 }
 
 /** Modèles de pages proposés par le module : une carte par section qui a au moins un modèle. */
@@ -245,10 +236,109 @@ export function draftChanges(drafts: PageDraft[], snapshot: Snapshot) {
   return { remove, hide, show, rename, add };
 }
 
-/** Nom libre pour une autre page du même modèle : « Prefect 2 », « Prefect 3 »… */
-export function nextLabel(base: string, taken: string[]): string {
-  for (let index = 2; ; index += 1) {
-    const label = `${base} ${index}`;
-    if (!taken.includes(label)) return label;
-  }
+/** Emplacement « en haut du menu » : aucune page avant (jamais l’identifiant d’une page, qui contient « / »). */
+export const TOP = "^";
+
+/** Section visible juste avant `entry` dans le menu, ou `TOP` ; sans `entry` (page à ajouter), la dernière visible. */
+export function placeOf(snapshot: Snapshot, entry?: string): string {
+  const visible = snapshot.sections.filter((section) => !section.hidden && section.id !== SETTINGS_ENTRY);
+  if (!entry) return visible.at(-1)?.id ?? TOP;
+  const index = visible.findIndex((section) => section.id === entry);
+  if (index < 0) return visible.at(-1)?.id ?? TOP;
+  return index === 0 ? TOP : (visible[index - 1]?.id ?? TOP);
+}
+
+/** Pages du menu après lesquelles en placer une autre : les pages visibles, sauf elle-même. */
+export function placeAnchors(snapshot: Snapshot, entry?: string): ResolvedSection[] {
+  return snapshot.sections.filter(
+    (section) => !section.hidden && section.id !== entry && section.id !== SETTINGS_ENTRY,
+  );
+}
+
+/** Ordre du menu avec `moved` placée juste après `after` (`TOP` : en tête). */
+export function placedOrder(order: string[], moved: string, after: string): string[] {
+  const rest = order.filter((id) => id !== moved);
+  const at = after === TOP ? 0 : rest.indexOf(after) + 1;
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+}
+
+/** Identifiant des étapes du parcours. */
+export const SKILLS = "skills";
+export const SETTINGS = "reglages";
+export const PAGES = "pages";
+export const DONE = "fin";
+export const accountStep = (key: string) => `compte:${key}`;
+
+/** Les étapes du parcours, dans l’ordre : chacune seulement si le module en a besoin. */
+export interface FlowSteps {
+  ids: string[];
+  skills: SkillSetupStep[];
+  needs: SetupStep[];
+  models: AiSetupStep[];
+  tools: ModuleCli[];
+  pages: boolean;
+}
+
+/**
+ * Skills requis, puis un compte par besoin (le module, puis ses dépendances), puis les autres réglages (modèle d’IA à
+ * choisir, outil du poste), puis les pages, puis le récapitulatif. `tools` : outils en ligne de commande du module,
+ * une fois lus (absents tant qu’ils ne le sont pas).
+ */
+export function flowSteps(setup: ModuleSetup, snapshot: Snapshot, tools: ModuleCli[] = []): FlowSteps {
+  const skills = setup.skillSteps ?? [];
+  const needs = setup.steps;
+  // Un modèle d’IA a sa place s’il ne tourne pas, si le module recommande un modèle (l’utilisateur voit où partent ses
+  // données et peut le remplacer), ou si l’utilisateur a déjà fait un choix pour ce module (il le retrouve). Couvert
+  // par le service IA d’Alfred ou le modèle installé, sans recommandation : rien à demander.
+  const models = (setup.aiSteps ?? []).filter(
+    (step) => step.state !== "ready" || step.choice.mode !== "auto" || step.via === "recommended",
+  );
+  const pages = sectionChoices(snapshot, setup.module).length > 0;
+  return {
+    skills,
+    needs,
+    models,
+    tools,
+    pages,
+    ids: [
+      ...(skills.length > 0 ? [SKILLS] : []),
+      ...needs.map((step) => accountStep(step.key)),
+      ...(models.length > 0 || tools.length > 0 ? [SETTINGS] : []),
+      ...(pages ? [PAGES] : []),
+      DONE,
+    ],
+  };
+}
+
+/** Les autres réglages sont faits : modèles non facultatifs prêts, outils trouvés dans la bonne version. */
+export function settingsDone(flow: Pick<FlowSteps, "models" | "tools">): boolean {
+  return (
+    flow.models.every((step) => step.optional || step.state === "ready") &&
+    flow.tools.every((tool) => tool.state === "ok")
+  );
+}
+
+/**
+ * Étape de la reprise : la première qui n’est pas faite (skill manquant, compte non facultatif pas prêt, réglage à
+ * faire), sinon le récapitulatif. Les pages, déjà au menu après l’installation, ne retiennent pas la reprise. `need` :
+ * l’étape d’un compte précis (celui qui manque à une page).
+ */
+export function resumeStep(
+  flow: FlowSteps,
+  setup: ModuleSetup,
+  snapshot: Snapshot,
+  overview: ClientsOverview | undefined,
+  chosen: Record<string, string> = {},
+  need?: string,
+): string {
+  if (need && flow.needs.some((step) => step.key === need)) return accountStep(need);
+  if (flow.skills.some((step) => step.state !== "ready")) return SKILLS;
+  const open = flow.needs.find(
+    (step) =>
+      !step.optional &&
+      !needDone(needPlan(snapshot, setup, step), optionsOf(snapshot, overview, step.key), chosen[step.key]),
+  );
+  if (open) return accountStep(open.key);
+  if (!settingsDone(flow)) return SETTINGS;
+  return DONE;
 }

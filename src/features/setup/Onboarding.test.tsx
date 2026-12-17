@@ -17,10 +17,15 @@ import type {
 import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
+import { PluginsRubric } from "../modules/page/PluginsSettings";
 import { renderWithSocle } from "../modules/settingsHarness";
+import { useModules } from "../modules/store";
+import { useApm } from "../skills/apm";
+import { type SkillsList, useSkills } from "../skills/store";
 import type { VaultEntry } from "../vault/api";
 import type { ModuleSetup, SetupStep } from "./api";
-import { closeOnboarding, OnboardingHost, openOnboarding } from "./Onboarding";
+import { useInstall } from "./install";
+import { closeOnboarding, OnboardingHost, type OnboardingStart, openOnboarding } from "./Onboarding";
 
 /**
  * Parcours de configuration d’un module, de la page vers le compte, contre un faux backend qui tient le menu
@@ -51,6 +56,14 @@ let tests: Record<string, { ok: boolean; message: string }>;
 let nextTest: Array<"ok" | "refused" | "unreachable">;
 let compatible: Record<string, string[]>;
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
+/** Skills de l’espace (installés par APM) ; un skill installé depuis l’onboarding s’y ajoute. */
+let installedSkills: string[];
+/** Ce que proposent les marketplaces de skills. */
+let skillMarkets: Array<{
+  name: string;
+  url: string;
+  plugins: Array<{ name: string; skills: string[]; install: string }>;
+}>;
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 const _emit = (name: string) => {
   for (const handler of listeners.get(name) ?? []) handler({});
@@ -179,14 +192,22 @@ function setupOf(module: ModuleSummary): ModuleSetup {
       state,
     };
   });
+  const skillSteps = ((module as { skills?: string[] }).skills ?? []).map((skill) => ({
+    key: `${module.id}/skill:${skill}`,
+    module: module.id,
+    moduleName: module.name,
+    skill,
+    state: installedSkills.includes(skill) ? ("ready" as const) : ("missing" as const),
+  }));
   return {
     module: module.id,
     name: module.name,
     description: module.description,
     welcome: module.setup?.welcome ?? "",
     installed: true,
-    ready: steps.every((step) => step.state === "ready"),
+    ready: steps.every((step) => step.state === "ready") && skillSteps.every((step) => step.state === "ready"),
     steps,
+    skillSteps,
   };
 }
 
@@ -362,8 +383,31 @@ function menu(command: string, args: Record<string, unknown>) {
   return { ...useShell.getState().snapshot, created };
 }
 
+/** Les skills de l’espace, comme `skills.list` les rend : chacun dit les modules qui en dépendent. */
+function skillsList(): SkillsList {
+  return {
+    space: installedSkills.map((name) => ({
+      name,
+      dir: `/espace/.alfred/apm/.agents/skills/${name}`,
+      path: `/espace/.alfred/apm/.agents/skills/${name}/SKILL.md`,
+      active: false,
+      inSpace: false,
+      source: "APM",
+      marketplace: "outils",
+      modules: modules.filter((module) => (module as { skills?: string[] }).skills?.includes(name)).map((m) => m.id),
+    })),
+    local: [],
+  } as SkillsList;
+}
+
 beforeEach(() => {
   closeOnboarding();
+  useInstall.setState({ entry: null, failure: null, shown: false });
+  useSkills.setState({ list: undefined, failure: undefined });
+  useApm.setState({ status: undefined, marketplaces: undefined, marketplacesFailure: undefined });
+  useModules.setState({ cli: {} });
+  installedSkills = [];
+  skillMarkets = [];
   templates.splice(0, templates.length, ...TEMPLATES);
   sectionTemplates.splice(0, sectionTemplates.length, ...SECTION_TEMPLATES);
   stored = [];
@@ -413,6 +457,39 @@ beforeEach(() => {
     calls.push({ command, args });
     if (command.startsWith("space.menu.")) return menu(command, args);
     switch (command) {
+      case "space.updateLayout":
+        return project(useShell.getState().snapshot as Snapshot, (args as { layout: FullLayout }).layout);
+      case "cli.list":
+        return [];
+      case "setup.grant": {
+        // Le cœur accorde aux fonctions du module l’accès à chaque compte connecté de ses besoins.
+        const owner = modules.find((item) => item.id === (args as { module: string }).module);
+        return {
+          granted: (owner?.clients ?? [])
+            .filter((need) => stored.some((client) => client.id === need.id))
+            .map((need) => ({
+              module: owner?.id,
+              moduleName: owner?.name,
+              need: need.id,
+              client: need.id,
+              label: need.label,
+              new: true,
+            })),
+        };
+      }
+      case "skills.list":
+        return skillsList();
+      case "skills.setActive":
+        return null;
+      case "skillsApm.status":
+        return { installed: true, uv: true, tokens: {}, updates: { pending: [], kept: [], checkedAt: null } };
+      case "skillsApm.marketplaces":
+        return { installed: true, marketplaces: skillMarkets };
+      case "skillsApm.install": {
+        const { skills } = args as { source: string; skills: string[] };
+        installedSkills = [...installedSkills, ...skills];
+        return { skills, hidden: [] };
+      }
       case "modules.setup":
         return { modules: modules.map(setupOf) };
       case "clients.list":
@@ -496,7 +573,7 @@ function prefectAccount(client: string, id: string, label: string, tested = true
   if (tested) tests[`${client}#${id}`] = { ok: true, message: "Le service répond (200)." };
 }
 
-async function open(module: string, start: "intro" | "resume" = "intro") {
+async function open(module: string, start: OnboardingStart = "first") {
   renderWithSocle(<OnboardingHost />);
   openOnboarding(module, start);
   return screen.findByRole("dialog", { name: `Configurer ${modules.find((item) => item.id === module)?.name}` });
@@ -528,36 +605,75 @@ function stepTitles(list: HTMLElement): string[] {
     );
 }
 
-it("choix des pages : chaque modèle coché une fois, une page décochée, une deuxième ajoutée et renommée", async () => {
+/** Un compte connecté et testé, pour un service du même nom que le besoin. */
+function readyAccount(client: string, id: string, label: string) {
+  stored.push({
+    id: client,
+    label: client,
+    baseUrl: `https://${client}.acme.fr`,
+    methods: [{ id: "aucune", type: "none" }],
+    instances: [{ id, label, method: "aucune" }],
+  } as Stored);
+  tests[`${client}#${id}`] = { ok: true, message: "Le service répond (200)." };
+}
+
+/** Les lignes d’une liste de Socle, chacune en une chaîne, sans les titres de ses groupes. */
+const GROUPS = ["Skills", "Comptes", "Réglages", "Pages", "Accès accordés"];
+const listRows = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole("row")
+    .map((row) => row.textContent ?? "")
+    .filter((row) => !GROUPS.includes(row));
+
+it("après l’installation : chaque compte, puis les pages et leur place dans le menu, puis le récapitulatif", async () => {
   const user = userEvent.setup();
+  readyAccount("jira", "acme", "Jira Acme");
+  readyAccount("bitbucket", "acme", "Bitbucket Acme");
   setSnapshot(freshMenu());
   const dialog = await open("atlassian");
-  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
-  expect(within(dialog).getByRole("heading", { name: "Quelles pages voulez-vous ?" })).toBeTruthy();
-  expect(within(dialog).getByRole("checkbox", { name: choice("Jira") })).toBeChecked();
-  expect(within(dialog).getByRole("checkbox", { name: choice("Bitbucket") })).toBeChecked();
-  // Ni interrupteur ni menu « ⋯ » : des cases et des boutons simples.
+  const steps = await within(dialog).findByRole("list", { name: "Étapes de la configuration de Atlassian" });
+  // Ni présentation ni aperçu final : les comptes, les pages, le récapitulatif.
+  expect(stepTitles(steps)).toEqual(["Compte Jira", "Compte Bitbucket", "Vos pages", "Récapitulatif"]);
+  expect(within(dialog).getByText("Étape 1 sur 4")).toBeTruthy();
+  const jira = await within(dialog).findByRole("radiogroup", { name: "Compte Jira" });
+  expect(within(jira).getByRole("radio", { name: choice("Jira Acme") })).toBeChecked();
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("radiogroup", { name: "Compte Bitbucket" });
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+
+  // Les pages : une case chacune, puis la place de chaque page cochée, la place proposée dite en clair.
+  expect(await within(dialog).findByRole("heading", { name: "Quelles pages voulez-vous ?" })).toBeTruthy();
   expect(within(dialog).queryByRole("switch")).toBeNull();
+  expect(within(dialog).getByRole("checkbox", { name: choice("Jira") })).toBeChecked();
   await user.click(within(dialog).getByRole("checkbox", { name: choice("Bitbucket") }));
-  await user.click(within(dialog).getByRole("button", { name: "Une autre page « Jira »" }));
-  await user.click(within(dialog).getByRole("button", { name: "Renommer la page Jira 2" }));
-  const field = within(dialog).getByRole("textbox", { name: "Nom de la page Jira" });
-  await user.clear(field);
-  await user.type(field, "Jira Recette{Enter}");
+  expect(within(dialog).getByText("Proposé : Après « Prefect ».")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: /Emplacement de « Jira »/ }));
+  await user.click(await screen.findByRole("option", { name: "En haut du menu" }));
   await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
   await waitFor(() => expect(lastCall("space.menu.remove")).toEqual({ target: "atlassian/bitbucket" }));
-  expect(lastCall("space.menu.addPage")).toEqual({
-    section: "atlassian/jira",
-    label: "Jira Recette",
-    tabs: [{ page: "atlassian/jira" }],
-  });
-  // Une étape par page cochée : Jira, puis Jira Recette.
-  const steps = within(dialog).getByRole("list", { name: "Étapes de la configuration de Atlassian" });
-  expect(stepTitles(steps)).toEqual(["Présentation", "Vos pages", "Jira", "Jira Recette", "Terminé"]);
-  // Aucun compte Jira dans l’espace : l’assistant s’ouvre tout de suite.
-  expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
-  // Pas de vocabulaire technique.
+  await waitFor(() => expect(sections().map((section) => section.id)).toEqual(["atlassian/jira", "prefect/principal"]));
+
+  // Le récapitulatif : comptes testés, pages et leur place, accès accordés par le parcours lui-même.
+  expect(await within(dialog).findByRole("heading", { name: "Atlassian est prêt" })).toBeTruthy();
+  expect(callsOf("setup.grant")).toEqual([{ module: "atlassian" }]);
+  const done = within(dialog).getByRole("grid", { name: "Ce qui a été fait" });
+  await waitFor(() => expect(listRows(done)).toHaveLength(5));
+  await waitFor(() =>
+    expect(listRows(done)).toEqual([
+      expect.stringMatching(/Jira.*Jira Acme.*Connecté et testé/),
+      expect.stringMatching(/Bitbucket.*Bitbucket Acme.*Connecté et testé/),
+      expect.stringMatching(/Jira.*En haut du menu.*Dans le menu/),
+      expect.stringMatching(/Fonctions de Atlassian.*Compte Jira.*Accordé/),
+      expect.stringMatching(/Fonctions de Atlassian.*Compte Bitbucket.*Accordé/),
+    ]),
+  );
+  expect(within(dialog).queryByText(/Il reste à faire/)).toBeNull();
+  // Rien à finir plus tard : seulement « Fermer » et « Ouvrir Atlassian ».
+  expect(within(dialog).queryByRole("button", { name: "Terminer plus tard" })).toBeNull();
   expect(dialog.textContent).not.toMatch(/service|instance|panneau|besoin|client/i);
+  await user.click(within(dialog).getByRole("button", { name: "Ouvrir Atlassian" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(useShell.getState().view).toEqual({ kind: "section", id: "atlassian/jira" });
 });
 
 /** Jira proposée hors du menu par son module : masquée à l’arrivée, comme le fait `effective_menu`. */
@@ -570,37 +686,46 @@ function jiraOffMenu() {
   setSnapshot(freshMenu().map((item) => (item.id === "atlassian/jira" ? { ...item, hidden: true } : item)));
 }
 
+/** Ouvre Atlassian, ses deux comptes prêts, directement sur l’étape des pages. */
+async function atlassianPages(user: ReturnType<typeof userEvent.setup>) {
+  readyAccount("jira", "acme", "Jira Acme");
+  readyAccount("bitbucket", "acme", "Bitbucket Acme");
+  const dialog = await open("atlassian");
+  await within(dialog).findByRole("radiogroup", { name: "Compte Jira" });
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("radiogroup", { name: "Compte Bitbucket" });
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("heading", { name: "Quelles pages voulez-vous ?" });
+  return dialog;
+}
+
 it("une page proposée hors du menu est décochée, et le reste sans être retirée", async () => {
   const user = userEvent.setup();
   jiraOffMenu();
-  const dialog = await open("atlassian");
-  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
+  const dialog = await atlassianPages(user);
   const jira = within(dialog).getByRole("checkbox", { name: choice("Jira") });
   expect(jira).not.toBeChecked();
   expect(dialog.textContent).toMatch(/Hors du menu : s’ouvre avec (Ctrl\+K|⌘K)/);
-  expect(within(dialog).getByRole("checkbox", { name: choice("Bitbucket") })).toBeChecked();
+  // Seule la page cochée a une place à choisir.
+  expect(within(dialog).queryByRole("button", { name: /Emplacement de « Jira »/ })).toBeNull();
+  expect(within(dialog).getByRole("button", { name: /Emplacement de « Bitbucket »/ })).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
-  // Son compte se règle quand même : la page s’ouvre par Ctrl+K.
-  expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
+  await within(dialog).findByRole("heading", { name: "Atlassian est prêt" });
+  // Rien n’a bougé : ni retrait, ni écriture du menu.
   expect(lastCall("space.menu.remove")).toBeUndefined();
   expect(lastCall("space.updateLayout")).toBeUndefined();
+  expect(listRows(within(dialog).getByRole("grid", { name: "Ce qui a été fait" }))).toContainEqual(
+    expect.stringMatching(/Jira.*Hors du menu : s’ouvre avec.*Hors du menu/),
+  );
 });
 
 it("cocher une page hors du menu l’y affiche ; la décocher ensuite la masque, sans la retirer", async () => {
   const user = userEvent.setup();
   jiraOffMenu();
-  const fallback = vi.mocked(invoke).getMockImplementation() as typeof invoke;
-  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
-    if (command !== "space.updateLayout") return fallback(command, args);
-    calls.push({ command, args });
-    const snapshot = useShell.getState().snapshot as Snapshot;
-    return project(snapshot, (args as { layout: FullLayout }).layout);
-  });
-  const dialog = await open("atlassian");
-  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
+  const dialog = await atlassianPages(user);
   await user.click(within(dialog).getByRole("checkbox", { name: choice("Jira") }));
   await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
-  await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" });
+  await within(dialog).findByRole("heading", { name: "Atlassian est prêt" });
   const hidden = () => sections().find((item) => item.id === "atlassian/jira")?.hidden;
   expect(hidden()).toBe(false);
 
@@ -611,16 +736,42 @@ it("cocher une page hors du menu l’y affiche ; la décocher ensuite la masque,
   expect(lastCall("space.menu.remove")).toBeUndefined();
 });
 
-it("reprend un compte déjà connecté par un autre module, puis ajoute un onglet pour un second compte", async () => {
+it("une page ajoutée prend le compte choisi plus tôt, et la place choisie", async () => {
+  const user = userEvent.setup();
+  readyAccount("jira", "acme", "Jira Acme");
+  readyAccount("bitbucket", "acme", "Bitbucket Acme");
+  // Bitbucket a été retirée du menu : la cocher l’ajoute.
+  setSnapshot(freshMenu().filter((item) => item.id !== "atlassian/bitbucket"));
+  const dialog = await open("atlassian");
+  await within(dialog).findByRole("radiogroup", { name: "Compte Jira" });
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("radiogroup", { name: "Compte Bitbucket" });
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  const bitbucket = await within(dialog).findByRole("checkbox", { name: choice("Bitbucket") });
+  expect(bitbucket).not.toBeChecked();
+  await user.click(bitbucket);
+  // Une page à ajouter va en bas du menu, sauf autre choix.
+  expect(within(dialog).getByText("Proposé : Après « Jira ».")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: /Emplacement de « Bitbucket »/ }));
+  await user.click(await screen.findByRole("option", { name: "Après « Prefect »" }));
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  await within(dialog).findByRole("heading", { name: "Atlassian est prêt" });
+  expect(lastCall("space.menu.addPage")).toEqual({
+    section: "atlassian/bitbucket",
+    label: "Bitbucket",
+    tabs: [{ page: "atlassian/bitbucket", accounts: { bitbucket: "acme" } }],
+  });
+  expect(sections().map((section) => section.label)).toEqual(["Prefect", "Bitbucket", "Jira"]);
+});
+
+it("reprend un compte déjà connecté par un autre module, et le donne à la page", async () => {
   const user = userEvent.setup();
   prefectAccount("prefect-equipe", "partage", "Partagé");
   prefectAccount("prefect", "recette", "Recette");
   compatible = { "prefect/prefect": ["prefect", "prefect-equipe"] };
   setSnapshot(freshMenu());
   const dialog = await open("prefect", "resume");
-  expect(
-    await within(dialog).findByRole("heading", { name: "À quel compte Prefect se connecter pour « Prefect » ?" }),
-  ).toBeTruthy();
+  expect(await within(dialog).findByRole("heading", { name: "Quel compte Prefect utiliser ?" })).toBeTruthy();
   const cards = within(dialog).getByRole("radiogroup", { name: "Compte Prefect" });
   expect(
     within(cards)
@@ -630,6 +781,8 @@ it("reprend un compte déjà connecté par un autre module, puis ajoute un ongle
   expect(within(dialog).getByRole("button", { name: "Connecter un nouveau compte" })).toBeTruthy();
   const shared = within(cards).getByRole("radio", { name: choice("Partagé") });
   expect(shared).toHaveAccessibleDescription("partage.prefect.acme.fr · déjà utilisé par Prefect (équipe) · Connecté");
+  // Pas encore choisi : l’étape se passe, elle ne se continue pas.
+  expect(within(dialog).getByRole("button", { name: "Passer pour l’instant" })).toBeTruthy();
   await user.click(shared);
   await waitFor(() =>
     expect(lastCall("space.menu.configure")).toEqual({
@@ -637,32 +790,13 @@ it("reprend un compte déjà connecté par un autre module, puis ajoute un ongle
       accounts: { prefect: "prefect-equipe/partage" },
     }),
   );
-  // Après le premier compte : un autre ?
-  expect(await within(dialog).findByRole("heading", { name: "Vous avez un autre compte Prefect ?" })).toBeTruthy();
-  expect(within(dialog).getByRole("button", { name: "Non, c’est tout" })).toBeTruthy();
-  await user.click(within(dialog).getByRole("button", { name: "Ajouter un onglet pour un autre compte" }));
-  const others = await within(dialog).findByRole("radiogroup", { name: "Compte Prefect" });
-  // Le compte déjà choisi n’est plus proposé.
-  expect(within(others).queryByRole("radio", { name: /Partagé/ })).toBeNull();
-  await user.click(within(others).getByRole("radio", { name: choice("Recette") }));
-  await waitFor(() =>
-    expect(lastCall("space.menu.addTab")).toEqual({
-      page: "prefect/principal",
-      tab: { page: "prefect/deploiements", label: "Recette", accounts: { prefect: "recette" } },
-    }),
+  await user.click(await within(dialog).findByRole("button", { name: "Continuer" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Continuer" }));
+  expect(await within(dialog).findByRole("heading", { name: "Prefect est prêt" })).toBeTruthy();
+  expect(listRows(within(dialog).getByRole("grid", { name: "Ce qui a été fait" }))).toContainEqual(
+    expect.stringMatching(/Prefect.*Partagé · partage\.prefect\.acme\.fr.*Connecté et testé/),
   );
-  // Le premier onglet prend le nom de son compte.
-  await waitFor(() =>
-    expect(lastCall("space.menu.configure")).toEqual({ target: "prefect/deploiements", label: "Partagé" }),
-  );
-  expect(sections()[0]?.pages.map((page) => page.title)).toEqual(["Partagé", "Recette"]);
-  await within(dialog).findByRole("heading", { name: "Vous avez un autre compte Prefect ?" });
-  await user.click(within(dialog).getByRole("button", { name: "Non, c’est tout" }));
-  // Fin : le menu tel qu’il sera, et « Ouvrir ».
-  const preview = await within(dialog).findByRole("grid", { name: "Aperçu du menu" });
-  expect(preview.textContent).toContain("Prefect");
-  expect(preview.textContent).toContain("Recette");
-  expect(within(dialog).getByRole("button", { name: "Ouvrir « Prefect »" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Ouvrir Prefect" })).toBeTruthy();
 });
 
 it("connecte un nouveau compte pas à pas : méthode en clair, page du jeton, échec de test expliqué, puis réussite", async () => {
@@ -707,7 +841,9 @@ it("connecte un nouveau compte pas à pas : méthode en clair, page du jeton, é
   // Nouvel essai : le même compte est modifié, pas un second créé.
   await user.type(within(dialog).getByLabelText(/^Collez votre jeton ici/), "bon-jeton");
   await user.click(within(dialog).getByRole("button", { name: "Réessayer" }));
-  expect(await within(dialog).findByRole("heading", { name: "Vous avez un autre compte Prefect ?" })).toBeTruthy();
+  // Connecté et testé : retour au choix du compte, le nouveau compte choisi.
+  const cards = await within(dialog).findByRole("radiogroup", { name: "Compte Prefect" });
+  expect(within(cards).getByRole("radio", { name: choice("Mon Prefect") })).toBeChecked();
   expect(lastCall("clients.saveInstance")).toMatchObject({ create: false, instance: { id: "mon-prefect" } });
   expect(callsOf("clients.saveInstance")).toHaveLength(2);
   expect(callsOf("vault.save").map((call) => (call as { secrets: Record<string, string> }).secrets)).toEqual([
@@ -737,9 +873,8 @@ it("un serveur d’entreprise : la méthode se choisit en clair, un identifiant 
   ).toBeTruthy();
 });
 
-it("reprend après « Terminer plus tard » à la première page qui attend un compte", async () => {
-  const user = userEvent.setup();
-  // Prefect a son compte, testé ; Jira n’en a pas.
+/** Module « Tout » : une page Prefect, dont le compte Prod est connecté et testé, et une page Jira, sans compte. */
+function toutModule() {
   prefectAccount("prefect", "prod", "Prod");
   modules = [
     {
@@ -770,21 +905,24 @@ it("reprend après « Terminer plus tard » à la première page qui attend un c
     ]),
     entry("tout/jira", "Jira", [tab("tout/jira", "tout/jira", "Jira")]),
   ]);
+}
+
+it("reprend après « Terminer plus tard » à la première étape incomplète", async () => {
+  const user = userEvent.setup();
+  toutModule();
   let dialog = await open("tout");
-  await user.click(await within(dialog).findByRole("button", { name: "Commencer" }));
-  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
-  // La page Prefect est prête : son compte Prod est choisi.
+  // Depuis le début : la page Prefect est prête, son compte Prod est choisi.
   const cards = await within(dialog).findByRole("radiogroup", { name: "Compte Prefect" });
   expect(within(cards).getByRole("radio", { name: choice("Prod") })).toBeChecked();
   await user.click(within(dialog).getByRole("button", { name: "Terminer plus tard" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  // À la reprise : directement la page Jira, qui attend encore un compte.
+  // À la reprise : directement le compte Jira, qui manque encore.
   openOnboarding("tout", "resume");
   dialog = await screen.findByRole("dialog", { name: "Configurer Tout" });
   expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
   const steps = within(dialog).getByRole("list", { name: "Étapes de la configuration de Tout" });
-  expect(within(steps).getAllByRole("listitem")[stepTitles(steps).indexOf("Jira")]).toHaveAttribute(
+  expect(within(steps).getAllByRole("listitem")[stepTitles(steps).indexOf("Compte Jira")]).toHaveAttribute(
     "aria-current",
     "step",
   );
@@ -832,7 +970,132 @@ it("un module qui déclare son application OAuth : « Se connecter avec… », s
   await waitFor(() => expect(openExternal).toHaveBeenCalledWith("https://auth.outil.fr/authorize?state=x"));
   expect(lastCall("vault.save")).toMatchObject({ kind: "oauth2", meta: { clientId: "alfred-public" }, secrets: {} });
   expect(lastCall("clients.connect")).toEqual({ id: "outil", instance: "mon-outil" });
-  // Connecté : le compte est testé, puis la page passe à la suite.
-  expect(await within(dialog).findByRole("heading", { name: "Vous avez un autre compte Outil ?" })).toBeTruthy();
-  expect(lastCall("clients.test")).toEqual({ id: "outil", instance: "mon-outil" });
+  // Connecté : le compte est testé, puis choisi.
+  await waitFor(() => expect(lastCall("clients.test")).toEqual({ id: "outil", instance: "mon-outil" }));
+  expect(await within(dialog).findByRole("heading", { name: "Quel compte Outil utiliser ?" })).toBeTruthy();
+});
+
+/** Module « Jenkins » : un skill requis (`jk`), aucun compte, une page. */
+function jenkinsModule() {
+  modules = [summary("jk", "Jenkins", { skills: ["jk"] } as Partial<ModuleSummary>)];
+  templates.splice(0, templates.length, {
+    ...template("jk", "ci", "Intégration continue", "principal", "x"),
+    needs: [],
+  });
+  sectionTemplates.splice(0, sectionTemplates.length, sectionTemplate("jk", "principal", "Jenkins", ["jk/ci"]));
+  setSnapshot([entry("jk/principal", "Jenkins", [tab("jk/ci", "jk/ci", "Intégration continue")])]);
+  skillMarkets = [
+    {
+      name: "outils",
+      url: "https://github.com/acme/outils",
+      plugins: [{ name: "jk", skills: ["jk"], install: "jk@outils" }],
+    },
+  ];
+}
+
+it("un skill requis manquant s’installe depuis l’onboarding, tel quel, puis est donné à l’agent", async () => {
+  const user = userEvent.setup();
+  jenkinsModule();
+  const dialog = await open("jk");
+  const steps = await within(dialog).findByRole("list", { name: "Étapes de la configuration de Jenkins" });
+  expect(stepTitles(steps)).toEqual(["Skills", "Vos pages", "Récapitulatif"]);
+  expect(await within(dialog).findByRole("heading", { name: "Jenkins a besoin de ces skills" })).toBeTruthy();
+  // La source du skill vient du catalogue des marketplaces de skills.
+  expect(await within(dialog).findByText("Depuis le marketplace « outils »")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Installer le skill" }));
+  await waitFor(() => expect(callsOf("skillsApm.install")).toEqual([{ source: "jk@outils", skills: ["jk"] }]));
+  // Installé : le parcours le relit, l’étape est faite.
+  await user.click(await within(dialog).findByRole("button", { name: "Continuer" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Continuer" }));
+  expect(await within(dialog).findByRole("heading", { name: "Jenkins est prêt" })).toBeTruthy();
+  // Donné à l’agent, sans jamais écrire le skill.
+  await waitFor(() => expect(callsOf("skills.setActive")).toEqual([{ name: "jk", active: true }]));
+  expect(calls.map((call) => call.command).filter((command) => /skills\.(write|save|edit)/.test(command))).toEqual([]);
+  expect(listRows(within(dialog).getByRole("grid", { name: "Ce qui a été fait" }))).toContainEqual(
+    expect.stringMatching(/jk.*Installé et donné à l’agent.*Installé/),
+  );
+  expect(within(dialog).queryByText(/Il manque un skill/)).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Ouvrir Jenkins" }));
+  expect(useShell.getState().view).toEqual({ kind: "section", id: "jk/principal" });
+});
+
+it("les services qui ne répondent jamais ne retiennent pas le parcours : chaque étape s’affiche", async () => {
+  const user = userEvent.setup();
+  jenkinsModule();
+  const fallback = vi.mocked(invoke).getMockImplementation() as typeof invoke;
+  // Catalogues de skills, APM, outils du poste et accès : aucune réponse, jamais.
+  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+    if (/^(skillsApm\.|cli\.list|setup\.grant|skills\.list)/.test(command)) {
+      calls.push({ command, args });
+      return new Promise(() => {});
+    }
+    return fallback(command, args);
+  });
+  const dialog = await open("jk");
+  expect(await within(dialog).findByRole("heading", { name: "Jenkins a besoin de ces skills" })).toBeTruthy();
+  expect(within(dialog).getByText("Je cherche d’où il vient…")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Passer pour l’instant" }));
+  expect(await within(dialog).findByRole("heading", { name: "Quelles pages voulez-vous ?" })).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Continuer" }));
+  // Le récapitulatif s’affiche, accès encore en attente ; le skill qui manque se dit, avec un lien vers son étape.
+  expect(await within(dialog).findByRole("heading", { name: "Presque prêt" })).toBeTruthy();
+  expect(within(dialog).getByText("Il reste à faire")).toBeTruthy();
+  // Le lien du skill qui manque ramène à son étape.
+  await user.click(within(dialog).getByRole("button", { name: "jk" }));
+  expect(await within(dialog).findByRole("heading", { name: "Jenkins a besoin de ces skills" })).toBeTruthy();
+  expect(callsOf("setup.grant")).toEqual([{ module: "jk" }]);
+});
+
+it("installer en un clic ouvre l’onboarding ; annulé, le module reste installé, et l’icône le reprend", async () => {
+  const user = userEvent.setup();
+  toutModule();
+  const equipe = { id: "equipe", name: "Équipe", url: "https://git.example/equipe.git", addedAt: "" };
+  const offered = {
+    key: "equipe/tout",
+    marketplace: equipe,
+    module: { id: "tout", name: "Tout", version: "1.0.0" },
+  };
+  useModules.setState({ overview: [], marketplaces: [equipe] as never, catalog: [offered] as never, updates: [] });
+  let installed: (value: unknown) => void = () => {};
+  const fallback = vi.mocked(invoke).getMockImplementation() as typeof invoke;
+  vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+    if (command === "marketplace.install") {
+      calls.push({ command, args });
+      return new Promise((resolve) => {
+        installed = resolve;
+      });
+    }
+    try {
+      return await fallback(command, args);
+    } catch {
+      // Ce que lisent les Réglages autour de la liste (politiques, dossiers…) : sans objet ici.
+      return null;
+    }
+  });
+  renderWithSocle(
+    <>
+      <PluginsRubric tab="modules" />
+      <OnboardingHost />
+    </>,
+  );
+  // Un clic : le panneau « Installation en cours », sans fenêtre d’accès.
+  await user.click(await screen.findByRole("button", { name: "Installer Tout" }));
+  const panel = await screen.findByRole("dialog", { name: "Installation de Tout" });
+  expect(within(panel).getByText("La configuration s’ouvrira juste après.")).toBeTruthy();
+  expect(callsOf("marketplace.install")).toEqual([{ marketplace: "equipe", module: "tout", version: "1.0.0" }]);
+  // Fin de l’installation : l’onboarding s’ouvre de lui-même, à la première étape.
+  installed(null);
+  let dialog = await screen.findByRole("dialog", { name: "Configurer Tout" });
+  expect(await within(dialog).findByRole("radiogroup", { name: "Compte Prefect" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Installation de Tout" })).toBeNull();
+  // Annulé : le module reste installé ; sa ligne offre « Lancer la configuration » et « Désinstaller ».
+  await user.click(within(dialog).getByRole("button", { name: "Terminer plus tard" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(calls.map((call) => call.command)).not.toContain("marketplace.uninstall");
+  expect(screen.getByRole("button", { name: "Désinstaller Tout" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Installer Tout" })).toBeNull();
+  // L’icône reprend à la première étape incomplète : le compte Jira.
+  await user.click(screen.getByRole("button", { name: "Lancer la configuration de Tout" }));
+  dialog = await screen.findByRole("dialog", { name: "Configurer Tout" });
+  expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
 });

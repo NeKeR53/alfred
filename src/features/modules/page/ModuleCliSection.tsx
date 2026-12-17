@@ -25,7 +25,7 @@ const icon = { size: 16, "aria-hidden": true } as const;
  * manque d’abord (« Trop ancien : 0.3.1, attendu >=0.4 », « Introuvable. Installation : … »). L’attente de version ne se
  * montre que si elle n’est pas satisfaite.
  */
-function stateText(m: ReturnType<typeof useT>["modules"]["settings"], tool: ModuleCli): string {
+export function stateText(m: ReturnType<typeof useT>["modules"]["settings"], tool: ModuleCli): string {
   const where = tool.path ?? "";
   switch (tool.state) {
     case "missing":

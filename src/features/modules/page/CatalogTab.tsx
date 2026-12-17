@@ -3,9 +3,9 @@
  * ceux de skills, un tableau chacune, avec peu de colonnes : son nom, ce qu’il propose, son état. Un clic ouvre la
  * fenêtre du marketplace, le temps de choisir quoi installer : en tête, son nom, son nombre de modules et ses actions
  * visibles (Synchroniser, Copier le lien, Politique de mise à jour, puis Retirer dans « … ») ; dessous, la liste de ses
- * modules, chacun avec son interrupteur (allumé = installé : l’allumer ouvre l’installation, l’éteindre la
- * désinstallation) ; un module fait ici garde son interrupteur inactif, avec la raison. Un marketplace de skills liste
- * ses skills, qui s’installent depuis la rubrique Skills.
+ * modules, chacun avec ses boutons icônes (D-667) : « Installer » (un clic installe, puis l’onboarding s’ouvre), ou,
+ * installé, « Lancer la configuration » et « Désinstaller » ; un module fait ici n’a pas de bouton. Un marketplace de
+ * skills liste ses skills, qui s’installent depuis la rubrique Skills.
  *
  * Chemin de chargement :
  * - premier affichage : les deux titres de section tout de suite ; les marketplaces de modules (store des modules,
@@ -42,7 +42,7 @@ import { marketplacePolicy, POLICIES, startPolicies, type UpdatePolicy, usePolic
 import { errorMessage, type Marketplace as MarketplaceSource } from "../api";
 import { type CatalogEntry, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
-import { cannotInstall, useInstallToggle } from "./installToggle";
+import { useInstallActions } from "./installActions";
 import { useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -117,7 +117,7 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
   const checking = useModules((state) => state.checking);
   const overview = useModules((state) => state.overview);
   const policies = usePolicies((state) => state.policies);
-  const toggle = useInstallToggle();
+  const buttons = useInstallActions();
   const [policyOpen, setPolicyOpen] = useState(false);
 
   const modules = market.type === "Modules";
@@ -235,20 +235,15 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
                 label={w.modules(market.name)}
                 items={items}
                 selectionMode="none"
-                itemToggle={(item) => {
+                itemAction={(item) => {
                   const entry = entries.find((candidate) => candidate.key === item.id);
-                  if (!entry) return undefined;
-                  const installed = installedOf(entry);
-                  const cannot = !installed && cannotInstall(entry, "") !== undefined;
-                  return {
-                    label: installed ? w.uninstall(item.title) : w.install(item.title),
-                    isSelected: installed || Boolean(entry.module.own),
-                    isDisabled: Boolean(entry.module.own) || cannot,
-                    onChange: (next) => {
-                      if (next) toggle.install(entry);
-                      else toggle.uninstall(entry.module.id);
-                    },
-                  };
+                  if (!entry || entry.module.own) return undefined;
+                  return buttons.item({
+                    module: entry.module.id,
+                    name: item.title,
+                    installed: installedOf(entry),
+                    entry,
+                  });
                 }}
               />
             ) : (
@@ -272,7 +267,7 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
           </Stack>
         </Stack>
       </Modal>
-      {toggle.dialogs}
+      {buttons.dialogs}
     </>
   );
 }

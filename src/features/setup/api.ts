@@ -68,8 +68,9 @@ export interface AiSetupStep {
 }
 
 /**
- * Un skill dont le module (ou l’une de ses dépendances) a besoin. Alfred ne l’installe jamais : l’utilisateur le
- * fait (Plugins → Skills). `missing` : le module n’est pas utilisable.
+ * Un skill dont le module (ou l’une de ses dépendances) a besoin. Alfred ne l’écrit ni ne le modifie jamais : le
+ * parcours l’installe tel quel depuis un marketplace de skills, à la demande de l’utilisateur. `missing` : le module
+ * n’est pas utilisable.
  */
 export interface SkillSetupStep {
   /** `module/skill:nom`. */
@@ -98,6 +99,24 @@ export interface ModuleSetup {
   /** Avertissements pour l’éditeur du module (une clé lisible dans `module.json`). */
   warnings?: string[];
 }
+
+/** Un accès accordé par la fin du parcours : les fonctions de `module` peuvent joindre le compte `client`. */
+export interface SetupGrant {
+  module: string;
+  moduleName: string;
+  need: string;
+  client: string;
+  label: string;
+  /** Accordé à l’instant (et pas déjà avant). */
+  new: boolean;
+}
+
+/**
+ * Fin du parcours : les fonctions du module et de ses dépendances reçoivent l’accès aux comptes de leurs besoins, pour
+ * que la page s’ouvre sans question d’accès (`setup.grant`, `src-tauri/src/setup.rs`).
+ */
+export const grantSetup = (module: string) =>
+  invoke<{ granted: SetupGrant[] }>("setup.grant", { module }).then((result) => result.granted);
 
 export const getSetup = (module?: string) =>
   invoke<{ modules: ModuleSetup[] }>("modules.setup", module ? { module } : {}).then((result) => result.modules);
