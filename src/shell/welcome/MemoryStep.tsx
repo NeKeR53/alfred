@@ -28,11 +28,12 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
   const choice = picked === "some" && stored === "off" ? "some" : stored;
 
   const apply = async (patches: Parameters<typeof update>[0][]) => {
-    try {
+    const attempt = async () => {
       for (const patch of patches) await update(patch);
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.welcome.memoryNotSet, description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const choose = (next: Choice) => {

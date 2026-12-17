@@ -234,7 +234,7 @@ export function AccountEditor({
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     setPending(true);
-    try {
+    const attempt = async () => {
       const name =
         editing && !(simple && editing.label === "Principale") ? editing.label : accountName(client, login, url);
       let entryId = secretId;
@@ -266,10 +266,11 @@ export function AccountEditor({
         tone: "success",
       });
       onSaved({ saved, instance: instance.id, created: !simple && !initial });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.clients.accountNotSaved, description: errorMessage(failure), tone: "error" });
       setPending(false);
-    }
+    });
   };
 
   const clear = (key: keyof Errors) => setErrors((current) => ({ ...current, [key]: undefined }));

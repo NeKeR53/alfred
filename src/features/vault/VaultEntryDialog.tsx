@@ -89,7 +89,7 @@ export function VaultEntryDialog({
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     setPending(true);
-    try {
+    const attempt = async () => {
       const saved = await saveVaultEntry({
         id: resolvedId,
         label: label.trim(),
@@ -100,14 +100,15 @@ export function VaultEntryDialog({
       notify({ title: entry ? t.saved : t.added, tone: "success" });
       onSaved(saved);
       onClose();
-    } catch (error) {
+    };
+    await attempt().catch((error) => {
       notify({
         title: entry ? t.notSaved : t.notAdded,
         description: errorMessage(error),
         tone: "error",
       });
       setPending(false);
-    }
+    });
   };
 
   return (

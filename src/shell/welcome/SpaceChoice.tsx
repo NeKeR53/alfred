@@ -80,7 +80,7 @@ export function SpaceChoice({
     const path = (mode === "create" ? shownCreatePath : openPath).trim();
     setBusy(true);
     setError(null);
-    try {
+    const open = async () => {
       // Un espace déjà ouvert (accueil relancé) : les travaux en cours sont d’abord confirmés, comme ailleurs.
       if (useShell.getState().snapshot && !(await confirmLeaving(mode === "create" ? name.trim() : path, confirm))) {
         return;
@@ -88,11 +88,9 @@ export function SpaceChoice({
       if (mode === "create") await openSpace(path, name.trim());
       else await openSpace(path, undefined, { existing: true });
       onOpened?.();
-    } catch (failure) {
-      setError(mode === "open" ? openError(failure) : errorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
+    };
+    await open().catch((failure) => setError(mode === "open" ? openError(failure) : errorMessage(failure)));
+    setBusy(false);
   };
 
   const browse = async () => {

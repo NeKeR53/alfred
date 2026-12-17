@@ -130,17 +130,15 @@ export function VerifyDialog({
       if (cancelled.current) break;
       if (item.blocked) continue;
       setLive((current) => ({ ...current, [item.key]: { status: "running" } }));
+      const target = item.target ? targets[item.key]?.trim() || undefined : undefined;
       try {
-        const result = await functionTestsApi.run(item.fn.reference, item.name, {
-          approved,
-          target: item.target ? targets[item.key]?.trim() || undefined : undefined,
-        });
+        const result = await functionTestsApi.run(item.fn.reference, item.name, { approved, target });
         setLive((current) => ({ ...current, [item.key]: result }));
       } catch (failure) {
-        setLive((current) => ({
-          ...current,
-          [item.key]: { status: "failed", message: errorMessage(failure), output: "" },
-        }));
+        // Le message est lu hors de la fonction de mise à jour : React Compiler 1.0 refuse une variable de `catch`
+        // reprise dans une fonction.
+        const message = errorMessage(failure);
+        setLive((current) => ({ ...current, [item.key]: { status: "failed", message, output: "" } }));
       }
     }
     setRunning(false);

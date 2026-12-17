@@ -95,9 +95,8 @@ export function useClients() {
       setError(undefined);
     } catch (failure) {
       setError(errorMessage(failure));
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -131,7 +130,7 @@ export function useClients() {
     const key = targetKey(target.client.id, target.instance?.id);
     const label = targetLabel(target);
     setTesting(key);
-    try {
+    const attempt = async () => {
       const result = await testClient(target.client.id, target.instance?.id);
       setTests((current) => ({ ...current, [key]: result }));
       notify({
@@ -139,21 +138,22 @@ export function useClients() {
         description: t.duration(result.message, result.durationMs),
         tone: result.ok ? "success" : "error",
       });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.testFailed(label), description: errorMessage(failure), tone: "error" });
-    } finally {
-      setTesting(undefined);
-    }
+    });
+    setTesting(undefined);
   };
 
   const connect = async (target: Target) => {
     const key = targetKey(target.client.id, target.instance?.id);
-    try {
+    const attempt = async () => {
       const { authorizationUrl } = await connectClient(target.client.id, target.instance?.id);
       connectingRef.current = key;
       setConnecting(key);
       await openExternal(authorizationUrl);
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       connectingRef.current = undefined;
       setConnecting(undefined);
       notify({
@@ -161,18 +161,19 @@ export function useClients() {
         description: errorMessage(failure),
         tone: "error",
       });
-    }
+    });
   };
 
   const disconnect = async (target: Target) => {
     const label = targetLabel(target);
-    try {
+    const attempt = async () => {
       await disconnectClient(target.client.id, target.instance?.id);
       notify({ title: t.disconnected(label), tone: "success" });
       await load();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.notDisconnected(label), description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const validate = async (client: ClientItem) => {
@@ -262,14 +263,15 @@ export function useClients() {
   };
 
   const bind = async (need: ClientNeedItem, client: string) => {
-    try {
+    const attempt = async () => {
       await bindNeed(need.key, client || null);
       await load();
-    } catch (failure) {
+    };
+    await attempt().catch(async (failure) => {
       notify({ title: t.notBound, description: errorMessage(failure), tone: "error" });
       // La liste est relue : le choix affiché revient à ce qui est réellement enregistré.
       await load();
-    }
+    });
   };
 
   /** Étiquette d’état d’un service ou d’un compte, à côté de son nom. */

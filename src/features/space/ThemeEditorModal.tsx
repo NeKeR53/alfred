@@ -60,22 +60,22 @@ export function ThemeEditorModal({
 
   const save = async (use: boolean) => {
     setBusy(true);
-    try {
+    const attempt = async () => {
       await saveTheme(value);
       // Renommé : l’ancien fichier part, le nouveau le remplace.
       if (saved && saved !== value.name) await deleteTheme(saved);
       if (use) await setThemeName(value.name);
       notify({ title: t.appearance.saved, description: themeDisplayName(value, names), tone: "success" });
       onClose();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({
         title: t.appearance.notSavedTitle,
         description: errorMessage(failure),
         tone: "error",
       });
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const actions = [

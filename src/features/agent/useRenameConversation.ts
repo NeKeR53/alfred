@@ -13,27 +13,25 @@ export function useRenameConversation(conversation: Conversation | undefined): (
     if (!conversation || renaming.current) return;
     renaming.current = true;
     const { id, title } = conversation;
-    try {
-      await openForm({
-        title: t.agent.renameTitle(title),
-        fields: [
-          {
-            name: "title",
-            label: t.agent.conversationName,
-            autoComplete: "off",
-            isRequired: true,
-            maxLength: MAX_TITLE_LENGTH,
-          },
-        ],
-        initialValues: { title },
-        submitLabel: t.common.rename,
-        onSubmit: async (values) => {
-          const next = String(values.title ?? "").trim();
-          if (next && next !== title) await useAgents.getState().rename(id, next);
+    await openForm({
+      title: t.agent.renameTitle(title),
+      fields: [
+        {
+          name: "title",
+          label: t.agent.conversationName,
+          autoComplete: "off",
+          isRequired: true,
+          maxLength: MAX_TITLE_LENGTH,
         },
-      });
-    } finally {
+      ],
+      initialValues: { title },
+      submitLabel: t.common.rename,
+      onSubmit: async (values) => {
+        const next = String(values.title ?? "").trim();
+        if (next && next !== title) await useAgents.getState().rename(id, next);
+      },
+    }).finally(() => {
       renaming.current = false;
-    }
+    });
   };
 }

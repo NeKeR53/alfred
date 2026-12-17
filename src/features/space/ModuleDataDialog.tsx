@@ -54,9 +54,8 @@ export function ModuleExportDialog({
       setDone(path);
     } catch (failure) {
       setError(errorMessage(failure));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const reveal = async (path: string) => {
     try {

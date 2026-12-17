@@ -73,16 +73,16 @@ function TokenFields({ busy }: { busy: boolean }) {
   const save = async () => {
     setSaving(true);
     setResult(undefined);
-    try {
+    const attempt = async () => {
       await apmApi.setToken(host, token.trim());
       setToken("");
       setResult({ ok: true, text: t.tokenSaved(current?.label ?? "") });
       void useApm.getState().loadStatus();
-    } catch (error) {
+    };
+    await attempt().catch((error) => {
       setResult({ ok: false, text: errorMessage(error) });
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
   return (
     <Stack gap="sm">
@@ -185,10 +185,9 @@ export function AddSkillsDialog({ onClose }: { onClose: () => void }) {
       if (result) setOutcome(result);
     } catch (error) {
       setOutcome(failedOutcome(error));
-    } finally {
-      setBusy(undefined);
-      setCancelling(false);
     }
+    setBusy(undefined);
+    setCancelling(false);
   };
   const cancel = () => {
     setCancelling(true);

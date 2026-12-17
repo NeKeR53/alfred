@@ -222,18 +222,6 @@ export function AccountWizard({
       );
   }, [editing?.secret, loginField]);
 
-  // Retour de la connexion dans le navigateur : dès que le compte est connecté, je le teste.
-  const target = saved.current;
-  const live = target
-    ? services.overview?.clients
-        .find((client) => client.id === target.client.id)
-        ?.instances.find((instance) => instance.id === target.instance.id)
-    : undefined;
-  useEffect(() => {
-    if (phase !== "browser" || !live || !target) return;
-    if (live.status === "ready") void runTest();
-  });
-
   const checkAddress = async (value = url, trusted = trust) => {
     const text = value.trim();
     if (!text) return setAddress({ state: "idle" });
@@ -243,21 +231,24 @@ export function AccountWizard({
       return setAddress({ state: "idle" });
     }
     setAddress({ state: "checking" });
-    try {
+    const attempt = async () => {
       const result = await probeAddress(text, trusted, schemes);
       setAddress(result.ok ? { state: "ok" } : { state: "failed", reason: result.reason, message: result.message });
-    } catch (failed) {
-      setErrors((current) => ({ ...current, url: errorMessage(failed) }));
+    };
+    await attempt().catch((failed) => {
+      const message = errorMessage(failed);
+      setErrors((current) => ({ ...current, url: message }));
       setAddress({ state: "idle" });
-    }
+    });
   };
 
   async function runTest() {
     const current = saved.current;
     if (!current) return;
     setPhase("testing");
+    const instance = current.client.simple ? undefined : current.instance.id;
     try {
-      const result = await testClient(current.client.id, current.client.simple ? undefined : current.instance.id);
+      const result = await testClient(current.client.id, instance);
       await services.load();
       if (result.ok) {
         setFailure(undefined);
@@ -270,6 +261,18 @@ export function AccountWizard({
     }
     setPhase("form");
   }
+
+  // Retour de la connexion dans le navigateur : dès que le compte est connecté, je le teste. Le compte enregistré
+  // (`saved`) se lit ici, après l’affichage, jamais pendant.
+  const clients = services.overview?.clients;
+  useEffect(() => {
+    const target = saved.current;
+    if (phase !== "browser" || !target) return;
+    const live = clients
+      ?.find((client) => client.id === target.client.id)
+      ?.instances.find((instance) => instance.id === target.instance.id);
+    if (live?.status === "ready") void runTest();
+  });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -284,7 +287,7 @@ export function AccountWizard({
     if (Object.values(next).some(Boolean) || !method) return;
     setFailure(undefined);
     setPhase("saving");
-    try {
+    const attempt = async () => {
       let client = saved.current?.client ?? known;
       if (!client) {
         if (!template) throw new Error(t.noTemplate);
@@ -335,10 +338,11 @@ export function AccountWizard({
         return;
       }
       await runTest();
-    } catch (failed) {
+    };
+    await attempt().catch((failed) => {
       setFailure({ message: errorMessage(failed) });
       setPhase("form");
-    }
+    });
   };
 
   const busy = phase !== "form";
@@ -442,7 +446,8 @@ export function AccountWizard({
           )}
           onChange={(id, value) => {
             setParams((current) => ({ ...current, [id]: value }));
-            setErrors((current) => ({ ...current, [`param:${id}`]: undefined }));
+            const key = `param:${id}`;
+            setErrors((current) => ({ ...current, [key]: undefined }));
           }}
         />
         {advice && (fields.secret || fields.login || browser) ? <Text tone="muted">{advice}</Text> : null}

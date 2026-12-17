@@ -100,6 +100,17 @@ function useLookup(services: ClientsController, modules: ModuleSummary[], snapsh
 }
 
 /** « Prod · Prefect · testé » : le compte, son service et son état. */
+/** Ce qu’on sait d’un onglet, en une ligne : masqué, avec un panneau, en attente. */
+function tabFacts(t: AlfredMessages, page: ResolvedPage): string {
+  return [
+    page.hidden ? t.modules.userPages.tabHidden : null,
+    page.panel ? t.modules.userPages.withPanel(page.panel.title) : null,
+    page.waiting ?? null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function optionLabel(t: AlfredMessages, { client, instance }: AccountOption): string {
   const state =
     instance.status === "ready"
@@ -303,7 +314,7 @@ function AddDialog({
       accounts: Object.fromEntries(Object.entries(chosenAccounts).filter(([need]) => template.needs.includes(need))),
     }));
     setPending(true);
-    try {
+    const attempt = async () => {
       let created: string | undefined;
       if (mode === "page") {
         const id = await userPages.addPage(chosen.section.id, tabs, shownName.trim() || undefined, icon.trim());
@@ -317,14 +328,15 @@ function AddDialog({
       });
       onClose();
       if (created && fresh[0]) onNewAccount(created, module.id, fresh[0], chosenAccounts);
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({
         title: mode === "page" ? t.modules.userPages.pageNotAdded : t.modules.userPages.tabNotAdded,
         description: errorMessage(failure),
         tone: "error",
       });
       setPending(false);
-    }
+    });
   };
 
   return (
@@ -731,15 +743,7 @@ function EntryRows({
                   <TabTitle page={page} />
                 </SocleStack>
               }
-              description={
-                [
-                  page.hidden ? t.modules.userPages.tabHidden : null,
-                  page.panel ? t.modules.userPages.withPanel(page.panel.title) : null,
-                  page.waiting ?? null,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
+              description={tabFacts(t, page) || undefined}
             >
               {accountsOf(page)}
               <RowMenu

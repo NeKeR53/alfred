@@ -96,16 +96,17 @@ export function useArchivedSection(): SettingsSection {
 
   const removeAll = async () => {
     const targets = [...archived];
-    try {
+    const attempt = async () => {
       for (const header of targets) await removeWithDraft(remove, header.id);
       notify({
         title: t.deletedAll,
         description: t.deletedCount(targets.length),
         tone: "success",
       });
-    } catch (error) {
+    };
+    await attempt().catch((error) => {
       report(error);
-    }
+    });
   };
 
   const byId = new Map(archived.map((header) => [header.id, header]));

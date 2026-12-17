@@ -110,9 +110,8 @@ export function ModulesStep({ footer, onDone }: { footer: (primary: ReactNode) =
       await load();
     } catch (failure) {
       setAddError(errorMessage(failure));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   /** Modules déjà là : cochés et grisés, jamais importés de nouveau. */

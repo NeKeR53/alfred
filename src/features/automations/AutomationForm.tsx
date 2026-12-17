@@ -239,16 +239,16 @@ export function AutomationForm({
   const createScript = async (runtime: "python" | "ts") => {
     setCreating(runtime);
     setError(undefined);
-    try {
+    const attempt = async () => {
       const made = await newAutomationScript(name.trim() || "script", runtime);
       setScript(made.reference);
       setScriptFile(made.file);
       notify({ title: t.scriptCreated, description: made.file, tone: "success" });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       setError(errorMessage(failure));
-    } finally {
-      setCreating(undefined);
-    }
+    });
+    setCreating(undefined);
   };
 
   const submit = async () => {
@@ -273,15 +273,15 @@ export function AutomationForm({
     };
     setBusy(true);
     setError(undefined);
-    try {
+    const attempt = async () => {
       await saveAutomation(draft);
       notify({ title: initial ? t.modified : t.created, tone: "success" });
       onClose();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       setError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   return (

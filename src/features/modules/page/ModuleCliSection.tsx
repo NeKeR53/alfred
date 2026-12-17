@@ -167,7 +167,7 @@ function CliDialog({
   const save = async () => {
     setBusy(true);
     setError(null);
-    try {
+    const attempt = async () => {
       await onSave(name.trim(), {
         ...(command.trim() ? { command: command.trim() } : {}),
         ...(version.trim() ? { version: version.trim() } : {}),
@@ -178,10 +178,11 @@ function CliDialog({
         ),
         allow: allow.split(/[\s,]+/).filter(Boolean),
       });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       setError(errorMessage(failure));
       setBusy(false);
-    }
+    });
   };
   return (
     <Modal

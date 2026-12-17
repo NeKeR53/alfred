@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -121,17 +121,14 @@ export function useVoiceSections(): SettingsSection[] {
     );
 
   // Les voix de la langue de la dictée d’abord ; la voix choisie reste proposée même absente de la liste.
-  const voiceOptions = useMemo(() => {
-    const language = config?.language && config.language !== "auto" ? config.language : "fr";
-    const sorted = [...voices].sort(
-      (a, b) =>
-        Number(!a.language.startsWith(language)) - Number(!b.language.startsWith(language)) ||
-        a.label.localeCompare(b.label),
-    );
-    if (config?.voice && !sorted.some((voice) => voice.id === config.voice))
-      sorted.unshift({ id: config.voice, label: config.voice, language: "" });
-    return sorted;
-  }, [voices, config?.voice, config?.language]);
+  const language = config?.language && config.language !== "auto" ? config.language : "fr";
+  const voiceOptions = [...voices].sort(
+    (a, b) =>
+      Number(!a.language.startsWith(language)) - Number(!b.language.startsWith(language)) ||
+      a.label.localeCompare(b.label),
+  );
+  if (config?.voice && !voiceOptions.some((voice) => voice.id === config.voice))
+    voiceOptions.unshift({ id: config.voice, label: config.voice, language: "" });
 
   // Une relecture en échec garde les réglages déjà lus : seule la première, sans valeur, montre l’échec à leur place.
   if (loadError && !config) {

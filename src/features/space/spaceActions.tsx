@@ -23,6 +23,22 @@ type DialogState = { mode: "create" | "open" } | { mode: "rename"; space: Recent
  * des travaux en cours), ouvrir un autre dossier, en créer un, le renommer, le supprimer. `elements` porte les modales
  * et doit être rendu par le composant qui utilise ces actions.
  */
+/** Chemin de l’espace ouvert, lu à l’affichage. Hors du hook : React Compiler 1.0 y refuse `useShell.getState()`. */
+const openSpacePath = () => useShell.getState().snapshot?.path ?? "";
+
+/** Ouvre le premier espace de `others` qui s’ouvre encore ; s’il n’y en a aucun, ferme l’espace (accueil). */
+async function leaveFor(others: RecentSpace[]) {
+  for (const candidate of others) {
+    try {
+      await useShell.getState().openSpace(candidate.path, undefined, { existing: true });
+      return;
+    } catch {
+      // Dossier déplacé ou supprimé : l’espace suivant de la liste prend la place.
+    }
+  }
+  await useShell.getState().closeSpace();
+}
+
 export function useSpaceActions(onDialogClosed?: () => void) {
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<DialogState>();
@@ -38,19 +54,19 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     const target = name ?? shell.recentSpaces.find((space) => space.path === path)?.name ?? folderName(path);
     if (!(await confirmLeaving(target, confirm))) return false;
     setBusy(true);
-    try {
-      await shell.openSpace(path, name, { existing });
-      return true;
-    } catch (failure) {
-      notify({
-        title: messages().spaceActions.openFailed,
-        description: errorMessage(failure),
-        tone: "error",
-      });
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    const opened = await shell.openSpace(path, name, { existing }).then(
+      () => true,
+      (failure) => {
+        notify({
+          title: messages().spaceActions.openFailed,
+          description: errorMessage(failure),
+          tone: "error",
+        });
+        return false;
+      },
+    );
+    setBusy(false);
+    return opened;
   };
 
   const openOther = async () => {
@@ -63,17 +79,18 @@ export function useSpaceActions(onDialogClosed?: () => void) {
   };
 
   const rename = async (space: RecentSpace, name: string): Promise<boolean> => {
-    try {
+    const attempt = async () => {
       const result = await invoke<{ name: string }>("spaces.rename", { path: space.path, name });
       const shell = useShell.getState();
       shell.renameRecent(space.path, result.name);
       if (shell.snapshot?.path === space.path) await shell.refresh();
       notify({ title: messages().spaceActions.renamed, description: `« ${result.name} »`, tone: "success" });
       return true;
-    } catch (failure) {
+    };
+    return attempt().catch((failure) => {
       notify({ title: messages().spaceActions.renameFailed, description: errorMessage(failure), tone: "error" });
       return false;
-    }
+    });
   };
 
   /**
@@ -104,28 +121,19 @@ export function useSpaceActions(onDialogClosed?: () => void) {
     if (isOpen) {
       if (!(await confirmLeaving(others[0]?.name ?? t.home, confirm))) return;
       setBusy(true);
-      try {
-        let opened = false;
-        for (const candidate of others) {
-          try {
-            await useShell.getState().openSpace(candidate.path, undefined, { existing: true });
-            opened = true;
-            break;
-          } catch {
-            // Dossier déplacé ou supprimé : l’espace suivant de la liste prend la place.
-          }
-        }
-        if (!opened) await useShell.getState().closeSpace();
-      } catch (failure) {
-        notify({
-          title: t.deleteFailed,
-          description: errorMessage(failure),
-          tone: "error",
-        });
-        return;
-      } finally {
-        setBusy(false);
-      }
+      const left = await leaveFor(others).then(
+        () => true,
+        (failure) => {
+          notify({
+            title: t.deleteFailed,
+            description: errorMessage(failure),
+            tone: "error",
+          });
+          return false;
+        },
+      );
+      setBusy(false);
+      if (!left) return;
     }
     useShell.getState().forgetSpace(space.path);
     if (!choice.trash) {
@@ -157,7 +165,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
       {dialog ? (
         <SpaceDialog
           mode={dialog.mode}
-          near={useShell.getState().snapshot?.path ?? ""}
+          near={openSpacePath()}
           initialName={dialog.mode === "rename" ? dialog.space.name : undefined}
           onSubmit={(path, name) => (dialog.mode === "rename" ? rename(dialog.space, name ?? "") : open(path, name))}
           onClose={() => {

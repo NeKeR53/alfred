@@ -113,7 +113,7 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
 
   const exportReport = async () => {
     setExporting(true);
-    try {
+    const attempt = async () => {
       const report = buildPerformanceReport(
         readMonitor(),
         import.meta.env.VITE_ALFRED_VERSION ?? "dev",
@@ -122,15 +122,15 @@ export default function PerformanceMonitor({ onClose }: { onClose: () => void })
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
       if (await savePerformanceReport(JSON.stringify(report, null, 2), `Alfred-performance-${stamp}.json`))
         notify({ tone: "success", title: t.reportExported });
-    } catch (cause) {
+    };
+    await attempt().catch((cause) => {
       notify({
         tone: "error",
         title: t.reportNotExported,
         description: cause instanceof Error ? cause.message : t.tryAgain,
       });
-    } finally {
-      setExporting(false);
-    }
+    });
+    setExporting(false);
   };
 
   return (

@@ -123,19 +123,20 @@ export function useList<Item>(
   const load = useCallback(async () => {
     const request = ++asked.current;
     setLoading(true);
-    try {
-      const next = await invoke<Item[]>(command, JSON.parse(key));
-      if (request < applied.current) return;
-      applied.current = request;
-      setItems(next);
-      setError(undefined);
-    } catch (failure) {
-      if (request < applied.current) return;
-      applied.current = request;
-      setError(errorMessage(failure));
-    } finally {
-      if (request === asked.current) setLoading(false);
-    }
+    await invoke<Item[]>(command, JSON.parse(key)).then(
+      (next) => {
+        if (request < applied.current) return;
+        applied.current = request;
+        setItems(next);
+        setError(undefined);
+      },
+      (failure) => {
+        if (request < applied.current) return;
+        applied.current = request;
+        setError(errorMessage(failure));
+      },
+    );
+    if (request === asked.current) setLoading(false);
   }, [command, key, space, setItems]);
 
   useEffect(() => {

@@ -107,7 +107,7 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
     if (phase.kind !== "selecting") return;
     const { shot, url: keep } = phase;
     setPhase({ kind: "preparing" });
-    try {
+    const attempt = async () => {
       const region = rect ? await inspectApp(rect, pickerLayer.current).catch(() => null) : null;
       const blob = await annotate(keep, rect, shot.scale);
       const agents = useAgents.getState();
@@ -140,12 +140,12 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
       }
       // Page Agent, pas le panneau de droite de la page : la capture y est lisible en grand (demande d’Alexandre).
       await useAgents.getState().show(conversation.id);
-    } catch (error) {
+    };
+    await attempt().catch((error) => {
       failure(u.notOpened, error);
-    } finally {
-      release();
-      setPhase({ kind: "idle" });
-    }
+    });
+    release();
+    setPhase({ kind: "idle" });
   };
 
   const busy = phase.kind === "capturing" || phase.kind === "preparing";

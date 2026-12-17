@@ -163,7 +163,8 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
       setProviders(await readProviders());
       setErrors((current) => ({ ...current, providers: undefined }));
     } catch (failure) {
-      setErrors((current) => ({ ...current, providers: errorMessage(failure) }));
+      const message = errorMessage(failure);
+      setErrors((current) => ({ ...current, providers: message }));
     }
   }, [setProviders]);
   const loadLocals = useCallback(async () => {
@@ -171,7 +172,8 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
       setLocals(await readLocalModels());
       setErrors((current) => ({ ...current, locals: undefined }));
     } catch (failure) {
-      setErrors((current) => ({ ...current, locals: errorMessage(failure) }));
+      const message = errorMessage(failure);
+      setErrors((current) => ({ ...current, locals: message }));
     }
   }, [setLocals]);
   const loadModules = useCallback(async () => {
@@ -179,7 +181,8 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
       setModules(await readModuleProviders());
       setErrors((current) => ({ ...current, modules: undefined }));
     } catch (failure) {
-      setErrors((current) => ({ ...current, modules: errorMessage(failure) }));
+      const message = errorMessage(failure);
+      setErrors((current) => ({ ...current, modules: message }));
     }
   }, [setModules]);
   const loadAll = useCallback(() => {

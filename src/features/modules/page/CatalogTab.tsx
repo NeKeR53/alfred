@@ -75,6 +75,14 @@ const failed = (title: string) => (failure: unknown) =>
   notify({ title, description: errorMessage(failure), tone: "error" });
 
 /** Relit une sorte de marketplaces sur le réseau : mises à jour et catalogue des modules, ou catalogues d’APM. */
+/** Ordre du catalogue : par nom de module, puis par identifiant (deux modules du même nom). */
+function byModuleName(a: CatalogEntry, b: CatalogEntry): number {
+  return (
+    (a.module.name || a.module.id).localeCompare(b.module.name || b.module.id, intlLocale()) ||
+    a.module.id.localeCompare(b.module.id)
+  );
+}
+
 function synchronize(kind: Kind) {
   if (kind === "Modules") {
     void useModules.getState().check();
@@ -123,13 +131,7 @@ function MarketplaceWindow({ market, onClose }: { market: Market; onClose: () =>
 
   const modules = market.type === "Modules";
   const entries = modules
-    ? [...(catalog ?? [])]
-        .filter((entry) => entry.marketplace.id === marketId(market))
-        .sort(
-          (a, b) =>
-            (a.module.name || a.module.id).localeCompare(b.module.name || b.module.id, intlLocale()) ||
-            a.module.id.localeCompare(b.module.id),
-        )
+    ? [...(catalog ?? [])].filter((entry) => entry.marketplace.id === marketId(market)).sort(byModuleName)
     : [];
   // Deux modules du même nom (atlassian et atls) : l’identifiant les distingue, dans le sous-titre.
   const names = new Map<string, number>();

@@ -29,7 +29,8 @@ export function useTracked(): {
   /** Dernière lecture des automatisations (ms). */
   updatedAt: number | undefined;
 } {
-  useRetain(...TRACK_STORES);
+  // Les stores de TRACK_STORES, un par un : React Compiler 1.0 refuse un hook appelé avec `...`.
+  useRetain(automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore);
   // Les libellés des éléments suivent la langue : un changement de langue les recalcule.
   const labels = useT();
   const t = labels.activity.readErrors;

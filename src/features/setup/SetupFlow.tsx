@@ -38,6 +38,7 @@ import {
 import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
+import { withoutKey } from "../../lib/records";
 import type { ModuleSummary, NewTab } from "../../lib/types";
 import { applyLayoutChange } from "../../shell/navigationEditing";
 import { reorderSections, setSectionHidden } from "../../shell/navigationLayout";
@@ -243,20 +244,22 @@ export function SetupFlow({
   async function verify(option: AccountOption): Promise<boolean> {
     const key = keyOf(option);
     setChecking(key);
-    try {
-      const result = await testClient(option.client.id, option.client.simple ? undefined : option.instance.id);
-      setFailures((all) => {
-        const { [key]: _, ...rest } = all;
-        return result.ok ? rest : { ...rest, [key]: { reason: result.reason, message: result.message } };
-      });
-      return result.ok;
-    } catch (failure) {
-      setFailures((all) => ({ ...all, [key]: { message: errorMessage(failure) } }));
-      return false;
-    } finally {
-      setChecking(undefined);
-      await services.load();
-    }
+    const ok = await testClient(option.client.id, option.client.simple ? undefined : option.instance.id).then(
+      (result) => {
+        setFailures((all) => {
+          const rest = withoutKey(all, key);
+          return result.ok ? rest : { ...rest, [key]: { reason: result.reason, message: result.message } };
+        });
+        return result.ok;
+      },
+      (failure) => {
+        setFailures((all) => ({ ...all, [key]: { message: errorMessage(failure) } }));
+        return false;
+      },
+    );
+    setChecking(undefined);
+    await services.load();
+    return ok;
   }
 
   /** Le compte devient celui du besoin : gardé pour les pages à venir, et donné aux onglets qui en ont besoin. */
@@ -278,7 +281,7 @@ export function SetupFlow({
       setSub({ view: "wizard", need: need.key, editing: option });
       return;
     }
-    try {
+    const choose = async () => {
       if (state === "approve") {
         const accepted = await confirm({
           title: t.approveTitle(option.instance.label || option.client.label),
@@ -295,9 +298,10 @@ export function SetupFlow({
         return;
       }
       if (state !== "ready") await verify(option);
-    } catch (failure) {
+    };
+    await choose().catch((failure) => {
       notify({ title: t.notChosen, description: errorMessage(failure), tone: "error" });
-    }
+    });
   }
 
   /** Installe d’un clic les skills manquants, depuis leurs marketplaces. */
@@ -310,9 +314,8 @@ export function SetupFlow({
       onSetupChanged();
     } catch (failure) {
       setSkillError(errorMessage(failure));
-    } finally {
-      setInstallingSkills(false);
     }
+    setInstallingSkills(false);
   }
 
   /**
@@ -322,8 +325,7 @@ export function SetupFlow({
   async function applyPages() {
     if (!drafts || !snapshot || !setup || !flow) return;
     const { remove, hide, show, rename, add } = draftChanges(drafts, snapshot);
-    setApplying(true);
-    try {
+    const save = async () => {
       for (const entry of remove) await userPages.remove(entry);
       // Un refus est déjà signalé et annulé : l’étape reste ouverte.
       for (const entry of [...hide, ...show])
@@ -369,11 +371,12 @@ export function SetupFlow({
       setDrafts(undefined);
       setPlaces({});
       go(DONE);
-    } catch (failure) {
-      notify({ title: t.pagesNotSaved, description: errorMessage(failure), tone: "error" });
-    } finally {
-      setApplying(false);
-    }
+    };
+    setApplying(true);
+    await save().catch((failure) =>
+      notify({ title: t.pagesNotSaved, description: errorMessage(failure), tone: "error" }),
+    );
+    setApplying(false);
   }
 
   /** Comptes d’un onglet ajouté : ceux choisis pour ses besoins (un compte par défaut n’a rien à écrire). */

@@ -159,6 +159,15 @@ export function functionRow(
   };
 }
 
+/** Entrée de l’essai : vide, elle vaut `{}` ; sinon du JSON. */
+function parseInput(input: string): { ok: true; value: unknown } | { ok: false; failure: unknown } {
+  try {
+    return { ok: true, value: input.trim() === "" ? {} : JSON.parse(input) };
+  } catch (failure) {
+    return { ok: false, failure };
+  }
+}
+
 export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () => void }) {
   const [input, setInput] = useState(() => JSON.stringify(skeleton(fn.input), null, 2));
   const [inputError, setInputError] = useState<string>();
@@ -169,24 +178,21 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
 
   const run = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    let parsed: unknown;
-    try {
-      parsed = input.trim() === "" ? {} : JSON.parse(input);
-    } catch (failure) {
-      setInputError(t.jsonInvalid(errorMessage(failure)));
+    const parsed = parseInput(input);
+    if (!parsed.ok) {
+      setInputError(t.jsonInvalid(errorMessage(parsed.failure)));
       return;
     }
     setInputError(undefined);
     setRunning(true);
     setResult(undefined);
     try {
-      const output = await invoke("functions.call", { function: fn.reference, input: parsed });
+      const output = await invoke("functions.call", { function: fn.reference, input: parsed.value });
       setResult({ ok: true, output });
     } catch (failure) {
       setResult({ ok: false, message: errorMessage(failure) });
-    } finally {
-      setRunning(false);
     }
+    setRunning(false);
   };
 
   return (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ImageSource, ImageThumbnail } from "socle-ui";
 import { useT } from "../../../i18n";
+import { withoutKey } from "../../../lib/records";
 import { imageDataUrl } from "../lib/chatImages";
 
 type Loaded = { url?: string; failed?: boolean };
@@ -36,7 +37,7 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
   }, [key, fetch]);
   const retry = (reference: string) => {
     started.current.delete(reference);
-    setEntries(({ [reference]: _dropped, ...rest }) => rest);
+    setEntries((current) => withoutKey(current, reference));
     fetch(reference);
   };
   /** Adresse et état d’une image pour Socle : en ligne, lue, en lecture ou en échec. */

@@ -182,19 +182,19 @@ function ScriptReview({ item, onClose }: { item: Tracked; onClose: () => void })
   if (!script) return null;
   const act = async (kind: "accept" | "remove") => {
     setBusy(kind);
-    try {
+    const attempt = async () => {
       await (kind === "accept" ? acceptKept(script) : removeKept(script));
       notify({ title: kind === "accept" ? t.scriptAccepted : t.scriptRemoved, tone: "success" });
       onClose();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({
         title: kind === "accept" ? t.scriptNotAccepted : t.scriptNotRemoved,
         description: errorMessage(failure),
         tone: "error",
       });
-    } finally {
-      setBusy(undefined);
-    }
+    });
+    setBusy(undefined);
   };
   return (
     <Modal

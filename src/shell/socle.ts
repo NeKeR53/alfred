@@ -8,6 +8,14 @@ import { inTauri } from "../lib/native";
  */
 export const notifications = createNotifications();
 
+type TauriWindow = import("@tauri-apps/api/window").Window;
+
+/** Fenêtre Tauri courante, chargée à la demande. Hors d’un hook : React Compiler 1.0 refuse `import()` dans un hook. */
+async function currentWindow(): Promise<TauriWindow> {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return getCurrentWindow();
+}
+
 export const socleStorageKey = "alfred";
 
 export function soclePlatform(): Platform {
@@ -31,8 +39,7 @@ export function useWindowFullscreen(): boolean {
     let unlisten: (() => void) | undefined;
     void (async () => {
       try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const window = getCurrentWindow();
+        const window = await currentWindow();
         const read = async () => {
           const value = await window.isFullscreen();
           if (active) setFullscreen(value);
@@ -69,8 +76,7 @@ export function useWindowControls(): WindowControls | undefined {
     let unlisten: (() => void) | undefined;
     void (async () => {
       try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const window = getCurrentWindow();
+        const window = await currentWindow();
         const read = async () => {
           const value = await window.isMaximized();
           if (active) setMaximized(value);
@@ -90,9 +96,9 @@ export function useWindowControls(): WindowControls | undefined {
   }, [enabled]);
   return useMemo(() => {
     if (!enabled) return undefined;
-    const run = (action: (window: import("@tauri-apps/api/window").Window) => Promise<void>) => {
-      void import("@tauri-apps/api/window")
-        .then(({ getCurrentWindow }) => action(getCurrentWindow()))
+    const run = (action: (window: TauriWindow) => Promise<void>) => {
+      void currentWindow()
+        .then(action)
         .catch(() => undefined);
     };
     return {

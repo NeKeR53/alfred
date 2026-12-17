@@ -52,19 +52,17 @@ function useTaskOutput(conversationId: string, task: AgentTask) {
     let open = true;
     const follow = async () => {
       let known: number | undefined;
-      try {
-        while (open) {
-          const found = await read(conversationId, task.taskId, known);
-          if (!open) return;
-          known = found.size;
-          setText(found.text);
-          setError(undefined);
-        }
-      } catch (reason) {
-        if (open) setError(errorMessage(reason));
+      while (open) {
+        const found = await read(conversationId, task.taskId, known);
+        if (!open) return;
+        known = found.size;
+        setText(found.text);
+        setError(undefined);
       }
     };
-    void follow();
+    void follow().catch((reason) => {
+      if (open) setError(errorMessage(reason));
+    });
     return () => {
       open = false;
     };

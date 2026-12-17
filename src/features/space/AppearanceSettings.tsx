@@ -152,9 +152,8 @@ function CustomAccentModal({
       onClose();
     } catch (failure) {
       notify({ title: t.appearance.accentNotChanged, description: errorMessage(failure), tone: "error" });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   return (
     <Modal

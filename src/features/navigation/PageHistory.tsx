@@ -73,9 +73,8 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       await load();
     } catch (failure) {
       setError(errorMessage(failure));
-    } finally {
-      setUndoing(false);
     }
+    setUndoing(false);
   };
 
   const rows = (commits ?? []).map((commit, index) => ({

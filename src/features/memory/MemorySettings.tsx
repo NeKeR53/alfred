@@ -106,20 +106,21 @@ export function useMemory() {
 export function useEditMemoryModel(_model: MemoryModel | undefined, onSaved: (model: MemoryModel) => void) {
   const openForm = useOpenForm();
   return async () => {
-    try {
+    const attempt = async () => {
       const modules = await readModuleProviders();
       const memory = modules.find((module) => module.module === MEMORY_SCOPE);
       const step = memory?.steps[0];
       if (!memory || !step) throw new Error(messages().memory.modelSettingUnreadable);
       await configureModule(openForm, step, memory.name, undefined);
       onSaved(await readMemoryModel());
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({
         title: messages().memory.modelNotChanged,
         description: errorMessage(failure),
         tone: "error",
       });
-    }
+    });
   };
 }
 
@@ -157,11 +158,12 @@ export function useMemorySections(): SettingsSection[] {
   };
 
   const reveal = async () => {
-    try {
+    const attempt = async () => {
       await invoke("files.reveal", { path: overview?.folder });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: m.folderNotShown, description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const consolidate = async () => {
@@ -174,7 +176,7 @@ export function useMemorySections(): SettingsSection[] {
   };
 
   const testModel = async () => {
-    try {
+    const attempt = async () => {
       const result = await invoke<{ ok: boolean; message: string }>("ai.testProvider", {
         capability: "llm",
         module: MEMORY_SCOPE,
@@ -184,9 +186,10 @@ export function useMemorySections(): SettingsSection[] {
         description: result.message,
         tone: result.ok ? "success" : "error",
       });
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: m.testFailed, description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const forgetModule = async () => {

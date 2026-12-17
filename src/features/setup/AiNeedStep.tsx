@@ -56,9 +56,8 @@ export function AiNeedStep({
       await work();
     } catch (failure) {
       notify({ title: t.notSaved, description: errorMessage(failure), tone: "error" });
-    } finally {
-      setBusy(undefined);
     }
+    setBusy(undefined);
   };
 
   /**

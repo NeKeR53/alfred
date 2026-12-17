@@ -473,7 +473,9 @@ function useBatch() {
         await item.action();
         setRows((current) => ({ ...current, [item.id]: { state: "done" } }));
       } catch (failure) {
-        setRows((current) => ({ ...current, [item.id]: { state: "failed", message: errorMessage(failure) } }));
+        // Message lu hors de la mise à jour : React Compiler 1.0 refuse une variable de `catch` reprise dans une fonction.
+        const message = errorMessage(failure);
+        setRows((current) => ({ ...current, [item.id]: { state: "failed", message } }));
       }
     }
     setPhase("done");

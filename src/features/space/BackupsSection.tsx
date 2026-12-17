@@ -124,7 +124,7 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
   };
 
   const backupNow = async () => {
-    try {
+    const attempt = async () => {
       const backup = await invoke<BackupInfo>("backups.create");
       notify({
         title: t.backups.done,
@@ -132,9 +132,10 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
         tone: backup.copyError ? "warning" : "success",
       });
       await load();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.backups.failed, description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const restore = async (backup: BackupInfo, target?: string) => {
@@ -146,13 +147,14 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
       tone: "danger",
     });
     if (!accepted) return;
-    try {
+    const attempt = async () => {
       await invoke("backups.restore", { id: backup.id, ...(target ? { module: target } : {}) });
       notify({ title: t.backups.restored, description: formatDate(backup.createdAt), tone: "success" });
       await load();
-    } catch (failure) {
+    };
+    await attempt().catch((failure) => {
       notify({ title: t.backups.restoreFailed, description: errorMessage(failure), tone: "error" });
-    }
+    });
   };
 
   const remove = async (backup: BackupInfo) => {
