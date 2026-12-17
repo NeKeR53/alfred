@@ -4,7 +4,7 @@
  * seule, par sa fenêtre.
  */
 import { Copy, Pencil, PlugZap, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type Action,
   type DetailSection,
@@ -15,6 +15,7 @@ import {
   type StatusTone,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
+import { Text } from "../../../kit";
 import { notify } from "../../../shell/notifications";
 import { authTypeLabel, type ClientInstanceItem, type ClientItem, type ClientUse } from "../../clients/api";
 import { STATUS as ACCOUNT_STATUS } from "../../clients/useClients";
@@ -229,36 +230,10 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
             .catch(failed(a.accountNotDeleted)),
       },
     ];
+    const problem = instance?.problem ?? client.problem;
     const sections: DetailSection[] = [
-      {
-        id: "identity",
-        title: a.identity,
-        fields: [
-          {
-            id: "url",
-            label: t.modules.marketplaces.address,
-            value: url,
-            type: "url",
-            ...(url
-              ? {
-                  action: {
-                    type: "icon" as const,
-                    icon: <Copy {...icon} />,
-                    label: t.modules.marketplaces.copy,
-                    onPress: () => void navigator.clipboard.writeText(url),
-                  },
-                }
-              : {}),
-          },
-          { id: "method", label: a.method, value: current.type },
-          {
-            id: "secret",
-            label: a.secret,
-            value: (instance?.hasSecret ?? client.hasSecret) ? a.inKeychain : a.none,
-          },
-          { id: "problem", label: a.problem, value: instance?.problem ?? client.problem, hideEmpty: true },
-        ],
-      },
+      // Un problème se lit d’abord ; puis à quoi sert le compte, son dernier test, et sa connexion.
+      ...(problem ? [{ id: "problem", title: a.problem, content: <Text tone="danger">{problem}</Text> }] : []),
       {
         id: "uses",
         title: a.usedBy,
@@ -287,6 +262,34 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
         fields: [
           { id: "tested", label: a.tested, value: instance?.lastTest?.testedAt, type: "relative" },
           { id: "result", label: a.result, value: instance?.lastTest?.message },
+        ],
+      },
+      {
+        id: "identity",
+        title: a.connection,
+        fields: [
+          {
+            id: "url",
+            label: t.modules.marketplaces.address,
+            value: url,
+            type: "url",
+            ...(url
+              ? {
+                  action: {
+                    type: "icon" as const,
+                    icon: <Copy {...icon} />,
+                    label: t.modules.marketplaces.copy,
+                    onPress: () => void navigator.clipboard.writeText(url),
+                  },
+                }
+              : {}),
+          },
+          { id: "method", label: a.method, value: current.type },
+          {
+            id: "secret",
+            label: a.secret,
+            value: (instance?.hasSecret ?? client.hasSecret) ? a.inKeychain : a.none,
+          },
         ],
       },
     ];
@@ -328,7 +331,7 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
       sections={[
         {
           id: "identity",
-          title: a.identity,
+          title: a.key,
           fields: [
             { id: "id", label: a.identity, value: entry.id, type: "code" },
             ...Object.entries(entry.meta).map(([key, value]) => ({ id: `meta:${key}`, label: key, value })),
@@ -337,26 +340,25 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
           ],
         },
         { id: "uses", title: a.usedBy, empty: a.noModule },
-        { id: "check", title: a.check, empty: a.keyNoTest },
       ]}
     />
   );
 
-  const detail = (
-    <>
-      {row?.item.kind === "account" ? (
-        accountDetail(row.item.client, row.item.instance, row)
-      ) : row?.item.kind === "vault" ? (
-        vaultDetail(row.item.entry)
-      ) : (
-        <Drawer
-          isNotFound={Boolean(selected) && rows !== undefined}
-          isLoading={Boolean(selected) && rows === undefined}
-          emptyMessage={a.select}
-        />
-      )}
-    </>
-  );
+  // Un élément retiré quitte le choix : le panneau se ferme.
+  const gone = selected !== null && rows !== undefined && !row;
+  useEffect(() => {
+    if (gone) useModulesPage.setState({ accounts: null });
+  }, [gone]);
+
+  // Rien de choisi : pas de panneau (D-651). Un élément choisi pas encore lu : sa fiche attend à sa place.
+  const detail =
+    row?.item.kind === "account" ? (
+      accountDetail(row.item.client, row.item.instance, row)
+    ) : row?.item.kind === "vault" ? (
+      vaultDetail(row.item.entry)
+    ) : selected && rows === undefined ? (
+      <Drawer isLoading />
+    ) : null;
   // La fenêtre va avec la liste, au centre : le panneau de droite fermé n’est pas monté.
   return {
     main: (

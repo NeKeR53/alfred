@@ -190,7 +190,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   await step("Modules, onglet Catalogue", async () => {
     await user.click(screen.getByRole("tab", { name: /Marketplaces/ }));
     expect(await screen.findByRole("tab", { name: /Marketplaces/, selected: true })).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Marketplaces" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Modules proposés" })).toBeVisible();
   });
   await step("Activité", async () => {
     await user.click(footer().getByRole("row", { name: "Activité" }));

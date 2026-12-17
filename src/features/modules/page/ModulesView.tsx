@@ -1,4 +1,5 @@
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
+import { useShell } from "../../../shell/store";
 import { useAccountsTab } from "./AccountsTab";
 import { useCatalogTab } from "./CatalogTab";
 import { readCreatorStatus } from "./creatorStatus";
@@ -23,6 +24,17 @@ const DashboardTab = lazy(() => import("./DashboardTab"));
  */
 function ModuleFiche({ inSettings }: { inSettings: boolean }) {
   const opened = useModulesPage((state) => state.opened);
+  // Un module retiré de l’espace quitte le choix : son panneau se ferme.
+  const gone = useShell(
+    (state) =>
+      opened !== null &&
+      state.snapshot !== null &&
+      state.snapshot !== undefined &&
+      !state.snapshot.modules.some((module) => module.id === opened),
+  );
+  useEffect(() => {
+    if (gone) useModulesPage.setState({ opened: null });
+  }, [gone]);
   useDetail(
     opened && !inSettings ? (
       <Suspense fallback={null}>

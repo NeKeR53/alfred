@@ -29,6 +29,25 @@ export const useModulesPage = create<ModulesPageState>(() => ({
   accounts: null,
 }));
 
+// Changer d’onglet oublie le choix des autres onglets : en revenant, aucun panneau ne se rouvre tout seul.
+useModulesPage.subscribe((state, previous) => {
+  if (state.tab === previous.tab) return;
+  const kept = (tab: ModulesTab) => state.tab === tab;
+  const moduleTab = kept("dashboard") || kept("installed");
+  const stale =
+    (!moduleTab && state.opened !== null) ||
+    (!kept("catalog") && state.catalog !== null) ||
+    (!kept("skills") && state.skills !== null) ||
+    (!kept("accounts") && state.accounts !== null);
+  if (!stale) return;
+  useModulesPage.setState({
+    ...(moduleTab ? {} : { opened: null }),
+    ...(kept("catalog") ? {} : { catalog: null }),
+    ...(kept("skills") ? {} : { skills: null }),
+    ...(kept("accounts") ? {} : { accounts: null }),
+  });
+});
+
 /**
  * Fiche publiée par l’onglet ouvert, pour le panneau de détail de la coquille, et ouverture du panneau. Fermer le
  * panneau garde le choix.

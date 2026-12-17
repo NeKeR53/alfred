@@ -358,7 +358,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const offerSections = (row: SkillRow): DetailSection[] => [
     {
       id: "about",
-      title: t.modules.catalog.skill,
+      title: s.provenance,
       fields: [
         { id: "description", label: t.modules.catalog.description, value: row.description },
         { id: "origin", label: s.origin, value: row.origin },
@@ -380,7 +380,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const sections = (row: SkillRow): DetailSection[] => [
     {
       id: "about",
-      title: t.modules.catalog.skill,
+      title: s.provenance,
       fields: [
         { id: "description", label: t.modules.catalog.description, value: row.description },
         { id: "origin", label: s.origin, value: row.origin },
@@ -430,6 +430,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     },
   ];
 
+  // Rien de choisi : pas de panneau (D-651).
   const detail = row ? (
     <Drawer
       header={{
@@ -441,13 +442,14 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
       sections={row.offer ? offerSections(row) : sections(row)}
       isLoading={!row.offer && !shown}
     />
-  ) : (
-    <Drawer
-      isNotFound={Boolean(selected) && list !== undefined}
-      isLoading={Boolean(selected) && list === undefined}
-      emptyMessage={s.select}
-    />
-  );
+  ) : selected && list === undefined ? (
+    <Drawer isLoading />
+  ) : null;
+  // Un skill retiré quitte le choix : le panneau se ferme.
+  const gone = selected !== null && rows !== undefined && !row;
+  useEffect(() => {
+    if (gone) useModulesPage.setState({ skills: null });
+  }, [gone]);
   return {
     main: (
       <>

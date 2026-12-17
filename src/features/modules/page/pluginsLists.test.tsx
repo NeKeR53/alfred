@@ -199,15 +199,43 @@ const gridRows = (name: RegExp) =>
     .slice(1)
     .map((row) => row.textContent ?? "");
 
-it("Marketplaces liste les marketplaces seulement, de modules et de skills", async () => {
+/** Les lignes de la vitrine qui portent ce nom. */
+const offers = (name: string) =>
+  screen.queryAllByRole("row").filter((row) => within(row).queryByText(name, { exact: true }) !== null);
+
+it("Marketplaces : une vitrine des modules proposés, et les marketplaces branchés au second plan", async () => {
   useModulesPage.setState({ tab: "catalog" });
   show(useCatalogTab);
-  await screen.findByRole("grid", { name: /Marketplaces/ });
-  const rows = gridRows(/Marketplaces/);
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toMatch(/Équipe.*git\.example.*Modules.*2/);
-  expect(rows[1]).toMatch(/outils.*acme\/outils.*Skills.*2/);
-  expect(rows.join(" ")).not.toMatch(/Bonjour|pptx/);
+  // Chaque module proposé a sa ligne, avec un bouton visible selon son état.
+  expect(await screen.findByRole("button", { name: "Installer Bonjour" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Ouvrir Factures PDF" })).toBeVisible();
+  expect(gridRows(/Modules proposés/)).toEqual([
+    expect.stringMatching(/Bonjour.*Salue.*1\.2\.0.*Équipe.*Installer/),
+    expect.stringMatching(/Factures PDF.*1\.0\.0.*Équipe.*Installé.*Ouvrir/),
+  ]);
+  // Les marketplaces, de modules et de skills, dessous ; ni adresse ni type en tête.
+  const list = screen.getByRole("grid", { name: "Marketplaces branchés" });
+  expect(
+    within(list)
+      .getAllByRole("row")
+      .map((row) => row.textContent),
+  ).toEqual([expect.stringMatching(/Équipe.*2 modules/), expect.stringMatching(/outils.*2 skills/)]);
+  expect(screen.queryByText("https://git.example/equipe.git")).toBeNull();
+  // Rien de choisi : pas de fiche.
+  expect(within(screen.getByRole("complementary", { name: "Fiche" })).queryByRole("heading")).toBeNull();
+});
+
+it("Marketplaces : la recherche et le marketplace filtrent les cartes", async () => {
+  const user = userEvent.setup();
+  useModulesPage.setState({ tab: "catalog" });
+  show(useCatalogTab);
+  await screen.findByRole("button", { name: "Installer Bonjour" });
+  await user.type(screen.getByRole("combobox", { name: "Rechercher dans les modules" }), "salue");
+  await waitFor(() => expect(offers("Factures PDF")).toHaveLength(0));
+  expect(offers("Bonjour")).toHaveLength(1);
+  await user.clear(screen.getByRole("combobox", { name: "Rechercher dans les modules" }));
+  await user.type(screen.getByRole("combobox", { name: "Rechercher dans les modules" }), "introuvable");
+  expect(await screen.findByText("Aucun module ne correspond")).toBeVisible();
 });
 
 it("Installés liste les modules venus d’un marketplace ; un clic ouvre leur fiche", async () => {
@@ -247,6 +275,28 @@ it("un clic sur un module ouvre sa fiche dans le panneau de droite ; la liste re
   expect(screen.getByRole("grid", { name: /Installés/ })).toBeInTheDocument();
 });
 
+it("sans choix, aucun onglet de Création ne publie de panneau ; changer d’onglet oublie le choix", async () => {
+  useModules.setState({ accounts: { clients: { clients: [], needs: [], redirectUri: null }, vault: [] } as never });
+  useModulesDetail.setState({ detail: null, open: false });
+  showCreation();
+  for (const tab of ["dashboard", "installed", "skills", "accounts", "catalog"] as const) {
+    act(() => useModulesPage.setState({ tab }));
+    // Laisse l’onglet (chargé à la demande) se monter et publier ce qu’il publie.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(useModulesDetail.getState().detail, tab).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Détail" })).toBeNull();
+  }
+  // Un marketplace choisi ouvre sa fiche ; un autre onglet l’oublie : en revenant, aucun panneau.
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("row", { name: /Équipe/ }));
+  await waitFor(() => expect(useModulesDetail.getState().detail).not.toBeNull());
+  act(() => useModulesPage.setState({ tab: "skills" }));
+  expect(useModulesPage.getState().catalog).toBeNull();
+  act(() => useModulesPage.setState({ tab: "catalog" }));
+  await act(async () => undefined);
+  expect(useModulesDetail.getState().detail).toBeNull();
+});
+
 it("le panneau d’un module s’affiche tout de suite quand la fiche des modules ne répond jamais", async () => {
   useModules.setState({ overview: undefined, updates: [] });
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
@@ -257,18 +307,18 @@ it("le panneau d’un module s’affiche tout de suite quand la fiche des module
   expect(await within(panel).findByRole("button", { name: "Pages" }, { timeout: 5000 })).toBeInTheDocument();
 });
 
-it("Marketplaces : un module disponible s’installe depuis la fiche de son marketplace", async () => {
+it("Marketplaces : un module disponible s’installe en un clic sur son bouton visible, sans survol", async () => {
   const user = userEvent.setup();
-  useModulesPage.setState({ tab: "catalog", catalog: "modules:equipe" });
+  useModulesPage.setState({ tab: "catalog" });
   show(useCatalogTab);
-  const sheet = screen.getByRole("complementary", { name: "Fiche" });
-  const offer = await within(sheet).findByRole("row", { name: /Bonjour/ });
-  await user.hover(offer);
-  await user.click(within(offer).getByRole("button", { name: "Installer Bonjour", hidden: true }));
+  const install = await screen.findByRole("button", { name: "Installer Bonjour" });
+  // Le bouton se voit sans survol : il n’est ni caché ni dans un menu.
+  expect(install).toBeVisible();
+  await user.click(install);
   expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
 });
 
-it("Marketplaces : deux modules du même nom (Atlassian) s’affichent dans la fiche, chacun s’installe", async () => {
+it("Marketplaces : deux modules du même nom (Atlassian) ont chacun leur ligne, distinguée par son identifiant", async () => {
   const user = userEvent.setup();
   useModules.setState({
     catalog: ["atlassian", "atls"].map((id) => ({
@@ -277,24 +327,52 @@ it("Marketplaces : deux modules du même nom (Atlassian) s’affichent dans la f
       module: { id, name: "Atlassian", version: "1.0.0" },
     })) as never,
   });
-  useModulesPage.setState({ tab: "catalog", catalog: "modules:equipe" });
+  useModulesPage.setState({ tab: "catalog" });
   show(useCatalogTab);
-  const sheet = screen.getByRole("complementary", { name: "Fiche" });
-  const offers = await within(sheet).findAllByRole("row", { name: /Atlassian/ });
-  expect(offers).toHaveLength(2);
-  await user.hover(offers[1]!);
-  await user.click(within(offers[1]!).getByRole("button", { name: "Installer Atlassian", hidden: true }));
+  const buttons = await screen.findAllByRole("button", { name: "Installer Atlassian" });
+  expect(buttons).toHaveLength(2);
+  expect(gridRows(/Modules proposés/)).toEqual([
+    expect.stringMatching(/Atlassian.*atlassian/),
+    expect.stringMatching(/Atlassian.*atls/),
+  ]);
+  await user.click(buttons[1]!);
   expect(await screen.findByRole("dialog", { name: /Importer Atlassian/ })).toBeVisible();
 });
 
-it("Marketplaces : chaque marketplace donne son lien à partager", async () => {
+it("Marketplaces : un marketplace injoignable garde ses modules connus, et un encart local le dit", async () => {
+  useModules.setState({
+    marketplaces: [{ ...equipe, error: "dépôt injoignable" }] as never,
+    failures: { catalog: "Équipe : dépôt injoignable" },
+  });
+  useModulesPage.setState({ tab: "catalog" });
+  show(useCatalogTab);
+  expect(await screen.findByRole("button", { name: "Installer Bonjour" })).toBeVisible();
+  expect(screen.getByText(/Un marketplace ne répond pas.*Équipe : dépôt injoignable/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Réessayer" })).toBeVisible();
+});
+
+it("Marketplaces : le catalogue ne répond jamais, la page s’affiche quand même", async () => {
+  useModules.setState({ catalog: undefined });
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  useModulesPage.setState({ tab: "catalog" });
+  show(useCatalogTab);
+  expect(await screen.findByRole("combobox", { name: "Rechercher dans les modules" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Modules proposés" })).toBeVisible();
+  expect(screen.getByRole("grid", { name: "Marketplaces branchés" })).toBeVisible();
+});
+
+it("Marketplaces : un clic sur un marketplace ouvre sa fiche, actions en tête ; il donne son lien à partager", async () => {
   const user = userEvent.setup();
   useModulesPage.setState({ tab: "catalog" });
   show(useCatalogTab);
-  const row = await screen.findByRole("row", { name: /Équipe/ });
-  await user.hover(row);
-  await user.click(within(row).getByRole("button", { name: "Copier le lien Équipe", hidden: true }));
+  await user.click(await screen.findByRole("row", { name: /Équipe/ }));
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  expect(await within(sheet).findByRole("heading", { name: "Équipe" })).toBeVisible();
+  await user.click(within(sheet).getByRole("button", { name: "Copier le lien" }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("https://git.example/equipe.git"));
+  // « Voir ses modules » filtre la vitrine sur ce marketplace.
+  await user.click(within(sheet).getByRole("button", { name: "Voir ses modules" }));
+  expect(offers("Bonjour")).toHaveLength(1);
 });
 
 it("un marketplace injoignable : Modules et Skills affichent quand même ce qui est installé", async () => {
