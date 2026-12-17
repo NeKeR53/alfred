@@ -17,48 +17,46 @@ import type { ModuleSummary } from "../../../../lib/types";
 import { setComposerDraft } from "../../../agent/drafts";
 import { moduleAgentDefaults } from "../../../agent/moduleAgent";
 import { useAgents } from "../../../agent/store";
+import catalog from "./features.json";
 
 export type FeatureGroup = "data" | "knowledge" | "ai" | "links" | "automation";
 
 /** Où se règle une fonctionnalité utilisée ; absent : rien à régler. */
 export type FeatureSetting = "agent" | "module" | "activity" | "history" | "skills";
 
-/** Catalogue, dans l’ordre d’affichage. L’ordre ne bouge pas quand une lecture arrive. */
-export const FEATURES = [
-  { id: "db", group: "data" },
-  { id: "states", group: "data" },
-  { id: "files", group: "data" },
-  { id: "documents", group: "data" },
-  { id: "history", group: "data", setting: "history" },
-  { id: "sync", group: "data" },
-  { id: "git", group: "data" },
-  { id: "search", group: "knowledge" },
-  { id: "semantic", group: "knowledge", setting: "module" },
-  { id: "memory", group: "knowledge", setting: "module" },
-  { id: "agent", group: "ai", setting: "agent" },
-  { id: "llm", group: "ai", setting: "module" },
-  { id: "decide", group: "ai", setting: "module" },
-  { id: "voice", group: "ai", setting: "module" },
-  { id: "vision", group: "ai", setting: "module" },
-  { id: "meetings", group: "ai", setting: "module" },
-  { id: "clients", group: "links", setting: "module" },
-  { id: "secrets", group: "links" },
-  { id: "cli", group: "links", setting: "module" },
-  { id: "commands", group: "links" },
-  { id: "python", group: "links" },
-  { id: "skills", group: "links", setting: "skills" },
-  { id: "requires", group: "links" },
-  { id: "schedules", group: "automation", setting: "activity" },
-  { id: "webhooks", group: "automation", setting: "activity" },
-  { id: "automations", group: "automation", setting: "activity" },
-  { id: "jobs", group: "automation", setting: "activity" },
-  { id: "events", group: "automation" },
-  { id: "notifications", group: "automation" },
-] as const satisfies ReadonlyArray<{ id: string; group: FeatureGroup; setting?: FeatureSetting }>;
+/** Une fonctionnalité nommée par le catalogue (`features.json`). */
+export type FeatureId = string;
 
-export type FeatureId = (typeof FEATURES)[number]["id"];
+export interface Feature {
+  id: FeatureId;
+  group: FeatureGroup;
+  setting?: FeatureSetting;
+}
+
+/**
+ * Catalogue, dans l’ordre d’affichage : `features.json`, la seule source, que la détection du cœur
+ * (`module_features.rs`) lit aussi. `tests/moduleFeatures.test.ts` vérifie qu’il couvre tout ce qu’Alfred offre aux
+ * modules, et que chaque entrée a son libellé, son aide, sa demande et son icône. L’ordre ne bouge pas quand une
+ * lecture arrive.
+ */
+export const FEATURES: readonly Feature[] = (catalog.features as Feature[]).map(({ id, group, setting }) =>
+  setting ? { id, group, setting } : { id, group },
+);
 
 export const FEATURE_GROUPS: FeatureGroup[] = ["data", "knowledge", "ai", "links", "automation"];
+
+export const FEATURE_SETTINGS: FeatureSetting[] = ["agent", "module", "activity", "history", "skills"];
+
+/** Libellé, aide « ? » et demande du « + » d’une fonctionnalité, dans la langue choisie. */
+export interface FeatureText {
+  label: string;
+  help: string;
+  what: string;
+}
+
+export function featureText(t: AlfredMessages["creation"]["features"], id: FeatureId): FeatureText {
+  return (t.items as Record<string, FeatureText>)[id] ?? { label: id, help: "", what: "" };
+}
 
 /** Ce qui montre qu’un module utilise une fonctionnalité : libellés de `module.json`, fichiers qui l’appellent. */
 export interface FeatureEvidence {

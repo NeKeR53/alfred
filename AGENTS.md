@@ -69,3 +69,14 @@ performance ». Il exporte un rapport JSON.
 - `tests/noHouseCss.test.ts` relit `src/` et `index.html` et échoue au premier écart. Ses exceptions (moteur de
   capture, sonde de contraste, accent hexadécimal) disent chacune pourquoi le socle ne peut pas les porter ; n'en
   ajouter aucune sans demande au socle.
+
+## Fonctionnalités des modules
+
+- Toute nouvelle fonctionnalité offerte aux modules (SDK, `module.json`, capacité d’IA, service du cœur) ajoute son
+  entrée au catalogue des fonctionnalités : `src/features/modules/page/creation/features.json`. L’entrée donne la
+  détection (`calls`, `manifest`), le groupe et le réglage s’il existe. Libellé, aide « ? » et demande du « + » vont
+  dans les cinq langues (`creation.features.items`), l’icône dans `featureIcons.ts`.
+- Ce catalogue est la seule source : la page Création le lit, la détection Rust (`module_features.rs`) aussi.
+- Ce qui n’est pas une fonctionnalité (outil de page, plomberie du SDK) va dans `excluded`, avec sa raison.
+- `tests/moduleFeatures.test.ts` le contrôle : il échoue pour toute fonction du SDK, tout champ de `module.json` ou
+  toute capacité d’IA sans entrée ni écart.

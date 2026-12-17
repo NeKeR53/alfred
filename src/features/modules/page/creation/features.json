@@ -1,0 +1,163 @@
+{
+  "$comment": "Catalogue des fonctionnalités qu’Alfred offre aux modules : la seule source. Le front en tire la section « Fonctionnalités » (features.ts), le cœur sa détection (src-tauri/src/module_features.rs). calls : appels du SDK cherchés dans le code du module (« ns. » couvre tout l’espace de noms). manifest : chemins de module.json (« a.b », « a.* » pour les clés, « a[champ=valeur] » pour filtrer). excluded : ce que le SDK, module.json ou les capacités d’IA offrent sans être une fonctionnalité, avec sa raison. tests/moduleFeatures.test.ts contrôle le tout.",
+  "features": [
+    { "id": "db", "group": "data", "calls": ["db."] },
+    {
+      "id": "states",
+      "group": "data",
+      "calls": ["states.", "useAlfredState("],
+      "manifest": ["states", "entities"]
+    },
+    { "id": "files", "group": "data", "calls": ["files.", "folders.", "useFileDrop("] },
+    { "id": "documents", "group": "data", "calls": ["documents.", "loadPdf(", "loadOffice("] },
+    {
+      "id": "history",
+      "group": "data",
+      "setting": "history",
+      "calls": ["history.list(", "history.revert("],
+      "manifest": ["history"]
+    },
+    { "id": "sync", "group": "data", "manifest": ["sync.tables"] },
+    { "id": "git", "group": "data", "calls": ["git."] },
+    { "id": "search", "group": "knowledge", "calls": ["search.query("], "manifest": ["search"] },
+    {
+      "id": "semantic",
+      "group": "knowledge",
+      "setting": "module",
+      "calls": ["semantic."],
+      "manifest": ["semantic", "ai[capability=embeddings]"]
+    },
+    { "id": "memory", "group": "knowledge", "setting": "module", "calls": ["memory."], "manifest": ["memory"] },
+    {
+      "id": "agent",
+      "group": "ai",
+      "setting": "agent",
+      "always": true,
+      "calls": [
+        "ai.startAgent(",
+        "ai.sendToAgent(",
+        "ai.watch(",
+        "ai.cancelWatch(",
+        "agents.",
+        "AgentConversation",
+        "AgentConversationList",
+        "useAgentConversations(",
+        "useDocumentConversation(",
+        "useConversationView(",
+        "conversation.send("
+      ],
+      "manifest": ["agent"]
+    },
+    { "id": "llm", "group": "ai", "setting": "module", "calls": ["ai.oneShot("], "manifest": ["ai[capability=llm]"] },
+    {
+      "id": "decide",
+      "group": "ai",
+      "setting": "module",
+      "calls": ["ai.decide("],
+      "manifest": ["ai[capability=decisions]"]
+    },
+    {
+      "id": "voice",
+      "group": "ai",
+      "setting": "module",
+      "calls": ["voice."],
+      "manifest": ["ai[capability=speech]", "ai[capability=transcription]"]
+    },
+    {
+      "id": "vision",
+      "group": "ai",
+      "setting": "module",
+      "calls": ["vision.", "documents.ocr("],
+      "manifest": ["ai[capability=ocr]", "ai[capability=vision]"]
+    },
+    {
+      "id": "meetings",
+      "group": "ai",
+      "setting": "module",
+      "calls": ["meetings.", "useMeetingsLive(", "playVoiceSample("],
+      "manifest": ["ai[capability=diarization]"]
+    },
+    {
+      "id": "clients",
+      "group": "links",
+      "setting": "module",
+      "calls": ["client(", "channels.", "useChannel(", "useTerminalConnection(", "loadTerminal("],
+      "manifest": ["clients"]
+    },
+    { "id": "secrets", "group": "links", "calls": ["secrets.", "SECRET_REF_PREFIX"] },
+    { "id": "cli", "group": "links", "setting": "module", "calls": ["cli("], "manifest": ["cli.*"] },
+    { "id": "commands", "group": "links", "calls": ["commands."] },
+    {
+      "id": "python",
+      "group": "links",
+      "calls": ["python.", "usePythonObject(", "usePythonChannel(", "isPythonObjectLost("],
+      "manifest": ["python.requirements", "functions[runtime=python]"]
+    },
+    { "id": "skills", "group": "links", "setting": "skills", "manifest": ["skill", "skills"] },
+    { "id": "requires", "group": "links", "manifest": ["requires"] },
+    { "id": "schedules", "group": "automation", "setting": "activity", "manifest": ["schedules"] },
+    { "id": "webhooks", "group": "automation", "setting": "activity", "manifest": ["webhooks"] },
+    { "id": "automations", "group": "automation", "setting": "activity", "calls": ["automations."] },
+    { "id": "jobs", "group": "automation", "setting": "activity", "calls": ["jobs."] },
+    {
+      "id": "events",
+      "group": "automation",
+      "calls": ["events."],
+      "manifest": ["events.publishes", "events.subscribes"]
+    },
+    { "id": "notifications", "group": "automation", "calls": ["shell.notify(", "badge."] }
+  ],
+  "excluded": {
+    "sdk": {
+      "AlfredSdkError": "Type d’erreur du SDK, pas un service.",
+      "request": "Plomberie du SDK : toutes les autres fonctions passent par elle.",
+      "emitToShell": "Plomberie du SDK, entre le cadre et la coquille.",
+      "onShellEvent": "Plomberie du SDK, entre le cadre et la coquille.",
+      "functions": "Une page appelle les fonctions de son module : la section Fonctions les montre.",
+      "views": "Navigation entre les vues d’une page, offerte à toute page.",
+      "shell.navigate": "Navigation de la coquille, offerte à toute page.",
+      "shell.openWindow": "Navigation de la coquille, offerte à toute page.",
+      "shell.setPanelVisible": "Habillage de la page dans la coquille.",
+      "shell.publish": "Habillage de la page dans la coquille.",
+      "shell.openExternal": "Navigation de la coquille, offerte à toute page.",
+      "shell.send": "Plomberie entre les cadres d’une même page.",
+      "menu": "Entrées du menu de gauche : habillage offert à toute page.",
+      "useMenuEntryAction": "Entrées du menu de gauche : habillage offert à toute page.",
+      "declareTopBarSearch": "Barre du haut, offerte à toute page.",
+      "useTopBarSearch": "Barre du haut, offerte à toute page.",
+      "describeTopBarActions": "Barre du haut, offerte à toute page.",
+      "declareTopBarActions": "Barre du haut, offerte à toute page.",
+      "useTopBarActions": "Barre du haut, offerte à toute page.",
+      "runTopBarAction": "Barre du haut, offerte à toute page.",
+      "pressTopBarPrimary": "Barre du haut, offerte à toute page.",
+      "useTopBarSummary": "Barre du haut, offerte à toute page.",
+      "notifyActionError": "Message d’échec d’une action de la barre du haut.",
+      "setFrameConfirm": "Confirmation d’une action de la barre du haut.",
+      "matchesSearch": "Outil de texte pour filtrer une liste, sans service.",
+      "searchTerms": "Outil de texte pour filtrer une liste, sans service.",
+      "usePeerMessage": "Plomberie entre les cadres d’une même page.",
+      "announceChange": "Plomberie entre les cadres d’une même page.",
+      "usePageContext": "Contexte de la page, offert à toute page.",
+      "useSelection": "Contexte de la page, offert à toute page.",
+      "initPageState": "État local de la page, sans service.",
+      "usePageState": "État local de la page, sans service.",
+      "useAsync": "Outil de chargement d’une page, sans service.",
+      "sameValue": "Outil de comparaison, sans service.",
+      "refreshPage": "Rafraîchissement de la page, offert à toute page.",
+      "isExampleMode": "Mode exemple des captures, sans service."
+    },
+    "manifest": {
+      "id": "Identité du module.",
+      "name": "Identité du module.",
+      "version": "Identité du module : la section Version et publication la montre.",
+      "description": "Identité du module.",
+      "origin": "Tenu dans alfred.lock.json, pas une fonctionnalité.",
+      "published": "Tenu dans alfred.lock.json : la section Version et publication le montre.",
+      "sections": "Placement des pages : la section Pages le montre.",
+      "pages": "La section Pages les montre.",
+      "setup": "Texte d’accueil après l’installation, pas un service.",
+      "confidentiality": "Contrainte sur les modèles d’IA, pas un service offert."
+    },
+    "ai": {}
+  }
+}

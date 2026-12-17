@@ -3,40 +3,8 @@
  * réglage. Non utilisée : une ligne discrète et un « + » qui demande à l’agent du module de l’ajouter. Chaque ligne a
  * son aide « ? ». Chemin de chargement : voir `features.ts`.
  */
-import {
-  AudioLines,
-  Bell,
-  BookOpen,
-  Bot,
-  Boxes,
-  Brain,
-  Clock,
-  Database,
-  Eye,
-  FileCode,
-  FileText,
-  FolderOpen,
-  GitBranch,
-  History,
-  KeyRound,
-  Layers,
-  ListChecks,
-  MessageSquareText,
-  Mic,
-  Plug,
-  Plus,
-  Radio,
-  Scale,
-  ScanSearch,
-  Search,
-  SlidersHorizontal,
-  SquareTerminal,
-  Terminal,
-  Users,
-  Webhook,
-  Workflow,
-} from "lucide-react";
-import { type ComponentType, useEffect, useState } from "react";
+import { Boxes, Plus, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   Button,
   DetailPage,
@@ -45,6 +13,8 @@ import {
   type ListItemData,
   Modal,
   Select,
+  type SelectOption,
+  type SelectSection,
   type SettingSelectPart,
 } from "socle-ui";
 import { useT } from "../../../../i18n";
@@ -55,51 +25,29 @@ import { openActivity } from "../../../activity/open";
 import { openModuleSettings, openSettings } from "../../../settings/open";
 import { errorMessage } from "../../api";
 import { useImposedAgentSection } from "../ModuleCreation";
+import { FEATURE_ICONS } from "./featureIcons";
 import {
   askModuleAgent,
   FEATURE_GROUPS,
   FEATURES,
   type FeatureId,
   type FeatureSetting,
+  featureText,
   knownFeatures,
   mergeFeatures,
   usageLine,
   useModuleFeatures,
 } from "./features";
 
-const ICONS: Record<FeatureId, ComponentType<{ size?: number; "aria-hidden"?: boolean }>> = {
-  db: Database,
-  states: Layers,
-  files: FolderOpen,
-  documents: FileText,
-  history: History,
-  sync: Users,
-  git: GitBranch,
-  search: Search,
-  semantic: ScanSearch,
-  memory: Brain,
-  agent: Bot,
-  llm: MessageSquareText,
-  decide: Scale,
-  voice: Mic,
-  vision: Eye,
-  meetings: AudioLines,
-  clients: Plug,
-  secrets: KeyRound,
-  cli: SquareTerminal,
-  commands: Terminal,
-  python: FileCode,
-  skills: BookOpen,
-  requires: Boxes,
-  schedules: Clock,
-  webhooks: Webhook,
-  automations: Workflow,
-  jobs: ListChecks,
-  events: Radio,
-  notifications: Bell,
-};
-
 const icon = { size: 16, "aria-hidden": true } as const;
+
+/** Les menus d’un réglage, tels que `Select` les prend : une section sans titre reçoit un titre vide. */
+function selectOptions(options: SettingSelectPart["options"]): SelectOption[] | SelectSection[] {
+  if (options.every((option) => "options" in option)) {
+    return options.map((section) => ({ title: section.title ?? "", options: section.options }));
+  }
+  return options.filter((option) => !("options" in option));
+}
 
 /** Agent imposé : les mêmes menus que Réglages → Agent ; l’autonomie totale ne s’impose pas. */
 function AgentDialog({ module, onClose }: { module: ModuleSummary; onClose: () => void }) {
@@ -139,7 +87,7 @@ function AgentDialog({ module, onClose }: { module: ModuleSummary; onClose: () =
             label={part.label}
             width="full"
             isDisabled={module.readOnly}
-            options={part.options}
+            options={selectOptions(part.options)}
             value={part.value}
             onChange={(id) => {
               if (id && id !== part.value) void Promise.resolve(part.onChange(id)).catch(failed);
@@ -175,7 +123,7 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
     else openSettings("plugins:skills");
   };
   const ask = (id: FeatureId) => {
-    const item = t.items[id];
+    const item = featureText(t, id);
     askModuleAgent(module.id, t.ask(item.label, item.what)).catch((failure: unknown) =>
       notify({ title: t.add(item.label), description: errorMessage(failure), tone: "error" }),
     );
@@ -185,8 +133,8 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
     id: group,
     title: t.groups[group],
     items: FEATURES.filter((feature) => feature.group === group).map((feature): ListItemData => {
-      const item = t.items[feature.id];
-      const Icon = ICONS[feature.id];
+      const item = featureText(t, feature.id);
+      const Icon = FEATURE_ICONS[feature.id] ?? Boxes;
       const evidence = used[feature.id];
       // L’agent du module existe toujours : son réglage remplace l’ancienne rubrique « Agent imposé ».
       const active = feature.id === "agent" || evidence !== undefined;
@@ -238,9 +186,9 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
         itemAction={(entry) => {
           const feature = FEATURES.find((candidate) => candidate.id === entry.id);
           if (!feature) return undefined;
-          const label = t.items[feature.id].label;
+          const label = featureText(t, feature.id).label;
           if (feature.id === "agent" || used[feature.id]) {
-            const setting = "setting" in feature ? feature.setting : undefined;
+            const setting = feature.setting;
             return setting
               ? { icon: <SlidersHorizontal {...icon} />, label: t.tune(label), onPress: () => tune(setting) }
               : undefined;

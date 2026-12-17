@@ -8,10 +8,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use std::sync::OnceLock;
+
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, AppResult};
-use crate::scripts::Runtime;
 use crate::space::ModuleManifest;
 use crate::state::AppState;
 
@@ -23,34 +25,36 @@ const MAX_CITED: usize = 3;
 /// Dossiers jamais lus.
 const SKIPPED: &[&str] = &["node_modules", "dist", "build", ".git", ".venv", "__pycache__", "target"];
 
-/// Appels du SDK qui disent qu’un module utilise une fonctionnalité. Un appel compte s’il n’est pas précédé d’une
-/// lettre, d’un chiffre, de `_`, de `$` ou d’un point (`window.history.back(` ne compte pas).
-const CODE: &[(&str, &[&str])] = &[
-    ("db", &["db.query(", "db.execute("]),
-    ("states", &["useAlfredState(", "states.get(", "states.set(", "states.refresh("]),
-    ("files", &["files.", "useFileDrop(", "folders."]),
-    ("documents", &["documents."]),
-    ("git", &["git.repositories(", "git.status(", "git.log(", "git.diff(", "git.commit(", "git.pull(", "git.push(", "git.clone("]),
-    ("history", &["history.list(", "history.revert("]),
-    ("search", &["search.query("]),
-    ("semantic", &["semantic.search("]),
-    ("memory", &["memory.note(", "memory.addFile("]),
-    ("llm", &["ai.oneShot("]),
-    ("decide", &["ai.decide(", "decide("]),
-    ("agent", &["ai.startAgent(", "ai.watch(", "ai.sendToAgent("]),
-    ("voice", &["voice.speak(", "voice.startListening("]),
-    ("vision", &["vision.describe(", "vision.ask(", "documents.ocr("]),
-    ("meetings", &["meetings.", "useMeetingsLive("]),
-    ("clients", &["client("]),
-    ("secrets", &["secrets."]),
-    ("jobs", &["jobs.start("]),
-    ("automations", &["automations.trigger("]),
-    ("events", &["events.publish("]),
-    ("notifications", &["shell.notify(", "badge."]),
-    ("cli", &["cli("]),
-    ("commands", &["commands.run("]),
-    ("python", &["python.", "usePythonObject(", "usePythonChannel("]),
-];
+/// Le catalogue des fonctionnalités, partagé avec le front (`features.ts`) : la seule source. Chaque entrée dit les
+/// appels du SDK (`calls`) et les chemins de `module.json` (`manifest`) qui montrent qu’un module l’utilise.
+/// `tests/moduleFeatures.test.ts` vérifie qu’il couvre tout le SDK, tout `module.json` et toutes les capacités d’IA.
+const CATALOG: &str = include_str!("../../src/features/modules/page/creation/features.json");
+
+#[derive(Debug, Deserialize)]
+struct Catalog {
+    features: Vec<Feature>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Feature {
+    id: String,
+    /// Un appel compte s’il n’est pas précédé d’une lettre, d’un chiffre, de `_`, de `$` ou d’un point
+    /// (`window.history.back(` ne compte pas).
+    #[serde(default)]
+    calls: Vec<String>,
+    /// `a.b` descend dans un objet, `a.*` prend ses clés, `a[champ=valeur]` garde les éléments qui ont cette valeur.
+    #[serde(default)]
+    manifest: Vec<String>,
+    /// Toujours là (l’agent du module) : rien à détecter.
+    #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    always: bool,
+}
+
+fn catalog() -> &'static Catalog {
+    static CATALOG_CELL: OnceLock<Catalog> = OnceLock::new();
+    CATALOG_CELL.get_or_init(|| serde_json::from_str(CATALOG).expect("features.json se lit"))
+}
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
@@ -79,59 +83,69 @@ fn features(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({ "features": features }))
 }
 
-/// Ce que `module.json` déclare, fonctionnalité par fonctionnalité, avec un libellé court par élément.
+/// Ce que `module.json` déclare, fonctionnalité par fonctionnalité, avec un libellé court par élément. Le manifeste
+/// lu compte aussi ce que son skill lui ajoute (fonctions, outils en ligne de commande).
 fn declared(manifest: &ModuleManifest) -> Vec<(&'static str, Vec<String>)> {
-    let mut out: Vec<(&'static str, Vec<String>)> = Vec::new();
-    let mut push = |id: &'static str, labels: Vec<String>| {
-        if !labels.is_empty() {
-            out.push((id, labels));
+    let value = serde_json::to_value(manifest).unwrap_or(Value::Null);
+    catalog()
+        .features
+        .iter()
+        .filter_map(|feature| {
+            let mut labels: Vec<String> = Vec::new();
+            for path in &feature.manifest {
+                for label in labels_at(&value, path) {
+                    if !labels.contains(&label) {
+                        labels.push(label);
+                    }
+                }
+            }
+            (!labels.is_empty()).then_some((feature.id.as_str(), labels))
+        })
+        .collect()
+}
+
+/// Les éléments que `path` désigne dans le manifeste, un libellé par élément (vide si l’élément n’en a pas : il
+/// compte quand même, comme une mémoire déclarée sans phrase d’aide).
+fn labels_at(manifest: &Value, path: &str) -> Vec<String> {
+    let mut current = manifest;
+    let mut segments = path.split('.').peekable();
+    while let Some(segment) = segments.next() {
+        if segment == "*" {
+            return current.as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default();
         }
-    };
-    let ai = |capabilities: &[&str]| -> Vec<String> {
-        manifest
-            .ai
-            .iter()
-            .filter(|need| capabilities.contains(&need.capability.as_str()))
-            .map(|need| if need.label.is_empty() { need.capability.clone() } else { need.label.clone() })
-            .collect()
-    };
-    let mut states: Vec<String> = manifest.states.iter().map(|state| state.id.clone()).collect();
-    states.extend(manifest.entities.iter().map(|entity| entity.id.clone()));
-    push("states", states);
-    push("history", manifest.history.clone());
-    push("sync", manifest.sync.tables.clone());
-    push("search", manifest.search.iter().map(|index| index.id.clone()).collect());
-    let mut semantic: Vec<String> = manifest.semantic.iter().map(|index| index.id.clone()).collect();
-    semantic.extend(ai(&["embeddings"]));
-    push("semantic", semantic);
-    // Mémoire déclarée sans phrase d’aide : un libellé vide, la fonctionnalité compte quand même.
-    push("memory", manifest.memory.iter().map(|memory| memory.help.clone()).collect());
-    push("llm", ai(&["llm"]));
-    push("decide", ai(&["decisions"]));
-    push("voice", ai(&["speech", "transcription"]));
-    push("vision", ai(&["ocr", "vision"]));
-    push("meetings", ai(&["diarization"]));
-    push("clients", manifest.clients.iter().map(|client| client.label.clone()).collect());
-    push("webhooks", manifest.webhooks.iter().map(|webhook| webhook.id.clone()).collect());
-    push("schedules", manifest.schedules.iter().map(|schedule| schedule.id.clone()).collect());
-    let mut events: Vec<String> = manifest.events.publishes.iter().map(|event| event.id.clone()).collect();
-    events.extend(manifest.events.subscribes.iter().map(|subscription| subscription.event.clone()));
-    push("events", events);
-    push("cli", manifest.cli.keys().cloned().collect());
-    let mut python = manifest.python.requirements.clone();
-    python.extend(
-        manifest
-            .functions
-            .iter()
-            .filter(|function| function.runtime == Runtime::Python)
-            .map(|function| function.id.clone()),
-    );
-    push("python", python);
-    let mut skills: Vec<String> = manifest.skill.iter().cloned().collect();
-    skills.extend(manifest.skills.iter().filter(|skill| Some(*skill) != manifest.skill.as_ref()).cloned());
-    push("skills", skills);
-    push("requires", manifest.requires.iter().map(|requirement| requirement.module.clone()).collect());
-    out
+        let (name, filter) = match segment.split_once('[') {
+            Some((name, rest)) => (name, rest.trim_end_matches(']').split_once('=')),
+            None => (segment, None),
+        };
+        let Some(next) = current.get(name) else { return Vec::new() };
+        current = next;
+        if segments.peek().is_none() {
+            return match current {
+                Value::Array(items) => items
+                    .iter()
+                    .filter(|item| filter.is_none_or(|(key, wanted)| item.get(key).and_then(Value::as_str) == Some(wanted)))
+                    .map(label_of)
+                    .collect(),
+                Value::Null => Vec::new(),
+                Value::String(text) if text.is_empty() => Vec::new(),
+                other => vec![label_of(other)],
+            };
+        }
+    }
+    Vec::new()
+}
+
+/// Libellé court d’un élément : le texte lui-même, ou le premier champ parlant d’un objet.
+fn label_of(item: &Value) -> String {
+    if let Some(text) = item.as_str() {
+        return text.to_string();
+    }
+    ["label", "id", "event", "module", "help", "capability"]
+        .iter()
+        .filter_map(|key| item.get(key).and_then(Value::as_str))
+        .find(|text| !text.is_empty())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Fichiers TypeScript et JavaScript du module qui appellent chaque fonctionnalité du SDK.
@@ -161,9 +175,9 @@ fn scan(dir: &Path) -> BTreeMap<&'static str, Vec<String>> {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
             read += 1;
             let relative = path.strip_prefix(dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-            for (id, calls) in CODE {
-                if calls.iter().any(|call| calls_sdk(&text, call)) {
-                    let files = found.entry(id).or_default();
+            for feature in &catalog().features {
+                if feature.calls.iter().any(|call| calls_sdk(&text, call)) {
+                    let files = found.entry(feature.id.as_str()).or_default();
                     if files.len() < MAX_CITED {
                         files.push(relative.clone());
                     }
@@ -232,6 +246,37 @@ mod tests {
         assert_eq!(features["history"]["manifest"], json!(["messages"]));
         assert!(features.get("search").is_none(), "{read}");
         assert!(features.get("voice").is_none(), "{read}");
+    }
+
+    #[test]
+    fn every_feature_of_the_catalog_is_detectable_once() {
+        let mut seen = std::collections::HashSet::new();
+        for feature in &catalog().features {
+            assert!(seen.insert(feature.id.as_str()), "{} apparaît deux fois dans features.json", feature.id);
+            assert!(
+                feature.always || !feature.calls.is_empty() || !feature.manifest.is_empty(),
+                "{} : ni appel du SDK, ni chemin de module.json, ni « always » dans features.json",
+                feature.id
+            );
+        }
+    }
+
+    #[test]
+    fn manifest_paths_read_keys_filters_and_objects() {
+        let manifest = json!({
+            "cli": { "gh": {}, "jq": {} },
+            "functions": [{ "id": "lire", "runtime": "python" }, { "id": "ecrire" }],
+            "ai": [{ "capability": "ocr" }, { "capability": "llm", "label": "Résumer" }],
+            "memory": {},
+            "skill": "",
+        });
+        assert_eq!(labels_at(&manifest, "cli.*"), ["gh", "jq"]);
+        assert_eq!(labels_at(&manifest, "functions[runtime=python]"), ["lire"]);
+        assert_eq!(labels_at(&manifest, "ai[capability=llm]"), ["Résumer"]);
+        assert_eq!(labels_at(&manifest, "ai[capability=ocr]"), ["ocr"]);
+        assert_eq!(labels_at(&manifest, "memory"), [""]);
+        assert!(labels_at(&manifest, "skill").is_empty());
+        assert!(labels_at(&manifest, "sync.tables").is_empty());
     }
 
     #[tokio::test]
