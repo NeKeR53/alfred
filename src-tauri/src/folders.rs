@@ -341,8 +341,8 @@ fn writable(root: &Path, relative: &str) -> AppResult<PathBuf> {
 }
 
 /// `path` est-il dans `root` (ou `root` lui-même), liens résolus ? Pour vérifier qu’un agent reste dans son dossier
-/// (S3, agents lancés dans un dossier).
-#[allow(dead_code)]
+/// (S3, agents lancés dans un dossier). Aucun appelant hors des tests pour l’instant.
+#[cfg(test)]
 pub fn contains(root: &Path, path: &Path) -> bool {
     let Ok(root) = root.canonicalize() else { return false };
     let mut existing = path;

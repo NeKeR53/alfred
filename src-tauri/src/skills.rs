@@ -441,7 +441,7 @@ pub fn set_local_active(space: &Space, home: &Option<PathBuf>, dir: &Path, activ
     }
     let key = dir.to_string_lossy().into_owned();
     let mut manifest = space.manifest()?;
-    let present = manifest.active_local_skills.iter().any(|skill| *skill == key);
+    let present = manifest.active_local_skills.contains(&key);
     if present == active {
         return Ok(());
     }

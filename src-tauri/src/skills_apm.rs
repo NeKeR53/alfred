@@ -1885,8 +1885,8 @@ mod tests {
         let separator = if windows { ";" } else { ":" };
         let path_var = format!("{}{separator}{}", dir.path().join("vide").display(), on_path.display());
 
-        assert_eq!(locate(None, &path_var, windows, &[usual.clone()], &own), Some((on_path.join(name), Origin::Desk)));
-        assert_eq!(locate(None, "", windows, &[usual.clone()], &own), Some((usual.join(name), Origin::Desk)));
+        assert_eq!(locate(None, &path_var, windows, std::slice::from_ref(&usual), &own), Some((on_path.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, std::slice::from_ref(&usual), &own), Some((usual.join(name), Origin::Desk)));
         assert_eq!(locate(None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
         let chosen = make("ailleurs").join(name);
         assert_eq!(locate(Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));

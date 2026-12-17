@@ -35,7 +35,7 @@ pub fn read_range(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String>
     file.seek(SeekFrom::Start(HEADER + start * 2)).map_err(|error| error.to_string())?;
     let mut bytes = vec![0u8; ((end - start) * 2) as usize];
     file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
-    Ok(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect())
+    Ok(bytes.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32_768.0).collect())
 }
 
 /// Lit les échantillons `[start, end)` d’une piste (`channel` 0 : micro, 1 : son du système) des pistes d’un
@@ -50,7 +50,7 @@ pub fn read_channel(path: &Path, channel: usize, start: u64, end: u64) -> Result
     let mut bytes = vec![0u8; ((end - start) * 4) as usize];
     file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
     let at = channel.min(1) * 2;
-    Ok(bytes.chunks_exact(4).map(|b| f32::from(i16::from_le_bytes([b[at], b[at + 1]])) / 32_768.0).collect())
+    Ok(bytes.as_chunks::<4>().0.iter().map(|b| f32::from(i16::from_le_bytes([b[at], b[at + 1]])) / 32_768.0).collect())
 }
 
 /// Nombre d’échantillons de chaque piste des pistes d’un enregistrement (`tracks.wav`) ; 0 sans fichier.
@@ -80,7 +80,7 @@ pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, 
         file.read_exact(&mut bytes).map_err(|error| crate::i18n::fr(format!("lecture du son impossible : {error}")))?;
         for image in bytes.chunks_exact(frame_bytes as usize) {
             let (mut mic, mut system) = (0f32, 0f32);
-            for pair in image.chunks_exact(4) {
+            for pair in image.as_chunks::<4>().0 {
                 let left = f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0;
                 let right = f32::from(i16::from_le_bytes([pair[2], pair[3]])) / 32_768.0;
                 mic += left * left;
@@ -114,7 +114,7 @@ pub fn rebuild_voices(tracks: &Path, output: &Path) -> Result<(u64, u64), String
             file.read_exact(&mut bytes).map_err(|error| format!("pistes illisibles : {error}"))?;
             mic.clear();
             system.clear();
-            for pair in bytes.chunks_exact(4) {
+            for pair in bytes.as_chunks::<4>().0 {
                 mic.push(f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0);
                 system.push(f32::from(i16::from_le_bytes([pair[2], pair[3]])) / 32_768.0);
             }

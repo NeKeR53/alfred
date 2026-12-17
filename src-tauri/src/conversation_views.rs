@@ -384,9 +384,7 @@ mod tests {
     async fn a_conversation_bound_to_a_module_only_opens_its_views() {
         let (state, _dir) = crate::clients::testing::test_state();
         let module = module_with_view(&state);
-        let db = state.app_db.lock().unwrap();
-        app_db::set_agent_scope(&db, "c1", &AgentScope { module: "autre".into(), ..AgentScope::default() }).unwrap();
-        drop(db);
+        app_db::set_agent_scope(&state.app_db.lock().unwrap(), "c1", &AgentScope { module: "autre".into(), ..AgentScope::default() }).unwrap();
         let refused = agent_tool(&state, "c1", &json!({ "action": "open", "view": format!("{module}/apercu") })).await.unwrap_err();
         assert!(refused.message.contains("liée au module « autre »"), "{}", refused.message);
         let listed = agent_tool(&state, "c1", &json!({ "action": "list" })).await.unwrap();

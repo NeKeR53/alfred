@@ -158,6 +158,7 @@ impl Drop for Grant {
 
 /// Ouvre le pont pour un appel de la fonction `module/fonction` ; `examples` : l’appel montre des données d’exemple,
 /// et ce que le script demande par le pont aussi (aucune requête vers un service).
+#[cfg(test)]
 pub fn grant(module: &str, function: &str, examples: bool) -> Grant {
     grant_subject(Subject {
         kind: "function".into(),

@@ -83,7 +83,7 @@ pub fn embedding_to_blob(values: &[f32]) -> Vec<u8> {
 }
 
 pub fn blob_to_embedding(bytes: &[u8]) -> Vec<f32> {
-    bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
 pub struct NewMeeting<'a> {
@@ -259,8 +259,11 @@ pub fn speakers(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
     Ok(rows)
 }
 
+/// Nom d’un locuteur et sa voix enregistrée.
+pub type SpeakerName = (String, Option<String>);
+
 /// Les locuteurs nommés d’une réunion : `(numéro, (nom, voix enregistrée))`.
-pub fn speaker_names(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, (String, Option<String>))>> {
+pub fn speaker_names(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, SpeakerName)>> {
     let mut statement = db.prepare("SELECT speaker, name, voice FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL")?;
     let rows = statement
         .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, (row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))))?

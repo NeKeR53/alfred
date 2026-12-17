@@ -585,7 +585,7 @@ fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
         Err(failure) => {
             let error = model_error(unsupported(&EMBEDDING, &embedding, &failure.into_error().message));
             lock().damaged = Some(error.message.clone());
-            crate::meetings::live::emit(&state, EVENT, Value::Null);
+            crate::meetings::live::emit(state, EVENT, Value::Null);
             Err(error)
         }
     }
@@ -732,11 +732,14 @@ impl Diarizer for Local {
 
 /// La séparation des voix pendant l’enregistrement : chaque passe calcule les fenêtres complètes du son écrit
 /// depuis la précédente, puis regroupe tout ce qui a été vu ([`cluster::Tracker`], numéros stables). À l’arrêt,
+/// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
+type Ask = Box<dyn FnMut(&Value) -> AppResult<Value> + Send>;
+
 /// [`Live::finish`] calcule les dernières fenêtres puis regroupe toutes les fenêtres à neuf : la séparation finale ne
 /// recalcule aucune empreinte, mais ne garde rien des erreurs des passes en direct.
 pub struct Live {
     /// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
-    ask: Box<dyn FnMut(&Value) -> AppResult<Value> + Send>,
+    ask: Ask,
     wav: PathBuf,
     /// Début de la prochaine fenêtre à calculer, en secondes.
     next: f64,
@@ -755,7 +758,7 @@ impl Live {
         Self::with(Box::new(move |args: &Value| call(&state, args)), wav)
     }
 
-    fn with(ask: Box<dyn FnMut(&Value) -> AppResult<Value> + Send>, wav: PathBuf) -> Self {
+    fn with(ask: Ask, wav: PathBuf) -> Self {
         Self { ask, wav, next: 0.0, tracker: cluster::Tracker::default(), energies: Vec::new(), system: Vec::new(), tracks: Tracks::default() }
     }
 
@@ -958,7 +961,7 @@ mod tests {
         classify_sources(&mut locals, &energies);
         assert_eq!(locals.iter().map(|l| l.source).collect::<Vec<_>>(), vec![Source::Mic, Source::System, Source::Unknown]);
         // Désactivé : tout reste inconnu, le regroupement ne sépare rien d’office.
-        assert!(!SOURCES);
+        const { assert!(!SOURCES) };
         assign_sources(&mut locals, &energies);
         assert!(locals.iter().all(|l| l.source == Source::Unknown));
         // Sans son du système : tout reste inconnu.

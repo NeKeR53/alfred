@@ -807,10 +807,11 @@ fn to_blob(vector: &[f32]) -> Vec<u8> {
 }
 
 fn from_blob(bytes: &[u8]) -> Vec<f32> {
-    bytes.chunks_exact(4).map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])).collect()
+    bytes.as_chunks::<4>().0.iter().map(|chunk| f32::from_le_bytes(*chunk)).collect()
 }
 
 /// Calcule les vecteurs en attente de l’espace, par lots ; rend le nombre de lignes traitées.
+#[cfg(test)]
 pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppResult<usize> {
     index_pending_except(space, model, limit, &std::collections::BTreeSet::new())
 }

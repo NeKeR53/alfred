@@ -497,6 +497,7 @@ const OWN_APPROVAL: &str = "alfred-";
 
 /// Pose une carte d’accord dans le tour en cours de la conversation et attend le choix de l’utilisateur (l’identifiant
 /// de l’option), au plus `wait`. `None` : aucune session ouverte pour cette conversation, ou pas de réponse à temps.
+/// Dans les tests, la réponse vient de `code_mode::TEST_ANSWERS`, sans carte.
 pub async fn ask_in_conversation(
     state: &AppState,
     conversation: &str,
@@ -505,6 +506,14 @@ pub async fn ask_in_conversation(
     options: Vec<super::event::ApprovalOption>,
     wait: std::time::Duration,
 ) -> Option<String> {
+    #[cfg(test)]
+    if let Some(answer) = crate::code_mode::TEST_ANSWERS
+        .lock()
+        .ok()
+        .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()))
+    {
+        return Some(answer);
+    }
     let sink = entry_of(state, conversation)?.sink.clone();
     let id = format!("{OWN_APPROVAL}{}", uuid::Uuid::new_v4().simple());
     let (sender, receiver) = tokio::sync::oneshot::channel();

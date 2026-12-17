@@ -83,32 +83,18 @@ pub async fn ask_command(state: &AppState, conversation: &str, command: &str, ar
     }
 }
 
-/// Délai d’une carte d’accord.
-const WAIT: std::time::Duration = std::time::Duration::from_secs(90);
-
 /// Carte « Autoriser / Refuser » dans la conversation ; rend l’option choisie (`once`, `deny`), ou rien sans réponse.
 pub(crate) async fn ask(state: &AppState, conversation: &str, title: &str, detail: &str) -> Option<String> {
-    #[cfg(test)]
-    {
-        let _ = (state, title, detail);
-        return crate::code_mode::TEST_ANSWERS
-            .lock()
-            .ok()
-            .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()));
-    }
-    #[cfg(not(test))]
-    {
-        use crate::agents::event::{ApprovalOption, OptionKind};
-        crate::agents::session::ask_in_conversation(
-            state,
-            conversation,
-            title,
-            detail,
-            vec![ApprovalOption::new("once", "Autoriser", OptionKind::Allow), ApprovalOption::new("deny", "Refuser", OptionKind::Deny)],
-            WAIT,
-        )
-        .await
-    }
+    use crate::agents::event::{ApprovalOption, OptionKind};
+    crate::agents::session::ask_in_conversation(
+        state,
+        conversation,
+        title,
+        detail,
+        vec![ApprovalOption::new("once", "Autoriser", OptionKind::Allow), ApprovalOption::new("deny", "Refuser", OptionKind::Deny)],
+        crate::code_mode::APPROVAL_WAIT,
+    )
+    .await
 }
 
 #[cfg(test)]

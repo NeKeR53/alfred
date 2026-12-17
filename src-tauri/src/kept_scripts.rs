@@ -493,7 +493,7 @@ fn parametrize(code: &str, replacements: &[(usize, String)]) -> AppResult<String
             .ok_or_else(|| AppError::new("Valeur introuvable dans le code : relire le détail de l’exécution."))?;
         edits.push((*at, spot["end"].as_u64().unwrap_or_default() as usize, format!("input.{id}")));
     }
-    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    edits.sort_by_key(|edit| std::cmp::Reverse(edit.0));
     let mut code = code.to_string();
     for (start, end, text) in edits {
         code.replace_range(start..end, &text);

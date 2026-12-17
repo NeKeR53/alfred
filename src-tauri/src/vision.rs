@@ -710,8 +710,11 @@ fn module_image(state: &AppState, args: &Value) -> AppResult<(String, crate::mod
     Ok((subject.module, info, bytes))
 }
 
+/// Travail sur l’image, fait hors du fil asynchrone.
+type Work = Box<dyn FnOnce(&AppState) -> AppResult<Value> + Send>;
+
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    let blocking = |work: Box<dyn FnOnce(&AppState) -> AppResult<Value> + Send>| {
+    let blocking = |work: Work| {
         let state = state.clone();
         async move {
             tokio::task::spawn_blocking(move || work(&state))

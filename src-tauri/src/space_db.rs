@@ -89,7 +89,7 @@ fn restrict(db: &Connection, space: &Space, module: &str, scope: Scope) {
         };
         // Index de recherche d’une table du module : FTS5 lit et écrit ses tables internes par des requêtes
         // compilées sur cette connexion. Ils ne contiennent que les données du module.
-        let own_index = |table: &str| table.strip_prefix("_alfred_fts_").is_some_and(|rest| owned(rest));
+        let own_index = |table: &str| table.strip_prefix("_alfred_fts_").is_some_and(&owned);
         let schema = scope == Scope::Schema;
         // Les déclencheurs posés par Alfred (index de recherche, historique) écrivent dans ses propres tables :
         // ils agissent pour Alfred, pas pour le module, qui ne peut ni en créer ni en supprimer (plus bas).

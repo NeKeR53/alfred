@@ -885,52 +885,41 @@ fn grants_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::
 
 fn granted(state: &AppState, conversation: &str, reference: &str) -> bool {
     grants_db(state)
-        .and_then(|db| {
-            Ok(db.query_row(
+        .map(|db| {
+            db.query_row(
                 "SELECT 1 FROM code_grants WHERE conversation = ?1 AND reference = ?2",
                 rusqlite::params![conversation, reference],
                 |_| Ok(()),
-            ).is_ok())
+            ).is_ok()
         })
         .unwrap_or(false)
 }
 
 /// Réponses données à la place de l’utilisateur dans les tests, par conversation : identifiant d’option ; absente,
-/// pas de réponse.
+/// pas de réponse. Lues par `agents::session::ask_in_conversation`.
 #[cfg(test)]
 pub static TEST_ANSWERS: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
 
 async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> Option<String> {
-    #[cfg(test)]
-    {
-        let _ = (state, function, input);
-        return TEST_ANSWERS
-            .lock()
-            .ok()
-            .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()));
+    use crate::agents::event::{ApprovalOption, OptionKind};
+    let mut shown = serde_json::to_string_pretty(input).unwrap_or_default();
+    if shown.chars().count() > 1500 {
+        shown = shown.chars().take(1500).collect::<String>() + "\n…";
     }
-    #[cfg(not(test))]
-    {
-        use crate::agents::event::{ApprovalOption, OptionKind};
-        let mut shown = serde_json::to_string_pretty(input).unwrap_or_default();
-        if shown.chars().count() > 1500 {
-            shown = shown.chars().take(1500).collect::<String>() + "\n…";
-        }
-        let description = if function.description.is_empty() { String::new() } else { format!("{}\n", function.description) };
-        crate::agents::session::ask_in_conversation(
-            state,
-            conversation,
-            &format!("Écrire avec {}", function.reference),
-            &format!("{description}Entrée :\n{shown}"),
-            vec![
-                ApprovalOption::new("once", "Autoriser", OptionKind::Allow),
-                ApprovalOption::new("conversation", "Autoriser pour cette conversation", OptionKind::AllowAlways),
-                ApprovalOption::new("deny", "Refuser", OptionKind::Deny),
-            ],
-            APPROVAL_WAIT,
-        )
-        .await
-    }
+    let description = if function.description.is_empty() { String::new() } else { format!("{}\n", function.description) };
+    crate::agents::session::ask_in_conversation(
+        state,
+        conversation,
+        &format!("Écrire avec {}", function.reference),
+        &format!("{description}Entrée :\n{shown}"),
+        vec![
+            ApprovalOption::new("once", "Autoriser", OptionKind::Allow),
+            ApprovalOption::new("conversation", "Autoriser pour cette conversation", OptionKind::AllowAlways),
+            ApprovalOption::new("deny", "Refuser", OptionKind::Deny),
+        ],
+        APPROVAL_WAIT,
+    )
+    .await
 }
 
 /// Une écriture dans une conversation ouverte par l’utilisateur : accordée pour la conversation, ou demandée par une
@@ -1023,7 +1012,7 @@ async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, i
         calls: Mutex::new(Vec::new()),
         examples: false,
     });
-    runs().lock().unwrap().insert(id.clone(), run);
+    runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run);
     let _registered = Registered(id.clone());
     call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
 }

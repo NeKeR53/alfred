@@ -668,6 +668,7 @@ pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
 }
 
 /// Skill du module pour sa fiche : son nom et ce qu’il faut savoir (`check` et avertissement de livraison).
+#[cfg(test)]
 pub fn overview(space: &Space, module: &str) -> Value {
     match space.module(module) {
         Ok(manifest) => overview_of(space, &manifest),

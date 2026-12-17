@@ -432,7 +432,7 @@ mod tests {
     async fn a_real_model_transcribes() {
         let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} absent")));
         let wav = std::fs::read(var("ALFRED_TEST_WAV")).unwrap();
-        let samples: Vec<f32> = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        let samples: Vec<f32> = wav[44..].as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0).collect();
         let config = VoiceConfig { whisper_model: var("ALFRED_TEST_MODEL"), ..VoiceConfig::default() };
         let launch = Launch { program: var("ALFRED_TEST_WORKER"), args: vec![WORKER_FLAG.into()] };
         let dictation = LocalDictation::with_launch(&config, launch);

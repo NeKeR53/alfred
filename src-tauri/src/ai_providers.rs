@@ -1757,7 +1757,7 @@ fn pcm16(bytes: &[u8], channels: usize) -> Vec<f32> {
     let channels = channels.max(1);
     bytes
         .chunks_exact(2 * channels)
-        .map(|frame| frame.chunks_exact(2).map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0).sum::<f32>() / channels as f32)
+        .map(|frame| frame.as_chunks::<2>().0.iter().map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32_768.0).sum::<f32>() / channels as f32)
         .collect()
 }
 

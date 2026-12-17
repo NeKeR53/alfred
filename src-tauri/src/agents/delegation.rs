@@ -566,7 +566,7 @@ struct Action {
 fn actions_of(db: &Connection, id: &str) -> AppResult<Vec<Action>> {
     let text: Option<String> =
         db.query_row("SELECT actions FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).optional()?.flatten();
-    Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default())
+    Ok(text.map(|text| serde_json::from_str(&text)).transpose()?.unwrap_or_default())
 }
 
 fn set_actions(db: &Connection, id: &str, actions: &[Action]) -> AppResult<()> {
@@ -1604,7 +1604,7 @@ mod tests {
         for round in 1..=MAX_RESUMES {
             session_closed(&state, "delegue-api");
             assert_eq!(status_of(&state, &id), ("interrupted".to_string(), Some(CLOSED_REASON.to_string())));
-            assert!(claim(&state, None, &[id.clone()], &[]).unwrap().is_empty(), "l’interface qui la fait avancer la garde");
+            assert!(claim(&state, None, std::slice::from_ref(&id), &[]).unwrap().is_empty(), "l’interface qui la fait avancer la garde");
             let resumed = claim(&state, None, &[], &[]).unwrap();
             assert_eq!(resumed.len(), 1, "reprise {round}");
             assert_eq!((resumed[0]["launch"].as_str(), resumed[0]["conversation"].as_str()), (Some("resume"), Some("delegue-api")));

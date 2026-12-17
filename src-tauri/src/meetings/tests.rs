@@ -32,7 +32,7 @@ async fn chunks_are_transcribed_in_order_and_pushed_to_the_page() {
     let (_dir, state) = state();
     let id = "20261208-100000-abcdef";
     std::fs::create_dir_all(dir(&state, id)).unwrap();
-    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     let mut events = state.events.subscribe();
     let mut writer = audio_file::create(&audio_path(&state, id), 1).unwrap();
     let mut chunker = Chunker::new();
@@ -71,7 +71,7 @@ async fn chunks_are_transcribed_in_order_and_pushed_to_the_page() {
 async fn a_missing_transcriber_is_told_not_hidden() {
     let (_dir, state) = state();
     let id = "20261208-100000-aaaaaa";
-    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     let (sender, receiver) = mpsc::unbounded_channel();
     sender.send(Chunk { start: 0, end: 16_000 }).unwrap();
     drop(sender);
@@ -332,7 +332,7 @@ async fn a_speaker_without_speech_or_name_is_not_listed() {
 async fn the_number_of_participants_is_kept_and_checked() {
     let (_dir, state) = state();
     let id = "20261210-130000-555555";
-    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     assert_eq!(get(&state, id).unwrap()["participants"], Value::Null);
     let set = |count: Value| {
         let state = state.clone();
@@ -394,7 +394,7 @@ async fn the_separation_reads_the_full_sound_while_the_echo_gate_is_off() {
     let id = "20261211-070000-777777";
     std::fs::create_dir_all(dir(&state, id)).unwrap();
     std::fs::write(dir(&state, id).join("voices.wav"), b"ancien").unwrap();
-    assert!(!capture::ECHO_GATE);
+    const { assert!(!capture::ECHO_GATE) };
     assert_eq!(separation_path(&state, id), audio_path(&state, id));
     std::fs::remove_file(dir(&state, id).join("voices.wav")).unwrap();
     let mut tracks = audio_file::create(&dir(&state, id).join("tracks.wav"), 2).unwrap();
@@ -457,7 +457,7 @@ async fn the_end_of_a_recording_runs_from_a_plain_thread() {
     let (_dir, state) = state();
     let id = "20261210-035210-abcdef";
     std::fs::create_dir_all(dir(&state, id)).unwrap();
-    store::create(&*db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     let transcription = tokio::spawn(async {});
     let runtime = tokio::runtime::Handle::current();
     let thread_state = state.clone();
@@ -641,13 +641,13 @@ fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
 fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     let (_dir, state) = state();
     let old = json!({ "model": "medium", "language": "en", "systemAudio": false });
-    crate::app_db::set_setting(&*db(&state).unwrap(), SETTING, &old).unwrap();
+    crate::app_db::set_setting(&db(&state).unwrap(), SETTING, &old).unwrap();
     let read = settings(&state).unwrap();
     assert_eq!((read.language.as_str(), read.system_audio, read.model.as_str()), ("en", false, ""));
     let config = crate::voice::load_config(&state).unwrap();
     let adopted = config.whisper_level.or_else(|| crate::ai_local::read_wanted(&state, Capability::Transcription));
     assert_eq!(adopted.as_deref(), Some("medium"));
-    let stored = crate::app_db::get_setting(&*db(&state).unwrap(), SETTING).unwrap().unwrap();
+    let stored = crate::app_db::get_setting(&db(&state).unwrap(), SETTING).unwrap().unwrap();
     assert!(stored.get("model").is_none(), "{stored}");
 
     // Déjà un choix : l’ancien modèle des réunions ne le remplace pas.
@@ -655,7 +655,7 @@ fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     let mut config = crate::voice::load_config(&state).unwrap();
     config.whisper_level = Some("parakeet-ultra".into());
     crate::voice::save_config(&state, &config).unwrap();
-    crate::app_db::set_setting(&*db(&state).unwrap(), SETTING, &json!({ "model": "large-v3-turbo" })).unwrap();
+    crate::app_db::set_setting(&db(&state).unwrap(), SETTING, &json!({ "model": "large-v3-turbo" })).unwrap();
     settings(&state).unwrap();
     assert_eq!(crate::voice::load_config(&state).unwrap().whisper_level.as_deref(), Some("parakeet-ultra"));
     assert_eq!(crate::ai_local::read_wanted(&state, Capability::Transcription), None);

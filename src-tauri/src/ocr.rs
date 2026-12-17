@@ -175,7 +175,7 @@ fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image:
     );
     let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
     // Fond blanc opaque : les composantes prémultipliées sont celles de l’image.
-    let rgb: Vec<u8> = pixmap.data_as_u8_slice().chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+    let rgb: Vec<u8> = pixmap.data_as_u8_slice().as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
     image::RgbImage::from_raw(w, h, rgb).ok_or_else(|| AppError::new("La page n’a pas pu être rendue."))
 }
 

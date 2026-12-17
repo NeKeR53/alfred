@@ -113,9 +113,9 @@ async fn transcription(state: &Arc<AppState>) -> AppResult<Value> {
     let mut shape = levels(state, Capability::Transcription, &status, true);
     if let Some(custom) = status["custom"].as_str().filter(|custom| !custom.is_empty()) {
         let name = std::path::Path::new(custom).file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| custom.to_string());
-        shape["options"].as_array_mut().map(|options| {
-            options.push(json!({ "id": "file", "label": crate::i18n::fr(format!("Fichier : {name}")), "bytes": 0, "installed": true, "recommended": false, "summary": custom }))
-        });
+        if let Some(options) = shape["options"].as_array_mut() {
+            options.push(json!({ "id": "file", "label": crate::i18n::fr(format!("Fichier : {name}")), "bytes": 0, "installed": true, "recommended": false, "summary": custom }));
+        }
         if status["current"].is_null() {
             shape["current"] = json!("file");
         }
@@ -160,7 +160,7 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
         Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
         Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Pyannote (segmentation et voix)")),
         Capability::Vision => {
-            let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or_else(|| Ok(Value::Null))?;
+            let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
             let available = status["available"].as_bool().unwrap_or(false);
             let state_ref: &AppState = state;
             levels(state_ref, capability, &status, available)
@@ -217,7 +217,7 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         Capability::Transcription | Capability::Vision => {
             if known(&shape, &model)? {
                 if capability == Capability::Vision {
-                    crate::vision::handle(state, "vision.use", &json!({ "level": model })).await.unwrap_or_else(|| Ok(Value::Null))?;
+                    crate::vision::handle(state, "vision.use", &json!({ "level": model })).await.unwrap_or(Ok(Value::Null))?;
                 } else {
                     voice(state, "voice.whisper.use", json!({ "level": model })).await?;
                 }

@@ -2618,11 +2618,12 @@ mod tests {
         assert!(!text.contains("alfred run"), "pas les fonctions de tout l’espace : {text}");
         assert!(request.get("cwd").is_none(), "le dossier est celui de la page, donné à la session");
         // Ni périmètre de l’automatisation, ni agent figé : la déclaration est relue à chaque session.
-        let db = state.app_db.lock().unwrap();
-        assert!(crate::app_db::agent_scope(&db, &conversation).unwrap().is_none());
-        let frozen: Option<String> = db.query_row("SELECT spec FROM agent_page_specs WHERE conversation = ?1", [&conversation], |row| row.get(0)).optional().unwrap();
-        assert!(frozen.is_none());
-        drop(db);
+        {
+            let db = state.app_db.lock().unwrap();
+            assert!(crate::app_db::agent_scope(&db, &conversation).unwrap().is_none());
+            let frozen: Option<String> = db.query_row("SELECT spec FROM agent_page_specs WHERE conversation = ?1", [&conversation], |row| row.get(0)).optional().unwrap();
+            assert!(frozen.is_none());
+        }
         let listed = call(&state, "automations.list", json!({})).await.unwrap();
         let item = listed["automations"].as_array().unwrap().iter().find(|item| item["id"] == json!(id)).unwrap().clone();
         assert_eq!(item["status"], "active");

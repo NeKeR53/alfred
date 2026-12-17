@@ -101,10 +101,11 @@ fn in_loading_state(element: &JSXElement) -> bool {
 /// Retours d’une instruction de premier niveau de la page (`if`, bloc), sans entrer dans les fonctions.
 fn returns<'b, 'a>(statement: &'b Statement<'a>, found: &mut Vec<&'b Expression<'a>>) {
     match statement {
-        Statement::ReturnStatement(ret) => match &ret.argument {
-            Some(argument) => found.push(argument),
-            None => {}
-        },
+        Statement::ReturnStatement(ret) => {
+            if let Some(argument) = &ret.argument {
+                found.push(argument);
+            }
+        }
         Statement::BlockStatement(block) => block.body.iter().for_each(|inner| returns(inner, found)),
         _ => {}
     }

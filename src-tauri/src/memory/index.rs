@@ -226,8 +226,10 @@ fn decode(text: &str) -> Vec<f32> {
     base64::engine::general_purpose::STANDARD
         .decode(text)
         .unwrap_or_default()
-        .chunks_exact(4)
-        .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
         .collect()
 }
 
@@ -474,10 +476,9 @@ impl Filters {
                 return false;
             }
         }
-        if self.from.as_deref().is_some_and(|from| meta.date.as_str() < from) || self.to.as_deref().is_some_and(|to| !meta.date.is_empty() && meta.date.as_str() > to) {
-            return false;
-        }
-        true
+        let before = self.from.as_deref().is_some_and(|from| meta.date.as_str() < from);
+        let after = self.to.as_deref().is_some_and(|to| !meta.date.is_empty() && meta.date.as_str() > to);
+        !(before || after)
     }
 }
 

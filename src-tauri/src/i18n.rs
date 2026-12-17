@@ -26,6 +26,7 @@ const LANGUAGES: [(&str, &str); 4] = [
     ("de", include_str!("../locales/de.json")),
 ];
 
+#[cfg(test)]
 const REFERENCE: &str = include_str!("../locales/fr.json");
 
 static LOCALE: RwLock<&'static str> = RwLock::new("fr");
@@ -86,6 +87,7 @@ fn parse(template: &str) -> Vec<Part> {
 }
 
 /// Noms des valeurs d’un gabarit, triés.
+#[cfg(test)]
 fn value_names(template: &str) -> Vec<String> {
     let mut names: Vec<String> = parse(template)
         .into_iter()
@@ -157,7 +159,7 @@ fn load(json: &str) -> Table {
             templates.push(Entry { parts, weight, translation });
         }
     }
-    templates.sort_by(|a, b| b.weight.cmp(&a.weight));
+    templates.sort_by_key(|entry| std::cmp::Reverse(entry.weight));
     Table { exact, templates }
 }
 
@@ -254,6 +256,7 @@ pub fn translate_fields(value: &mut serde_json::Value, keys: &[&str]) {
 }
 
 /// Les gabarits de référence (`fr.json`).
+#[cfg(test)]
 fn reference() -> Vec<String> {
     serde_json::from_str(REFERENCE).unwrap_or_default()
 }
