@@ -187,7 +187,8 @@ fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
     let file = tool_root(state).join(PATH_FILE);
     let path = path.trim().trim_matches('"');
     if path.is_empty() {
-        let _ = fs::remove_file(&file);
+        // Un chemin resté sur le disque serait encore utilisé : l’échec remonte.
+        crate::best_effort::missing_ok(fs::remove_file(&file))?;
         forget_version(state);
         return Ok(json!({ "saved": false }));
     }
@@ -781,9 +782,9 @@ fn pin_to_latest_tag(state: &AppState, space: &Space, key: &str) -> AppResult<()
     let manifest = project.join("apm.yml");
     let (saved_manifest, saved_lock) = (fs::read(&manifest)?, fs::read(project.join("apm.lock.yaml")).ok());
     let restore = || {
-        let _ = fs::write(&manifest, &saved_manifest);
+        crate::best_effort::write(&manifest, &saved_manifest);
         if let Some(lock) = &saved_lock {
-            let _ = fs::write(project.join("apm.lock.yaml"), lock);
+            crate::best_effort::write(&project.join("apm.lock.yaml"), lock);
         }
     };
     if !set_ref(&manifest, key, Some(">=0.0.0"))? {
@@ -1220,7 +1221,7 @@ fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
     prepare(&project, &stage, None)?;
     let result = run(state, &stage, &["install", "--update", "--no-frozen"])?;
     if !result.ok {
-        let _ = fs::remove_dir_all(&stage);
+        crate::best_effort::remove_dir_all(&stage);
         return Err(failure("Vérification des mises à jour impossible", &result));
     }
     let next: BTreeMap<String, Package> = packages(&stage)?.into_iter().map(|package| (package.key.clone(), package)).collect();
@@ -1273,8 +1274,8 @@ fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
             updates.push(describe(package, new, &latest_stage, true));
         }
     }
-    let _ = fs::remove_dir_all(&stage);
-    let _ = fs::remove_dir_all(&latest_stage);
+    crate::best_effort::remove_dir_all(&stage);
+    crate::best_effort::remove_dir_all(&latest_stage);
     Ok(updates)
 }
 
@@ -1305,7 +1306,7 @@ fn apply(state: &AppState, space: &Space, key: &str, major: Option<&str>) -> App
     }
     let result = run(state, &staged, &["install", "--no-frozen"])?;
     if !result.ok {
-        let _ = fs::remove_dir_all(&staged);
+        crate::best_effort::remove_dir_all(&staged);
         return Err(failure(&format!("Mise à jour de « {key} » impossible"), &result));
     }
     swap_in(space, &staged)
@@ -1320,7 +1321,9 @@ fn swap_in(space: &Space, staged: &Path) -> AppResult<()> {
     }
     fs::rename(&project, &previous)?;
     if let Err(error) = fs::rename(staged, &project) {
-        let _ = fs::rename(&previous, &project);
+        if let Err(undo) = fs::rename(&previous, &project) {
+            log::error!("projet APM non remis en place : il est dans {} ({undo})", previous.display());
+        }
         return Err(error.into());
     }
     Ok(())
@@ -1813,6 +1816,22 @@ mod tests {
     use crate::clients::testing::{invoke, test_state};
 
     const SKILL: &str = "---\nname: pdf\ndescription: Lit les PDF.\n---\n# PDF\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_cleared_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let (state, _dir) = test_state();
+        let root = tool_root(&state);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(PATH_FILE), "/opt/apm").unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = set_path(&state, "");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(set_path(&state, "").unwrap()["saved"], false);
+        assert!(!root.join(PATH_FILE).exists());
+    }
 
     fn setup() -> Option<(Arc<AppState>, tempfile::TempDir, PathBuf)> {
         let (state, dir) = test_state();

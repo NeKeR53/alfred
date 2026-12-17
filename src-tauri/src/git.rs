@@ -195,7 +195,7 @@ pub fn commit_path(dir: &Path, path: &str, message: &str) -> AppResult<Option<St
         let _ = run_unchecked(dir, &["reset", "-q", "--", path], &[]);
         Ok(Some(commit))
     })();
-    let _ = std::fs::remove_file(&index);
+    crate::best_effort::remove_file(&index);
     result
 }
 

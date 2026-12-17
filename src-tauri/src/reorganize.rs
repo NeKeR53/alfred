@@ -179,8 +179,10 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn read_source(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_default()
+/// Le code d’un fichier ; absent (page agent sans TSX), vide. Illisible : une erreur, jamais un fichier vide qui serait
+/// réécrit ou analysé comme tel.
+fn read_source(path: &Path) -> AppResult<String> {
+    Ok(crate::best_effort::read_if_exists(path)?.unwrap_or_default())
 }
 
 /// Réécrit un fichier source du module s’il change.
@@ -564,7 +566,7 @@ pub fn merge(
     let mut written = Vec::new();
     for (number, file) in (next_migration(&target_dir)..).zip(migrations_of(&source_dir)) {
         let sql = replace_words(
-            &read_source(&source_dir.join("migrations").join(&file)),
+            &read_source(&source_dir.join("migrations").join(&file))?,
             &renames,
         );
         let name = format!("{number:04}_{}", without_number(&file));
@@ -589,7 +591,7 @@ pub fn merge(
     if let Err(error) = applied {
         let _ = db.execute_batch("ROLLBACK;");
         for (name, _) in &written {
-            let _ = fs::remove_file(target_dir.join("migrations").join(name));
+            crate::best_effort::remove_file(&target_dir.join("migrations").join(name));
         }
         return Err(AppError::new(format!(
             "Les tables n’ont pas pu être renommées : {}",
@@ -616,7 +618,7 @@ pub fn merge(
         }
         if is_source(path) {
             let text = replace_literals(
-                &replace_words(&read_source(&from), &renames),
+                &replace_words(&read_source(&from)?, &renames),
                 &function_renames,
             );
             fs::write(&to, text)?;
@@ -730,7 +732,7 @@ struct Usage {
     calls: BTreeMap<String, BTreeSet<String>>,
 }
 
-fn usage(space: &Space, module: &ModuleManifest) -> Usage {
+fn usage(space: &Space, module: &ModuleManifest) -> AppResult<Usage> {
     let ids: Vec<&String> = module
         .functions
         .iter()
@@ -750,7 +752,7 @@ fn usage(space: &Space, module: &ModuleManifest) -> Usage {
     };
     let mut calls = BTreeMap::new();
     for page in &module.pages {
-        let text = read_source(&space.page_file(&module.id, &page.id));
+        let text = read_source(&space.page_file(&module.id, &page.id))?;
         // Une page agent n’a pas de TSX : ses fonctions sont dans sa déclaration.
         let mut uses = page.uses.functions.clone();
         uses.extend(page.agent.iter().flat_map(|agent| agent.functions.iter().map(|offered| offered.name().to_string())));
@@ -760,7 +762,7 @@ fn usage(space: &Space, module: &ModuleManifest) -> Usage {
         );
     }
     for function in &module.functions {
-        let text = read_source(&space.function_file(&module.id, &function.id));
+        let text = read_source(&space.function_file(&module.id, &function.id))?;
         let mut used = mentioned(&text, &function.uses.functions);
         used.remove(&function.id);
         calls.insert(format!("function:{}", function.id), used);
@@ -777,7 +779,7 @@ fn usage(space: &Space, module: &ModuleManifest) -> Usage {
             BTreeSet::from([schedule.function.clone()]),
         );
     }
-    Usage { calls }
+    Ok(Usage { calls })
 }
 
 /// Ce que déplacerait la scission de `pages` hors du module, et ce qui l’empêche.
@@ -808,7 +810,7 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
         .collect();
 
     // Une fonction part quand tous ceux qui l’appellent partent, et qu’au moins l’un d’eux part.
-    let usage = usage(space, &module);
+    let usage = usage(space, &module)?;
     let mut moved: BTreeSet<String> = selected.iter().map(|page| format!("page:{page}")).collect();
     loop {
         let mut grew = false;
@@ -875,11 +877,11 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
                 .iter()
                 .map(|function| read_source(&space.function_file(module_id, function))),
         )
-        .collect();
+        .collect::<AppResult<_>>()?;
     let lib: Vec<String> = files_under(&dir.join("lib"))
         .iter()
         .map(|path| read_source(&dir.join("lib").join(path)))
-        .collect();
+        .collect::<AppResult<_>>()?;
     let remaining_text: Vec<String> = module
         .pages
         .iter()
@@ -892,8 +894,8 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
                 .filter(|function| !plan.functions.contains(&function.id))
                 .map(|function| read_source(&space.function_file(module_id, &function.id))),
         )
-        .chain(lib.iter().cloned())
-        .collect();
+        .chain(lib.iter().cloned().map(Ok))
+        .collect::<AppResult<_>>()?;
     let lib_used = moved_text.iter().any(|text| text.contains("lib/"));
     for problem in space_db::apply_migrations(space)? {
         if problem.module == module_id {
@@ -1253,9 +1255,13 @@ pub fn split(
                 (PathBuf::from("functions").join(name), true)
             }),
     );
-    let lib_used = moves
-        .iter()
-        .any(|(path, _)| read_source(&source_dir.join(path)).contains("lib/"));
+    let mut lib_used = false;
+    for (path, _) in &moves {
+        if read_source(&source_dir.join(path))?.contains("lib/") {
+            lib_used = true;
+            break;
+        }
+    }
     if lib_used {
         moves.extend(
             files_under(&source_dir.join("lib"))
@@ -1273,7 +1279,7 @@ pub fn split(
             fs::create_dir_all(parent)?;
         }
         if is_source(&path) {
-            fs::write(&to, rewrite(&read_source(&from)))?;
+            fs::write(&to, rewrite(&read_source(&from)?))?;
         } else {
             fs::copy(&from, &to)?;
         }
@@ -1348,6 +1354,14 @@ pub fn split(
 mod tests {
     use super::*;
     use crate::space::{FunctionDecl, PageDecl, SectionDecl, Uses, WebhookDecl};
+
+    #[test]
+    fn an_unreadable_source_is_an_error_and_a_missing_one_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_source(&dir.path().join("absent.tsx")).unwrap(), "");
+        // Un dossier à la place du fichier : illisible, jamais réécrit comme un fichier vide.
+        assert!(read_source(dir.path()).is_err());
+    }
 
     fn page(id: &str, placement: Placement) -> PageDecl {
         PageDecl {

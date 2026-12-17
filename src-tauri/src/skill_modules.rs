@@ -438,7 +438,14 @@ fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: 
             ));
             continue;
         }
-        let text = fs::read_to_string(&script).unwrap_or_default();
+        // Un script illisible donnerait une fonction sans options ni description : il est refusé, avec la raison.
+        let text = match fs::read_to_string(&script) {
+            Ok(text) => text,
+            Err(error) => {
+                link.refuse(&id, format!("Skill « {name} », script « {relative} » illisible : {error}"));
+                continue;
+            }
+        };
         let options = script_options(&text);
         let mut description = script_summary(&text, runtime).unwrap_or_else(|| format!("Script {relative} du skill {name}."));
         if !description.ends_with('.') {
@@ -603,12 +610,14 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     if let Some(existing) = modules_of(space, skill).into_iter().next() {
         return Err(AppError::new(format!("Le module « {existing} » s’appuie déjà sur le skill « {skill} ».")));
     }
-    let head = fs::read_to_string(dir.join("SKILL.md")).unwrap_or_default();
+    let head = fs::read_to_string(dir.join("SKILL.md"))?;
     let description = crate::composer::header_description(&head).unwrap_or_default();
-    let declared: SkillManifest = fs::read_to_string(dir.join(SKILL_MANIFEST))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    // Sans description du skill, ses scripts suffisent ; une description abîmée ferait oublier ses fonctions.
+    let declared: SkillManifest = match crate::best_effort::read_if_exists(&dir.join(SKILL_MANIFEST))? {
+        None => SkillManifest::default(),
+        Some(text) => serde_json::from_str(&text)
+            .map_err(|error| AppError::new(format!("Le fichier {SKILL_MANIFEST} du skill « {skill} » est abîmé : {error}")))?,
+    };
     let id = space.unique_module_id(&crate::space::slug(skill));
     let functions: Vec<String> = declared.functions.iter().map(|function| function.decl.id.clone()).collect();
     let mut welcome = format!(
@@ -634,7 +643,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     // Un module sans page n’a pas de dossier `pages/` à garder.
     let pages = space.module_dir(&id).join("pages");
     if fs::read_dir(&pages).is_ok_and(|mut entries| entries.next().is_none()) {
-        let _ = fs::remove_dir(&pages);
+        crate::best_effort::remove_empty_dir(&pages);
     }
     Ok(id)
 }
@@ -811,6 +820,19 @@ mod tests {
         assert!(takes_args(&manifest, "saluer"));
         let found = problems(&manifest).join("\n");
         assert!(found.contains("needz") && found.contains("bash, pwsh ou python") && found.contains("dossier du skill"), "{found}");
+    }
+
+    #[test]
+    fn a_damaged_skill_description_stops_the_module_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("T")).unwrap();
+        let skill = bonjour(&space.root);
+        fs::write(skill.join(SKILL_MANIFEST), "{ abîmé").unwrap();
+        let error = create_module(&space, "bonjour").unwrap_err();
+        assert!(error.message.contains(SKILL_MANIFEST), "{}", error.message);
+        // Sans description, le module se crée sur ses seuls scripts.
+        fs::remove_file(skill.join(SKILL_MANIFEST)).unwrap();
+        create_module(&space, "bonjour").unwrap();
     }
 
     #[test]

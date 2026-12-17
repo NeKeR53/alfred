@@ -231,7 +231,7 @@ fn sweep_temporary(dir: &std::path::Path) {
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age > TEMPORARY_LIFETIME);
         if old {
-            let _ = std::fs::remove_file(entry.path());
+            crate::best_effort::remove_file(&entry.path());
         }
     }
 }
@@ -245,7 +245,7 @@ struct Partial {
 impl Drop for Partial {
     fn drop(&mut self) {
         if !self.done {
-            let _ = std::fs::remove_file(&self.path);
+            crate::best_effort::remove_file(&self.path);
         }
     }
 }

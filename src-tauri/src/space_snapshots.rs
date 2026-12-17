@@ -98,8 +98,8 @@ impl TemporaryIndex {
 
 impl Drop for TemporaryIndex {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        let _ = std::fs::remove_file(self.0.with_extension("index.lock"));
+        crate::best_effort::remove_file(&self.0);
+        crate::best_effort::remove_file(&self.0.with_extension("index.lock"));
     }
 }
 
@@ -112,7 +112,12 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
     let env = index.env();
     // La copie de l’index de l’utilisateur évite de relire tous les fichiers ; elle seule est modifiée.
     if let Ok(path) = repo.text(&["rev-parse", "--path-format=absolute", "--git-path", "index"]) {
-        let _ = std::fs::copy(path, &index.0);
+        // Sans copie, la photo relit tous les fichiers : plus lente, mais juste.
+        if let Err(error) = std::fs::copy(&path, &index.0) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("index git non copié ({path}) : {error}");
+            }
+        }
     }
     // `.alfred/` (bases, sauvegardes, cet index) n’entre jamais dans la photo. Déjà ignoré, il ne doit pas être nommé :
     // git refuse un chemin ignoré cité dans la commande.
@@ -139,7 +144,7 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
         Ok(tree) => Ok(Some(tree)),
         // Un index de l’utilisateur en pleine fusion (entrées en conflit) : la photo repart d’un index vide.
         Err(_) => {
-            let _ = std::fs::remove_file(&index.0);
+            crate::best_effort::remove_file(&index.0);
             repo.git(&["read-tree", "--empty"], &env)?;
             write(&repo).map(Some)
         }

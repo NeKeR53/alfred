@@ -930,7 +930,8 @@ fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String
             if status_of(task)? != "waiting" {
                 continue;
             }
-            let depends: Vec<String> = serde_json::from_str(depends).unwrap_or_default();
+            // Des dépendances illisibles ne valent pas « aucune » : la tâche partirait avant celles qu’elle attend.
+            let depends: Vec<String> = serde_json::from_str(depends)?;
             let statuses: Vec<String> = depends.iter().map(|dependency| status_of(dependency)).collect::<AppResult<_>>()?;
             if statuses.iter().all(|status| status == "success") {
                 db.execute("UPDATE _alfred_agent_tasks SET status = 'ready' WHERE id = ?1", [task])?;

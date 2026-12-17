@@ -121,14 +121,25 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
     } else if !page_file.is_file() {
         lines.push(format!("Fichier de la page : {} (n’existe pas encore)", shown(root, &page_file)));
     } else {
-        let source = std::fs::read_to_string(&page_file).unwrap_or_default();
-        lines.push(format!("Fichier de la page : {} ({} lignes)", shown(root, &page_file), source.lines().count()));
+        match std::fs::read_to_string(&page_file) {
+            Ok(source) => lines.push(format!("Fichier de la page : {} ({} lignes)", shown(root, &page_file), source.lines().count())),
+            Err(error) => lines.push(format!("Fichier de la page : {} (illisible : {error})", shown(root, &page_file))),
+        }
         // Imports locaux de proche en proche, sans sortir du module.
         let mut files: Vec<PathBuf> = Vec::new();
         let mut queue = vec![page_file.clone()];
         let mut truncated = false;
         while let Some(file) = queue.pop() {
-            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(error) => {
+                    // L’erreur du fichier de la page est déjà dite plus haut.
+                    if file != page_file {
+                        lines.push(format!("Fichier illisible : {} ({error})", shown(root, &file)));
+                    }
+                    continue;
+                }
+            };
             for specifier in local_imports(&text) {
                 let Some(target) = resolve(&file, &specifier) else { continue };
                 let Ok(target) = target.canonicalize() else { continue };

@@ -10,6 +10,7 @@ mod app_update;
 mod automations;
 mod backups;
 mod badges;
+mod best_effort;
 mod blocking;
 mod channels;
 mod client_cache;

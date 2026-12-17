@@ -97,7 +97,7 @@ fn write(root: &Path, lock: &Lock) -> AppResult<()> {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             Err(error) => {
-                let _ = fs::remove_file(&temporary);
+                crate::best_effort::remove_file(&temporary);
                 return Err(error.into());
             }
         }

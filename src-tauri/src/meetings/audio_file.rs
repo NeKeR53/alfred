@@ -131,7 +131,7 @@ pub fn rebuild_voices(tracks: &Path, output: &Path) -> Result<(u64, u64), String
     match finalized.and_then(|()| std::fs::rename(&partial, output).map_err(|error| error.to_string())) {
         Ok(()) => Ok((gate.blocks, gate.gated)),
         Err(error) => {
-            let _ = std::fs::remove_file(&partial);
+            crate::best_effort::remove_file(&partial);
             Err(crate::i18n::fr(format!("son des voix non refait : {error}")))
         }
     }

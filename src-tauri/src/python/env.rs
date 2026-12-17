@@ -460,18 +460,18 @@ fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, pri
         Ok(()) => log.push_str("Environnement prêt.\n"),
         Err(_) => log.push_str("Échec.\n"),
     }
-    let _ = fs::write(&paths.log, &log);
+    crate::best_effort::write(&paths.log, &log);
     match result {
         Ok(()) => {
             let marker = json!({ "fingerprint": print, "installedAt": now(), "python": python, "requirements": decl.requirements });
             fs::write(paths.env.join(MARKER), serde_json::to_string_pretty(&marker)?)?;
-            let _ = fs::remove_file(&paths.failure);
+            crate::best_effort::remove_file(&paths.failure);
             Ok(())
         }
         Err(output) => {
             let message = failure_message(&output);
             let failure = json!({ "fingerprint": print, "at": now(), "message": message });
-            let _ = fs::write(&paths.failure, serde_json::to_string_pretty(&failure)?);
+            crate::best_effort::write(&paths.failure, serde_json::to_string_pretty(&failure)?);
             Err(AppError::new(message))
         }
     }

@@ -202,7 +202,7 @@ fn open_full_text(folder: &Path) -> AppResult<(FullText, bool)> {
     let (index, fresh) = match opened {
         Some(index) => (index, false),
         None => {
-            let _ = fs::remove_dir_all(&dir);
+            crate::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
             fs::create_dir_all(&dir)?;
             (Index::create_in_dir(&dir, schema()).map_err(tantivy_error)?, true)
         }
@@ -294,7 +294,7 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
             manifest.files.iter().filter(|(path, meta)| index_dir(path).as_deref() == Some(dir.as_str()) && meta.kind != "brut").collect();
         let path = folder.join(dir).join(FOLDER_INDEX);
         if rows.is_empty() {
-            let _ = fs::remove_file(&path);
+            crate::best_effort::missing_ok(fs::remove_file(&path))?;
             continue;
         }
         rows.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));
@@ -501,8 +501,17 @@ fn keyword_ranks(folder: &Path, query: &str, limit: usize) -> AppResult<Vec<Stri
 }
 
 fn semantic_ranks(folder: &Path, query: &str, limit: usize, embedder: &dyn Embedder) -> AppResult<Vec<String>> {
-    let Ok(text) = fs::read_to_string(cache(folder).join(VECTORS)) else { return Ok(Vec::new()) };
-    let vectors: Vectors = serde_json::from_str(&text).unwrap_or_default();
+    // Pas encore de cache : l’index ne l’a pas encore calculé. Illisible : une erreur, rendue dans `semanticError`, et
+    // le prochain index le reconstruit (`update` repart de zéro sur un cache abîmé).
+    let path = cache(folder).join(VECTORS);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(AppError::new(format!("Le cache de la recherche par le sens est illisible ({}) : {error}", path.display()))),
+    };
+    let vectors: Vectors = serde_json::from_str(&text).map_err(|error| {
+        AppError::new(format!("Le cache de la recherche par le sens est abîmé ({}) : il sera reconstruit au prochain index. {error}", path.display()))
+    })?;
     if vectors.model != embedder.model() || vectors.chunks.is_empty() {
         return Ok(Vec::new());
     }
@@ -695,6 +704,42 @@ mod tests {
         assert_eq!(found["hits"][0]["title"], "Absences", "{found:#}");
         // Un autre modèle : tout est recalculé.
         assert!(update(folder, Some(&Words)).unwrap().embedded == 0);
+    }
+
+    #[test]
+    fn a_damaged_vector_cache_is_reported_then_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", "Absences", "Marie part en congé.", 8, &[])).unwrap();
+        update(folder, Some(&Words)).unwrap();
+        fs::write(cache(folder).join(VECTORS), "{ abîmé").unwrap();
+        // Zéro résultat par le sens ne passe plus pour une absence : l’erreur est rendue.
+        let found = search(folder, "vacances", &Filters::default(), 5, Some(&Words)).unwrap();
+        assert!(found["semanticError"].as_str().is_some_and(|error| error.contains("abîmé")), "{found:#}");
+        // Le prochain index reconstruit le cache.
+        assert!(update(folder, Some(&Words)).unwrap().embedded > 0);
+        let found = search(folder, "vacances", &Filters::default(), 5, Some(&Words)).unwrap();
+        assert!(found["semanticError"].is_null(), "{found:#}");
+        assert_eq!(found["hits"][0]["title"], "Absences", "{found:#}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_index_that_cannot_be_removed_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let note = write_entry(folder, &entry("reunions", "Point budget", "Texte", 9, &[])).unwrap();
+        update(folder, None).unwrap();
+        let month = folder.join("evenements/2026/12");
+        assert!(month.join(FOLDER_INDEX).is_file());
+        fs::remove_dir_all(note.parent().unwrap()).unwrap();
+        fs::set_permissions(&month, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = update(folder, None);
+        fs::set_permissions(&month, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(update(folder, None).unwrap().removed, 1);
+        assert!(!month.join(FOLDER_INDEX).exists());
     }
 
     #[test]

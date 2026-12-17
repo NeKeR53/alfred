@@ -117,7 +117,7 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
     let written = std::fs::write(dir.join(&info.name), bytes)
         .and_then(|()| std::fs::write(dir.join(META), serde_json::to_vec_pretty(&info).unwrap_or_default()));
     if let Err(error) = written {
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::best_effort::remove_dir_all(&dir);
         return Err(error.into());
     }
     Ok(info)
@@ -169,7 +169,7 @@ impl Incoming {
 impl Drop for Incoming {
     fn drop(&mut self) {
         if !self.done {
-            let _ = std::fs::remove_dir_all(&self.dir);
+            crate::best_effort::remove_dir_all(&self.dir);
         }
     }
 }

@@ -1460,5 +1460,11 @@
   "Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer.": "Scoop was not found on this computer: install it (https://scoop.sh), then try again.",
   "Scoop n’existe que sous Windows.": "Scoop exists only on Windows.",
   "`{summary}` n’a pas installé `{0}` : {tail}": "`{summary}` did not install `{0}`: {tail}",
-  "« {0} » n’est pas un nom de paquet Scoop.": "“{0}” is not a Scoop package name."
+  "« {0} » n’est pas un nom de paquet Scoop.": "“{0}” is not a Scoop package name.",
+  "L’état de la consolidation est abîmé ({0}) : {error}": "The consolidation state is damaged ({0}): {error}",
+  "L’état de la consolidation est illisible ({0}) : {error}": "The consolidation state cannot be read ({0}): {error}",
+  "Le cache de la recherche par le sens est abîmé ({0}) : il sera reconstruit au prochain index. {error}": "The semantic search cache is damaged ({0}): it will be rebuilt at the next indexing. {error}",
+  "Le cache de la recherche par le sens est illisible ({0}) : {error}": "The semantic search cache cannot be read ({0}): {error}",
+  "Le fichier {SKILL_MANIFEST} du skill « {skill} » est abîmé : {error}": "The {SKILL_MANIFEST} file of the skill “{skill}” is damaged: {error}",
+  "Les réglages des sauvegardes sont abîmés ({0}) : {error}": "The backup settings are damaged ({0}): {error}"
 }

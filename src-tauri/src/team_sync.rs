@@ -370,9 +370,8 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                             let shared = SharedRow { key: id.clone(), modified_at: now(), row: row.clone() };
                             fs::write(&path, serde_json::to_string_pretty(&shared)? + "\n")?;
                         }
-                        None => {
-                            let _ = fs::remove_file(&path);
-                        }
+                        // Une ligne supprimée qui reste dans le dépôt reviendrait chez les autres : l’échec remonte.
+                        None => crate::best_effort::missing_ok(fs::remove_file(&path))?,
                     }
                     outcome.sent += 1;
                     outcome.pending.push((table.clone(), id.clone(), mine_hash));
@@ -599,7 +598,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 let lock = running(&clone_dir(&state, &space, &module));
                 let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                let _ = remove_tree(&clone_dir(&state, &space, &module));
+                crate::marketplace::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // La première synchronisation dit tout de suite si l’adresse et les accès sont bons.
                 let first = sync_module(&state, &space, &module);
                 let mut current = status(&state, &space, &module)?;
@@ -615,7 +614,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     all.remove(&link_key(&space, &module));
                     save_links(&state, &all)?;
                 }
-                let _ = remove_tree(&clone_dir(&state, &space, &module));
+                crate::marketplace::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
                 if let Ok(db) = space_db::open(&space) {
                     let _ = ensure_state_table(&db);

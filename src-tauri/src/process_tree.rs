@@ -26,8 +26,12 @@ static REGISTRY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const REGISTRY_PRUNE: usize = 200;
 
 fn read_registry(path: &std::path::Path) -> Vec<(u32, u32)> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
+    // Sans registre lisible, les processus d’une instance disparue ne sont pas retrouvés : l’échec est noté.
+    let text = crate::best_effort::read_if_exists(path).unwrap_or_else(|error| {
+        log::warn!("registre des processus illisible ({}) : {error}", path.display());
+        None
+    });
+    text.unwrap_or_default()
         .lines()
         .filter_map(|line| {
             let (pid, owner) = line.trim().split_once(' ')?;
@@ -38,7 +42,8 @@ fn read_registry(path: &std::path::Path) -> Vec<(u32, u32)> {
 
 fn write_registry(path: &std::path::Path, entries: &[(u32, u32)]) {
     let text: String = entries.iter().map(|(pid, owner)| format!("{pid} {owner}\n")).collect();
-    let _ = std::fs::write(path, text);
+    // Sans ce registre, les processus d’une instance disparue ne seraient pas retrouvés : l’échec est noté.
+    crate::best_effort::write(path, text);
 }
 
 /// Processus d’une instance d’Alfred disparue, encore vivants : son parent est cette instance (Windows garde le

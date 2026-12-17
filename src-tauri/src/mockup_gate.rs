@@ -44,7 +44,8 @@ fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut G
     let text: Option<String> = db
         .query_row("SELECT data FROM mockup_gates WHERE conversation = ?1", params![conversation], |row| row.get(0))
         .optional()?;
-    let mut gate: Gate = text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    // Un état abîmé n’est pas un état neuf : il ferait oublier les maquettes validées, puis serait écrasé.
+    let mut gate: Gate = text.map(|text| serde_json::from_str(&text)).transpose()?.unwrap_or_default();
     let result = change(&mut gate);
     db.execute(
         "INSERT INTO mockup_gates (conversation, data) VALUES (?1, ?2) ON CONFLICT (conversation) DO UPDATE SET data = excluded.data",
@@ -155,6 +156,21 @@ pub fn accept(state: &AppState, conversation: &str, title: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_etat_abime_est_une_erreur_et_n_est_pas_ecrase() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        state
+            .app_db
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO mockup_gates (conversation, data) VALUES ('c', '{ abîmé')", [])
+            .unwrap();
+        assert!(shown(&state, "c", "Builds").is_err());
+        let kept: String =
+            state.app_db.lock().unwrap().query_row("SELECT data FROM mockup_gates WHERE conversation = 'c'", [], |row| row.get(0)).unwrap();
+        assert_eq!(kept, "{ abîmé");
+    }
 
     fn refused(state: &AppState, page: &str) -> String {
         require(state, "c", page, None, None).unwrap_err().message

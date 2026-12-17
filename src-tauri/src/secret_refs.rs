@@ -547,7 +547,7 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> AppResult<()> {
     file.sync_all().map_err(fail)?;
     drop(file);
     std::fs::rename(&temporary, path).map_err(|error| {
-        let _ = std::fs::remove_file(&temporary);
+        crate::best_effort::remove_file(&temporary);
         fail(error)
     })
 }

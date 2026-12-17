@@ -1621,7 +1621,7 @@ impl Space {
         if module.pages.len() == before {
             return Err(AppError::new(format!("La page « {reference} » n’existe pas.")));
         }
-        let _ = fs::remove_file(self.page_file(module_id, page_id));
+        crate::best_effort::remove_file(&self.page_file(module_id, page_id));
         // Le dossier ne disparaît que s’il ne porte plus rien : ni tables, ni code partagé, ni déclarations.
         let dir = self.module_dir(module_id);
         let empty = module.pages.is_empty()
@@ -1745,7 +1745,7 @@ impl Space {
                 && !previous.contains("..")
         }) {
             if !module.sections.iter().any(|section| section.icon.as_deref() == Some(previous.as_str())) {
-                let _ = fs::remove_file(dir.join(&previous));
+                crate::best_effort::remove_file(&dir.join(&previous));
             }
         }
         self.write_module(&module)?;

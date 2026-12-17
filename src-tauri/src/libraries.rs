@@ -50,12 +50,23 @@ pub struct Library {
     pub entry: String,
 }
 
-/// Librairies installées dans un module ; aucune si le fichier manque ou se lit mal.
+/// Le fichier des librairies d’un module : absent, aucune librairie ; illisible ou abîmé, l’erreur.
+fn read_lock(module_dir: &Path) -> Result<Lock, String> {
+    let path = module_dir.join(DIR).join(LOCK);
+    match crate::best_effort::read_if_exists(&path) {
+        Ok(None) => Ok(Lock::default()),
+        Ok(Some(text)) => serde_json::from_str(&text).map_err(|error| format!("{} : {error}", path.display())),
+        Err(error) => Err(format!("{} : {error}", path.display())),
+    }
+}
+
+/// Librairies installées dans un module. Un fichier abîmé est noté au journal et compte pour « aucune » ici ;
+/// [`altered_files`] le signale à `check` et à la publication.
 pub fn lock(module_dir: &Path) -> Lock {
-    std::fs::read_to_string(module_dir.join(DIR).join(LOCK))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    read_lock(module_dir).unwrap_or_else(|error| {
+        log::warn!("librairies du module illisibles ({error})");
+        Lock::default()
+    })
 }
 
 /// Nom importé → fichier d’entrée dans `vendor/`, ce que la transpilation d’un fichier du module réécrit.
@@ -72,7 +83,8 @@ pub fn is_vendor_file(name: &str) -> bool {
 
 /// Fichiers de `vendor/` dont le contenu ne correspond plus à `libraries.json` (ou absents).
 pub fn altered_files(module_dir: &Path) -> Vec<String> {
-    let lock = lock(module_dir);
+    // Un fichier des librairies abîmé ne vaut pas « rien à vérifier » : c’est lui qui est signalé.
+    let Ok(lock) = read_lock(module_dir) else { return vec![LOCK.to_string()] };
     lock.files
         .iter()
         .filter(|(file, digest)| {
@@ -453,7 +465,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
         Ok(lock)
     })();
     let lock = written.inspect_err(|_| {
-        let _ = std::fs::remove_dir_all(&staging);
+        crate::best_effort::remove_dir_all(&staging);
     })?;
     Ok(Report { libraries: lock.libraries, files: files.len(), bytes, warnings })
 }
@@ -461,6 +473,17 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_lock_is_reported_as_an_altered_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // Pas de librairies : rien à vérifier.
+        assert!(altered_files(dir.path()).is_empty());
+        std::fs::create_dir_all(dir.path().join(DIR)).unwrap();
+        std::fs::write(dir.path().join(DIR).join(LOCK), "{ abîmé").unwrap();
+        assert_eq!(altered_files(dir.path()), vec![LOCK.to_string()]);
+        assert!(lock(dir.path()).libraries.is_empty());
+    }
 
     #[test]
     fn reads_package_names_and_esm_addresses() {

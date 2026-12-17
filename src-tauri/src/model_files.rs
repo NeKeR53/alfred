@@ -600,14 +600,16 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
             let digest = sha256_of(&path).map_err(|failure| crate::i18n::fr(format!("lecture impossible dans le cache des modèles ({failure}).")))?;
             let expected = std::fs::canonicalize(&path).ok().and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
             if expected.is_some_and(|expected| expected != digest) {
-                let _ = std::fs::canonicalize(&path).map(std::fs::remove_file);
-                let _ = std::fs::remove_file(&path);
+                if let Ok(blob) = std::fs::canonicalize(&path) {
+                    crate::best_effort::remove_file(&blob);
+                }
+                crate::best_effort::remove_file(&path);
                 return Err(crate::i18n::fr(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez.")));
             }
             if cfg!(windows) {
                 let copy = blobs.join(&digest);
                 if copy.is_file() && std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
-                    let _ = std::fs::remove_file(copy);
+                    crate::best_effort::remove_file(&copy);
                 }
             }
         }
@@ -847,7 +849,7 @@ async fn fetch_file(
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(failure) => {
-                let _ = tokio::fs::remove_file(&partial).await;
+                crate::best_effort::remove_file_async(&partial).await;
                 return Err(request_failure(&failure, file, host));
             }
         };
@@ -861,13 +863,13 @@ async fn fetch_file(
     let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
     if let Some(expected) = &expected_sha {
         if digest != *expected {
-            let _ = tokio::fs::remove_file(&partial).await;
+            crate::best_effort::remove_file_async(&partial).await;
             return Err(crate::i18n::fr(format!(
                 "le fichier {file} reçu de {host} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez."
             )));
         }
     } else if let Some(size) = expected_size.filter(|size| *size != received) {
-        let _ = tokio::fs::remove_file(&partial).await;
+        crate::best_effort::remove_file_async(&partial).await;
         return Err(crate::i18n::fr(format!("le fichier {file} reçu de {host} est incomplet ({received} octets sur {size}) : fichier écarté. Réessayez.")));
     }
     // Le nom du contenu, comme la bibliothèque Python : `X-Linked-Etag` (fichiers LFS), sinon `ETag`, sinon l’empreinte.
@@ -902,7 +904,7 @@ fn relative_blob(blob: &Path, pointer: &Path) -> PathBuf {
 /// `snapshots/<révision>/<fichier>` désigne `blobs/<etag>` par un lien relatif, comme la bibliothèque Python.
 /// Sous Windows, où un lien demande souvent des droits, le contenu est déplacé à la place.
 fn link(blob: &Path, pointer: &Path) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(pointer);
+    crate::best_effort::remove_file(pointer);
     let relative = relative_blob(blob, pointer);
     #[cfg(unix)]
     {
@@ -926,7 +928,7 @@ fn link_or_copy(blob: &Path, pointer: &Path) -> std::io::Result<()> {
     }
     #[cfg(windows)]
     {
-        let _ = std::fs::remove_file(pointer);
+        crate::best_effort::remove_file(pointer);
         let relative = relative_blob(blob, pointer);
         if std::os::windows::fs::symlink_file(&relative, pointer).is_ok() || std::fs::hard_link(blob, pointer).is_ok() {
             return Ok(());

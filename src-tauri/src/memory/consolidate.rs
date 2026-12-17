@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::files::{self, Field, CACHE_DIR, JOURNAL_DIR, PEOPLE_DIR, PROJECTS_DIR, ROOT_INDEX, SYNTHESES_DIR};
 use super::settings::Settings;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 const STATE: &str = "etat.json";
 /// Contenu d’une journée envoyé au modèle, au plus (caractères).
@@ -59,8 +59,16 @@ pub struct State {
     pub consolidated_at: String,
 }
 
-pub fn load_state(folder: &Path) -> State {
-    fs::read_to_string(folder.join(CACHE_DIR).join(STATE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+/// L’état de la consolidation. Absent : rien n’est encore fait. Illisible ou abîmé : une erreur, jamais un état vide,
+/// qui ferait refaire toutes les journées puis écraserait le fichier.
+pub fn load_state(folder: &Path) -> AppResult<State> {
+    let path = folder.join(CACHE_DIR).join(STATE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(State::default()),
+        Err(error) => return Err(AppError::new(format!("L’état de la consolidation est illisible ({}) : {error}", path.display()))),
+    };
+    serde_json::from_str(&text).map_err(|error| AppError::new(format!("L’état de la consolidation est abîmé ({}) : {error}", path.display())))
 }
 
 fn save_state(folder: &Path, state: &State) -> AppResult<()> {
@@ -69,7 +77,7 @@ fn save_state(folder: &Path, state: &State) -> AppResult<()> {
 
 /// Oublie l’état d’une journée : elle sera refaite (après un oubli d’un module, par exemple).
 pub fn reset_day(folder: &Path, day: &str) -> AppResult<()> {
-    let mut state = load_state(folder);
+    let mut state = load_state(folder)?;
     if state.days.remove(day).is_some() {
         save_state(folder, &state)?;
     }
@@ -171,8 +179,12 @@ fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
 }
 
 /// La fiche d’une personne ou d’un projet : ses faits actuels.
+/// Sert seulement de contexte au modèle : une fiche absente n’a pas de faits, une fiche illisible est notée au journal.
 fn current_facts(path: &Path) -> Vec<String> {
-    fs::read_to_string(path)
+    crate::best_effort::read_if_exists(path)
+        .inspect_err(|error| log::warn!("fiche illisible ({}) : {error}", path.display()))
+        .ok()
+        .flatten()
         .map(|content| content.lines().filter_map(|line| line.trim().strip_prefix("- [fait] ")).map(|fact| fact.split(" _(").next().unwrap_or(fact).trim().to_string()).collect())
         .unwrap_or_default()
 }
@@ -490,14 +502,15 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
     if !folder.is_dir() {
         return Ok(report);
     }
-    let mut state = load_state(folder);
+    let mut state = load_state(folder)?;
     let days: Vec<NaiveDate> = journal_days(folder).into_iter().filter(|date| *date < today).collect();
     for date in &days {
         if stop() {
             break;
         }
         let id = files::day_id(*date);
-        let journal = fs::read_to_string(files::journal_path(folder, *date)).unwrap_or_default();
+        // Une journée illisible n’est pas une journée vide : l’erreur arrête le rattrapage, la journée sera refaite.
+        let journal = fs::read_to_string(files::journal_path(folder, *date))?;
         let hash = digest(&journal);
         if state.days.get(&id) == Some(&hash) {
             continue;
@@ -505,7 +518,8 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
         let day = read_day(folder, *date, settings);
         let path = day_synthesis_path(folder, *date);
         if day.lines.is_empty() {
-            let _ = fs::remove_file(&path);
+            // Une synthèse restée en place serait prise pour celle du jour : l’échec remonte avant de noter la journée.
+            crate::best_effort::missing_ok(fs::remove_file(&path))?;
             state.days.insert(id, hash);
             save_state(folder, &state)?;
             continue;
@@ -551,7 +565,8 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
             let state_map = if kind == "semaine" { &state.weeks } else { &state.months };
             let mut probe = String::new();
             for date in &dates {
-                probe.push_str(&fs::read_to_string(day_synthesis_path(folder, *date)).unwrap_or_default());
+                // Une journée vide n’a pas de synthèse ; une synthèse illisible est une erreur.
+                probe.push_str(&crate::best_effort::read_if_exists(&day_synthesis_path(folder, *date))?.unwrap_or_default());
             }
             let probe = digest(&probe);
             if state_map.get(&id) == Some(&probe) {
@@ -681,6 +696,62 @@ mod tests {
         assert!(synthesis.contains("Le budget est validé.") && synthesis.contains("- [action] Envoyer le devis @Alexandre pour le 2026-12-12"), "{synthesis}");
         assert!(synthesis.contains("source: ia (faux)"));
         assert!(fs::read_to_string(folder.join(ROOT_INDEX)).unwrap().contains("[Marie Dupont](personnes/marie-dupont.md)"));
+    }
+
+    #[test]
+    fn a_damaged_state_is_an_error_and_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", 8, "Point", "- [action] Rappeler", &[])).unwrap();
+        // Absent : rien n’est encore fait, ce n’est pas une erreur.
+        assert_eq!(load_state(folder).unwrap().days.len(), 0);
+        let state = folder.join(CACHE_DIR).join(STATE);
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        fs::write(&state, "{ abîmé").unwrap();
+        assert!(load_state(folder).is_err());
+        assert!(run(folder, &Settings::default(), None, date(9), &|| false).is_err());
+        assert!(reset_day(folder, "2026-12-08").is_err());
+        assert_eq!(fs::read_to_string(&state).unwrap(), "{ abîmé");
+        assert!(!day_synthesis_path(folder, date(8)).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_synthesis_that_cannot_be_removed_stops_the_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("finances", 8, "Banque", "secret", &[])).unwrap();
+        let mut settings = Settings { enabled: true, ..Default::default() };
+        settings.modules.insert("finances".into(), super::super::settings::ModuleMode::Never);
+        // Une synthèse d’avant l’exclusion du module, dans un dossier où rien ne peut être supprimé.
+        let stale = day_synthesis_path(folder, date(8));
+        fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        fs::write(&stale, "ancienne synthèse").unwrap();
+        fs::set_permissions(stale.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+        let result = run(folder, &settings, None, date(9), &|| false);
+        fs::set_permissions(stale.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err(), "{result:?}");
+        // La journée n’est pas notée faite : elle sera refaite.
+        assert!(!load_state(folder).unwrap().days.contains_key("2026-12-08"));
+        assert_eq!(run(folder, &settings, None, date(9), &|| false).unwrap().days, 0);
+        assert!(!stale.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_journal_is_an_error_not_an_empty_day() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", 8, "Point", "- [action] Rappeler", &[])).unwrap();
+        let journal = files::journal_path(folder, date(8));
+        fs::set_permissions(&journal, fs::Permissions::from_mode(0o000)).unwrap();
+        let result = run(folder, &Settings::default(), None, date(9), &|| false);
+        fs::set_permissions(&journal, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(result.is_err(), "{result:?}");
+        assert!(load_state(folder).unwrap().days.is_empty());
+        assert_eq!(run(folder, &Settings::default(), None, date(9), &|| false).unwrap().days, 1);
     }
 
     #[test]

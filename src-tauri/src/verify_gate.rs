@@ -357,7 +357,7 @@ fn save(file: &std::path::Path) {
         verified: verified().lock().map(|verified| verified.clone()).unwrap_or_default(),
     };
     if let Ok(bytes) = serde_json::to_vec(&stored) {
-        let _ = std::fs::write(file, bytes);
+        crate::best_effort::write(file, bytes);
     }
 }
 

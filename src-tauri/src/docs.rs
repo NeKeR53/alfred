@@ -251,11 +251,11 @@ fn remove_stale(base: &Path, dir: &Path, keep: &[&str]) {
         let path = entry.path();
         if path.is_dir() {
             remove_stale(base, &path, keep);
-            let _ = fs::remove_dir(&path); // seulement s’il est vide
+            crate::best_effort::remove_empty_dir(&path);
         } else if let Ok(relative) = path.strip_prefix(base) {
             let relative = relative.to_string_lossy().replace('\\', "/");
             if !keep.contains(&relative.as_str()) {
-                let _ = fs::remove_file(&path);
+                crate::best_effort::remove_file(&path);
             }
         }
     }

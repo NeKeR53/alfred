@@ -106,11 +106,15 @@ pub fn files_root(space: &Space) -> PathBuf {
     local(space).join(FILES_DIR)
 }
 
-pub fn read_settings(space: &Space) -> Settings {
-    std::fs::read_to_string(local(space).join(SETTINGS_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// Réglages des sauvegardes : absents, ceux par défaut. Abîmés : une erreur, car les réglages par défaut feraient
+/// élaguer des sauvegardes que l’utilisateur garde, puis écraseraient les siens.
+pub fn read_settings(space: &Space) -> AppResult<Settings> {
+    let path = local(space).join(SETTINGS_FILE);
+    match crate::best_effort::read_if_exists(&path)? {
+        None => Ok(Settings::default()),
+        Some(text) => serde_json::from_str(&text)
+            .map_err(|error| AppError::new(format!("Les réglages des sauvegardes sont abîmés ({}) : {error}", path.display()))),
+    }
 }
 
 pub fn write_settings(space: &Space, settings: &Settings) -> AppResult<()> {
@@ -248,7 +252,7 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
             copy_error: None,
         };
         std::fs::write(dir.join(META_FILE), serde_json::to_string_pretty(&info)?)?;
-        let settings = read_settings(space);
+        let settings = read_settings(space)?;
         prune(&root, &settings);
         if let Some(target) = &settings.copy_dir {
             if let Err(error) = copy_out(space, &dir, &id, target, &settings) {
@@ -258,7 +262,7 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
         Ok(info)
     })();
     if result.is_err() {
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::best_effort::remove_dir_all(&dir);
     }
     result
 }
@@ -299,7 +303,7 @@ fn prune(root: &Path, settings: &Settings) {
     for reason in [Reason::Quotidienne, Reason::Migration, Reason::Restauration, Reason::Import] {
         let keep = if reason == Reason::Quotidienne { settings.keep } else { KEEP_OTHERS };
         for old in backups.iter().filter(|backup| backup.reason == reason).skip(keep) {
-            let _ = std::fs::remove_dir_all(root.join(&old.id));
+            crate::best_effort::remove_dir_all(&root.join(&old.id));
         }
     }
 }
@@ -691,10 +695,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     };
     Some(match command {
         "backups.list" => (|| Ok(serde_json::to_value(list(&state.space()?))?))(),
-        "backups.settings" => (|| Ok(serde_json::to_value(read_settings(&state.space()?))?))(),
+        "backups.settings" => (|| Ok(serde_json::to_value(read_settings(&state.space()?)?)?))(),
         "backups.setSettings" => (|| {
             let space = state.space()?;
-            let mut settings = read_settings(&space);
+            let mut settings = read_settings(&space)?;
             if let Some(keep) = opt_arg::<usize>(args, "keep")? {
                 settings.keep = keep;
             }
@@ -756,6 +760,18 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 mod tests {
     use super::*;
     use crate::space::{ModuleManifest, Space};
+
+    #[test]
+    fn damaged_settings_are_an_error_not_the_defaults() {
+        let (_dir, space) = space_with(&[]);
+        assert_eq!(read_settings(&space).unwrap().keep, Settings::default().keep);
+        std::fs::create_dir_all(local(&space)).unwrap();
+        std::fs::write(local(&space).join(SETTINGS_FILE), "{ abîmé").unwrap();
+        assert!(read_settings(&space).is_err());
+        // Rien n’est élagué ni réécrit avec les réglages par défaut.
+        assert!(create(&space, Reason::Quotidienne, None).is_err());
+        assert_eq!(std::fs::read_to_string(local(&space).join(SETTINGS_FILE)).unwrap(), "{ abîmé");
+    }
 
     fn space_with(modules: &[(&str, &str)]) -> (tempfile::TempDir, Space) {
         let dir = tempfile::tempdir().unwrap();

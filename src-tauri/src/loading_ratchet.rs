@@ -18,8 +18,16 @@ type Counts = BTreeMap<String, usize>;
 const MAIN_THREAD: [&str; 3] = ["alfred_open_devtools", "alfred_restart", "verify_result"];
 
 /// Appels bloquants cherchés. Un verrou court en mémoire n’en fait pas partie.
-const BLOCKING: [&str; 11] = [
+const BLOCKING: [&str; 17] = [
     "fs::",
+    // Disque « au mieux » (`best_effort.rs`) : bloquant aussi. `missing_ok` enveloppe un `fs::` déjà compté, et
+    // `remove_file_async` ne bloque pas.
+    "best_effort::remove_file(",
+    "best_effort::remove_dir_all(",
+    "best_effort::remove_empty_dir(",
+    "best_effort::write(",
+    "best_effort::create_dir_all(",
+    "best_effort::read_if_exists(",
     "Command::new(",
     ".output()",
     "thread::sleep(",

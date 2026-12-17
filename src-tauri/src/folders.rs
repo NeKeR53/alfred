@@ -514,7 +514,7 @@ pub fn write_bytes(root: &Path, relative: &str, bytes: &[u8]) -> AppResult<()> {
         retrying(|| std::fs::rename(&staging, &path))
     })();
     if let Err(error) = written {
-        let _ = std::fs::remove_file(&staging);
+        crate::best_effort::remove_file(&staging);
         return Err(error.into());
     }
     Ok(())

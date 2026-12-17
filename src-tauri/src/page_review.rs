@@ -69,7 +69,14 @@ fn fingerprint(candidate: &Candidate) -> u64 {
     files.sort();
     for file in files {
         file.hash(&mut hasher);
-        std::fs::read(&file).unwrap_or_default().hash(&mut hasher);
+        match std::fs::read(&file) {
+            Ok(bytes) => bytes.hash(&mut hasher),
+            // Un fichier illisible ne doit pas retrouver une ancienne revue : l’empreinte ne se répète pas.
+            Err(error) => {
+                log::warn!("source de la page illisible ({}) : {error}", file.display());
+                std::time::SystemTime::now().hash(&mut hasher);
+            }
+        }
     }
     hasher.finish()
 }

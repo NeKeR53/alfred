@@ -726,7 +726,7 @@ pub(crate) fn clone_into(url: &str, target: &Path) -> AppResult<()> {
     let staging_name = format!(".clone-{}", uuid::Uuid::new_v4().simple());
     let staging = parent.join(&staging_name);
     if let Err(error) = remote_git(parent, &["clone", "--quiet", "--", url, &staging_name]) {
-        let _ = remove_tree(&staging);
+        remove_tree_or_log(&staging);
         return Err(explain_remote(error, "clonage"));
     }
     rename_dir(&staging, target)?;
@@ -760,7 +760,7 @@ fn reclone(clone: &Path, url: &str) -> AppResult<()> {
     network(|| clone_into(url, &fresh))?;
     exclusive(|| {
         if let Err(error) = remove_tree(clone) {
-            let _ = remove_tree(&fresh);
+            remove_tree_or_log(&fresh);
             return Err(error);
         }
         rename_dir(&fresh, clone)
@@ -919,6 +919,13 @@ fn retrying<T>(
 
 fn rename_dir(from: &Path, to: &Path) -> AppResult<()> {
     Ok(retrying(windows_transient, || fs::rename(from, to))?)
+}
+
+/// [`remove_tree`] pour un nettoyage dont l’échec ne change pas le résultat : il est noté au journal.
+pub(crate) fn remove_tree_or_log(path: &Path) {
+    if let Err(error) = remove_tree(path) {
+        log::warn!("dossier non supprimé ({}) : {}", path.display(), error.message);
+    }
 }
 
 pub(crate) fn remove_tree(path: &Path) -> AppResult<()> {
@@ -1127,7 +1134,13 @@ fn with_new_entry(previous: &str, version: &str, notes: &str) -> String {
 
 /// Notes des versions parues après `current` ; sans version de référence, celles de la dernière version.
 fn notes_since(module_dir: &Path, current: Option<&str>) -> String {
-    let entries = changelog_entries(&fs::read_to_string(module_dir.join(CHANGELOG)).unwrap_or_default());
+    // Notes affichées seulement : un historique absent n’en donne aucune, un historique illisible est noté au journal.
+    let path = module_dir.join(CHANGELOG);
+    let text = crate::best_effort::read_if_exists(&path).unwrap_or_else(|error| {
+        log::warn!("historique des versions illisible ({}) : {error}", path.display());
+        None
+    });
+    let entries = changelog_entries(&text.unwrap_or_default());
     let relevant: Vec<&(String, String)> = match current {
         Some(current) => entries.iter().filter(|(version, _)| is_newer(version, current)).collect(),
         None => entries.iter().take(1).collect(),
@@ -1375,7 +1388,7 @@ fn replace_modules(
         staged.push(staging.clone());
         if let Err(error) = copy_tree(&placement.source, &staging) {
             for dir in &staged {
-                let _ = remove_tree(dir);
+                remove_tree_or_log(dir);
             }
             return Err(error);
         }
@@ -1392,7 +1405,7 @@ fn replace_modules(
     let undo = |aside: &[(PathBuf, PathBuf)], placed: &[(PathBuf, PathBuf)]| {
         for (target, staging) in placed.iter().rev() {
             if rename_dir(target, staging).is_err() {
-                let _ = remove_tree(target);
+                remove_tree_or_log(target);
             }
         }
         for (target, kept) in aside.iter().rev() {
@@ -1401,10 +1414,10 @@ fn replace_modules(
             }
         }
         for dir in &staged {
-            let _ = remove_tree(dir);
+            remove_tree_or_log(dir);
         }
         if let Some(layout) = &layout_before {
-            let _ = fs::write(&layout_file, layout);
+            crate::best_effort::write(&layout_file, layout);
         }
     };
 
@@ -1452,7 +1465,7 @@ fn replace_modules(
     // Les anciennes versions ne sont plus lues : si un fichier les retient encore, elles restent dans `.alfred/tmp`,
     // hors git.
     for (_, kept) in aside {
-        let _ = remove_tree(&kept);
+        remove_tree_or_log(&kept);
     }
     Ok(())
 }
@@ -1955,7 +1968,7 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
         &mut |_| {},
     );
     if let Err(error) = replaced {
-        let _ = remove_tree(&kept);
+        remove_tree_or_log(&kept);
         return Err(error);
     }
     promote_previous(space, module_id, &kept)?;
@@ -2160,8 +2173,8 @@ fn rollback(state: &AppState, module_id: &str) -> AppResult<Value> {
         },
         &mut |_| {},
     )?;
-    let _ = remove_tree(&previous);
-    let _ = fs::remove_file(previous_origin_file(&space, module_id));
+    remove_tree_or_log(&previous);
+    crate::best_effort::remove_file(&previous_origin_file(&space, module_id));
     update_policy::hold_after_rollback(&space, "modules", module_id, policy)?;
     let message = crate::i18n::fr(format!("Retour du module {} à la version d’avant : v{} → v{}", display_name(&manifest), current.version, saved.version));
     journal(state, &space, module_id, &message);
@@ -2375,7 +2388,7 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
         )
     })?;
     drop(hold);
-    let _ = remove_tree(&kept);
+    remove_tree_or_log(&kept);
     module_lock::update(&space.root, |lock| {
         lock.modules.remove(module_id);
     })?;
@@ -2756,7 +2769,8 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
                 )));
             }
         }
-        let local_history = fs::read_to_string(release.source.join(CHANGELOG)).unwrap_or_default();
+        // Sans historique local, la version part seule ; illisible, la publication s’arrête au lieu de le perdre.
+        let local_history = crate::best_effort::read_if_exists(&release.source.join(CHANGELOG))?.unwrap_or_default();
         let changelog = release_changelog(fs::read_to_string(target.join(CHANGELOG)).ok(), &local_history, &version, release.notes);
         remove_tree(&target)?;
         copy_tree(release.source, &target)?;

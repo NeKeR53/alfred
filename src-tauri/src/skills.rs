@@ -403,7 +403,7 @@ pub fn import(space: &Space, from: &Path) -> AppResult<Skill> {
     let staging = skills.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
     let copied = copy_bounded(from, &staging, &mut 0, &mut 0).and_then(|()| Ok(fs::rename(&staging, &target)?));
     if let Err(error) = copied {
-        let _ = fs::remove_dir_all(&staging);
+        crate::best_effort::remove_dir_all(&staging);
         return Err(error);
     }
     let file = target.join(SKILL_FILE);

@@ -257,10 +257,11 @@ pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<Agen
             Ok((row.get(0)?, row.get(1)?))
         })
         .optional()?;
-    Ok(row.map(|(module, functions)| {
+    row.map(|(module, functions)| {
         let mut scope = AgentScope { module, ..AgentScope::default() };
-        // Chaque fonction est son nom, ou `{ name, input }` quand le demandeur impose des entrées.
-        let listed: Vec<serde_json::Value> = serde_json::from_str(&functions).unwrap_or_default();
+        // Chaque fonction est son nom, ou `{ name, input }` quand le demandeur impose des entrées. Une liste abîmée
+        // n’est pas une liste vide : le périmètre de l’agent changerait sans le dire.
+        let listed: Vec<serde_json::Value> = serde_json::from_str(&functions)?;
         for item in listed {
             match item {
                 serde_json::Value::String(name) => scope.functions.push(name),
@@ -278,8 +279,9 @@ pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<Agen
                 _ => {}
             }
         }
-        scope
-    }))
+        Ok(scope)
+    })
+    .transpose()
 }
 
 /// Colonne `functions` d’un périmètre : les noms, avec leurs entrées imposées.
@@ -313,6 +315,15 @@ pub fn list_grants(db: &Connection, space: &str) -> AppResult<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_agent_scope_is_an_error_not_an_empty_scope() {
+        let db = Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        db.execute("INSERT INTO agent_scopes (conversation, module, functions) VALUES ('c', 'crm', '{ abîmé')", []).unwrap();
+        assert!(agent_scope(&db, "c").is_err());
+        assert!(agent_scope(&db, "autre").unwrap().is_none());
+    }
 
     fn entry<'a>(kind: &'a str, subject: &'a str, ok: bool, ms: u64) -> JournalEntry<'a> {
         JournalEntry { space: "/espace", kind, subject, status: if ok { "ok" } else { "error" }, duration_ms: Some(ms), summary: "", detail: None }

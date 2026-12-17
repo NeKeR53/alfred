@@ -229,9 +229,8 @@ impl StartOptions {
                 }
                 std::fs::write(&path, text)?;
             }
-            None => {
-                let _ = std::fs::remove_file(&path);
-            }
+            // Des consignes retirées qui resteraient sur le disque seraient encore lues : l’échec remonte.
+            None => crate::best_effort::missing_ok(std::fs::remove_file(&path))?,
         }
         Ok(Some(previous))
     }
@@ -576,7 +575,7 @@ fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<Pa
 /// La conversation est supprimée : ses consignes aussi.
 pub fn forget_first_instructions(state: &AppState, conversation: &str) {
     if let Ok(path) = first_instructions_file(state, conversation) {
-        let _ = std::fs::remove_file(path);
+        crate::best_effort::remove_file(&path);
     }
 }
 
@@ -590,7 +589,7 @@ pub fn write_prompt(state: &AppState, handle: &str, prompt: &str) -> AppResult<P
 }
 
 fn forget(state: &AppState, handle: &str) {
-    let _ = std::fs::remove_file(prompt_file(state, handle));
+    crate::best_effort::remove_file(&prompt_file(state, handle));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
     let conversation = removed
         .and_then(|entry| entry.token.clone())
@@ -681,7 +680,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let driver = match opened {
         Ok(driver) => driver,
         Err(error) => {
-            let _ = std::fs::remove_file(prompt_file(state, &handle));
+            crate::best_effort::remove_file(&prompt_file(state, &handle));
             if let Some(previous) = previous_instructions {
                 previous.restore();
             }

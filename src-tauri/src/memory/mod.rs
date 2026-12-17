@@ -335,13 +335,19 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                 // Un fichier envoyé ce jour-là, s’il n’a pas été remplacé depuis.
                 let sent = folder.join(&detail);
                 if detail.starts_with(&format!("{}/", files::FILES_DIR)) {
-                    let content = std::fs::read_to_string(&sent).unwrap_or_default();
+                    // Déjà retiré ou remplacé : rien à oublier. Illisible : l’oubli ne passe pas pour fait.
+                    let content = match std::fs::read_to_string(&sent) {
+                        Ok(content) => content,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(error) => return Err(error.into()),
+                    };
                     if files::parse(&content).0.get("debut").and_then(files::Field::text).is_some_and(|start| start.starts_with(&day)) {
                         std::fs::remove_file(&sent)?;
                         removed += 1;
                     }
                 } else if let Some(dir) = sent.parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
-                    let _ = std::fs::remove_dir_all(dir);
+                    // Un oubli compté sans être fait serait un mensonge : l’échec remonte.
+                    crate::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
                     removed += 1;
                 }
             }
@@ -362,7 +368,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     days.extend(path.file_stem().map(|stem| stem.to_string_lossy().to_string()));
                 }
             } else if relative.starts_with(&format!("{}/", files::EVENTS_DIR)) && relative.ends_with("/note.md") {
-                let content = std::fs::read_to_string(&path).unwrap_or_default();
+                let content = std::fs::read_to_string(&path)?;
                 let (fields, _) = files::parse(&content);
                 if fields.get("module").and_then(files::Field::text) == Some(module.as_str()) {
                     if let Some(dir) = path.parent() {
@@ -371,7 +377,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     }
                 }
             } else if relative.starts_with(&format!("{}/", files::FILES_DIR)) {
-                let content = std::fs::read_to_string(&path).unwrap_or_default();
+                let content = std::fs::read_to_string(&path)?;
                 if files::parse(&content).0.get("module").and_then(files::Field::text) == Some(module.as_str()) {
                     std::fs::remove_file(&path)?;
                     removed += 1;
@@ -382,7 +388,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
     for day in days {
         consolidate::reset_day(folder, &day)?;
         // La synthèse du jour sera réécrite sans ce qui a été oublié.
-        let _ = std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md")));
+        crate::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
     }
     Ok(removed)
 }
@@ -393,7 +399,8 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
     let mut purged = 0;
     for relative in files::markdown_files(folder).into_iter().filter(|file| file.ends_with("/brut.md")) {
         let path = folder.join(&relative);
-        let content = std::fs::read_to_string(&path).unwrap_or_default();
+        // Un texte brut illisible ne passe pas pour « à garder » : la durée de conservation doit s’appliquer.
+        let content = std::fs::read_to_string(&path)?;
         let (fields, _) = files::parse(&content);
         let Some(start) = fields.get("debut").and_then(files::Field::text).and_then(|text| chrono::NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()) else {
             continue;
@@ -524,7 +531,11 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
 fn overview(state: &AppState) -> AppResult<Value> {
     let (settings, folder) = folder_of(state)?;
     let status = status();
-    let consolidated = consolidate::load_state(&folder).consolidated_at;
+    // Un état abîmé n’est pas « jamais consolidé » : son erreur s’affiche tant qu’aucune autre n’est en cours.
+    let (consolidated, state_error) = match consolidate::load_state(&folder) {
+        Ok(state) => (state.consolidated_at, None),
+        Err(error) => (String::new(), Some(error.message)),
+    };
     Ok(json!({
         "settings": settings,
         "folder": folder.to_string_lossy(),
@@ -537,7 +548,7 @@ fn overview(state: &AppState) -> AppResult<Value> {
             "files": if status.indexed_at.is_some() { status.files } else { index::load_manifest(&folder).files.len() },
             "indexedAt": status.indexed_at.or_else(|| Some(index::load_manifest(&folder).indexed_at).filter(|at| !at.is_empty())),
             "consolidatedAt": status.consolidated_at.or_else(|| Some(consolidated).filter(|at| !at.is_empty())),
-            "error": status.error,
+            "error": status.error.or(state_error),
             "semanticError": status.semantic_error,
             "writerError": status.writer_error,
         },
@@ -752,6 +763,23 @@ mod tests {
         // Oublier un jour : tout ce qui est daté de ce jour.
         assert!(forget(folder, &json!({ "day": files::day_id(at.date_naive()) })).unwrap() >= 2);
         assert!(files::journal_lines(folder, at.date_naive()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forgotten_event_that_cannot_be_removed_is_an_error_not_a_count() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let at = Local::now();
+        let note = files::write_entry(folder, &Entry { at, ..entry_from_event("finances", "virement", "", &json!({ "titre": "Virement", "texte": "1 000 €" })) }).unwrap();
+        let month = note.parent().unwrap().parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&month, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = forget(folder, &json!({ "day": files::day_id(at.date_naive()) }));
+        std::fs::set_permissions(&month, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Le dossier de l’événement reste : l’oubli n’est pas compté comme fait.
+        assert!(result.is_err(), "{result:?}");
+        assert!(note.parent().unwrap().is_dir());
     }
 
     fn declare_memory(state: &AppState, module: &str) {

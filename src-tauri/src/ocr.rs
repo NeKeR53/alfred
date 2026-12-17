@@ -358,7 +358,7 @@ impl TempPdf {
 
 impl Drop for TempPdf {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        crate::best_effort::remove_file(&self.0);
     }
 }
 
