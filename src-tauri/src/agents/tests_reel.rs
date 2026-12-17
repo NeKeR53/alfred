@@ -56,6 +56,8 @@ impl Run {
 
     async fn close(&self) {
         session::handle(&self.state, "agents.close", &json!({ "handle": self.handle })).await.unwrap().unwrap();
+        // Le serveur OpenCode partagé attend une autre conversation : l’essai qui finit ne doit pas le laisser derrière lui.
+        super::opencode::shutdown();
     }
 }
 
