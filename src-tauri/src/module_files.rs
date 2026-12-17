@@ -319,7 +319,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if !command.starts_with("frame.files.") {
         return None;
     }
-    let result = (|| -> AppResult<Value> {
+    // Tout est disque : hors du fil asynchrone.
+    let result = crate::blocking::run(|| -> AppResult<Value> {
         let subject: Subject = arg(args, "subject")?;
         let module = subject.module.as_str();
         let space = state.space()?;
@@ -375,7 +376,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             _ => return Err(AppError::new(format!("Commande inconnue : {command}"))),
         })
-    })();
+    });
     Some(result)
 }
 

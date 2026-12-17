@@ -370,10 +370,10 @@ async fn set_source(state: &AppState, args: &Value) -> AppResult<Value> {
         Some(text) => Some(normalize_endpoint(text).map_err(AppError::new)?),
         None => None,
     };
-    {
+    crate::blocking::run(|| -> AppResult<()> {
         let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-        crate::app_db::set_setting(&db, SETTING, &endpoint.clone().map(Value::String).unwrap_or(Value::Null))?;
-    }
+        crate::app_db::set_setting(&db, SETTING, &endpoint.clone().map(Value::String).unwrap_or(Value::Null))
+    })?;
     let token = args.get("token");
     let clear = endpoint.is_none() || token.is_some_and(|token| token.as_str().is_none_or(|text| text.trim().is_empty()));
     if clear {
@@ -758,7 +758,7 @@ async fn download(
     }
     let dir = spec.snapshot_dir(cache, &revision);
     let blobs = spec.model_cache(cache).join("blobs");
-    let missing: Vec<usize> = (0..spec.files.len()).filter(|index| !dir.join(spec.files[*index]).is_file()).collect();
+    let missing: Vec<usize> = crate::blocking::run(|| (0..spec.files.len()).filter(|index| !dir.join(spec.files[*index]).is_file()).collect());
     let sizes: Option<u64> = missing.iter().map(|index| announced[*index].size).sum();
     let total = sizes.unwrap_or(total_hint);
     let mut before = 0u64;
@@ -769,14 +769,20 @@ async fn download(
         if let Some(sha) = &announced[index].sha256 {
             let blob = blobs.join(sha);
             // Le nom du contenu est son empreinte : comme Python, la taille suffit à l’accepter.
-            let same_size = std::fs::metadata(&blob).is_ok_and(|meta| meta.is_file() && announced[index].size.is_none_or(|size| size == meta.len()));
+            let same_size = crate::blocking::run(|| {
+                std::fs::metadata(&blob).is_ok_and(|meta| meta.is_file() && announced[index].size.is_none_or(|size| size == meta.len()))
+            });
             if same_size {
                 let target = dir.join(file);
                 let io = |failure: std::io::Error| error(crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).map_err(io)?;
-                }
-                link_or_copy(&blob, &target).map_err(io)?;
+                // Une copie (Windows) peut peser des gigaoctets : hors du fil asynchrone.
+                crate::blocking::run(|| {
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    link_or_copy(&blob, &target)
+                })
+                .map_err(io)?;
                 before += announced[index].size.unwrap_or(0);
                 report(before, total.max(before));
                 continue;
@@ -790,9 +796,12 @@ async fn download(
     // Noté seulement une fois tous les fichiers en place : c’est la révision installée.
     let refs = spec.model_cache(cache).join("refs");
     let io = |failure: std::io::Error| error(crate::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
-    std::fs::create_dir_all(&refs).map_err(io)?;
-    std::fs::write(refs.join("main.incomplete"), &revision).map_err(io)?;
-    std::fs::rename(refs.join("main.incomplete"), refs.join("main")).map_err(io)?;
+    crate::blocking::run(|| {
+        std::fs::create_dir_all(&refs)?;
+        std::fs::write(refs.join("main.incomplete"), &revision)?;
+        std::fs::rename(refs.join("main.incomplete"), refs.join("main"))
+    })
+    .map_err(io)?;
     Ok(revision)
 }
 

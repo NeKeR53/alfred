@@ -266,12 +266,15 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     // Fichier du module, ou fichier temporaire `<uuid>-<nom>` que le code déplace (il disparaît après un jour).
     let (incoming, path) = if target.temporary {
         let dir = temporary_dir(&granted.space);
-        std::fs::create_dir_all(&dir)?;
-        sweep_temporary(&dir);
+        crate::blocking::run(|| -> std::io::Result<()> {
+            std::fs::create_dir_all(&dir)?;
+            sweep_temporary(&dir);
+            Ok(())
+        })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         (None, dir.join(format!("{id}-{}", crate::conversations::safe_name(&name))))
     } else {
-        let incoming = crate::module_files::begin(&granted.space, &granted.subject.module, &name, mime.as_deref())?;
+        let incoming = crate::blocking::run(|| crate::module_files::begin(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
         let path = incoming.path.clone();
         (Some(incoming), path)
     };
@@ -306,11 +309,11 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
     match incoming {
         Some(incoming) => {
-            let info = incoming.finish(size, digest)?;
+            let info = crate::blocking::run(|| incoming.finish(size, digest))?;
             Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "file": info }))
         }
         None => {
-            std::fs::rename(&partial.path, &path)?;
+            tokio::fs::rename(&partial.path, &path).await?;
             partial.done = true;
             let mime = mime.map(|mime| mime.split(';').next().unwrap_or_default().trim().to_string());
             let temporary = json!({

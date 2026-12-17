@@ -321,12 +321,10 @@ async fn latest(client: &reqwest::Client, package: &str) -> AppResult<String> {
 pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Wanted]) -> AppResult<Report> {
     let vendor = module_dir.join(DIR);
     if wanted.is_empty() {
-        if vendor.exists() {
-            std::fs::remove_dir_all(&vendor)?;
-        }
+        crate::blocking::run(|| crate::best_effort::missing_ok(std::fs::remove_dir_all(&vendor)))?;
         return Ok(Report { libraries: BTreeMap::new(), files: 0, bytes: 0, warnings: Vec::new() });
     }
-    let installed = lock(module_dir);
+    let installed = crate::blocking::run(|| lock(module_dir));
 
     // Une version par paquet, quelle que soit la sous-partie importée.
     let mut versions: BTreeMap<String, String> = BTreeMap::new();
@@ -442,12 +440,10 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
         warnings.push(crate::i18n::fr(format!("« {package} » est présent en plusieurs versions ({list}).")));
     }
 
-    // Écriture à côté, puis échange : une installation ratée laisse l’ancienne en place.
+    // Écriture à côté, puis échange : une installation ratée laisse l’ancienne en place. Hors du fil asynchrone.
     let staging = module_dir.join(".vendor-new");
-    if staging.exists() {
-        std::fs::remove_dir_all(&staging)?;
-    }
-    let written = (|| -> AppResult<Lock> {
+    let written = crate::blocking::run(|| -> AppResult<Lock> {
+        crate::best_effort::missing_ok(std::fs::remove_dir_all(&staging))?;
         std::fs::create_dir_all(&staging)?;
         let mut lock = Lock { source: SOURCE.to_string(), ..Lock::default() };
         for (name, content) in files.values() {
@@ -463,10 +459,9 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
         }
         std::fs::rename(&staging, &vendor)?;
         Ok(lock)
-    })();
-    let lock = written.inspect_err(|_| {
-        crate::best_effort::remove_dir_all(&staging);
-    })?;
+    })
+    .inspect_err(|_| crate::blocking::run(|| crate::best_effort::remove_dir_all(&staging)));
+    let lock = written?;
     Ok(Report { libraries: lock.libraries, files: files.len(), bytes, warnings })
 }
 

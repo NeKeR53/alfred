@@ -730,15 +730,15 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             changed(result)
         }
-        "backups.exportModule" => (|| {
+        "backups.exportModule" => crate::blocking::run(|| {
             let module: String = arg(args, "module")?;
             let path: String = arg(args, "path")?;
             let data = export_module(&state.space()?, &module)?;
             std::fs::write(&path, serde_json::to_vec_pretty(&data)?)?;
             Ok(json!({ "path": path }))
-        })(),
+        }),
         "backups.importModule" => {
-            let result = (|| {
+            let result = crate::blocking::run(|| {
                 let module: String = arg(args, "module")?;
                 let path: String = arg(args, "path")?;
                 let text = std::fs::read_to_string(&path)
@@ -746,7 +746,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let data: Value = serde_json::from_str(&text)
                     .map_err(|_| AppError::new("Ce fichier n’est pas un export de données de module d’Alfred."))?;
                 Ok(serde_json::to_value(import_module(&state.space()?, &module, &data)?)?)
-            })();
+            });
             if result.is_ok() {
                 state.emit("space:changed", Value::Null);
             }

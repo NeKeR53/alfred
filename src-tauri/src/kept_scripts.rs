@@ -742,7 +742,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         }
     }
     let file = space.function_file(&module, &id);
-    let backup = (std::fs::read(&file).ok(), space.module(&module).ok());
+    let backup = crate::blocking::run(|| (std::fs::read(&file).ok(), space.module(&module).ok()));
     let declared = crate::functions::handle(
         state,
         "functions.declare",
@@ -760,14 +760,16 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     .await
     .unwrap_or_else(|| Err(AppError::new("Déclaration impossible.")))?;
     let file = declared["file"].as_str().map(std::path::PathBuf::from).unwrap_or(file);
-    std::fs::write(&file, function_source(&run.code, &mapped, &date, writes, &params))?;
+    crate::blocking::run(|| std::fs::write(&file, function_source(&run.code, &mapped, &date, writes, &params)))?;
     // Nouvelle version : les anciens tests de lecture doivent passer, sinon l’ancienne version revient.
     if previous.is_some() && !writes {
         let failures = old_tests_failures(state, &reference, &old_tests).await?;
         if !failures.is_empty() {
             if let (Some(bytes), Some(manifest)) = backup {
-                std::fs::write(&file, bytes)?;
-                space.write_module(&manifest)?;
+                crate::blocking::run(|| -> AppResult<()> {
+                    std::fs::write(&file, bytes)?;
+                    space.write_module(&manifest)
+                })?;
             }
             state.emit("space:changed", Value::Null);
             return Err(AppError::with_detail(
@@ -788,14 +790,15 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     if !added.is_empty() {
         space.write_module(&manifest)?;
     }
-    {
+    crate::blocking::run(|| -> AppResult<()> {
         let db = lock_db(state)?;
         db.execute(
             "INSERT INTO kept_functions (space, reference, conversation, created_at, accepted) VALUES (?1, ?2, ?3, ?4, NULL)
              ON CONFLICT (space, reference) DO UPDATE SET accepted = NULL, conversation = excluded.conversation",
             params![space_key(&space), reference, conversation, now()],
         )?;
-    }
+        Ok(())
+    })?;
     if by_user {
         accept(state, &space, &reference)?;
         return Ok(json!({ "function": reference, "file": file.to_string_lossy(), "status": "accepted", "requires": added, "updated": previous.is_some() }));
@@ -983,7 +986,7 @@ pub async fn handle(
             accept(state, &state.space()?, &reference)?;
             Ok(json!({ "reference": reference, "status": "accepted" }))
         })()),
-        "scripts.list" => Some((|| {
+        "scripts.list" => Some(crate::blocking::run(|| {
             let space = state.space()?;
             let limit = args
                 .get("limit")
@@ -1005,7 +1008,7 @@ pub async fn handle(
                 "kept": kept_list(state, &space)?,
                 "keepDays": KEEP_DAYS,
             }))
-        })()),
+        })),
         "scripts.run" => Some((|| {
             let id: String = arg(args, "id")?;
             let run = load(state, &id)?;
@@ -1060,10 +1063,12 @@ pub async fn handle(
                 )
                 .await
                 .unwrap_or_else(|| Err(AppError::new("Suppression impossible.")))?;
-                lock_db(state)?.execute(
-                    "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",
-                    params![space_key(&space), reference],
-                )?;
+                crate::blocking::run(|| -> AppResult<usize> {
+                    Ok(lock_db(state)?.execute(
+                        "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",
+                        params![space_key(&space), reference],
+                    )?)
+                })?;
                 state.emit("space:changed", Value::Null);
                 Ok(Value::Null)
             }

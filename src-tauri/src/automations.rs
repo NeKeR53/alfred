@@ -1058,7 +1058,8 @@ async fn run_agent(
 ) -> (AppResult<Value>, Option<String>) {
     let suffix: String = rand::random::<[u8; 8]>().iter().map(|byte| format!("{byte:02x}")).collect();
     let conversation = format!("auto-{suffix}");
-    let prepared = (|| -> AppResult<std::path::PathBuf> {
+    // Dossier de travail et base d’Alfred : hors du fil asynchrone.
+    let prepared = crate::blocking::run(|| -> AppResult<std::path::PathBuf> {
         let cwd = space.root.join(crate::space::LOCAL_DIR).join("automations").join(&automation.id);
         std::fs::create_dir_all(&cwd)?;
         let scope = space_scope(space, &automation.id);
@@ -1069,7 +1070,7 @@ async fn run_agent(
             params![space_key(space), automation.id, conversation],
         )?;
         Ok(cwd)
-    })();
+    });
     let cwd = match prepared {
         Ok(cwd) => cwd,
         Err(error) => return (Err(error), None),
@@ -1216,11 +1217,15 @@ async fn run_agent_in(
     if let Some(problem) = problem {
         return (Err(AppError::new(format!("Passage impossible : {problem}."))), Some(target.to_string()));
     }
-    if let Ok(db) = lock_db(state) {
-        let _ = db.execute(
+    // La dernière conversation sert seulement de lien dans la liste : son échec est noté, sans arrêter le passage.
+    let noted = crate::blocking::run(|| -> AppResult<usize> {
+        Ok(lock_db(state)?.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
             params![space_key(space), automation.id, target],
-        );
+        )?)
+    });
+    if let Err(error) = noted {
+        log::warn!("automatisation {} : dernière conversation non notée ({})", automation.id, error.message);
     }
     let payload = json!({
         "conversation": target,
@@ -1509,7 +1514,7 @@ async fn receive(
         return unknown();
     }
     let key = space_key(&space);
-    let Some(automation) = lock_db(&state).ok().and_then(|db| load(&db, &key, &id).ok().flatten()) else {
+    let Some(automation) = crate::blocking::run(|| lock_db(&state).ok().and_then(|db| load(&db, &key, &id).ok().flatten())) else {
         return unknown();
     };
     if automation.trigger != Trigger::Webhook {
@@ -1940,10 +1945,12 @@ export default async function (entree: {{ event?: unknown }}) {{\n\
   void functions;\n  return {{ ok: true }};\n}}\n"
             )
         };
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&file, template)?;
+        crate::blocking::run(|| -> AppResult<()> {
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            Ok(std::fs::write(&file, template)?)
+        })?;
     }
     state.emit("space:changed", Value::Null);
     Ok(json!({ "reference": format!("{SCRIPTS_MODULE}/{id}"), "file": file.to_string_lossy() }))
@@ -1955,7 +1962,7 @@ async fn trigger_from_script(state: &Arc<AppState>, args: &Value) -> AppResult<V
     let id: String = arg(args, "id")?;
     let space = state.space()?;
     let key = space_key(&space);
-    let automation = existing(&*lock_db(state)?, &key, &id)?;
+    let automation = crate::blocking::run(|| existing(&*lock_db(state)?, &key, &id))?;
     let origin = Origin::Script(subject.reference.clone());
     if automation.trigger != Trigger::Script {
         return Err(refuse(state, &id, &origin, crate::i18n::fr("elle ne se lance pas par un script (voir son déclencheur)")));
@@ -1978,8 +1985,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             match command {
                 "automations.list" => {
                     let now = Local::now().naive_local();
-                    let all = load_all(&*lock_db(&state)?, &key)?;
-                    let items: Vec<Value> = all.iter().map(|a| describe(&state, &space, a, now)).collect();
+                    let items: Vec<Value> = crate::blocking::run(|| -> AppResult<Vec<Value>> {
+                        let all = load_all(&*lock_db(&state)?, &key)?;
+                        Ok(all.iter().map(|a| describe(&state, &space, a, now)).collect())
+                    })?;
                     Ok(json!({
                         "automations": items,
                         "functions": catalog(&state, &space).await,
@@ -1988,7 +1997,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     }))
                 }
                 "automations.save" => save(&state, args),
-                "automations.validate" => {
+                "automations.validate" => crate::blocking::run(|| {
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
                     check(&space, &automation)?;
@@ -2001,8 +2010,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     drop(db);
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
-                }
-                "automations.setEnabled" => {
+                }),
+                "automations.setEnabled" => crate::blocking::run(|| {
                     let enabled: bool = arg(args, "enabled")?;
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
@@ -2014,26 +2023,28 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     drop(db);
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
-                }
+                }),
                 "automations.remove" => {
                     let id = id()?;
-                    lock_db(&state)?.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
+                    crate::blocking::run(|| -> AppResult<usize> {
+                        Ok(lock_db(&state)?.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?)
+                    })?;
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
                 }
                 "automations.runNow" => {
-                    let automation = existing(&*lock_db(&state)?, &key, &id()?)?;
+                    let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     Ok(match run(&state, &key, &automation, Origin::Manual, None).await {
                         Ok(output) => json!({ "ok": true, "output": output }),
                         Err(error) => json!({ "ok": false, "error": error.message }),
                     })
                 }
                 "automations.secret" => {
-                    let automation = existing(&*lock_db(&state)?, &key, &id()?)?;
+                    let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     let secret = automation.secret.ok_or_else(|| AppError::new("Cette automatisation n’a pas d’adresse."))?;
                     Ok(json!({ "secret": secret, "url": url_of(&state, &automation.id) }))
                 }
-                "automations.rotate" => {
+                "automations.rotate" => crate::blocking::run(|| {
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
                     if automation.trigger != Trigger::Webhook {
@@ -2043,7 +2054,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     automation.secret = Some(secret.clone());
                     store(&db, &key, &automation)?;
                     Ok(json!({ "secret": secret }))
-                }
+                }),
                 "automations.history" => history(&state, args),
                 "automations.newScript" => new_script(&state, args).await,
                 "automations.agentScope" => agent_scope(&state, &space, args),

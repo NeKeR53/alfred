@@ -62,12 +62,17 @@ fn space_key(state: &AppState) -> AppResult<String> {
 
 /// Dossier d’échange d’une conversation : collages longs, images collées, fichiers déposés sans chemin.
 pub(crate) fn exchange_dir(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
+    let dir = exchange_path(state, conversation)?;
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// Le dossier des échanges d’une conversation, sans le créer (pour le supprimer).
+fn exchange_path(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
     if !conversation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || conversation.is_empty() {
         return Err(AppError::new("Identifiant de conversation invalide."));
     }
-    let dir = state.data_dir.join("echanges").join(conversation);
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+    Ok(state.data_dir.join("echanges").join(conversation))
 }
 
 /// Capture d’écran prise par l’agent (`page_screenshot`) : un fichier PNG par capture dans le dossier d’échange de
@@ -258,11 +263,11 @@ fn percent_decode(text: &str) -> String {
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
-        "conversations.list" => (|| {
+        "conversations.list" => crate::blocking::run(|| {
             let space = space_key(state)?;
             Ok(Value::Array(list(&*db(state)?, &space)?))
-        })(),
-        "conversations.get" => (|| {
+        }),
+        "conversations.get" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
             let db = db(state)?;
             let text: Option<String> =
@@ -273,8 +278,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     .map_err(|error| AppError::new(format!("Cette conversation est illisible : {error}"))),
                 None => Ok(Value::Null),
             }
-        })(),
-        "conversations.save" => (|| {
+        }),
+        "conversations.save" => crate::blocking::run(|| {
             let conversation = args.get("conversation").cloned().unwrap_or(Value::Null);
             let id = conversation
                 .get("id")
@@ -290,27 +295,23 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let header = header_of(&conversation);
             save(&*db(state)?, &id, &space, &text, &header)?;
             Ok(Value::Null)
-        })(),
-        "conversations.delete" => (|| {
+        }),
+        "conversations.delete" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
             {
                 let db = db(state)?;
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
                 crate::mockup_gate::forget(&db, &id)?;
             }
-            if let Ok(dir) = exchange_dir(state, &id) {
-                if let Err(error) = std::fs::remove_dir_all(&dir) {
-                    if error.kind() != std::io::ErrorKind::NotFound {
-                        log::warn!("échanges de la conversation {id} non supprimés ({}) : {error}", dir.display());
-                    }
-                }
+            if let Ok(dir) = exchange_path(state, &id) {
+                crate::best_effort::remove_dir_all(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
             Ok(Value::Null)
-        })(),
+        }),
 
         // Fichiers échangés
-        "files.saveExchange" => (|| {
+        "files.saveExchange" => crate::blocking::run(|| {
             let conversation: String = arg(args, "conversation")?;
             let name: String = arg(args, "name")?;
             let dir = exchange_dir(state, &conversation)?;
@@ -336,27 +337,27 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 .unwrap_or_else(|| dir.join(&name));
             std::fs::write(&path, bytes)?;
             Ok(json!({ "path": path.to_string_lossy(), "name": path.file_name().map(|n| n.to_string_lossy()) }))
-        })(),
-        "files.stat" => (|| {
+        }),
+        "files.stat" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
             Ok(file_stat(&resolve_path(&reference, base.as_deref())))
-        })(),
+        }),
         // Fichiers déposés ensemble : un seul appel, dans l’ordre reçu.
-        "files.statMany" => (|| {
+        "files.statMany" => crate::blocking::run(|| {
             let references: Vec<String> = arg(args, "paths")?;
             let base: Option<String> = opt_arg(args, "base")?;
             Ok(Value::Array(
                 references.iter().map(|reference| file_stat(&resolve_path(reference, base.as_deref()))).collect(),
             ))
-        })(),
-        "files.open" | "files.reveal" => (|| {
+        }),
+        "files.open" | "files.reveal" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
             open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
             Ok(Value::Null)
-        })(),
-        "files.readImage" => (|| {
+        }),
+        "files.readImage" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
             let path = resolve_path(&reference, base.as_deref());
@@ -371,17 +372,17 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             let encoded = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?);
             Ok(json!({ "dataUrl": format!("data:{mime};base64,{encoded}") }))
-        })(),
+        }),
         // Aperçu d’un document cité par l’agent (PDF) : contenu borné à 20 Mo.
-        "files.read" => (|| {
+        "files.read" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
             let path = resolve_path(&reference, base.as_deref());
             let bytes = read_bounded(&path)?;
             Ok(json!({ "base64": base64::engine::general_purpose::STANDARD.encode(bytes) }))
-        })(),
+        }),
         // « Enregistrer une copie » : le fichier cité, ou une image en ligne, écrit à l’emplacement choisi.
-        "files.saveCopy" => (|| {
+        "files.saveCopy" => crate::blocking::run(|| {
             let destination: String = arg(args, "destination")?;
             let bytes = match opt_arg::<String>(args, "base64")? {
                 Some(encoded) => base64::engine::general_purpose::STANDARD
@@ -395,7 +396,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             };
             save_copy(Path::new(&destination), &bytes)?;
             Ok(Value::Null)
-        })(),
+        }),
         _ => return None,
     })
 }
@@ -446,6 +447,19 @@ mod tests {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         app_db::migrate(&db).unwrap();
         db
+    }
+
+    #[tokio::test]
+    async fn deleting_a_conversation_never_creates_its_exchange_folder() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let deleted = handle(&state, "conversations.delete", &json!({ "id": "sans-echanges" })).await.unwrap();
+        assert!(deleted.is_ok(), "{deleted:?}");
+        assert!(!state.data_dir.join("echanges").join("sans-echanges").exists());
+        // Avec des échanges : le dossier part avec la conversation.
+        let dir = exchange_dir(&state, "avec").unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        handle(&state, "conversations.delete", &json!({ "id": "avec" })).await.unwrap().unwrap();
+        assert!(!dir.exists());
     }
 
     /// La liste lit l’en-tête gardé, sans les tours ; une ligne d’avant (sans en-tête) a le sien calculé une fois.
