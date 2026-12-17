@@ -7,7 +7,7 @@ use crate::voice::engine::VoiceEvent;
 use crate::voice::VoiceError;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::time::{Instant, MissedTickBehavior};
@@ -42,14 +42,14 @@ impl Turn {
     /// Publie si l'appui est encore ouvert. Le verrou est tenu pendant l'envoi, pour
     /// qu'une partielle ne puisse pas se glisser après la fermeture.
     fn publish(&self, event: VoiceEvent) {
-        let open = self.open.lock().expect("verrou de l'appui empoisonné");
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if *open {
             let _ = self.events.send(event);
         }
     }
 
     pub fn close(&self) {
-        *self.open.lock().expect("verrou de l'appui empoisonné") = false;
+        *self.open.lock().unwrap_or_else(PoisonError::into_inner) = false;
     }
 }
 

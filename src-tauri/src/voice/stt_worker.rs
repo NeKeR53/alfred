@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use transcribe_cpp::{
@@ -110,7 +110,7 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     for (id, language, samples) in jobs {
         let token = CancelToken::new();
         {
-            let mut cancels = cancels.lock().expect("verrou des annulations");
+            let mut cancels = cancels.lock().unwrap_or_else(PoisonError::into_inner);
             if cancels.ids.remove(&id) {
                 continue;
             }
@@ -120,7 +120,7 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
         // Ni vocabulaire ni texte soufflé : mesuré, l'un comme l'autre doublent presque le temps de Whisper.
         let options = RunOptions { language: hint(&language, &languages), ..Default::default() };
         let result = session.run(&samples, &options);
-        cancels.lock().expect("verrou des annulations").running = None;
+        cancels.lock().unwrap_or_else(PoisonError::into_inner).running = None;
         match result {
             Ok(transcript) => send(&Reply::Text { id, text: transcript.text }),
             // Coupé par la limite du modèle ou une répétition : ce qui est dit vaut mieux que rien.
@@ -158,7 +158,7 @@ fn read_requests(mut input: impl BufRead, cancels: &Mutex<Cancels>, queue: &mpsc
                 }
             }
             Ok(Request::Cancel { id }) => {
-                let mut cancels = cancels.lock().expect("verrou des annulations");
+                let mut cancels = cancels.lock().unwrap_or_else(PoisonError::into_inner);
                 match &cancels.running {
                     Some((running, token)) if *running == id => token.cancel(),
                     _ => {

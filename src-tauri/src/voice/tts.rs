@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{broadcast, mpsc};
@@ -239,7 +239,7 @@ impl Speaker for KokoroSpeaker {
             let taken = speaker
                 .worker
                 .lock()
-                .expect("verrou Kokoro empoisonné")
+                .unwrap_or_else(PoisonError::into_inner)
                 .take();
             // Un processus resté en réserve a pu mourir pendant la pause : la phrase est
             // alors redite par un neuf plutôt que perdue.
@@ -260,12 +260,12 @@ impl Speaker for KokoroSpeaker {
             };
             match reply {
                 Ok(()) => {
-                    *speaker.worker.lock().expect("verrou Kokoro empoisonné") = Some(worker);
+                    *speaker.worker.lock().unwrap_or_else(PoisonError::into_inner) = Some(worker);
                     Ok(())
                 }
                 Err(message) => {
                     // Le processus est sain : il reste pour la phrase suivante.
-                    *speaker.worker.lock().expect("verrou Kokoro empoisonné") = Some(worker);
+                    *speaker.worker.lock().unwrap_or_else(PoisonError::into_inner) = Some(worker);
                     Err(VoiceError::Speech(format!("Kokoro : {message}")))
                 }
             }
@@ -426,7 +426,7 @@ impl QwenProcess {
                     Some(error) => Err(VoiceError::Speech(qwen_message(error))),
                     None => Ok(()),
                 };
-                if let Some(done) = reader_waiting.lock().expect("verrou Qwen").remove(&id) {
+                if let Some(done) = reader_waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
                     let _ = done.send(result);
                 }
             }
@@ -434,7 +434,7 @@ impl QwenProcess {
             // panne du pilote graphique est la cause la plus probable.
             let message = load_error.unwrap_or_else(|| crate::i18n::fr("le processus s'est arrêté").into());
             failed_on_gpu.store(true, Ordering::SeqCst);
-            let mut reader_waiting = reader_waiting.lock().expect("verrou Qwen");
+            let mut reader_waiting = reader_waiting.lock().unwrap_or_else(PoisonError::into_inner);
             died.store(true, Ordering::SeqCst);
             for (_, done) in reader_waiting.drain() {
                 let _ = done.send(Err(VoiceError::Speech(qwen_message(&message))));
@@ -498,7 +498,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
             let running = process.as_mut().expect("lancé ci-dessus");
             if let Some((id, sender)) = done.take() {
                 {
-                    let mut waiting = running.waiting.lock().expect("verrou Qwen");
+                    let mut waiting = running.waiting.lock().unwrap_or_else(PoisonError::into_inner);
                     if running.dead.load(Ordering::SeqCst) {
                         // Sorti entre-temps : la phrase va au suivant.
                         done = Some((id, sender));
@@ -511,7 +511,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 failure = None;
                 if let Err(error) = running.send(message.clone()).await {
                     // Repris du processus mort pour le confier au suivant.
-                    let sender = running.waiting.lock().expect("verrou Qwen").remove(&id);
+                    let sender = running.waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
                     process = None;
                     failure = Some(VoiceError::Speech(qwen_message(&error.to_string())));
                     done = sender.map(|sender| (id, sender));

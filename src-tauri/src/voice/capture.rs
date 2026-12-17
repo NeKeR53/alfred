@@ -7,7 +7,7 @@ use crate::voice::VoiceError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -63,7 +63,7 @@ impl CaptureSink {
         self.inner
             .samples
             .lock()
-            .expect("verrou du tampon empoisonné")
+            .unwrap_or_else(PoisonError::into_inner)
             .extend_from_slice(samples);
         let mut levels = Vec::new();
         {
@@ -71,7 +71,7 @@ impl CaptureSink {
                 .inner
                 .level
                 .lock()
-                .expect("verrou du niveau empoisonné");
+                .unwrap_or_else(PoisonError::into_inner);
             for &sample in samples {
                 meter.sum_squares += f64::from(sample) * f64::from(sample);
                 meter.count += 1;
@@ -96,7 +96,7 @@ impl CaptureSink {
         self.inner
             .samples
             .lock()
-            .expect("verrou du tampon empoisonné")
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
@@ -104,7 +104,7 @@ impl CaptureSink {
         self.inner
             .samples
             .lock()
-            .expect("verrou du tampon empoisonné")
+            .unwrap_or_else(PoisonError::into_inner)
             .len()
     }
 
@@ -115,7 +115,7 @@ impl CaptureSink {
                 .inner
                 .samples
                 .lock()
-                .expect("verrou du tampon empoisonné"),
+                .unwrap_or_else(PoisonError::into_inner),
         )
     }
 }
@@ -238,6 +238,25 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_poisoned_buffer_keeps_working() {
+        let (events, _rx) = broadcast::channel(64);
+        let sink = CaptureSink::new(events);
+        sink.push(&[0.1; 10]);
+        // Une panique pendant que le tampon est tenu l’empoisonne ; son contenu reste valide.
+        let inner = sink.inner.clone();
+        let _ = std::thread::spawn(move || {
+            let _held = inner.samples.lock().unwrap();
+            panic!("panique volontaire");
+        })
+        .join();
+        assert!(sink.inner.samples.is_poisoned());
+        sink.push(&[0.2; 5]);
+        assert_eq!(sink.len(), 15);
+        assert_eq!(sink.take().len(), 15);
+        assert!(sink.snapshot().is_empty());
+    }
 
     #[test]
     fn the_sink_accumulates_and_publishes_levels() {

@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -61,7 +61,7 @@ struct CancelOnDrop<'a> {
 
 impl Drop for CancelOnDrop<'_> {
     fn drop(&mut self) {
-        let waiting = self.worker.pending.lock().expect("verrou des demandes").remove(&self.id).is_some();
+        let waiting = self.worker.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id).is_some();
         if waiting {
             let _ = self.worker.input.send(line(&Request::Cancel { id: self.id }));
         }
@@ -100,7 +100,7 @@ impl Worker {
         crate::blocking::spawn(async move {
             while let Ok(Some(bytes)) = log.next_segment().await {
                 let text = String::from_utf8_lossy(&bytes).trim().to_string();
-                let mut tail = tail.lock().expect("verrou stderr");
+                let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
                 if tail.len() == STDERR_TAIL {
                     tail.pop_front();
                 }
@@ -138,12 +138,12 @@ impl Worker {
                     Ok(Reply::Failed { id, message }) => (id, Err(message)),
                     _ => continue,
                 };
-                if let Some(reply) = waiting.lock().expect("verrou des demandes").remove(&id) {
+                if let Some(reply) = waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
                     let _ = reply.send(result);
                 }
             }
             // Sorti : les demandes en attente sont lâchées, leurs appelants l'apprennent.
-            let mut waiting = waiting.lock().expect("verrou des demandes");
+            let mut waiting = waiting.lock().unwrap_or_else(PoisonError::into_inner);
             living.store(false, Ordering::SeqCst);
             waiting.clear();
         });
@@ -159,7 +159,7 @@ impl Worker {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
         {
-            let mut pending = self.pending.lock().expect("verrou des demandes");
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             if !self.alive() {
                 return Err(Failure::Crashed(crate::i18n::fr("le moteur de dictée s'est arrêté").into()));
             }
@@ -184,7 +184,7 @@ impl Worker {
 }
 
 fn tail_of(stderr: &Mutex<VecDeque<String>>) -> String {
-    let tail = stderr.lock().expect("verrou stderr");
+    let tail = stderr.lock().unwrap_or_else(PoisonError::into_inner);
     let kept: Vec<&str> = tail.iter().map(String::as_str).filter(|text| !text.is_empty()).collect();
     match &kept[kept.len().saturating_sub(4)..] {
         [] => String::new(),
