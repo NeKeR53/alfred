@@ -384,9 +384,15 @@ impl Desk {
         start["tree"].as_str().unwrap_or_else(|| panic!("photo impossible : {start}")).to_string()
     }
 
-    /// Fin du tour : photo de fin et fichiers changés.
+    /// Fin du tour : photo de fin (`space.turnEnd`), puis fichiers et lignes changés depuis `before`
+    /// (`space.turnChanges`), comme l’interface.
     pub async fn turn_end(&self, before: &str) -> Value {
-        self.invoke("space.turnEnd", json!({ "before": before })).await
+        let mut end = self.invoke("space.turnEnd", json!({})).await;
+        let after = end["tree"].as_str().unwrap_or_else(|| panic!("photo de fin impossible : {end}")).to_string();
+        let changes = self.invoke("space.turnChanges", json!({ "before": before, "after": after })).await;
+        end["files"] = changes["files"].clone();
+        end["lines"] = changes["lines"].clone();
+        end
     }
 
     /// Lignes du journal d’un type, de la plus récente à la plus ancienne.

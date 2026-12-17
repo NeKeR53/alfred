@@ -247,7 +247,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let before: String = arg(&args, "before")?;
             let after: String = arg(&args, "after")?;
             let changes = crate::blocking::run(|| crate::space_snapshots::changes(&space.root, &before, &after))?;
-            let (files, lines): (Vec<String>, Vec<Option<git::FileLines>>) = changes.into_iter().unzip();
+            let (files, lines): (Vec<_>, Vec<_>) = changes.into_iter().unzip();
             Ok(json!({ "files": files, "lines": lines }))
         }
         "space.undoTurn" => {
