@@ -2,9 +2,10 @@
  * Onglet Marketplaces de la page Création (et rubrique Extensions > Marketplaces des Réglages) : une vitrine de
  * modules, faite pour installer. Au centre, chaque module proposé par les marketplaces branchés, en tableau d’une ligne : son
  * nom, sa description, sa version, son marketplace, son état, et un bouton toujours visible selon son état (Installer, Mettre à jour,
- * Ouvrir). Une recherche et un choix du marketplace filtrent les lignes. Dessous, au second plan, les marketplaces
- * branchés (de modules ou de skills) ; un clic sur l’un ouvre sa fiche à droite : synchroniser, copier le lien,
- * politique de mise à jour, retirer. Les skills proposés restent dans l’onglet Skills.
+ * Ouvrir : `Table cellAction`, D-657). Une recherche et un choix du marketplace filtrent les lignes. Dessous, au second
+ * plan, les marketplaces branchés (de modules ou de skills) ; un clic sur l’un ouvre sa fiche à droite : synchroniser, copier le lien,
+ * politique de mise à jour, retirer. Les skills proposés restent dans l’onglet Skills. Les deux sections sont accolées
+ * sous le bandeau (`PageSection joined`, D-658) : tableau et liste touchent les bords, comme une `ListPage`.
  *
  * Chemin de chargement :
  * - premier affichage : la barre de recherche, les titres et les modules déjà connus (catalogue gardé par le store
@@ -21,7 +22,6 @@ import {
   type Action,
   Alert,
   Badge,
-  Button,
   type DetailSection,
   Drawer,
   List,
@@ -32,11 +32,12 @@ import {
   Select,
   type StatusMap,
   Table,
+  type TableCellAction,
   type TableColumn,
 } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
-import { Row as Line, Text } from "../../../kit";
+import { Text } from "../../../kit";
 import { notify } from "../../../shell/notifications";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import { apmApi, startApm, useApm } from "../../skills/apm";
@@ -79,7 +80,7 @@ interface Offer {
   marketplace: string;
   badge: { label: string; tone: "info" | "neutral" | "success" } | null;
   /** Le bouton toujours visible de la ligne : Installer, Mettre à jour ou Ouvrir. */
-  action: { label: string; onPress: () => unknown; disabledReason?: string };
+  action: TableCellAction;
   [key: string]: unknown;
 }
 
@@ -236,11 +237,11 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
     );
     const known = overview?.find((item) => item.module === module.id);
     const updateAction = update && known ? menu.primary(known) : null;
-    const action: Offer["action"] =
+    const action: TableCellAction =
       updateAction?.id === "update" && updateAction.onPress
         ? { label: v.update, onPress: updateAction.onPress }
         : module.own || installed
-          ? { label: v.open, onPress: () => openModules({ module: module.id }) }
+          ? { label: v.open, onPress: () => void openModules({ module: module.id }) }
           : {
               label: v.install,
               onPress: () => setInstalling(entry),
@@ -277,20 +278,11 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
   ];
   const cell = (row: Offer, column: string): ReactNode => {
     if (column === "state") return row.badge ? <Badge tone={row.badge.tone}>{row.badge.label}</Badge> : null;
-    if (column === "action")
-      return (
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-label={`${row.action.label} ${row.name}`}
-          onPress={row.action.onPress}
-          {...(row.action.disabledReason ? { isDisabled: true, disabledReason: row.action.disabledReason } : {})}
-        >
-          {row.action.label}
-        </Button>
-      );
+    if (column === "action") return null;
     return row[column as "name" | "description" | "version" | "marketplace"];
   };
+  // Le bouton toujours visible de la ligne (D-657) : il agit sans sélectionner la ligne.
+  const cellAction = (row: Offer, column: string) => (column === "action" ? row.action : undefined);
 
   const moduleMarkets = marketplaces ?? [];
   const noMarket = marketplaces !== undefined && moduleMarkets.length === 0;
@@ -338,9 +330,10 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       // Rien à chercher sans module (le catalogue en lecture garde sa recherche) ; le choix du marketplace à partir de deux (montés seulement s’ils servent).
       toolbar={
         noMarket || catalog?.length === 0 ? undefined : (
-          <Line gap="md">
+          <>
             <SearchInput
               label={v.search}
+              width="fit"
               value={search}
               onChange={(criteria) => {
                 setSearch(criteria.text);
@@ -350,6 +343,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               <Select
                 label={v.market}
                 hideLabel
+                width="md"
                 options={[
                   { id: "", label: v.allMarkets },
                   ...moduleMarkets.map((source) => ({ id: source.id, label: source.name })),
@@ -360,7 +354,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
                 }}
               />
             ) : null}
-          </Line>
+          </>
         )
       }
     >
@@ -371,6 +365,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       ) : null}
       <PageSection
         title={v.title}
+        joined
         description={noMarket ? undefined : v.hint}
         state={catalogState}
         onRetry={() => useModules.getState().reload()}
@@ -383,6 +378,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
             rows={offers}
             selectionMode="none"
             renderCell={cell}
+            cellAction={cellAction}
             rowDescription={(row) => row.precision}
             searchTerms={query ? [query] : []}
           />
@@ -390,6 +386,7 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       </PageSection>
       <PageSection
         title={v.markets}
+        joined
         description={v.marketsHint}
         state={markets === undefined ? "loading" : "ready"}
         actions={[
