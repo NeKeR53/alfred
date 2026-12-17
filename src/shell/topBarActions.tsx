@@ -5,23 +5,14 @@
  */
 import { icons } from "lucide-react";
 import { create } from "zustand";
+import type { TopBarActionDescriptor } from "../sdk";
 
-export interface TopBarActionDescriptor {
-  id: string;
-  label: string;
-  icon?: string;
-  primary?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-  running?: boolean;
-  /** Bascule de vue : boutons accolés d’un même groupe, `selected` sur la vue affichée. */
-  group?: string;
-  selected?: boolean;
-  /** Action normée du socle (D-499) : icône, F5 et Mod+R pour `refresh`. */
-  kind?: (typeof KINDS)[number];
-}
+// La description est celle du SDK (`useTopBarActions`) : une seule définition.
+export type { TopBarActionDescriptor } from "../sdk";
 
-const KINDS = ["refresh", "openFolder", "openEditor"] as const;
+const KINDS = ["refresh", "openFolder", "openEditor"] as const satisfies readonly NonNullable<
+  TopBarActionDescriptor["kind"]
+>[];
 const isKind = (value: unknown): value is (typeof KINDS)[number] => KINDS.includes(value as (typeof KINDS)[number]);
 
 const MAX_ACTIONS = 12;

@@ -7,31 +7,14 @@ import { create } from "zustand";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { invoke, onNativeEvent } from "../lib/native";
+import type { MenuEntry, MenuEntryActionEvent } from "../sdk";
 import { onCoreCatchUp } from "./coreLag";
 import { findPage } from "./navigationLayout";
 import { notify } from "./notifications";
 import { useShell } from "./store";
 
-export type MenuEntryStatus = "ok" | "warning" | "error" | "running" | "waiting";
-
-interface MenuEntryAction {
-  id: string;
-  label: string;
-  icon: string;
-  function?: string;
-}
-
-export interface MenuEntry {
-  id: string;
-  label: string;
-  icon?: string;
-  color?: string;
-  status?: MenuEntryStatus;
-  badge?: number;
-  /** Autre page du module ouverte au clic (identifiant de page), sinon celle de la zone. */
-  page?: string;
-  actions?: MenuEntryAction[];
-}
+// Les entrées sont celles du SDK (`menu.setEntries`), vérifiées par Rust (`menu_zones.rs`) : une seule définition.
+export type { MenuEntry, MenuEntryActionEvent, MenuEntryStatus } from "../sdk";
 
 export interface MenuZone {
   title?: string;
@@ -152,13 +135,6 @@ export function entryTarget(zonePage: string, entry: MenuEntry): string {
   const suffix = /@([^@/]*)$/.exec(zonePage)?.[1];
   const named = `${module}/${entry.page}`;
   return suffix && !entry.page.includes("@") ? `${named}@${suffix}` : named;
-}
-
-/** Action d’entrée remise à une page : `value` porte le nouveau libellé d’un renommage. */
-export interface MenuEntryActionEvent {
-  entry: string;
-  action: string;
-  value?: string;
 }
 
 type Signal = () => void;

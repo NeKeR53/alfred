@@ -13,6 +13,7 @@
  */
 import { create } from "zustand";
 import { invoke } from "../lib/native";
+import type { OpenedView as PageView } from "../sdk";
 import { useShell } from "./store";
 
 /**
@@ -26,11 +27,8 @@ const LABEL_MAX = 120;
 /** Paramètres d’un onglet : un objet JSON de 16 Kio au plus, comme ceux d’une fenêtre de page. */
 const PARAMS_MAX = 16 * 1024;
 
-export interface OpenedView {
-  /** Identifiant de l’élément, donné par la page (`PROJ-42`). */
-  id: string;
-  label: string;
-  params: Record<string, unknown> | null;
+/** L’élément tel que la page le lit (`usePageContext().view`), avec la page affichée dans l’onglet. */
+export interface OpenedView extends PageView {
   /** Page affichée dans l’onglet (`module/page`, ou une copie `module/page@suffixe`). */
   page: string;
 }
