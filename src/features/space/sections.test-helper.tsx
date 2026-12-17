@@ -68,15 +68,3 @@ export async function pickOption(
   await user.click(await selectButton(label));
   await user.click(await screen.findByRole("option", { name: option }));
 }
-
-/** Libellés des options d’un `Select` de Socle (la liste est ouverte puis refermée). */
-export async function optionsOf(
-  user: { click: (element: Element) => Promise<void>; keyboard: (keys: string) => Promise<void> },
-  label: string,
-) {
-  const { screen } = await import("@testing-library/react");
-  await user.click(await selectButton(label));
-  const names = (await screen.findAllByRole("option")).map((option) => option.textContent ?? "");
-  await user.keyboard("{Escape}");
-  return names;
-}
