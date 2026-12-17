@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useShell } from "./store";
 
 /**
@@ -10,22 +10,33 @@ import { useShell } from "./store";
  * S’emploie comme `useState` : `const [entries, setEntries] = useLastKnown<VaultEntry[] | undefined>("coffre", undefined)`.
  */
 const known = new Map<string, unknown>();
+/** Rubriques affichées : une valeur écrite les redessine. */
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function write(slot: string, value: unknown) {
+  known.set(slot, value);
+  for (const listener of listeners) listener();
+}
 
 export function useLastKnown<T>(key: string, initial: T): [T, (next: T | ((current: T) => T)) => void] {
   const space = useShell((state) => state.snapshot?.path ?? "");
   const slot = `${space}\u0000${key}`;
-  const first = useRef(initial);
-  const [, redraw] = useState(0);
+  const [first] = useState(() => initial);
   // La valeur se lit toujours à sa place : un autre espace ouvert, l’écran encore affiché ne montre pas l’ancien.
-  const value = known.has(slot) ? (known.get(slot) as T) : first.current;
-  const set = useCallback(
-    (next: T | ((current: T) => T)) => {
-      const current = known.has(slot) ? (known.get(slot) as T) : first.current;
-      known.set(slot, typeof next === "function" ? (next as (current: T) => T)(current) : next);
-      redraw((count) => count + 1);
-    },
-    [slot],
-  );
+  // `useSyncExternalStore` la relit à chaque affichage : la carte `known` change hors de React.
+  const read = () => (known.has(slot) ? (known.get(slot) as T) : first);
+  const value = useSyncExternalStore(subscribe, read);
+  const set = (next: T | ((current: T) => T)) => {
+    const current = known.has(slot) ? (known.get(slot) as T) : first;
+    write(slot, typeof next === "function" ? (next as (current: T) => T)(current) : next);
+  };
   return [value, set];
 }
 

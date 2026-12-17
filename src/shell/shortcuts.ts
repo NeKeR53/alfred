@@ -3,7 +3,7 @@
  * écouteurs, les info-bulles et la palette. Seuls les raccourcis changés sont enregistrés ; les autres suivent leur
  * valeur par défaut. Un cadre de page remonte ses combinaisons à la coquille (`frameShortcut`).
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { formatShortcut, matchesShortcut, type ShortcutKeys, useSocle } from "socle-ui";
 import { create } from "zustand";
 import { messages } from "../i18n";
@@ -127,15 +127,15 @@ const isShortcut = (id: ShortcutId, event: ShortcutKeys): boolean => matchesShor
 
 /** Branche `action` sur le raccourci tant qu’elle est fournie. Une touche déjà traitée, ou répétée, est ignorée. */
 export function useShortcut(id: ShortcutId, action: (() => void) | undefined): void {
-  const latest = useRef(action);
-  latest.current = action;
+  // La touche exécute toujours la dernière `action` reçue, sans rebrancher l’écoute à chaque affichage.
+  const run = useEffectEvent(() => action?.());
   const active = action !== undefined;
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || !isShortcut(id, event)) return;
       event.preventDefault();
-      latest.current?.();
+      run();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

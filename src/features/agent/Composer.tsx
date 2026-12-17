@@ -1,5 +1,5 @@
 import { BookMarked, File, Folder, FolderOpen, Terminal } from "lucide-react";
-import { type ReactNode, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, startTransition, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Alert,
@@ -15,6 +15,7 @@ import {
 } from "socle-ui";
 import { ALFRED_LOCALES, alfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { withFinally } from "../../lib/finally";
 import { inTauri, pickFolder } from "../../lib/native";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
@@ -53,6 +54,15 @@ import { noteUserWords } from "./userWords";
 import { WatchLines } from "./watches";
 
 const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
+
+/** Actions du store des brouillons (stables), lues hors du composant : React Compiler y refuse `useComposerDrafts.getState()`. */
+const draftActions = () => useComposerDrafts.getState();
+
+/** Vue Tauri de la fenêtre, chargée à la demande : React Compiler 1.0 refuse `import()` dans un composant. */
+async function currentWebview() {
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview();
+}
 
 function failure(title: string, error: unknown) {
   notify({ title, description: errorMessage(error), tone: "error" });
@@ -326,12 +336,11 @@ export function Composer({
   const draftsReady = useComposerDrafts((state) => state.ready);
   const draftsLoadError = useComposerDrafts((state) => state.loadError);
   const draftUnreadable = useComposerDrafts((state) => state.unreadable.includes(conversationId));
-  const { update, patch, clear, read, retry: retryDrafts, discardUnreadable } = useComposerDrafts.getState();
+  const { update, patch, clear, read, retry: retryDrafts, discardUnreadable } = draftActions();
   // Comme OneApp : rien ne se saisit tant que les conversations et les brouillons ne sont pas prêts.
   const locked = !agentsReady || !draftsReady || draftUnreadable;
-  const draggingChange = useRef(onDraggingChange);
-  draggingChange.current = onDraggingChange;
-  const setDragging = useCallback((next: boolean) => draggingChange.current?.(next), []);
+  // Le dépôt prévient toujours le dernier `onDraggingChange` reçu, sans rebrancher l’écoute.
+  const setDragging = useEffectEvent((next: boolean) => onDraggingChange?.(next));
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const attaching = pendingAttachments > 0;
   const dictation = useVoice((state) => state.dictation);
@@ -339,8 +348,11 @@ export function Composer({
   const composer = useRef<ChatComposerHandle>(null);
   /** Verrou immédiat : plusieurs Entrée avant le rendu suivant n’envoient qu’un message. */
   const sending = useRef(false);
-  /** Le texte du champ est déjà parti : jusqu’à la frappe suivante, il n’est pas renvoyé. */
-  const sentText = useRef(false);
+  /**
+   * Saisie déjà partie (l’objet `live` envoyé) : jusqu’à la frappe suivante, ou un brouillon changé ailleurs, elle
+   * n’est pas renvoyée. Chacun des deux remplace `live`.
+   */
+  const sent = useRef<{ text: string; mentions: MentionReference[] } | null>(null);
   const previewed = useRef(new Set<string>());
   /** Références proposées par les suggestions, par identifiant de pastille : la pastille choisie retrouve son chemin. */
   const catalog = useRef(new Map<string, ComposerReference>());
@@ -356,7 +368,6 @@ export function Composer({
   if (draft !== seen) {
     setSeen(draft);
     if (draft.text !== live.text || !samePlaces(draft.references, live.mentions)) {
-      sentText.current = false;
       setLive({ text: draft.text, mentions: draft.references.map(toMention) });
     }
   }
@@ -380,7 +391,6 @@ export function Composer({
     });
   };
   const type = (text: string, mentions: MentionReference[]) => {
-    sentText.current = false;
     flushSync(() => setLive({ text, mentions }));
     const references = fromMentions(mentions);
     startTransition(() => patch(conversationId, { text, references }));
@@ -432,39 +442,36 @@ export function Composer({
   }, [conversationId, update]);
 
   /** Prépare des pièces jointes (copie, vignettes) ; l’envoi attend qu’elles soient prêtes. */
-  const attach = useCallback(
-    (prepare: () => Promise<PreparedAttachment[]>) => {
-      const target = conversationId;
-      setPendingAttachments((count) => count + 1);
-      void prepare()
-        .then((files) =>
-          update(target, (previous) => {
-            const paths = new Set(previous.attachments.map((item) => item.path));
-            return {
-              ...previous,
-              attachments: [...previous.attachments, ...files.filter((item) => !paths.has(item.path))].slice(
-                0,
-                MAX_ATTACHMENTS,
-              ),
-            };
-          }),
-        )
-        .catch((error) => failure(messages().agent.composer.notAttached, error))
-        .finally(() => setPendingAttachments((count) => count - 1));
-    },
-    [conversationId, update],
-  );
+  const attach = (prepare: () => Promise<PreparedAttachment[]>) => {
+    const target = conversationId;
+    setPendingAttachments((count) => count + 1);
+    void prepare()
+      .then((files) =>
+        update(target, (previous) => {
+          const paths = new Set(previous.attachments.map((item) => item.path));
+          return {
+            ...previous,
+            attachments: [...previous.attachments, ...files.filter((item) => !paths.has(item.path))].slice(
+              0,
+              MAX_ATTACHMENTS,
+            ),
+          };
+        }),
+      )
+      .catch((error) => failure(messages().agent.composer.notAttached, error))
+      .finally(() => setPendingAttachments((count) => count - 1));
+  };
 
   // Dans la fenêtre de l’application, le dépôt de fichiers arrive par le système, avec les chemins réels.
-  const lockedRef = useRef(locked);
-  lockedRef.current = locked;
+  const isLocked = useEffectEvent(() => locked);
+  const attachPaths = useEffectEvent((paths: string[]) => attach(() => attachmentsFromPaths(paths)));
   useEffect(() => {
     if (!inTauri) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
-    void import("@tauri-apps/api/webview").then(async ({ getCurrentWebview }) => {
-      const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
-        if (lockedRef.current) return;
+    void currentWebview().then(async (webview) => {
+      const unlisten = await webview.onDragDropEvent((event) => {
+        if (isLocked()) return;
         const { payload } = event;
         // Une page de l’espace qui reçoit des fichiers (`useFileDrop`) prend ceux déposés sur elle ; la conversation,
         // ceux déposés ailleurs dans la fenêtre.
@@ -476,7 +483,7 @@ export function Composer({
         else if (payload.type === "drop") {
           setDragging(false);
           const paths = payload.paths;
-          if (!toPage && paths.length) attach(() => attachmentsFromPaths(paths));
+          if (!toPage && paths.length) attachPaths(paths);
         }
       });
       if (cancelled) unlisten();
@@ -486,43 +493,34 @@ export function Composer({
       cancelled = true;
       stop?.();
     };
-  }, [attach, setDragging, dropWithin]);
+  }, [dropWithin]);
 
   // Conversation d’une page, ou d’Alfred sur un module : ses `$` et `/` ne proposent que les skills de ce module.
   const scopedId = conversation.origin || conversation.module ? conversation.id : undefined;
   const scopedModule = conversation.module;
-  const triggers = useMemo<MentionTrigger[]>(
-    () =>
-      TRIGGERS.map(({ char, kind }) => ({
-        char,
-        label: c.triggers[kind],
-        load: async (query) => {
-          try {
-            const found = await loadComposerReferences(
-              cwd,
-              conversation.provider,
-              kind,
-              query,
-              scopedId ? { conversation: scopedId, module: scopedModule } : undefined,
-            );
-            return found.map((item) => {
-              catalog.current.set(referenceId(item), item);
-              return {
-                id: referenceId(item),
-                label: referenceDisplayName(item),
-                description: referenceDetail(item),
-                icon: referenceIcon(item),
-              };
-            });
-          } catch (error) {
-            // Comme dans OneApp, la cause de l’échec part en notification ; la liste dit seulement de réessayer.
-            failure(c.searchFailed, error);
-            throw error;
-          }
+  const scope = scopedId ? { conversation: scopedId, module: scopedModule } : undefined;
+  const triggers: MentionTrigger[] = TRIGGERS.map(({ char, kind }) => ({
+    char,
+    label: c.triggers[kind],
+    load: (query) =>
+      loadComposerReferences(cwd, conversation.provider, kind, query, scope).then(
+        (found) =>
+          found.map((item) => {
+            catalog.current.set(referenceId(item), item);
+            return {
+              id: referenceId(item),
+              label: referenceDisplayName(item),
+              description: referenceDetail(item),
+              icon: referenceIcon(item),
+            };
+          }),
+        (error) => {
+          // Comme dans OneApp, la cause de l’échec part en notification ; la liste dit seulement de réessayer.
+          failure(c.searchFailed, error);
+          throw error;
         },
-      })),
-    [cwd, conversation.provider, c, scopedId, scopedModule],
-  );
+      ),
+  }));
 
   // Pendant une réponse, comme dans OneApp : Entrée envoie tout de suite, ⌘/Ctrl+Entrée met le message en file.
   const shownPastes = draft.pastes.filter((paste) => !paste.hidden);
@@ -535,7 +533,7 @@ export function Composer({
    * transcription et demande que la réponse soit lue.
    */
   const submit = async (typed?: { text: string; mentions: MentionReference[] }, dictated?: string, queue = false) => {
-    if (locked || attaching || sending.current || (typed && sentText.current)) return;
+    if (locked || attaching || sending.current || (typed && sent.current === live)) return;
     const current = read(conversationId);
     const text = typed ? typed.text : current.text;
     const references = typed ? fromMentions(typed.mentions) : current.references;
@@ -550,15 +548,17 @@ export function Composer({
     };
     // La saisie se vide dès l’envoi ; le message y revient si l’envoi échoue.
     sending.current = true;
-    sentText.current = true;
-    let delivery: Promise<void>;
-    try {
-      clear(conversationId);
-      noteUserWords(conversationId, message.text);
-      delivery = send(conversationId, message, { now: !queue });
-    } finally {
-      sending.current = false;
-    }
+    sent.current = live;
+    const delivery = withFinally(
+      () => {
+        clear(conversationId);
+        noteUserWords(conversationId, message.text);
+        return send(conversationId, message, { now: !queue });
+      },
+      () => {
+        sending.current = false;
+      },
+    );
     composer.current?.focus();
     try {
       await delivery;

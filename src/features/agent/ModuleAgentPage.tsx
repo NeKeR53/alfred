@@ -7,7 +7,7 @@
  * harnais et leurs modèles ne sont jamais attendus. L’accord et le dossier se vérifient au premier message (`store.ts`).
  */
 import { Archive, Bot, ExternalLink } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Action, Alert, EmptyState, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -136,9 +136,10 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const grantFolder = async () => {
     const path = await pickFolder(t.agent.modulePage.folderOf(title));
     if (!path || !decl.folder) return;
+    const subject = { kind: "page", module: page.module, reference: page.template ?? reference };
     try {
       await invoke("frame.folders.grantPicked", {
-        subject: { kind: "page", module: page.module, reference: page.template ?? reference },
+        subject,
         path,
         label: decl.folder.id,
       });
@@ -198,8 +199,8 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
 
   // Le nom et les actions vont dans la barre du haut. La barre ne change qu’avec ce qu’elle montre ; un clic exécute
   // toujours la version courante des actions.
-  const latest = useRef({ newDraft, rename });
-  latest.current = { newDraft, rename };
+  const newDraftNow = useEffectEvent(() => newDraft());
+  const renameNow = useEffectEvent(() => rename());
   const conversationId = conversation?.id;
   const conversationTitle = conversation?.title;
   const started = Boolean(conversation?.started);
@@ -213,7 +214,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         label: t.agent.newConversation,
         icon: <Bot size={16} />,
         isDisabled: !canStart,
-        onPress: () => latest.current.newDraft(),
+        onPress: () => newDraftNow(),
       },
       {
         id: "open",
@@ -234,7 +235,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         label: t.agent.renameConversation,
         shortcut: "F2",
         isHidden: !started,
-        onPress: () => void latest.current.rename(),
+        onPress: () => void renameNow(),
       },
     ];
     return setAgentPageBar(reference, { title: conversationTitle, actions });

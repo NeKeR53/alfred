@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FrameView } from "socle-ui";
 import { useReadyServicesReload } from "../features/setup/useModuleSetup";
 import { messages } from "../i18n";
@@ -101,17 +101,17 @@ export function PageFrame({
   const theme = useShell((state) => state.theme);
   const accent = useShell((state) => state.snapshot?.accent ?? null);
   const frame = useRef<HTMLIFrameElement>(null);
+  /** Dernière valeur de `shown`, lue par les écoutes du cadre ; mise à jour après l’affichage, avant leurs effets. */
   const shownRef = useRef(shown);
-  shownRef.current = shown;
+  useLayoutEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
   const examples = useExampleMode(page.module) || forced;
   // Les comptes changent d’identité (pas de valeur) à chaque snapshot : le cadre suit leur valeur, en chaîne.
   const accountsKey = JSON.stringify(page.accounts ?? {});
   const viewJson = view ? JSON.stringify(view) : "";
   const selectionJson = capture && selection ? JSON.stringify(selection) : "";
-  // Identité du cadre : un seul objet tout au long de sa vie, mis à jour sur place. Un onglet renommé, un compte
-  // changé ne la remplacent pas : ses états suivis, ses flux et ses objets Python restent à lui.
-  const frameId = useRef("");
-  if (!frameId.current) frameId.current = String(++frameSequence);
+  const [frameId] = useState(nextFrameId);
   const identityKey = JSON.stringify([
     kind,
     page.module,
@@ -126,14 +126,14 @@ export function PageFrame({
     dryRun,
     conversation,
   ]);
-  const identityRef = useRef<FrameIdentity | null>(null);
-  const next: FrameIdentity = {
+  // Valeurs actuelles de l’identité, pour l’affichage : un nouvel objet seulement quand l’une d’elles change.
+  const current: FrameIdentity = {
     kind,
     module: page.module,
     reference: page.reference,
     host,
     instance: page.instance ?? undefined,
-    frame: frameId.current,
+    frame: frameId,
     ...(accountsKey !== "{}" ? { accounts: JSON.parse(accountsKey) as Record<string, string> } : {}),
     ...(examples ? { examples: true } : {}),
     ...(capture ? { capture: true } : {}),
@@ -142,13 +142,11 @@ export function PageFrame({
     ...(selectionJson ? { selection: JSON.parse(selectionJson) as FrameIdentity["selection"] } : {}),
     ...(conversation ? { conversation } : {}),
   };
-  if (!identityRef.current) identityRef.current = next;
-  else {
-    const current = identityRef.current as unknown as Record<string, unknown>;
-    for (const field of Object.keys(current)) if (!(field in next)) delete current[field];
-    Object.assign(current, next);
-  }
-  const identity = identityRef.current;
+  // Identité du cadre pour le cœur et les écoutes : un seul objet tout au long de sa vie, mis à jour sur place après
+  // chaque affichage, avant les effets qui la lisent. Un onglet renommé, un compte changé ne la remplacent pas : ses
+  // états suivis, ses flux et ses objets Python restent à lui.
+  const [identity] = useState<FrameIdentity>(() => ({ ...current }));
+  useLayoutEffect(() => syncIdentity(identity, current));
   const post = useCallback((message: FrameMessage) => frame.current?.contentWindow?.postMessage(message, "*"), []);
   /** Ce que la page a montré dans la coquille, rejoué quand elle réapparaît (`PRESENTED`). */
   const presented = useRef(new Map<string, { method: string; params: Record<string, unknown> }>());
@@ -169,7 +167,7 @@ export function PageFrame({
   }, [capture, identity]);
 
   // Le thème de départ évite un éclair clair/sombre ; les changements suivants passent par un message.
-  const initialTheme = useRef({ theme, accent, ...appearanceQuery() });
+  const [initialTheme] = useState(() => ({ theme, accent, ...appearanceQuery() }));
   // Clé du module de la page : sans elle, le cadre ne charge aucun code (et jamais celui d’un autre module).
   const [key, setKey] = useState<{ module: string; key: string }>();
   const [attempt, setAttempt] = useState(0);
@@ -199,28 +197,17 @@ export function PageFrame({
     };
   }, [page.module, page.reference, page.title, capture, kind, attempt]);
   const moduleKey = key?.module === page.module ? key.key : undefined;
-  const source = useMemo(() => {
-    if (!info || !moduleKey) return undefined;
-    const query = new URLSearchParams({
-      module: page.module,
-      key: moduleKey,
-      page: page.id,
-      // Un panneau garde sa recherche dans son cadre : la barre du haut est celle de la page.
-      kind,
-      v: `${revision}.${ready}`,
-      theme: initialTheme.current.theme,
-    });
-    if (initialTheme.current.accent) query.set("accent", initialTheme.current.accent);
-    // Langue, taille du texte et thème prêt dès le premier rendu du cadre ; un thème de l’utilisateur suit par le contexte.
-    query.set("locale", initialTheme.current.locale);
-    query.set("textScale", String(initialTheme.current.textScale));
-    if (initialTheme.current.socleTheme) query.set("socleTheme", initialTheme.current.socleTheme);
-    // Entrer dans les données d’exemple ou en sortir recharge la page : elle relit tout dans le nouveau mode.
-    if (examples) query.set("examples", "1");
-    // Une capture dessine ses actions dans sa propre barre : la barre du haut n’est pas sur l’image.
-    if (capture) query.set("capture", "1");
-    return `${frameBase(info.pageBase)}/host/page?${query}`;
-  }, [info, moduleKey, page.module, page.id, kind, revision, ready, examples, capture]);
+  const source = frameSource({
+    info,
+    moduleKey,
+    module: page.module,
+    page: page.id,
+    kind,
+    version: `${revision}.${ready}`,
+    initialTheme,
+    examples,
+    capture,
+  });
 
   // Ressources du document du cadre (états suivis, barre du haut, flux, objets Python) : libérées quand ce document
   // part (nouvelle adresse, cadre démonté), jamais quand seule son identité change.
@@ -474,7 +461,7 @@ export function PageFrame({
     >
       {capture ? null : (
         <AgentSlots
-          identity={identity}
+          identity={current}
           slots={slots}
           shown={shown}
           container={box}
@@ -485,6 +472,63 @@ export function PageFrame({
       )}
     </FrameView>
   );
+}
+
+/** Identifiant d’un cadre, unique pendant le lancement. */
+function nextFrameId(): string {
+  frameSequence += 1;
+  return String(frameSequence);
+}
+
+/** Met `identity` à jour sur place : les ressources du cadre (états suivis, flux) restent attachées au même objet. */
+function syncIdentity(identity: FrameIdentity, next: FrameIdentity) {
+  const fields = identity as unknown as Record<string, unknown>;
+  for (const field of Object.keys(fields)) if (!(field in next)) delete fields[field];
+  Object.assign(fields, next);
+}
+
+/** Adresse du document d’un cadre ; rien tant que la coquille ou la clé du module manquent. */
+function frameSource({
+  info,
+  moduleKey,
+  module,
+  page,
+  kind,
+  version,
+  initialTheme,
+  examples,
+  capture,
+}: {
+  info: { pageBase: string } | null | undefined;
+  moduleKey: string | undefined;
+  module: string;
+  page: string;
+  kind: "page" | "panel";
+  version: string;
+  initialTheme: { theme: string; accent: string | null } & ReturnType<typeof appearanceQuery>;
+  examples: boolean;
+  capture: boolean;
+}): string | undefined {
+  if (!info || !moduleKey) return undefined;
+  const query = new URLSearchParams({
+    module,
+    key: moduleKey,
+    page,
+    // Un panneau garde sa recherche dans son cadre : la barre du haut est celle de la page.
+    kind,
+    v: version,
+    theme: initialTheme.theme,
+  });
+  if (initialTheme.accent) query.set("accent", initialTheme.accent);
+  // Langue, taille du texte et thème prêt dès le premier rendu du cadre ; un thème de l’utilisateur suit par le contexte.
+  query.set("locale", initialTheme.locale);
+  query.set("textScale", String(initialTheme.textScale));
+  if (initialTheme.socleTheme) query.set("socleTheme", initialTheme.socleTheme);
+  // Entrer dans les données d’exemple ou en sortir recharge la page : elle relit tout dans le nouveau mode.
+  if (examples) query.set("examples", "1");
+  // Une capture dessine ses actions dans sa propre barre : la barre du haut n’est pas sur l’image.
+  if (capture) query.set("capture", "1");
+  return `${frameBase(info.pageBase)}/host/page?${query}`;
 }
 
 /** Résumé d’une requête d’une page, pour son journal : méthode et cible, sans le corps. */

@@ -12,6 +12,7 @@
  */
 import { Activity, AppWindow, Bot, Boxes, ListFilter, MoreHorizontal, Plus } from "lucide-react";
 import {
+  createRef,
   lazy,
   memo,
   type ReactNode,
@@ -19,7 +20,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import {
@@ -358,17 +359,20 @@ export function useSectionFrame({
   // Page agent de module, ou page dont une conversation prend toute la place : elle donne le nom et les actions de la
   // barre, sans bandeau à elle sous la barre.
   const agentBar = useAgentPageBars((state) => (page ? state.bars[page.reference] : undefined));
-  const main = useRef<HTMLDivElement>(null);
+  // Zone de la page, remise aux outils de la page (`renderPageTools`) qui ne la lisent qu’après l’affichage. Un objet
+  // stable, comme `useRef`, gardé en état : React Compiler refuse qu’une ref passe à une fonction pendant l’affichage.
+  const [main] = useState(() => createRef<HTMLDivElement>());
   const live = Boolean(page && !builtInTab && !waiting);
   // Les pages visitées restent montées, masquées : y revenir les retrouve telles quelles (`keptPages.ts`).
-  const keptRef = useRef<KeptState>(emptyKept());
+  // État dérivé : la liste précédente est un état, remplacée pendant l’affichage quand elle change.
+  const [keptBefore, setKept] = useState<KeptState>(emptyKept);
   const shownKey = live && page ? (activeId ?? page.reference) : null;
   const kept = keepPage(
-    keptRef.current,
+    keptBefore,
     live && page && shownKey ? { key: shownKey, page, view: frameView } : null,
     snapshot,
   );
-  keptRef.current = kept;
+  if (kept !== keptBefore) setKept(kept);
 
   const actions: Action[] =
     live && page ? [...(agentBar?.actions ?? []), ...frameActions(page.reference, described)] : [];

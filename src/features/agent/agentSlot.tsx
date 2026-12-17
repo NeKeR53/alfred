@@ -1,6 +1,6 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
 import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -238,29 +238,6 @@ function SlotConversation({
   // d’une page agent ; le nom se change dans un formulaire (F2).
   const topbar = Boolean(slot.topbar) && identity.kind === "page";
   const rename = useRenameConversation(conversation);
-  const latest = useRef(rename);
-  latest.current = rename;
-  const latestActions = useRef<Action[]>([]);
-  useShortcut("renameConversation", topbar && shown && conversation?.started ? () => void rename() : undefined);
-  const barTitle = conversation?.title;
-  const started = Boolean(conversation?.started);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: la barre ne change qu’avec ce qu’elle montre ; un clic exécute la version courante.
-  useLayoutEffect(() => {
-    if (!topbar || !shown || !owned.owned) return;
-    const current = () => latestActions.current;
-    const actions = current().map((action) => ({
-      ...action,
-      onPress: () =>
-        current()
-          .find((candidate) => candidate.id === action.id)
-          ?.onPress?.(),
-    }));
-    return setAgentPageBar(slotPage(identity), { title: barTitle, actions });
-  }, [topbar, shown, owned.owned, barTitle, started, id, t]);
-
-  if (owned.error) return <EmptyState size="compact" title={t.agent.slot.notVerified} description={owned.error} />;
-  if (owned.owned === false || (ready && owned.owned && !known))
-    return <EmptyState size="compact" title={t.agent.slot.notFound} description={t.agent.slot.notFoundDescription} />;
   // Toute conversation de page se gère depuis sa vue : en commencer une autre (même agent, même document), ou
   // reprendre une ancienne dans l’historique de la page. Tenue par Alfred, la page crée la nouvelle ; sinon Alfred la
   // crée sur le modèle de celle-ci, et la page la reçoit par `onOpen`.
@@ -305,10 +282,30 @@ function SlotConversation({
       label: topbar ? t.agent.renameConversation : t.common.rename,
       ...(topbar ? { shortcut: "F2" } : {}),
       isHidden: !conversation?.started,
-      onPress: () => (topbar ? void latest.current() : setRenaming(true)),
+      onPress: () => (topbar ? void rename() : setRenaming(true)),
     },
   ];
-  latestActions.current = actions;
+  // La barre du haut garde ses boutons ; un clic exécute l’action de l’affichage le plus récent.
+  const currentActions = useEffectEvent(() => actions);
+  useShortcut("renameConversation", topbar && shown && conversation?.started ? () => void rename() : undefined);
+  const barTitle = conversation?.title;
+  const started = Boolean(conversation?.started);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: la barre ne change qu’avec ce qu’elle montre ; un clic exécute la version courante.
+  useLayoutEffect(() => {
+    if (!topbar || !shown || !owned.owned) return;
+    const bar = currentActions().map((action) => ({
+      ...action,
+      onPress: () =>
+        currentActions()
+          .find((candidate) => candidate.id === action.id)
+          ?.onPress?.(),
+    }));
+    return setAgentPageBar(slotPage(identity), { title: barTitle, actions: bar });
+  }, [topbar, shown, owned.owned, barTitle, started, id, t]);
+
+  if (owned.error) return <EmptyState size="compact" title={t.agent.slot.notVerified} description={owned.error} />;
+  if (owned.owned === false || (ready && owned.owned && !known))
+    return <EmptyState size="compact" title={t.agent.slot.notFound} description={t.agent.slot.notFoundDescription} />;
   return (
     <>
       {history ? (

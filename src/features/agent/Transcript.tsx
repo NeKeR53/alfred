@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, type ReactNode, startTransition, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, startTransition, useEffect, useState } from "react";
 import {
   Alert,
   AttachmentChip,
@@ -330,18 +330,28 @@ export function changedFilesOf(turns: Turn | readonly Turn[]): ChangedFile[] {
   return [...files.values()];
 }
 
-/** Garde le même tableau tant que la suite garde les mêmes tours : les tours terminés ne sont pas redessinés. */
-function useStableSummaries(summaries: Map<string, Turn[]>): Map<string, Turn[]> {
-  const previous = useRef(new Map<string, Turn[]>());
+/** Bilans de `summaries`, où chaque suite inchangée reprend le tableau de `previous` ; `previous` s’il n’y a rien de neuf. */
+function stableSummaries(previous: Map<string, Turn[]>, summaries: Map<string, Turn[]>): Map<string, Turn[]> {
   const stable = new Map<string, Turn[]>();
+  let same = previous.size === summaries.size;
   for (const [id, turns] of summaries) {
-    const known = previous.current.get(id);
-    stable.set(
-      id,
-      known && known.length === turns.length && known.every((turn, index) => turn === turns[index]) ? known : turns,
-    );
+    const known = previous.get(id);
+    const kept =
+      known && known.length === turns.length && known.every((turn, index) => turn === turns[index]) ? known : turns;
+    if (kept !== known) same = false;
+    stable.set(id, kept);
   }
-  previous.current = stable;
+  return same ? previous : stable;
+}
+
+/**
+ * Garde le même tableau tant que la suite garde les mêmes tours : les tours terminés ne sont pas redessinés. Les
+ * bilans précédents sont un état, mis à jour pendant l’affichage quand ils changent (état dérivé, sans ref).
+ */
+function useStableSummaries(summaries: Map<string, Turn[]>): Map<string, Turn[]> {
+  const [previous, setPrevious] = useState(() => new Map<string, Turn[]>());
+  const stable = stableSummaries(previous, summaries);
+  if (stable !== previous) setPrevious(stable);
   return stable;
 }
 

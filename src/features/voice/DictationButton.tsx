@@ -1,5 +1,5 @@
 import { Mic, Square, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { IconButton } from "socle-ui";
 import { useT } from "../../i18n";
 import { useShortcut, useShortcutKeys } from "../../shell/shortcuts";
@@ -27,8 +27,8 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
 
   // Après avoir parlé, une pause assez longue termine la dictée et envoie le message, comme un clic sur le bouton.
   const pause = status?.pauseSendMs ?? 0;
-  const deliver = useRef(onTranscript);
-  deliver.current = onTranscript;
+  // La pause remet le texte au dernier `onTranscript` reçu, sans relancer la minuterie.
+  const deliver = useEffectEvent((text: string) => onTranscript(text));
   useEffect(() => {
     if (dictation !== "listening" || pause <= 0) return;
     const timer = setInterval(() => {
@@ -36,7 +36,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
       if (current !== "listening" || heardAt === null || Date.now() - heardAt < pause) return;
       clearInterval(timer);
       void finish().then((text) => {
-        if (text) deliver.current(text);
+        if (text) deliver(text);
       });
     }, 150);
     return () => clearInterval(timer);
@@ -54,7 +54,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
             return;
           }
           void finish().then((text) => {
-            if (text) deliver.current(text);
+            if (text) deliver(text);
           });
         }
       : undefined,
