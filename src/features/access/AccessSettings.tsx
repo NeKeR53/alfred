@@ -91,8 +91,6 @@ function useGrantsSection(snapshot: Snapshot | null): SettingsSection {
     id: "grants",
     title: t.access.grantsTitle,
     description: t.access.grantsDescription,
-    // Le tableau touche les bords de la rubrique ; l’alerte et l’état vide gardent la marge (D-668).
-    joined: true,
     // Une relecture en échec garde les accès déjà lus, et le dit.
     content: grants.error ? (
       <>
