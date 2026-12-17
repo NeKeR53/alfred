@@ -723,9 +723,9 @@ export function Transcript({
 }) {
   const t = useT();
   const retry = useAgents((state) => state.retry);
-  const resend = useAgents((state) => (state as unknown as TurnActions).resend);
-  const fork = useAgents((state) => (state as unknown as TurnActions).fork);
-  const sent = useAgents((state) => (state as unknown as TurnActions).follow?.[conversation.id] ?? 0);
+  const resend = useAgents((state) => state.resend);
+  const fork = useAgents((state) => state.fork);
+  const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
 
   // Une longue conversation s’ouvre sur ses derniers échanges ; les précédents suivent par paquets, en transition
