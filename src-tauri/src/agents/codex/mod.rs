@@ -6,6 +6,7 @@
 #[rustfmt::skip]
 #[allow(clippy::all)]
 mod generated;
+mod shared;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -571,10 +572,12 @@ struct Inner {
     sink: Sink,
     options: StartOptions,
     state: Mutex<State>,
+    /// Prévient le registre des sessions quand le processus s’arrête de lui-même.
+    forget: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 pub struct Codex {
-    rpc: Arc<Rpc>,
+    server: shared::Lease,
     inner: Arc<Inner>,
 }
 
@@ -606,11 +609,13 @@ impl Inner {
             return;
         }
         let params = &message["params"];
-        // Fil d’un sous-agent : il partage la connexion, pas la conversation.
+        // Fil d’un sous-agent : il partage la connexion, pas la conversation. Le processus sert aussi d’autres
+        // conversations : tant que le nôtre n’est pas ouvert, aucun fil n’est à nous.
         if let Some(thread) = params["threadId"].as_str() {
-            let child = self.state.lock().ok().and_then(|mut state| {
-                let child = state.thread_id.as_deref().is_some_and(|main| main != thread);
-                child.then(|| track_child(&mut state, thread, method, params))
+            let child = self.state.lock().ok().and_then(|mut state| match state.thread_id.as_deref() {
+                None => Some(Vec::new()),
+                Some(main) if main != thread => Some(track_child(&mut state, thread, method, params)),
+                Some(_) => None,
             });
             if let Some(events) = child {
                 for event in events {
@@ -828,7 +833,26 @@ impl Inner {
 }
 
 /// Configuration propre à la session : aucun outil pour un appel unique. Alfred passe par la CLI `alfred`.
-fn session_config(options: &StartOptions) -> Value {
+/// `env` : environnement des commandes de la conversation (adresse de la CLI `alfred` et son jeton). Le processus
+/// sert d’autres conversations : il va dans la configuration du fil, jamais dans l’environnement du processus. Le
+/// `PATH`, le même pour toutes, reste au processus (`shared_env`) : sous Windows, un `PATH` du fil s’ajouterait au
+/// `Path` hérité, et l’un des deux l’emporterait au hasard.
+fn session_config(options: &StartOptions, env: &[(&'static str, String)]) -> Value {
+    let mut config = base_config(options);
+    if let Some(config) = config.as_object_mut() {
+        for (name, value) in env.iter().filter(|(name, _)| *name != "PATH") {
+            config.insert(format!("shell_environment_policy.set.{name}"), json!(value));
+        }
+    }
+    config
+}
+
+/// Environnement du processus partagé : le `PATH` avec la CLI `alfred`, le même pour toutes les conversations.
+fn shared_env(launch: &Launch) -> Vec<(&'static str, String)> {
+    crate::agent_cli::harness_env(&launch.state, launch.port, "").into_iter().filter(|(name, _)| *name == "PATH").collect()
+}
+
+fn base_config(options: &StartOptions) -> Value {
     if options.one_shot {
         return json!({
             "features.shell_tool": false,
@@ -864,26 +888,16 @@ fn process_config(options: &StartOptions) -> Vec<String> {
 impl Codex {
     pub async fn start(launch: Launch) -> AppResult<Arc<Self>> {
         launch.sink.emit(HarnessEvent::status(SessionStatus::Connecting));
-        let inner = Arc::new(Inner { sink: launch.sink.clone(), options: launch.options.clone(), state: Mutex::new(State::default()) });
-        let (handler, exiting) = (inner.clone(), inner.clone());
-        let forget = launch.on_exit();
-        let rpc = connect(
-            &launch.program,
-            &launch.options.cwd,
-            process_config(&launch.options),
-            launch
-                .token
-                .as_deref()
-                .map(|token| crate::agent_cli::harness_env(&launch.state, launch.port, token))
-                .unwrap_or_default(),
-            move |rpc, message| handler.handle(rpc, message),
-            move |reason| {
-                exiting.handle_exit(reason);
-                forget();
-            },
-        )
-        .await?;
-        let codex = Arc::new(Self { rpc, inner });
+        let inner = Arc::new(Inner {
+            sink: launch.sink.clone(),
+            options: launch.options.clone(),
+            state: Mutex::new(State::default()),
+            forget: Mutex::new(Some(Box::new(launch.on_exit()))),
+        });
+        let dir = launch.state.data_dir.join("codex");
+        let server = shared::borrow(&launch.program, &dir, process_config(&launch.options), shared_env(&launch)).await?;
+        server.router.join(&inner);
+        let codex = Arc::new(Self { server, inner });
         if let Err(error) = codex.open(&launch).await {
             codex.close();
             return Err(error);
@@ -891,11 +905,20 @@ impl Codex {
         Ok(codex)
     }
 
+    fn rpc(&self) -> &Arc<Rpc> {
+        &self.server.rpc
+    }
+
     async fn open(&self, launch: &Launch) -> AppResult<()> {
         let options = &launch.options;
         let (approval, sandbox, _) = self.inner.policy();
         let mut common = json!({ "cwd": options.cwd, "approvalPolicy": approval, "sandbox": sandbox });
-        let config = session_config(options);
+        let env = launch
+            .token
+            .as_deref()
+            .map(|token| crate::agent_cli::harness_env(&launch.state, launch.port, token))
+            .unwrap_or_default();
+        let config = session_config(options, &env);
         if config.as_object().is_some_and(|config| !config.is_empty()) {
             common["config"] = config;
         }
@@ -910,11 +933,20 @@ impl Codex {
             Some(resume) => {
                 common["threadId"] = json!(resume);
                 common["excludeTurns"] = json!(true);
-                self.rpc.request("thread/resume", typed::<g::ThreadResumeParams>(common)?).await?
+                // Un fil encore chargé garderait la configuration (et le jeton) de la conversation fermée.
+                self.server.router.closed(resume, false).await;
+                let params = typed::<g::ThreadResumeParams>(common)?;
+                match self.rpc().request("thread/resume", params.clone()).await {
+                    Err(error) if error.message.contains("is closing") => {
+                        self.server.router.closed(resume, true).await;
+                        self.rpc().request("thread/resume", params).await?
+                    }
+                    result => result?,
+                }
             }
             None => {
                 common["ephemeral"] = json!(options.one_shot);
-                self.rpc.request("thread/start", typed::<g::ThreadStartParams>(common)?).await?
+                self.rpc().request("thread/start", typed::<g::ThreadStartParams>(common)?).await?
             }
         };
         let thread_id = thread["thread"]["id"].as_str().map(str::to_owned).ok_or_else(|| {
@@ -926,7 +958,7 @@ impl Codex {
         self.inner.emit(HarnessEvent::Session { session_id: thread_id.clone() });
         if let (None, Some(title)) = (&options.resume_session_id, options.title.as_deref().map(str::trim).filter(|title| !title.is_empty())) {
             if let Ok(params) = typed::<g::ThreadSetNameParams>(json!({ "threadId": thread_id, "name": title })) {
-                let _ = self.rpc.request("thread/name/set", params).await;
+                let _ = self.rpc().request("thread/name/set", params).await;
             }
         }
         self.inner.emit(HarnessEvent::status(SessionStatus::Ready));
@@ -975,7 +1007,7 @@ impl Codex {
             params["outputSchema"] = schema.clone();
         }
         // L’échec remonte à l’appelant, qui termine le tour en erreur : aucune fin de tour n’est annoncée ici.
-        let turn = self.rpc.request("turn/start", typed::<g::TurnStartParams>(params)?).await?;
+        let turn = self.rpc().request("turn/start", typed::<g::TurnStartParams>(params)?).await?;
         let turn = turn["turn"]["id"].as_str().map(str::to_owned).ok_or_else(|| protocol_error("démarrer la réponse"))?;
         if let Ok(mut state) = self.inner.state.lock() {
             state.turn_id = Some(turn);
@@ -1003,7 +1035,7 @@ impl Codex {
         if let Some(client) = client_id {
             params["clientUserMessageId"] = json!(client);
         }
-        self.rpc.request("turn/steer", typed::<g::TurnSteerParams>(params)?).await?;
+        self.rpc().request("turn/steer", typed::<g::TurnSteerParams>(params)?).await?;
         if let Some(client) = client_id {
             self.inner.emit(HarnessEvent::delivery(client, DeliveryState::Received));
         }
@@ -1022,12 +1054,12 @@ impl Codex {
             .approvals
             .remove(approval)
             .ok_or_else(|| AppError::new("Cette demande d’accord n’est plus en attente."))?;
-        self.rpc.write(&json!({ "id": rpc_id, "result": { "decision": option } }))
+        self.rpc().write(&json!({ "id": rpc_id, "result": { "decision": option } }))
     }
 
     /// `true` : Codex a arrêté son tour ; `false` : aucun tour ne tournait.
     pub async fn cancel(&self) -> AppResult<bool> {
-        self.inner.close_approvals(&self.rpc, Some("cancel"));
+        self.inner.close_approvals(self.rpc(), Some("cancel"));
         let (thread, turn) = {
             let mut state = self.inner.state.lock().map_err(|_| unavailable())?;
             match (state.thread_id.clone(), state.turn_id.take(), state.closed) {
@@ -1039,7 +1071,7 @@ impl Codex {
             }
         };
         let result = match typed::<g::TurnInterruptParams>(json!({ "threadId": thread, "turnId": turn })) {
-            Ok(params) => self.rpc.request("turn/interrupt", params).await.map(|_| true),
+            Ok(params) => self.rpc().request("turn/interrupt", params).await.map(|_| true),
             Err(error) => Err(error),
         };
         self.inner.emit(HarnessEvent::status(SessionStatus::Idle));
@@ -1057,16 +1089,33 @@ impl Codex {
         };
         let turn = turn.ok_or_else(|| AppError::new("Cette tâche ne s’arrête pas seule, ou elle est déjà terminée."))?;
         let params = typed::<g::TurnInterruptParams>(json!({ "threadId": task, "turnId": turn }))?;
-        self.rpc.request("turn/interrupt", params).await.map(|_| ())
+        self.rpc().request("turn/interrupt", params).await.map(|_| ())
     }
 
+    /// Ferme la conversation. Le processus, partagé, continue : le tour en cours s’arrête et Codex décharge le fil.
     pub fn close(&self) {
-        let first = self.inner.state.lock().is_ok_and(|mut state| !std::mem::replace(&mut state.closed, true));
-        self.rpc.terminate();
-        if first {
-            self.inner.emit(HarnessEvent::status(SessionStatus::Closed));
-        }
+        let Some(threads) = self.inner.state.lock().ok().and_then(|mut state| {
+            if std::mem::replace(&mut state.closed, true) {
+                return None;
+            }
+            Some(shared::Closing {
+                thread: state.thread_id.clone(),
+                turn: state.turn_id.take(),
+                children: state.tasks.iter().filter(|(_, task)| task.kind == TaskKind::Agent).map(|(id, _)| id.clone()).collect(),
+                child_turns: state.child_turns.drain().collect(),
+            })
+        }) else {
+            return;
+        };
+        self.inner.close_approvals(self.rpc(), Some("cancel"));
+        self.server.router.leave(&self.inner, self.rpc(), threads);
+        self.inner.emit(HarnessEvent::status(SessionStatus::Closed));
     }
+}
+
+/// Arrête tous les serveurs Codex, empruntés ou non, à la fermeture d’Alfred.
+pub fn shutdown() {
+    shared::shutdown();
 }
 
 /// Lance un `codex app-server` de service, sans outils, le temps d’une lecture.
@@ -1180,8 +1229,19 @@ mod tests {
     #[test]
     fn a_skill_page_reads_no_agents_md() {
         let page = StartOptions { without_space_guide: true, ..StartOptions::default() };
-        assert_eq!(session_config(&page)["project_doc_max_bytes"], 0);
-        assert_eq!(session_config(&StartOptions::default()), json!({}));
+        assert_eq!(session_config(&page, &[])["project_doc_max_bytes"], 0);
+        assert_eq!(session_config(&StartOptions::default(), &[]), json!({}));
+    }
+
+    /// Le processus sert plusieurs conversations : le jeton de la CLI `alfred` va dans la configuration du fil.
+    #[test]
+    fn the_alfred_token_goes_in_the_thread_config() {
+        let env = [("ALFRED_SDK_TOKEN", "jeton".to_string()), ("PATH", "/alfred:/usr/bin".to_string())];
+        let config = session_config(&StartOptions::default(), &env);
+        assert_eq!(config, json!({ "shell_environment_policy.set.ALFRED_SDK_TOKEN": "jeton" }));
+        let one_shot = session_config(&StartOptions { one_shot: true, ..StartOptions::default() }, &env);
+        assert_eq!(one_shot["features.shell_tool"], false);
+        assert_eq!(one_shot["shell_environment_policy.set.ALFRED_SDK_TOKEN"], "jeton");
     }
 
     /// Page en « Accord à chaque action » avec un dossier accordé : écriture sans demande dans ce dossier seul.

@@ -245,7 +245,7 @@ Déjà fait dans Alfred, donc non listé comme manquant : Entrée envoie tout de
 
 | Fonction | OneApp | Alfred | Ce qui manque ou diffère | Cat. |
 |---|---|---|---|---|
-| Codex : `codex app-server`, `initialize` + `initialized`, `thread/start` ou `thread/resume` (`excludeTurns`) | `src/lib/codexSession.ts:380-492,756` | identique | — | C |
+| Codex : `codex app-server`, `initialize` + `initialized`, `thread/start` ou `thread/resume` (`excludeTurns`) | `src/lib/codexSession.ts:380-492,756` | identique | Depuis le 17 décembre 2026, comme dans T3 Code, les conversations partagent un `codex app-server` par réglages de processus (`codex/shared.rs`, `agents/pool.rs`) : chaque message va à la conversation de son fil, le jeton d’outils va dans la configuration du fil (`shell_environment_policy.set`), et une fermeture arrête le tour puis décharge le fil (`thread/unsubscribe`). | C |
 | Codex : `turn/start` avec texte et images en `localImage`, autres fichiers cités | `src/lib/codexSession.ts:57-67,499` | identique | — | C |
 | Codex : `turn/steer`, `turn/interrupt`, `turn/completed` | `src/lib/codexSession.ts:524-546,667` | identique | — | C |
 | Codex : délai de 30 s par requête | `src/lib/codexSession.ts:560` | identique | — | C |
@@ -255,7 +255,7 @@ Déjà fait dans Alfred, donc non listé comme manquant : Entrée envoie tout de
 | Codex : requête non prise en charge signalée à l’utilisateur (« Le CLI demande une interaction non prise en charge… ») | `src/lib/codexSession.ts:717-728` | identique | Porté en Rust (`agents/codex/mod.rs`). | A |
 | Codex : dernière erreur du modèle ajoutée au message d’échec | `src/lib/codexSession.ts:634,667` | identique | — | C |
 | Codex : outils dynamiques (`item/tool/call`, 120 s) | `src/lib/codexSession.ts:681-711` | absent | Délégation de OneApp ; Alfred passe ses outils par MCP. | B |
-| OpenCode : `opencode serve` privé (ADR 0022 de OneApp), client généré depuis l’OpenAPI, mot de passe et appairage dans Rust, demandes envoyées une par une, rattrapage par `session.message.list` | `src-tauri/src/agents/opencode/` | identique | Repris de OneApp ; depuis le 17 décembre 2026, les conversations partagent un serveur par réglages de processus (`opencode/pool.rs`) ; chacune garde son environnement et son jeton d’outils (`session.environment`). OpenCode 2.1 ou plus : OpenCode 1 n’a pas l’API v2. | C |
+| OpenCode : `opencode serve` privé (ADR 0022 de OneApp), client généré depuis l’OpenAPI, mot de passe et appairage dans Rust, demandes envoyées une par une, rattrapage par `session.message.list` | `src-tauri/src/agents/opencode/` | identique | Repris de OneApp ; depuis le 17 décembre 2026, les conversations partagent un serveur par réglages de processus (`opencode/pool.rs`, `agents/pool.rs`) ; chacune garde son environnement et son jeton d’outils (`session.environment`). OpenCode 2.1 ou plus : OpenCode 1 n’a pas l’API v2. | C |
 | OpenCode : `session/prompt` avec `resource_link`, adresses Windows, refus signalé | `src/lib/agentSession.ts:17-39,570` | identique | — | C |
 | OpenCode : annulation (autorisations annulées puis `session/cancel`), filtrage par session, -32601 | `src/lib/agentSession.ts:495-600` | identique | — | C |
 | OpenCode : traduction des mises à jour ACP (message, pensée, outils, plan, images) | `src/lib/agentSession.ts:155-332` | identique | — | C |

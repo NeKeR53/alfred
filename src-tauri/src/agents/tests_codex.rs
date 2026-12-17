@@ -1,0 +1,231 @@
+//! `codex app-server` partagé : le vrai `codex` du poste, dans un `CODEX_HOME` à lui, avec un faux modèle scripté
+//! (API Responses, aucun compte, aucun réseau). Ignoré par défaut, comme `tests_reel` :
+//! `cargo test --lib agents::tests_codex -- --ignored --nocapture`.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::response::IntoResponse;
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+
+use super::session;
+use super::Output;
+use crate::state::{AppState, ServerInfo};
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// Arrête les serveurs de l’essai, même s’il échoue.
+struct Servers;
+
+impl Drop for Servers {
+    fn drop(&mut self) {
+        super::shutdown();
+    }
+}
+
+fn event(kind: &str, mut body: Value) -> String {
+    body["type"] = json!(kind);
+    format!("event: {kind}\ndata: {body}\n\n")
+}
+
+fn completed(id: usize) -> String {
+    let usage = json!({ "input_tokens": 1, "input_tokens_details": null, "output_tokens": 1, "output_tokens_details": null, "total_tokens": 2 });
+    event("response.completed", json!({ "response": { "id": format!("resp_{id}"), "usage": usage } }))
+}
+
+/// Texte de l’entrée, sans les consignes : messages de l’utilisateur et résultats d’outils.
+fn last_input(body: &Value) -> Value {
+    body["input"].as_array().and_then(|input| input.last()).cloned().unwrap_or_default()
+}
+
+/// Réponse du faux modèle : le mot clé du dernier message choisit l’outil.
+async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
+    let call = CALLS.fetch_add(1, Ordering::SeqCst);
+    let last = last_input(&body);
+    let asked = last["role"] == "user";
+    let text = last.to_string();
+    let tools: Vec<String> =
+        body["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect();
+    let shell = |command: &str| {
+        let (name, arguments) = if tools.iter().any(|tool| tool == "shell_command") {
+            ("shell_command", json!({ "command": command }))
+        } else if tools.iter().any(|tool| tool == "exec_command") {
+            ("exec_command", json!({ "cmd": command }))
+        } else {
+            ("shell", json!({ "command": ["bash", "-lc", command] }))
+        };
+        let item = json!({ "type": "function_call", "name": name, "arguments": arguments.to_string(), "call_id": format!("call_{call}") });
+        vec![event("response.output_item.done", json!({ "item": item })), completed(call)]
+    };
+    let message = |id: String, text: String| {
+        let item = json!({ "type": "message", "role": "assistant", "id": id, "content": [{ "type": "output_text", "text": text }] });
+        event("response.output_item.done", json!({ "item": item }))
+    };
+    let created = event("response.created", json!({ "response": { "id": format!("resp_{call}") } }));
+    let (mut parts, pause) = if asked && text.contains("JETON") {
+        (shell("echo \"JETON=$ALFRED_SDK_TOKEN CLI=$(command -v alfred)\""), 0)
+    } else if asked && text.contains("LENT") {
+        let id = format!("msg_{call}");
+        let added = json!({ "item": { "type": "message", "role": "assistant", "id": id, "content": [] } });
+        let mut parts = vec![event("response.output_item.added", added)];
+        parts.extend((0..300).map(|index| {
+            event("response.output_text.delta", json!({ "item_id": id, "output_index": 0, "content_index": 0, "delta": format!("mot{index} ") }))
+        }));
+        parts.push(message(id, "fin".into()));
+        parts.push(completed(call));
+        (parts, 50)
+    } else {
+        // Le résultat d’un outil revient dans la réponse.
+        let reply = if last["type"] == "function_call_output" { last["output"].to_string() } else { "pong".into() };
+        (vec![message(format!("msg_{call}"), reply), completed(call)], 0)
+    };
+    parts.insert(0, created);
+    // Un vrai modèle met au moins ce temps à répondre.
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let stream = futures_util::stream::iter(parts).then(move |part| async move {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        Ok::<_, std::convert::Infallible>(part)
+    });
+    ([("content-type", "text/event-stream")], axum::body::Body::from_stream(stream))
+}
+
+struct Chat {
+    state: Arc<AppState>,
+    events: tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    handle: String,
+    session: String,
+    token: String,
+}
+
+impl Chat {
+    async fn open(state: &Arc<AppState>, conversation: &str, cwd: &std::path::Path, resume: Option<&str>) -> Self {
+        let events = state.events.subscribe();
+        let args = json!({
+            "provider": "codex", "cwd": cwd, "conversation": conversation, "model": "m", "autonomy": "auto",
+            "resumeSessionId": resume,
+        });
+        let before = Instant::now();
+        let opened = session::start(state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{}", error.message));
+        println!("{conversation} ouverte en {} ms", before.elapsed().as_millis());
+        let token = state.agent_tokens.lock().unwrap().iter().find(|(_, known)| *known == conversation).unwrap().0.clone();
+        let text = |key: &str| opened[key].as_str().unwrap().to_owned();
+        Self { state: state.clone(), events, handle: text("handle"), session: text("sessionId"), token }
+    }
+
+    async fn call(&self, command: &str, extra: Value) -> Value {
+        let mut args = json!({ "handle": self.handle });
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        session::handle(&self.state, command, &args).await.unwrap().unwrap()
+    }
+
+    async fn until(&mut self, done: impl Fn(&Value) -> bool) -> String {
+        let mut text = String::new();
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(30), self.events.recv()).await.expect("délai").unwrap();
+            if event.name != "agent:event" || event.payload["session"] != self.handle.as_str() {
+                continue;
+            }
+            assert_ne!(event.payload["type"], "error", "{}", event.payload);
+            if event.payload["type"] == "message" {
+                text = event.payload["content"].as_str().unwrap_or_default().to_owned();
+            }
+            if done(&event.payload) {
+                return text;
+            }
+        }
+    }
+
+    async fn ask(&mut self, text: &str) -> String {
+        self.call("agents.send", json!({ "text": text })).await;
+        self.until(|event| event["status"] == "idle").await
+    }
+}
+
+/// Nombre de `codex app-server` lancés depuis ce `CODEX_HOME`.
+fn app_servers(home: &std::path::Path) -> usize {
+    let found = std::process::Command::new("pgrep").args(["-f", "codex app-server"]).output().unwrap();
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .filter(|pid| {
+            let env = std::process::Command::new("ps").args(["eww", "-o", "command=", "-p", pid]).output().unwrap();
+            String::from_utf8_lossy(&env.stdout).contains(&home.to_string_lossy().to_string())
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn conversations_share_one_app_server_and_keep_their_own_token() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let model = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new()
+        .route("/v1/responses", axum::routing::post(responses))
+        .route("/v1/models", axum::routing::get(|| async { axum::Json(json!({ "data": [], "models": [] })) }));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("codex-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let config = format!(
+        "model = \"m\"\nmodel_provider = \"faux\"\n\n[model_providers.faux]\nname = \"Faux\"\nbase_url = \"{model}\"\nwire_api = \"responses\"\n"
+    );
+    std::fs::write(home.join("config.toml"), config).unwrap();
+    std::env::set_var("CODEX_HOME", &home);
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let folder = |name: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    };
+    let (first_dir, second_dir) = (folder("un"), folder("deux"));
+
+    // Deux conversations, deux dossiers, un seul processus ; chaque commande a le jeton de la sienne.
+    let mut first = Chat::open(&state, "c1", &first_dir, None).await;
+    let mut second = Chat::open(&state, "c2", &second_dir, None).await;
+    assert_eq!(app_servers(&home), 1);
+    assert_ne!(first.token, second.token);
+    for chat in [&mut first, &mut second] {
+        let reply = chat.ask("JETON").await;
+        assert!(reply.contains(&format!("JETON={} CLI=/", chat.token)), "{reply}");
+    }
+
+    // Arrêtée au milieu d’un texte, la session prend le message suivant ; l’autre conversation ne voit rien.
+    first.call("agents.send", json!({ "text": "LENT" })).await;
+    first.until(|event| event["type"] == "message").await;
+    let before = Instant::now();
+    assert_eq!(first.call("agents.cancel", json!({})).await, json!({ "interrupted": true }));
+    first.until(|event| event["status"] == "idle").await;
+    println!("arrêt confirmé en {} ms", before.elapsed().as_millis());
+    assert_eq!(first.ask("encore").await, "pong");
+    println!("réponse suivante {} ms après l’arrêt (dont 250 ms de modèle)", before.elapsed().as_millis());
+    assert_eq!(second.ask("encore").await, "pong");
+
+    // Fermée au milieu d’une réponse, puis rouverte aussitôt : elle reprend son fil avec son nouveau jeton.
+    first.call("agents.send", json!({ "text": "LENT" })).await;
+    first.until(|event| event["type"] == "message").await;
+    let before = Instant::now();
+    first.call("agents.close", json!({})).await;
+    let mut again = Chat::open(&state, "c1", &first_dir, Some(&first.session)).await;
+    println!("fermée puis rouverte en {} ms", before.elapsed().as_millis());
+    assert_eq!(again.session, first.session);
+    assert_ne!(again.token, first.token);
+    let reply = again.ask("JETON").await;
+    assert!(reply.contains(&format!("JETON={}", again.token)), "{reply}");
+    assert_eq!(second.ask("encore").await, "pong");
+    assert_eq!(app_servers(&home), 1);
+
+    // Sans emprunt, le processus s’arrête.
+    again.call("agents.close", json!({})).await;
+    second.call("agents.close", json!({})).await;
+    let before = Instant::now();
+    while app_servers(&home) > 0 {
+        assert!(before.elapsed() < Duration::from_secs(10), "un codex app-server sans conversation tourne encore");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}

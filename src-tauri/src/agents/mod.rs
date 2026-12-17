@@ -9,11 +9,14 @@ mod content;
 pub mod delegation;
 pub mod event;
 mod opencode;
+mod pool;
 mod process;
 pub mod session;
 mod task_output;
 pub mod watches;
 pub mod window;
+#[cfg(test)]
+mod tests_codex;
 #[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]

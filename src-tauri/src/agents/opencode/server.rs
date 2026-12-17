@@ -6,7 +6,7 @@ use crate::error::AppError;
 use crate::process_tree::OwnedProcess;
 use std::io::{BufRead, BufReader};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::{path::Path, process::Stdio, time::{Duration, Instant}};
 
@@ -22,9 +22,6 @@ pub(super) struct Server {
     process: OwnedProcess,
     exited: std::sync::Arc<AtomicBool>,
     stopped: AtomicBool,
-    /// Emprunts en cours, et leur nombre depuis le lancement (`pool.rs`).
-    pub borrowers: AtomicUsize,
-    pub loans: AtomicU64,
     /// Dossiers déjà ouverts sur ce serveur, avec l’heure : OpenCode charge les fournisseurs de chacun à sa première
     /// lecture (`models_on`).
     opened: Mutex<HashMap<String, Instant>>,
@@ -119,8 +116,6 @@ impl Server {
             process,
             exited,
             stopped: AtomicBool::new(false),
-            borrowers: AtomicUsize::new(0),
-            loans: AtomicU64::new(0),
             opened: Mutex::default(),
         };
         if !ready {

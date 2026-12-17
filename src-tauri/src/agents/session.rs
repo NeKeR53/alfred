@@ -848,6 +848,7 @@ pub fn shutdown() {
         }
     }
     opencode::shutdown();
+    codex::shutdown();
 }
 
 /// Catalogue des modèles d’un harnais.
