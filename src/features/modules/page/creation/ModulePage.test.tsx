@@ -325,7 +325,9 @@ it("le « + » ouvre l’agent du module avec la demande préremplie", async () 
   // Conversation de création (Ctrl+N), pas liée au module : celle-là n’a pas le droit de construire.
   expect(create).toHaveBeenCalledWith();
   expect(vi.mocked(setComposerDraft)).toHaveBeenCalledWith("conversation-1", {
-    text: expect.stringMatching(/^Ajoute au module « Courrier » \(dossier modules\/courrier\) la fonctionnalité « Mémoire » d’Alfred : envoie ce qui compte/),
+    text: expect.stringMatching(
+      /^Ajoute au module « Courrier » \(dossier modules\/courrier\) la fonctionnalité « Mémoire » d’Alfred : envoie ce qui compte/,
+    ),
   });
 }, 15000);
 

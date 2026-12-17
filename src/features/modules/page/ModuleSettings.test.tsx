@@ -24,7 +24,6 @@ import { openModuleSettings } from "../../settings/open";
 import { settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
 import { useOnboarding } from "../../setup/Onboarding";
-import { type Skill, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
@@ -391,22 +390,6 @@ it("un module sans outil en ligne de commande n’en montre pas la section", asy
   await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.list", { module: "reunions" }));
   expect(screen.queryByRole("heading", { name: "Outils en ligne de commande" })).not.toBeInTheDocument();
 });
-
-const plugin = (module: string, name: string) =>
-  ({
-    module,
-    name,
-    version: "1.0.0",
-    description: "",
-    readOnly: false,
-    hidden: false,
-    origin: { kind: "local" },
-    setup: { ready: true, left: 0, total: 0 },
-    update: null,
-    publications: [],
-    share: null,
-    status: { label: "Actif", tone: "success" },
-  }) as unknown as ModuleOverview;
 
 it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe Extensions ; le groupe Modules ne tient que les modules", async () => {
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });

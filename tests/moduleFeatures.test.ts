@@ -175,7 +175,7 @@ describe("catalogue des fonctionnalités des modules", () => {
       expect(item?.label?.trim(), `${lang} : libellé de ${id}`).toBeTruthy();
       expect(item?.help?.trim(), `${lang} : aide « ? » de ${id}`).toBeTruthy();
       expect(item?.what?.trim(), `${lang} : demande du « + » de ${id}`).toBeTruthy();
-      expect(messages.features.ask(item.label ?? "", item.what ?? "")).toContain(item.what);
+      expect(messages.features.ask(item.label ?? "", item.what ?? "", "Réunions", "reunions")).toContain(item.what);
     }
     expect(
       Object.keys(items).filter((id) => !ids.includes(id)),
