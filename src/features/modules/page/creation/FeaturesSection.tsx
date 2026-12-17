@@ -27,7 +27,7 @@ import { errorMessage } from "../../api";
 import { useImposedAgentSection } from "../ModuleCreation";
 import { FEATURE_ICONS } from "./featureIcons";
 import {
-  askModuleAgent,
+  askToBuild,
   FEATURE_GROUPS,
   FEATURES,
   type FeatureId,
@@ -124,7 +124,7 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
   };
   const ask = (id: FeatureId) => {
     const item = featureText(t, id);
-    askModuleAgent(module.id, t.ask(item.label, item.what)).catch((failure: unknown) =>
+    askToBuild(t.ask(item.label, item.what, module.name, module.id)).catch((failure: unknown) =>
       notify({ title: t.add(item.label), description: errorMessage(failure), tone: "error" }),
     );
   };

@@ -92,8 +92,8 @@ export const creation: typeof reference = {
     declared: "In module.json deklariert",
     agentDefault: "Harness, Modell und Berechtigung wählt der Benutzer",
     agentImposed: (parts: string) => `Vorgegeben: ${parts}`,
-    ask: (feature: string, what: string) =>
-      `Füge diesem Modul die Alfred-Funktion „${feature}“ hinzu: ${what} Lies zuerst docs/espace/SDK.md, schlage mir die nützlichste Verwendung für dieses Modul vor und setze sie dann um.`,
+    ask: (feature: string, what: string, name: string, id: string) =>
+      `Füge dem Modul „${name}“ (Ordner modules/${id}) die Alfred-Funktion „${feature}“ hinzu: ${what} Lies zuerst docs/espace/SDK.md, schlage mir die nützlichste Verwendung für dieses Modul vor und setze sie dann um.`,
     items: {
       db: {
         label: "Datenbank",

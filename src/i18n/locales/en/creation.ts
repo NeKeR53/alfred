@@ -88,8 +88,8 @@ export const creation: typeof reference = {
     declared: "Declared in module.json",
     agentDefault: "Harness, model and permission chosen by the user",
     agentImposed: (parts: string) => `Imposed: ${parts}`,
-    ask: (feature: string, what: string) =>
-      `Add Alfred’s “${feature}” feature to this module: ${what} Read docs/espace/SDK.md first, suggest the most useful use for this module, then do it.`,
+    ask: (feature: string, what: string, name: string, id: string) =>
+      `Add Alfred’s “${feature}” feature to the “${name}” module (folder modules/${id}): ${what} Read docs/espace/SDK.md first, suggest the most useful use for this module, then do it.`,
     items: {
       db: {
         label: "Database",

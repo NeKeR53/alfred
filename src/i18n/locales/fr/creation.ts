@@ -90,8 +90,8 @@ export const creation = {
     declared: "Déclaré dans module.json",
     agentDefault: "Harnais, modèle et autorisation choisis par l’utilisateur",
     agentImposed: (parts: string) => `Imposé : ${parts}`,
-    ask: (feature: string, what: string) =>
-      `Ajoute à ce module la fonctionnalité « ${feature} » d’Alfred : ${what} Lis d’abord docs/espace/SDK.md, propose-moi l’usage le plus utile pour ce module, puis fais-le.`,
+    ask: (feature: string, what: string, name: string, id: string) =>
+      `Ajoute au module « ${name} » (dossier modules/${id}) la fonctionnalité « ${feature} » d’Alfred : ${what} Lis d’abord docs/espace/SDK.md, propose-moi l’usage le plus utile pour ce module, puis fais-le.`,
     items: {
       db: {
         label: "Base de données",

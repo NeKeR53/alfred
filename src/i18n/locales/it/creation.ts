@@ -92,8 +92,8 @@ export const creation: typeof reference = {
     declared: "Dichiarata in module.json",
     agentDefault: "Harness, modello e autorizzazione scelti dall’utente",
     agentImposed: (parts: string) => `Imposto: ${parts}`,
-    ask: (feature: string, what: string) =>
-      `Aggiungi a questo modulo la funzionalità «${feature}» di Alfred: ${what} Leggi prima docs/espace/SDK.md, proponimi l’uso più utile per questo modulo, poi realizzalo.`,
+    ask: (feature: string, what: string, name: string, id: string) =>
+      `Aggiungi al modulo «${name}» (cartella modules/${id}) la funzionalità «${feature}» di Alfred: ${what} Leggi prima docs/espace/SDK.md, proponimi l’uso più utile per questo modulo, poi realizzalo.`,
     items: {
       db: {
         label: "Database",
