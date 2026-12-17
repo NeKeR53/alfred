@@ -28,8 +28,9 @@ function when(iso: string): string {
 
 function columns(t: AlfredMessages): TableColumn[] {
   return [
-    { id: "message", label: t.navigationSettings.pageHistory.change },
-    { id: "when", label: t.navigationSettings.pageHistory.date, width: 190 },
+    // Toutes les colonnes se règlent, la première comprise : la dernière prend la place restante (Table, D-530).
+    { id: "message", label: t.navigationSettings.pageHistory.change, width: 520 },
+    { id: "when", label: t.navigationSettings.pageHistory.date, width: 190, grow: true },
   ];
 }
 
@@ -88,6 +89,8 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
         if (!open) onClose();
       }}
       size="lg"
+      // Le tableau touche les bords de la modale (D-638) ; une erreur garde la marge de son encart.
+      bodyPadding={error ? "standard" : "none"}
       isBusy={undoing}
       title={h.title(page.title)}
       description={h.description(pageFile(page))}

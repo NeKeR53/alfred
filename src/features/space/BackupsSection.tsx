@@ -59,7 +59,8 @@ type BackupRow = BackupInfo & { when: string; kind: string; weight: string };
 function columns(t: AlfredMessages): TableColumn[] {
   return [
     { id: "when", label: t.backups.columns.when, width: 170 },
-    { id: "kind", label: t.backups.columns.kind },
+    // La première colonne a sa largeur et se règle : le type prend la place restante (Table, D-530).
+    { id: "kind", label: t.backups.columns.kind, grow: true },
     { id: "weight", label: t.backups.columns.weight, width: 90, align: "end" },
   ];
 }

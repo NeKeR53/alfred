@@ -19,9 +19,8 @@
  */
 import { ShieldCheck, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Action, Badge, DetailPage, List, Table, Text } from "socle-ui";
+import { type Action, Badge, DetailPage, List, Table } from "socle-ui";
 import { useT } from "../../../../i18n";
-import { Stack } from "../../../../kit";
 import { onNativeEvent } from "../../../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../../../lib/types";
 import { notify } from "../../../../shell/notifications";
@@ -126,7 +125,10 @@ interface PublicationRow {
   [key: string]: unknown;
 }
 
-/** Version et publication : où il est publié, en quelle version, ce qui a changé depuis, et le dépôt de l’équipe. */
+/**
+ * Version et publication : où il est publié, en quelle version ; puis ce qui a changé depuis, et le dépôt de l’équipe,
+ * chacun dans sa section : chaque tableau et chaque liste touche les bords de la page (`joined`, D-666).
+ */
 function VersionSection({ module, overview }: { module: ModuleSummary; overview: ModuleOverview | undefined }) {
   const t = useT().creation;
   const v = t.version;
@@ -147,72 +149,63 @@ function VersionSection({ module, overview }: { module: ModuleSummary; overview:
   const share = overview?.share;
   const failed = (error: unknown) => notify({ title: v.sync, description: errorMessage(error), tone: "error" });
   return (
-    <DetailPage.Section
-      title={v.title}
-      state={overview ? "ready" : overviewError ? "error" : "loading"}
-      onRetry={() => void useModules.getState().reload()}
-      empty={overview && rows.length === 0 && !share ? { title: v.empty } : undefined}
-      actions={
-        share?.linked
-          ? [
-              {
-                id: "sync",
-                label: v.sync,
-                onPress: () => moduleActions.shareRun(module.id).catch(failed),
-              },
-            ]
-          : undefined
-      }
-    >
-      <Stack gap="lg">
-        {rows.length > 0 ? (
-          <Table<PublicationRow>
-            label={v.label}
-            rows={rows}
+    <>
+      <DetailPage.Section
+        title={v.title}
+        joined
+        state={overview ? "ready" : overviewError ? "error" : "loading"}
+        onRetry={() => void useModules.getState().reload()}
+        empty={overview && rows.length === 0 ? { title: v.empty } : undefined}
+      >
+        <Table<PublicationRow>
+          label={v.label}
+          rows={rows}
+          selectionMode="none"
+          columns={[
+            // Toutes les colonnes se règlent, la première comprise : la dernière prend la place restante (D-530).
+            { id: "marketplace", label: v.columns.marketplace, width: 280 },
+            { id: "version", label: v.columns.version, width: 150 },
+            { id: "state", label: v.columns.state, width: 240, grow: true },
+          ]}
+          renderCell={(row, column) =>
+            column === "state" ? <Badge tone={row.tone}>{row.state}</Badge> : String(row[column] ?? "")
+          }
+        />
+      </DetailPage.Section>
+      {files.length > 0 ? (
+        <DetailPage.Section title={v.changes} joined>
+          <List label={v.changesLabel} selectionMode="none" items={files.map((file) => ({ id: file, title: file }))} />
+        </DetailPage.Section>
+      ) : null}
+      {share ? (
+        <DetailPage.Section
+          title={v.team}
+          joined
+          actions={
+            share.linked
+              ? [{ id: "sync", label: v.sync, onPress: () => moduleActions.shareRun(module.id).catch(failed) }]
+              : undefined
+          }
+        >
+          <List
+            label={v.team}
             selectionMode="none"
-            columns={[
-              { id: "marketplace", label: v.columns.marketplace, grow: true },
-              { id: "version", label: v.columns.version, width: 150 },
-              { id: "state", label: v.columns.state, width: 240 },
+            items={[
+              {
+                id: "repository",
+                title: share.url ?? v.teamStates.unlinked,
+                ...(share.lastError ? { subtitle: share.lastError } : {}),
+                status: !share.linked
+                  ? { label: v.teamStates.unlinked, tone: "neutral" }
+                  : share.lastError
+                    ? { label: v.teamStates.failed, tone: "danger" }
+                    : { label: v.teamStates.shared, tone: "success" },
+              },
             ]}
-            renderCell={(row, column) =>
-              column === "state" ? <Badge tone={row.tone}>{row.state}</Badge> : String(row[column] ?? "")
-            }
           />
-        ) : null}
-        {files.length > 0 ? (
-          <Stack gap="sm">
-            <Text weight="medium">{v.changes}</Text>
-            <List
-              label={v.changesLabel}
-              selectionMode="none"
-              items={files.map((file) => ({ id: file, title: file }))}
-            />
-          </Stack>
-        ) : null}
-        {share ? (
-          <Stack gap="sm">
-            <Text weight="medium">{v.team}</Text>
-            <List
-              label={v.team}
-              selectionMode="none"
-              items={[
-                {
-                  id: "repository",
-                  title: share.url ?? v.teamStates.unlinked,
-                  ...(share.lastError ? { subtitle: share.lastError } : {}),
-                  status: !share.linked
-                    ? { label: v.teamStates.unlinked, tone: "neutral" }
-                    : share.lastError
-                      ? { label: v.teamStates.failed, tone: "danger" }
-                      : { label: v.teamStates.shared, tone: "success" },
-                },
-              ]}
-            />
-          </Stack>
-        ) : null}
-      </Stack>
-    </DetailPage.Section>
+        </DetailPage.Section>
+      ) : null}
+    </>
   );
 }
 
@@ -284,8 +277,9 @@ function Page({ module }: { module: ModuleSummary }) {
             rows={automations}
             selectionMode="none"
             columns={[
-              { id: "what", label: c.automations.columns.what, grow: true },
-              { id: "when", label: c.automations.columns.when, width: 240 },
+              // La première colonne a sa largeur et se règle : « Quand » prend la place restante (Table, D-530).
+              { id: "what", label: c.automations.columns.what, width: 320 },
+              { id: "when", label: c.automations.columns.when, width: 240, grow: true },
               { id: "fn", label: c.automations.columns.fn, width: 220, priority: 1 },
             ]}
           />

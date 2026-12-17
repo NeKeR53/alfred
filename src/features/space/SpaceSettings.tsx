@@ -309,9 +309,10 @@ type CommitRow = Commit & { when: string; files_: string };
 
 function historyColumns(t: AlfredMessages): TableColumn[] {
   return [
-    { id: "message", label: t.space.historyColumns.message },
+    // Toutes les colonnes se règlent, la première comprise : la dernière prend la place restante (Table, D-530).
+    { id: "message", label: t.space.historyColumns.message, width: 460 },
     { id: "when", label: t.space.historyColumns.when, width: 170 },
-    { id: "files_", label: t.space.historyColumns.files, width: 90, align: "end" },
+    { id: "files_", label: t.space.historyColumns.files, width: 90, align: "end", grow: true },
   ];
 }
 
@@ -404,6 +405,8 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
             isOpen
             onOpenChange={setAll}
             size="lg"
+            // Le tableau touche les bords de la modale (D-638).
+            bodyPadding="none"
             title={t.space.historyTitle}
             description={t.space.historyModalDescription(SETTINGS_FILE)}
           >

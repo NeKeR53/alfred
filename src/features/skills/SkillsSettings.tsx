@@ -26,13 +26,14 @@ import { startSkills, useSkills } from "./store";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
+// Toutes les colonnes se règlent, la première comprise : une autre colonne prend la place restante (Table, D-530).
 const columnsOf = (t: AlfredMessages["skills"]) => [
-  { id: "name", label: t.columns.name },
-  { id: "active", label: t.columns.active, width: 90 },
+  { id: "name", label: t.columns.name, width: 480 },
+  { id: "active", label: t.columns.active, width: 90, grow: true },
 ];
 const localColumnsOf = (t: AlfredMessages["skills"]) => [
-  { id: "name", label: t.columns.name },
-  { id: "origin", label: t.columns.origin, width: 220 },
+  { id: "name", label: t.columns.name, width: 320 },
+  { id: "origin", label: t.columns.origin, width: 220, grow: true },
   { id: "status", label: t.columns.status, width: 140 },
 ];
 

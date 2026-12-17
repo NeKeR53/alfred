@@ -102,10 +102,11 @@ function BlockContent({ item }: { item: Tracked }) {
 
 function runColumns(t: AlfredMessages): TableColumn[] {
   return [
-    { id: "name", label: t.activity.runColumns.name },
+    // Toutes les colonnes se règlent, la première comprise : la dernière prend la place restante (Table, D-530).
+    { id: "name", label: t.activity.runColumns.name, width: 320 },
     { id: "status", label: t.activity.runColumns.status, width: 120 },
     { id: "start", label: t.activity.runColumns.start, width: 170 },
-    { id: "duration", label: t.activity.runColumns.duration, align: "end", width: 90 },
+    { id: "duration", label: t.activity.runColumns.duration, align: "end", width: 90, grow: true },
   ];
 }
 
@@ -151,6 +152,7 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
   return (
     <PageSection
       title={t.activity.lastRuns}
+      joined
       state={runs !== undefined ? "ready" : error ? "error" : "loading"}
       onRetry={() => void runsStore.refresh()}
       actions={[{ id: "history", label: t.activity.seeHistory, primary: true, onPress: onHistory }]}

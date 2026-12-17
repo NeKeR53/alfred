@@ -17,6 +17,8 @@ import {
 import { buildPerformanceReport, savePerformanceReport } from "./performanceReport";
 import { auditRendering, type RenderingAudit } from "./renderingAudit";
 
+// Chaque tableau touche les bords de la modale (`PageSection joined`, D-666) ; toutes ses colonnes se règlent, la
+// première comprise : une colonne `grow` prend la place restante (Table, D-530).
 type TabId = "direct" | "composants" | "evenements" | "affichage";
 const tabs: ReadonlyArray<TabId> = ["direct", "composants", "evenements", "affichage"];
 
@@ -242,13 +244,13 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
         </Alert>
       ) : null}
       {/* Pas de tuiles de chiffres (`coquille.json`, « jamais de cartes ») : les mesures du moment, une par ligne. */}
-      <PageSection title={t.measuresTitle}>
+      <PageSection title={t.measuresTitle} joined>
         <Table
           label={t.measuresTitle}
           columns={[
             { id: "measure", label: t.measure },
             { id: "value", label: t.value, align: "end" },
-            { id: "change", label: t.change },
+            { id: "change", label: t.change, grow: true },
           ]}
           rows={[
             {
@@ -330,6 +332,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
       </PageGrid>
       <PageSection
         title={t.navigations}
+        joined
         description={t.navigationsDescription}
         empty={navigations.length ? undefined : { title: t.noNavigation, description: t.noNavigationDescription }}
       >
@@ -339,9 +342,9 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "page", label: t.columns.page },
+            { id: "page", label: t.columns.page, width: 280 },
             { id: "time", label: t.columns.time, width: 120 },
-            { id: "duration", label: t.columns.clickToFrame, align: "end", width: 140 },
+            { id: "duration", label: t.columns.clickToFrame, align: "end", width: 140, grow: true },
           ]}
           rows={navigations.map((event, index) => ({
             id: `${event.t}-${index}`,
@@ -360,13 +363,13 @@ type Sort = { column: string | number; direction: "ascending" | "descending" };
 type ComponentRow = ComponentStats & { id: string; live: number; socle: boolean };
 function componentColumns(t: AlfredMessages["performance"]) {
   return [
-    { id: "name", label: t.columns.component, sortable: true },
+    { id: "name", label: t.columns.component, sortable: true, width: 300 },
     { id: "origin", label: t.columns.origin, width: 110 },
     { id: "renders", label: t.columns.renders, align: "end" as const, width: 100, sortable: true },
     { id: "mounts", label: t.columns.mounts, align: "end" as const, width: 110, sortable: true },
     { id: "live", label: t.columns.live, align: "end" as const, width: 100, sortable: true },
     { id: "selfMs", label: t.columns.selfMs, align: "end" as const, width: 130, sortable: true },
-    { id: "maxSelfMs", label: t.columns.maxSelfMs, align: "end" as const, width: 120, sortable: true },
+    { id: "maxSelfMs", label: t.columns.maxSelfMs, align: "end" as const, width: 120, sortable: true, grow: true },
   ];
 }
 
@@ -407,6 +410,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
       )}
       <PageSection
         title={t.slowRenders}
+        joined
         description={t.slowRendersDescription}
         empty={commits.length ? undefined : { title: t.noSlowRender, description: t.noSlowRenderDescription }}
       >
@@ -416,11 +420,11 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "top", label: t.columns.slowest },
+            { id: "top", label: t.columns.slowest, width: 320 },
             { id: "page", label: t.columns.page, width: 110 },
             { id: "time", label: t.columns.time, width: 100 },
             { id: "count", label: t.columns.renderedMounted, align: "end", width: 140 },
-            { id: "duration", label: t.columns.duration, align: "end", width: 100 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 100, grow: true },
           ]}
           rows={commits.map((commit, index) => ({
             id: `${commit.t}-${index}`,
@@ -434,6 +438,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
       </PageSection>
       <PageSection
         title={t.byComponent}
+        joined
         description={t.byComponentDescription}
         empty={
           rows.length
@@ -480,6 +485,7 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
     <>
       <PageSection
         title={t.longFrames}
+        joined
         description={snapshot.capabilities.longFrames ? t.longFramesDescription : t.longTasksDescription}
         empty={frames.length ? undefined : { title: t.noLongFrame }}
       >
@@ -489,13 +495,13 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "scripts", label: t.columns.scripts },
+            { id: "scripts", label: t.columns.scripts, width: 300 },
             { id: "page", label: t.columns.page, width: 110 },
             { id: "time", label: t.columns.time, width: 100 },
             { id: "duration", label: t.columns.duration, align: "end", width: 90 },
             { id: "blocking", label: t.columns.blocking, align: "end", width: 100 },
             { id: "style", label: t.columns.style, align: "end", width: 170 },
-            { id: "forced", label: t.columns.forced, align: "end", width: 160 },
+            { id: "forced", label: t.columns.forced, align: "end", width: 160, grow: true },
           ]}
           rows={frames.map((frame, index) => ({
             id: `${frame.t}-${index}`,
@@ -513,6 +519,7 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
       </PageSection>
       <PageSection
         title={t.slowInteractions}
+        joined
         description={t.slowInteractionsDescription}
         empty={interactions.length ? undefined : { title: t.noSlowInteraction }}
       >
@@ -522,14 +529,14 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "target", label: t.columns.target },
+            { id: "target", label: t.columns.target, width: 280 },
             { id: "type", label: t.columns.event, width: 110 },
             { id: "page", label: t.columns.page, width: 110 },
             { id: "time", label: t.columns.time, width: 100 },
             { id: "duration", label: t.columns.duration, align: "end", width: 90 },
             { id: "delay", label: t.columns.delay, align: "end", width: 90 },
             { id: "processing", label: t.columns.processing, align: "end", width: 110 },
-            { id: "presentation", label: t.columns.presentation, align: "end", width: 100 },
+            { id: "presentation", label: t.columns.presentation, align: "end", width: 100, grow: true },
           ]}
           rows={interactions.map((interaction, index) => ({
             id: `${interaction.t}-${index}`,
@@ -546,6 +553,7 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
       </PageSection>
       <PageSection
         title={t.loads}
+        joined
         description={t.loadsDescription}
         empty={others.length ? undefined : { title: t.noEvent }}
       >
@@ -555,10 +563,10 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "kind", label: t.columns.measure },
+            { id: "kind", label: t.columns.measure, width: 280 },
             { id: "subject", label: t.columns.page, width: 120 },
             { id: "time", label: t.columns.time, width: 100 },
-            { id: "duration", label: t.columns.duration, align: "end", width: 110 },
+            { id: "duration", label: t.columns.duration, align: "end", width: 110, grow: true },
           ]}
           rows={others.map((event, index) => ({
             id: `${event.t}-${index}`,
@@ -588,6 +596,7 @@ function RenderingView({
     <>
       <PageSection
         title={t.audit}
+        joined
         description={
           audit
             ? t.auditDone(timeOf(audit.scannedAt - performance.timeOrigin), integer.format(audit.durationMs))
@@ -615,8 +624,8 @@ function RenderingView({
           storageId="performance-rendering"
           selectionMode="none"
           columns={[
-            { id: "label", label: t.columns.checked },
-            { id: "value", label: t.columns.value, width: 240 },
+            { id: "label", label: t.columns.checked, width: 360 },
+            { id: "value", label: t.columns.value, width: 240, grow: true },
             { id: "state", label: t.columns.state, width: 110 },
           ]}
           rows={(audit?.checks ?? []).map((check) => ({
@@ -637,6 +646,7 @@ function RenderingView({
       </PageSection>
       <PageSection
         title={t.listenersByType}
+        joined
         description={t.listenersByTypeDescription}
         empty={listeners.length ? undefined : { title: t.noListener }}
       >
@@ -646,8 +656,8 @@ function RenderingView({
           density="compact"
           selectionMode="none"
           columns={[
-            { id: "type", label: t.columns.event },
-            { id: "count", label: t.columns.active, align: "end", width: 120 },
+            { id: "type", label: t.columns.event, width: 280 },
+            { id: "count", label: t.columns.active, align: "end", width: 120, grow: true },
           ]}
           rows={listeners.map(({ type, count }) => ({ id: type, type, count: integer.format(count) }))}
         />

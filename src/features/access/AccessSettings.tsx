@@ -39,8 +39,9 @@ type GrantRow = Grant & { id: string; who: string; what: string; access: string;
  */
 function grantColumns(t: AlfredMessages): TableColumn[] {
   return [
-    { id: "access", label: t.access.columns.access, sortable: true },
-    { id: "since", label: t.access.columns.since, width: 150 },
+    // Toutes les colonnes se règlent, la première comprise : la dernière prend la place restante (Table, D-530).
+    { id: "access", label: t.access.columns.access, sortable: true, width: 480 },
+    { id: "since", label: t.access.columns.since, width: 150, grow: true },
   ];
 }
 
