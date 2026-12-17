@@ -1534,17 +1534,16 @@ export const useAgents = create<AgentState>((set, get) => {
     let defaults: AgentDefaults | null;
     let titling: TitlingModel | null;
     try {
-      const [list, saved, savedTitling] = await Promise.all([
+      const [list, saved] = await Promise.all([
         invoke<unknown>("conversations.list"),
-        invoke<AgentDefaults | null>("settings.get", { key: "agents.defaults" }),
-        invoke<TitlingModel | null>("settings.get", { key: "agents.titling" }),
+        invoke<Record<string, unknown> | null>("settings.getMany", { keys: ["agents.defaults", "agents.titling"] }),
       ]);
       // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
       headers = validateHeaders(list).map(
         ({ queued: _queued, ...header }: ConversationHeader & { queued?: unknown }) => header,
       );
-      defaults = saved;
-      titling = savedTitling ?? null;
+      defaults = (saved?.["agents.defaults"] as AgentDefaults | null | undefined) ?? null;
+      titling = (saved?.["agents.titling"] as TitlingModel | null | undefined) ?? null;
     } catch {
       if (loadedSpace === spacePath) set({ loadError: loadError() });
       return;

@@ -75,6 +75,8 @@ beforeEach(() => {
         .map(({ turns: _turns, ...header }) => header);
     if (command === "conversations.get") return structuredClone(database[args.id as string] ?? null);
     if (command === "settings.get") return settings[args.key as string] ?? null;
+    if (command === "settings.getMany")
+      return Object.fromEntries((args.keys as string[]).map((key) => [key, settings[key] ?? null]));
     if (command === "agentWorkspace.gitSummary") {
       if (git instanceof Error) throw git;
       return git;
