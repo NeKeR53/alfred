@@ -45,10 +45,23 @@ function rowState(state: ConversationState): ConversationState {
   return state === "waiting" ? "working" : state;
 }
 
-/** Dernière activité, comme dans OneApp : l’heure aujourd’hui, le jour et le mois avant. */
-function lastActivity(at: number, now: number) {
+/**
+ * Jour courant (`toDateString`), relu après chaque affichage de la liste, comme l’heure l’était pendant l’affichage :
+ * React Compiler peut figer une valeur lue pendant l’affichage, sans dépendance.
+ */
+function useToday(): string {
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const now = new Date().toDateString();
+    if (now !== today) setToday(now);
+  });
+  return today;
+}
+
+/** Dernière activité, comme dans OneApp : l’heure aujourd’hui (`today`, en `toDateString`), le jour et le mois avant. */
+function lastActivity(at: number, today: string) {
   const date = new Date(at);
-  return date.toDateString() === new Date(now).toDateString()
+  return date.toDateString() === today
     ? date.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" })
     : date.toLocaleDateString(intlLocale(), { day: "numeric", month: "short" });
 }
@@ -244,9 +257,9 @@ function ChangedFiles({ conversation, git }: { conversation: Conversation; git: 
  * Méta d’une ligne du suivi : l’état qui compte (au travail, réponse attendue, en échec, à consulter) ; pour une
  * conversation en veille, l’heure de sa dernière activité.
  */
-function conversationMeta(node: ConversationNode, now: number) {
+function conversationMeta(node: ConversationNode, today: string) {
   const state = rowState(familyState(node));
-  return state === "idle" ? lastActivity(node.header.updatedAt, now) : CONVERSATION_STATE_LABEL[state];
+  return state === "idle" ? lastActivity(node.header.updatedAt, today) : CONVERSATION_STATE_LABEL[state];
 }
 
 /** Groupe d’une conversation dans la liste : le document d’une page. */
@@ -391,7 +404,7 @@ export function ConversationList({
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
   const stopTask = useAgents((state) => state.stopTask);
-  const now = Date.now();
+  const today = useToday();
   const states = new Map(
     conversations.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]),
   );
@@ -439,7 +452,7 @@ export function ConversationList({
     id: node.header.id,
     // Un délégué resté en haut dit de qui il est le délégué ; sous sa coordinatrice, sa place le dit.
     label: node.delegateOf ? t.agent.tree.withRole(node.label, node.delegateOf) : node.label,
-    meta: conversationMeta(node, now),
+    meta: conversationMeta(node, today),
     ...(node.delegates.length ? { children: node.delegates.map(treeNode) } : {}),
   });
   const listSection: DetailSection[] = [

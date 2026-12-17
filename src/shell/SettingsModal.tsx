@@ -9,7 +9,7 @@
  * la recherche de la navigation.
  */
 import { Boxes, FileText } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
   EmptyState,
   Modal,
@@ -202,10 +202,8 @@ function SettingsHost({ tab, page, ...props }: HostProps) {
   if (props.selectedId.startsWith(MODULE_SETTINGS_PREFIX))
     return <ModuleSettingsHost {...props} module={props.selectedId.slice(MODULE_SETTINGS_PREFIX.length)} />;
   if (tab?.content) return <SettingsSections {...props} sections={[]} content={tab.content()} />;
-  if (tab?.useSections) {
-    const Described = describedHost(tab.useSections);
-    return <Described {...props} />;
-  }
+  // Composant gardé par crochet (`describedHost`) : le même à chaque affichage de la rubrique.
+  if (tab?.useSections) return createElement(describedHost(tab.useSections), props);
   const sections: SettingsSection[] = tab
     ? fallbackSections(tab.id, tab.render?.())
     : page

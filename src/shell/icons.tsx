@@ -1,5 +1,5 @@
 import { icons, type LucideIcon, Square } from "lucide-react";
-import { useState } from "react";
+import { createElement, useState } from "react";
 
 /** Icône Lucide désignée par son nom en minuscules et tirets (« list-checks »), tel qu’écrit dans un manifeste. */
 function iconByName(name: string | null | undefined): LucideIcon {
@@ -12,8 +12,8 @@ function iconByName(name: string | null | undefined): LucideIcon {
 }
 
 export function NamedIcon({ name, size = 15 }: { name: string | null | undefined; size?: number }) {
-  const Icon = iconByName(name);
-  return <Icon size={size} aria-hidden="true" />;
+  // Une icône de lucide-react, composant du module : la même à chaque affichage pour un même nom.
+  return createElement(iconByName(name), { size, "aria-hidden": "true" });
 }
 
 /** Une icône de section qui désigne une image du module (`icons/jira.svg`) plutôt qu’un nom Lucide. */
