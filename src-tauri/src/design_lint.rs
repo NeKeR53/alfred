@@ -13,6 +13,7 @@ mod layout;
 mod loading;
 mod mount;
 mod rows;
+pub(crate) use rows::with_appended_extension;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

@@ -302,6 +302,15 @@ pub struct Sources<'r> {
     cache: RefCell<HashMap<PathBuf, Option<Rc<Facts>>>>,
 }
 
+/// `base` suivi de `.extension`, sans passer par une chaîne : un nom avec un point (`etats.jobs`) le garde, et un
+/// chemin non UTF-8 reste exact.
+pub(crate) fn with_appended_extension(base: &Path, extension: &str) -> PathBuf {
+    let mut name = base.as_os_str().to_os_string();
+    name.push(".");
+    name.push(extension);
+    PathBuf::from(name)
+}
+
 pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -339,7 +348,7 @@ impl<'r> Sources<'r> {
         let base = normalize(&from.parent()?.join(specifier));
         let mut candidates = vec![base.clone()];
         for extension in ["tsx", "ts", "jsx", "js"] {
-            candidates.push(PathBuf::from(format!("{}.{extension}", base.display())));
+            candidates.push(with_appended_extension(&base, extension));
         }
         for extension in ["tsx", "ts", "jsx", "js"] {
             candidates.push(base.join(format!("index.{extension}")));

@@ -47,7 +47,7 @@ fn resolve(from: &Path, specifier: &str) -> Option<PathBuf> {
         base.join("index.ts"),
     ];
     // `with_extension` remplacerait un point du nom (`etats.jobs`) : on ajoute aussi l’extension à la suite.
-    let appended = ["tsx", "ts"].map(|extension| PathBuf::from(format!("{}.{extension}", base.to_string_lossy())));
+    let appended = ["tsx", "ts"].map(|extension| crate::design_lint::with_appended_extension(&base, extension));
     candidates.into_iter().chain(appended).find(|path| path.is_file())
 }
 

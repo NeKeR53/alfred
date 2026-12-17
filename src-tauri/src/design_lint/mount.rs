@@ -238,7 +238,7 @@ impl Files<'_> {
         let base = super::rows::normalize(&from.parent()?.join(specifier));
         let mut candidates = vec![base.clone()];
         for extension in ["tsx", "ts", "jsx", "js"] {
-            candidates.push(PathBuf::from(format!("{}.{extension}", base.display())));
+            candidates.push(super::rows::with_appended_extension(&base, extension));
             candidates.push(base.join(format!("index.{extension}")));
         }
         candidates.into_iter().find_map(|path| self.facts(&path).map(|facts| (path, facts)))
