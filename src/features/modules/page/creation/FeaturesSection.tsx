@@ -164,6 +164,7 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
   return (
     <DetailPage.Section
       title={t.title}
+      joined
       description={t.description}
       actions={
         error

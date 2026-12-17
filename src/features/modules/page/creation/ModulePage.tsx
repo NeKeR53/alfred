@@ -70,6 +70,7 @@ function FunctionsSection({ module, onTest }: { module: ModuleSummary; onTest: (
     <>
       <DetailPage.Section
         title={f.title}
+        joined
         description={rows.length ? (testsError && !tests ? testsError : f.description) : undefined}
         actions={
           tested.length
@@ -100,7 +101,7 @@ function FunctionsSection({ module, onTest }: { module: ModuleSummary; onTest: (
         />
       </DetailPage.Section>
       {refused.length > 0 && skill ? (
-        <DetailPage.Section title={f.leftovers(skill.name)} description={f.leftoversHint}>
+        <DetailPage.Section title={f.leftovers(skill.name)} description={f.leftoversHint} joined>
           <List
             label={f.leftovers(skill.name)}
             selectionMode="none"
@@ -268,12 +269,13 @@ function Page({ module }: { module: ModuleSummary }) {
         ].filter((part): part is string => Boolean(part))}
         actions={actions}
       >
-        <DetailPage.Section title={c.pages.title} empty={pages.length ? undefined : { title: c.pages.empty }}>
+        <DetailPage.Section title={c.pages.title} joined empty={pages.length ? undefined : { title: c.pages.empty }}>
           <List label={c.pages.label} selectionMode="none" items={pages.map((page) => ({ ...page }))} />
         </DetailPage.Section>
         <FunctionsSection module={module} onTest={setTesting} />
         <DetailPage.Section
           title={c.automations.title}
+          joined
           description={automations.length ? c.automations.description : undefined}
           empty={automations.length ? undefined : { title: c.automations.empty }}
         >
