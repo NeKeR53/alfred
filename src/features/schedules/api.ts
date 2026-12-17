@@ -20,8 +20,6 @@ export interface ScheduleItem {
   functionExists: boolean;
   /** Déclaration invalide (deux déclencheurs, heure mal écrite) : elle ne part pas. */
   problem?: string | null;
-  /** Le rythme du module, quand l’utilisateur en a choisi un autre pour ce poste (`schedules.setCadence`). */
-  declared?: Cadence | null;
 }
 
 /** Un rythme : un seul des trois est donné. */
