@@ -299,7 +299,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 crate::mockup_gate::forget(&db, &id)?;
             }
             if let Ok(dir) = exchange_dir(state, &id) {
-                let _ = std::fs::remove_dir_all(dir);
+                if let Err(error) = std::fs::remove_dir_all(&dir) {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        log::warn!("échanges de la conversation {id} non supprimés ({}) : {error}", dir.display());
+                    }
+                }
             }
             crate::agents::session::forget_first_instructions(state, &id);
             Ok(Value::Null)

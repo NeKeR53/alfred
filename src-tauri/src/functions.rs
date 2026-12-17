@@ -289,7 +289,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let file = space.function_file(module, function);
             manifest.functions.retain(|declared| declared.id != function);
             space.write_module(&manifest)?;
-            let _ = std::fs::remove_file(file);
+            // Le manifeste ne la déclare plus : un fichier qui reste est seulement noté.
+            if let Err(error) = std::fs::remove_file(&file) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("fichier de la fonction {reference} non supprimé ({}) : {error}", file.display());
+                }
+            }
             crate::permissions::forget_function(state, &reference)?;
             state.emit("space:changed", Value::Null);
             Ok(Value::Null)
