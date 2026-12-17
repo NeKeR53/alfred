@@ -201,7 +201,7 @@ it("tableau de bord du créateur : git, tests et check muets, une ligne par modu
   // La page répond : Réglages > Extensions > Modules s’ouvre, check toujours en cours.
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   await user.click(await screen.findByRole("button", { name: "Modules" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Modules" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 2, name: "Modules" })).toBeVisible();
 });
 
 it("gros volume et rafale : le menu s’affiche, et une rafale continue se relit peu, sans être repoussée", async () => {

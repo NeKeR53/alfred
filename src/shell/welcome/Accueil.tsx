@@ -112,7 +112,7 @@ function finish() {
   closeWelcome();
   const first = imported[0];
   if (first) {
-    useShell.getState().setActiveTab(SETTINGS_SECTION, "modules");
+    useShell.getState().setActiveTab(SETTINGS_SECTION, "plugins:modules");
     openOnboarding(first.id, "first");
   }
 }

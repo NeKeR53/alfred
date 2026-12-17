@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SettingsPage } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
@@ -17,11 +18,12 @@ import type {
 import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
-import { PluginsRubric } from "../modules/page/PluginsSettings";
+import { useModulesRubric } from "../modules/page/ModulesRubric";
 import { renderWithSocle } from "../modules/settingsHarness";
 import { useModules } from "../modules/store";
 import { useApm } from "../skills/apm";
 import { type SkillsList, useSkills } from "../skills/store";
+import { pressRowAction } from "../space/sections.test-helper";
 import type { VaultEntry } from "../vault/api";
 import type { ModuleSetup, SetupStep } from "./api";
 import { useInstall } from "./install";
@@ -1046,6 +1048,16 @@ it("les services qui ne répondent jamais ne retiennent pas le parcours : chaque
   expect(callsOf("setup.grant")).toEqual([{ module: "jk" }]);
 });
 
+/** Réglages > Extensions > Modules, comme les Réglages la montent. */
+function ModulesSettings() {
+  const { sections } = useModulesRubric();
+  return (
+    <SettingsPage
+      groups={[{ id: "extensions", categories: [{ id: "plugins:modules", label: "Modules", icon: null, sections }] }]}
+    />
+  );
+}
+
 it("installer en un clic ouvre l’onboarding ; annulé, le module reste installé, et l’icône le reprend", async () => {
   const user = userEvent.setup();
   toutModule();
@@ -1074,12 +1086,13 @@ it("installer en un clic ouvre l’onboarding ; annulé, le module reste install
   });
   renderWithSocle(
     <>
-      <PluginsRubric tab="modules" />
+      <ModulesSettings />
       <OnboardingHost />
     </>,
   );
   // Un clic : le panneau « Installation en cours », sans fenêtre d’accès.
-  await user.click(await screen.findByRole("button", { name: "Installer Tout" }));
+  await screen.findByText("Tout");
+  await pressRowAction(user, "Tout", "Installer Tout");
   const panel = await screen.findByRole("dialog", { name: "Installation de Tout" });
   expect(within(panel).getByText("La configuration s’ouvrira juste après.")).toBeTruthy();
   expect(callsOf("marketplace.install")).toEqual([{ marketplace: "equipe", module: "tout", version: "1.0.0" }]);

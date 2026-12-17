@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
+import { AudioLines, Brain, Eye, type FileText, MessageSquare, ScanText, Search, Users, Volume2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Alert, type Hue, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import type { RubricView } from "../../shell/types";
 import { openModuleSettings } from "../settings/open";
 import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
-import { describeSource, useModelSource } from "../space/ModelSourceSection";
 import {
   type AiProviders,
   downloadLocalModel,
@@ -31,7 +32,6 @@ import {
   describeDefault,
   describeRecommended,
 } from "./configure";
-import { useSecretModelsSection } from "./secretSettings";
 
 /** Les fonctionnalités, dans l’ordre de la page, avec leur nom simple. */
 const CAPABILITIES = [
@@ -44,6 +44,25 @@ const CAPABILITIES = [
   "speech",
   "llm",
 ] as const;
+
+/** Tuile de chaque fonctionnalité : une icône et une teinte du socle (D-676), pour la reconnaître d’un coup d’œil. */
+const FEATURE_TILES: Record<(typeof CAPABILITIES)[number], { icon: typeof FileText; hue: Hue }> = {
+  embeddings: { icon: Search, hue: "blue" },
+  ocr: { icon: ScanText, hue: "teal" },
+  vision: { icon: Eye, hue: "violet" },
+  decisions: { icon: Brain, hue: "pink" },
+  transcription: { icon: AudioLines, hue: "orange" },
+  diarization: { icon: Users, hue: "red" },
+  speech: { icon: Volume2, hue: "green" },
+  llm: { icon: MessageSquare, hue: "steel" },
+};
+
+function featureTile(capability: string): { icon?: ReactNode; hue?: Hue } {
+  const tile = FEATURE_TILES[capability as (typeof CAPABILITIES)[number]];
+  if (!tile) return {};
+  const Icon = tile.icon;
+  return { icon: <Icon size={16} aria-hidden="true" />, hue: tile.hue };
+}
 
 function features(t: AlfredMessages): { capability: string; label: string }[] {
   return CAPABILITIES.map((capability) => ({ capability, label: t.aiModels.features[capability] }));
@@ -148,13 +167,20 @@ function describeStep(step: AiSetupStep): string {
  * s’affichent. Une lecture en échec le dit dans sa section ; l’avancement d’un téléchargement vient du cœur (`ai:local`).
  */
 export function useAiModelsSections(only?: string): SettingsSection[] {
+  return useAiModels(only).sections;
+}
+
+/** Rubrique « Modèles d’IA » des Réglages, avec son état : combien de fonctionnalités sont prêtes. */
+export function useAiModelsRubric(): RubricView {
+  return useAiModels();
+}
+
+function useAiModels(only?: string): RubricView {
   const [providers, setProviders] = useLastKnown<AiProviders | undefined>("ia/fournisseurs", undefined);
   const [locals, setLocals] = useLastKnown<LocalModels[] | undefined>("ia/modeles-locaux", undefined);
   const [modules, setModules] = useLastKnown<ModuleProviders["modules"] | undefined>("ia/modules", undefined);
   const [errors, setErrors] = useState<{ providers?: string; locals?: string; modules?: string }>({});
-  const source = useModelSource();
   const openForm = useOpenForm();
-  const secretSection = useSecretModelsSection();
   const t = useT();
   const m = t.aiModels;
 
@@ -288,6 +314,7 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
             id: `feature-${capability}`,
             type: "item",
             label,
+            ...featureTile(capability),
             description: describeFeature(feature, local, providers),
             tags: [featureTag(feature, local, providers)],
             actions: [
@@ -420,25 +447,11 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
     });
     if (values) notify({ title: m.free.done, tone: "success" });
   };
-  const downloadSection: SettingsSection = {
+  const placeSection: SettingsSection = {
     id: "downloads",
-    title: m.downloads.title,
+    title: t.rubrics.ai.place,
     description: m.downloads.description,
     settings: [
-      {
-        id: "source",
-        type: "item",
-        label: m.downloads.source,
-        description: source.source ? describeSource(source.source) : "…",
-        actions: [
-          {
-            id: "edit",
-            label: m.downloads.changeSource,
-            isDisabled: !source.source,
-            onPress: () => void source.edit(),
-          },
-        ],
-      },
       {
         id: "space",
         type: "item",
@@ -449,24 +462,18 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
           : [],
       },
     ],
-    content: source.error ? (
-      <Alert tone="danger" title={m.downloads.sourceReadFailed}>
-        {source.error}
-      </Alert>
-    ) : undefined,
   };
 
-  if (only !== undefined) return [moduleSection];
-  // L’essentiel reste visible ; le détail (par fonctionnalité, modèles secrets, par module, téléchargements) est
-  // replié sous « Avancé ».
-  const advanced = (section: SettingsSection): SettingsSection => ({ ...section, advanced: true });
-  return [
-    defaultSection,
-    advanced(featureSection),
-    advanced(secretSection),
-    advanced(moduleSection),
-    advanced(downloadSection),
-  ];
+  if (only !== undefined) return { sections: [moduleSection] };
+  // L’essentiel reste visible : où tourne l’IA, ce qu’elle fait, la place prise. Le détail par module est replié sous
+  // « Avancé » ; les modèles secrets sont dans « Accès et confidentialité », la source dans « Source des modèles ».
+  const ready = featureRows.filter((row) => row.type === "item" && row.tags?.[0]?.tone === "success").length;
+  return {
+    sections: [defaultSection, featureSection, placeSection, { ...moduleSection, advanced: true }],
+    status: providers
+      ? { label: t.rubrics.status.aiReady(ready, featureRows.length), tone: ready > 0 ? "success" : "warning" }
+      : undefined,
+  };
 }
 
 /**

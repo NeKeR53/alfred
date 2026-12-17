@@ -1,18 +1,19 @@
 /**
- * Rubrique « À faire », en tête des Réglages : ce qui manque pour que tout marche, chaque ligne avec son bouton.
- * Modules à terminer (reprendre la mise en route), mises à jour à faire, partages en échec. Les données sont celles
- * de la page Plugins (`modules.overview`), lues en fond si elle ne les a pas encore lues ; une lecture en échec se
- * dit, elle n’est jamais prise pour « Tout est prêt ».
+ * « Ce qui attend un geste », sous les étapes de « Bien démarrer » (ex-rubrique « À faire ») : ce qui manque pour que
+ * tout marche, chaque ligne avec son bouton. Modules à terminer (reprendre la mise en route), mises à jour à faire,
+ * partages en échec. Les données sont celles de la fiche des modules (`modules.overview`).
  */
-import { useEffect } from "react";
-import type { Setting, SettingsSection } from "socle-ui";
-import { useT } from "../../i18n";
+import type { Setting } from "socle-ui";
+import type { useT } from "../../i18n";
 import { openModules } from "../modules/page/open";
-import { type ModuleOverview, useModules } from "../modules/store";
+import type { ModuleOverview } from "../modules/store";
 import { openOnboarding } from "../setup/Onboarding";
 
 /** Lignes « À faire », dans l’ordre : terminer un module, le mettre à jour, réparer un partage. */
-function todoRows(modules: readonly ModuleOverview[], t: ReturnType<typeof useT>["settings"]["todo"]): Setting[] {
+export function todoRows(
+  modules: readonly ModuleOverview[],
+  t: ReturnType<typeof useT>["settings"]["todo"],
+): Setting[] {
   const visible = modules.filter((module) => !module.hidden);
   return [
     ...visible
@@ -48,23 +49,5 @@ function todoRows(modules: readonly ModuleOverview[], t: ReturnType<typeof useT>
           actions: [{ id: "see", label: t.see, onPress: () => openModules({ module: module.module }) }],
         }),
       ),
-  ];
-}
-
-export function useTodoSections(): SettingsSection[] {
-  const t = useT().settings.todo;
-  const overview = useModules((state) => state.overview);
-  const failure = useModules((state) => state.failures.overview);
-  useEffect(() => {
-    if (!useModules.getState().overview) void useModules.getState().reload();
-  }, []);
-  return [
-    {
-      id: "todo",
-      description: t.description,
-      isLoading: overview === undefined && failure === undefined,
-      emptyMessage: failure && !overview ? `${t.readFailed} : ${failure}` : t.empty,
-      settings: overview ? todoRows(overview, t) : [],
-    },
   ];
 }

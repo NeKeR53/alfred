@@ -36,7 +36,9 @@ import { openModules, useModulesPage } from "./open";
  */
 // Marketplaces garde ses sections : ses tests passent par elles.
 const tabs = settingsTabs.map((tab) =>
-  tab.id === "plugins:catalog" ? tab : { ...tab, useSections: undefined, render: () => <p>Rubrique {tab.label}</p> },
+  tab.id === "plugins:catalog"
+    ? tab
+    : { ...tab, useSections: undefined, useRubric: undefined, render: () => <p>Rubrique {tab.label}</p> },
 );
 
 function summary(id: string, name: string): ModuleSummary {
@@ -391,7 +393,7 @@ it("un module sans outil en ligne de commande n’en montre pas la section", asy
   expect(screen.queryByRole("heading", { name: "Outils en ligne de commande" })).not.toBeInTheDocument();
 });
 
-it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe Extensions ; le groupe Modules ne tient que les modules", async () => {
+it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe Extensions ; Avancé ; le groupe Modules ne tient que les modules", async () => {
   useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
@@ -401,14 +403,20 @@ it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe E
     "Marketplaces",
     "Skills",
     "Comptes et clés",
+    "Historique des réglages",
+    "Source des modèles",
+    "Éditeur de texte",
+    "Thèmes personnels",
+    "Profil créateur",
+    "Diagnostic",
     "CRM",
     "Réunions",
   ]);
   const titles = within(nav)
-    .getAllByText(/^(Extensions|Modules)$/)
+    .getAllByText(/^(Extensions|Avancé|Modules)$/)
     .filter((title) => !title.closest("button"))
     .map((title) => title.textContent);
-  expect(titles).toEqual(["Extensions", "Modules"]);
+  expect(titles).toEqual(["Extensions", "Avancé", "Modules"]);
   for (const label of ["Modules installés", "Mes modules"])
     expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
   // Les marketplaces de modules, puis ceux de skills, une section chacun.

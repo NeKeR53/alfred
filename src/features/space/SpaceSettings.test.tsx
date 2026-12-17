@@ -17,10 +17,11 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { type Grant, useAppearanceSections, useSpaceSections } from "./SpaceSettings";
+import { type Grant, useAppearanceSections, useHistoryRubric, useSpacesRubric } from "./SpaceSettings";
 import { pressRowAction, renderSections } from "./sections.test-helper";
 
-const renderGeneral = () => renderSections(useSpaceSections, "Général");
+const renderGeneral = () => renderSections(useSpacesRubric, "Espaces de travail");
+const renderHistory = () => renderSections(useHistoryRubric, "Historique des réglages");
 
 // jsdom n’implémente pas les modales natives.
 HTMLDialogElement.prototype.showModal = function () {
@@ -162,12 +163,13 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   const user = userEvent.setup();
   const { unmount } = renderGeneral();
 
-  // La rubrique s’ouvre sur son titre, « Général ».
-  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Général");
-  // L’espace ouvert, marqué, avec son dossier.
+  // La rubrique s’ouvre sur son titre, « Espaces de travail », et son état : l’espace ouvert.
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Espaces de travail");
+  expect(screen.getByText("« Atelier » est ouvert")).toBeInTheDocument();
+  // L’espace ouvert, marqué ; son chemin ne s’affiche pas : « Afficher dans le Finder » y mène.
   expect(screen.getByText("Atelier")).toBeInTheDocument();
   expect(screen.getByText("Ouvert")).toBeInTheDocument();
-  expect(screen.getByText("/Users/test/Espaces de travail/Atelier")).toBeInTheDocument();
+  expect(screen.queryByText("/Users/test/Espaces de travail/Atelier")).not.toBeInTheDocument();
   const actions = screen.getByRole("group", { name: "Actions sur Atelier" });
   expect(within(actions).queryByRole("button", { name: "Ouvrir" })).not.toBeInTheDocument();
 
@@ -223,7 +225,7 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   expect(useShell.getState().recentSpaces[0]?.path).toBe("/Users/test/Espaces de travail/Perso");
 
   // Fermer l’espace : confirmé, puis retour à l’accueil.
-  await user.click(screen.getByRole("button", { name: "Fermer l’espace de travail" }));
+  await user.click(screen.getByRole("button", { name: "Fermer « Perso »" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText(/Rien n’est supprimé/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Fermer l’espace de travail" }));
@@ -233,7 +235,7 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
 
 it("ne règle plus aucun modèle d’IA : ils ont leur rubrique, Modèles d’IA", async () => {
   renderGeneral();
-  expect(await screen.findByText("Ajout de la page Tableau des ventes")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Vos espaces" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Modèles locaux" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Changer la source des modèles…" })).not.toBeInTheDocument();
   expect(calls.some((call) => /^(semantic|ocr|decisions|vision|models)\./.test(call.command))).toBe(false);
@@ -241,7 +243,7 @@ it("ne règle plus aucun modèle d’IA : ils ont leur rubrique, Modèles d’IA
 
 it("remet les réglages d’avant un commit de l’utilisateur, sans commit", async () => {
   const user = userEvent.setup();
-  renderGeneral();
+  renderHistory();
 
   expect(await screen.findByText("Ajout de la page Tableau des ventes")).toBeInTheDocument();
   // Lecture seule du git de l’utilisateur, sur le seul fichier des réglages.

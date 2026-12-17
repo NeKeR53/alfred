@@ -1,6 +1,6 @@
 /**
  * Profil utilisateur : Alfred et les pages de ses modules, ni Plugins ni Activité (la création des modules).
- * Le profil se choisit dans Réglages → Général ; Créateur ajoute Plugins et Activité.
+ * Le profil se choisit dans Réglages → Avancé → Profil créateur ; Créateur ajoute Plugins et Activité.
  */
 import "./support/dom";
 import { screen, within } from "@testing-library/react";
@@ -13,7 +13,7 @@ import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 import { findNavigation } from "./support/shell";
 
-it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créateur, dans Général, les ajoute", async () => {
+it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créateur, dans Profil créateur, les ajoute", async () => {
   useShell.setState({ profile: "user", view: { kind: "modules" } });
   const backend = new FakeBackend().install();
   backend.withSpace("/Users/lea/Maison", "Maison", builtModules());
@@ -29,7 +29,7 @@ it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créat
 
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  await user.click(within(settings).getByRole("button", { name: "Général" }));
+  await user.click(within(settings).getByRole("button", { name: "Profil créateur" }));
   await user.click(await within(settings).findByRole("radio", { name: /Créateur/ }));
   expect(useShell.getState().profile).toBe("creator");
   expect(

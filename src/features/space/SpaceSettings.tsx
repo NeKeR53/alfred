@@ -1,9 +1,9 @@
 /**
- * Rubriques « Général » et « Apparence et menu » des Réglages, décrites par données pour `SettingsPage` de Socle :
- * les espaces de travail, les sauvegardes, les modèles locaux et l’historique ; le mode clair ou sombre, la densité
- * et la couleur d’accent, puis l’ordre du menu.
+ * Rubriques « Espaces de travail » et « Historique des réglages » des Réglages, décrites par données pour
+ * `SettingsPage` de Socle (îlots, 3.11) : les espaces de travail de l’utilisateur, puis, sous « Avancé », les
+ * versions de `alfred.json` dans l’historique git.
  */
-import { ArrowRightLeft, FolderOpen, FolderSearch, History, House, Pencil, Undo2, type X } from "lucide-react";
+import { ArrowRightLeft, Folder, FolderOpen, FolderSearch, History, Pencil, Plus, Undo2, type X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -25,9 +25,8 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import type { RubricView } from "../../shell/types";
 import { startWelcome } from "../../shell/welcome/store";
-import { useProfileSection } from "../profile/ProfileSettings";
-import { useBackupsSection } from "./BackupsSection";
 import { spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {
@@ -187,10 +186,11 @@ export function LoadingRows({ label, rows = 2 }: { label: string; rows?: number 
 /**
  * Tous les espaces de travail de l’utilisateur, l’ouvert marqué : l’ouvrir, le renommer, l’afficher dans le
  * gestionnaire de fichiers, le supprimer (de la liste, et à la corbeille si on le coche). En tête, ouvrir un autre
- * dossier ou créer un espace ; en bas, fermer l’espace pour revenir à l’accueil.
+ * dossier ou créer un espace. Le chemin complet ne s’affiche pas : « Afficher dans le Finder » y mène.
  */
-function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
+function useSpacesSections(snapshot: Snapshot | null): SettingsSection[] {
   const t = useT();
+  const r = t.rubrics.spaces;
   const recent = useShell((state) => state.recentSpaces);
   const platform = useShell((state) => state.info?.platform);
   const closeSpace = useShell((state) => state.closeSpace);
@@ -213,41 +213,38 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
     }
   };
 
-  return {
-    id: "spaces",
-    title: t.space.spacesTitle,
-    description: t.space.spacesDescription,
-    actions: [
-      {
-        id: "create",
-        label: t.space.create,
-        primary: true,
-        isDisabled: actions.busy,
-        onPress: actions.create,
-      },
-      {
-        id: "open-other",
-        label: t.space.openOther,
-        icon: icon(FolderOpen),
-        isDisabled: actions.busy,
-        onPress: actions.openOther,
-      },
-      {
-        id: "welcome",
-        label: t.space.replayWelcome,
-        icon: icon(House),
-        onPress: () => startWelcome(true),
-      },
-    ],
-    settings: [
-      ...spaces.map((space) => {
+  return [
+    {
+      id: "spaces",
+      title: r.yours,
+      statusColumn: true,
+      actions: [
+        {
+          id: "open-other",
+          label: t.space.openOther,
+          icon: icon(FolderOpen),
+          isDisabled: actions.busy,
+          onPress: actions.openOther,
+        },
+        {
+          id: "create",
+          label: t.space.create,
+          icon: icon(Plus),
+          primary: true,
+          isDisabled: actions.busy,
+          onPress: actions.create,
+        },
+      ],
+      settings: spaces.map((space) => {
         const current = space.path === snapshot?.path;
-        const opened = openedLabel(t, space.openedAt);
+        const opened = current ? null : openedLabel(t, space.openedAt);
         return {
           id: `space:${space.path}`,
           type: "item" as const,
           label: space.name,
-          description: opened && !current ? `${space.path} · ${opened}` : space.path,
+          description: opened ?? undefined,
+          icon: icon(Folder),
+          hue: current ? ("blue" as const) : ("steel" as const),
           tags: current ? [{ label: t.space.opened, tone: "success" as const }] : undefined,
           actions: [
             {
@@ -270,26 +267,65 @@ function useSpacesSection(snapshot: Snapshot | null): SettingsSection {
           ],
         };
       }),
-      {
-        id: "close",
-        type: "action",
-        label: t.space.close,
-        description: t.space.closeDescription,
-        action: {
+      content: actions.elements,
+    },
+    {
+      id: "leave",
+      title: r.leave,
+      settings: [
+        {
           id: "close",
+          type: "action",
           label: t.space.close,
-          isDisabled: actions.busy,
-          confirm: {
-            title: t.space.closeTitle(snapshot?.name ?? ""),
-            message: t.space.closeMessage,
-            confirmLabel: t.space.close,
+          description: t.space.closeDescription,
+          action: {
+            id: "close",
+            label: r.closeNamed(snapshot?.name ?? ""),
+            isDisabled: actions.busy,
+            confirm: {
+              title: t.space.closeTitle(snapshot?.name ?? ""),
+              message: t.space.closeMessage,
+              confirmLabel: t.space.close,
+            },
+            onPress: close,
           },
-          onPress: close,
         },
-      },
-    ],
-    content: actions.elements,
-  };
+        {
+          id: "welcome",
+          type: "action",
+          label: r.welcome,
+          description: r.welcomeDescription,
+          action: { id: "welcome", label: r.welcome, onPress: () => startWelcome(true) },
+        },
+      ],
+    },
+  ];
+}
+
+/** L’interface d’abord (CLAUDE.md) : sans réponse du cœur, chaque section garde son titre et attend l’espace. */
+function waitingForSpace(t: AlfredMessages, sections: SettingsSection[]): SettingsSection[] {
+  return sections
+    .filter((section) => section.title)
+    .map((section) => ({
+      id: section.id,
+      title: section.title,
+      content: <LoadingRows label={t.space.loadingSection(section.title ?? "")} rows={2} />,
+    }));
+}
+
+const noSpace = (t: AlfredMessages): SettingsSection => ({
+  id: "none",
+  content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
+});
+
+/** Rubrique « Espaces de travail » : la liste, puis fermer l’espace ou revoir l’accueil ; l’état dit l’ouvert. */
+export function useSpacesRubric(): RubricView {
+  const t = useT();
+  const snapshot = useShell((state) => state.snapshot);
+  const sections = useSpacesSections(snapshot ?? null);
+  if (snapshot === undefined) return { sections: waitingForSpace(t, sections) };
+  if (snapshot === null) return { sections: [noSpace(t)], status: { label: t.rubrics.status.noSpace } };
+  return { sections, status: { label: t.rubrics.status.spaceOpen(snapshot.name), tone: "success" } };
 }
 
 export { useAppearanceSections } from "./AppearanceSettings";
@@ -429,40 +465,12 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
   };
 }
 
-/**
- * Rubrique « Général » : les espaces de travail, les sauvegardes et l’historique. Les modèles d’IA ont leur
- * rubrique. Les accès
- * accordés sont dans la rubrique « Accès ».
- * Sans espace ouvert, une seule section le dit ; les crochets tournent quand même, sans rien lire.
- */
-export function useSpaceSections(): SettingsSection[] {
+/** Rubrique « Historique des réglages » (Avancé) : les versions de `alfred.json` dans l’historique git. */
+export function useHistoryRubric(): SettingsSection[] {
   const t = useT();
   const snapshot = useShell((state) => state.snapshot);
-  const profile = useProfileSection();
-  const sections = [
-    useSpacesSection(snapshot ?? null),
-    useBackupsSection(snapshot ?? null),
-    useHistorySection(snapshot ?? null),
-  ];
-  // L’interface d’abord : les titres des sections tout de suite, chacune attend l’espace de travail.
-  if (snapshot === undefined) {
-    return sections
-      .filter((section) => section.title)
-      .map((section) => ({
-        id: section.id,
-        title: section.title,
-        description: section.description,
-        content: <LoadingRows label={t.space.loadingSection(section.title ?? "")} rows={2} />,
-      }));
-  }
-  if (snapshot === null) {
-    return [
-      profile,
-      {
-        id: "none",
-        content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
-      },
-    ];
-  }
-  return [profile, ...sections];
+  const history = useHistorySection(snapshot ?? null);
+  if (snapshot === undefined) return waitingForSpace(t, [history]);
+  if (snapshot === null) return [noSpace(t)];
+  return [history];
 }

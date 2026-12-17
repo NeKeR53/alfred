@@ -1,6 +1,14 @@
 import { Download, FolderOpen, FolderX, MoreHorizontal, Upload, type X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
+import {
+  Alert,
+  DropdownMenu,
+  type SettingsCategoryStatus,
+  type SettingsSection,
+  Table,
+  type TableColumn,
+  useConfirm,
+} from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
@@ -10,6 +18,7 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import type { RubricView } from "../../shell/types";
 import { ModuleExportDialog } from "./ModuleDataDialog";
 
 export interface BackupInfo {
@@ -62,23 +71,25 @@ function columns(t: AlfredMessages): TableColumn[] {
   ];
 }
 
+interface BackupsData {
+  backups: BackupInfo[] | undefined;
+  settings: BackupSettings | undefined;
+  error: string | undefined;
+  loading: boolean;
+  load: () => Promise<void>;
+  setSettings: (next: BackupSettings) => void;
+}
+
 /**
- * Sauvegardes des données des modules (base et fichiers, hors de l’historique git) : réglages, liste des copies,
- * restauration de tout l’espace de travail ou d’un module, export et import des données d’un module.
+ * Liste des sauvegardes et réglages (dossier de copie, durée) de l’espace ouvert. Les deux lectures partent ensemble
+ * et chacune s’affiche dès qu’elle répond ; la dernière valeur connue reste affichée pendant une relecture.
  */
-export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
-  const t = useT();
+export function useBackupsData(space: string | undefined): BackupsData {
   const [backups, setBackups] = useLastKnown<BackupInfo[] | undefined>("sauvegardes/liste", undefined);
   const [settings, setSettings] = useLastKnown<BackupSettings | undefined>("sauvegardes/reglages", undefined);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
-  /** Modale d’export ou d’import des données d’un module. */
-  const [transfer, setTransfer] = useState<"export" | "import">();
-  const confirm = useConfirm();
   const asked = useRef(0);
-  const space = snapshot?.path;
-  const modules = snapshot?.modules ?? [];
-  const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `space` relit les sauvegardes quand l’espace change.
   const load = useCallback(async () => {
@@ -104,6 +115,34 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
       for (const stop of stops) stop();
     };
   }, [load, space]);
+
+  return { backups, settings, error, loading, load, setSettings };
+}
+
+/** État de la rubrique Sauvegardes : la dernière copie, et si une copie part dans un autre dossier. */
+export function backupsStatus(
+  t: AlfredMessages,
+  backups: BackupInfo[] | undefined,
+  settings: BackupSettings | undefined,
+): SettingsCategoryStatus | undefined {
+  if (!backups || !settings) return undefined;
+  const last = backups[0];
+  if (!last) return { label: t.rubrics.status.noBackup, tone: "warning" };
+  const when = formatDate(last.createdAt);
+  return settings.copyDir
+    ? { label: t.rubrics.status.backedUpTwice(when), tone: "success" }
+    : { label: t.rubrics.status.backedUpHere(when), tone: "warning" };
+}
+
+/**
+ * Rubrique Sauvegardes : le réglage (durée gardée, copie dans un autre dossier), puis la liste des copies de l’espace,
+ * avec la restauration de tout l’espace de travail ou d’un module.
+ */
+export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
+  const t = useT();
+  const { backups, settings, error, loading, load, setSettings } = useBackupsData(snapshot?.path);
+  const confirm = useConfirm();
+  const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */
   const changeSettings = async (next: Partial<BackupSettings>) => {
@@ -173,26 +212,6 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
     }
   };
 
-  const importModule = async (module: string) => {
-    setTransfer(undefined);
-    const path = await pickFile(t.backups.importPick);
-    if (!path) return;
-    const accepted = await confirm({
-      title: t.backups.importTitle(nameOf(module)),
-      message: t.backups.importMessage,
-      confirmLabel: t.backups.import,
-      tone: "danger",
-    });
-    if (!accepted) return;
-    try {
-      await invoke("backups.importModule", { module, path });
-      notify({ title: t.backups.imported, description: nameOf(module), tone: "success" });
-      await useShell.getState().refresh();
-    } catch (failure) {
-      notify({ title: t.backups.importFailed, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
   const keep = settings?.keep ?? 14;
   const rows: BackupRow[] = (backups ?? []).map((backup) => ({
     ...backup,
@@ -200,15 +219,12 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
     kind: backup.note ? `${t.backups.reasons[backup.reason]} (${backup.note})` : t.backups.reasons[backup.reason],
     weight: formatSize(backup.size),
   }));
+  const copyDir = settings?.copyDir;
 
-  return {
-    id: "backups",
-    title: t.backups.title,
-    description: t.backups.description,
-    actions: [
-      { id: "create", label: t.backups.now, primary: true, onPress: backupNow },
-      { id: "reload", label: t.backups.reload, kind: "refresh", onPress: load },
-    ],
+  const setting: SettingsSection = {
+    id: "backup-settings",
+    title: t.rubrics.backups.setting,
+    statusColumn: true,
     settings: [
       {
         id: "keep",
@@ -227,11 +243,12 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
         id: "copy",
         type: "item",
         label: t.backups.copy,
-        description: settings?.copyDir ?? t.backups.copyDescription,
+        description: copyDir ? t.rubrics.backups.copyIn(folderName(copyDir)) : t.rubrics.backups.copyNone,
+        tags: settings && !copyDir ? [{ label: t.rubrics.backups.toDo, tone: "warning" }] : undefined,
         actions: [
           {
             id: "choose",
-            label: settings?.copyDir ? t.backups.changeFolder : t.backups.chooseFolder,
+            label: copyDir ? t.backups.changeFolder : t.backups.chooseFolder,
             icon: icon(FolderOpen),
             isHidden: !inTauri,
             isDisabled: !settings,
@@ -241,35 +258,20 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
             id: "stop",
             label: t.backups.stopCopy,
             icon: icon(FolderX),
-            isHidden: !settings?.copyDir,
+            isHidden: !copyDir,
             onPress: () => changeOrReport({ copyDir: "" }),
           },
         ],
       },
-      ...(modules.length > 0 && inTauri
-        ? [
-            {
-              id: "module-data",
-              type: "item" as const,
-              label: t.backups.moduleDataTitle,
-              description: t.backups.moduleDataDescription,
-              actions: [
-                {
-                  id: "export",
-                  label: t.backups.exportAction,
-                  icon: icon(Download),
-                  onPress: () => setTransfer("export"),
-                },
-                {
-                  id: "import",
-                  label: t.backups.importAction,
-                  icon: icon(Upload),
-                  onPress: () => setTransfer("import"),
-                },
-              ],
-            },
-          ]
-        : []),
+    ],
+  };
+
+  const list: SettingsSection = {
+    id: "backups",
+    title: snapshot ? t.rubrics.backups.list(snapshot.name) : t.backups.title,
+    actions: [
+      { id: "create", label: t.backups.now, primary: true, onPress: backupNow },
+      { id: "reload", label: t.backups.reload, kind: "refresh", onPress: load },
     ],
     content: (
       <>
@@ -307,14 +309,93 @@ export function useBackupsSection(snapshot: Snapshot | null): SettingsSection {
             },
           ]}
         />
-        {transfer ? (
-          <ModuleExportDialog
-            modules={modules}
-            onClose={() => setTransfer(undefined)}
-            onImport={transfer === "import" ? (module) => void importModule(module) : undefined}
-          />
-        ) : null}
       </>
     ),
   };
+
+  return { sections: [setting, list], status: backupsStatus(t, backups, settings) };
+}
+
+/** Dernier dossier d’un chemin : le nom que l’on reconnaît, sans le chemin complet. */
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** Rubrique « Exporter et importer » : les données d’un module dans un fichier, et leur reprise depuis un fichier. */
+export function useTransferSections(snapshot: Snapshot | null): SettingsSection[] {
+  const t = useT();
+  /** Modale d’export ou d’import des données d’un module. */
+  const [transfer, setTransfer] = useState<"export" | "import">();
+  const confirm = useConfirm();
+  const modules = snapshot?.modules ?? [];
+  const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
+
+  const importModule = async (module: string) => {
+    setTransfer(undefined);
+    const path = await pickFile(t.backups.importPick);
+    if (!path) return;
+    const accepted = await confirm({
+      title: t.backups.importTitle(nameOf(module)),
+      message: t.backups.importMessage,
+      confirmLabel: t.backups.import,
+      tone: "danger",
+    });
+    if (!accepted) return;
+    try {
+      await invoke("backups.importModule", { module, path });
+      notify({ title: t.backups.imported, description: nameOf(module), tone: "success" });
+      await useShell.getState().refresh();
+    } catch (failure) {
+      notify({ title: t.backups.importFailed, description: errorMessage(failure), tone: "error" });
+    }
+  };
+
+  const unavailable = modules.length === 0 ? t.rubrics.transfer.none : undefined;
+  return [
+    {
+      id: "module-data",
+      title: t.rubrics.transfer.title,
+      settings: [
+        {
+          id: "export",
+          type: "item",
+          label: t.rubrics.transfer.export,
+          description: t.rubrics.transfer.exportDescription,
+          actions: [
+            {
+              id: "export",
+              label: t.backups.exportAction,
+              icon: icon(Download),
+              isHidden: !inTauri,
+              disabledReason: unavailable,
+              onPress: () => setTransfer("export"),
+            },
+          ],
+        },
+        {
+          id: "import",
+          type: "item",
+          label: t.rubrics.transfer.import,
+          description: t.rubrics.transfer.importDescription,
+          actions: [
+            {
+              id: "import",
+              label: t.backups.importAction,
+              icon: icon(Upload),
+              isHidden: !inTauri,
+              disabledReason: unavailable,
+              onPress: () => setTransfer("import"),
+            },
+          ],
+        },
+      ],
+      content: transfer ? (
+        <ModuleExportDialog
+          modules={modules}
+          onClose={() => setTransfer(undefined)}
+          onImport={transfer === "import" ? (module) => void importModule(module) : undefined}
+        />
+      ) : null,
+    },
+  ];
 }

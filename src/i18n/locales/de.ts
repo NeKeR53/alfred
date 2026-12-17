@@ -13,6 +13,7 @@ import { memory } from "./de/memory";
 import { modules } from "./de/modules";
 import { navigationSettings } from "./de/navigationSettings";
 import { performance } from "./de/performance";
+import { rubrics } from "./de/rubrics";
 import { schedules } from "./de/schedules";
 import { scripts } from "./de/scripts";
 import { setup } from "./de/setup";
@@ -411,8 +412,8 @@ export const de: AlfredMessages = {
       notInNavigation:
         "Diese Seite ist nicht mehr in der Navigation des geöffneten Arbeitsbereichs. Sie können dieses Fenster schließen.",
       noSpaceOpen: "Kein Arbeitsbereich ist geöffnet. Öffnen Sie einen im Hauptfenster von Alfred.",
-      spaceNotRead: "Der Arbeitsbereich konnte nicht gelesen werden",
       untitled: "Seite",
+      spaceNotRead: "Der Arbeitsbereich konnte nicht gelesen werden",
       content: "Inhalt",
       rightPanel: "Rechter Bereich",
       enlargeConversation: "Vergrößern Sie diesen Bereich, um sie anzuzeigen.",
@@ -585,7 +586,6 @@ export const de: AlfredMessages = {
         "Marketplace",
       ],
     },
-    withUpdates: (label: string, count: number) => `${label} (${count})`,
     activity: {
       description: "Was für Sie läuft und was einen Handgriff braucht.",
       summary: (fail: number, run: number, ok: number) =>
@@ -837,6 +837,7 @@ export const de: AlfredMessages = {
   jobs,
   schedules,
   webhooks,
+  rubrics,
   states,
   journal,
   modules,

@@ -16,7 +16,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import type { AiSetupStep } from "../setup/api";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
-import { useAiModelsSections } from "./AiModelsSettings";
+import { useAiModelsRubric, useAiModelsSections } from "./AiModelsSettings";
 import type { AiProviders, FeatureStatus, LocalModels, ModuleProviders } from "./api";
 
 function feature(capability: string, extra: Partial<FeatureStatus> = {}): FeatureStatus {
@@ -135,7 +135,7 @@ beforeEach(() => {
 it("s’affiche quand même si le cœur ne répond jamais", async () => {
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
   renderSections(useAiModelsSections, "Modèles d’IA");
-  for (const title of ["Par défaut", "Par fonctionnalité", "Par module", "Téléchargement des modèles locaux"])
+  for (const title of ["Par défaut", "Par fonctionnalité", "Par module", "Place sur l’ordinateur"])
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
   expect(screen.getByText(/Pour toutes les fonctionnalités/)).toBeInTheDocument();
 });
@@ -490,13 +490,21 @@ it("un module sans choix à lui suit le réglage général et le nomme : Parakee
   expect(within(dialog).queryByText(/Whisper|par défaut/)).not.toBeInTheDocument();
 });
 
-it("ne montre d’abord que le réglage par défaut ; le détail est sous « Avancé »", async () => {
+it("montre où tourne l’IA, ce qu’elle fait et la place prise ; le détail par module est sous « Avancé »", async () => {
   const user = userEvent.setup();
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
   renderSections(useAiModelsSections, "Modèles d’IA", { fold: true });
-  expect(await screen.findByRole("heading", { name: "Par défaut" })).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Par fonctionnalité" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Avancé" }));
-  for (const title of ["Par fonctionnalité", "Modèles secrets", "Par module", "Téléchargement des modèles locaux"])
+  for (const title of ["Par défaut", "Par fonctionnalité", "Place sur l’ordinateur"])
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Par module" })).toBeNull();
+  // Les modèles secrets sont dans « Accès et confidentialité », la source dans « Source des modèles ».
+  expect(screen.queryByRole("heading", { name: "Modèles secrets" })).toBeNull();
+  expect(screen.queryByText("Source des modèles")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Avancé" }));
+  expect(await screen.findByRole("heading", { name: "Par module" })).toBeInTheDocument();
+});
+
+it("dit dans son état combien de fonctionnalités sont prêtes", async () => {
+  renderSections(useAiModelsRubric, "Modèles d’IA");
+  expect(await screen.findByText(/^\d+ fonctions? prêtes? sur \d+$/)).toBeInTheDocument();
 });

@@ -72,7 +72,7 @@ export function App() {
   const agentDetailTabs = useAgentDetailTabs();
   const t = useT();
   const tabs = buildSettingsTabs(t).map((tab) =>
-    tab.id === "modules" && updates > 0 ? { ...tab, label: t.settings.withUpdates(tab.label, updates) } : tab,
+    tab.id === "plugins:modules" && updates > 0 ? { ...tab, count: updates } : tab,
   );
   const screen = startScreen({ started, welcoming, snapshotOpen: snapshot !== null, firstRun });
   // Raccourci et moniteur de la fenêtre principale seulement, une fois l’espace ouvert (ni accueil, ni fenêtre

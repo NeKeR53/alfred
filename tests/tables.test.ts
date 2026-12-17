@@ -29,8 +29,6 @@ const LIST_PAGES_AT_EDGE: Record<string, string> = {
 
 /** ListPage d’une rubrique pleine des Réglages : socle-ui leur donne la marge des autres rubriques (D-671). */
 const LIST_PAGES_IN_SETTINGS: Record<string, string> = {
-  "src/features/modules/page/ModulesTab.tsx":
-    "rubrique pleine Réglages > Modules (PluginsRubric, `content` de la rubrique)",
   "src/features/modules/page/SkillsTab.tsx":
     "rubrique pleine Réglages > Skills (PluginsRubric, `content` de la rubrique)",
   "src/features/modules/page/AccountsTab.tsx":

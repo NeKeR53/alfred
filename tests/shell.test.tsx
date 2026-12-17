@@ -116,41 +116,59 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const categories = () =>
     [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
   expect(categories()).toEqual([
-    "À faire",
-    "Général",
-    "Apparence et menu",
+    "Bien démarrer",
+    "Apparence",
+    "Menu de gauche",
+    "Raccourcis",
+    "Voix et dictée",
+    "Espaces de travail",
+    "Sauvegardes",
+    "Exporter et importer",
     "Activité",
     "Agent",
+    "Conversations",
     "Modèles d’IA",
     "Mémoire",
-    "Voix",
-    "Raccourcis",
-    "Accès",
+    "Accès et confidentialité",
     "Modules",
     "Marketplaces",
     "Skills",
     "Comptes et clés",
+    "Historique des réglages",
+    "Source des modèles",
+    "Éditeur de texte",
+    "Thèmes personnels",
+    "Profil créateur",
+    "Diagnostic",
     "Notes",
     "Suivi",
     "Préférences du suivi",
   ]);
-  // Les rubriques d’Alfred sans titre de groupe ; puis les Extensions (modules, marketplaces, skills, comptes), le
-  // groupe Modules (titre seul ici), puis les pages de l’espace placées dans les Réglages, titrées.
+  // « Bien démarrer » seul en tête ; puis les groupes titrés, le groupe Modules, puis les pages de l’espace placées
+  // dans les Réglages.
   expect(
     within(nav())
-      .getAllByText(/^(Espace de travail|Alfred|Extensions|Modules|Pages de l’espace de travail)$/)
+      .getAllByText(/^(Vous|Cet espace de travail|Assistant|Extensions|Avancé|Modules|Pages de l’espace de travail)$/)
       .filter((title) => !title.closest("button"))
       .map((title) => title.textContent),
-  ).toEqual(["Extensions", "Modules", "Pages de l’espace de travail"]);
-  // Les Réglages s’ouvrent sur « À faire » ; Général montre la liste des espaces de travail.
-  expect(await within(settings).findByRole("heading", { name: "À faire" })).toBeVisible();
-  await user.click(within(nav()).getByRole("button", { name: "Général" }));
-  expect(await within(settings).findByRole("heading", { name: "Espaces de travail" })).toBeVisible();
+  ).toEqual([
+    "Vous",
+    "Cet espace de travail",
+    "Assistant",
+    "Extensions",
+    "Avancé",
+    "Modules",
+    "Pages de l’espace de travail",
+  ]);
+  // Les Réglages s’ouvrent sur « Bien démarrer » ; Espaces de travail montre la liste des espaces.
+  expect(await within(settings).findByRole("heading", { name: "Bien démarrer" })).toBeVisible();
+  await user.click(within(nav()).getByRole("button", { name: "Espaces de travail" }));
+  expect(await within(settings).findByRole("heading", { name: "Vos espaces" })).toBeVisible();
   const expected: Record<string, string> = {
     Agent: "Autonomie",
-    Général: "Historique",
-    "Apparence et menu": "Pages des Réglages",
-    Accès: "Accès accordés",
+    "Historique des réglages": "Historique",
+    "Menu de gauche": "Pages des Réglages",
+    "Accès et confidentialité": "Accès accordés",
   };
   for (const [item, text] of Object.entries(expected)) {
     await user.click(within(nav()).getByRole("button", { name: item }));
@@ -162,7 +180,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // La recherche réduit la barre latérale (« Modèles d’IA » choisit aussi le modèle de la voix) ; Échap ferme la
   // fenêtre et rend la page Agent.
   await user.type(nav().querySelector("input") as HTMLInputElement, "voix");
-  await waitFor(() => expect(categories()).toEqual(["Modèles d’IA", "Voix"]));
+  await waitFor(() => expect(categories()).toEqual(["Voix et dictée", "Modèles d’IA"]));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();

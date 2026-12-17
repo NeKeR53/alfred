@@ -44,7 +44,7 @@ async function open(access: CreatorAccess, profile: "user" | "creator") {
 async function openProfile(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  await user.click(within(settings).getByRole("button", { name: "Général" }));
+  await user.click(within(settings).getByRole("button", { name: "Profil créateur" }));
   return { settings, creator: await within(settings).findByRole("radio", { name: /Créateur/ }) };
 }
 

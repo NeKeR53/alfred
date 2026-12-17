@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useOpenForm } from "socle-ui";
+import { Alert, type SettingsSection, useOpenForm } from "socle-ui";
+import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -118,4 +119,29 @@ export function useModelSource() {
   };
 
   return { source, error, reload: load, edit };
+}
+
+/** Rubrique avancée « Source des modèles » : d’où se téléchargent les modèles locaux, et où ils sont rangés. */
+export function useModelSourceSections(): SettingsSection[] {
+  const { source, error, edit } = useModelSource();
+  const m = useT().aiModels.downloads;
+  return [
+    {
+      id: "source",
+      settings: [
+        {
+          id: "source",
+          type: "item",
+          label: m.source,
+          description: source ? describeSource(source) : "…",
+          actions: [{ id: "edit", label: m.changeSource, isDisabled: !source, onPress: () => void edit() }],
+        },
+      ],
+      content: error ? (
+        <Alert tone="danger" title={m.sourceReadFailed}>
+          {error}
+        </Alert>
+      ) : undefined,
+    },
+  ];
 }

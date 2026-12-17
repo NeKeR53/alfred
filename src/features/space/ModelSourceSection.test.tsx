@@ -21,8 +21,7 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import { useAiModelsSections } from "../aiModels/AiModelsSettings";
-import type { ModelSource } from "./ModelSourceSection";
+import { type ModelSource, useModelSourceSections } from "./ModelSourceSection";
 import { pressRowAction, renderSections } from "./sections.test-helper";
 
 const ARTIFACTORY = "https://jfrog.exemple.fr/artifactory/api/huggingfaceml/hf-remote";
@@ -58,27 +57,25 @@ beforeEach(() => {
       };
       return source;
     }
-    // Les modèles d’IA eux-mêmes ne répondent jamais : la source s’affiche quand même.
-    if (command.startsWith("ai.")) return new Promise(() => {});
     throw new Error(`Commande inattendue : ${command}`);
   });
 });
 
 it("dit la source utilisée et où sont rangés les modèles", async () => {
-  renderSections(useAiModelsSections);
+  renderSections(useModelSourceSections);
   expect(await screen.findByText(/Hugging Face \(huggingface\.co\)\. Les modèles sont rangés/)).toBeInTheDocument();
   expect(screen.getByText(/\/Users\/moi\/\.cache\/huggingface\/hub/)).toBeInTheDocument();
 });
 
 it("nomme la variable HF_ENDPOINT quand elle décide", async () => {
   source = { ...source, origin: "env", host: "miroir.exemple.fr", envEndpoint: true };
-  renderSections(useAiModelsSections);
+  renderSections(useModelSourceSections);
   expect(await screen.findByText(/miroir\.exemple\.fr, d’après la variable HF_ENDPOINT/)).toBeInTheDocument();
 });
 
 it("enregistre l’adresse d’un Artifactory et son jeton", async () => {
   const user = userEvent.setup();
-  renderSections(useAiModelsSections);
+  renderSections(useModelSourceSections);
   await screen.findByText(/Les modèles sont rangés/);
   await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
@@ -104,7 +101,7 @@ it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Fac
     hasToken: true,
   };
   const user = userEvent.setup();
-  renderSections(useAiModelsSections);
+  renderSections(useModelSourceSections);
   await screen.findByText(/Les modèles sont rangés/);
   await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
@@ -123,7 +120,7 @@ it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Fac
 
 it("refuse une adresse qui n’en est pas une", async () => {
   const user = userEvent.setup();
-  renderSections(useAiModelsSections);
+  renderSections(useModelSourceSections);
   await screen.findByText(/Les modèles sont rangés/);
   await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
   const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));

@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import type { SettingsSection } from "socle-ui";
+import type { Hue, SettingsCategoryStatus, SettingsSection } from "socle-ui";
 import type { RowState } from "../features/agent/conversationTree";
 import type { ResolvedPage } from "../lib/types";
 import type { ZoneRow } from "./MenuZone";
@@ -41,6 +41,24 @@ export interface BuiltInTab {
   group?: string;
   /** Réglages : titre affiché au-dessus du groupe, porté par sa première entrée (« Espace de travail », « Alfred »). */
   groupTitle?: string;
+  /** Réglages : compteur gris de l’entrée du menu, jamais dans l’en-tête (socle-ui, D-680). */
+  count?: number;
+  /** Réglages : teinte de la tuile de l’en-tête (socle-ui, D-675, D-676). Le menu ne change pas. */
+  hue?: Hue;
+  /** Réglages : la phrase sous le titre de la rubrique (D-675). */
+  intro?: string;
+  /**
+   * Rubrique décrite avec son état : ses sections, et ce qui marche ou manque (`status`) ou la progression d’un
+   * parcours (`progress`), sous l’intro (D-675, D-677). À la place de `useSections`.
+   */
+  useRubric?: () => RubricView;
+}
+
+/** Ce qu’une rubrique des Réglages montre : ses sections, et son état ou sa progression. */
+export interface RubricView {
+  sections: SettingsSection[];
+  status?: SettingsCategoryStatus;
+  progress?: { done: number; total: number };
 }
 
 /** État résumé des conversations de l’agent, affiché sur l’entrée Agent du menu. */

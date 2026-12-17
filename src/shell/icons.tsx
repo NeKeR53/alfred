@@ -1,5 +1,5 @@
 import { icons, type LucideIcon, Square } from "lucide-react";
-import { createElement, useState } from "react";
+import { createElement, type ReactElement, useState } from "react";
 
 /** Icône Lucide désignée par son nom en minuscules et tirets (« list-checks »), tel qu’écrit dans un manifeste. */
 function iconByName(name: string | null | undefined): LucideIcon {
@@ -9,6 +9,17 @@ function iconByName(name: string | null | undefined): LucideIcon {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
   return (icons as Record<string, LucideIcon>)[key] ?? Square;
+}
+
+/**
+ * Icône Lucide d’une longue liste (menu des Réglages) : l’élément que l’icône rendrait, sans son enveloppe
+ * `forwardRef`. Un composant monté par icône au lieu de deux (budgets de rendu, AGENTS.md). Mesure du parcours des
+ * budgets, étape « Réglages, Marketplaces » : 410 composants montés avec les 24 rubriques, 385 avec cette icône.
+ */
+export function listIcon(Icon: LucideIcon, size = 16): ReactElement {
+  const props = { size, "aria-hidden": "true" as const };
+  const render = (Icon as unknown as { render?: (props: object, ref: null) => ReactElement }).render;
+  return render ? render(props, null) : createElement(Icon, props);
 }
 
 export function NamedIcon({ name, size = 15 }: { name: string | null | undefined; size?: number }) {

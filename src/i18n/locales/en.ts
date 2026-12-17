@@ -13,6 +13,7 @@ import { memory } from "./en/memory";
 import { modules } from "./en/modules";
 import { navigationSettings } from "./en/navigationSettings";
 import { performance } from "./en/performance";
+import { rubrics } from "./en/rubrics";
 import { schedules } from "./en/schedules";
 import { scripts } from "./en/scripts";
 import { setup } from "./en/setup";
@@ -399,8 +400,8 @@ export const en: AlfredMessages = {
       notFound: "Page not found",
       notInNavigation: "This page is no longer in the navigation of the open workspace. You can close this window.",
       noSpaceOpen: "No workspace is open. Open one in Alfred’s main window.",
-      spaceNotRead: "The workspace could not be read",
       untitled: "Page",
+      spaceNotRead: "The workspace could not be read",
       content: "Content",
       rightPanel: "Right panel",
       enlargeConversation: "Enlarge this area to show it.",
@@ -571,7 +572,6 @@ export const en: AlfredMessages = {
         "marketplace",
       ],
     },
-    withUpdates: (label: string, count: number) => `${label} (${count})`,
     activity: {
       description: "What runs for you, and what needs a hand.",
       summary: (fail: number, run: number, ok: number) =>
@@ -816,6 +816,7 @@ export const en: AlfredMessages = {
   jobs,
   schedules,
   webhooks,
+  rubrics,
   states,
   journal,
   modules,

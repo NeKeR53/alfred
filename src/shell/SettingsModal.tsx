@@ -4,12 +4,13 @@
  * puis les pages de l’espace de travail placées dans les Réglages, dans leur propre groupe, qui s’affichent dans le
  * contenu libre de leur rubrique.
  *
- * Une rubrique décrit ses sections par un crochet (`useSections`) : seul celui de la rubrique ouverte tourne, dans
- * un hôte remonté à chaque changement de rubrique. Les autres rubriques gardent leur libellé et leurs mots-clés pour
- * la recherche de la navigation.
+ * Une rubrique décrit ses sections par un crochet (`useSections`, ou `useRubric` avec son état) : seul celui de la
+ * rubrique ouverte tourne, dans un hôte remonté à chaque changement de rubrique. Les autres rubriques gardent leur
+ * libellé et leurs mots-clés pour la recherche de la navigation. Chaque rubrique a son en-tête (socle-ui 3.11,
+ * D-675) : tuile teintée, titre, intro, état.
  */
 import { Boxes, FileText } from "lucide-react";
-import { createElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createElement, type ReactNode } from "react";
 import {
   EmptyState,
   Modal,
@@ -26,7 +27,7 @@ import type { ModuleSummary, ResolvedPage } from "../lib/types";
 import { SETTINGS_SECTION } from "./navigationLayout";
 import { PageFrame } from "./PageFrame";
 import { useShell } from "./store";
-import type { BuiltInTab } from "./types";
+import type { BuiltInTab, RubricView } from "./types";
 
 const SPACE_PAGES = "pages";
 const MODULES = "modules";
@@ -35,53 +36,16 @@ const NO_MODULES: ModuleSummary[] = [];
 /** Une rubrique sans `useSections` : son rendu libre, en une seule section sans titre. */
 const fallbackSections = (id: string, content: ReactNode): SettingsSection[] => [{ id, content }];
 
-/** Premier ancêtre qui défile : la zone de contenu de `SettingsPage` (D-207). */
-function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") return parent;
-  }
-  return null;
-}
-
-/**
- * Le contenu libre d’une section de `SettingsPage` n’a pas de hauteur propre : un cadre de page y prendrait la
- * hauteur par défaut d’un `iframe` (150 px). Ce conteneur prend toute la hauteur restante de la zone de contenu, sous
- * le titre de la rubrique ; la page y défile seule, comme dans la zone principale.
- */
-function FillRemaining({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLElement>(null);
-  const [height, setHeight] = useState<number>();
-  useLayoutEffect(() => {
-    const element = box.current;
-    const scroller = element ? scrollParent(element) : null;
-    if (!element || !scroller) return;
-    const measure = () => {
-      const bottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-      const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-      setHeight(Math.max(240, Math.floor(scroller.clientHeight - top - bottom)));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <Stack rootRef={box} {...(height === undefined ? {} : { height })}>
-      {children}
-    </Stack>
-  );
-}
-
 function spacePageContent(page: ResolvedPage) {
   return page.agent ? (
     <EmptyState title={messages().shell.pageToFix} description={messages().shell.agentPageInSettings} />
   ) : page.missing ? (
     <EmptyState title={messages().shell.pageInProgress} description={messages().shell.pageNotWrittenShort} />
   ) : (
-    <FillRemaining>
+    // Rubrique pleine (D-644) : la page prend toute la place de la rubrique, avec sa marge (D-671).
+    <Stack fill padding={16}>
       <PageFrame key={page.reference} page={page} kind="page" />
-    </FillRemaining>
+    </Stack>
   );
 }
 
@@ -99,6 +63,9 @@ function buildGroups(
       label: tab.label,
       icon: tab.icon ?? <FileText size={16} aria-hidden="true" />,
       keywords: tab.keywords,
+      ...(tab.count !== undefined ? { count: tab.count } : {}),
+      ...(tab.hue ? { hue: tab.hue } : {}),
+      ...(tab.intro ? { intro: tab.intro } : {}),
       sections: [],
     };
     const name = tab.group ?? "";
@@ -118,6 +85,7 @@ function buildGroups(
           id: `${MODULE_SETTINGS_PREFIX}${module.id}`,
           label: module.name || module.id,
           icon: <Boxes size={16} aria-hidden="true" />,
+          hue: "steel" as const,
           keywords: [module.id, ...titles.moduleKeywords],
           sections: [],
         })),
@@ -146,18 +114,33 @@ type HostProps = {
   onSelect: (id: string) => void;
 };
 
-/** Gabarit des Réglages, avec les sections de la rubrique ouverte. */
+/** Gabarit des Réglages, avec les sections de la rubrique ouverte, son état et sa progression. */
 function SettingsSections({
   groups,
   selectedId,
   sections,
   content,
+  status,
+  progress,
   onSelect,
-}: Omit<HostProps, "tab" | "page"> & { sections: SettingsSection[]; content?: ReactNode }) {
+}: Omit<HostProps, "tab" | "page"> & {
+  sections: SettingsSection[];
+  content?: ReactNode;
+  status?: RubricView["status"];
+  progress?: RubricView["progress"];
+}) {
   const filled = groups.map((group) => ({
     ...group,
     categories: group.categories.map((category) =>
-      category.id === selectedId ? { ...category, sections, ...(content === undefined ? {} : { content }) } : category,
+      category.id === selectedId
+        ? {
+            ...category,
+            sections,
+            ...(content === undefined ? {} : { content }),
+            ...(status ? { status } : {}),
+            ...(progress ? { progress } : {}),
+          }
+        : category,
     ),
   }));
   return <SettingsPage groups={filled} selectedId={selectedId} onSelectionChange={onSelect} />;
@@ -177,7 +160,7 @@ function ModuleSettingsHost({ module, ...props }: DescribedProps & { module: str
     .map((section) => ({ ...section, title: section.title ?? t.modules.dialogs.version }));
   return <SettingsSections {...props} sections={[...sections, ...version]} />;
 }
-type UseSections = NonNullable<BuiltInTab["useSections"]>;
+type UseSections = NonNullable<BuiltInTab["useSections"]> | NonNullable<BuiltInTab["useRubric"]>;
 
 /**
  * Rubrique décrite par son crochet `useSections` : un composant par crochet, créé une fois et gardé, pour que le
@@ -189,8 +172,9 @@ function describedHost(useSections: UseSections) {
   if (!Host) {
     // biome-ignore lint/correctness/noComponentHookFactories: un composant par crochet de rubrique, créé une seule fois.
     Host = function DescribedSettings(props: DescribedProps) {
-      const sections = useSections();
-      return <SettingsSections {...props} sections={sections} />;
+      const described = useSections();
+      const view: RubricView = Array.isArray(described) ? { sections: described } : described;
+      return <SettingsSections {...props} {...view} />;
     };
     describedHosts.set(useSections, Host);
   }
@@ -203,12 +187,10 @@ function SettingsHost({ tab, page, ...props }: HostProps) {
     return <ModuleSettingsHost {...props} module={props.selectedId.slice(MODULE_SETTINGS_PREFIX.length)} />;
   if (tab?.content) return <SettingsSections {...props} sections={[]} content={tab.content()} />;
   // Composant gardé par crochet (`describedHost`) : le même à chaque affichage de la rubrique.
-  if (tab?.useSections) return createElement(describedHost(tab.useSections), props);
-  const sections: SettingsSection[] = tab
-    ? fallbackSections(tab.id, tab.render?.())
-    : page
-      ? fallbackSections(page.reference, spacePageContent(page))
-      : [];
+  const hook = tab?.useRubric ?? tab?.useSections;
+  if (hook) return createElement(describedHost(hook), props);
+  if (page) return <SettingsSections {...props} sections={[]} content={spacePageContent(page)} />;
+  const sections: SettingsSection[] = tab ? fallbackSections(tab.id, tab.render?.()) : [];
   return <SettingsSections {...props} sections={sections} />;
 }
 

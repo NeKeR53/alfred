@@ -19,6 +19,7 @@ import { memory } from "./fr/memory";
 import { modules } from "./fr/modules";
 import { navigationSettings } from "./fr/navigationSettings";
 import { performance } from "./fr/performance";
+import { rubrics } from "./fr/rubrics";
 import { schedules } from "./fr/schedules";
 import { scripts } from "./fr/scripts";
 import { setup } from "./fr/setup";
@@ -416,8 +417,8 @@ export const fr = {
       notInNavigation:
         "Cette page n’est plus dans la navigation de l’espace de travail ouvert. Vous pouvez fermer cette fenêtre.",
       noSpaceOpen: "Aucun espace de travail n’est ouvert. Ouvrez-en un dans la fenêtre principale d’Alfred.",
-      spaceNotRead: "L’espace de travail n’a pas pu être lu",
       untitled: "Page",
+      spaceNotRead: "L’espace de travail n’a pas pu être lu",
       content: "Contenu",
       rightPanel: "Panneau de droite",
       enlargeConversation: "Agrandissez cette zone pour l’afficher.",
@@ -589,7 +590,6 @@ export const fr = {
         "marketplace",
       ],
     },
-    withUpdates: (label: string, count: number) => `${label} (${count})`,
     activity: {
       description: "Ce qui tourne pour vous, et ce qui demande un geste.",
       summary: (fail: number, run: number, ok: number) =>
@@ -834,6 +834,7 @@ export const fr = {
   jobs,
   schedules,
   webhooks,
+  rubrics,
   states,
   journal,
   modules,
