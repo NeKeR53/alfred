@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import type { Action } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
+import { canWriteTo } from "../../../shell/creatorAccess";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
@@ -58,6 +59,9 @@ export function useModuleMenu(): ModuleMenu {
   const m = t.modules.installed;
   const updates = useModules((state) => state.updates);
   const marketplaces = useModules((state) => state.marketplaces);
+  const access = useShell((state) => state.creatorAccess);
+  // Publier ne se propose que là où l’on a le droit d’écrire.
+  const writable = (marketplaces ?? []).filter((marketplace) => canWriteTo(access, marketplace.id));
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -220,7 +224,7 @@ export function useModuleMenu(): ModuleMenu {
       {opened?.kind === "publish" ? (
         <PublishDialog
           module={opened.module}
-          marketplaces={marketplaces ?? []}
+          marketplaces={writable}
           onManage={() => {
             close();
             openModules({ tab: "catalog" });
@@ -266,7 +270,7 @@ export function useModuleMenu(): ModuleMenu {
       {opened?.kind === "updateAll" ? <UpdateAllDialog onClose={close} onChanged={async () => undefined} /> : null}
       {opened?.kind === "publishMany" ? (
         <PublishManyDialog
-          marketplaces={marketplaces ?? []}
+          marketplaces={writable}
           onManage={() => {
             close();
             openModules({ tab: "catalog" });

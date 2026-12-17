@@ -221,6 +221,13 @@ pub fn init(dir: &Path) -> AppResult<()> {
     run(dir, &["init", "-q", "-b", "main"]).map(|_| ())
 }
 
+/// Commit vide, signé d’Alfred : un dépôt qui ne sert qu’à parler à un serveur a besoin d’un commit.
+pub(crate) fn empty_commit(dir: &Path) -> AppResult<()> {
+    let mut args: Vec<&str> = IDENTITY.to_vec();
+    args.extend(["-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "--allow-empty", "-m", "Alfred"]);
+    run(dir, &args).map(|_| ())
+}
+
 pub fn has_changes(dir: &Path) -> AppResult<bool> {
     Ok(!run(dir, &["status", "--porcelain"])?.is_empty())
 }

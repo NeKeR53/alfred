@@ -183,6 +183,25 @@ Sans le jeton, chaque route répond 401 ; sans la fonctionnalité, elles n’exi
 - Pas encore de mise à jour automatique : il faudrait le module `updater` de Tauri et une clé de signature des mises à jour
   (`pnpm tauri signer generate`), distincte des certificats ci-dessus.
 
+## Donner le profil créateur à certaines personnes
+
+Tout le monde a le profil Utilisateur. Le profil Créateur (Réglages → Général) demande le droit d’écrire dans au moins
+un des marketplaces branchés. Ce droit se gère chez l’hébergeur git, pas dans Alfred : pour donner le profil à une
+personne, lui donner l’écriture sur le dépôt d’un marketplace ; pour le retirer, la lui retirer.
+
+- Alfred demande le droit au serveur par un envoi à blanc (`git push --dry-run`), avec les identifiants git du poste.
+  Rien n’est envoyé. La méthode ne dépend pas de l’hébergeur (`src-tauri/src/creator_access.rs`).
+- Sans ce droit, l’agent ne peut ni placer une page, ni déclarer une fonction, ni créer un module. La publication ne
+  propose que les marketplaces où la personne peut écrire.
+- Le droit est vérifié au lancement, à chaque ajout, retrait ou rafraîchissement d’un marketplace (toutes les 30
+  minutes), et par « Vérifier mes droits » dans Réglages → Général.
+- Aucune réponse n’est gardée : un marketplace injoignable (30 secondes au plus) ne donne pas le droit. Sans réseau, le
+  profil redevient Utilisateur ; il revient à Créateur à la première vérification réussie.
+
+Limites : une branche protégée ne se voit pas à l’essai, la publication est alors refusée à l’envoi. Tout marketplace où
+la personne peut écrire compte, même un dépôt à elle. Le blocage tient sur le poste : ce qui protège un marketplace
+partagé reste son droit d’écriture.
+
 ## Derrière un réseau d’entreprise (marketplaces et partage par git)
 
 Les marketplaces et le partage des données d’équipe passent par git (`remote_git` de `src-tauri/src/marketplace.rs`,

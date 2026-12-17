@@ -1,15 +1,16 @@
 /**
  * Profil de la personne (préférence `shell.profile`) : `user` se sert d’Alfred et des pages de ses modules ;
- * `creator` a en plus Plugins et Activité. Tant que la préférence n’est pas lue : `user`.
+ * `creator` a en plus Plugins et Activité. Tant que la préférence n’est pas lue, ou sans le droit d’écrire dans un
+ * marketplace (`shell/creatorAccess.ts`) : `user`.
  */
-import { type Profile, useShell } from "../../shell/store";
+import { isCreator, type Profile, useShell } from "../../shell/store";
 
 export type { Profile };
 
 export function useProfile(): Profile {
-  return useShell((state) => state.profile ?? "user");
+  return useShell((state) => (isCreator(state) ? "creator" : "user"));
 }
 
 export function useIsCreator(): boolean {
-  return useShell((state) => state.profile === "creator");
+  return useShell(isCreator);
 }

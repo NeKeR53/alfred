@@ -516,6 +516,12 @@ export const fr = {
       userDescription: "Alfred et les pages de vos modules.",
       creator: "Créateur",
       creatorDescription: "En plus : Plugins et Activité, pour créer des modules.",
+      blockedNone: "Ajoutez d’abord un marketplace où vous avez le droit d’écrire.",
+      blockedRefused: "Aucun de vos marketplaces ne vous donne le droit d’écrire.",
+      blockedUnreachable: "Vos marketplaces ne répondent pas : votre droit d’écrire n’a pas pu être vérifié.",
+      checking: "Vérification de votre droit d’écrire dans vos marketplaces…",
+      recheck: "Vérifier mes droits",
+      backToUser: "Retour au profil Utilisateur",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
     extensionsGroup: "Extensions",

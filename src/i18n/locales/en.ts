@@ -498,6 +498,12 @@ export const en: AlfredMessages = {
       userDescription: "Alfred and your modules’ pages.",
       creator: "Creator",
       creatorDescription: "Also: Plugins and Activity, to build modules.",
+      blockedNone: "First add a marketplace you can write to.",
+      blockedRefused: "None of your marketplaces lets you write to it.",
+      blockedUnreachable: "Your marketplaces are not responding: your write access could not be checked.",
+      checking: "Checking your write access to your marketplaces…",
+      recheck: "Check my access",
+      backToUser: "Back to the User profile",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
     extensionsGroup: "Extensions",

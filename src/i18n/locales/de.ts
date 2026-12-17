@@ -512,6 +512,12 @@ export const de: AlfredMessages = {
       userDescription: "Alfred und die Seiten Ihrer Module.",
       creator: "Ersteller",
       creatorDescription: "Zusätzlich: Plugins und Aktivität, um Module zu erstellen.",
+      blockedNone: "Fügen Sie zuerst einen Marketplace hinzu, in den Sie schreiben dürfen.",
+      blockedRefused: "Keiner Ihrer Marketplaces gibt Ihnen Schreibrechte.",
+      blockedUnreachable: "Ihre Marketplaces antworten nicht: Ihre Schreibrechte konnten nicht geprüft werden.",
+      checking: "Ihre Schreibrechte in Ihren Marketplaces werden geprüft…",
+      recheck: "Meine Rechte prüfen",
+      backToUser: "Zurück zum Profil „Benutzer“",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
     extensionsGroup: "Erweiterungen",
