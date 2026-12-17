@@ -7,7 +7,7 @@
  * harnais et leurs modèles ne sont jamais attendus. L’accord et le dossier se vérifient au premier message (`store.ts`).
  */
 import { Archive, Bot, ExternalLink } from "lucide-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { type Action, Alert, EmptyState, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -20,20 +20,40 @@ import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
 import { ConversationList, useWorkspaceGit } from "./ConversationList";
-import { type Autonomy, useInstalledProviders } from "./harness";
+import { type Autonomy, type Provider, useInstalledProviders } from "./harness";
 import type { ConversationHeader } from "./model";
 import { useModuleRule } from "./moduleModel";
 import { usePageChoice } from "./pageChoices";
 import { ownedBy, pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
-import { declaredModel, pageAgentModelOf, sameModel } from "./pageModel";
+import { declaredModel, type ModuleRule, pageAgentModelOf, sameModel } from "./pageModel";
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
-import { bindAgentQuestions, useAgents } from "./store";
+import { type AgentDefaults, bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
 
 const reportLoad = (error: unknown) => {
   if (!useAgents.getState().loadError)
     notify({ title: messages().agent.conversationsNotLoaded, description: errorMessage(error), tone: "error" });
 };
+
+/** Modèle de la page agent ; une déclaration illisible du module se dit en repli (`fallback`). */
+function pageChoice(
+  decl: AgentPageDecl,
+  defaults: AgentDefaults,
+  pageModel: ModelChoice | null | undefined,
+  saved: ModelChoice | null | undefined,
+  rule: ModuleRule,
+  installed: Provider[] | null,
+) {
+  let declared: ModelChoice | null = null;
+  let wrong: string | undefined;
+  try {
+    declared = declaredModel(decl);
+  } catch (error) {
+    wrong = errorMessage(error);
+  }
+  const model = pageAgentModelOf(defaults, pageModel, saved, declared, rule, installed);
+  return wrong ? { ...model, fallback: wrong } : model;
+}
 
 /** Autonomie initiale : accord à chaque action, sauf mode « espace de travail ». Jamais l’autonomie totale. */
 function initialAutonomy(decl: AgentPageDecl): Autonomy {
@@ -56,7 +76,7 @@ function currentConversation(
 function useCurrent(reference: string) {
   const headers = useAgents((state) => state.headers);
   const chosen = useShell((state) => state.pageConversation[reference]);
-  const id = useMemo(() => currentConversation(headers, reference, chosen), [headers, reference, chosen]);
+  const id = currentConversation(headers, reference, chosen);
   const conversation = useAgents((state) => (id ? state.loaded[id] : undefined));
   return { headers, id, conversation };
 }
@@ -119,18 +139,8 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     };
   }, [reference, declaration, attempt, shown]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `installed` recalcule le choix quand un harnais répond.
-  const choice = useMemo(() => {
-    let declared: ModelChoice | null = null;
-    let wrong: string | undefined;
-    try {
-      declared = declaredModel(decl);
-    } catch (error) {
-      wrong = errorMessage(error);
-    }
-    const model = pageAgentModelOf(defaults, pageModel, saved, declared, rule);
-    return wrong ? { ...model, fallback: wrong } : model;
-  }, [defaults, pageModel, saved, decl, installed, rule]);
+  // Les harnais installés passent au calcul : le choix change quand un harnais répond.
+  const choice = pageChoice(decl, defaults, pageModel, saved, rule, installed);
 
   /** L’utilisateur choisit le dossier dans le sélecteur du système : c’est son accord, sous le nom qu’attend la page. */
   const grantFolder = async () => {
@@ -306,9 +316,9 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
   const showPageConversation = useShell((state) => state.showPageConversation);
   const archive = useArchiveConversation();
   const git = useWorkspaceGit(conversation);
-  const mine = useMemo(() => pageConversations(headers, page.reference), [headers, page.reference]);
+  const mine = pageConversations(headers, page.reference);
   const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
-  const shown = useMemo(() => mine.filter((header, index) => index < limit || header.id === id), [mine, id, limit]);
+  const shown = mine.filter((header, index) => index < limit || header.id === id);
   return (
     <ConversationList
       conversations={shown}

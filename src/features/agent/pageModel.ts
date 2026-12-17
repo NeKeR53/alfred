@@ -76,7 +76,8 @@ export interface ModuleRule {
  * Modèle d’une page agent : le choix de l’utilisateur pour cette page, sinon celui qu’il a réglé pour le module,
  * sinon celui que prévoit le module, sinon « Dans les pages ». Un harnais absent cède la place au suivant, avec
  * l’explication ; pour un module secret, un modèle public aussi. Tant que les harnais ne sont pas connus, le choix
- * est pris tel quel : rien n’attend leur réponse.
+ * est pris tel quel : rien n’attend leur réponse. `installed` : les harnais connus de l’écran qui affiche le choix,
+ * pour qu’il change avec eux ; ailleurs, ceux du moment.
  */
 export function pageAgentModelOf(
   defaults: AgentDefaults,
@@ -84,8 +85,8 @@ export function pageAgentModelOf(
   saved: ModelChoice | null | undefined,
   declared: ModelChoice | null | undefined,
   rule: ModuleRule = {},
+  installed: Provider[] | null = installedOf(useHarnesses.getState().probes),
 ): PageModel {
-  const installed = installedOf(useHarnesses.getState().probes);
   const t = messages().agent.pageModel;
   let absent: string | undefined;
   for (const [choice, reason] of [
