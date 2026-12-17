@@ -9,6 +9,7 @@ import { useVoice } from "./store";
  * Voix dans le composer de l’agent : un interrupteur qui active ou coupe la voix (et arrête la lecture en cours),
  * puis le micro. Un clic sur le micro ouvre la dictée (et coupe la lecture), un second la termine et remet la
  * transcription à `onTranscript` ; son raccourci fait comme le clic. Le micro est absent tant que la dictée n’est pas réglée ou qu’elle est bloquée (Réglages › Voix).
+ * L’état de la voix jamais lu (cœur en panne) : le micro reste, inactif, et son info-bulle dit la panne.
  */
 export function DictationButton({ onTranscript }: { onTranscript: (text: string) => void }) {
   const status = useVoice((state) => state.status);
@@ -19,6 +20,7 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   const finish = useVoice((state) => state.finishDictation);
   const stopReading = useVoice((state) => state.stopReading);
   const setEnabled = useVoice((state) => state.setEnabled);
+  const statusError = useVoice((state) => state.statusError);
   const t = useT().voice.button;
 
   useEffect(() => {
@@ -62,7 +64,15 @@ export function DictationButton({ onTranscript }: { onTranscript: (text: string)
   const keys = useShortcutKeys("dictation");
   const shortcut = keys ? { shortcut: keys } : {};
 
-  if (!status) return null;
+  // Jamais lu : une panne n’est pas une absence ; le micro dit pourquoi il ne s’ouvre pas.
+  if (!status)
+    return statusError ? (
+      <IconButton
+        icon={<Mic size={14} aria-hidden="true" />}
+        label={t.dictate}
+        disabledReason={t.statusNotRead(statusError)}
+      />
+    ) : null;
 
   // Pendant une lecture, l’interrupteur l’arrête ; sinon il active ou coupe la voix.
   const toggle = speaking ? (

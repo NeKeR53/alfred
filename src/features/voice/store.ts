@@ -38,6 +38,12 @@ interface VoiceState {
    */
   heardAt: number | null;
   speaking: boolean;
+  /**
+   * Dernière lecture de l’état en échec : le message du cœur. `status` garde la dernière valeur connue ; la panne se
+   * montre près du micro et dans Réglages › Voix, jamais comme une voix absente.
+   */
+  statusError?: string;
+  /** Relit l’état ; en échec, garde la dernière valeur connue (rendue) et pose `statusError`. */
   refresh: () => Promise<VoiceStatus | undefined>;
   /** Ouvre le micro pour la page Agent (coupe la lecture en cours). */
   startDictation: () => Promise<boolean>;
@@ -114,10 +120,11 @@ export const useVoice = create<VoiceState>((set, get) => ({
   async refresh() {
     try {
       const status = await getVoiceStatus();
-      set({ status });
+      set({ status, statusError: undefined });
       return status;
-    } catch {
-      return undefined;
+    } catch (error) {
+      set({ statusError: message(error) });
+      return get().status;
     }
   },
 
@@ -175,7 +182,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
     if (previous) set({ status: { ...previous, enabled } });
     if (!enabled) set({ dictation: "idle", partial: "", speaking: false });
     try {
-      set({ status: await setVoiceEnabled(enabled) });
+      set({ status: await setVoiceEnabled(enabled), statusError: undefined });
     } catch (error) {
       set({ status: previous });
       notify({ title: messages().voice.errors.notChanged, description: message(error), tone: "error" });
@@ -188,7 +195,7 @@ export const useVoice = create<VoiceState>((set, get) => ({
     // Bloquer la dictée ferme le micro : Rust l’a déjà fermé, l’interface suit.
     if (preferences.dictation === false) set({ dictation: "idle", partial: "", level: 0 });
     try {
-      set({ status: await setVoicePreferences(preferences) });
+      set({ status: await setVoicePreferences(preferences), statusError: undefined });
     } catch (error) {
       set({ status: previous });
       notify({ title: messages().voice.errors.notChanged, description: message(error), tone: "error" });

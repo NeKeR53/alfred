@@ -50,6 +50,8 @@ export function useVoiceSections(): SettingsSection[] {
   const [config, setConfig] = useLastKnown<VoiceConfig | undefined>("reglages/voix", undefined);
   // L’état de la voix n’a qu’une source : `status` du store, que ses actions tiennent à jour (refonte, 2.6).
   const status = useVoice((state) => state.status);
+  // État de la voix non relu : les valeurs déjà lues restent, la panne se dit en tête de la rubrique.
+  const statusError = useVoice((state) => state.statusError);
   const [voices, setVoices] = useLastKnown<SystemVoice[]>("reglages/voix-systeme", []);
   const [loadError, setLoadError] = useState<string>();
   const read = useVoice((state) => state.read);
@@ -237,6 +239,23 @@ export function useVoiceSections(): SettingsSection[] {
   };
 
   return [
+    // En tête de la rubrique, au-dessus des réglages qu’il concerne.
+    ...(statusError
+      ? [
+          {
+            id: "status-error",
+            content: (
+              <Alert
+                tone="danger"
+                title={v.statusNotRead}
+                action={{ label: t.common.retry, onPress: () => void useVoice.getState().refresh() }}
+              >
+                {statusError}
+              </Alert>
+            ),
+          },
+        ]
+      : []),
     {
       id: "voice",
       title: v.sections.voice,
@@ -281,7 +300,7 @@ export function useVoiceSections(): SettingsSection[] {
           <Alert tone="info">{v.dictationBlocked}</Alert>
         ) : status?.listenError ? (
           <Alert tone="warning">{status.listenError}</Alert>
-        ) : status ? (
+        ) : status && !statusError ? (
           <Alert tone="info">{v.dictationReady}</Alert>
         ) : undefined,
     },

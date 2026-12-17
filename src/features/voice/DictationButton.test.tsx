@@ -38,7 +38,7 @@ beforeEach(() => {
   enabled = true;
   pauseSendMs = 0;
   useNotifications.getState().clear();
-  useVoice.setState({ status: undefined, dictation: "idle", partial: "", speaking: false });
+  useVoice.setState({ status: undefined, statusError: undefined, dictation: "idle", partial: "", speaking: false });
   vi.mocked(onNativeEvent).mockReturnValue(() => undefined);
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     if (command === "voice.status") return status();
@@ -146,4 +146,32 @@ it("Cmd+Maj+D ne fait rien quand la voix est coupée", async () => {
   await screen.findByRole("button", { name: "Activer la voix" });
   expect(press().defaultPrevented).toBe(false);
   expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("voice.listen.start");
+});
+
+it("un état de la voix jamais lu : le micro reste, inactif, et dit la panne", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "voice.status") throw new Error("Le cœur ne répond pas.");
+    throw new Error(`Commande inattendue : ${command}`);
+  });
+  render(<DictationButton onTranscript={() => undefined} />);
+  const mic = await screen.findByRole("button", { name: "Dicter un message" });
+  expect(mic).toHaveAttribute("aria-disabled", "true");
+  expect(mic).toHaveAccessibleDescription("État de la voix non lu : Le cœur ne répond pas.");
+  expect(useVoice.getState().statusError).toBe("Le cœur ne répond pas.");
+  await userEvent.setup().click(mic);
+  expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("voice.listen.start", expect.anything());
+  expect(useVoice.getState().dictation).toBe("idle");
+});
+
+it("une relecture en échec garde le dernier état connu : le micro reste utilisable", async () => {
+  useVoice.setState({ status: { ...status(), dictation: true, readNotifications: false }, statusError: undefined });
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "voice.status") throw new Error("Le cœur ne répond pas.");
+    throw new Error(`Commande inattendue : ${command}`);
+  });
+  render(<DictationButton onTranscript={() => undefined} />);
+  await waitFor(() => expect(useVoice.getState().statusError).toBe("Le cœur ne répond pas."));
+  expect(useVoice.getState().status?.enabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Dicter un message" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Couper la voix" })).toBeVisible();
 });

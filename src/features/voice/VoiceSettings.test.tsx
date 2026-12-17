@@ -98,3 +98,28 @@ it("garde la dictée de l’état quand on change un autre réglage", async () =
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0]).toMatchObject({ language: "en", dictation: false, readNotifications: true, pauseSendMs: 2000 });
 });
+
+it("un état de la voix non relu garde les valeurs déjà lues et dit la panne en tête, avec « Réessayer »", async () => {
+  const user = userEvent.setup();
+  useVoice.setState({
+    status: { ...status(), dictation: false, readNotifications: false, pauseSendMs: 0 },
+    statusError: undefined,
+  });
+  const answered = vi.mocked(invoke).getMockImplementation();
+  let down = true;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "voice.status" && down) throw new Error("Le cœur ne répond pas.");
+    return answered?.(command, args);
+  });
+  render();
+  expect(await screen.findByText("État de la voix non lu")).toBeVisible();
+  expect(screen.getByText("Le cœur ne répond pas.")).toBeVisible();
+  // La dernière valeur connue reste : la dictée bloquée l’est toujours.
+  expect(useVoice.getState().status?.dictation).toBe(false);
+  expect(screen.getByText("La dictée est bloquée : aucun micro ne s’ouvre.")).toBeVisible();
+
+  down = false;
+  await user.click(screen.getByRole("button", { name: "Réessayer" }));
+  await waitFor(() => expect(screen.queryByText("État de la voix non lu")).not.toBeInTheDocument());
+  expect(useVoice.getState().statusError).toBeUndefined();
+});

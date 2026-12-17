@@ -22,6 +22,7 @@ export const voice: typeof reference = {
   systemVoicesFailed: "The system voices could not be read",
   notSaved: "The voice setting was not saved",
   unavailable: "Voice settings unavailable",
+  statusNotRead: "Voice status not read",
   loading: (title: string) => `Loading: ${title}`,
   cloneVoice: "Voice to clone",
   cloneVoiceDescription: "A WAV recording a few seconds long.",
@@ -80,6 +81,7 @@ export const voice: typeof reference = {
     transcribing: "Transcribing",
     finish: "End dictation and send",
     dictate: "Dictate a message",
+    statusNotRead: (reason: string) => `Voice status not read: ${reason}`,
   },
   errors: {
     dictation: "Dictation not possible",

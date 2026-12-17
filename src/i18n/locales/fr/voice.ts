@@ -21,6 +21,7 @@ export const voice = {
   systemVoicesFailed: "Les voix du système n’ont pas pu être lues",
   notSaved: "Le réglage de la voix n’a pas été enregistré",
   unavailable: "Réglages de la voix indisponibles",
+  statusNotRead: "État de la voix non lu",
   loading: (title: string) => `Chargement : ${title}`,
   cloneVoice: "Voix à cloner",
   cloneVoiceDescription: "Un enregistrement WAV de quelques secondes.",
@@ -82,6 +83,7 @@ export const voice = {
     transcribing: "Transcription en cours",
     finish: "Terminer la dictée et envoyer",
     dictate: "Dicter un message",
+    statusNotRead: (reason: string) => `État de la voix non lu : ${reason}`,
   },
   errors: {
     dictation: "Dictée impossible",
