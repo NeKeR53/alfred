@@ -387,7 +387,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn binding_a_conversation_applies_the_module_agent_and_waits_for_consent() {
         let (state, _dir) = crate::clients::testing::test_state();
-        let menu = crate::space::PlaceTarget::Menu { label: "Large".into(), icon: None, color: None };
+        let menu = crate::space::PlaceTarget::Menu { label: "Large".into(), icon: None, color: None, hidden_by_default: false };
         let page = state.space().unwrap().place_page("Large", None, "", &menu, None).unwrap();
         let mut manifest = state.space().unwrap().module(&page.module).unwrap();
         manifest.agent = ModuleAgent {

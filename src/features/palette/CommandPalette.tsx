@@ -245,7 +245,12 @@ function OpenPalette() {
   const socle = useSocle();
 
   const shell = useShell.getState;
-  const sections = (snapshot?.sections ?? []).filter((section) => !section.hidden);
+  // Une page masquée du menu s’ouvre d’ici : après les autres, et dite « Hors menu ».
+  const allSections = snapshot?.sections ?? [];
+  const sections = [
+    ...allSections.filter((section) => !section.hidden),
+    ...allSections.filter((section) => section.hidden),
+  ];
   const settingsPages = (snapshot?.settingsPages ?? []).filter((page) => !page.hidden);
   const functions = (snapshot?.functions ?? []).filter((fn) => !fn.missing);
   const conversations = listedConversations(headers)
@@ -279,20 +284,18 @@ function OpenPalette() {
     ...sections.map((section) => ({
       id: `aller:section:${section.id}`,
       label: section.label,
-      description: t.palette.section,
+      description: section.hidden ? t.palette.offMenu : t.palette.section,
       icon: <SectionIcon section={section} size={16} />,
       onAction: () => shell().setView({ kind: "section", id: section.id }),
     })),
     ...sections.flatMap((section) =>
-      section.pages
-        .filter((page) => !page.hidden)
-        .map((page) => ({
-          id: `aller:page:${page.reference}`,
-          label: page.title,
-          description: section.label,
-          icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <SectionIcon section={section} size={16} />,
-          onAction: () => shell().openPage(page.reference),
-        })),
+      section.pages.map((page) => ({
+        id: `aller:page:${page.reference}`,
+        label: page.title,
+        description: section.hidden || page.hidden ? `${section.label} · ${t.palette.offMenu}` : section.label,
+        icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <SectionIcon section={section} size={16} />,
+        onAction: () => shell().openPage(page.reference),
+      })),
     ),
     ...buildSettingsTabs(t).map((tab) => ({
       id: `aller:réglages:${tab.id}`,

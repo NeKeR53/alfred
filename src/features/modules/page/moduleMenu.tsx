@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import type { Action } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
+import { canWriteTo } from "../../../shell/creatorAccess";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
@@ -29,9 +30,10 @@ type Opened =
   | { kind: "updateAll" }
   | { kind: "publishMany" };
 
-/** Ouvre la première section du menu d’un module. */
+/** Ouvre la première section d’un module : celle du menu, sinon celle qui en est masquée. */
 function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (() => void) | undefined {
-  const section = snapshot?.sections.find((candidate) => candidate.module === module && !candidate.hidden);
+  const own = snapshot?.sections.filter((candidate) => candidate.module === module) ?? [];
+  const section = own.find((candidate) => !candidate.hidden) ?? own[0];
   if (!section) return undefined;
   return () => useShell.getState().setView({ kind: "section", id: section.id });
 }
@@ -58,6 +60,9 @@ export function useModuleMenu(): ModuleMenu {
   const m = t.modules.installed;
   const updates = useModules((state) => state.updates);
   const marketplaces = useModules((state) => state.marketplaces);
+  const access = useShell((state) => state.creatorAccess);
+  // Publier ne se propose que là où l’on a le droit d’écrire.
+  const writable = (marketplaces ?? []).filter((marketplace) => canWriteTo(access, marketplace.id));
   const snapshot = useShell((state) => state.snapshot);
   const modules = snapshot?.modules ?? NO_MODULES;
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -220,7 +225,7 @@ export function useModuleMenu(): ModuleMenu {
       {opened?.kind === "publish" ? (
         <PublishDialog
           module={opened.module}
-          marketplaces={marketplaces ?? []}
+          marketplaces={writable}
           onManage={() => {
             close();
             openModules({ tab: "catalog" });
@@ -266,7 +271,7 @@ export function useModuleMenu(): ModuleMenu {
       {opened?.kind === "updateAll" ? <UpdateAllDialog onClose={close} onChanged={async () => undefined} /> : null}
       {opened?.kind === "publishMany" ? (
         <PublishManyDialog
-          marketplaces={marketplaces ?? []}
+          marketplaces={writable}
           onManage={() => {
             close();
             openModules({ tab: "catalog" });

@@ -36,6 +36,16 @@ export function isModuleHidden(snapshot: Snapshot, module: string): boolean {
   return Boolean(snapshot.layout?.overrides?.[moduleKey(module)]?.hidden);
 }
 
+/**
+ * L’onglet est-il masqué dans sa section ? Le masquage du module entier n’en est pas un : sa section, ouverte hors du
+ * menu, montre ses onglets.
+ */
+export function isTabHidden(snapshot: Snapshot | null | undefined, page: ResolvedPage): boolean {
+  if (!page.hidden || !snapshot || !isModuleHidden(snapshot, page.module)) return page.hidden;
+  const overrides = snapshot.layout?.overrides ?? {};
+  return [page.reference, baseReference(page.reference)].some((reference) => overrides[pageKey(reference)]?.hidden);
+}
+
 /** Copie modifiable du `layout` enregistré, avec toutes ses rubriques. */
 export function readLayout(snapshot: Snapshot): FullLayout {
   const layout: Layout = snapshot.layout ?? { sections: [] };
@@ -170,10 +180,27 @@ export function setSectionHidden(snapshot: Snapshot, id: string, hidden: boolean
   if (!section || section.hidden === hidden) return null;
   const text = messages().shell.layout;
   return {
-    layout: patchOverride(readLayout(snapshot), sectionKey(id), { hidden }),
+    layout: hidden
+      ? patchOverride(readLayout(snapshot), sectionKey(id), { hidden })
+      : showSectionLayout(snapshot, section),
     message: hidden ? text.sectionHide(section.label) : text.sectionShow(section.label),
     announce: hidden ? text.sectionHiddenAnnounce(section.label) : text.sectionShownAnnounce(section.label),
   };
+}
+
+/**
+ * Affiche cette section au menu, et elle seule : le masquage peut venir de son module ou de la section dont elle est la
+ * copie ; le lever ne fait pas revenir les autres, qui gardent alors le leur.
+ */
+function showSectionLayout(snapshot: Snapshot, section: ResolvedSection): FullLayout {
+  let layout = patchOverride(readLayout(snapshot), sectionKey(section.id), { hidden: false });
+  layout = patchOverride(layout, moduleKey(section.module), { hidden: false });
+  const copied = section.instanceOf;
+  if (copied && !findSection(snapshot, copied)) layout = patchOverride(layout, sectionKey(copied), { hidden: false });
+  for (const other of project(snapshot, layout).sections)
+    if (other.id !== section.id && !other.hidden && findSection(snapshot, other.id)?.hidden)
+      layout = patchOverride(layout, sectionKey(other.id), { hidden: true });
+  return layout;
 }
 
 export function setModuleHidden(snapshot: Snapshot, id: string, hidden: boolean): LayoutChange | null {
@@ -273,8 +300,12 @@ export function project(snapshot: Snapshot, layout: FullLayout): Snapshot {
   ];
   const sections: ResolvedSection[] = snapshot.sections.map((section) => {
     const override = overrideOf(sectionKey(section.id));
-    // La copie d’une section par instance hérite de ce que l’utilisateur a réglé pour la section déclarée.
-    const declared = section.instanceOf ? overrideOf(sectionKey(section.instanceOf)) : undefined;
+    // La copie d’une section par instance hérite de ce que l’utilisateur a réglé pour la section déclarée, sauf si
+    // celle-ci a sa propre entrée au menu : le réglage est alors celui de cette entrée.
+    const declared =
+      section.instanceOf && !findSection(snapshot, section.instanceOf)
+        ? overrideOf(sectionKey(section.instanceOf))
+        : undefined;
     return {
       ...section,
       label: override?.label ?? section.label,

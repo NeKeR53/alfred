@@ -4,7 +4,7 @@
  * valeur par défaut. Un cadre de page remonte ses combinaisons à la coquille (`frameShortcut`).
  */
 import { useEffect, useRef } from "react";
-import { matchesShortcut, type ShortcutKeys } from "socle-ui";
+import { formatShortcut, matchesShortcut, type ShortcutKeys, useSocle } from "socle-ui";
 import { create } from "zustand";
 import { messages } from "../i18n";
 import { invoke } from "../lib/native";
@@ -103,6 +103,13 @@ export function shortcutOf(id: ShortcutId, custom: Custom = useShortcuts.getStat
 }
 
 export const useShortcutKeys = (id: ShortcutId): string | null => useShortcuts((state) => shortcutOf(id, state.custom));
+
+/** Le raccourci tel qu’il se lit (« ⌘K », « Ctrl+K ») dans un texte ; le nom de l’action si l’utilisateur l’a retiré. */
+export function useShortcutLabel(id: ShortcutId): string {
+  const { messages: names } = useSocle();
+  const keys = useShortcutKeys(id);
+  return keys ? formatShortcut(keys, isMac(), names) : shortcutText(id).label;
+}
 
 /** L’action qui a déjà cette combinaison, autre que `id`. */
 export function shortcutOwner(keys: string, id: ShortcutId, custom: Custom): string | undefined {

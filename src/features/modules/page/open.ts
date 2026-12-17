@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
-import { useShell } from "../../../shell/store";
+import { isCreator, useShell } from "../../../shell/store";
 import { useModules } from "../store";
 
 /**
@@ -56,7 +56,7 @@ export function openModules(options: { tab?: ModulesTab; module?: string; entry?
   const shell = useShell.getState();
   // Les Réglages ont les Skills, les Marketplaces et la page d’usage de chaque module ; le reste est la création, sur la
   // page Création, que seul le profil créateur a. Pour l’utilisateur, un module s’ouvre sur sa page des Réglages.
-  const creator = shell.profile === "creator";
+  const creator = isCreator(shell);
   if ((tab === "catalog" || tab === "skills") && (shell.view.kind === "settings" || !creator)) {
     if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
     shell.setActiveTab(SETTINGS_SECTION, `plugins:${tab}`);

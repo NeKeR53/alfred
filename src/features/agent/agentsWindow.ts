@@ -260,6 +260,19 @@ const FORWARDED = new Set([
 
 let mirrored = false;
 
+/** Fenêtre secondaire : affiche une conversation dans la page Agent de la principale, ramenée devant. */
+let showInMain: ((id: string) => Promise<void>) | undefined;
+
+/**
+ * Affiche une conversation sur la page Agent de la fenêtre principale, la seule qui montre les vues des modules ;
+ * depuis la fenêtre principale, sans effet si elle y est déjà.
+ */
+export async function showOnAgentPage(id: string): Promise<void> {
+  if (showInMain) return showInMain(id);
+  const agents = useAgents.getState();
+  if (useShell.getState().view.kind !== "agent" || agents.activeId !== id) await agents.show(id);
+}
+
 /** Ramène la fenêtre principale au premier plan. */
 async function focusMain() {
   if (!inTauri) return;
@@ -336,6 +349,10 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
     return hello();
   };
 
+  showInMain = async (id) => {
+    await call("show", [id]);
+    await focusMain();
+  };
   forwardTurnWaits((id) => call("waitForTurn", [id]) as Promise<Turn>);
   forwardComposerDrafts({
     save: async (changed) => void (await call("saveDrafts", [changed])),
@@ -361,8 +378,7 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
     // Une fenêtre de page n’a pas de page Agent : la conversation s’y ouvre dans la principale, ramenée devant.
     show: async (id: string) => {
       if (!page) return useAgents.getState().open(id);
-      await call("show", [id]);
-      await focusMain();
+      await showInMain?.(id);
     },
     // Créée ici aussitôt (la page l’affiche sans attendre), et sous le même identifiant dans la principale.
     create: (options = {}) => {

@@ -213,6 +213,9 @@ export const setup = {
     almostReady: "Presque prêt",
     noPageAdded: (module: string) => `${module} n’a ajouté aucune page à votre menu.`,
     menuHere: "Voici votre menu, avec ses nouvelles pages :",
+    offMenuPages: (pages: string, keys: string) =>
+      `Hors du menu : ${pages}. À ouvrir avec ${keys} ; « Afficher dans le menu », dans le « … » de la page, l’y met.`,
+    offMenuHint: (keys: string) => `Hors du menu : s’ouvre avec ${keys}`,
     oneLeft: "Il reste un compte à choisir",
     leftBefore: "Pour ",
     leftAfter: ". Ces pages vous le rappelleront.",

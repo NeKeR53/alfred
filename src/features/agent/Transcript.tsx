@@ -25,6 +25,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { Activities, type Activity, hasActivityOutput } from "./Activities";
 import { restoreMessageDraft } from "./Composer";
+import { followViewLink } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
 import { activityImageOutput, loadConversationImage, referencedLocalImages } from "./lib/chatImages";
@@ -768,8 +769,9 @@ export function Transcript({
       loadImage: (reference: string) => loadConversationImage(cwd, reference),
       files: conversationFileActions(cwd),
       quote: onQuote,
+      openView: (href: string) => void followViewLink(conversationId, href),
     }),
-    [cwd, onQuote],
+    [cwd, onQuote, conversationId],
   );
   const working =
     lastTurn?.status === "running" && runtime.status !== "idle" ? workingLabel(lastTurn, runtime) : undefined;

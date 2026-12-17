@@ -3,6 +3,8 @@ import { messages } from "../i18n";
 import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { onCoreCatchUp } from "./coreLag";
+import { type CreatorAccess, creationBlocked } from "./creatorAccess";
+import { isTabHidden } from "./navigationLayout";
 import { notify } from "./notifications";
 import { isSecondaryWindow, pageWindowReference } from "./pageWindowMode";
 
@@ -87,6 +89,13 @@ const PROFILE_KEY = "shell.profile";
 export type Profile = "user" | "creator";
 const isProfile = (value: unknown): value is Profile => value === "user" || value === "creator";
 
+/**
+ * Le profil créateur est-il en vigueur ? Choisi, et sans refus des marketplaces. Pendant la première vérification, le
+ * profil choisi s’affiche déjà ; le cœur, lui, n’accorde rien avant la réponse.
+ */
+export const isCreator = (state: Pick<ShellState, "profile" | "creatorAccess">): boolean =>
+  state.profile === "creator" && state.creatorAccess?.allowed !== false;
+
 /** Ordre des conversations du menu. */
 export type AgentOrder = "created" | "activity";
 const isAgentOrder = (value: unknown): value is AgentOrder => value === "created" || value === "activity";
@@ -155,8 +164,10 @@ interface ShellState {
    * bouge quand une conversation répond) ou par activité récente. Gardé d’une fois à l’autre.
    */
   agentOrder: AgentOrder;
-  /** Profil (utilisateur ou créateur) ; `null` tant que la préférence n’est pas lue. */
+  /** Profil choisi (utilisateur ou créateur) ; `null` tant que la préférence n’est pas lue. Voir `isCreator`. */
   profile: Profile | null;
+  /** Droit de créer, demandé aux marketplaces ; `null` tant que le cœur n’a rien dit. */
+  creatorAccess: CreatorAccess | null;
   /** Espaces ouverts récemment, le plus récent d’abord (celui ouvert compris). */
   recentSpaces: RecentSpace[];
   /** Retire un espace de la liste des récents, sans rien supprimer sur le disque. */
@@ -192,6 +203,8 @@ interface ShellState {
   toggleSidebar: () => void;
   setAgentOrder: (order: AgentOrder) => void;
   setProfile: (profile: Profile) => void;
+  /** Redemande le droit de créer aux marketplaces. */
+  checkCreatorAccess: () => Promise<void>;
   /** `null` : suivre le thème du système. */
   setTheme: (theme: Theme | null) => void;
 }
@@ -269,6 +282,14 @@ function rereadSnapshot() {
   );
 }
 
+/** Ce que le cœur sait déjà du droit de créer, sans attendre le réseau ; la suite arrive par `creator:access`. */
+async function readCreatorAccess() {
+  const before = useShell.getState().creatorAccess;
+  const known = await invoke<CreatorAccess>("creator.access");
+  // Une annonce arrivée entre-temps est plus récente.
+  if (useShell.getState().creatorAccess === before) useShell.setState({ creatorAccess: known });
+}
+
 let stopListening: Array<() => void> = [];
 
 /** Tauri crée la fenêtre avant le `setup` qui enregistre l’état du cœur : un appel trop tôt est refusé ainsi. */
@@ -312,6 +333,7 @@ export const useShell = create<ShellState>((set, get) => ({
   sidebarCollapsed: false,
   agentOrder: "created",
   profile: null,
+  creatorAccess: null,
   recentSpaces: [],
   theme: systemTheme(),
   themeFollowsSystem: true,
@@ -355,6 +377,7 @@ export const useShell = create<ShellState>((set, get) => ({
         if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
       });
       listenToCore();
+      void readCreatorAccess().catch((error: unknown) => console.warn("Droit de créer non lu :", error));
       const request = snapshotRequest();
       // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir.
       const snapshot = isSecondaryWindow()
@@ -428,7 +451,7 @@ export const useShell = create<ShellState>((set, get) => ({
       if (view.kind !== "section" || state.activeTab[view.id]) return next;
       const first = state.snapshot?.sections
         .find((section) => section.id === view.id)
-        ?.pages.find((page) => !page.hidden);
+        ?.pages.find((page) => !isTabHidden(state.snapshot, page));
       return first ? { ...next, activeTab: { ...state.activeTab, [view.id]: first.reference } } : next;
     }),
   closeSettings: () => set((state) => (state.view.kind === "settings" ? { view: state.behind } : {})),
@@ -523,9 +546,22 @@ export const useShell = create<ShellState>((set, get) => ({
   },
 
   setProfile(profile) {
-    if (get().profile === profile) return;
+    const previous = get().profile;
+    if (previous === profile) return;
     set({ profile });
-    void keepPreference(PROFILE_KEY, profile, messages().shell.preferences.profileNotSaved);
+    // Le cœur refuse le profil créateur sans droit d’écrire dans un marketplace : le profil d’avant revient.
+    invoke("settings.set", { key: PROFILE_KEY, value: profile }).catch((error: unknown) => {
+      if (get().profile === profile) set({ profile: previous });
+      notify({
+        title: messages().shell.preferences.profileNotSaved,
+        description: error instanceof Error ? error.message : String(error),
+        tone: "error",
+      });
+    });
+  },
+
+  async checkCreatorAccess() {
+    set({ creatorAccess: await invoke<CreatorAccess>("creator.check") });
   },
 
   setTheme(theme) {
@@ -598,6 +634,7 @@ function listenToCore() {
     }
   };
   stopListening.push(onCoreCatchUp(caughtUp));
+  stopListening.push(onNativeEvent("creator:access", (access) => set({ creatorAccess: access as CreatorAccess })));
 }
 
 /** Place l’espace ouvert en tête des récents, avec son nom du moment. */
@@ -628,6 +665,19 @@ function updateRecents(change: (spaces: RecentSpace[]) => RecentSpace[]) {
     await keepPreference(RECENT_KEY, recentSpaces, messages().shell.preferences.recentNotSaved);
   });
 }
+
+// Le profil créateur n’est plus en vigueur (droit retiré, marketplaces injoignables) : la fenêtre principale dit pourquoi.
+if (typeof window !== "undefined" && !isSecondaryWindow())
+  useShell.subscribe((state, previous) => {
+    const withdrawn = (from: ShellState) => from.profile === "creator" && !isCreator(from);
+    if (!withdrawn(state) || withdrawn(previous)) return;
+    notify({
+      title: messages().settings.profile.backToUser,
+      description: creationBlocked(state.creatorAccess, messages()),
+      tone: "warning",
+      dedupeKey: "profil:droit",
+    });
+  });
 
 // La fenêtre principale garde le dernier espace affiché pour son prochain lancement.
 if (typeof window !== "undefined" && !isSecondaryWindow())

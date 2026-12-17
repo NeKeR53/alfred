@@ -139,6 +139,8 @@ export const agent: typeof reference = {
       `Message sent by an action of the “${title}” view (${view}), on behalf of the user.`,
     missing: (title: string) => `The “${title}” view is no longer in the workspace`,
     missingDescription: "The module that provided it was removed or no longer declares it.",
+    otherModule: "This conversation is linked to another module: it only opens that module’s views.",
+    unreadableLink: "The link is malformed. Ask Alfred to write it again.",
     module: "Module",
     noModule: "No module",
   },

@@ -53,7 +53,8 @@ export function PageWindow({
   const frame = useSectionFrame({
     title: found?.page.title ?? t.shell.page.notFound,
     sectionId: `fenêtre:${reference}`,
-    pages: found ? [found.page] : [],
+    // Masquée du menu ou non, la page est tout ce que montre sa fenêtre.
+    pages: found ? [{ ...found.page, hidden: false }] : [],
     waiting: found?.section?.waiting,
     detachable: false,
     renderAgentPanel,

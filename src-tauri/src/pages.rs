@@ -239,7 +239,7 @@ mod tests {
         let (state, _dir) = crate::clients::testing::test_state();
         let space = state.space().unwrap();
         space
-            .place_page("Notes", None, "", &crate::space::PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None }, None)
+            .place_page("Notes", None, "", &crate::space::PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let root = space.module_dir("notes");
         std::fs::write(
@@ -275,7 +275,7 @@ mod tests {
         let space = state.space().unwrap();
         for (module, title) in [("notes", "Notes"), ("banque", "Banque")] {
             space
-                .place_page("Liste", None, "", &crate::space::PlaceTarget::Menu { label: title.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &crate::space::PlaceTarget::Menu { label: title.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
             std::fs::write(space.module_dir(module).join("pages/liste.tsx"), "export default function Page() { return null; }").unwrap();
         }

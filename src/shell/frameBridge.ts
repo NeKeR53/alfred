@@ -23,7 +23,7 @@ import { isKnownPage } from "./badges";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
 import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from "./menuZones";
 import { answerMockup, MOCKUP_MODULE } from "./mockups";
-import { findPage } from "./navigationLayout";
+import { findPage, isTabHidden } from "./navigationLayout";
 import { type NotificationAction, notify } from "./notifications";
 import { cleanView, closeView, type OpenedView, openView, sectionOfPage, useOpenViews, viewKey } from "./openViews";
 import { openedPageMemory, rememberPageValue } from "./pageMemory";
@@ -296,7 +296,7 @@ function lastFixedTab(section: string): string | undefined {
   const snapshot = useShell.getState().snapshot;
   if (section.startsWith("fenêtre:")) return section.slice("fenêtre:".length);
   const pages = snapshot?.sections.find((candidate) => candidate.id === section)?.pages ?? [];
-  return pages.filter((page) => !page.hidden).at(-1)?.reference;
+  return pages.filter((page) => !isTabHidden(snapshot, page)).at(-1)?.reference;
 }
 
 /** Champs d’un appel de compte, communs à la requête, au téléchargement et au flux. */

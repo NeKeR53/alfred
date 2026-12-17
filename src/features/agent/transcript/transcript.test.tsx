@@ -649,6 +649,23 @@ describe("relevé", () => {
 });
 
 describe("activités", () => {
+  it("un lien de vue d’une réponse ouvre son élément à droite de la conversation, sans appel au cœur", async () => {
+    const content =
+      'Vos présentations :\n\n- [Bilan T4](<vue:presentations/apercu#bilan {"fichier":"f_1"}>)\n- [Plan (v2)](<vue:presentations/apercu#plan {"fichier":"f_2","titre":"Plan (v2)"}>)';
+    const shown = conversation([turn("t1", { items: [{ kind: "message", id: "m", content }] })]);
+    useAgents.setState({ loaded: { c1: shown }, activeId: "c1" });
+    render(<Transcript conversation={shown} runtime={idle} />);
+    expect(screen.queryByText(/vue:/)).toBeNull();
+    native.invoke.mockClear();
+    fireEvent.click(await screen.findByText("Plan (v2)"));
+    await waitFor(() =>
+      expect(useAgents.getState().loaded.c1?.views).toMatchObject([
+        { key: "plan", view: "presentations/apercu", title: "Plan (v2)", data: { fichier: "f_2", titre: "Plan (v2)" } },
+      ]),
+    );
+    expect(native.invoke.mock.calls.filter(([command]) => /view|agentModules|files\./.test(command))).toEqual([]);
+  });
+
   it("rend cliquables les fichiers lus ou modifiés et les titres « Read {chemin} »", () => {
     const open = vi.fn();
     render(

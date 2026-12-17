@@ -65,7 +65,7 @@ import {
   useMenuZones,
 } from "./menuZones";
 import { useNavigationEditor } from "./navigationEditing";
-import { findPage, SETTINGS_SECTION } from "./navigationLayout";
+import { findPage, isTabHidden, SETTINGS_SECTION } from "./navigationLayout";
 import { notify } from "./notifications";
 import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "./openViews";
 import { PageFrame } from "./PageFrame";
@@ -297,7 +297,9 @@ export function useSectionFrame({
   const snapshot = useShell((state) => state.snapshot);
   const counts = useBadges((state) => state.counts);
   const setActiveTab = useShell((state) => state.setActiveTab);
-  const visible = useMemo(() => pages.filter((page) => !page.hidden), [pages]);
+  const visible = useMemo(() => pages.filter((page) => !isTabHidden(snapshot, page)), [pages, snapshot]);
+  // Page masquée ouverte autrement que par le menu (Ctrl+K, lien) : un onglet fermable, le temps de la lire.
+  const offMenu = pages.find((page) => page.reference === activeTab && !visible.includes(page));
   const fixed: TabItem[] = [
     ...builtIn.map((tab) => ({ id: tab.id, label: tab.label })),
     ...visible.map((page) => ({
@@ -312,10 +314,11 @@ export function useSectionFrame({
   );
   const views: TabItem[] = [
     ...fixed,
+    ...(offMenu ? [{ id: offMenu.reference, label: offMenu.title, closable: fixed.length > 0 }] : []),
     ...opened.map((view) => ({ id: viewKey(view), label: view.label, closable: true })),
   ];
   const openedView = opened.find((view) => viewKey(view) === activeViewKey);
-  const fixedId = fixed.some((tab) => tab.id === activeTab) ? activeTab : fixed[0]?.id;
+  const fixedId = offMenu || fixed.some((tab) => tab.id === activeTab) ? activeTab : fixed[0]?.id;
   const activeId = openedView ? viewKey(openedView) : fixedId;
   // L’onglet affiché par défaut est retenu : réordonner ou déplacer les onglets ne change pas la page ouverte.
   useEffect(() => {
@@ -325,7 +328,7 @@ export function useSectionFrame({
   const page = openedView
     ? (pages.find((candidate) => candidate.reference === openedView.page) ??
       (snapshot ? findPage(snapshot, openedView.page)?.page : undefined))
-    : visible.find((candidate) => candidate.reference === activeId);
+    : (offMenu ?? visible.find((candidate) => candidate.reference === activeId));
   const frameView = openedView ? { ...openedView, section: sectionId } : null;
   // Un panneau de détail (l’usage par défaut) n’existe que si un élément est choisi (publié par la page) ou ouvert dans
   // un onglet : sinon, ni colonne ni bouton, pas de « Sélectionnez… » dans un panneau vide. Un panneau d’un autre usage
@@ -414,6 +417,10 @@ export function useSectionFrame({
       else setActiveTab(sectionId, id);
     },
     onViewClose: (id) => {
+      if (id === offMenu?.reference) {
+        if (fixed[0]) setActiveTab(sectionId, fixed[0].id);
+        return;
+      }
       closeView(sectionId, id, fixed.at(-1)?.id);
     },
     actions: (
@@ -701,13 +708,15 @@ export function AppShell({
   useEffect(() => startBadges(), []);
   useEffect(() => startMenuZones(), []);
   useEffect(() => startOpenViews(), []);
+  // Toutes les sections s’ouvrent ; le menu ne montre que celles qui n’en sont pas masquées.
+  const allSections = snapshot?.sections ?? [];
   const sections = useMemo(() => (snapshot?.sections ?? []).filter((section) => !section.hidden), [snapshot]);
   const activityTab = useActivityView((state) => state.tab);
   // Les éléments en échec, sur l’entrée Activité ; un échec de partage notifie même page fermée.
   const activityAttention = useActivityAttention();
 
   const hueOf = useMemo(() => sectionHues(sections), [sections]);
-  const current = view.kind === "section" ? sections.find((section) => section.id === view.id) : undefined;
+  const current = view.kind === "section" ? allSections.find((section) => section.id === view.id) : undefined;
   const wanted: View = view.kind === "section" && !current ? { kind: "agent" } : view;
   // Sans agent installé, la page Agent n’existe pas : la première section s’affiche à sa place.
   const fallback = sections[0];
@@ -718,7 +727,7 @@ export function AppShell({
   const effective: View =
     asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
   const shownSection =
-    effective.kind === "section" ? sections.find((section) => section.id === effective.id) : undefined;
+    effective.kind === "section" ? allSections.find((section) => section.id === effective.id) : undefined;
 
   const frame = useSectionFrame({
     title: shownSection?.label ?? t.shell.agent,
@@ -773,7 +782,7 @@ export function AppShell({
       // La page de l’entrée (ou celle de la section) s’ouvre avec l’entrée, dans la section du menu qui la montre.
       openZoneEntry(zone, entry);
       const target = entryTarget(zone, entry);
-      const section = sections.find((candidate) => candidate.pages.some((page) => page.reference === target));
+      const section = allSections.find((candidate) => candidate.pages.some((page) => page.reference === target));
       if (section) setView({ kind: "section", id: section.id });
       return;
     }
@@ -784,7 +793,7 @@ export function AppShell({
       openZoneEntry(zonePage, entry);
       // La page de l’entrée s’ouvre dans sa section.
       const target = entryTarget(zonePage, entry);
-      const section = sections.find((candidate) => candidate.pages.some((page) => page.reference === target));
+      const section = allSections.find((candidate) => candidate.pages.some((page) => page.reference === target));
       if (section) setView({ kind: "section", id: section.id });
     }
   };

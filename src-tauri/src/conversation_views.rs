@@ -7,6 +7,7 @@
 //! Un module déclare aussi des **vues de conversation** : des pages placées `{ "kind": "conversation" }`, jamais dans
 //! le menu. L’agent en ouvre une à droite de la conversation (`alfred view open module/vue --data '{…}'`) ; le cœur
 //! vérifie la vue et passe la demande à l’interface (`agent:view`), qui l’enregistre avec la conversation et l’affiche.
+//! Un lien `vue:module/vue` dans un message l’ouvre aussi, au clic de l’utilisateur, sans passer par le cœur.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,8 @@ pub const MAX_DATA: usize = 100_000;
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longueur d’une clé d’élément (`--key`).
 const MAX_KEY: usize = 200;
+/// Longueur d’un lien de vue rendu à l’agent, qu’il recopie dans son message ; au-delà, pas de lien.
+const MAX_LINK: usize = 2_000;
 
 /// Vues de conversation de l’espace, ou d’un seul module : `module/vue`, titre, description.
 pub fn views(space: &Space, only: Option<&str>) -> Vec<Value> {
@@ -71,6 +74,32 @@ fn key_of(args: &Value) -> AppResult<Option<String>> {
     Ok(key)
 }
 
+/// Lien Markdown vers un élément (`[Bilan](<vue:module/vue#clé {données}>)`), que l’agent recopie dans son message : un
+/// clic ouvre l’onglet, même fermé entre-temps. Lu par `src/features/agent/lib/viewLinks.ts`.
+fn markdown_link(reference: &str, key: &str, title: &str, data: &Value) -> Option<String> {
+    let mut label = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    for mark in ['\\', '[', ']', '*', '_', '`'] {
+        label = label.replace(mark, &format!("\\{mark}"));
+    }
+    let mut target = format!("vue:{reference}");
+    if key != reference {
+        target.push('#');
+        for character in key.chars() {
+            match character {
+                '%' | '{' | '<' | '>' => target.push_str(&format!("%{:02X}", character as u32)),
+                character if character.is_control() => target.push_str(&format!("%{:02X}", character as u32)),
+                character => target.push(character),
+            }
+        }
+    }
+    if !data.is_null() {
+        // `<` et `>` ferment la cible Markdown : écrits en échappement JSON, la donnée reste la même.
+        target.push_str(&format!(" {}", data.to_string().replace('<', "\\u003c").replace('>', "\\u003e")));
+    }
+    let link = format!("[{label}](<{target}>)");
+    (link.len() <= MAX_LINK).then_some(link)
+}
+
 /// `alfred view list|open|close`.
 pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     let action: String = arg(args, "action")?;
@@ -106,16 +135,23 @@ pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: 
             let title = opt_arg::<String>(args, "title")?.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
             // L’élément montré : un onglet par clé. Sans clé, la vue elle-même ; rouvrir la même clé met l’onglet à jour.
             let key = key_of(args)?.unwrap_or_else(|| reference.clone());
+            let title = title.unwrap_or(declared);
+            let link = markdown_link(&reference, &key, &title, &data);
             let payload = json!({
                 "action": "open",
                 "conversation": conversation,
                 "key": key,
                 "view": reference,
-                "title": title.unwrap_or(declared),
+                "title": title,
                 "data": data,
             });
             state.ask_ui("agent:view", payload, UI_TIMEOUT).await?;
-            Ok(json!({ "shown": reference, "key": key, "next": "La vue est ouverte à droite, dans son onglet : dis à l’utilisateur ce qu’elle montre." }))
+            let mut shown = json!({ "shown": reference, "key": key, "next": "La vue est ouverte à droite, dans son onglet : dis à l’utilisateur ce qu’elle montre." });
+            if let Some(link) = link {
+                shown["link"] = json!(link);
+                shown["next"] = json!("La vue est ouverte à droite, dans son onglet : dis à l’utilisateur ce qu’elle montre, en nommant l’élément par `link`, recopié tel quel : il la rouvre d’un clic.");
+            }
+            Ok(shown)
         }
         "close" => {
             // Avec une clé, son onglet seul ; sans clé, tous les onglets de la conversation.
@@ -129,6 +165,9 @@ pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: 
         other => Err(AppError::new(format!("Action inconnue : « {other} » (list, open ou close)."))),
     }
 }
+
+/// Consigne des liens de vue, la même pour toute conversation liée à un module qui a des vues.
+const LINKS: &str = "Dans tes messages, chaque élément qu’une vue sait montrer (un document créé, une ligne d’une liste) est un lien vers elle : `[Bilan T4](<vue:module/vue#clé {\"champ\":\"valeur\"}>)`, avec la clé et les données que prendrait `alfred view open`. Un clic l’ouvre à droite ; n’ouvre pas toi-même chaque élément d’une liste.";
 
 /// Consignes d’une conversation liée à un module : le skill du module s’il en a un, ses fonctions et ses vues.
 fn instructions(space: &Space, module: &str) -> AppResult<String> {
@@ -157,7 +196,7 @@ fn instructions(space: &Space, module: &str) -> AppResult<String> {
         String::new()
     } else {
         format!(
-            "\n\nVues du module, à ouvrir à droite de la conversation dès qu’il y a quelque chose à montrer (et à rouvrir pour la mettre à jour) : `alfred view open <vue> --data '{{…}}'`.\n{}",
+            "\n\nVues du module, à ouvrir à droite de la conversation dès qu’il y a quelque chose à montrer (et à rouvrir pour la mettre à jour) : `alfred view open <vue> --data '{{…}}'`.\n{}\n\n{LINKS}",
             shown.join("\n")
         )
     };
@@ -219,7 +258,7 @@ mod tests {
     fn module_with_view(state: &Arc<AppState>) -> String {
         let space = state.space().unwrap();
         let page = space
-            .place_page("Présentations", None, "", &PlaceTarget::Menu { label: "Présentations".into(), icon: None, color: None }, None)
+            .place_page("Présentations", None, "", &PlaceTarget::Menu { label: "Présentations".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let view = space.place_page("Aperçu", None, "La présentation en cours.", &PlaceTarget::Conversation, Some(&page.module)).unwrap();
         assert!(view.reference.ends_with("/apercu"), "{}", view.reference);
@@ -275,6 +314,7 @@ mod tests {
         let instructions = bound["instructions"].as_str().unwrap();
         assert!(instructions.contains("alfred view open"), "{instructions}");
         assert!(instructions.contains(&format!("{module}/apercu")), "{instructions}");
+        assert!(instructions.contains("(<vue:module/vue#clé "), "{instructions}");
         let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
         assert_eq!(scope.module, module);
         assert!(!scope.only);
@@ -305,9 +345,10 @@ mod tests {
         agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "data": r#"{"fichier":"f_1","diapositive":2}"# }))
             .await
             .unwrap();
-        agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "data": { "fichier": "f_1" }, "title": "Bilan T4" }))
+        let opened = agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "data": { "fichier": "f_1" }, "title": "Bilan T4" }))
             .await
             .unwrap();
+        assert_eq!(opened["link"], json!(format!(r#"[Bilan T4](<vue:{reference} {{"fichier":"f_1"}}>)"#)));
         // Un deuxième élément de la même vue : sa clé lui donne son propre onglet.
         agent_tool(&state, "c1", &json!({ "action": "open", "view": reference, "key": " devis-2 ", "data": { "fichier": "f_2" } }))
             .await
@@ -350,6 +391,22 @@ mod tests {
         assert!(refused.message.contains("liée au module « autre »"), "{}", refused.message);
         let listed = agent_tool(&state, "c1", &json!({ "action": "list" })).await.unwrap();
         assert_eq!(listed["views"], json!([]), "{listed}");
+    }
+
+    #[test]
+    fn an_opened_view_gives_the_link_that_reopens_it() {
+        let data = json!({ "fichier": "f_1" });
+        assert_eq!(
+            markdown_link("presentations/apercu", "bilan-t4", "Bilan [T4]", &data).unwrap(),
+            r#"[Bilan \[T4\]](<vue:presentations/apercu#bilan-t4 {"fichier":"f_1"}>)"#
+        );
+        // Sans clé propre ni données : la vue seule.
+        assert_eq!(markdown_link("a/b", "a/b", "Aperçu", &Value::Null).unwrap(), "[Aperçu](<vue:a/b>)");
+        assert_eq!(
+            markdown_link("a/b", "100% {x}", "X", &json!({ "t": "<b>" })).unwrap(),
+            r#"[X](<vue:a/b#100%25 %7Bx} {"t":"\u003cb\u003e"}>)"#
+        );
+        assert!(markdown_link("a/b", "a/b", "X", &json!({ "t": "x".repeat(MAX_LINK) })).is_none(), "trop long à recopier");
     }
 
     #[test]

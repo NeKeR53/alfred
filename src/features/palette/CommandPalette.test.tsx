@@ -107,6 +107,22 @@ describe("palette de commandes", () => {
     expect(usePalette.getState().open).toBe(false);
   });
 
+  it("propose une page masquée du menu, dite « Hors menu », et l’ouvre", async () => {
+    const user = userEvent.setup();
+    const base = snapshot();
+    const [section] = base.sections;
+    if (section) section.hidden = true;
+    useShell.setState({ snapshot: base });
+    render(<CommandPalette />);
+    open();
+    await user.type(search(), "taches");
+    const option = await screen.findByRole("option", { name: /Tâches/ });
+    expect(option).toHaveTextContent("Suivi · Hors menu");
+    await user.click(option);
+    expect(useShell.getState().view).toEqual({ kind: "section", id: "suivi/principal" });
+    expect(useShell.getState().activeTab["suivi/principal"]).toBe("suivi/taches");
+  });
+
   it("propose les pages des Réglages et masque les fonctions non écrites", async () => {
     const user = userEvent.setup();
     render(<CommandPalette />);

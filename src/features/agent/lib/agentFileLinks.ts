@@ -1,3 +1,5 @@
+import { hideUnfinishedViewLink, VIEW_LINK, viewHref } from "./viewLinks";
+
 /** Les chemins affichés dans une conversation restent limités à des références de fichiers. */
 export function isAgentFileReference(value: string): boolean {
   const text = value.trim();
@@ -73,8 +75,11 @@ const filePattern =
   /(?<![\p{L}\p{N}_:/~])(?:[A-Za-z]:[\\/]|~?\/|\.{1,2}\/)?(?:[\p{L}\p{N}_@+.-]+[\\/])*[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.(?:md|txt|tsx?|jsx?|css|html?|json|ya?ml|toml|rs|py|java|kt|cs|go|sh|ps1|sql|xml|csv|pdf|png|jpe?g|svg|lock)(?::\d+(?::\d+)?)?/giu;
 
 /** Lien Markdown ou image, code inline, lien automatique `<…>`, adresse web : laissés tels quels, sauf leur cible. */
-const protectedPart =
-  /(!?)\[((?:[^\]\\\n]|\\.)*)\]\(\s*(<[^>\n]*>|[^\s)]*)((?:\s+"[^"]*")?\s*)\)|(`+)([^`][\s\S]*?)\5(?!`)|<[^>\n]+>|\b(?:https?:\/\/|mailto:|www\.)\S+/g;
+const markdownPart =
+  /(!?)\[((?:[^\]\\\n]|\\.)*)\]\(\s*(<[^>\n]*>|[^\s)]*)((?:\s+"[^"]*")?\s*)\)|(?<ticks>`+)([^`][\s\S]*?)\k<ticks>(?!`)|<[^>\n]+>|\b(?:https?:\/\/|mailto:|www\.)\S+/g;
+
+/** Les liens de vue d’abord : leur cible peut contenir des espaces et des parenthèses. */
+const protectedPart = new RegExp(`${VIEW_LINK.source}|${markdownPart.source}`, "g");
 
 const escapeLabel = (text: string) => text.replace(/[\\`*_[\]<>]/g, (character) => `\\${character}`);
 
@@ -82,35 +87,38 @@ function linkPlainText(text: string): string {
   return text.replace(filePattern, (match) => `[${escapeLabel(match)}](${fileLink(match)})`);
 }
 
-function linkSegment(text: string): string {
+function linkSegment(text: string, views: boolean): string {
   let result = "";
   let offset = 0;
   for (const match of text.matchAll(protectedPart)) {
     result += linkPlainText(text.slice(offset, match.index));
     offset = match.index + match[0].length;
-    const [whole, bang, label, target, title, ticks, code] = match;
-    if (target !== undefined && !bang) {
+    const [whole, viewLabel, bracketed, bare, bang, label, target, title, ticks, code] = match;
+    const view = bracketed ?? bare;
+    if (view !== undefined) result += views ? `[${viewLabel}](${viewHref(viewLabel, view)})` : viewLabel;
+    else if (target !== undefined && !bang) {
       const destination = target.replace(/^<|>$/g, "").trim();
       result += isAgentFileReference(destination) ? `[${label}](${fileLink(destination)}${title})` : whole;
     } else if (ticks && code !== undefined && isAgentFileReference(code.trim())) {
       result += `[${whole}](${fileLink(code.trim())})`;
     } else result += whole;
   }
-  return result + linkPlainText(text.slice(offset));
+  return result + linkPlainText(hideUnfinishedViewLink(text.slice(offset)));
 }
 
 /**
  * Relie les noms de fichiers écrits en texte ou en code inline, et les liens Markdown qui visent un fichier, sans
- * modifier les blocs de code ni les autres liens. Le lien posé se lit avec `fileFromLink`.
+ * modifier les blocs de code ni les autres liens. Le lien posé se lit avec `fileFromLink`. Un lien de vue devient un
+ * lien lu par `viewFromLink` ; sans `views` (rien ne peut l’ouvrir ici), il se réduit à son libellé.
  */
-export function linkAgentFiles(markdown: string): string {
+export function linkAgentFiles(markdown: string, { views = false }: { views?: boolean } = {}): string {
   const fence = /^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n\1?\2[`~]*[ \t]*(?=\n|$)|$)/gm;
   let result = "";
   let offset = 0;
   for (const match of markdown.matchAll(fence)) {
-    result += linkSegment(markdown.slice(offset, match.index));
+    result += linkSegment(markdown.slice(offset, match.index), views);
     result += match[0];
     offset = match.index + match[0].length;
   }
-  return result + linkSegment(markdown.slice(offset));
+  return result + linkSegment(markdown.slice(offset), views);
 }

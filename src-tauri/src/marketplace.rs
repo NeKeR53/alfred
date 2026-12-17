@@ -114,6 +114,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if !COMMANDS.contains(&command) {
         return None;
     }
+    let outcome = serve(state, command, args).await;
+    // Le droit de créer dépend de ces dépôts : il suit leur liste et leur rafraîchissement.
+    crate::creator_access::follow(state, command, args);
+    Some(outcome)
+}
+
+async fn serve(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
     let (state, command, args) = (state.clone(), command.to_string(), args.clone());
     let reach = reach(&command, &args);
     // Une lecture n’attend pas derrière un rafraîchissement réseau en cours.
@@ -133,7 +140,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         }
     })
     .await;
-    Some(outcome.unwrap_or_else(|_| Err(AppError::new("L’opération sur les marketplaces a été interrompue."))))
+    outcome.unwrap_or_else(|_| Err(AppError::new("L’opération sur les marketplaces a été interrompue.")))
 }
 
 /// Rend les clones à la fin d’une opération, même interrompue par une panique.
@@ -244,6 +251,11 @@ fn load(state: &AppState) -> AppResult<Vec<Marketplace>> {
         Some(value) => serde_json::from_value(value)
             .map_err(|error| AppError::new(format!("La liste des marketplaces est illisible : {error}"))),
     }
+}
+
+/// Identifiant et adresse de chaque marketplace branché.
+pub(crate) fn addresses(state: &AppState) -> AppResult<Vec<(String, String)>> {
+    Ok(load(state)?.into_iter().map(|marketplace| (marketplace.id, marketplace.url)).collect())
 }
 
 fn save(state: &AppState, marketplaces: &[Marketplace]) -> AppResult<()> {
@@ -616,7 +628,8 @@ fn run_remote(
     }
 }
 
-/// Adresse visée : celle d’un `git clone … -- <adresse> <dossier>`, sinon celle du distant `origin` du dépôt.
+/// Adresse visée : celle d’un `git clone … -- <adresse> <dossier>` ou d’un `git push … -- <adresse> <réf>`,
+/// sinon celle du distant `origin` du dépôt.
 fn remote_url(dir: &Path, args: &[&str]) -> Option<String> {
     // Les réglages `-c clé=valeur` placés devant la commande ne la changent pas.
     let mut args = args;
@@ -626,6 +639,11 @@ fn remote_url(dir: &Path, args: &[&str]) -> Option<String> {
     if args.first() == Some(&"clone") {
         let after = args.iter().position(|arg| *arg == "--").map_or(1, |at| at + 1);
         return args.get(after).map(|url| url.to_string());
+    }
+    if args.first() == Some(&"push") {
+        if let Some(at) = args.iter().position(|arg| *arg == "--") {
+            return args.get(at + 1).map(|url| url.to_string());
+        }
     }
     plain_git(dir, &["config", "--get", "remote.origin.url"])
 }
@@ -3486,7 +3504,7 @@ mod tests {
     /// Module local « suivi » avec une page et une fonction, comme l’agent l’aurait écrit.
     fn author_module(space: &Space) {
         let page = space
-            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None }, None)
+            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         fs::write(&page.file, PAGE).unwrap();
         let mut manifest = space.module("suivi").unwrap();
@@ -4145,7 +4163,7 @@ httpd.serve_forever()
         let (author, author_space) = desk(root.path(), "auteur");
         for label in ["CRM", "Devis"] {
             let page = author_space
-                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
             fs::write(&page.file, PAGE).unwrap();
         }
@@ -4225,7 +4243,7 @@ httpd.serve_forever()
         let remote = bare_remote(root.path());
         let (author, author_space) = desk(root.path(), "auteur");
         let page = author_space
-            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None }, None)
+            .place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         fs::write(&page.file, PAGE).unwrap();
         git::commit_all(&author_space.root, "CRM").unwrap();
@@ -4329,7 +4347,7 @@ httpd.serve_forever()
         let (author, author_space) = desk(root.path(), "auteur");
         for label in ["CRM", "Devis"] {
             let page = author_space
-                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None)
+                .place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None)
                 .unwrap();
             fs::write(&page.file, PAGE).unwrap();
         }

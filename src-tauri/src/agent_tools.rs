@@ -245,10 +245,15 @@ fn write_lock() -> &'static tokio::sync::Mutex<()> {
 /// au journal. C’est le chemin commun de la CLI `alfred` (`agent_cli.rs`).
 pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arguments: &Value) -> AppResult<Value> {
     let started = std::time::Instant::now();
+    // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
+    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await;
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
     // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
     let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
-    let mut outcome = call_tool(state, conversation, name, arguments).await;
+    let mut outcome = match allowed {
+        Ok(()) => call_tool(state, conversation, name, arguments).await,
+        Err(refused) => Err(refused),
+    };
     if let (Ok(report), "check") = (&mut outcome, name) {
         compact_check(report);
     }
@@ -487,7 +492,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             { "type": "object", "required": ["kind", "label"], "properties": {
                 "kind": { "const": "menu" }, "label": { "type": "string", "description": "Nom de la nouvelle entrée du menu de gauche." },
                 "icon": { "type": "string", "description": "Nom d’icône Lucide, minuscules et tirets (ex. list-checks)." },
-                "color": { "enum": ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] } } },
+                "color": { "enum": ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] },
+                "hiddenByDefault": { "type": "boolean", "description": "true : la page n’est pas dans le menu à l’installation ; elle s’ouvre par Ctrl+K, la fiche du module ou `shell.navigate`, et l’utilisateur l’affiche s’il la veut. Pour une page d’appoint, ou quand l’utilisateur la veut hors du menu ; jamais de toi-même pour la page qu’il vient de demander." } } },
             { "type": "object", "required": ["kind", "section"], "properties": {
                 "kind": { "const": "tab" }, "section": { "type": "string", "description": "Section existante, « module/section »." } } },
             { "type": "object", "required": ["kind", "page", "role"], "properties": {
@@ -838,7 +844,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "set_visibility",
-            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages → Modules ou Réglages → Ordre du menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
+            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par Ctrl+K (« Hors menu »), la fiche du module et `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages → Modules ou Réglages → Ordre du menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
             json!({
                 "target": { "type": "string", "description": "« module:<module> », « section:<module>/<section> » ou « page:<module>/<page> » ; ajouter « @<instance> » pour la copie d’une section par instance (« section:jira/principal@acme »)." },
                 "hidden": { "type": "boolean", "description": "true pour masquer, false pour réafficher." },
@@ -1029,7 +1035,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "view",
-            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre un onglet du panneau et lui passe `data`, gardées avec la conversation ; `key` nomme l’élément montré, par défaut la vue : rouvrir la même clé met son onglet à jour, une autre clé ajoute un onglet), `close` (l’onglet de `key`, ou tous). Dis à l’utilisateur ce que montre la vue quand tu l’ouvres.",
+            "Vues : `alfred guide vue`. Vue d’un module à droite de cette conversation (aperçu d’un document en cours, tableau de suivi) : `list` (vues disponibles), `open <module/vue>` (ouvre un onglet du panneau et lui passe `data`, gardées avec la conversation ; `key` nomme l’élément montré, par défaut la vue : rouvrir la même clé met son onglet à jour, une autre clé ajoute un onglet), `close` (l’onglet de `key`, ou tous). Dis à l’utilisateur ce que montre la vue quand tu l’ouvres. Dans tes messages, nomme chaque élément qu’une vue sait montrer par un lien, `[Bilan T4](<vue:module/vue#clé {\"champ\":\"valeur\"}>)` (mêmes clé et données ; `open` rend le sien dans `link`) : un clic l’ouvre à droite.",
             json!({
                 "action": { "enum": ["list", "open", "close"] },
                 "view": { "type": "string", "description": "`open` : vue, « module/vue » (voir `list`)." },
@@ -1623,6 +1629,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let shared = crate::states::agent_overview(&space);
             view["states"] = shared["states"].clone();
             view["entities"] = shared["entities"].clone();
+            if let Some(notice) = crate::creator_access::notice(state) {
+                view["creation"] = json!({ "allowed": false, "reason": notice });
+            }
             Ok(view)
         }
         "place_page" => {
@@ -1655,6 +1664,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 label: title.clone(),
                 icon: icon.clone(),
                 color: None,
+                hidden_by_default: false,
             });
             let agent = match opt_arg::<Value>(args, "agent")? {
                 Some(agent) if matches!(target, PlaceTarget::Menu { .. } | PlaceTarget::Tab { .. }) => {
@@ -2776,7 +2786,7 @@ mod tests {
         let (state, _dir) = crate::clients::testing::test_state();
         let space = state.space().unwrap();
         let page = space
-            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None }, None)
+            .place_page("Tableau", None, "", &PlaceTarget::Menu { label: "Suivi".into(), icon: None, color: None, hidden_by_default: false }, None)
             .unwrap();
         let mut installed = space.module(&page.module).unwrap();
         installed.origin = Some(crate::space::Origin { marketplace: "git@exemple:mp.git".into(), version: "1.0.0".into(), ..Default::default() });
@@ -2894,7 +2904,7 @@ mod tests {
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
         space
-            .place_page("Tickets", None, "", &PlaceTarget::Menu { label: "Jira".into(), icon: Some("list-checks".into()), color: None }, None)
+            .place_page("Tickets", None, "", &PlaceTarget::Menu { label: "Jira".into(), icon: Some("list-checks".into()), color: None, hidden_by_default: false }, None)
             .unwrap();
         let module = space.module("jira").unwrap();
         let section = format!("jira/{}", module.sections[0].id);
@@ -3000,7 +3010,7 @@ mod tests {
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
-        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Outils".into(), icon: None, color: None }, None).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Outils".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
 
         let declared = call(&state, "declare_function", json!({
             "module": "outils", "id": "saluer", "description": "Salue quelqu’un.", "runtime": "bash", "tool": true,
@@ -3148,7 +3158,7 @@ mod tests {
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
         for label in ["CRM", "Devis"] {
-            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None }, None).unwrap();
+            space.place_page("Liste", None, "", &PlaceTarget::Menu { label: label.into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         }
         let mut devis = space.module("devis").unwrap();
         devis.requires = vec![crate::space::Requirement { module: "crm".into(), min_version: None }];
@@ -3176,7 +3186,7 @@ mod tests {
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space.clone()));
-        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None }, None).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "CRM".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
         crate::git::commit_all(&space.root, "Module").unwrap();
 
         let listed = call(&state, "user_pages", json!({ "action": "list" })).await.unwrap();

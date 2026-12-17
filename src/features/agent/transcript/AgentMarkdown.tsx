@@ -7,25 +7,27 @@ import { followLink } from "../files";
 import { fileFromLink, linkAgentFiles } from "../lib/agentFileLinks";
 import { chatImageUrl, isLocalImageReference } from "../lib/chatImages";
 import { markdownUrl } from "../lib/markdown";
+import { isViewLink } from "../lib/viewLinks";
 import { LoadedImage } from "./LoadedImage";
 import { useConversationResources } from "./resources";
 
 /**
  * Texte d’un message de la conversation, repris de `MarkdownText` de OneApp : chemins de fichiers cliquables, schémas
- * Mermaid, images `data:`, `https` et images locales de l’espace, agrandissables. Seuls les liens web, de courriel et
- * de fichier s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
+ * Mermaid, images `data:`, `https` et images locales de l’espace, agrandissables. Seuls les liens web, de courriel, de
+ * fichier et de vue (`vue:module/vue`) s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
  */
 export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: string; cwd: string }) {
   const t = useT();
-  const { loadImage } = useConversationResources();
+  const { loadImage, openView } = useConversationResources();
   const onLinkPress = useCallback(
     (href: string) => {
+      if (openView && isViewLink(href)) return openView(href);
       const file = fileFromLink(href);
       if (file) return void followLink(file, cwd);
       const url = markdownUrl(href);
       if (url) void followLink(url, cwd);
     },
-    [cwd],
+    [cwd, openView],
   );
   const renderImage = useCallback(
     (src: string, alt: string) => {
@@ -41,7 +43,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
     },
     [loadImage, t],
   );
-  const linked = useMemo(() => linkAgentFiles(text), [text]);
+  const linked = useMemo(() => linkAgentFiles(text, { views: openView !== undefined }), [text, openView]);
   return (
     <Markdown headingLevel={3} onLinkPress={onLinkPress} renderCode={mermaidRenderer} renderImage={renderImage}>
       {linked}

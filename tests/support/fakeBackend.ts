@@ -18,6 +18,7 @@ import type {
   ResolvedSection,
   Snapshot,
 } from "../../src/lib/types";
+import type { CreatorAccess } from "../../src/shell/creatorAccess";
 
 type Json = Record<string, unknown>;
 type Placement = { kind: "tab"; section: string } | { kind: "panel"; page: string } | { kind: "settings" };
@@ -127,6 +128,8 @@ export class FakeBackend {
     dictation: true,
     readNotifications: false,
   };
+  /** Droit de créer (`creator_access.rs`) : acquis, sauf dans les tests qui le retirent. */
+  creatorAccess: CreatorAccess = { allowed: true, reason: null, marketplaces: {} };
   readonly conversations = new Map<string, Json>();
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
   journal: Json[] = [];
@@ -524,7 +527,11 @@ export class FakeBackend {
     "settings.get": (args) => this.settings.get(String(args.key)) ?? null,
     "settings.getMany": (args) =>
       Object.fromEntries((args.keys as string[]).map((key) => [key, this.settings.get(key) ?? null])),
+    "creator.access": () => clone(this.creatorAccess),
+    "creator.check": () => clone(this.creatorAccess),
     "settings.set": (args) => {
+      if (args.key === "shell.profile" && args.value === "creator" && this.creatorAccess.allowed === false)
+        throw new Error("Créer des modules est bloqué.");
       this.settings.set(String(args.key), args.value);
       return null;
     },

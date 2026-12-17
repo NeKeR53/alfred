@@ -5,7 +5,7 @@ Quand : « supprime la page… », « enlève l’onglet… ». Seulement à la 
 
 1. Trouve sa référence « module/page » (dans le message, sinon `alfred space_overview` une fois).
 2. `alfred delete_page <module/page>`. Un module resté sans page ni fonction disparaît avec son dossier, tables comprises : préviens l’utilisateur avant, en une phrase, si c’est le cas.
-3. Masquer sans supprimer : `alfred set_visibility "page:<module>/<page>" true` (l’utilisateur la retrouve dans Réglages → Ordre du menu).
+3. Masquer sans supprimer : `alfred set_visibility "page:<module>/<page>" true` (elle reste ouvrable par Ctrl+K, « Hors menu » ; l’utilisateur la remet au menu par son « … » ou Réglages → Ordre du menu).
 
 ## Exemple complet
 
