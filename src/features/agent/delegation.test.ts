@@ -27,7 +27,8 @@ vi.mock("./store", () => ({
   waitForTurn: mocks.waitForTurn,
 }));
 
-import { RELAUNCH_MESSAGE, RESUME_MESSAGE, RETURN_CONTRACT, runReadyTasks } from "./delegation";
+import { useNotifications } from "../../shell/notifications";
+import { RELAUNCH_MESSAGE, RESUME_MESSAGE, RETURN_CONTRACT, runReadyTasks, stopDelegates } from "./delegation";
 import { listModels } from "./harness";
 import { INTERFACE_ID } from "./harness/native";
 import { modelChoiceLabel } from "./panel/agentPreferences";
@@ -305,5 +306,26 @@ describe("la coordinatrice pilote ses délégués", () => {
     claims([[{ id: "t1", coordinator: "coord", conversation: "d1", launch: "archive" }]]);
     await runReadyTasks();
     expect(mocks.agents.archive).toHaveBeenCalledWith("d1");
+  });
+});
+
+describe("arrêt des délégués d’une coordinatrice", () => {
+  it("arrête chaque délégué que Rust rend encore au travail", async () => {
+    mocks.invoke.mockImplementation(async (command: string) => (command === "agents.tasks.stop" ? ["d1", "d2"] : null));
+    await stopDelegates("coord");
+    expect(mocks.agents.cancel.mock.calls).toEqual([["d1"], ["d2"]]);
+  });
+
+  it("dit qu’un arrêt refusé laisse les délégués au travail, au lieu de le taire", async () => {
+    useNotifications.setState({ items: [], toasts: [] });
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "agents.tasks.stop") throw new Error("Base indisponible");
+      return null;
+    });
+    await stopDelegates("coord");
+    expect(mocks.agents.cancel).not.toHaveBeenCalled();
+    expect(useNotifications.getState().items).toContainEqual(
+      expect.objectContaining({ title: "Délégués non arrêtés", description: "Base indisponible", tone: "error" }),
+    );
   });
 });

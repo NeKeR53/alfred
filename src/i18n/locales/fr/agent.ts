@@ -285,6 +285,7 @@ export const agent = {
   },
   list: {
     taskNotStopped: "Tâche non arrêtée",
+    delegatesNotStopped: "Délégués non arrêtés",
     toHandle: (count: number) => `${count} à traiter`,
     changes: "Modifications",
     details: "Détails de la conversation",

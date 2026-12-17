@@ -287,6 +287,7 @@ export const agent: typeof reference = {
   },
   list: {
     taskNotStopped: "Aufgabe nicht angehalten",
+    delegatesNotStopped: "Delegierte nicht angehalten",
     toHandle: (count: number) => `${count} zu erledigen`,
     changes: "Änderungen",
     details: "Details der Unterhaltung",

@@ -25,9 +25,12 @@
  * tâche arrêtée est ignoré par Rust : la coordinatrice n’est pas relancée.
  */
 
+import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { extractJson } from "../../lib/jsonSchema";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { notify } from "../../shell/notifications";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
 import { lastAssistantText, type Turn } from "./model";
@@ -335,7 +338,14 @@ export async function setCoordinator(
 
 /** La coordinatrice est arrêtée ou archivée : ses tâches non finies sont annulées et ses délégués arrêtés. */
 export async function stopDelegates(coordinatorId: string) {
-  const running = await invoke<string[] | null>("agents.tasks.stop", { coordinator: coordinatorId }).catch(() => null);
+  let running: string[] | null;
+  try {
+    running = await invoke<string[] | null>("agents.tasks.stop", { coordinator: coordinatorId });
+  } catch (error) {
+    // Un arrêt refusé ne passe pas pour « aucun délégué » : ils tournent encore, l’utilisateur le sait.
+    notify({ title: messages().agent.list.delegatesNotStopped, description: errorMessage(error), tone: "error" });
+    return;
+  }
   for (const conversation of running ?? [])
     await useAgents
       .getState()
