@@ -55,7 +55,7 @@ pub fn overview(state: &Arc<AppState>) -> AppResult<Value> {
                 .collect();
             let share = share_of(state, &space, module);
             let mut row = entry(module, setup.as_ref(), update.as_ref(), published, share);
-            row["skill"] = crate::skill_modules::overview_of(&space, manifest);
+            row["skill"] = crate::skill_modules::overview_of(manifest);
             // Les autres skills que l’agent de ses pages peut suivre (`skills` de module.json), pour la vue Création.
             row["skills"] = json!(manifest.skills);
             row

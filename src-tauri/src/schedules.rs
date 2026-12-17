@@ -539,41 +539,6 @@ fn set_enabled(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(Value::Null)
 }
 
-/// Change le rythme d’une planification pour ce poste, sans toucher à `module.json` : un module importé ou figé se
-/// règle aussi. Sans déclencheur (`everyMinutes`, `everySeconds` et `at` absents) : retour au rythme du module.
-fn set_cadence(state: &AppState, args: &Value) -> AppResult<Value> {
-    let space = state.space()?;
-    let schedule: String = arg(args, "schedule")?;
-    let (_, declaration) = declared(&space, &schedule)?;
-    let cadence = Cadence {
-        every_minutes: opt_arg(args, "everyMinutes")?,
-        every_seconds: opt_arg(args, "everySeconds")?,
-        at: opt_arg(args, "at")?,
-    };
-    let key = space_key(&space);
-    let db = lock_db(state)?;
-    let declared_cadence = Cadence {
-        every_minutes: declaration.every_minutes,
-        every_seconds: declaration.every_seconds,
-        at: declaration.at.clone(),
-    };
-    if cadence == Cadence::default() || cadence == declared_cadence {
-        db.execute("DELETE FROM schedule_cadence WHERE space = ?1 AND schedule = ?2", params![key, schedule])?;
-    } else {
-        Trigger::of(&effective(&declaration, Some(&cadence)))?;
-        db.execute(
-            "INSERT INTO schedule_cadence (space, schedule, every_minutes, every_seconds, at) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (space, schedule) DO UPDATE SET every_minutes = excluded.every_minutes, every_seconds = excluded.every_seconds, at = excluded.at",
-            params![key, schedule, cadence.every_minutes, cadence.every_seconds, cadence.at],
-        )?;
-    }
-    drop(db);
-    // Un prochain passage demandé par la fonction suivait l’ancien rythme.
-    set_requested(&key, &schedule, None);
-    state.emit("schedules:changed", Value::Null);
-    Ok(Value::Null)
-}
-
 async fn run_now(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let schedule: String = arg(args, "schedule")?;
@@ -595,7 +560,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             Err(error) => Err(error),
         },
         "schedules.setEnabled" => set_enabled(state, args),
-        "schedules.setCadence" => set_cadence(state, args),
         "schedules.runNow" => run_now(state, args).await,
         "schedules.declare" => declare(state, args),
         "schedules.remove" => remove(state, args),
@@ -844,7 +808,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_user_changes_the_cadence_without_touching_the_module() {
+    async fn a_cadence_kept_for_this_computer_is_followed_without_touching_the_module() {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
@@ -864,19 +828,20 @@ mod tests {
             .unwrap();
         state.set_space(Some(space.clone()));
         let calls = fake_ui(&state, Arc::new(std::sync::atomic::AtomicBool::new(false)));
-        let set = |args: Value| {
-            let state = state.clone();
-            async move { handle(&state, "schedules.setCadence", &args).await.unwrap() }
+        // Rythme choisi avant le retrait de `schedules.setCadence` : gardé dans la base d’Alfred, il est toujours suivi.
+        let set = |every_minutes: Option<i64>, at: Option<&str>| {
+            lock_db(&state)
+                .unwrap()
+                .execute(
+                    "INSERT INTO schedule_cadence (space, schedule, every_minutes, every_seconds, at) VALUES (?1, 'factures/relance', ?2, NULL, ?3)
+                     ON CONFLICT (space, schedule) DO UPDATE SET every_minutes = excluded.every_minutes, every_seconds = NULL, at = excluded.at",
+                    params![space_key(&space), every_minutes, at],
+                )
+                .unwrap();
         };
 
-        // Refusés : un rythme invalide, deux déclencheurs, une planification inconnue.
-        assert!(set(json!({ "schedule": "factures/relance", "everyMinutes": 0 })).await.is_err());
-        assert!(set(json!({ "schedule": "factures/relance", "everySeconds": 2 })).await.is_err());
-        assert!(set(json!({ "schedule": "factures/relance", "everyMinutes": 5, "at": "08:00" })).await.is_err());
-        assert!(set(json!({ "schedule": "factures/inconnue", "everyMinutes": 5 })).await.is_err());
-
         // Toutes les heures au lieu de tous les quarts d’heure : module.json ne change pas.
-        set(json!({ "schedule": "factures/relance", "everyMinutes": 60 })).await.unwrap();
+        set(Some(60), None);
         assert_eq!(space.module("factures").unwrap().schedules[0].every_minutes, Some(15));
         let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
         assert_eq!(listed[0]["everyMinutes"], 60);
@@ -892,20 +857,10 @@ mod tests {
         assert_eq!(calls.lock().unwrap().len(), 2);
 
         // Une heure fixe remplace l’intervalle.
-        set(json!({ "schedule": "factures/relance", "at": "07:30" })).await.unwrap();
+        set(None, Some("07:30"));
         let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
         assert_eq!(listed[0]["at"], "07:30");
         assert_eq!(listed[0]["everyMinutes"], Value::Null);
-
-        // Sans déclencheur, ou avec celui du module : retour au rythme du module.
-        set(json!({ "schedule": "factures/relance" })).await.unwrap();
-        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
-        assert_eq!(listed[0]["everyMinutes"], 15);
-        assert_eq!(listed[0]["declared"], Value::Null);
-        set(json!({ "schedule": "factures/relance", "everyMinutes": 30 })).await.unwrap();
-        set(json!({ "schedule": "factures/relance", "everyMinutes": 15 })).await.unwrap();
-        let listed = handle(&state, "schedules.list", &Value::Null).await.unwrap().unwrap();
-        assert_eq!(listed[0]["declared"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]

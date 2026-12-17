@@ -1197,18 +1197,25 @@ fn agent_outcome(answer: AppResult<Value>, conversation: &str, max_minutes: u32)
     }
 }
 
+/// Un passage dans une conversation existante : la conversation visée, la page dont elle est l’agent s’il y en a
+/// une, et ce que dit l’automatisation.
+struct ExistingTurn<'a> {
+    target: &'a str,
+    page: Option<&'a AgentPage>,
+    instruction: &'a str,
+    max_minutes: u32,
+    event: Value,
+}
+
 /// Action agentique dans une conversation existante : le message s’y ajoute, et attend son tour si l’agent
 /// travaille. Le périmètre A-15 n’est posé que pendant le tour de l’automatisation (`automations.agentScope`).
 async fn run_agent_in(
     state: &Arc<AppState>,
     space: &Space,
     automation: &Automation,
-    target: &str,
-    page: Option<&AgentPage>,
-    instruction: &str,
-    max_minutes: u32,
-    event: Value,
+    turn: ExistingTurn<'_>,
 ) -> (AppResult<Value>, Option<String>) {
+    let ExistingTurn { target, page, instruction, max_minutes, event } = turn;
     let (title, problem) = conversation_problem(state, space, target, page);
     if let Some(problem) = problem {
         return (Err(AppError::new(format!("Passage impossible : {problem}."))), Some(target.to_string()));
@@ -1330,7 +1337,8 @@ pub async fn run(
             (crate::functions::call(state, function, input_for(&context, input, None), "automatisation").await, None)
         }
         Action::Agent { instruction, max_minutes, conversation: Some(target), page } => {
-            run_agent_in(state, &opened, automation, target, page.as_ref(), instruction, *max_minutes, event).await
+            let turn = ExistingTurn { target, page: page.as_ref(), instruction, max_minutes: *max_minutes, event };
+            run_agent_in(state, &opened, automation, turn).await
         }
         Action::Agent { instruction, max_minutes, conversation: None, page: Some(page) } => {
             run_page_agent(state, &opened, automation, page, instruction, *max_minutes, event).await

@@ -680,13 +680,13 @@ pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
 #[cfg(test)]
 pub fn overview(space: &Space, module: &str) -> Value {
     match space.module(module) {
-        Ok(manifest) => overview_of(space, &manifest),
+        Ok(manifest) => overview_of(&manifest),
         Err(_) => Value::Null,
     }
 }
 
 /// `overview`, avec le manifeste déjà lu.
-pub fn overview_of(_space: &Space, manifest: &ModuleManifest) -> Value {
+pub fn overview_of(manifest: &ModuleManifest) -> Value {
     let Some(name) = manifest.skill.clone() else { return Value::Null };
     let problems = problems(manifest);
     let functions = skill_functions(manifest);

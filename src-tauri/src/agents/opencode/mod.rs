@@ -69,10 +69,11 @@ fn json_of(value: &impl serde::Serialize) -> Value {
 
 /// Réponse réussie, en JSON. Chaque version d’OpenCode ajoute des champs (`time.busy` en 2.4), que les types générés
 /// refusent : le corps reçu est alors lu tel quel, au lieu de passer pour un serveur muet. Un corps d’erreur en objet
-/// JSON est toujours lu comme une erreur : un objet refusé par les types vient donc d’une réponse réussie.
+/// JSON est toujours lu comme une erreur : un objet refusé par les types vient donc d’une réponse réussie. L’erreur
+/// du client généré pèse plus de 130 octets : elle est rendue dans une boîte.
 fn tolerant<T: serde::Serialize, E>(
     result: Result<progenitor_client::ResponseValue<T>, generated::Error<E>>,
-) -> Result<Value, generated::Error<E>> {
+) -> Result<Value, Box<generated::Error<E>>> {
     match result {
         Ok(response) => Ok(json_of(&response.into_inner())),
         Err(generated::Error::InvalidResponsePayload(bytes, error)) => match serde_json::from_slice::<Value>(&bytes) {
@@ -80,9 +81,9 @@ fn tolerant<T: serde::Serialize, E>(
                 log::debug!("réponse OpenCode hors des types du protocole, lue telle quelle : {error}");
                 Ok(value)
             }
-            _ => Err(generated::Error::InvalidResponsePayload(bytes, error)),
+            _ => Err(Box::new(generated::Error::InvalidResponsePayload(bytes, error))),
         },
-        Err(error) => Err(error),
+        Err(error) => Err(Box::new(error)),
     }
 }
 
@@ -472,7 +473,7 @@ impl OpenCode {
                 if started {
                     self.running.send_replace(false);
                 }
-                Err(api_error(error))
+                Err(api_error(*error))
             }
         }
     }
@@ -681,7 +682,7 @@ async fn open_session(
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
             let id: types::SessionId = typed(resumed)?;
-            let existing = tolerant(api.session_get(&id).await).map_err(api_error)?;
+            let existing = tolerant(api.session_get(&id).await).map_err(|error| api_error(*error))?;
             api.session_update(&id, &body(json!({ "permissions": rules }))?).await.map_err(api_error)?;
             if let Some(model) = &model_ref {
                 if existing["data"]["model"] != *model {
@@ -698,7 +699,7 @@ async fn open_session(
             if let Some(title) = options.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
                 create["title"] = Value::from(title);
             }
-            let created = tolerant(api.session_create(&body(create)?).await).map_err(api_error)?;
+            let created = tolerant(api.session_create(&body(create)?).await).map_err(|error| api_error(*error))?;
             created["data"]["id"].as_str().ok_or_else(unavailable)?.to_owned()
         }
     };
@@ -952,7 +953,7 @@ mod tests {
         let id: types::SessionId = typed("ses_1").unwrap();
         let result = generated::Client::new_with_client(&url, client).session_get(&id).await;
         server.abort();
-        tolerant(result).map_err(api_error)
+        tolerant(result).map_err(|error| api_error(*error))
     }
 
     #[tokio::test]
