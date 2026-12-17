@@ -38,7 +38,8 @@ interface Row {
   synced: string | null;
   state: "linked" | "unreachable";
   error: string | null;
-  items: string[];
+  /** Éléments proposés, chacun par son identifiant : deux modules peuvent porter le même nom (Atlassian). */
+  items: Array<{ id: string; title: string }>;
   /** Modules du marketplace pas encore dans l’espace : ils s’installent depuis sa fiche. */
   offers: CatalogEntry[];
   [key: string]: unknown;
@@ -129,12 +130,17 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
               synced: market.lastChecked,
               state: market.error ? "unreachable" : "linked",
               error: market.error ?? null,
-              items: (modules ?? []).map((entry) => entry.module.name || entry.module.id),
+              items: (modules ?? []).map((entry) => ({
+                id: entry.module.id,
+                title: entry.module.name || entry.module.id,
+              })),
               offers: (modules ?? []).filter((entry) => !entry.module.installed && !entry.module.own),
             };
           }),
           ...(skillMarkets ?? []).map((market): Row => {
-            const skills = market.plugins.flatMap((plugin) => plugin.skills);
+            const skills = market.plugins.flatMap((plugin) =>
+              plugin.skills.map((skill) => ({ id: `${plugin.name}/${skill}`, title: skill })),
+            );
             return {
               id: `skills:${market.name}`,
               name: market.name,
@@ -263,15 +269,15 @@ export function useCatalogTab(): { main: ReactNode; detail: ReactNode } {
       defaultCollapsed: row.offers.length === 0,
       content: shortList(
         t.modules.marketplaces.kinds[row.type],
-        row.items.map((item) => ({ id: item, title: item })),
+        row.items,
         row.offers.length
           ? (item) => {
-              const entry = row.offers.find((offer) => (offer.module.name || offer.module.id) === item.id);
+              const entry = row.offers.find((offer) => offer.module.id === item.id);
               return entry
                 ? [
                     {
                       id: "install",
-                      label: t.modules.creator.install(item.id),
+                      label: t.modules.creator.install(item.title),
                       icon: <Download {...icon} />,
                       disabledReason:
                         entry.module.blocked ??

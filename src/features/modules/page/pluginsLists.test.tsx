@@ -268,6 +268,25 @@ it("Marketplaces : un module disponible s’installe depuis la fiche de son mark
   expect(await screen.findByRole("dialog", { name: /Importer Bonjour/ })).toBeVisible();
 });
 
+it("Marketplaces : deux modules du même nom (Atlassian) s’affichent dans la fiche, chacun s’installe", async () => {
+  const user = userEvent.setup();
+  useModules.setState({
+    catalog: ["atlassian", "atls"].map((id) => ({
+      key: `equipe/${id}`,
+      marketplace: equipe as never,
+      module: { id, name: "Atlassian", version: "1.0.0" },
+    })) as never,
+  });
+  useModulesPage.setState({ tab: "catalog", catalog: "modules:equipe" });
+  show(useCatalogTab);
+  const sheet = screen.getByRole("complementary", { name: "Fiche" });
+  const offers = await within(sheet).findAllByRole("row", { name: /Atlassian/ });
+  expect(offers).toHaveLength(2);
+  await user.hover(offers[1]!);
+  await user.click(within(offers[1]!).getByRole("button", { name: "Installer Atlassian", hidden: true }));
+  expect(await screen.findByRole("dialog", { name: /Importer Atlassian/ })).toBeVisible();
+});
+
 it("Marketplaces : chaque marketplace donne son lien à partager", async () => {
   const user = userEvent.setup();
   useModulesPage.setState({ tab: "catalog" });
