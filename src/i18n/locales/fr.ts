@@ -19,6 +19,7 @@ import { memory } from "./fr/memory";
 import { modules } from "./fr/modules";
 import { navigationSettings } from "./fr/navigationSettings";
 import { performance } from "./fr/performance";
+import { pill } from "./fr/pill";
 import { roster } from "./fr/roster";
 import { rubrics } from "./fr/rubrics";
 import { schedules } from "./fr/schedules";
@@ -828,6 +829,7 @@ export const fr = {
   agentSettings,
   aiModels,
   memory,
+  pill,
   roster,
   voice,
   access,

@@ -14,21 +14,38 @@ vi.hoisted(() => {
 
 import { invoke } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
+import type { ShortcutStatus } from "../pill/api";
 import { renderSections } from "../space/sections.test-helper";
 import { type BackgroundSettings, useBackgroundSections } from "./BackgroundSettings";
 
 const KEEP = "Garder Alfred en arrière-plan quand je ferme la fenêtre";
 const LOGIN = "Ouvrir Alfred à l’ouverture de session";
 
+const PILL = /Changer le raccourci : Raccourci de la pastille/;
+
 let settings: BackgroundSettings;
 let calls: { command: string; args: unknown }[];
+let pill: ShortcutStatus;
+
+/** Le raccourci de la pastille, tel que le cœur le garde ; `undefined` pour une autre commande. */
+function pillCommand(command: string, args: unknown): ShortcutStatus | undefined {
+  if (command === "pill.shortcut.get") return pill;
+  if (command === "pill.shortcut.set") {
+    pill = { ...pill, shortcut: (args as { shortcut: string }).shortcut };
+    return pill;
+  }
+  return undefined;
+}
 
 beforeEach(() => {
   forgetLastKnown();
   calls = [];
   settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
+  pill = { shortcut: "Alt+Space", default: "Alt+Space", active: true, error: null };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
+    const shortcut = pillCommand(command, args);
+    if (shortcut) return shortcut;
     if (command === "background.settings") return settings;
     if (command === "background.set") {
       settings = { ...settings, ...(args as Partial<BackgroundSettings>) };
@@ -72,7 +89,9 @@ it("éteint l’arrière-plan tout de suite et l’enregistre", async () => {
 
 it("remet l’interrupteur quand le système refuse l’ouverture de session (SettingsPage le dit par un message)", async () => {
   let refused = 0;
-  vi.mocked(invoke).mockImplementation(async (command) => {
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const shortcut = pillCommand(command, args);
+    if (shortcut) return shortcut;
     if (command === "background.settings") return settings;
     if (command === "background.set") {
       refused += 1;
@@ -107,7 +126,9 @@ it("dit que l’ouverture de session n’a pas pu être lue, sans la montrer ét
 
 it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer", async () => {
   let fail = true;
-  vi.mocked(invoke).mockImplementation(async (command) => {
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const shortcut = pillCommand(command, args);
+    if (shortcut) return shortcut;
     if (command === "background.settings") {
       if (fail) throw new Error("cœur injoignable");
       return settings;
@@ -124,4 +145,61 @@ it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer"
   await user.click(screen.getByRole("button", { name: "Réessayer" }));
   await waitFor(() => expect(screen.getByRole("switch", { name: KEEP })).toBeEnabled());
   expect(screen.queryByText("Réglages de l’arrière-plan non lus")).not.toBeInTheDocument();
+});
+
+it("montre le raccourci de la pastille et en enregistre un autre, pris par le système tout de suite", async () => {
+  const user = userEvent.setup();
+  renderSections(useBackgroundSections);
+  const button = await screen.findByRole("button", { name: PILL });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(button).toHaveAccessibleName(/^(⌥SPACE|Alt\+Espace)/);
+  await user.click(button);
+  await user.keyboard("{Meta>}{Shift>}k{/Shift}{/Meta}");
+  await waitFor(() =>
+    expect(calls.filter((call) => call.command === "pill.shortcut.set").map((call) => call.args)).toEqual([
+      { shortcut: "Mod+Shift+K" },
+    ]),
+  );
+  // « Rétablir » remet Alt+Espace, que l’enregistreur de touches ne prend pas (il veut Mod ou Ctrl).
+  await user.click(await screen.findByRole("button", { name: /Rétablir/ }));
+  await waitFor(() =>
+    expect(calls.filter((call) => call.command === "pill.shortcut.set").at(-1)?.args).toEqual({
+      shortcut: "Alt+Space",
+    }),
+  );
+});
+
+it("dit pourquoi le raccourci de la pastille n’est pas actif, sans le cacher", async () => {
+  pill = {
+    shortcut: "Alt+Space",
+    default: "Alt+Space",
+    active: false,
+    error: "Le raccourci Alt+Space n’a pas pu être pris : une autre app l’utilise peut-être (déjà pris).",
+  };
+  renderSections(useBackgroundSections);
+  expect(await screen.findByText("Le raccourci n’est pas actif")).toBeInTheDocument();
+  expect(screen.getByText(/une autre app l’utilise peut-être/)).toBeInTheDocument();
+  // Il reste réglable : un autre raccourci peut être libre.
+  expect(screen.getByRole("button", { name: PILL })).toBeEnabled();
+});
+
+it("refuse un raccourci de la pastille déjà pris par une action de l’app", async () => {
+  const user = userEvent.setup();
+  renderSections(useBackgroundSections);
+  const button = await screen.findByRole("button", { name: PILL });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  // ⌘K (Ctrl+K hors macOS) ouvre la palette de commandes.
+  await user.keyboard("{Meta>}k{/Meta}");
+  expect(await screen.findByText(/Palette de commandes/)).toBeInTheDocument();
+  expect(calls.some((call) => call.command === "pill.shortcut.set")).toBe(false);
+});
+
+it("montre la section de la pastille tout de suite quand le cœur ne répond jamais, raccourci bloqué", () => {
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
+  const started = performance.now();
+  renderSections(useBackgroundSections);
+  expect(screen.getByRole("button", { name: PILL })).toBeDisabled();
+  expect(screen.getByText(/Parlez à Alfred sans ouvrir sa fenêtre/)).toBeInTheDocument();
+  expect(performance.now() - started).toBeLessThan(1000);
 });

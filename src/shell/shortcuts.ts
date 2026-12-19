@@ -111,8 +111,8 @@ export function useShortcutLabel(id: ShortcutId): string {
   return keys ? formatShortcut(keys, isMac(), names) : shortcutText(id).label;
 }
 
-/** L’action qui a déjà cette combinaison, autre que `id`. */
-export function shortcutOwner(keys: string, id: ShortcutId, custom: Custom): string | undefined {
+/** L’action qui a déjà cette combinaison, autre que `id` (`null` : toutes, pour un raccourci hors de cette liste). */
+export function shortcutOwner(keys: string, id: ShortcutId | null, custom: Custom): string | undefined {
   const other = SHORTCUT_IDS.find((known) => known !== id && shortcutOf(known, custom) === keys);
   return other ? shortcutText(other).label : fixedShortcut(keys);
 }

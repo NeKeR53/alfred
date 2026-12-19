@@ -87,6 +87,16 @@ export default defineConfig({
   plugins: [reactWithCompiler(), socleComponentNamesPlugin(), performanceBuildPlugin()],
   resolve: { alias },
   clearScreen: false,
+  // Deux entrées : la fenêtre principale (et ses fenêtres de page) et les fenêtres flottantes (pastille et calque
+  // « Montre-moi »), qui chargent un bundle à part, sans la coquille.
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        pill: fileURLToPath(new URL("./pill.html", import.meta.url)),
+      },
+    },
+  },
   server: {
     port: 14730,
     strictPort: true,

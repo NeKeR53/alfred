@@ -271,13 +271,21 @@ export function runsHere(id: string): boolean {
 /** Délai laissé à l’interface qui fait tourner une conversation existante pour réserver la demande la première. */
 const OWNER_FIRST_MS = 1500;
 
+/**
+ * Une demande diffusée à toutes les interfaces (automatisation, pastille) : celle qui fait tourner la conversation
+ * réserve tout de suite, les autres attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur.
+ */
+export async function letOwnerClaimFirst(id: string) {
+  if (!runsHere(id)) await sleep(OWNER_FIRST_MS);
+}
+
 async function handle(request: AgentRunRequest) {
   if (handled.has(request.requestId)) return;
   handled.add(request.requestId);
   // Une conversation existante ne se suit que là où elle tourne : la fenêtre principale et celle des agents ont
   // chacune leur copie de la conversation. Celle qui y fait tourner un tour réserve tout de suite ; les autres
   // attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur.
-  if (request.existing && !runsHere(request.conversation)) await sleep(OWNER_FIRST_MS);
+  if (request.existing) await letOwnerClaimFirst(request.conversation);
   // Diffusée à toutes les interfaces ouvertes : seule celle qui la réserve lance la conversation.
   const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
   if (!claimed) return;

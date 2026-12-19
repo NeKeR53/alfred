@@ -2,6 +2,7 @@
  * Réglages › Arrière-plan (AP-1, `docs/agents-et-pastille.md`) : garder Alfred ouvert quand on ferme sa fenêtre, et
  * l’ouvrir à l’ouverture de session. Chaque interrupteur s’applique tout de suite ; si le cœur refuse, il revient à sa
  * valeur et un message le dit (SettingsPage, D-204). La dernière valeur connue s’affiche d’abord, puis se met à jour.
+ * Section « Pastille » (AP-2) : le raccourci global qui l’ouvre, pris par le système dès qu’il est changé.
  */
 import { useEffect, useState } from "react";
 import { Alert, type SettingsSection } from "socle-ui";
@@ -9,6 +10,8 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
+import { shortcutOwner, useShortcuts } from "../../shell/shortcuts";
+import { readShortcut, type ShortcutStatus, saveShortcut } from "../pill/api";
 
 export interface BackgroundSettings {
   /** Fermer la fenêtre principale la cache au lieu de quitter. */
@@ -51,11 +54,76 @@ export function useBackgroundSettings() {
   return { settings, error, reload: load, update };
 }
 
+/** Le raccourci de la pastille, lu à l’ouverture de la rubrique ; la dernière valeur connue s’affiche d’abord. */
+export function usePillShortcut() {
+  const [status, setStatus] = useLastKnown<ShortcutStatus | undefined>("pastille-raccourci", undefined);
+  const [error, setError] = useState<string>();
+
+  const load = async () => {
+    try {
+      setStatus(await readShortcut());
+      setError(undefined);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture de la rubrique ; « Réessayer » relit.
+  useEffect(() => {
+    void load();
+  }, []);
+
+  /** Rejette si le cœur refuse : le raccourci affiché revient alors à sa valeur. Retiré : la pastille ne s’ouvre plus. */
+  const save = async (shortcut: string | null) => {
+    setStatus(await saveShortcut(shortcut ?? ""));
+  };
+
+  return { status, error, reload: load, save };
+}
+
+/** Section « Pastille » : son raccourci global, et pourquoi il n’est pas actif s’il ne l’est pas. */
+function usePillSection(): SettingsSection {
+  const t = useT();
+  const p = t.pill.settings;
+  const custom = useShortcuts((state) => state.custom);
+  const { status, error, reload, save } = usePillShortcut();
+  const notActive = status?.error ?? null;
+  return {
+    id: "pill",
+    title: p.title,
+    description: p.description,
+    settings: [
+      {
+        id: "pillShortcut",
+        type: "shortcut",
+        label: p.shortcut,
+        description: p.shortcutDescription,
+        value: status ? status.shortcut || null : null,
+        defaultValue: status?.default ?? "Alt+Space",
+        isDisabled: !status,
+        // Pris par le système, il ne doit pas voler un raccourci de l’app.
+        usedBy: (wanted: string) => shortcutOwner(wanted, null, custom) ?? null,
+        onChange: (wanted: string | null) => save(wanted),
+      },
+    ],
+    content: error ? (
+      <Alert tone="danger" title={p.notRead} action={{ label: t.common.retry, onPress: () => void reload() }}>
+        {error}
+      </Alert>
+    ) : notActive ? (
+      <Alert tone="warning" title={p.notTaken}>
+        {notActive}
+      </Alert>
+    ) : undefined,
+  };
+}
+
 export function useBackgroundSections(): SettingsSection[] {
   const t = useT();
   const b = t.rubrics.background;
   const { settings, error, reload, update } = useBackgroundSettings();
   const loginError = settings?.launchAtLoginError ?? null;
+  const pill = usePillSection();
 
   return [
     // En tête de la rubrique : rien n’a pu être lu, et aucune valeur n’est connue de ce lancement.
@@ -101,5 +169,6 @@ export function useBackgroundSections(): SettingsSection[] {
           </Alert>
         ) : undefined,
     },
+    pill,
   ];
 }

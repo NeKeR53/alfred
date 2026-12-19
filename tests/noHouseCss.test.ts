@@ -1,6 +1,6 @@
 // Aucun CSS maison dans Alfred (CLAUDE.md, « Design system » ; AGENTS.md, « Pas de CSS maison ») : tout ce qui se voit
 // vient d’un composant, d’une option ou d’un token de socle-ui. Ce test relit tout le code d’Alfred (src/, hors tests)
-// et index.html, et échoue dès qu’un style écrit à la main réapparaît : feuille de style, import de CSS, `style` ou
+// et index.html (avec pill.html), et échoue dès qu’un style écrit à la main réapparaît : feuille de style, import de CSS, `style` ou
 // `className`, style posé sur le DOM, balise HTML brute en JSX, librairie de style, couleur en dur. Un besoin que
 // socle-ui ne couvre pas ne s’écrit pas ici : il se demande au socle (« Hors design », puis /design propose).
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -115,8 +115,10 @@ function findHouseCss(): string[] {
       }
     });
   }
-  const html = readFileSync(join(ROOT, "index.html"), "utf8");
-  if (/<style\b|\sstyle=/.test(html)) found.push("index.html : style écrit dans la page");
+  for (const page of ["index.html", "pill.html"]) {
+    const html = readFileSync(join(ROOT, page), "utf8");
+    if (/<style\b|\sstyle=/.test(html)) found.push(`${page} : style écrit dans la page`);
+  }
   return found;
 }
 

@@ -1,0 +1,245 @@
+/**
+ * Fenêtre de la pastille (AP-2, AP-3) : la carte de la question en attente, au-dessus de la pastille d’une ligne
+ * (écoute, saisie, réflexion, réponse). La fenêtre suit la taille de son contenu : le cœur la pose en bas au centre de
+ * l’écran actif, ancrée par le bas. Tout vient de socle-ui (`FloatingCard`, `FloatingPill`) ; rien n’est coupé ici, le
+ * cœur a refusé tout texte trop long.
+ */
+import { useEffect, useRef, useState } from "react";
+import {
+  FloatingCard,
+  type FloatingCardItem,
+  FloatingPill,
+  type FloatingPillState,
+  formatShortcut,
+  Stack,
+  useSocle,
+} from "socle-ui";
+import { useT } from "../../i18n";
+import { soclePlatform } from "../../shell/socle";
+import {
+  answerAction,
+  answerChoice,
+  answerItem,
+  dismissPill,
+  openConversation,
+  type PillQuestion,
+  type PillView,
+  resizePill,
+  SHOW_ACTION,
+  showItem,
+  submitText,
+  undoAction,
+} from "./api";
+import { usePill } from "./store";
+
+/** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
+const MARGIN = 16;
+
+/** L’élément que « Montre-moi » ouvrirait : celui choisi, ou le seul qui a un contenu. */
+export function showTarget(question: PillQuestion, selected: string | null): string | null {
+  const shown = question.items.filter((item) => item.show);
+  if (selected) return shown.some((item) => item.id === selected) ? selected : null;
+  return shown.length === 1 ? (shown[0]?.id ?? null) : null;
+}
+
+function QuestionCard({ question, pending }: { question: PillQuestion; pending: number }) {
+  const p = useT().pill;
+  const selected = usePill((state) => (state.selected?.question === question.id ? state.selected.item : null));
+  const select = usePill((state) => state.select);
+  if (question.approval) {
+    const labels = { allow: p.approval.allow, allowAlways: p.approval.allowAlways, deny: p.approval.deny };
+    // Trois boutons au plus : Autoriser, Refuser, Voir. « Toujours ici » reste dans la conversation (Voir).
+    const options = question.approval.options
+      .filter((option) => option.kind !== "allowAlways")
+      .map((option) => ({
+        id: option.id,
+        label: labels[option.kind],
+        isPrimary: option.kind === "allow",
+      }));
+    return (
+      <FloatingCard
+        name={question.agent}
+        context={p.approval.context}
+        question={question.question}
+        actions={[...options, { id: "__see", label: p.approval.see }]}
+        onAction={(id) =>
+          void (id === "__see" ? openConversation(question.conversation) : answerAction(question.id, id))
+        }
+        voiceHint={p.approval.hint}
+        pending={pending}
+        onClose={() => void dismissPill()}
+      />
+    );
+  }
+  const shows = question.items.some((item) => item.show);
+  const target = showTarget(question, selected);
+  const actions = [
+    ...question.actions.map((action) => ({ id: action.id, label: action.label, isPrimary: action.primary === true })),
+    ...(shows ? [{ id: SHOW_ACTION, label: p.showMe, isDisabled: target === null }] : []),
+  ];
+  const items: FloatingCardItem[] = question.items.map((item) => ({
+    id: item.id,
+    title: item.title,
+    ...(item.detail ? { detail: item.detail } : {}),
+    ...(item.status ? { status: { label: item.status.label, tone: item.status.tone ?? "neutral" } } : {}),
+  }));
+  const onSelect = (id: string) => {
+    // Sans bouton ni contenu à montrer, choisir un élément est la réponse.
+    if (question.actions.length === 0 && !question.items.find((item) => item.id === id)?.show) {
+      void answerItem(question.id, id);
+      return;
+    }
+    select(question.id, id);
+  };
+  return (
+    <FloatingCard
+      name={question.agent}
+      {...(question.context ? { context: question.context } : {})}
+      question={question.question}
+      {...(items.length > 0 ? { items, selectedId: selected, onSelect } : {})}
+      {...(question.choices.length > 0
+        ? { choices: question.choices, onChoose: (id: string) => void answerChoice(question.id, id) }
+        : {})}
+      {...(actions.length > 0
+        ? {
+            actions,
+            onAction: (id: string) =>
+              void (id === SHOW_ACTION
+                ? target && showItem(question.id, target)
+                : answerAction(question.id, id, selected)),
+          }
+        : {})}
+      pending={pending}
+      onClose={() => void dismissPill()}
+    />
+  );
+}
+
+/** État de la pastille d’une ligne ; `null` : rien à montrer sous la carte. */
+function pillState(
+  view: PillView,
+  error: string | null,
+  extra: { levels: number[]; transcript: string; text: string; setText: (text: string) => void; shortcut: string },
+  p: ReturnType<typeof useT>["pill"],
+): FloatingPillState | null {
+  if (error) return { kind: "ask", message: error, actions: [{ id: "close", label: p.close }] };
+  const phase = view.phase;
+  switch (phase.kind) {
+    case "closed":
+      return null;
+    case "listening":
+      return {
+        kind: "listening",
+        levels: extra.levels,
+        transcript: extra.transcript,
+        placeholder: p.listening,
+        ...(extra.shortcut ? { shortcut: extra.shortcut } : {}),
+      };
+    case "typing":
+      return {
+        kind: "typing",
+        value: extra.text,
+        onChange: extra.setText,
+        onSubmit: (value) => {
+          extra.setText("");
+          void submitText(value);
+        },
+        placeholder: phase.change ? p.changePlaceholder : p.typingPlaceholder,
+        label: p.typingLabel,
+      };
+    case "thinking":
+      return { kind: "thinking", label: p.thinking };
+    case "reply":
+      return { kind: "done", message: phase.text };
+    case "longReply":
+      return {
+        kind: "ask",
+        message: p.longReply,
+        actions: [
+          { id: "open", label: p.open, isPrimary: true },
+          { id: "close", label: p.close },
+        ],
+      };
+    case "failed":
+      return {
+        kind: "ask",
+        message: phase.message,
+        actions: [...(phase.conversation ? [{ id: "open", label: p.open }] : []), { id: "close", label: p.close }],
+      };
+    case "confirmed": {
+      const undo = phase.undo;
+      return {
+        kind: "done",
+        message: phase.message ?? p.done,
+        ...(undo ? { undo: { onUndo: () => void undoAction(undo.id), expiresAt: undo.expiresAt } } : {}),
+      };
+    }
+  }
+}
+
+export function PillWindow() {
+  const t = useT();
+  const p = t.pill;
+  const { messages: names } = useSocle();
+  const view = usePill((state) => state.view);
+  const error = usePill((state) => state.error);
+  const levels = usePill((state) => state.levels);
+  const transcript = usePill((state) => state.transcript);
+  const [text, setText] = useState("");
+  const root = useRef<HTMLElement>(null);
+  const sent = useRef("");
+
+  useEffect(() => usePill.getState().bind(), []);
+
+  // La fenêtre prend la taille du contenu : largeur du plus large bloc, hauteur de la colonne, marges comprises.
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const measure = () => {
+      const blocks = Array.from(element.children);
+      if (blocks.length === 0) return;
+      const width = Math.max(...blocks.map((block) => block.getBoundingClientRect().width)) + 2 * MARGIN;
+      const height = element.getBoundingClientRect().height;
+      const size = `${Math.ceil(width)}x${Math.ceil(height)}`;
+      if (size === sent.current) return;
+      sent.current = size;
+      void resizePill(Math.ceil(width), Math.ceil(height)).catch((error: unknown) => {
+        // La fenêtre garde sa taille ; la prochaine mesure réessaie.
+        sent.current = "";
+        console.warn("Taille de la pastille non changée :", error);
+      });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const block of Array.from(element.children)) observer.observe(block);
+    measure();
+    return () => observer.disconnect();
+  });
+
+  const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
+  const state = pillState(view, error, { levels, transcript, text, setText, shortcut }, p);
+  const question = view.question;
+  const onAction = (id: string) => {
+    if (id === "open") {
+      const phase = view.phase;
+      const conversation =
+        phase.kind === "longReply" || phase.kind === "failed" ? (phase.conversation ?? undefined) : undefined;
+      void openConversation(conversation);
+    } else void dismissPill();
+  };
+
+  return (
+    <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
+      {question ? <QuestionCard question={question} pending={view.pending} /> : null}
+      {state ? (
+        <FloatingPill
+          name={p.name}
+          state={state}
+          pending={question ? 0 : view.pending}
+          onAction={onAction}
+          onDismiss={() => void dismissPill()}
+        />
+      ) : null}
+    </Stack>
+  );
+}

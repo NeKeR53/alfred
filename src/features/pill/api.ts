@@ -1,0 +1,102 @@
+/**
+ * Pastille d’Alfred (AP-2 à AP-5, `docs/agents-et-pastille.md`) : l’état vit dans le cœur (`src-tauri/src/pill`), les
+ * fenêtres de la pastille et du calque l’affichent (`pill.state`, événement `pill:state`) et lui disent ce que fait
+ * l’utilisateur. Le raccourci global et le micro sont tenus par le cœur : une fenêtre qui charge encore ne perd rien.
+ */
+import { invoke, onNativeEvent } from "../../lib/native";
+
+export interface PillStatus {
+  label: string;
+  tone?: "neutral" | "info" | "success" | "warning" | "danger";
+}
+
+export interface PillShow {
+  label: string;
+  fields?: { label: string; value: string }[];
+  body: string;
+  marks?: { text: string; source?: string }[];
+  sources?: string[];
+  action?: { label: string; irreversible?: boolean; done?: string };
+}
+
+export interface PillItem {
+  id: string;
+  title: string;
+  detail?: string;
+  status?: PillStatus;
+  show?: PillShow;
+}
+
+export interface PillQuestion {
+  id: string;
+  conversation: string;
+  agent: string;
+  context?: string;
+  question: string;
+  items: PillItem[];
+  choices: { id: string; label: string; description?: string }[];
+  actions: { id: string; label: string; primary?: boolean }[];
+  /** Carte d’accord d’Alfred doublée dans la pastille (AP-5). */
+  approval?: { id: string; detail: string; options: { id: string; kind: "allow" | "allowAlways" | "deny" }[] };
+  askedAt: number;
+}
+
+export type PillPhase =
+  | { kind: "closed" }
+  | { kind: "listening" }
+  | { kind: "typing"; change?: [string, string] }
+  | { kind: "thinking" }
+  | { kind: "reply"; text: string }
+  | { kind: "longReply"; conversation: string }
+  | { kind: "failed"; message: string; conversation?: string }
+  | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number } };
+
+export interface PillView {
+  phase: PillPhase;
+  question: PillQuestion | null;
+  /** Questions qui attendent derrière celle affichée. */
+  pending: number;
+  preview: { question: string; item: string } | null;
+  /** Raccourci de la pastille, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
+  shortcut: string;
+}
+
+/** Identifiant de l’action « Montre-moi » (`questions.rs`). */
+export const SHOW_ACTION = "__show";
+
+export const CLOSED_VIEW: PillView = {
+  phase: { kind: "closed" },
+  question: null,
+  pending: 0,
+  preview: null,
+  shortcut: "",
+};
+
+export const readPill = () => invoke<PillView>("pill.state");
+export const onPillState = (handler: (view: PillView) => void) =>
+  onNativeEvent("pill:state", (payload) => handler(payload as PillView));
+
+export const resizePill = (width: number, height: number) => invoke<void>("pill.resize", { width, height });
+export const focusPill = () => invoke<void>("pill.focus");
+export const dismissPill = () => invoke<PillView>("pill.dismiss");
+export const submitText = (text: string) => invoke<PillView>("pill.submit", { text });
+export const answerItem = (question: string, item: string) => invoke<PillView>("pill.answer", { question, item });
+export const answerChoice = (question: string, choice: string) => invoke<PillView>("pill.answer", { question, choice });
+export const answerAction = (question: string, action: string, item?: string | null) =>
+  invoke<PillView>("pill.answer", { question, action, ...(item ? { item } : {}) });
+export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
+export const previewAction = (action: "approve" | "change" | "decline" | "close") =>
+  invoke<PillView>("pill.preview", { action });
+export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
+export const openConversation = (conversation?: string) =>
+  invoke<PillView>("pill.open", conversation ? { conversation } : {});
+
+export interface ShortcutStatus {
+  shortcut: string;
+  default: string;
+  active: boolean;
+  error: string | null;
+}
+
+export const readShortcut = () => invoke<ShortcutStatus>("pill.shortcut.get");
+export const saveShortcut = (shortcut: string) => invoke<ShortcutStatus>("pill.shortcut.set", { shortcut });

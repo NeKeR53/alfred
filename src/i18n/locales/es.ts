@@ -13,6 +13,7 @@ import { memory } from "./es/memory";
 import { modules } from "./es/modules";
 import { navigationSettings } from "./es/navigationSettings";
 import { performance } from "./es/performance";
+import { pill } from "./es/pill";
 import { roster } from "./es/roster";
 import { rubrics } from "./es/rubrics";
 import { schedules } from "./es/schedules";
@@ -817,6 +818,7 @@ export const es: AlfredMessages = {
   agentSettings,
   aiModels,
   memory,
+  pill,
   roster,
   voice,
   access,

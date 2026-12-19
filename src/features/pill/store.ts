@@ -1,0 +1,73 @@
+/**
+ * État des fenêtres de la pastille et du calque : la vue du cœur, puis le flux de la voix pendant la dictée (niveaux
+ * du micro et transcription en direct, événements `voice:event`). La fenêtre s’affiche tout de suite, fermée, et prend
+ * la vue du cœur dès qu’elle arrive ; un événement plus récent la remplace.
+ */
+import { create } from "zustand";
+import { errorMessage } from "../../lib/errors";
+import { onVoiceEvent } from "../voice/api";
+import { CLOSED_VIEW, onPillState, type PillView, readPill } from "./api";
+
+/** Barres du flux de la voix (D-689 de socle-ui). */
+const LEVELS = 7;
+
+interface PillStore {
+  view: PillView;
+  /** La vue n’a pas pu être lue : dit dans la pastille, sans rien cacher. */
+  error: string | null;
+  levels: number[];
+  transcript: string;
+  /** Élément choisi dans la carte (clic, touche), tenu ici : `onSelect` de FloatingCard. */
+  selected: { question: string; item: string } | null;
+  select: (question: string, item: string | null) => void;
+  /** Abonne la fenêtre au cœur ; rend de quoi se désabonner. */
+  bind: () => () => void;
+}
+
+/** Niveau du micro (RMS) ramené entre 0 et 1 : la voix parlée tourne autour de 0,05 à 0,2. */
+export function levelOf(rms: number): number {
+  if (!Number.isFinite(rms) || rms <= 0) return 0;
+  return Math.min(1, Math.sqrt(rms * 5));
+}
+
+export const usePill = create<PillStore>((set, get) => ({
+  view: CLOSED_VIEW,
+  error: null,
+  levels: [],
+  transcript: "",
+  selected: null,
+  select: (question, item) => set({ selected: item ? { question, item } : null }),
+  bind: () => {
+    let fresh = false;
+    const apply = (view: PillView) => {
+      fresh = true;
+      const listening = view.phase.kind === "listening";
+      const wasListening = get().view.phase.kind === "listening";
+      const selected = get().selected;
+      set({
+        view,
+        error: null,
+        // Une nouvelle dictée repart de zéro ; la question changée oublie l’élément choisi.
+        ...(listening && !wasListening ? { levels: [], transcript: "" } : {}),
+        ...(selected && selected.question !== view.question?.id ? { selected: null } : {}),
+      });
+    };
+    const stopState = onPillState(apply);
+    const stopVoice = onVoiceEvent((event) => {
+      if (get().view.phase.kind !== "listening") return;
+      if (event.type === "level") set({ levels: [...get().levels, levelOf(event.rms)].slice(-LEVELS) });
+      else if (event.type === "partial" || event.type === "final") set({ transcript: event.text });
+    });
+    readPill().then(
+      // Un événement arrivé pendant la lecture est plus récent : il garde la main.
+      (view) => {
+        if (!fresh) apply(view);
+      },
+      (error: unknown) => set({ error: errorMessage(error) }),
+    );
+    return () => {
+      stopState();
+      stopVoice();
+    };
+  },
+}));

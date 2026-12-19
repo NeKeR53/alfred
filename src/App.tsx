@@ -10,6 +10,7 @@ import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
 import { CommandPalette } from "./features/palette/CommandPalette";
+import { bindPillAgent } from "./features/pill/agentBridge";
 import { buildSettingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
 import { useT } from "./i18n";
@@ -46,7 +47,11 @@ export function App() {
     bindPageAi();
     // Les passages agentiques des automatisations partent des fenêtres qui font tourner les conversations : la
     // fenêtre principale et celle des agents (jamais une fenêtre de page).
-    if (!pageWindowReference()) bindAutomationAgents();
+    if (!pageWindowReference()) {
+      bindAutomationAgents();
+      // Les messages de la pastille aussi (conversation « Pastille » de l’agent Alfred).
+      bindPillAgent();
+    }
     // Les fenêtres secondaires affichent et pilotent les conversations de la fenêtre principale.
     if (!isSecondaryWindow())
       serveAgentsWindow().catch((error: unknown) => console.warn("Échange entre fenêtres :", error));

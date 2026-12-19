@@ -1,0 +1,43 @@
+/** Testi della bolla di Alfred (AP-2 a AP-5), in italiano. Riferimento: `../fr/pill.ts`. */
+export const pill = {
+  name: "Alfred",
+  listening: "La ascolto…",
+  typingPlaceholder: "Chieda ad Alfred…",
+  typingLabel: "Messaggio per Alfred",
+  changePlaceholder: "Che cosa va cambiato?",
+  thinking: "Alfred sta pensando…",
+  done: "Preso nota.",
+  longReply: "Alfred ha risposto nella conversazione.",
+  open: "Apri",
+  close: "Chiudi",
+  showMe: "Mostrami",
+  conversationTitle: "Bolla",
+  approval: {
+    context: "Serve un consenso",
+    allow: "Consenti",
+    allowAlways: "Sempre qui",
+    deny: "Rifiuta",
+    see: "Vedi",
+    hint: "oppure dica «consenti»",
+  },
+  preview: {
+    ask: (action: string) => `${action}?`,
+    hint: (action: string) => `oppure dica «${action.toLowerCase()}»`,
+    noAction: "Niente da inviare: chiuda o chieda una modifica.",
+    change: "Modifica",
+    cancel: "Annulla",
+    sources: "Ripreso dalla memoria",
+  },
+  settings: {
+    title: "Bolla",
+    description: "Parli con Alfred senza aprire la sua finestra: una bolla compare in fondo allo schermo.",
+    shortcut: "Scorciatoia della bolla",
+    shortcutDescription: "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Esc chiude.",
+    notTaken: "La scorciatoia non è attiva",
+    notRead: "Impossibile leggere la scorciatoia",
+  },
+  conversationDeleted:
+    "La conversazione di questa domanda è stata eliminata: la risposta non viene inviata da nessuna parte.",
+  conversationUnreadable: "Non è stato possibile leggere la conversazione della bolla: non è stato inviato nulla.",
+  conversationArchived: "La conversazione di questa domanda è archiviata: la ripristini per rispondere.",
+};
