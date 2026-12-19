@@ -43,11 +43,12 @@ import { useAppearanceStore } from "../../shell/appearance";
 import { NamedIcon, SectionIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
-import { useShell } from "../../shell/store";
+import { isCreator, useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { conversationLabel, delegateRole } from "../agent/conversationTree";
 import { listedConversations } from "../agent/pageOrigin";
 import { useAgents } from "../agent/store";
+import { ALFRED_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { buildSettingsTabs, openSettings } from "../settings/tabs";
 
 interface PaletteState {
@@ -244,6 +245,10 @@ function OpenPalette() {
   const theme = useShell((state) => state.theme);
   const headers = useAgents((state) => state.headers);
   const socle = useSocle();
+  const creator = useShell(isCreator);
+  // Liste tenue par le menu de gauche (`useAgentZone`) : la palette la lit sans relire le cœur.
+  const roster = rosterStore.useStore((state) => state.data);
+  const agents = workingAgents(knownAgents(roster), creator);
 
   const shell = useShell.getState;
   // Une page masquée du menu s’ouvre d’ici : après les autres, et dite « Hors menu ».
@@ -343,6 +348,27 @@ function OpenPalette() {
             shell().setView({ kind: "agent" });
           },
         },
+        // Une conversation neuve avec chaque autre agent qui travaille ici (Builder pour un profil créateur).
+        ...agents
+          .filter((agent) => agent.id !== ALFRED_AGENT)
+          .map((agent) => ({
+            id: `agent:nouvelle:${agent.id}`,
+            label: t.roster.newConversationWith(agent.name),
+            description: agent.mission,
+            icon: icon16(MessageSquarePlus),
+            onAction: () => {
+              const store = useAgents.getState();
+              const conversation = store.create({
+                agent: agent.id,
+                ...(agent.provider
+                  ? { provider: agent.provider, model: agent.model ?? undefined, effort: agent.effort ?? undefined }
+                  : {}),
+                ...(agent.withoutAsking.includes("espace") ? { autonomy: "workspace" as const } : {}),
+              });
+              void store.open(conversation.id);
+              shell().setView({ kind: "agent" });
+            },
+          })),
         ...conversations.map((conversation) => ({
           id: `agent:conversation:${conversation.id}`,
           // Un délégué se cherche par sa tâche (« ventes ») ; la précision dit de qui il est le délégué.

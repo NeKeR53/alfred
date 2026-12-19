@@ -17,9 +17,11 @@ import { ALFRED_LOCALES, alfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { withFinally } from "../../lib/finally";
 import { inTauri, pickFolder } from "../../lib/native";
+import { useRetain } from "../../shell/domainStore";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
+import { isCreator, useShell } from "../../shell/store";
+import { ALFRED_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { useVoice } from "../voice/store";
@@ -99,6 +101,9 @@ function ConversationOptions({
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
     <ChatOptions label={c.settings} start={status}>
+      {conversation.origin ? null : (
+        <RosterChoice conversation={conversation} disabled={locked || responding || started} />
+      )}
       {conversation.origin || !(withViews || conversation.module) ? null : (
         <ModuleChoice conversation={conversation} disabled={locked || responding || started} />
       )}
@@ -139,6 +144,46 @@ function ConversationOptions({
         }}
       />
     </ChatOptions>
+  );
+}
+
+/**
+ * Agent de la conversation (AP-6), avant le premier message : Alfred, Builder (profil créateur) ou un agent validé de
+ * l’espace. Fixé une fois la conversation lancée. Choisir un agent reprend son harnais et son modèle s’il en a, et
+ * « Seulement dans son dossier » s’il écrit sans demander. Sans autre agent que Alfred, la puce n’existe pas.
+ */
+function RosterChoice({ conversation, disabled }: { conversation: Conversation; disabled: boolean }) {
+  const t = useT();
+  const update = useAgents((state) => state.update);
+  const creator = useShell((state) => isCreator(state));
+  // Lu une fois l’espace connu : la liste appartient à l’espace, une lecture d’avant serait aussitôt refaite.
+  const spaceKnown = useShell((state) => Boolean(state.snapshot?.path));
+  useRetain(spaceKnown ? rosterStore : undefined);
+  const roster = rosterStore.useStore((state) => state.data);
+  const working = workingAgents(knownAgents(roster), creator);
+  const current = conversation.agent ?? ALFRED_AGENT;
+  // Sans fiche de l’espace, pas de choix à côté de la saisie (le démarrage ne monte rien de plus) : Builder s’ouvre par
+  // la palette (« Nouvelle conversation avec Builder ») ou par sa section du menu.
+  if (!working.some((agent) => !agent.builtIn) && current === ALFRED_AGENT) return null;
+  const choices = working.map((agent) => ({ value: agent.id, label: agent.name }));
+  return (
+    <ChoicePicker
+      name={t.roster.agent}
+      value={current}
+      choices={choices}
+      placeholder={working.find((agent) => agent.id === current)?.name ?? current}
+      disabled={disabled}
+      onChange={(value) => {
+        const agent = working.find((known) => known.id === value);
+        update(conversation.id, {
+          agent: value === ALFRED_AGENT ? undefined : value,
+          ...(agent?.provider
+            ? { provider: agent.provider, model: agent.model ?? undefined, effort: agent.effort ?? undefined }
+            : {}),
+          ...(agent?.withoutAsking.includes("espace") ? { autonomy: "workspace" as Autonomy } : {}),
+        });
+      }}
+    />
   );
 }
 

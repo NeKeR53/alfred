@@ -14,6 +14,7 @@ import { memory } from "./it/memory";
 import { modules } from "./it/modules";
 import { navigationSettings } from "./it/navigationSettings";
 import { performance } from "./it/performance";
+import { roster } from "./it/roster";
 import { rubrics } from "./it/rubrics";
 import { schedules } from "./it/schedules";
 import { scripts } from "./it/scripts";
@@ -819,6 +820,7 @@ export const it: AlfredMessages = {
   agentSettings,
   aiModels,
   memory,
+  roster,
   voice,
   access,
   agent,

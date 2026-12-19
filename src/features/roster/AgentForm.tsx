@@ -1,0 +1,203 @@
+/**
+ * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
+ * autorisés parmi ceux de l’espace, harnais et modèle, ce qu’il fait sans demander, et les automatisations qui le
+ * lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
+ *
+ * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir ; les skills et les automatisations
+ * se lisent en parallèle et remplissent leurs listes à leur arrivée. Une liste qui ne répond pas laisse le reste de
+ * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
+ */
+import { useEffect, useState } from "react";
+import { Alert, Button, Checkbox, CheckboxGroup, Modal, Select, TextArea, TextInput } from "socle-ui";
+import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { invoke } from "../../lib/native";
+import { notify } from "../../shell/notifications";
+import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
+import type { AutomationsList } from "../automations/api";
+import type { SkillsList } from "../skills/store";
+import type { FreeAction, RosterAgent } from "./store";
+
+const DEFAULT = "default";
+
+type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: string };
+
+interface Choice {
+  id: string;
+  label: string;
+}
+
+/** Une liste lue à l’ouverture de la fiche ; la fermeture l’oublie. */
+function useChoices(read: () => Promise<Choice[]>): Loadable<Choice[]> {
+  const [state, setState] = useState<Loadable<Choice[]>>({ status: "loading" });
+  useEffect(() => {
+    let alive = true;
+    read().then(
+      (value) => alive && setState({ status: "ready", value }),
+      (error: unknown) => alive && setState({ status: "error", error: errorMessage(error) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [read]);
+  return state;
+}
+
+const readSkills = async (): Promise<Choice[]> => {
+  const list = await invoke<SkillsList | null>("skills.list");
+  return (list?.space ?? []).map((skill) => ({ id: skill.name, label: skill.name }));
+};
+
+const readTriggers = async (): Promise<Choice[]> => {
+  const list = await invoke<AutomationsList | null>("automations.list");
+  return (list?.automations ?? [])
+    .filter((item) => item.action.kind === "agent" && !item.action.page)
+    .map((item) => ({ id: item.id, label: item.name }));
+};
+
+/** Les choix déjà cochés restent, même absents de la liste lue (skill retiré) : rien ne se perd sans le voir. */
+function withChecked(list: Choice[], checked: readonly string[]): Choice[] {
+  return [...list, ...checked.filter((id) => !list.some((item) => item.id === id)).map((id) => ({ id, label: id }))];
+}
+
+export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
+  const t = useT();
+  const f = t.roster.form;
+  const [name, setName] = useState(initial?.name ?? "");
+  const [mission, setMission] = useState(initial?.mission ?? "");
+  const [instructions, setInstructions] = useState(initial?.instructions ?? "");
+  const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
+  const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
+  const [model, setModel] = useState(initial?.model ?? "");
+  const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? []);
+  const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const skillChoices = useChoices(readSkills);
+  const triggerChoices = useChoices(readTriggers);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    const card = {
+      ...(initial ? { id: initial.id, existing: true } : {}),
+      name: name.trim(),
+      mission: mission.trim(),
+      instructions,
+      skills,
+      provider: provider === DEFAULT ? null : (provider as Provider),
+      model: provider === DEFAULT || !model.trim() ? null : model.trim(),
+      withoutAsking: withoutAsking as FreeAction[],
+      triggers,
+    };
+    const attempt = async () => {
+      await invoke("roster.save", card);
+      notify({ title: f.saved(card.name), tone: "success" });
+      onClose();
+    };
+    await attempt().catch((failure) => setError(errorMessage(failure)));
+    setBusy(false);
+  };
+
+  const listHelp = (state: Loadable<Choice[]>, loading: string, none: string, failed: (reason: string) => string) =>
+    state.status === "loading"
+      ? loading
+      : state.status === "error"
+        ? failed(state.error)
+        : state.value.length === 0
+          ? none
+          : undefined;
+  const shown = (state: Loadable<Choice[]>, checked: string[]) =>
+    withChecked(state.status === "ready" ? state.value : [], checked);
+
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title={initial ? f.editTitle(initial.name) : f.newTitle}
+      description={f.description}
+      isBusy={busy}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      footer={
+        <>
+          <Button isDisabled={busy} onPress={onClose}>
+            {f.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            isPending={busy}
+            isDisabled={!name.trim() || !mission.trim()}
+            onPress={() => void submit()}
+          >
+            {f.save}
+          </Button>
+        </>
+      }
+    >
+      {error ? (
+        <Alert tone="danger" announce>
+          {error}
+        </Alert>
+      ) : null}
+      <TextInput label={f.name} isRequired autoFocus value={name} onChange={setName} placeholder={f.namePlaceholder} />
+      <TextInput
+        label={f.mission}
+        isRequired
+        value={mission}
+        onChange={setMission}
+        description={f.missionDescription}
+      />
+      <TextArea
+        label={f.instructions}
+        value={instructions}
+        onChange={setInstructions}
+        minRows={4}
+        description={f.instructionsDescription}
+      />
+      <CheckboxGroup
+        label={f.skills}
+        value={skills}
+        onChange={setSkills}
+        description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed)}
+      >
+        {shown(skillChoices, skills).map((skill) => (
+          <Checkbox key={skill.id} value={skill.id}>
+            {skill.label}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
+      <Select
+        label={f.provider}
+        options={[
+          { id: DEFAULT, label: f.providerDefault },
+          ...ALL_PROVIDERS.map((id) => ({ id, label: PROVIDER_LABEL[id] })),
+        ]}
+        value={provider}
+        onChange={(id) => setProvider(id ?? DEFAULT)}
+      />
+      {provider === DEFAULT ? null : (
+        <TextInput label={f.model} value={model} onChange={setModel} description={f.modelDescription} />
+      )}
+      <CheckboxGroup label={f.withoutAsking} value={withoutAsking} onChange={setWithoutAsking}>
+        <Checkbox value="espace">{f.workspace}</Checkbox>
+        <Checkbox value="exterieur">{f.external}</Checkbox>
+      </CheckboxGroup>
+      <CheckboxGroup
+        label={f.triggers}
+        value={triggers}
+        onChange={setTriggers}
+        description={
+          listHelp(triggerChoices, f.triggersLoading, f.triggersNone, f.triggersFailed) ?? f.triggersDescription
+        }
+      >
+        {shown(triggerChoices, triggers).map((trigger) => (
+          <Checkbox key={trigger.id} value={trigger.id}>
+            {trigger.label}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
+    </Modal>
+  );
+}

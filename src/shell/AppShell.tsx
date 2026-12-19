@@ -962,6 +962,32 @@ export function AppShell({
           {agentZone.rows.map((row) => conversationItem(row, agentZone))}
         </Sidebar.Section>
       ) : null}
+      {/* Les autres agents (AP-6) : une section chacun, à son nom, avec ses conversations et « + ». */}
+      {agentAvailable === true
+        ? agentZone?.others?.map((group) =>
+            group.rows.length ? (
+              <Sidebar.Section
+                key={group.id}
+                id={`agent-conversations-${group.id}`}
+                title={group.title}
+                limit={agentZone.visible}
+                actions={
+                  group.onNew
+                    ? [
+                        {
+                          icon: <Plus size={14} aria-hidden="true" />,
+                          label: group.newLabel ?? t.shell.newConversation,
+                          onPress: group.onNew,
+                        },
+                      ]
+                    : []
+                }
+              >
+                {group.rows.map((row) => conversationItem(row, agentZone))}
+              </Sidebar.Section>
+            ) : null,
+          )
+        : null}
     </Sidebar>
   );
 

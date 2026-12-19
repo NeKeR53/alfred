@@ -13,6 +13,7 @@ import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useSecretModelsSection } from "../aiModels/secretSettings";
 import { usePalette } from "../palette/CommandPalette";
 import { useProfileSection } from "../profile/ProfileSettings";
+import { useRosterSection } from "../roster/RosterSettings";
 import { useAppearanceSections } from "../space/AppearanceSettings";
 import { useBackupsRubric as useBackupsOf, useTransferSections as useTransferOf } from "../space/BackupsSection";
 
@@ -35,17 +36,21 @@ export function useThemesRubric(): SettingsSection[] {
     .map(visible);
 }
 
-/** Agent : les agents installés, le modèle des conversations, l’autonomie, puis les skills. */
+/** Agent : vos agents (Alfred, Builder, les fiches de l’espace), les harnais installés, le modèle des conversations, l’autonomie, puis les skills. */
 export function useAgentRubric(): SettingsSection[] {
-  return useAgentSections()
-    .filter((section) => section.id !== "archived" && section.id !== "text-editor")
-    .map((section) =>
-      section.id === "harnesses"
-        ? visible(section)
-        : section.id === "defaults"
-          ? { ...section, settings: section.settings?.filter((row) => row.id === "conversations") }
-          : section,
-    );
+  const roster = useRosterSection();
+  return [
+    roster,
+    ...useAgentSections()
+      .filter((section) => section.id !== "archived" && section.id !== "text-editor")
+      .map((section) =>
+        section.id === "harnesses"
+          ? visible(section)
+          : section.id === "defaults"
+            ? { ...section, settings: section.settings?.filter((row) => row.id === "conversations") }
+            : section,
+      ),
+  ];
 }
 
 /** Conversations : le modèle qui titre les conversations, celui des pages, puis les conversations archivées. */

@@ -4,15 +4,18 @@ import { type Action, ActionBar, Alert, EmptyState, NotificationCenter, Stack } 
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { inTauri, invoke } from "../../lib/native";
+import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
-import { useShell } from "../../shell/store";
+import { isCreator, useShell } from "../../shell/store";
+import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
-import { ConversationList, useWorkspaceGit } from "./ConversationList";
+import { type ConversationGroup, ConversationList, useWorkspaceGit } from "./ConversationList";
 import { ConversationViewPanel } from "./ConversationViewPanel";
 import { shownView } from "./conversationViews";
 import { setCoordinator } from "./delegation";
+import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
@@ -54,7 +57,19 @@ export function ConversationTracking({ withList = true }: { withList?: boolean }
 }
 
 function ConversationDetails({ withList }: { withList: boolean }) {
+  const t = useT();
   const headers = useAgents((state) => state.headers);
+  // Fenêtre détachée, sans menu de gauche : les conversations d’un autre agent qu’Alfred se rangent sous son nom.
+  const creator = useShell((state) => isCreator(state));
+  const roster = rosterStore.useStore((state) => state.data);
+  useRetain(withList ? rosterStore : undefined);
+  const working = workingAgents(knownAgents(roster), creator);
+  const groupOf = (header: ConversationHeader): ConversationGroup | undefined => {
+    const agent = agentOfConversation(header, working);
+    if (agent === ALFRED_AGENT) return undefined;
+    const name = working.find((known) => known.id === agent)?.name ?? agent;
+    return { id: `agent-${agent}`, label: name, icon: <Bot size={16} aria-label={t.roster.agent} /> };
+  };
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const visible = listedConversations(headers);
@@ -69,6 +84,7 @@ function ConversationDetails({ withList }: { withList: boolean }) {
       git={git}
       onArchive={(header) => archiveConversation(header.id, header.title)}
       withList={withList}
+      {...(withList ? { groupOf } : {})}
     />
   );
 }

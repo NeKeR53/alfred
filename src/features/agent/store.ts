@@ -12,8 +12,9 @@ import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
-import { useShell } from "../../shell/store";
+import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
+import { ALFRED_AGENT, BUILDER_AGENT, rosterStore, workingAgents } from "../roster/store";
 import { useVoice } from "../voice/store";
 import {
   type AgentTask,
@@ -117,6 +118,8 @@ export interface NewConversation {
   origin?: Conversation["origin"];
   /** Module avec lequel l’utilisateur travaille (`Conversation.module`). */
   module?: string;
+  /** Agent d’Alfred qui tient la conversation (`Conversation.agent`) ; absent ou `alfred` : Alfred. */
+  agent?: string;
 }
 
 export interface SendOptions {
@@ -317,7 +320,7 @@ export function isPlanCall(title: string, detail: string | undefined) {
  * d’office par le harnais), avec l’index « besoin → fichier » où l’agent pioche, et la marche à suivre de chaque
  * intention (`alfred guide <intention>`, docs/espace/marches/).
  */
-function instructions(spaceDir: string, cwd: string) {
+function instructions(spaceDir: string, cwd: string, agent: "alfred" | "builder" = "alfred") {
   // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
   const separator = spaceDir.includes("\\") ? "\\" : "/";
   const guide = `${spaceDir}${separator}AGENTS.md`;
@@ -325,7 +328,10 @@ function instructions(spaceDir: string, cwd: string) {
   // faire relire coûtait une lecture à chaque message, car ces consignes accompagnent chaque tour.
   const loaded = cwd === spaceDir || cwd.startsWith(spaceDir + separator);
   return [
-    "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
+    // Builder (profil créateur, AP-6) construit comme Alfred l’a toujours fait, avec le SDK au premier plan.
+    agent === "builder"
+      ? "Tu es Builder, l’agent d’Alfred qui construit pages et modules. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur, avec le SDK d’Alfred (`@alfred/sdk`)."
+      : "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     loaded
       ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : règles, marches à suivre et index « besoin → fichier ».`
@@ -336,6 +342,20 @@ function instructions(spaceDir: string, cwd: string) {
     "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) pour chaque page touchée, `alfred check --module <module>` sans page ; ton compte rendu cite la phrase `report` de `verify`. Sans capture possible, dis-le : jamais « vérifié » sans preuve. Pour voir une page, `alfred verify` seulement : ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, même si tes réglages personnels le demandent.",
     "Réponds en français.",
   ].join("\n");
+}
+
+/**
+ * Ligne des consignes d’Alfred quand d’autres agents travaillent ici (AP-8) : il peut leur confier une mission. Sans
+ * autre agent, rien ne s’ajoute : les consignes d’Alfred restent celles d’avant.
+ */
+function otherAgentsLine(): string {
+  const list = rosterStore.useStore.getState().data;
+  const others = workingAgents(list?.agents ?? [], isCreator(useShell.getState())).filter(
+    (agent) => agent.id !== ALFRED_AGENT,
+  );
+  if (!others.length) return "";
+  const names = others.map((agent) => `${agent.name} (${agent.id})`).join(", ");
+  return `D’autres agents travaillent avec toi : ${names}. Pour une tâche de leur métier, confie-leur une mission par \`alfred send_to_agent --agent <id> "mission complète"\` ; leur compte rendu revient ici comme un message. Chacun a un carnet privé ; toi aussi (\`alfred notebook_read\`).`;
 }
 
 /** En-tête d’une conversation ; le statut du dernier tour y reste, pour la liste et la pastille du menu. */
@@ -1209,12 +1229,25 @@ export const useAgents = create<AgentState>((set, get) => {
    * redonne au modèle l’entrée entière dès qu’un mot y change, et l’agent en rejouerait les étapes. Ce qui est propre à
    * un message part avec lui (`outgoingText`) ; l’historique rejoué part à côté (`history`).
    */
-  const sessionInstructions = (conversation: Conversation, pageInstructions?: string) => {
+  const sessionInstructions = (conversation: Conversation, pageInstructions?: string, agentInstructions?: string) => {
     const spaceDir = useShell.getState().snapshot?.path;
+    const agent = conversation.agent ?? ALFRED_AGENT;
+    // Alfred et Builder gardent les consignes de construction ; un agent de l’espace a sa charte, rendue par le cœur.
+    const base =
+      agent === ALFRED_AGENT || agent === BUILDER_AGENT
+        ? spaceDir
+          ? instructions(spaceDir, conversation.cwd, agent === BUILDER_AGENT ? "builder" : "alfred")
+          : ""
+        : (agentInstructions ?? "");
     return (
       [
         INSTRUCTIONS_SCOPE,
-        pageInstructions ?? (spaceDir ? instructions(spaceDir, conversation.cwd) : ""),
+        pageInstructions ?? base,
+        agent === BUILDER_AGENT
+          ? agentInstructions
+          : agent === ALFRED_AGENT
+            ? otherAgentsLine()
+            : pageInstructions && agentInstructions,
         QUESTION_INSTRUCTIONS,
         conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",
       ]
@@ -1291,7 +1324,19 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation = { ...conversation, ...next };
         wanted = signature(conversation);
       }
-    } else if (conversation.origin) {
+    }
+    // Conversation d’un agent d’Alfred (AP-6) : le cœur vérifie qu’il peut travailler (validé, Builder pour le profil
+    // créateur), rattache la conversation, et rend ses consignes. Une page agent garde les siennes.
+    let agentInstructions: string | undefined;
+    if (conversation.agent && conversation.agent !== ALFRED_AGENT && !conversation.origin?.agent) {
+      const bound = await invoke<{ instructions: string }>("roster.bind", {
+        conversation: conversation.id,
+        agent: conversation.agent,
+      });
+      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
+      agentInstructions = bound.instructions;
+    }
+    if (conversation.origin && !conversation.origin.agent) {
       // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
       // fonctions à la place des consignes de construction (et le harnais ne charge pas le guide de l’espace).
       const guide = await invoke<{ instructions: string | null } | null>("agentPages.guide", {
@@ -1302,7 +1347,7 @@ export const useAgents = create<AgentState>((set, get) => {
       pageInstructions = guide?.instructions ?? undefined;
     }
     const shell = useShell.getState();
-    const sessionText = sessionInstructions(conversation, pageInstructions);
+    const sessionText = sessionInstructions(conversation, pageInstructions, agentInstructions);
     const open = (resumeSessionId: string | undefined, history?: string) =>
       createSession({
         provider: conversation.provider,
@@ -1484,6 +1529,8 @@ export const useAgents = create<AgentState>((set, get) => {
       void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
       void import("./delegation").then(({ bindDelegation }) => bindDelegation());
+      // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
+      void import("../roster/lateral").then(({ bindLateral }) => bindLateral());
     }
     watchConversationTitles(
       {
@@ -1729,6 +1776,7 @@ export const useAgents = create<AgentState>((set, get) => {
         started: false,
         ...(options.origin ? { origin: options.origin } : {}),
         ...(options.module ? { module: options.module } : {}),
+        ...(options.agent && options.agent !== ALFRED_AGENT ? { agent: options.agent } : {}),
         turns: [],
       };
       set((state) => ({

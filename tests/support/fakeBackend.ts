@@ -135,6 +135,11 @@ export class FakeBackend {
   /** Droit de créer (`creator_access.rs`) : acquis, sauf dans les tests qui le retirent. */
   creatorAccess: CreatorAccess = { allowed: true, reason: null, marketplaces: {} };
   readonly conversations = new Map<string, Json>();
+  /** Fiches d’agents de l’espace (`agent_roster.rs`), sans Alfred ni Builder ; `rosterHang` laisse la liste sans réponse. */
+  roster: Json[] = [];
+  rosterHang = false;
+  /** Messages entre agents en attente (`roster.lateral.claim`). */
+  lateral: Json[] = [];
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
   journal: Json[] = [];
   /** Photos de l’espace prises aux tours de l’agent (`space.turnStart`, `space.turnEnd`), sans commit. */
@@ -869,6 +874,76 @@ export class FakeBackend {
       this.changed.push("alfred.lock.json");
       return null;
     },
+    // Agents d’Alfred (AP-6 à AP-9) : Alfred et Builder fournis d’office, puis les fiches de `roster`.
+    "roster.list": () => {
+      if (this.rosterHang) return new Promise(() => undefined);
+      const creator = this.settings.get("shell.profile") === "creator" && this.creatorAccess.allowed;
+      const base = { instructions: "", skills: [], withoutAsking: [], triggers: [], builtIn: true, status: "valid" };
+      return {
+        creator,
+        agents: [
+          {
+            ...base,
+            id: "alfred",
+            name: "Alfred",
+            mission: "Agent principal.",
+            createdBy: "alfred",
+            available: true,
+            memorySource: "agent",
+          },
+          {
+            ...base,
+            id: "builder",
+            name: "Builder",
+            mission: "Construit.",
+            createdBy: "alfred",
+            available: creator,
+            memorySource: "agent:builder",
+          },
+          ...this.roster.map((agent) => clone(agent)),
+        ],
+      };
+    },
+    "roster.save": (args) => {
+      const id = String(
+        args.id ??
+          String(args.name)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-"),
+      );
+      const card = {
+        instructions: "",
+        skills: [],
+        withoutAsking: [],
+        triggers: [],
+        ...args,
+        id,
+        builtIn: false,
+        status: "valid",
+        createdBy: "user",
+        available: true,
+        memorySource: `agent:${id}`,
+      };
+      delete (card as Record<string, unknown>).existing;
+      this.roster = [...this.roster.filter((agent) => (agent as { id: string }).id !== id), card as Json];
+      this.emit("roster:changed", null);
+      return { id };
+    },
+    "roster.approve": (args) => {
+      this.roster = this.roster.map((agent) =>
+        (agent as { id: string }).id === args.id ? { ...(agent as object), status: "valid", available: true } : agent,
+      ) as Json[];
+      this.emit("roster:changed", null);
+      return { id: args.id };
+    },
+    "roster.remove": (args) => {
+      this.roster = this.roster.filter((agent) => (agent as { id: string }).id !== args.id);
+      this.emit("roster:changed", null);
+      return { id: args.id };
+    },
+    "roster.bind": () => ({ instructions: "", provider: null, model: null, effort: null, autonomy: null }),
+    "roster.lateral.claim": () => this.lateral.splice(0),
+    "roster.lateral.attach": () => null,
     // Skills de l’espace et du poste ; `skillsHang` laisse la lecture sans réponse.
     "skills.list": () => (this.skillsHang ? new Promise(() => undefined) : clone(this.skills as unknown as Json)),
     "skills.read": () => ({

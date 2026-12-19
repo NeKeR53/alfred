@@ -53,6 +53,8 @@ export interface AgentRunRequest {
   text: string;
   context: unknown;
   maxMinutes: number;
+  /** Agent d’Alfred dont la fiche prend cette automatisation pour déclencheur (AP-6) : la conversation est la sienne. */
+  agent?: string | null;
 }
 
 export interface AgentRunAnswer {
@@ -251,6 +253,7 @@ export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sle
       reference: `automation:${request.automation}`,
       title: messages().automations.conversationOrigin(request.name),
     },
+    ...(request.agent ? { agent: request.agent } : {}),
   });
   return runNew(conversation, request, wait);
 }

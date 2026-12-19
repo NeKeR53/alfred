@@ -186,6 +186,11 @@ export interface Conversation {
    * (`agentModules.bind`). Absent : Alfred, sans module.
    */
   module?: string;
+  /**
+   * Agent d’Alfred qui tient la conversation (AP-6, `src/features/roster`), choisi avant le premier message et fixé
+   * ensuite. Absent : Alfred, l’agent principal (toutes les conversations d’avant les agents).
+   */
+  agent?: string;
   /** Éléments que les modules montrent à droite de la conversation, dans l’ordre d’ouverture (`alfred view open`). */
   views?: ConversationView[];
   /** Onglet affiché du panneau de droite : la clé d’un élément, ou `DETAILS_TAB`. */

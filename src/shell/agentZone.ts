@@ -7,6 +7,11 @@
  *
  * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état et s’ouvre
  * dépliée quand l’un d’eux attend une réponse ou a échoué.
+ *
+ * Agents (AP-6) : chaque agent a sa section, sous son nom, avec ses conversations ; celles d’Alfred (toutes celles
+ * d’avant les agents) gardent la section « Conversations d’Alfred ». Une conversation d’un agent qui ne travaille plus
+ * ici (fiche retirée, Builder hors profil créateur) revient sous Alfred. Une mission confiée à un agent est dans la
+ * section de cet agent et dit de qui elle vient (« Délégué de … »).
  */
 import {
   type ConversationNode,
@@ -21,12 +26,21 @@ import type { ConversationHeader } from "../features/agent/model";
 import { listedConversations } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
+import {
+  ALFRED_AGENT,
+  agentOfConversation,
+  knownAgents,
+  type RosterAgent,
+  rosterStore,
+  workingAgents,
+} from "../features/roster/store";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
+import { useRetain } from "./domainStore";
 import type { MenuEntryStatus } from "./menuZones";
 import { notify } from "./notifications";
-import { type AgentOrder, useShell } from "./store";
-import type { AgentZone, ConversationRow } from "./types";
+import { type AgentOrder, isCreator, useShell } from "./store";
+import type { AgentZone, AgentZoneGroup, ConversationRow } from "./types";
 
 /** État d’une conversation rendu par la pastille d’une entrée du menu ; une conversation en veille n’en a pas. */
 const STATUS: Record<ConversationState, MenuEntryStatus | undefined> = {
@@ -83,6 +97,32 @@ export function agentZoneRows(
     .map((node) => conversationRow(node, windowAction));
 }
 
+/**
+ * Conversations rangées par agent : Alfred d’abord, puis chaque agent qui travaille ici, dans l’ordre de la liste. Un
+ * agent sans conversation n’a pas de lignes (sa section ne s’affiche pas).
+ */
+export function agentZoneSections(
+  headers: readonly ConversationHeader[],
+  stateOf: (header: ConversationHeader) => ConversationState,
+  agents: readonly Pick<RosterAgent, "id" | "name">[],
+  windowAction = true,
+  order: AgentOrder = "created",
+): Array<{ agent: Pick<RosterAgent, "id" | "name">; rows: ConversationRow[] }> {
+  const listed = listedConversations(headers);
+  const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
+  const all = [alfred, ...agents.filter((agent) => agent.id !== ALFRED_AGENT)];
+  return all.map((agent) => ({
+    agent,
+    rows: conversationTree(
+      listed.filter((header) => agentOfConversation(header, agents) === agent.id),
+      stateOf,
+      headers,
+    )
+      .sort(byOrder(order))
+      .map((node) => conversationRow(node, windowAction)),
+  }));
+}
+
 const failed = (title: string) => (error: unknown) =>
   notify({ title, description: errorMessage(error), tone: "error" });
 
@@ -93,8 +133,38 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
   const runtime = useAgents((state) => state.runtime);
   const activeId = useAgents((state) => state.activeId);
   const order = useShell((state) => state.agentOrder);
+  const creator = useShell((state) => isCreator(state));
+  // Lu une fois l’espace connu : la liste appartient à l’espace, une lecture d’avant serait aussitôt refaite.
+  const spaceKnown = useShell((state) => Boolean(state.snapshot?.path));
+  useRetain(spaceKnown ? rosterStore : undefined);
+  const roster = rosterStore.useStore((state) => state.data);
+  const working = workingAgents(knownAgents(roster), creator);
+  const sections = agentZoneSections(
+    headers,
+    (header) => conversationState(header, runtime[header.id]),
+    working,
+    Boolean(openWindow),
+    order,
+  );
+  /** Nouvelle conversation avec `agent` : un brouillon vide du même agent est repris plutôt que doublé. */
+  const startWith = (agent: string) => {
+    const agents = useAgents.getState();
+    const open = agents.activeId ? agents.loaded[agents.activeId] : undefined;
+    const reusable = open && !open.started && (open.agent ?? ALFRED_AGENT) === agent;
+    const id = reusable ? open.id : agents.create({ agent }).id;
+    void agents.open(id).catch(failed(text.notOpened));
+    useShell.getState().setView({ kind: "agent" });
+  };
+  const others: AgentZoneGroup[] = sections.slice(1).map(({ agent, rows }) => ({
+    id: agent.id,
+    title: agent.name,
+    rows,
+    newLabel: messages().roster.newConversationWith(agent.name),
+    onNew: () => startWith(agent.id),
+  }));
   return {
-    rows: agentZoneRows(headers, (header) => conversationState(header, runtime[header.id]), Boolean(openWindow), order),
+    rows: sections[0]?.rows ?? [],
+    others,
     activeId: activeId ?? undefined,
     visible: 8,
     onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),

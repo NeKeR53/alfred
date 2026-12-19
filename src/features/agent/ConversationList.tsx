@@ -1,5 +1,5 @@
 import { Archive, FileText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type Action,
   type DetailSection,
@@ -262,10 +262,12 @@ function conversationMeta(node: ConversationNode, today: string) {
   return state === "idle" ? lastActivity(node.header.updatedAt, today) : CONVERSATION_STATE_LABEL[state];
 }
 
-/** Groupe d’une conversation dans la liste : le document d’une page. */
+/** Groupe d’une conversation dans la liste : le document d’une page, ou un agent d’Alfred (fenêtre détachée). */
 export interface ConversationGroup {
   id: string;
   label: string;
+  /** Icône du nœud ; par défaut, celle d’un document. */
+  icon?: ReactNode;
 }
 
 const GROUP_PREFIX = "groupe:";
@@ -306,7 +308,7 @@ function useGroups(
         return {
           id: entry.group,
           label: group.label,
-          icon: <FileText size={16} />,
+          icon: group.icon ?? <FileText size={16} />,
           meta: t.agent.conversationCount(members.length),
           children: members.map(toNode),
         };

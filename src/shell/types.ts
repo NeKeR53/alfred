@@ -86,9 +86,24 @@ export interface ConversationRow extends ZoneRow {
   expanded?: boolean;
 }
 
+/** Conversations d’un agent d’Alfred autre qu’Alfred (AP-6) : sa section dans le menu, sous celle d’Alfred. */
+export interface AgentZoneGroup {
+  /** Identifiant de l’agent. */
+  id: string;
+  /** Nom de l’agent, titre de sa section. */
+  title: string;
+  rows: ConversationRow[];
+  /** « + » de la section : nouvelle conversation avec cet agent, et son libellé. */
+  onNew?: () => void;
+  newLabel?: string;
+}
+
 /** Zone de la page Agent dans le menu : ses conversations non archivées, sous l’entrée Agent. */
 export interface AgentZone {
+  /** Conversations d’Alfred (et celles d’un agent qui ne travaille plus ici). */
   rows: ConversationRow[];
+  /** Conversations des autres agents, une section par agent qui en a. */
+  others?: AgentZoneGroup[];
   activeId?: string;
   visible?: number;
   onOpen: (id: string) => void;

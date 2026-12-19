@@ -61,6 +61,8 @@ interface ClaimedTask {
   module?: string | null;
   moduleName?: string;
   secret?: boolean;
+  /** Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : la conversation du délégué est la sienne. */
+  agent?: string | null;
 }
 
 /** Consigne de fin d’un délégué : le contrat de retour que la coordinatrice reçoit. */
@@ -174,6 +176,7 @@ async function startTask(task: ClaimedTask) {
     ...(task.provider ? { provider: task.provider } : coordinator ? { provider: coordinator.provider } : {}),
     ...(task.model ? { model: task.model } : {}),
     ...(task.effort ? { effort: task.effort } : {}),
+    ...(task.agent ? { agent: task.agent } : {}),
   });
   store.update(conversation.id, {
     parent: task.coordinator,
