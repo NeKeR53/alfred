@@ -17,6 +17,7 @@ export const rubrics: typeof reference = {
     menu: "Left menu",
     shortcuts: "Shortcuts",
     voice: "Voice and dictation",
+    background: "Background",
     spaces: "Workspaces",
     backups: "Backups",
     transfer: "Export and import",
@@ -43,6 +44,7 @@ export const rubrics: typeof reference = {
     menu: "What the left menu shows, and in which order.",
     shortcuts: "The keys that open what you use often.",
     voice: "Talk to Alfred instead of typing, and hear Alfred answer.",
+    background: "Alfred can stay open without its window: your automations and conversations keep running.",
     spaces:
       "Each workspace is a folder. It keeps its modules, its pages and its history. Switch from one to another whenever you like.",
     backups: "Alfred copies your modules’ data every day, and before each important change to a module.",
@@ -138,6 +140,15 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Space on this computer",
+  },
+  background: {
+    keepOnClose: "Keep Alfred in the background when I close the window",
+    keepOnCloseDescription:
+      "The window hides and Alfred keeps working. Its icon, near the clock, opens it again; “Quit Alfred” stops it.",
+    launchAtLogin: "Open Alfred when I log in",
+    launchAtLoginDescription: "Alfred starts hidden: only its icon appears, near the clock.",
+    notRead: "Background settings not read",
+    loginNotRead: "Launch at login not read",
   },
   diagnostic: {
     monitor: "Performance monitor",

@@ -484,6 +484,7 @@ export const de: AlfredMessages = {
       closeAnyway: "Trotzdem schließen",
       stay: "Bleiben",
       saveNoAnswer: "Das Speichern antwortet nicht.",
+      notSaved: "Unterhaltungen nicht gespeichert",
     },
     agentZone: {
       rename: "Umbenennen",

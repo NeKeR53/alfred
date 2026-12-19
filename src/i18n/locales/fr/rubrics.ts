@@ -18,6 +18,7 @@ export const rubrics = {
     menu: "Menu de gauche",
     shortcuts: "Raccourcis",
     voice: "Voix et dictée",
+    background: "Arrière-plan",
     spaces: "Espaces de travail",
     backups: "Sauvegardes",
     transfer: "Exporter et importer",
@@ -44,6 +45,7 @@ export const rubrics = {
     menu: "Ce que montre le menu de gauche, et dans quel ordre.",
     shortcuts: "Les touches qui ouvrent ce dont vous vous servez souvent.",
     voice: "Parler à Alfred au lieu de taper, et l’écouter vous répondre.",
+    background: "Alfred peut rester ouvert sans sa fenêtre : vos automatisations et vos conversations continuent.",
     spaces:
       "Chaque espace de travail est un dossier. Il garde ses modules, ses pages et son historique. Passez de l’un à l’autre quand vous voulez.",
     backups: "Alfred copie les données de vos modules chaque jour, et avant chaque changement important d’un module.",
@@ -140,6 +142,15 @@ export const rubrics = {
   },
   ai: {
     place: "Place sur l’ordinateur",
+  },
+  background: {
+    keepOnClose: "Garder Alfred en arrière-plan quand je ferme la fenêtre",
+    keepOnCloseDescription:
+      "La fenêtre se cache et Alfred continue de travailler. Son icône, près de l’horloge, la rouvre ; « Quitter Alfred » l’arrête.",
+    launchAtLogin: "Ouvrir Alfred à l’ouverture de session",
+    launchAtLoginDescription: "Alfred démarre caché : seule son icône apparaît, près de l’horloge.",
+    notRead: "Réglages de l’arrière-plan non lus",
+    loginNotRead: "Démarrage avec la session non lu",
   },
   diagnostic: {
     monitor: "Moniteur de performance",

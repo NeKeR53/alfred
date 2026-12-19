@@ -107,6 +107,8 @@ impl AppState {
         crate::app_db::migrate(&app_db)?;
         // Langue des messages du cœur : celle que l’utilisateur a choisie pour l’interface.
         crate::i18n::apply_setting(crate::app_db::get_setting(&app_db, crate::i18n::SETTING)?.as_ref());
+        // Garder Alfred en arrière-plan à la fermeture (AP-1) : lu une fois, gardé en mémoire pour la croix.
+        crate::background::apply_setting(crate::app_db::get_setting(&app_db, crate::background::KEEP_SETTING)?.as_ref());
         let (events, _) = broadcast::channel(1024);
         Ok(Arc::new(Self {
             data_dir: data_dir.to_path_buf(),

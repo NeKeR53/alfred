@@ -130,6 +130,8 @@ export class FakeBackend {
     dictation: true,
     readNotifications: false,
   };
+  /** Arrière-plan (AP-1, `background.rs`) : la croix cache la fenêtre ; pas d’ouverture à l’ouverture de session. */
+  background = { keepOnClose: true, launchAtLogin: false as boolean | null, launchAtLoginError: null as string | null };
   /** Droit de créer (`creator_access.rs`) : acquis, sauf dans les tests qui le retirent. */
   creatorAccess: CreatorAccess = { allowed: true, reason: null, marketplaces: {} };
   readonly conversations = new Map<string, Json>();
@@ -762,6 +764,14 @@ export class FakeBackend {
       error: null,
       damaged: null,
     }),
+    // Arrière-plan (AP-1) : la fermeture cache la fenêtre ; l’ouverture de session, éteinte.
+    "background.settings": () => ({ ...this.background }),
+    "background.set": (args) => {
+      const patch = args as { keepOnClose?: boolean; launchAtLogin?: boolean };
+      if (typeof patch.keepOnClose === "boolean") this.background.keepOnClose = patch.keepOnClose;
+      if (typeof patch.launchAtLogin === "boolean") this.background.launchAtLogin = patch.launchAtLogin;
+      return { ...this.background };
+    },
     "models.source": () => ({
       endpoint: "https://huggingface.co",
       host: "huggingface.co",

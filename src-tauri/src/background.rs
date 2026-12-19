@@ -1,0 +1,300 @@
+//! Alfred en arrière-plan (AP-1, `docs/agents-et-pastille.md`) : une icône dans la barre des menus (macOS) ou la zone
+//! de notification (Windows), avec Ouvrir Alfred, Parler à Alfred et Quitter. Fermer la fenêtre principale la cache
+//! au lieu de quitter, si le réglage le permet (allumé par défaut) : le cœur, les automatisations, les planifications
+//! et les conversations continuent, fenêtre cachée. « Quitter » et Cmd+Q arrêtent vraiment Alfred.
+//!
+//! - Le réglage « Garder Alfred en arrière-plan » vit dans la base d’Alfred (`background.keepOnClose`) ; sa valeur est
+//!   gardée en mémoire, si bien que la fermeture ne lit jamais la base sur le fil principal.
+//! - « Ouvrir Alfred à l’ouverture de session » est l’état du système (plugin autostart : agent de lancement sous
+//!   macOS, clé Run sous Windows), lu et écrit à la demande : l’utilisateur peut aussi le retirer dans les réglages du
+//!   système. Lancé ainsi, Alfred reçoit `--hidden` et démarre caché.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+use serde_json::{json, Value};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::error::{opt_arg, AppError, AppResult};
+use crate::i18n::tr;
+use crate::state::AppState;
+
+/// Réglage « Garder Alfred en arrière-plan quand je ferme la fenêtre ».
+pub const KEEP_SETTING: &str = "background.keepOnClose";
+
+/// Argument du démarrage à l’ouverture de session : Alfred démarre sans montrer sa fenêtre.
+pub const HIDDEN_FLAG: &str = "--hidden";
+
+/// Événement « Parler à Alfred », émis vers toutes les fenêtres : la future pastille (AP-2) l’écoutera.
+pub const TALK_EVENT: &str = "alfred:talk";
+
+const MAIN: &str = "main";
+const TRAY_ID: &str = "alfred";
+const OPEN_ITEM: &str = "background.open";
+const TALK_ITEM: &str = "background.talk";
+const QUIT_ITEM: &str = "background.quit";
+
+/// Icône monochrome de la barre des menus de macOS : noire sur fond transparent, le système la teinte (« template »).
+#[cfg(target_os = "macos")]
+const TEMPLATE_ICON: &[u8] = include_bytes!("../icons/tray-template.png");
+
+static KEEP_ON_CLOSE: AtomicBool = AtomicBool::new(true);
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Ce que devient une fenêtre dont on demande la fermeture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnClose {
+    /// Elle se cache : Alfred continue en arrière-plan.
+    Hide,
+    /// Elle se ferme vraiment.
+    Close,
+}
+
+/// Seule la fenêtre principale se cache, et seulement si le réglage le demande. Les fenêtres de page et la fenêtre
+/// Agent détachée se ferment comme avant.
+pub fn on_close(label: &str, keep_on_close: bool) -> OnClose {
+    if label == MAIN && keep_on_close {
+        OnClose::Hide
+    } else {
+        OnClose::Close
+    }
+}
+
+/// Le réglage en cours (allumé tant qu’il n’a jamais été changé).
+pub fn keeps_running() -> bool {
+    KEEP_ON_CLOSE.load(Ordering::Relaxed)
+}
+
+/// Applique la valeur enregistrée : absente ou illisible, le défaut (allumé).
+pub fn apply_setting(value: Option<&Value>) {
+    KEEP_ON_CLOSE.store(value.and_then(Value::as_bool).unwrap_or(true), Ordering::Relaxed);
+}
+
+/// Alfred a-t-il été lancé caché (ouverture de session) ? Le premier argument est l’exécutable.
+pub fn starts_hidden<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    args.into_iter().skip(1).any(|arg| arg.as_ref() == HIDDEN_FLAG)
+}
+
+/// Montre la fenêtre principale et la met au premier plan.
+pub fn reveal_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Cache la fenêtre principale à la place de la fermer.
+pub fn hide_main<R: Runtime>(window: &tauri::Window<R>) {
+    let _ = window.hide();
+}
+
+/// « Parler à Alfred » : l’événement part vers toutes les fenêtres ; en attendant la pastille, la fenêtre principale
+/// s’ouvre.
+fn talk<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit(TALK_EVENT, ());
+    reveal_main(app);
+}
+
+fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let open = MenuItem::with_id(app, OPEN_ITEM, tr("Ouvrir Alfred"), true, None::<&str>)?;
+    let talk = MenuItem::with_id(app, TALK_ITEM, tr("Parler à Alfred"), true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, QUIT_ITEM, tr("Quitter Alfred"), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &talk, &separator, &quit])
+}
+
+/// Pose l’icône et garde l’application pour les réglages. Appelée une fois, au démarrage.
+pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    let _ = APP.set(app.clone());
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("Alfred")
+        .menu(&tray_menu(app)?)
+        // macOS : un clic ouvre le menu, comme toute icône de la barre des menus. Windows : le clic gauche ouvre
+        // Alfred, le clic droit le menu.
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            OPEN_ITEM => reveal_main(app),
+            TALK_ITEM => talk(app),
+            QUIT_ITEM => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if cfg!(not(target_os = "macos")) {
+                if let tauri::tray::TrayIconEvent::Click {
+                    button: tauri::tray::MouseButton::Left,
+                    button_state: tauri::tray::MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    reveal_main(tray.app_handle());
+                }
+            }
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon(template_icon()?).icon_as_template(true);
+    // Windows : l’icône en couleur de l’application, lisible sur une barre des tâches claire comme sombre.
+    #[cfg(not(target_os = "macos"))]
+    let builder = match app.default_window_icon() {
+        Some(icon) => builder.icon(icon.clone()),
+        None => builder,
+    };
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn template_icon() -> tauri::Result<tauri::image::Image<'static>> {
+    let decoded = image::load_from_memory_with_format(TEMPLATE_ICON, image::ImageFormat::Png)
+        .map_err(|error| tauri::Error::InvalidIcon(std::io::Error::other(error)))?
+        .into_rgba8();
+    let (width, height) = decoded.dimensions();
+    Ok(tauri::image::Image::new_owned(decoded.into_raw(), width, height))
+}
+
+/// La langue a changé : le menu de l’icône se refait dans la nouvelle.
+pub fn refresh_menu() {
+    let Some(app) = APP.get() else { return };
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = tray_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
+fn autostart_app() -> AppResult<&'static AppHandle> {
+    APP.get().ok_or_else(|| AppError::new("Le démarrage avec la session se règle seulement dans l’application."))
+}
+
+/// Alfred s’ouvre-t-il à l’ouverture de session ? Lu dans le système à chaque fois.
+fn launch_at_login() -> AppResult<bool> {
+    autostart_app()?
+        .autolaunch()
+        .is_enabled()
+        .map_err(|error| AppError::new(format!("Le démarrage avec la session n’a pas pu être lu : {error}")))
+}
+
+fn set_launch_at_login(enabled: bool) -> AppResult<()> {
+    let manager = autostart_app()?.autolaunch();
+    let result = if enabled { manager.enable() } else { manager.disable() };
+    result.map_err(|error| AppError::new(format!("Le démarrage avec la session n’a pas pu être changé : {error}")))
+}
+
+/// Les deux réglages ; une panne du démarrage avec la session ne cache pas l’autre réglage : elle est dite à part.
+fn settings() -> Value {
+    let (launch, error) = match launch_at_login() {
+        Ok(enabled) => (Some(enabled), None),
+        Err(error) => (None, Some(crate::i18n::translate(&error.message))),
+    };
+    json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error })
+}
+
+fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+}
+
+/// `background.settings` lit les deux réglages ; `background.set` change ceux qu’il reçoit et rend leur état.
+/// Le système peut être lent (agent de lancement, registre) : `dispatch` traite déjà la commande hors des fils
+/// asynchrones.
+pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    match command {
+        "background.settings" => Some(Ok(settings())),
+        "background.set" => Some(set(state, args)),
+        _ => None,
+    }
+}
+
+fn set(state: &AppState, args: &Value) -> AppResult<Value> {
+    if let Some(keep) = opt_arg::<bool>(args, "keepOnClose")? {
+        crate::app_db::set_setting(&*lock_db(state)?, KEEP_SETTING, &Value::Bool(keep))?;
+        KEEP_ON_CLOSE.store(keep, Ordering::Relaxed);
+    }
+    if let Some(launch) = opt_arg::<bool>(args, "launchAtLogin")? {
+        set_launch_at_login(launch)?;
+    }
+    Ok(settings())
+}
+
+/// La fenêtre principale demande ce que fait sa croix (`src/shell/windowClose.ts`) : la cacher (le cœur l’a déjà
+/// cachée, il ne reste qu’à enregistrer les conversations) ou la fermer vraiment.
+#[tauri::command]
+pub async fn alfred_close_hides() -> bool {
+    on_close(MAIN, keeps_running()) == OnClose::Hide
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_main_window_hides_it_only_when_the_setting_is_on() {
+        assert_eq!(on_close("main", true), OnClose::Hide);
+        assert_eq!(on_close("main", false), OnClose::Close);
+        // Fenêtres de page et fenêtre Agent détachée : elles se ferment, quel que soit le réglage.
+        assert_eq!(on_close("page-notes-liste", true), OnClose::Close);
+        assert_eq!(on_close(crate::agents::window::LABEL, true), OnClose::Close);
+        assert_eq!(on_close("page-notes-liste", false), OnClose::Close);
+    }
+
+    #[test]
+    fn the_setting_is_on_until_turned_off() {
+        apply_setting(None);
+        assert!(keeps_running());
+        apply_setting(Some(&Value::Null));
+        assert!(keeps_running());
+        apply_setting(Some(&json!("oui")));
+        assert!(keeps_running());
+        apply_setting(Some(&json!(false)));
+        assert!(!keeps_running());
+        apply_setting(Some(&json!(true)));
+        assert!(keeps_running());
+    }
+
+    #[test]
+    fn the_login_launch_starts_hidden() {
+        assert!(starts_hidden(["/Applications/Alfred.app/Contents/MacOS/alfred", HIDDEN_FLAG]));
+        assert!(!starts_hidden(["/Applications/Alfred.app/Contents/MacOS/alfred"]));
+        // L’exécutable lui-même ne compte pas, et seul l’argument exact compte.
+        assert!(!starts_hidden([HIDDEN_FLAG]));
+        assert!(!starts_hidden(["alfred", "--hidden-extra", "hidden"]));
+    }
+
+    /// La fenêtre principale naît cachée dans les deux configurations : `setup` la montre, sauf au démarrage à
+    /// l’ouverture de session. Visible dès sa création, elle apparaîtrait un instant au démarrage caché.
+    #[test]
+    fn the_main_window_is_created_hidden_and_shown_by_setup() {
+        for (name, source) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+            ("tauri.windows.conf.json", include_str!("../tauri.windows.conf.json")),
+        ] {
+            let config: Value = serde_json::from_str(source).expect("configuration lisible");
+            let main = &config["app"]["windows"][0];
+            assert_eq!(main["label"], "main", "{name}");
+            assert_eq!(main["visible"], false, "{name}");
+        }
+        let setup = include_str!("lib.rs");
+        assert!(setup.contains("if !background::starts_hidden(std::env::args_os())"));
+    }
+
+    #[test]
+    fn without_the_app_the_login_launch_is_said_unreadable_not_off() {
+        let value = settings();
+        assert_eq!(value["launchAtLogin"], Value::Null);
+        assert!(value["launchAtLoginError"].as_str().is_some_and(|error| !error.is_empty()));
+    }
+
+    #[test]
+    fn the_template_icon_is_monochrome_with_transparency() {
+        let icon = image::load_from_memory(include_bytes!("../icons/tray-template.png")).unwrap().into_rgba8();
+        assert!(icon.pixels().all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0));
+        assert!(icon.pixels().any(|pixel| pixel[3] == 0));
+        assert!(icon.pixels().any(|pixel| pixel[3] == 255));
+    }
+}

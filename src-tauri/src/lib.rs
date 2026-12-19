@@ -9,6 +9,7 @@ mod app_db;
 mod app_update;
 mod automations;
 mod backups;
+mod background;
 mod badges;
 mod best_effort;
 mod blocking;
@@ -195,6 +196,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         agents::window::alfred_show_main_window,
         system_notifications::alfred_notify_system,
         app_update::alfred_restart,
+        background::alfred_close_hides,
         alfred_open_devtools
     ]
 }
@@ -209,6 +211,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         agents::window::alfred_show_main_window,
         system_notifications::alfred_notify_system,
         app_update::alfred_restart,
+        background::alfred_close_hides,
         alfred_open_devtools,
         verify::verify_result
     ]
@@ -290,22 +293,28 @@ pub fn cli_main(args: Vec<String>) -> i32 {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+        // Un second lancement montre la fenêtre de celui qui tourne déjà, même cachée (AP-1) ; un second démarrage
+        // à l’ouverture de session (`--hidden`) ne la montre pas.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !background::starts_hidden(&args) {
+                background::reveal_main(app);
             }
         }))
         // Les décorations ne sont ni gardées ni remises : la configuration en décide (sans barre native sous Windows,
         // `tauri.windows.conf.json`). Un état gardé avant ce choix remettait la barre de Windows, en double avec les
-        // boutons de la barre du haut.
+        // boutons de la barre du haut. La visibilité non plus : une fenêtre cachée en arrière-plan (AP-1) puis
+        // « Quitter » reviendrait cachée au lancement suivant ; `setup` décide de la montrer.
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS,
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::DECORATIONS
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
                 )
                 .build(),
         )
+        // « Ouvrir Alfred à l’ouverture de session » : lancé ainsi, Alfred reçoit `--hidden` et démarre caché.
+        .plugin(tauri_plugin_autostart::Builder::new().arg(background::HIDDEN_FLAG).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -327,12 +336,22 @@ pub fn run() {
             // Avant tout chargement de page : aucun document de la fenêtre n’a WebRTC.
             if let Some(window) = app.get_webview_window("main") {
                 webview::harden(&window);
+                // La fenêtre est créée cachée (`visible: false`) : elle se montre tout de suite, sauf au démarrage à
+                // l’ouverture de session (AP-1), où Alfred reste dans la barre des menus.
+                if !background::starts_hidden(std::env::args_os()) {
+                    let _ = window.show();
+                }
             }
             let data_dir = app.path().app_data_dir()?;
             vault::init(&data_dir);
             git_network::init(&data_dir);
             let state = AppState::new(&data_dir)?;
             app.manage(state.clone());
+            // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
+            // cachée ne se rouvrirait que par le Dock : son échec est écrit au journal sans arrêter Alfred.
+            if let Err(error) = background::install(app.handle()) {
+                log::error!("Icône de la barre des menus impossible : {error}");
+            }
             // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
             {
                 let state = state.clone();
@@ -380,8 +399,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Fermer la fenêtre principale ferme ses fenêtres de page : sans elle, rien ne permet d’en rouvrir une
-            // ni de changer d’espace.
+            // La croix de la fenêtre principale la cache, si le réglage le demande (AP-1) : Alfred continue en
+            // arrière-plan, avec ses fenêtres de page. L’interface l’apprend par `alfred_close_hides` et ne la ferme
+            // pas (`src/shell/windowClose.ts`).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if background::on_close(window.label(), background::keeps_running()) == background::OnClose::Hide {
+                    api.prevent_close();
+                    background::hide_main(window);
+                }
+            }
+            // Fermer vraiment la fenêtre principale ferme ses fenêtres de page : sans elle, rien ne permet d’en
+            // rouvrir une ni de changer d’espace.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 for (label, page) in window.app_handle().webview_windows() {
                     if label.starts_with(page_windows::PREFIX) {
@@ -393,10 +421,16 @@ pub fn run() {
         .invoke_handler(handlers())
         .build(tauri::generate_context!())
         .expect("Alfred n’a pas pu démarrer")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
                 agents::shutdown();
                 python::kernel::kernels().stop_all("Alfred se ferme.");
+            }
+            // Clic sur l’icône du Dock : la fenêtre principale revient, même cachée (AP-1).
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => background::reveal_main(app),
+            _ => {
+                let _ = app;
             }
         });
 }

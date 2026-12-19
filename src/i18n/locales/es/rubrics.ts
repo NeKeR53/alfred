@@ -17,6 +17,7 @@ export const rubrics: typeof reference = {
     menu: "Menú izquierdo",
     shortcuts: "Atajos",
     voice: "Voz y dictado",
+    background: "Segundo plano",
     spaces: "Espacios de trabajo",
     backups: "Copias de seguridad",
     transfer: "Exportar e importar",
@@ -43,6 +44,7 @@ export const rubrics: typeof reference = {
     menu: "Lo que muestra el menú izquierdo, y en qué orden.",
     shortcuts: "Las teclas que abren lo que usa a menudo.",
     voice: "Hablar con Alfred en lugar de escribir, y escuchar su respuesta.",
+    background: "Alfred puede seguir abierto sin su ventana: sus automatizaciones y conversaciones continúan.",
     spaces:
       "Cada espacio de trabajo es una carpeta. Guarda sus módulos, sus páginas y su historial. Pase de uno a otro cuando quiera.",
     backups: "Alfred copia los datos de sus módulos cada día, y antes de cada cambio importante de un módulo.",
@@ -140,6 +142,15 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Espacio en el ordenador",
+  },
+  background: {
+    keepOnClose: "Mantener Alfred en segundo plano al cerrar la ventana",
+    keepOnCloseDescription:
+      "La ventana se oculta y Alfred sigue trabajando. Su icono, junto al reloj, la vuelve a abrir; «Salir de Alfred» lo detiene.",
+    launchAtLogin: "Abrir Alfred al iniciar sesión",
+    launchAtLoginDescription: "Alfred se inicia oculto: solo aparece su icono, junto al reloj.",
+    notRead: "Ajustes de segundo plano no leídos",
+    loginNotRead: "Inicio con la sesión no leído",
   },
   diagnostic: {
     monitor: "Monitor de rendimiento",

@@ -470,6 +470,7 @@ export const en: AlfredMessages = {
       closeAnyway: "Close anyway",
       stay: "Stay",
       saveNoAnswer: "saving does not respond.",
+      notSaved: "Conversations not saved",
     },
     agentZone: {
       rename: "Rename",

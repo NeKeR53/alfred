@@ -17,6 +17,7 @@ export const rubrics: typeof reference = {
     menu: "Linkes Menü",
     shortcuts: "Tastenkürzel",
     voice: "Sprache und Diktat",
+    background: "Hintergrund",
     spaces: "Arbeitsbereiche",
     backups: "Sicherungen",
     transfer: "Exportieren und importieren",
@@ -43,6 +44,7 @@ export const rubrics: typeof reference = {
     menu: "Was das linke Menü zeigt, und in welcher Reihenfolge.",
     shortcuts: "Die Tasten, die öffnen, was Sie oft brauchen.",
     voice: "Mit Alfred sprechen statt zu tippen, und Alfred antworten hören.",
+    background: "Alfred kann ohne Fenster geöffnet bleiben: Ihre Automatisierungen und Unterhaltungen laufen weiter.",
     spaces:
       "Jeder Arbeitsbereich ist ein Ordner. Er behält seine Module, seine Seiten und seinen Verlauf. Wechseln Sie jederzeit zwischen ihnen.",
     backups: "Alfred kopiert die Daten Ihrer Module jeden Tag und vor jeder wichtigen Änderung eines Moduls.",
@@ -142,6 +144,15 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Platz auf dem Computer",
+  },
+  background: {
+    keepOnClose: "Alfred im Hintergrund behalten, wenn ich das Fenster schließe",
+    keepOnCloseDescription:
+      "Das Fenster wird ausgeblendet und Alfred arbeitet weiter. Sein Symbol neben der Uhr öffnet es wieder; „Alfred beenden“ beendet es.",
+    launchAtLogin: "Alfred bei der Anmeldung öffnen",
+    launchAtLoginDescription: "Alfred startet ausgeblendet: Nur sein Symbol erscheint, neben der Uhr.",
+    notRead: "Hintergrund-Einstellungen nicht gelesen",
+    loginNotRead: "Start bei der Anmeldung nicht gelesen",
   },
   diagnostic: {
     monitor: "Leistungsmonitor",

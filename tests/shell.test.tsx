@@ -121,6 +121,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     "Menu de gauche",
     "Raccourcis",
     "Voix et dictée",
+    "Arrière-plan",
     "Espaces de travail",
     "Sauvegardes",
     "Exporter et importer",

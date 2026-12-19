@@ -477,6 +477,7 @@ export const it: AlfredMessages = {
       closeAnyway: "Chiudi comunque",
       stay: "Resta",
       saveNoAnswer: "il salvataggio non risponde.",
+      notSaved: "Conversazioni non salvate",
     },
     agentZone: {
       rename: "Rinomina",

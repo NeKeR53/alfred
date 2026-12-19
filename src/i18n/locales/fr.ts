@@ -488,6 +488,7 @@ export const fr = {
       closeAnyway: "Fermer quand même",
       stay: "Rester",
       saveNoAnswer: "l’enregistrement ne répond pas.",
+      notSaved: "Conversations non enregistrées",
     },
     agentZone: {
       rename: "Renommer",

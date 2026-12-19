@@ -16,6 +16,7 @@
         "dragDropEnabled": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp --enable-gpu-rasterization --ignore-gpu-blocklist",
         "decorations": false,
+        "visible": false,
         "backgroundThrottling": "disabled"
       }
     ]

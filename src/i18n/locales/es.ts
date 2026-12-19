@@ -476,6 +476,7 @@ export const es: AlfredMessages = {
       closeAnyway: "Cerrar de todos modos",
       stay: "Quedarse",
       saveNoAnswer: "el guardado no responde.",
+      notSaved: "Conversaciones no guardadas",
     },
     agentZone: {
       rename: "Renombrar",

@@ -27,12 +27,15 @@ tauri-build = { version = "2", features = [] }
 sha2 = "0.10"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `tray-icon` : l’icône d’Alfred dans la barre des menus (macOS) ou la zone de notification (Windows), AP-1.
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-notification = "2"
+# Réglage « Ouvrir Alfred à l’ouverture de session » (AP-1) : agent de lancement sous macOS, clé Run sous Windows.
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Manifeste et verrou d’APM (apm.yml, apm.lock.yaml) : lus et retouchés par Alfred (skills APM).

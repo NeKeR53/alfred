@@ -17,6 +17,7 @@ export const rubrics: typeof reference = {
     menu: "Menu a sinistra",
     shortcuts: "Scorciatoie",
     voice: "Voce e dettatura",
+    background: "In background",
     spaces: "Spazi di lavoro",
     backups: "Backup",
     transfer: "Esporta e importa",
@@ -43,6 +44,7 @@ export const rubrics: typeof reference = {
     menu: "Cosa mostra il menu a sinistra, e in quale ordine.",
     shortcuts: "I tasti che aprono ciò che usa spesso.",
     voice: "Parlare con Alfred invece di scrivere, e ascoltare la sua risposta.",
+    background: "Alfred può restare aperto senza la sua finestra: le automazioni e le conversazioni continuano.",
     spaces:
       "Ogni spazio di lavoro è una cartella. Conserva i suoi moduli, le sue pagine e la sua cronologia. Passi dall’uno all’altro quando vuole.",
     backups: "Alfred copia i dati dei Suoi moduli ogni giorno, e prima di ogni modifica importante di un modulo.",
@@ -140,6 +142,15 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Spazio sul computer",
+  },
+  background: {
+    keepOnClose: "Tieni Alfred in background quando chiudo la finestra",
+    keepOnCloseDescription:
+      "La finestra si nasconde e Alfred continua a lavorare. La sua icona, vicino all’orologio, la riapre; «Esci da Alfred» lo ferma.",
+    launchAtLogin: "Apri Alfred all’accesso",
+    launchAtLoginDescription: "Alfred si avvia nascosto: compare solo la sua icona, vicino all’orologio.",
+    notRead: "Impostazioni del background non lette",
+    loginNotRead: "Avvio all’accesso non letto",
   },
   diagnostic: {
     monitor: "Monitor delle prestazioni",

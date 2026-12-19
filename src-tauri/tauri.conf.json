@@ -25,6 +25,7 @@
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 12, "y": 20 },
         "dragDropEnabled": true,
+        "visible": false,
         "backgroundThrottling": "disabled",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp --enable-gpu-rasterization --ignore-gpu-blocklist"
       }

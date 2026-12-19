@@ -29,6 +29,57 @@ Raison : les automatisations, la pastille et les propositions n’ont de sens qu
 démon séparé (comme Argos) coûterait cher : le cœur Rust vit déjà dans le processus Tauri. On le fera seulement si un
 vrai besoin apparaît.
 
+**Réalisé (2026-12-19).**
+
+- Icône : `src-tauri/src/background.rs`, fonction `tray-icon` de Tauri 2. Menu Ouvrir Alfred, Parler à Alfred,
+  Quitter Alfred, dans les cinq langues (`src-tauri/locales`), refait quand la langue change. macOS : icône
+  monochrome « template » (`icons/tray-template.png`, un smoking à nœud papillon), un clic ouvre le menu. Windows :
+  l’icône en couleur ; clic gauche ouvre Alfred, clic droit le menu.
+- « Parler à Alfred » émet l’événement `alfred:talk` vers toutes les fenêtres, puis montre la fenêtre principale. La
+  pastille (AP-2) l’écoutera.
+- Fermeture : `CloseRequested` de la fenêtre principale → `prevent_close` + `hide`, si le réglage est allumé
+  (`background::on_close`, valeur gardée en mémoire : la croix ne lit pas la base). L’interface le sait par
+  `alfred_close_hides` (`src/shell/windowClose.ts`) : elle enregistre les conversations, sans arrêter les CLI
+  d’agents ni détruire la fenêtre. Un enregistrement en échec va dans les notifications d’Alfred. Réglage éteint :
+  fermeture comme avant (enregistrer, arrêter les agents, fermer les fenêtres de page, quitter).
+- Les fenêtres de page et la fenêtre Agent détachée se ferment toujours normalement. Fenêtre principale cachée,
+  elles restent ouvertes.
+- Réaffichage : menu de l’icône, clic sur l’icône du Dock (`RunEvent::Reopen`), second lancement (single-instance),
+  `alfred_show_main_window` (déjà là).
+- Quitter : « Quitter Alfred » appelle `app.exit(0)` ; Cmd+Q passe par le menu d’application de macOS. Les deux
+  passent par `RunEvent::Exit` (arrêt des agents et des noyaux Python).
+- Démarrage caché : la fenêtre principale est créée `visible: false` (deux configurations) et `setup` la montre, sauf
+  avec `--hidden`. `tauri-plugin-window-state` ne garde plus la visibilité : sinon, cachée puis quittée, elle
+  reviendrait cachée.
+- Ouverture de session : `tauri-plugin-autostart` 2 (agent de lancement `~/Library/LaunchAgents` sous macOS, clé Run
+  sous Windows), avec l’argument `--hidden`. L’état vient du système à chaque lecture : un retrait dans les réglages
+  du système se voit.
+- Réglages › Vous › Arrière-plan (nouvelle rubrique : la rubrique « Général » n’existe plus depuis les îlots) : deux
+  interrupteurs socle-ui. Commandes `background.settings` et `background.set`. Effet immédiat ; si le cœur refuse,
+  l’interrupteur revient et un message le dit. Un état du système illisible est dit dans un encart, avec Réessayer ;
+  l’interrupteur reste inactif au lieu de se montrer éteint.
+- Fenêtre cachée, rien ne s’arrête : les boucles du cœur (planifications, automatisations, tâches, mémoire) ne
+  dépendent d’aucune fenêtre ; la webview principale reste vivante (cachée, pas détruite, `backgroundThrottling`
+  désactivé), donc les suivis d’agents et la délégation, qui y tournent, continuent. La capture d’une page dans une
+  fenêtre cachée était déjà bornée (`withinHidden`). Les notifications partent au système quand aucune fenêtre n’a
+  le focus.
+- Tests : décision fermer ou cacher, réglage par défaut, argument `--hidden`, fenêtre créée cachée, icône monochrome
+  (Rust) ; rubrique avec un service qui ne répond jamais, refus, panne, état illisible, et fermeture en arrière-plan
+  (vitest).
+
+**Limites.**
+
+- Rien n’a été essayé dans la vraie application : ni l’icône, ni le menu, ni Cmd+Q, ni le Dock, ni l’ouverture de
+  session (consigne : ne pas lancer Alfred sur ce Mac). L’interface a été essayée avec le faux cœur dans le
+  navigateur.
+- Windows n’est pas vérifié : WebView2 pourrait ralentir les minuteries d’une fenêtre cachée malgré
+  `backgroundThrottling` ; à mesurer.
+- macOS avant 14 : WebKit peut ralentir les minuteries d’une fenêtre cachée ; à mesurer.
+- Une fenêtre en plein écran cachée par la croix peut laisser un espace vide sous macOS : non traité.
+- Le Dock garde l’icône d’Alfred quand la fenêtre est cachée (comportement standard de macOS).
+- Une version de développement inscrite à l’ouverture de session lance son propre exécutable de développement.
+- « Quitter Alfred » et Cmd+Q ne passent pas par l’enregistrement final de la croix (`flush`), comme Cmd+Q avant.
+
 ### AP-2. La pastille, à la manière de Handy
 
 - Raccourci global maintenu (défaut : Alt+Espace, réglable) : une pastille apparaît en bas au centre de l’écran actif

@@ -18,6 +18,7 @@ import {
   Paintbrush,
   Palette,
   PanelLeft,
+  Power,
   ShieldCheck,
   Sparkles,
   SquarePen,
@@ -31,6 +32,7 @@ import { useShortcutSections } from "../../shell/ShortcutSettings";
 import type { BuiltInTab } from "../../shell/types";
 import { useActivitySections } from "../activity/ActivitySettings";
 import { useAiModelsRubric } from "../aiModels/AiModelsSettings";
+import { useBackgroundSections } from "../background/BackgroundSettings";
 import { useMemorySections } from "../memory/MemorySettings";
 import { useCatalogSections } from "../modules/page/CatalogTab";
 import { useModulesRubric } from "../modules/page/ModulesRubric";
@@ -53,7 +55,7 @@ import {
 } from "./rubrics";
 import { useStartRubric } from "./StartRubric";
 
-/** Icône du menu : un composant monté au lieu de deux (`listIcon`), sur une liste de 24 rubriques. */
+/** Icône du menu : un composant monté au lieu de deux (`listIcon`), sur une liste de 25 rubriques. */
 const icon = (Icon: typeof Bot) => listIcon(Icon);
 
 /** « Menu de gauche » : l’ordre et l’apparence des sections, des onglets et des pages des Réglages. */
@@ -124,6 +126,16 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       hue: "pink",
       intro: intros.voice,
       useSections: useVoiceSections,
+    },
+    // Alfred sans sa fenêtre (AP-1) : fermer la cache, et l’ouvrir à l’ouverture de session.
+    {
+      id: "background",
+      label: labels.background,
+      group: "you",
+      icon: icon(Power),
+      hue: "steel",
+      intro: intros.background,
+      useSections: useBackgroundSections,
     },
     {
       id: "spaces",

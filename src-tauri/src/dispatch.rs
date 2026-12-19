@@ -45,7 +45,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
     if let Some(result) = crate::python::objects::handle(&state, command, &args).await {
         return result;
     }
-    delegate!(module_agent, kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, module_cli, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, ai_secret, commands, functions, agents, conversations, agent_tools, agent_pages, verify_gate, mockup_gate, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, skills, skills_apm, update_policy, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, creator_access, creator_status, module_features, team_sync, spaces, user_themes, conversation_views);
+    delegate!(background, module_agent, kept_scripts, vault, agent_workspace, examples, clients, states, space_db, function_tests, backups, module_files, folders, module_cli, folder_git, documents, ocr, vision, jobs, module_search, module_events, module_history, module_semantic, memory, page_brief, decisions, model_files, ai_providers, ai_secret, commands, functions, agents, conversations, agent_tools, agent_pages, verify_gate, mockup_gate, webhooks, schedules, automations, marketplace, permissions, pages, reorganize, composer, skills, skills_apm, update_policy, voice, meetings, badges, menu_sections, menu_zones, setup, modules_overview, creator_access, creator_status, module_features, team_sync, spaces, user_themes, conversation_views);
     match command {
         "app.info" => {
             let server = state.server()?;
@@ -104,6 +104,10 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             // La langue de l’interface est aussi celle des messages du cœur.
             if key == crate::i18n::SETTING {
                 crate::i18n::apply_setting(Some(&value));
+                crate::background::refresh_menu();
+            }
+            if key == crate::background::KEEP_SETTING {
+                crate::background::apply_setting(Some(&value));
             }
             Ok(Value::Null)
         }
