@@ -92,6 +92,32 @@ vrai besoin apparaît.
 
 Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fenêtre.
 
+**Réalisé (2026-12-19, AP-2 à AP-5 ensemble).**
+
+- Raccourci : `tauri-plugin-global-shortcut` 2 (`src-tauri/src/pill/shortcut.rs`). Défaut Alt+Espace, gardé sous
+  `pill.shortcut` au format de socle-ui (« Mod+Shift+K ») ; vide = coupé, illisible = défaut. Appui : la dictée
+  commence tout de suite (la voix d’Alfred, propriétaire « la pastille »). Relâché après 350 ms : la dictée part.
+  Relâché avant : la dictée est annulée et la pastille passe en saisie. Une répétition du clavier est ignorée.
+- Réglages › Arrière-plan › Pastille : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
+  Un raccourci déjà pris par une action d’Alfred est refusé en la nommant ; un raccourci que le système refuse est dit
+  dans un encart (« Le raccourci n’est pas actif »), avec la raison.
+- Fenêtres (`src-tauri/src/pill/windows.rs`) : « pastille » et « calque », créées à l’ouverture et détruites quand
+  rien n’attend. Transparentes (`macOSPrivateApi`), sans décor, au premier plan, hors barre des tâches, sur tous les
+  bureaux, `focused(false)` pendant la dictée, `accept_first_mouse` sous macOS. Elles reprennent les arguments GPU de
+  la fenêtre principale. La pastille se pose en bas au centre de l’écran du pointeur, à 16 px du bas ; sa taille suit
+  son contenu (mesure par `ResizeObserver`, commande `pill.resize`, bornée à l’écran), ancrée par le bas.
+- Interface : entrée à part `pill.html` → `src/features/pill/main.tsx`, sans la coquille. `FloatingPill` (écoute avec
+  les 7 barres du micro et la transcription en direct, saisie, réflexion, fait, demande) et `FloatingCard` de
+  socle-ui. L’état vit dans le cœur (`src-tauri/src/pill/mod.rs`, commande `pill.state`, événement `pill:state`) : une
+  fenêtre qui charge encore ne perd rien.
+- Conversation « Pastille » : la coquille la tient (`src/features/pill/agentBridge.ts`, demande `pill:agent`, comme
+  les automatisations). C’est une conversation de l’agent Alfred, sans autre agent ; supprimée ou archivée, elle est
+  recréée et le cœur garde son nouvel identifiant. Listée mais illisible, elle n’est jamais remplacée : la panne est
+  dite dans la pastille. Les messages entre agents restent dans « Échanges avec … ».
+- Réponse : 140 caractères au plus dans la pastille (6 s, puis fermeture) ; plus longue, « Alfred a répondu dans la
+  conversation » avec « Ouvrir ». Une panne est dite, avec « Ouvrir » si la conversation existe.
+- « Parler à Alfred » (menu de l’icône) ouvre la pastille en saisie au lieu de la fenêtre principale.
+
 ### AP-3. Alfred pose des questions dans la pastille
 
 - Outil d’agent `ask_user` : une question, puis au choix des **éléments numérotés** (titre, détail, étiquette d’état)
@@ -105,6 +131,23 @@ Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fe
 
 Raison : la pastille doit se lire d’un coup d’œil. Les numéros servent la voix.
 
+**Réalisé.**
+
+- Outil `ask_user` (`src-tauri/src/pill/questions.rs`), offert aux conversations ouvertes par l’utilisateur, pas aux
+  tâches déléguées (elles rendent `needs_information`). Chaque limite est vérifiée et refusée avec la raison et le
+  texte fautif, jamais coupée : question 120, contexte 40, titre 50, détail 70, 4 éléments, 4 choix, 3 boutons dont
+  « Montre-moi », 20 caractères par bouton ou choix, un seul bouton principal. Éléments ou choix, pas les deux.
+- File : 20 questions au plus, 5 par conversation ; « +n » sur la carte. Les questions sont gardées dans la base
+  (`pill.questions`) et reviennent au lancement suivant, carte repliée.
+- Réponse au clic, aux touches 1 à 9 (dans la carte), ou à la voix pendant que la carte est ouverte : « le premier »,
+  « le 2 », « montre-moi le 2 », un bouton par son nom ; sinon la phrase part telle quelle. La réponse revient à
+  l’agent comme un message, avec la question et l’élément choisis. Si l’envoi échoue, la question revient en tête.
+- Les cartes d’accord d’Alfred (écriture dans un module) sont doublées dans la pastille quand la fenêtre d’Alfred n’a
+  pas le focus : Autoriser, Refuser, Voir (« Toujours ici » reste dans la conversation) ; ou « autorise » à la voix.
+- `ask_user` n’est ni une fonction du SDK, ni un champ de `module.json`, ni une capacité d’IA : il n’entre pas dans
+  `features.json`. Il est décrit par le schéma de l’outil, que l’agent reçoit ; `docs/espace/AGENTS.md` est à sa
+  taille maximale (24 000 octets, test `docs`) et n’en dit rien.
+
 ### AP-4. « Montre-moi » : le calque flouté
 
 - Un élément peut porter un contenu à montrer (un mail préparé, un texte, un ticket). « Montre-moi » ouvre un calque
@@ -116,12 +159,45 @@ Raison : la pastille doit se lire d’un coup d’œil. Les numéros servent la 
 
 Raison : voir avant d’agir, sans perdre ce qu’on faisait.
 
+**Réalisé.**
+
+- Un élément porte `show` : nom, champs (8), corps (20 000 caractères), passages surlignés repris d’une source (12,
+  chacun présent mot pour mot dans le corps), sources (6), et `action` (libellé, `irreversible`, message `done`).
+- Calque : fenêtre plein écran sur l’écran actif, effet du système (macOS `HudWindow`, Windows `Acrylic`),
+  `PreviewOverlay` et `Mark` de socle-ui, et `FloatingPill` en demande : l’action, Modifier, Annuler. À la voix :
+  « envoie » (le nom de l’action), « annule », « modifie : … ». Échap revient à la carte.
+- Action annulable : la pastille montre le message fait et « Annuler · 5 s » ; le minuteur est tenu par le cœur.
+  L’accord ne part vers l’agent qu’à la fin du délai ; « Annuler » envoie un refus. Action irréversible : l’accord
+  part au clic ou au mot explicite, sans délai.
+- Modifier : la pastille passe en saisie ; le texte part à l’agent comme une demande de changement de cet élément.
+
 ### AP-5. Une action vers l’extérieur attend l’accord
 
 L’agent lit et prépare librement. Tout envoi ou changement chez un service (mail, ticket, message) passe par une
 proposition (`ask_user` avec l’action) et attend ton accord, sauf réglage contraire de l’agent.
 
 Raison : même logique que les automatisations (A-3) et les clients.
+
+**Réalisé.**
+
+- Charte d’un agent sans « agir chez un service » : il propose l’action par `ask_user` (élément avec `show` et son
+  `action`) et attend la réponse « Accord : … ».
+- La permission est appliquée par le cœur (`agent_roster::acts_outside_freely`, `code_mode::write_without_card`) :
+  sans elle, toute écriture d’une fonction de l’espace attend la carte d’accord, même en « Autonomie totale » ; avec
+  elle, l’écriture passe et le Journal le note. Alfred et Builder suivent l’autonomie de la conversation, comme avant.
+
+**Limites (AP-2 à AP-5).**
+
+- Rien n’a été essayé dans la vraie application, ni sous Windows : raccourci global, fenêtres flottantes, flou natif,
+  position sur plusieurs écrans, micro. Vérifié : tests Rust et vitest, et l’interface des deux fenêtres dans le
+  navigateur avec le faux cœur.
+- macOS : Tauri n’offre pas de fenêtre non activante (`NSPanel`). La pastille s’ouvre sans prendre le focus, mais un
+  clic dedans active Alfred. Échap et les touches 1 à 9 ne marchent que si la pastille a le focus (saisie, clic).
+- L’enregistreur de raccourcis de socle-ui veut Mod ou Ctrl : Alt+Espace ne se saisit pas, « Rétablir » le remet. Sous
+  Windows, Alt+Espace ouvre aussi le menu système des fenêtres : à vérifier.
+- L’accord d’AP-5 couvre les fonctions de l’espace (`alfred run`). Un agent qui lance lui-même une CLI ou un skill
+  chez un service ne passe que par l’accord de son harnais.
+- La réponse vocale à une question n’est comprise qu’en français et en anglais (rangs de 1 à 9).
 
 ### AP-6. Des agents à la place des conversations à gauche
 
@@ -207,7 +283,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 
 - Les skills autorisés sont donnés dans les consignes : le harnais peut toujours lire un autre skill de l’espace.
 - Un message entre agents est marqué remis quand la coquille le prend : un dépôt en échec est notifié, pas rejoué.
-- `exterieur` est dit dans la charte ; l’accord des actions vers l’extérieur dépend d’AP-5, pas encore codé.
+- `exterieur` : appliqué depuis AP-5 (voir plus haut).
 - Supprimer une fiche garde son carnet ; ses conversations reviennent à Alfred.
 - Non vérifié : la vraie application, Windows, un vrai harnais (charte reçue, outils filtrés, rapports).
 
