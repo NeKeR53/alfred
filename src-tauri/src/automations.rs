@@ -483,6 +483,18 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
     })
 }
 
+/// Automatisations agentiques de l’espace, hors agent de page : `(id, nom)`, que la fiche d’un agent prend pour
+/// déclencheurs (AP-6, `agent_roster.rs`).
+pub fn agent_automations(state: &AppState) -> AppResult<Vec<(String, String)>> {
+    let space = state.space()?;
+    let db = lock_db(state)?;
+    Ok(load_all(&db, &space_key(&space))?
+        .into_iter()
+        .filter(|automation| matches!(automation.action, Action::Agent { page: None, .. }))
+        .map(|automation| (automation.id, automation.name))
+        .collect())
+}
+
 fn load_all(db: &Connection, space: &str) -> AppResult<Vec<Automation>> {
     let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM automations WHERE space = ?1 ORDER BY name, id"))?;
     let rows = statement.query_map(params![space], from_row)?;
@@ -1079,6 +1091,8 @@ async fn run_agent(
         "text": format!("{instruction}\n\n{}", unattended(&automation.name, max_minutes)),
         "context": event,
         "maxMinutes": max_minutes,
+        // Agent dont la fiche prend cette automatisation pour déclencheur (AP-6) : la conversation est la sienne.
+        "agent": crate::blocking::run(|| crate::agent_roster::triggered_agent(state, &automation.id)),
     });
     // La coquille coupe la conversation à la durée maximale ; une marge couvre son démarrage.
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);

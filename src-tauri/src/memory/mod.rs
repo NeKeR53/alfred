@@ -525,6 +525,10 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
         }
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
+    // Chaque agent est une source réglable (AP-9) : ses notes sont signées `agent:<id>`.
+    for (id, name) in crate::agent_roster::memory_sources(state) {
+        list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "active": settings.active(&id), "agent": true }));
+    }
     list
 }
 

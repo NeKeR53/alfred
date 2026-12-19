@@ -38,7 +38,7 @@ const FRESH: Duration = Duration::from_secs(60);
 
 /// Commandes de l’agent qui créent ou changent le code d’un module. `declare_client` n’en est une que pour un nouveau
 /// service : ajouter un compte à un service installé reste permis à tous.
-const CREATION_TOOLS: [&str; 11] = [
+pub(crate) const CREATION_TOOLS: [&str; 11] = [
     "mockup",
     "layout_plan",
     "place_page",

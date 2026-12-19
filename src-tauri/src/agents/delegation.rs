@@ -70,6 +70,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("_alfred_agent_tasks", "archived", "INTEGER NOT NULL DEFAULT 0"),
     // Module dont la tâche porte le travail : son harnais, son modèle, son périmètre (`module`).
     ("_alfred_agent_tasks", "module", "TEXT"),
+    // Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : sa conversation est la sienne.
+    ("_alfred_agent_tasks", "agent", "TEXT"),
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
@@ -260,6 +262,9 @@ struct TaskInput {
     /// que lui (`module_task_harness`, `attach`).
     #[serde(default)]
     module: Option<String>,
+    /// Agent d’Alfred qui mène la tâche (`agent_roster.rs`) : son harnais par défaut, ses consignes, sa conversation.
+    #[serde(default)]
+    agent: Option<String>,
 }
 
 /// Nom d’un module, pour l’utilisateur ; son identifiant s’il n’en a pas.
@@ -362,11 +367,12 @@ fn task_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         "effort": row.get::<_, Option<String>>(14)?,
         "archived": row.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0,
         "module": row.get::<_, Option<String>>(16)?,
+        "agent": row.get::<_, Option<String>>(17)?,
     }))
 }
 
 const TASK_COLUMNS: &str = "id, coordinator, key, goal, cwd, mode, depends, provider, model, status, conversation, \
-     summary, artifacts, questions, effort, archived, module";
+     summary, artifacts, questions, effort, archived, module, agent";
 
 fn tasks_of(db: &Connection, coordinator: &str) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(&format!(
@@ -448,6 +454,18 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         }
     }
     let order = topological(&tasks)?;
+    // Tâche menée par un agent d’Alfred : il peut travailler, et son harnais vaut pour ce que la tâche ne précise pas.
+    let mut agents: Vec<Option<Harness>> = Vec::new();
+    for task in &tasks {
+        agents.push(match &task.agent {
+            Some(agent) if agent != crate::agent_roster::ALFRED => {
+                let found = crate::agent_roster::usable(state, agent)?;
+                let definition = found.definition;
+                Some(Harness { provider: definition.provider, model: definition.model, effort: definition.effort })
+            }
+            _ => None,
+        });
+    }
     let scope = state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, coordinator).ok().flatten());
     // Tâche portée par un module : il existe, la coordinatrice l’atteint, et son harnais est celui du module.
     let mut harnesses: Vec<Option<Harness>> = Vec::new();
@@ -489,13 +507,19 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         // Le harnais du module l’emporte sur celui que la tâche précise.
         let own = harnesses[i].as_ref();
         let pick = |module: Option<&Option<String>>, asked: &Option<String>| module.cloned().unwrap_or_else(|| asked.clone());
-        let provider = pick(own.map(|own| &own.provider), &task.provider);
-        let model = pick(own.map(|own| &own.model), &task.model);
-        let effort = pick(own.map(|own| &own.effort), &task.effort);
+        let mut provider = pick(own.map(|own| &own.provider), &task.provider);
+        let mut model = pick(own.map(|own| &own.model), &task.model);
+        let mut effort = pick(own.map(|own| &own.effort), &task.effort);
+        // L’agent qui mène la tâche donne son harnais si ni le module ni la tâche n’en précisent un.
+        if let (None, None, Some(agent)) = (own, &provider, agents[i].as_ref()) {
+            if agent.provider.is_some() {
+                (provider, model, effort) = (agent.provider.clone(), agent.model.clone(), agent.effort.clone());
+            }
+        }
         db.execute(
             "INSERT INTO _alfred_agent_tasks (id, coordinator, request_id, key, goal, cwd, mode, depends, provider, model,
-               status, position, created_at, updated_at, effort, module)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)",
+               status, position, created_at, updated_at, effort, module, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16)",
             params![
                 id,
                 coordinator,
@@ -512,6 +536,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
                 now,
                 effort,
                 task.module,
+                task.agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED),
             ],
         )?;
         ids.insert(task.key.clone(), id);
@@ -683,7 +708,7 @@ fn claim_with(
          ORDER BY coordinator, position"
     ))?;
     let pending: Vec<(Value, i64, Option<String>)> = statement
-        .query_map([], |row| Ok((task_row(row)?, row.get::<_, Option<i64>>(17)?.unwrap_or(0), row.get(18)?)))?
+        .query_map([], |row| Ok((task_row(row)?, row.get::<_, Option<i64>>(18)?.unwrap_or(0), row.get(19)?)))?
         .collect::<Result<_, _>>()?;
     let mut harnesses: HashMap<String, Option<Harness>> = HashMap::new();
     for (mut task, resumes, instruction) in pending {
@@ -1231,7 +1256,8 @@ pub fn tools() -> Vec<Value> {
                         "folder": { "type": "object" }, "mode": { "enum": ["espace-de-travail", "complet"] },
                         "dependsOn": { "type": "array", "items": { "type": "string" } },
                         "provider": { "enum": ["claude", "codex", "opencode"] }, "model": { "type": "string" },
-                        "effort": { "type": "string" }, "module": { "type": "string" }
+                        "effort": { "type": "string" }, "module": { "type": "string" },
+                        "agent": { "type": "string", "description": "Agent d’Alfred qui mène la tâche (`alfred agents`)." }
                     }, "required": ["key", "goal"] } },
             }),
             &["tasks"],

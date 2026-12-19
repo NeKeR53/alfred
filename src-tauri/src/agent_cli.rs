@@ -444,12 +444,31 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string(),
         String::new(),
     ];
+    // Les commandes d’un groupe (`group`, les agents) tiennent sur une ligne : leurs noms ; `alfred help <commande>`
+    // donne le détail. L’aide reste courte quand une famille de commandes s’ajoute.
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for tool in crate::agent_tools::tools(state, conversation) {
         let name = tool["name"].as_str().unwrap_or_default();
-        lines.push(format!("  {name:<18} {}", summary(tool["description"].as_str().unwrap_or_default(), 90)));
+        if let Some(group) = tool["group"].as_str() {
+            match groups.iter_mut().find(|(known, _)| known == group) {
+                Some((_, names)) => names.push(name.to_string()),
+                None => {
+                    groups.push((group.to_string(), vec![name.to_string()]));
+                    lines.push(format!("\u{0}{group}"));
+                }
+            }
+            continue;
+        }
+        lines.push(format!("  {name:<18} {}", summary(tool["description"].as_str().unwrap_or_default(), 84)));
+    }
+    for line in lines.iter_mut() {
+        if let Some(group) = line.strip_prefix('\u{0}') {
+            let names = groups.iter().find(|(known, _)| known == group).map(|(_, names)| names.join(", ")).unwrap_or_default();
+            *line = format!("  {group:<18} {names}");
+        }
     }
     for (name, _, description) in OWN_COMMANDS.iter().chain(crate::code_mode::COMMANDS) {
-        lines.push(format!("  {name:<18} {}", summary(description, 90)));
+        lines.push(format!("  {name:<18} {}", summary(description, 84)));
     }
     lines.join("\n")
 }

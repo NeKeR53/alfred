@@ -1101,6 +1101,11 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if crate::agents::delegation::may_delegate(state, conversation) {
         list.extend(crate::agents::delegation::tools());
     }
+    // Agents (AP-6 à AP-9) : liste, fiche à valider, carnet, mission et échanges. Un agent de l’espace ne construit pas.
+    if scope.is_none() {
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
+        list.extend(crate::agent_roster::tools(state, conversation));
+    }
     list
 }
 
@@ -1577,6 +1582,14 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         return result;
     }
     let scope = scope_of(state, conversation);
+    if scope.is_none() {
+        if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
+            return Err(refused);
+        }
+        if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
+            return result;
+        }
+    }
     if let Some(scope) = &scope {
         let out_of_scope = || {
             AppError::new(format!(
@@ -1618,7 +1631,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
-        "memory_note" => crate::memory::note(state, crate::memory::AGENT_SOURCE, "agent", args),
+        // La note porte le nom de l’agent de la conversation (AP-9) : `agent` pour Alfred, `agent:<id>` sinon.
+        "memory_note" => crate::memory::note(
+            state,
+            &crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation)),
+            "agent",
+            args,
+        ),
         "space_overview" => {
             let clients = match crate::clients::handle(state, "clients.list", &Value::Null).await {
                 Some(Ok(clients)) => clients,
