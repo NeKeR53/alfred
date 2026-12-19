@@ -922,16 +922,29 @@ async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunct
     .await
 }
 
+/// Pourquoi une écriture passe sans carte d’accord ; `None` : la carte part.
+///
+/// Agent de l’espace (AP-5, `outside` = `Some`) : sa fiche décide. Avec « agir chez un service », l’écriture passe ;
+/// sans elle, la carte part, même en « Autonomie totale » (la pastille la double si l’utilisateur est ailleurs). Un
+/// accord donné pour la conversation (« Toujours ici ») vaut pour tous. Alfred et Builder (`None`) suivent l’autonomie.
+fn write_without_card(outside: Option<bool>, full: bool, granted: bool) -> Option<String> {
+    if outside == Some(true) {
+        return Some("Écriture : permission « agir chez un service » de la fiche de l’agent".to_string());
+    }
+    // « Autonomie totale » : le harnais agit sans demander, Alfred non plus ; le Journal note pourquoi.
+    if outside.is_none() && full {
+        return Some(format!("Écriture : {}", crate::consents::FULL_REASON));
+    }
+    granted.then(|| "Écriture : accord de l’utilisateur pour cette conversation".to_string())
+}
+
 /// Une écriture dans une conversation ouverte par l’utilisateur : accordée pour la conversation, ou demandée par une
 /// carte. Le temps d’attente repousse l’échéance de l’exécution.
 async fn approve_write(state: &AppState, run: &Run, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
-    // « Autonomie totale » : le harnais agit sans demander, Alfred non plus ; le Journal note pourquoi.
-    if crate::consents::full(state, &run.conversation) {
-        crate::consents::record(state, &run.conversation, &function.reference, &format!("Écriture : {}", crate::consents::FULL_REASON));
-        return Ok(());
-    }
-    if granted(state, &run.conversation, &function.reference) {
-        crate::consents::record(state, &run.conversation, &function.reference, "Écriture : accord de l’utilisateur pour cette conversation");
+    let outside = crate::agent_roster::acts_outside_freely(state, &run.conversation);
+    let full = crate::consents::full(state, &run.conversation);
+    if let Some(reason) = write_without_card(outside, full, granted(state, &run.conversation, &function.reference)) {
+        crate::consents::record(state, &run.conversation, &function.reference, &reason);
         return Ok(());
     }
     let started = Instant::now();
@@ -1020,6 +1033,20 @@ async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_without_the_outside_permission_always_gets_the_card() {
+        // Alfred et Builder : l’autonomie totale ou un accord pour la conversation suffit.
+        assert!(write_without_card(None, true, false).is_some());
+        assert!(write_without_card(None, false, true).is_some());
+        assert!(write_without_card(None, false, false).is_none());
+        // Agent sans « agir chez un service » : la carte, même en autonomie totale ; « Toujours ici » vaut accord.
+        assert!(write_without_card(Some(false), true, false).is_none());
+        assert!(write_without_card(Some(false), true, true).is_some());
+        // Agent avec la permission : l’écriture passe, le Journal le dit.
+        let reason = write_without_card(Some(true), false, false).unwrap();
+        assert!(reason.contains("agir chez un service"), "{reason}");
+    }
 
     /// Une écriture attend l’accord : sans réponse ou refusée, rien n’est écrit ; « une fois » vaut pour cet appel,
     /// « pour cette conversation » pour les suivants ; une conversation de page n’écrit que ce que la page offre.

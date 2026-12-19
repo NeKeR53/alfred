@@ -1,0 +1,744 @@
+//! Questions d’un agent dans la pastille (AP-3, `docs/agents-et-pastille.md`) : l’outil `ask_user`, ses limites, et
+//! la lecture d’une réponse dite à la voix.
+//!
+//! - Une question porte des **éléments numérotés** (titre, détail, étiquette d’état, contenu « à montrer ») ou des
+//!   **choix courts**, et des boutons d’action. Les limites sont celles de la carte de socle-ui (`FloatingCard`) :
+//!   question 120 caractères, titre 50, détail 70, 4 éléments, 4 choix, 3 actions, 20 caractères par bouton ou choix.
+//! - Un dépassement est **refusé** avec sa raison : l’agent reformule. Rien n’est jamais coupé, une phrase coupée
+//!   peut changer de sens ; le détail va dans « Montre-moi » (`show`).
+//! - La réponse revient à l’agent comme un message de sa conversation (`answer_text`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::error::{AppError, AppResult};
+use crate::i18n;
+
+pub const MAX_QUESTION: usize = 120;
+pub const MAX_CONTEXT: usize = 40;
+pub const MAX_TITLE: usize = 50;
+pub const MAX_DETAIL: usize = 70;
+pub const MAX_ITEMS: usize = 4;
+pub const MAX_CHOICES: usize = 4;
+pub const MAX_ACTIONS: usize = 3;
+pub const MAX_LABEL: usize = 20;
+const MAX_CHOICE_DESCRIPTION: usize = 30;
+const MAX_SHOW_LABEL: usize = 80;
+const MAX_FIELDS: usize = 8;
+const MAX_FIELD_VALUE: usize = 200;
+const MAX_BODY: usize = 20_000;
+const MAX_MARKS: usize = 12;
+const MAX_SOURCES: usize = 6;
+const MAX_SOURCE: usize = 80;
+const MAX_DONE: usize = 60;
+const MAX_ID: usize = 40;
+
+/// Action « Montre-moi » ajoutée par Alfred quand un élément porte un contenu : elle compte parmi les 3 boutons.
+pub const SHOW_ACTION: &str = "__show";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    pub label: String,
+    pub value: String,
+}
+
+/// Passage du corps repris d’une source : surligné (`Mark` de socle-ui).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkSpan {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// Action principale du contenu montré (« Envoyer ») : elle part vers l’extérieur, après l’accord (AP-5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowAction {
+    pub label: String,
+    /// Irréversible : rien ne la rattrape ; elle attend un accord explicite et n’a pas d’« Annuler ».
+    #[serde(default)]
+    pub irreversible: bool,
+    /// Ce que dit la pastille une fois l’accord donné (« Envoyé à Paul »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+}
+
+/// Contenu « à montrer » d’un élément : un courriel préparé, un texte, un ticket (AP-4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Show {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<Field>,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<MarkSpan>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<ShowAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<Show>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub primary: bool,
+}
+
+/// Option d’une carte d’accord d’Alfred doublée dans la pastille (AP-5) : son identifiant et sa nature (`allow`,
+/// `allowAlways`, `deny`), dont l’interface tire le libellé.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalOption {
+    pub id: String,
+    pub kind: String,
+}
+
+/// Carte d’accord posée par Alfred dans une conversation, doublée dans la pastille.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Approval {
+    pub id: String,
+    pub detail: String,
+    pub options: Vec<ApprovalOption>,
+}
+
+/// Une question en attente dans la pastille.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    pub conversation: String,
+    /// Nom de l’agent qui demande, montré dans la carte.
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    pub question: String,
+    #[serde(default)]
+    pub items: Vec<Item>,
+    #[serde(default)]
+    pub choices: Vec<Choice>,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
+    pub asked_at: i64,
+}
+
+impl Question {
+    /// L’élément `id`, et son rang (à partir de 1).
+    pub fn item(&self, id: &str) -> Option<(usize, &Item)> {
+        self.items.iter().enumerate().find(|(_, item)| item.id == id).map(|(index, item)| (index + 1, item))
+    }
+}
+
+fn length(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// Refus d’un texte trop long : la raison, la longueur et la limite, et ce que l’agent doit faire.
+fn too_long(what: &str, text: &str, max: usize) -> AppError {
+    AppError::new(format!(
+        "{what} dépasse la limite : {} caractères pour {max} au plus (« {text} »). Reformule plus court, sans couper ; le détail va dans `show` (« Montre-moi »).",
+        length(text)
+    ))
+}
+
+fn required(text: &str, what: &str) -> AppResult<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::new(format!("{what} est vide.")));
+    }
+    Ok(text.to_string())
+}
+
+fn bounded(text: &str, what: &str, max: usize) -> AppResult<String> {
+    let text = required(text, what)?;
+    if length(&text) > max {
+        return Err(too_long(what, &text, max));
+    }
+    Ok(text)
+}
+
+fn optional(text: Option<&str>, what: &str, max: usize) -> AppResult<Option<String>> {
+    match text.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(text) => bounded(text, what, max).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// Identifiant donné par l’agent, ou son rang.
+fn id_of(value: &Value, rank: usize) -> AppResult<String> {
+    let id = match value.get("id") {
+        Some(Value::String(id)) => id.trim().to_string(),
+        Some(Value::Number(id)) => id.to_string(),
+        _ => String::new(),
+    };
+    if id.is_empty() {
+        return Ok(rank.to_string());
+    }
+    if id == SHOW_ACTION || length(&id) > MAX_ID {
+        return Err(AppError::new(format!("Identifiant refusé : « {id} ».")));
+    }
+    Ok(id)
+}
+
+fn unique<'a>(ids: impl Iterator<Item = &'a str>, what: &str) -> AppResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(AppError::new(format!("Deux {what} ont le même identifiant « {id} ».")));
+        }
+    }
+    Ok(())
+}
+
+fn array<'a>(args: &'a Value, key: &str) -> AppResult<Vec<&'a Value>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(values)) => Ok(values.iter().collect()),
+        Some(_) => Err(AppError::new(format!("`{key}` est une liste."))),
+    }
+}
+
+fn show_of(value: &Value) -> AppResult<Show> {
+    if !value.is_object() {
+        return Err(AppError::new("`show` est un objet : { label, body, fields?, marks?, sources?, action? }."));
+    }
+    let label = bounded(str_field(value, "label").unwrap_or_default(), i18n::fr("Le nom du contenu (`show.label`)"), MAX_SHOW_LABEL)?;
+    let body = required(str_field(value, "body").unwrap_or_default(), i18n::fr("Le corps du contenu (`show.body`)"))?;
+    if length(&body) > MAX_BODY {
+        return Err(too_long(i18n::fr("Le corps du contenu (`show.body`)"), &body.chars().take(60).collect::<String>(), MAX_BODY));
+    }
+    let fields = array(value, "fields")?;
+    if fields.len() > MAX_FIELDS {
+        return Err(AppError::new(format!("Trop de champs dans `show.fields` : {} pour {MAX_FIELDS} au plus.", fields.len())));
+    }
+    let fields = fields
+        .into_iter()
+        .map(|field| {
+            Ok(Field {
+                label: bounded(str_field(field, "label").unwrap_or_default(), i18n::fr("Le libellé d’un champ"), MAX_LABEL)?,
+                value: bounded(str_field(field, "value").unwrap_or_default(), i18n::fr("La valeur d’un champ"), MAX_FIELD_VALUE)?,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let marks = array(value, "marks")?;
+    if marks.len() > MAX_MARKS {
+        return Err(AppError::new(format!("Trop de passages surlignés : {} pour {MAX_MARKS} au plus.", marks.len())));
+    }
+    let marks = marks
+        .into_iter()
+        .map(|mark| {
+            let text = required(str_field(mark, "text").unwrap_or_default(), i18n::fr("Un passage surligné (`show.marks`)"))?;
+            if !body.contains(&text) {
+                return Err(AppError::new(format!(
+                    "Le passage surligné « {text} » n’est pas dans le corps : recopie-le tel qu’il y est écrit."
+                )));
+            }
+            Ok(MarkSpan { text, source: optional(str_field(mark, "source"), i18n::fr("La source d’un passage"), MAX_SOURCE)? })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let sources = array(value, "sources")?;
+    if sources.len() > MAX_SOURCES {
+        return Err(AppError::new(format!("Trop de sources : {} pour {MAX_SOURCES} au plus.", sources.len())));
+    }
+    let sources = sources
+        .into_iter()
+        .map(|source| bounded(source.as_str().unwrap_or_default(), i18n::fr("Une source"), MAX_SOURCE))
+        .collect::<AppResult<Vec<_>>>()?;
+    let action = match value.get("action") {
+        None | Some(Value::Null) => None,
+        Some(action) => Some(ShowAction {
+            label: bounded(str_field(action, "label").unwrap_or_default(), i18n::fr("Le bouton de l’action (`show.action.label`)"), MAX_LABEL)?,
+            irreversible: action.get("irreversible").and_then(Value::as_bool).unwrap_or(false),
+            done: optional(str_field(action, "done"), i18n::fr("Le message après l’action (`show.action.done`)"), MAX_DONE)?,
+        }),
+    };
+    Ok(Show { label, fields, body, marks, sources, action })
+}
+
+/// Lit et vérifie les arguments de `ask_user`. Rien n’est coupé : tout dépassement est refusé avec sa raison.
+pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResult<Question> {
+    let question = bounded(str_field(args, "question").unwrap_or_default(), i18n::fr("La question"), MAX_QUESTION)?;
+    let context = optional(str_field(args, "context"), i18n::fr("Le contexte (`context`)"), MAX_CONTEXT)?;
+    let items = array(args, "items")?;
+    let choices = array(args, "choices")?;
+    let actions = array(args, "actions")?;
+    if !items.is_empty() && !choices.is_empty() {
+        return Err(AppError::new("Des éléments (`items`) ou des choix (`choices`), pas les deux."));
+    }
+    if items.len() > MAX_ITEMS {
+        return Err(AppError::new(format!(
+            "Trop d’éléments : {} pour {MAX_ITEMS} au plus. Garde les plus importants ; la suite dans une autre question.",
+            items.len()
+        )));
+    }
+    if choices.len() > MAX_CHOICES {
+        return Err(AppError::new(format!("Trop de choix : {} pour {MAX_CHOICES} au plus.", choices.len())));
+    }
+    let items = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            if !item.is_object() {
+                return Err(AppError::new("Un élément est un objet : { title, detail?, status?, show? }."));
+            }
+            let status = match item.get("status") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(label)) => Some(Status { label: bounded(label, i18n::fr("L’étiquette d’état"), MAX_LABEL)?, tone: None }),
+                Some(status) => Some(Status {
+                    label: bounded(str_field(status, "label").unwrap_or_default(), i18n::fr("L’étiquette d’état"), MAX_LABEL)?,
+                    tone: match str_field(status, "tone") {
+                        None => None,
+                        Some(tone @ ("neutral" | "info" | "success" | "warning" | "danger")) => Some(tone.to_string()),
+                        Some(other) => {
+                            return Err(AppError::new(format!(
+                                "Ton inconnu : « {other} » (neutral, info, success, warning ou danger)."
+                            )))
+                        }
+                    },
+                }),
+            };
+            Ok(Item {
+                id: id_of(item, index + 1)?,
+                title: bounded(str_field(item, "title").unwrap_or_default(), i18n::fr("Le titre d’un élément"), MAX_TITLE)?,
+                detail: optional(str_field(item, "detail"), i18n::fr("Le détail d’un élément"), MAX_DETAIL)?,
+                status,
+                show: match item.get("show") {
+                    None | Some(Value::Null) => None,
+                    Some(show) => Some(show_of(show)?),
+                },
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let choices = choices
+        .into_iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let (label, description) = match choice {
+                Value::String(label) => (label.as_str(), None),
+                _ => (str_field(choice, "label").unwrap_or_default(), str_field(choice, "description")),
+            };
+            Ok(Choice {
+                id: id_of(choice, index + 1)?,
+                label: bounded(label, i18n::fr("Un choix"), MAX_LABEL)?,
+                description: optional(description, i18n::fr("La précision d’un choix"), MAX_CHOICE_DESCRIPTION)?,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let shows = items.iter().any(|item| item.show.is_some());
+    let room = MAX_ACTIONS - usize::from(shows);
+    if actions.len() > room {
+        return Err(AppError::new(if shows {
+            format!(
+                "Trop de boutons : {} pour {room} au plus, car « Montre-moi » en prend un quand un élément a un contenu.",
+                actions.len()
+            )
+        } else {
+            format!("Trop de boutons : {} pour {MAX_ACTIONS} au plus.", actions.len())
+        }));
+    }
+    let actions = actions
+        .into_iter()
+        .enumerate()
+        .map(|(index, action)| {
+            let (label, primary) = match action {
+                Value::String(label) => (label.as_str(), false),
+                _ => (str_field(action, "label").unwrap_or_default(), action.get("primary").and_then(Value::as_bool).unwrap_or(false)),
+            };
+            Ok(Action { id: id_of(action, index + 1)?, label: bounded(label, i18n::fr("Un bouton"), MAX_LABEL)?, primary })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    if actions.iter().filter(|action| action.primary).count() > 1 {
+        return Err(AppError::new("Un seul bouton principal (`primary`)."));
+    }
+    if items.is_empty() && choices.is_empty() && actions.is_empty() {
+        return Err(AppError::new(
+            "Une question sans réponse possible : donne des éléments, des choix ou des boutons (« Oui », « Plus tard »).",
+        ));
+    }
+    unique(items.iter().map(|item| item.id.as_str()), i18n::fr("éléments"))?;
+    unique(choices.iter().map(|choice| choice.id.as_str()), i18n::fr("choix"))?;
+    unique(actions.iter().map(|action| action.id.as_str()), i18n::fr("boutons"))?;
+    Ok(Question {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        conversation: conversation.to_string(),
+        agent: agent.to_string(),
+        context,
+        question,
+        items,
+        choices,
+        actions,
+        approval: None,
+        asked_at: now,
+    })
+}
+
+/// Définition de l’outil `ask_user` pour la CLI `alfred`.
+pub fn tool() -> Value {
+    let action = json!({ "oneOf": [
+        { "type": "string" },
+        { "type": "object", "required": ["label"], "properties": {
+            "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "primary": { "type": "boolean" } } },
+    ] });
+    json!({
+        "name": "ask_user",
+        "description": format!(
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label`, `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+        ),
+        "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
+            "question": { "type": "string", "maxLength": MAX_QUESTION },
+            "context": { "type": "string", "maxLength": MAX_CONTEXT, "description": "Après ton nom dans la carte : « 2 nouveaux tickets »." },
+            "items": { "type": "array", "maxItems": MAX_ITEMS, "items": { "type": "object", "required": ["title"], "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string", "maxLength": MAX_TITLE },
+                "detail": { "type": "string", "maxLength": MAX_DETAIL },
+                "status": { "oneOf": [{ "type": "string" }, { "type": "object", "required": ["label"], "properties": {
+                    "label": { "type": "string", "maxLength": MAX_LABEL },
+                    "tone": { "enum": ["neutral", "info", "success", "warning", "danger"] } } }] },
+                "show": { "type": "object", "required": ["label", "body"], "properties": {
+                    "label": { "type": "string" },
+                    "fields": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
+                    "body": { "type": "string" },
+                    "marks": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "source": { "type": "string" } } } },
+                    "sources": { "type": "array", "items": { "type": "string" } },
+                    "action": { "type": "object", "required": ["label"], "properties": {
+                        "label": { "type": "string", "maxLength": MAX_LABEL }, "irreversible": { "type": "boolean" }, "done": { "type": "string" } } } } } } } },
+            "choices": { "type": "array", "maxItems": MAX_CHOICES, "items": { "oneOf": [
+                { "type": "string" },
+                { "type": "object", "required": ["label"], "properties": {
+                    "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "description": { "type": "string" } } }] } },
+            "actions": { "type": "array", "maxItems": MAX_ACTIONS, "items": action },
+        } },
+    })
+}
+
+/// Ce que l’utilisateur a répondu.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Item(String),
+    Choice(String),
+    /// Un bouton, avec l’élément choisi s’il y en a un.
+    Action { id: String, item: Option<String> },
+    /// L’accord pour l’action du contenu montré (« Envoyer »).
+    Approve(String),
+    /// Le refus de l’action du contenu montré.
+    Decline(String),
+    /// Une modification demandée pour un élément.
+    Change { item: String, text: String },
+    /// Des mots, dits ou tapés, que l’agent interprète.
+    Words(String),
+}
+
+/// Le message que reçoit l’agent : la question rappelée, puis la réponse.
+pub fn answer_text(question: &Question, answer: &Answer) -> String {
+    let item = |id: &str| match question.item(id) {
+        Some((rank, item)) => format!("élément {rank} — {}", item.title),
+        None => format!("élément {id}"),
+    };
+    let label = |id: &str| question.actions.iter().find(|action| action.id == id).map(|action| action.label.clone());
+    let reply = match answer {
+        Answer::Item(id) => format!("l’utilisateur choisit l’{}.", item(id)),
+        Answer::Choice(id) => match question.choices.iter().find(|choice| choice.id == *id) {
+            Some(choice) => format!("l’utilisateur choisit « {} ».", choice.label),
+            None => format!("l’utilisateur choisit le choix {id}."),
+        },
+        Answer::Action { id, item: selected } => {
+            let button = label(id).unwrap_or_else(|| id.clone());
+            match selected {
+                Some(selected) => format!("l’utilisateur appuie sur « {button} » (avec l’{} choisi).", item(selected)),
+                None => format!("l’utilisateur appuie sur « {button} »."),
+            }
+        }
+        Answer::Approve(id) => {
+            let action = question.item(id).and_then(|(_, item)| item.show.as_ref()).and_then(|show| show.action.as_ref());
+            let verb = action.map(|action| action.label.clone()).unwrap_or_else(|| "Envoyer".into());
+            format!("Accord : « {verb} » pour l’{}. Fais-le maintenant, tel que montré, puis dis-le en une phrase.", item(id))
+        }
+        Answer::Decline(id) => format!("l’utilisateur refuse l’action proposée pour l’{} : ne fais rien.", item(id)),
+        Answer::Change { item: id, text } => format!("l’utilisateur veut modifier l’{} : « {text} ». Prépare la nouvelle version et repose la question.", item(id)),
+        Answer::Words(text) => format!("l’utilisateur répond : « {text} »."),
+    };
+    let lead = format!("Réponse à ta question dans la pastille (« {} ») : ", question.question);
+    if matches!(answer, Answer::Approve(_)) {
+        format!("{lead}{reply}")
+    } else {
+        let mut chars = reply.chars();
+        let first = chars.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+        format!("{lead}{first}{}", chars.as_str())
+    }
+}
+
+/// Ce que des mots dits à la voix veulent dire pour la question affichée, si Alfred le reconnaît sans l’agent.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Spoken {
+    /// L’élément ou le choix de ce rang (à partir de 1).
+    Pick(usize),
+    /// « Montre-moi le 2 ».
+    Show(usize),
+    /// Un bouton de la question.
+    Action(String),
+    /// Rien de reconnu : l’agent interprète.
+    Free,
+}
+
+/// Rang dit par un mot : « 1 », « un », « premier », « first », « two »…
+fn rank_of(word: &str) -> Option<usize> {
+    const WORDS: [(&[&str], usize); 9] = [
+        (&["1", "un", "une", "premier", "première", "premiere", "one", "first", "1er", "1re"], 1),
+        (&["2", "deux", "deuxième", "deuxieme", "second", "seconde", "two"], 2),
+        (&["3", "trois", "troisième", "troisieme", "three", "third"], 3),
+        (&["4", "quatre", "quatrième", "quatrieme", "four", "fourth"], 4),
+        (&["5", "cinq", "cinquième", "cinquieme", "five", "fifth"], 5),
+        (&["6", "six", "sixième", "sixieme", "sixth"], 6),
+        (&["7", "sept", "septième", "septieme", "seven", "seventh"], 7),
+        (&["8", "huit", "huitième", "huitieme", "eight", "eighth"], 8),
+        (&["9", "neuf", "neuvième", "neuvieme", "nine", "ninth"], 9),
+    ];
+    WORDS.iter().find(|(words, _)| words.contains(&word)).map(|(_, rank)| *rank)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .flat_map(|word| word.split('-').map(str::to_string).collect::<Vec<_>>())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn normalized(text: &str) -> String {
+    words(text).join(" ")
+}
+
+/// Lit une réponse courte dite à la voix : « le premier », « montre-moi le 2 », « plus tard ». Le reste va à l’agent.
+pub fn interpret(text: &str, question: &Question) -> Spoken {
+    let said = words(text);
+    let count = question.items.len().max(question.choices.len());
+    if said.is_empty() {
+        return Spoken::Free;
+    }
+    let phrase = said.join(" ");
+    // Un bouton dit par son libellé exact.
+    if let Some(action) = question.actions.iter().find(|action| normalized(&action.label) == phrase) {
+        return Spoken::Action(action.id.clone());
+    }
+    // Un choix dit par son libellé.
+    if let Some(index) = question.choices.iter().position(|choice| normalized(&choice.label) == phrase) {
+        return Spoken::Pick(index + 1);
+    }
+    let showing = said.iter().any(|word| matches!(word.as_str(), "montre" | "montrez" | "affiche" | "voir" | "show"));
+    let filler = |word: &str| {
+        matches!(
+            word,
+            "le" | "la" | "l" | "les" | "moi" | "numéro" | "numero" | "n" | "the" | "number" | "me" | "et" | "c" | "est"
+                | "prends" | "choisis" | "ok" | "alors" | "plutôt" | "plutot" | "montre" | "montrez" | "affiche" | "voir"
+                | "show" | "pick" | "take" | "élément" | "element" | "item" | "choix" | "option"
+        )
+    };
+    let ranks: Vec<usize> = said.iter().filter(|word| !filler(word)).filter_map(|word| rank_of(word)).collect();
+    let rest = said.iter().filter(|word| !filler(word) && rank_of(word).is_none()).count();
+    match (ranks.as_slice(), rest) {
+        ([rank], 0) if *rank <= count => {
+            if showing {
+                let shows = question.items.get(rank - 1).is_some_and(|item| item.show.is_some());
+                if shows {
+                    return Spoken::Show(*rank);
+                }
+                return Spoken::Free;
+            }
+            Spoken::Pick(*rank)
+        }
+        _ => Spoken::Free,
+    }
+}
+
+/// Ce que des mots dits pendant « Montre-moi » veulent dire.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpokenPreview {
+    Approve,
+    Decline,
+    Change(String),
+    Free,
+}
+
+/// « Envoie », « annule », « modifie : … » ; le libellé du bouton principal dit tel quel vaut aussi l’accord.
+pub fn interpret_preview(text: &str, action_label: Option<&str>) -> SpokenPreview {
+    let said = words(text);
+    let Some(first) = said.first() else { return SpokenPreview::Free };
+    let phrase = said.join(" ");
+    let approve = [
+        "envoie", "envoyez", "envoyer", "vas-y", "vas", "allez", "go", "send", "valide", "validez", "confirme", "oui", "yes",
+    ];
+    if action_label.is_some_and(|label| normalized(label) == phrase)
+        || (said.len() <= 3 && approve.contains(&first.as_str()))
+    {
+        return SpokenPreview::Approve;
+    }
+    if said.len() <= 3 && ["annule", "annulez", "annuler", "non", "cancel", "no", "stop"].contains(&first.as_str()) {
+        return SpokenPreview::Decline;
+    }
+    if ["modifie", "modifiez", "change", "changez", "corrige", "edit"].contains(&first.as_str()) {
+        let rest = text.trim().splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim().trim_start_matches([':', ',']).trim();
+        return SpokenPreview::Change(rest.to_string());
+    }
+    SpokenPreview::Free
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(args: Value) -> AppResult<Question> {
+        parse(&args, "conv", "Alfred", 0)
+    }
+
+    #[test]
+    fn a_question_within_the_limits_is_kept_word_for_word() {
+        let question = ask(json!({
+            "question": "Je les ai lus. Je peux traiter le premier seul. Je lance le premier ?",
+            "context": "2 nouveaux tickets Jira",
+            "items": [
+                { "title": "PRJ-412 · Export CSV vide", "detail": "Cause trouvée dans le filtre de dates.", "status": { "label": "Je peux", "tone": "success" } },
+                { "title": "PRJ-415 · Nouveau tarif client", "status": "Besoin de toi",
+                  "show": { "label": "Ticket PRJ-415", "body": "Il manque le montant validé.", "marks": [{ "text": "montant validé", "source": "PRJ-415" }] } },
+            ],
+            "actions": [{ "label": "Lance le 1", "primary": true }, "Plus tard"],
+        }))
+        .unwrap();
+        assert_eq!(question.items.len(), 2);
+        assert_eq!(question.items[0].id, "1");
+        assert_eq!(question.items[1].status.as_ref().unwrap().label, "Besoin de toi");
+        assert_eq!(question.actions[1].id, "2");
+        assert!(question.actions[0].primary);
+        assert_eq!(question.question, "Je les ai lus. Je peux traiter le premier seul. Je lance le premier ?");
+    }
+
+    #[test]
+    fn every_limit_is_refused_with_its_reason_never_cut() {
+        let long = |n: usize| "a".repeat(n);
+        let cases = [
+            (json!({ "question": long(121), "actions": ["Oui"] }), "La question dépasse la limite : 121 caractères pour 120 au plus"),
+            (json!({ "question": "Q ?", "items": [{ "title": long(51) }] }), "Le titre d’un élément dépasse la limite : 51 caractères pour 50 au plus"),
+            (json!({ "question": "Q ?", "items": [{ "title": "T", "detail": long(71) }] }), "Le détail d’un élément dépasse la limite : 71 caractères pour 70 au plus"),
+            (json!({ "question": "Q ?", "items": [{ "title": "1" }, { "title": "2" }, { "title": "3" }, { "title": "4" }, { "title": "5" }] }), "Trop d’éléments : 5 pour 4 au plus"),
+            (json!({ "question": "Q ?", "choices": ["a", "b", "c", "d", "e"] }), "Trop de choix : 5 pour 4 au plus"),
+            (json!({ "question": "Q ?", "choices": [long(21)] }), "Un choix dépasse la limite : 21 caractères pour 20 au plus"),
+            (json!({ "question": "Q ?", "actions": ["a", "b", "c", "d"] }), "Trop de boutons : 4 pour 3 au plus"),
+            (json!({ "question": "Q ?", "actions": [long(21)] }), "Un bouton dépasse la limite : 21 caractères pour 20 au plus"),
+            (json!({ "question": "Q ?", "items": [{ "title": "T", "status": long(21) }] }), "L’étiquette d’état dépasse la limite"),
+        ];
+        for (args, reason) in cases {
+            let error = ask(args.clone()).unwrap_err().message;
+            assert!(error.contains(reason), "{args} → {error}");
+        }
+        // Le texte refusé est rendu en entier, pour que l’agent voie ce qu’il doit reformuler.
+        assert!(ask(json!({ "question": long(130), "actions": ["Oui"] })).unwrap_err().message.contains(&long(130)));
+    }
+
+    #[test]
+    fn the_shape_of_a_question_is_checked() {
+        let refused = [
+            (json!({ "question": "  " }), "La question est vide"),
+            (json!({ "question": "Q ?" }), "sans réponse possible"),
+            (json!({ "question": "Q ?", "items": [{ "title": "a" }], "choices": ["b"] }), "pas les deux"),
+            (json!({ "question": "Q ?", "actions": [{ "label": "a", "primary": true }, { "label": "b", "primary": true }] }), "Un seul bouton principal"),
+            (json!({ "question": "Q ?", "items": [{ "id": "x", "title": "a" }, { "id": "x", "title": "b" }] }), "même identifiant"),
+            (json!({ "question": "Q ?", "items": [{ "title": "a", "show": { "label": "L", "body": "corps" } }], "actions": ["a", "b", "c"] }), "« Montre-moi » en prend un"),
+            (json!({ "question": "Q ?", "items": [{ "title": "a", "show": { "label": "L", "body": "corps", "marks": [{ "text": "absent" }] } }] }), "n’est pas dans le corps"),
+            (json!({ "question": "Q ?", "items": [{ "title": "a", "status": { "label": "x", "tone": "rose" } }] }), "Ton inconnu"),
+            (json!({ "question": "Q ?", "items": [{ "id": "__show", "title": "a" }] }), "Identifiant refusé"),
+        ];
+        for (args, reason) in refused {
+            let error = ask(args.clone()).unwrap_err().message;
+            assert!(error.contains(reason), "{args} → {error}");
+        }
+    }
+
+    #[test]
+    fn the_answer_reaches_the_agent_with_the_question() {
+        let question = ask(json!({
+            "question": "Je lance le premier ?",
+            "items": [{ "title": "PRJ-412", "show": { "label": "Mail", "body": "Bonjour", "action": { "label": "Envoyer" } } }, { "title": "PRJ-415" }],
+            "actions": [{ "id": "go", "label": "Lance le 1" }],
+        }))
+        .unwrap();
+        let text = answer_text(&question, &Answer::Item("2".into()));
+        assert!(text.contains("« Je lance le premier ? »") && text.contains("élément 2 — PRJ-415"), "{text}");
+        let text = answer_text(&question, &Answer::Action { id: "go".into(), item: Some("1".into()) });
+        assert!(text.contains("« Lance le 1 »") && text.contains("élément 1 — PRJ-412"), "{text}");
+        let text = answer_text(&question, &Answer::Approve("1".into()));
+        assert!(text.contains("Accord : « Envoyer » pour l’élément 1"), "{text}");
+        let text = answer_text(&question, &Answer::Words("plutôt mardi".into()));
+        assert!(text.contains("« plutôt mardi »"), "{text}");
+    }
+
+    #[test]
+    fn short_spoken_answers_are_read_without_the_agent() {
+        let question = ask(json!({
+            "question": "Lequel ?",
+            "items": [{ "title": "Un" }, { "title": "Deux", "show": { "label": "L", "body": "corps" } }],
+            "actions": [{ "id": "later", "label": "Plus tard" }],
+        }))
+        .unwrap();
+        assert_eq!(interpret("Le premier.", &question), Spoken::Pick(1));
+        assert_eq!(interpret("le 2", &question), Spoken::Pick(2));
+        assert_eq!(interpret("Montre-moi le 2", &question), Spoken::Show(2));
+        assert_eq!(interpret("show me number two", &question), Spoken::Show(2));
+        // Le premier élément n’a rien à montrer : l’agent s’en occupe.
+        assert_eq!(interpret("montre-moi le premier", &question), Spoken::Free);
+        assert_eq!(interpret("Plus tard", &question), Spoken::Action("later".into()));
+        // Au-delà de la liste, ou une phrase : l’agent interprète.
+        assert_eq!(interpret("le cinquième", &question), Spoken::Free);
+        assert_eq!(interpret("traite le premier et réponds à Paul", &question), Spoken::Free);
+        let choices = ask(json!({ "question": "Quand ?", "choices": ["Mardi", "Mercredi"] })).unwrap();
+        assert_eq!(interpret("mercredi", &choices), Spoken::Pick(2));
+        assert_eq!(interpret("le deuxième", &choices), Spoken::Pick(2));
+
+        assert_eq!(interpret_preview("Envoie", Some("Envoyer")), SpokenPreview::Approve);
+        assert_eq!(interpret_preview("envoyer", Some("Envoyer")), SpokenPreview::Approve);
+        assert_eq!(interpret_preview("Publier", Some("Publier")), SpokenPreview::Approve);
+        assert_eq!(interpret_preview("Annule", Some("Envoyer")), SpokenPreview::Decline);
+        assert_eq!(interpret_preview("Modifie : mets mardi 24", Some("Envoyer")), SpokenPreview::Change("mets mardi 24".into()));
+        assert_eq!(interpret_preview("envoie-le plutôt à Marie demain", Some("Envoyer")), SpokenPreview::Free);
+    }
+}

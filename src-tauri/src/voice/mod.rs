@@ -50,6 +50,8 @@ const MAX_SPEECH_CHARS: usize = 20_000;
 const DICTATION_BLOCKED: &str = "La dictée est bloquée (Réglages, onglet Voix).";
 /// Propriétaire de l’écoute ouverte depuis la page Agent.
 const AGENT_OWNER: &str = "agent";
+/// Propriétaire de l’écoute ouverte par le raccourci de la pastille (AP-2).
+pub(crate) const PILL_OWNER: &str = "pill";
 
 #[derive(Default)]
 struct Voice {
@@ -361,12 +363,13 @@ fn set_owner(value: Option<String>) {
 fn describe(owner: &str) -> String {
     match owner.strip_prefix("page:") {
         Some(page) => crate::i18n::fr(format!("la page {page}")),
+        None if owner == PILL_OWNER => crate::i18n::fr("la pastille").into(),
         None => crate::i18n::fr("la page Agent").into(),
     }
 }
 
 /// Ouvre le micro pour `who`. Le premier usage lance le processus de dictée et attend que le modèle soit chargé.
-async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
+pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     if !effective_config(state)?.dictation {
         return Err(AppError::new(DICTATION_BLOCKED));
     }
@@ -416,7 +419,7 @@ fn ensure_owner(who: &str) -> AppResult<()> {
     }
 }
 
-async fn listen_stop(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
+pub(crate) async fn listen_stop(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     ensure_owner(who)?;
     let engine = engine(state).await?;
     let result = engine.release().await;
@@ -425,7 +428,7 @@ async fn listen_stop(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     Ok(json!({ "text": text }))
 }
 
-async fn listen_cancel(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
+pub(crate) async fn listen_cancel(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     if owner().as_deref() != Some(who) {
         return Ok(Value::Null);
     }

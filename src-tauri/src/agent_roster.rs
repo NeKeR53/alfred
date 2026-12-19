@@ -297,6 +297,21 @@ pub fn agent_of(state: &AppState, conversation: &str) -> String {
         .unwrap_or_else(|| ALFRED.to_string())
 }
 
+/// Permission « agir chez un service » de l’agent d’une conversation (AP-5) : `None` pour Alfred et Builder, qui
+/// suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche. Sans elle, toute écriture chez un service
+/// attend l’accord de l’utilisateur, même en « Autonomie totale ».
+pub fn acts_outside_freely(state: &AppState, conversation: &str) -> Option<bool> {
+    let agent = agent_of(state, conversation);
+    if agent == ALFRED || agent == BUILDER {
+        return None;
+    }
+    let free = find(state, &agent)
+        .ok()
+        .flatten()
+        .is_some_and(|found| found.valid && found.definition.without_asking.iter().any(|item| item == "exterieur"));
+    Some(free)
+}
+
 fn trimmed(text: &str) -> String {
     text.replace("\r\n", "\n").trim().to_string()
 }
@@ -592,7 +607,7 @@ fn instructions_for(space: &Space, agent: &Agent) -> String {
     lines.push(if definition.without_asking.iter().any(|item| item == "exterieur") {
         "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait.".to_string()
     } else {
-        "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur : prépare-le, montre-le, puis attends son oui.".to_string()
+        "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur : prépare-le, propose-le par `alfred ask_user` (un élément avec `show` et son `action`, « Envoyer »), puis attends la réponse « Accord : … » avant d’agir. Une écriture chez un service sans cet accord attend de toute façon une carte d’accord d’Alfred.".to_string()
     });
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
     lines.extend(shared_lines(space, &definition.id));
@@ -1098,6 +1113,23 @@ mod tests {
         let listed = run(&state, "roster.list", &Value::Null).unwrap();
         let builder = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == BUILDER).unwrap().clone();
         assert_eq!(builder["available"], true);
+    }
+
+    #[test]
+    fn the_outside_permission_comes_from_the_card_of_the_agent() {
+        let (state, _dir) = test_state();
+        // Alfred (et Builder) suivent l’autonomie de la conversation.
+        assert_eq!(acts_outside_freely(&state, "c-alfred"), None);
+        let careful = new_agent(&state, "Prudent");
+        bind(&state, "c-prudent", &careful).unwrap();
+        assert_eq!(acts_outside_freely(&state, "c-prudent"), Some(false));
+        let saved = save_by_user(
+            &state,
+            &json!({ "name": "Libre", "mission": "Répond aux tickets.", "withoutAsking": ["exterieur"] }),
+        )
+        .unwrap();
+        bind(&state, "c-libre", saved["id"].as_str().unwrap()).unwrap();
+        assert_eq!(acts_outside_freely(&state, "c-libre"), Some(true));
     }
 
     #[test]

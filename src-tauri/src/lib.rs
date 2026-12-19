@@ -87,6 +87,7 @@ mod page_windows;
 mod pages;
 mod panics;
 mod permissions;
+mod pill;
 mod process_tree;
 mod python;
 mod reorganize;
@@ -314,6 +315,16 @@ pub fn run() {
                 )
                 .build(),
         )
+        // Raccourci global de la pastille (AP-2) : maintenu, il dicte ; un appui court ouvre la saisie au clavier.
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|_app, shortcut, event| {
+                    if pill::shortcut::is_ours(shortcut) {
+                        pill::on_shortcut(event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed);
+                    }
+                })
+                .build(),
+        )
         // « Ouvrir Alfred à l’ouverture de session » : lancé ainsi, Alfred reçoit `--hidden` et démarre caché.
         .plugin(tauri_plugin_autostart::Builder::new().arg(background::HIDDEN_FLAG).build())
         .plugin(tauri_plugin_opener::init())
@@ -353,6 +364,8 @@ pub fn run() {
             if let Err(error) = background::install(app.handle()) {
                 log::error!("Icône de la barre des menus impossible : {error}");
             }
+            // La pastille : questions gardées, raccourci global. Un raccourci refusé est dit dans les réglages.
+            pill::install(app.handle(), &state);
             // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
             {
                 let state = state.clone();

@@ -1105,6 +1105,10 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
+        // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
+        if !crate::agents::delegation::runs_for_another(state, conversation) {
+            list.push(crate::pill::questions::tool());
+        }
     }
     list
 }
@@ -1629,6 +1633,14 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     match name {
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
+        "ask_user" => {
+            if crate::agents::delegation::runs_for_another(state, conversation) {
+                return Err(AppError::new(
+                    "Une tâche déléguée ne pose pas de question à l’utilisateur : rends `needs_information` avec ta question.",
+                ));
+            }
+            crate::pill::ask(state, conversation, args)
+        }
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
         // La note porte le nom de l’agent de la conversation (AP-9) : `agent` pour Alfred, `agent:<id>` sinon.

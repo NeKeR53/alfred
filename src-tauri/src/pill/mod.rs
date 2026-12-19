@@ -1,0 +1,1148 @@
+//! La pastille d’Alfred (AP-2 à AP-5, `docs/agents-et-pastille.md`) : parler à Alfred sans ouvrir sa fenêtre.
+//!
+//! - **Raccourci global** (`shortcut.rs`) maintenu : la dictée commence à l’appui (micro de la voix d’Alfred, au nom
+//!   de la pastille) ; au relâchement, le texte part. Un appui court ouvre la saisie au clavier. Échap ferme.
+//! - **Conversation « Pastille »** de l’agent Alfred : ce qui est dit y part, par la coquille de la fenêtre principale
+//!   qui fait tourner les conversations (`pill:agent`, comme les passages agentiques des automatisations). La réponse
+//!   courte d’Alfred s’affiche dans la pastille ; une longue renvoie à la conversation.
+//! - **Questions** (`questions.rs`, outil `ask_user`) : une à la fois, les autres attendent (« +n ») ; gardées dans la
+//!   base d’Alfred, elles survivent à un redémarrage. La réponse (clic, touche, voix) revient à l’agent comme un
+//!   message de sa conversation. Sans réponse, la question reste ; elle se retrouve aussi dans la conversation, où
+//!   l’appel d’outil est écrit.
+//! - **« Montre-moi »** : le calque plein écran, flouté par le système, montre le contenu d’un élément. L’accord
+//!   d’une action annulable attend 5 s (« Annuler ») avant de partir vers l’agent : c’est ce minuteur, côté Alfred,
+//!   qui la rend définitive. Une action irréversible part au seul accord explicite.
+//! - **Accord des actions vers l’extérieur** (AP-5) : une carte d’accord d’Alfred (écriture chez un service) est
+//!   doublée dans la pastille quand aucune fenêtre d’Alfred n’a le focus ; répondre d’un côté ferme l’autre.
+//! - L’état vit ici ; les fenêtres (`windows.rs`) l’affichent (`pill.state`, événement `pill:state`) et ne s’ouvrent
+//!   que si quelque chose est à montrer.
+
+pub mod questions;
+pub mod shortcut;
+pub mod windows;
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::state::AppState;
+use questions::{Answer, Question, Spoken, SpokenPreview};
+
+/// Ce que les fenêtres écoutent.
+pub const STATE_EVENT: &str = "pill:state";
+/// Demande à la coquille : faire dire un texte à un agent, dans sa conversation, et rendre sa réponse.
+pub const AGENT_REQUEST: &str = "pill:agent";
+/// Demande à la coquille : ouvrir une conversation dans la page Agent.
+pub const OPEN_EVENT: &str = "pill:open";
+
+const CONVERSATION_SETTING: &str = "pill.conversation";
+const QUESTIONS_SETTING: &str = "pill.questions";
+/// Une réponse plus longue ne tient pas dans la pastille : elle renvoie à la conversation.
+pub const SHORT_REPLY: usize = 140;
+/// Délai d’« Annuler » après un accord (D-688 de socle-ui).
+pub const UNDO_MS: i64 = 5_000;
+/// Une réponse courte reste ce temps, puis la pastille se ferme.
+const REPLY_MS: u64 = 6_000;
+/// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
+const AGENT_WAIT: Duration = Duration::from_secs(15 * 60);
+const MAX_QUEUE: usize = 20;
+const MAX_PER_CONVERSATION: usize = 5;
+/// Texte tapé ou dit, au plus.
+const MAX_TEXT: usize = 4_000;
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static STATE: OnceLock<Weak<AppState>> = OnceLock::new();
+
+/// Ce que montre la pastille, en dehors de la question.
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Phase {
+    #[default]
+    Closed,
+    Listening,
+    /// Saisie au clavier ; `change` : la modification d’un élément montré (question, élément).
+    Typing {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        change: Option<(String, String)>,
+    },
+    Thinking,
+    Reply {
+        text: String,
+    },
+    LongReply {
+        conversation: String,
+    },
+    Failed {
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
+    },
+    /// Accord donné ; `undo` tant que l’action peut encore être retenue.
+    Confirmed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        undo: Option<Undo>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Undo {
+    pub id: String,
+    pub expires_at: i64,
+}
+
+/// L’état de la pastille.
+#[derive(Debug, Default)]
+pub struct Pill {
+    pub phase: Phase,
+    pub queue: Vec<Question>,
+    /// Questions dont la réponse part : cachées, rendues si l’envoi échoue.
+    answering: HashSet<String>,
+    /// Échap a caché la question en cours ; elle revient au prochain raccourci ou à la question suivante.
+    pub card_hidden: bool,
+    /// Contenu montré par le calque : question et élément.
+    pub preview: Option<(String, String)>,
+    /// Numéro de la dernière demande de l’utilisateur ; une réponse d’agent plus ancienne ne remplace rien.
+    pub generation: u64,
+    /// La pastille a été fermée pendant cette demande : sa réponse ne la rouvre pas.
+    dismissed: Option<u64>,
+    /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
+    pending_undo: Option<(String, Question, Answer)>,
+}
+
+/// Ce que les fenêtres reçoivent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub phase: Phase,
+    pub question: Option<Question>,
+    /// Questions qui attendent derrière celle affichée.
+    pub pending: usize,
+    pub preview: Option<Preview>,
+    pub shortcut: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub question: String,
+    pub item: String,
+}
+
+/// Ce qu’il reste à faire hors du verrou après un changement.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    None,
+    /// Dire un texte à l’agent de cette conversation ; `question` : la question à retirer si l’envoi réussit.
+    Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value> },
+    /// Répondre à une carte d’accord d’Alfred.
+    Approval { id: String, option: String },
+    /// Laisser courir le délai d’« Annuler ».
+    Delay { id: String },
+    /// Ouvrir une conversation dans la fenêtre principale.
+    Open { conversation: String },
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+impl Pill {
+    /// La question affichée : la première qui n’est pas en train de partir.
+    pub fn shown(&self) -> Option<&Question> {
+        if self.card_hidden {
+            return None;
+        }
+        self.queue.iter().find(|question| !self.answering.contains(&question.id))
+    }
+
+    fn waiting(&self) -> usize {
+        self.queue.iter().filter(|question| !self.answering.contains(&question.id)).count()
+    }
+
+    pub fn view(&self, shortcut: &str) -> View {
+        let shown = self.shown().cloned();
+        let pending = self.waiting().saturating_sub(usize::from(shown.is_some()));
+        View {
+            phase: self.phase.clone(),
+            question: shown,
+            pending,
+            preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
+            shortcut: shortcut.to_string(),
+        }
+    }
+
+    /// Fenêtres voulues : (pastille, calque).
+    pub fn windows(&self) -> (bool, bool) {
+        let overlay = self.preview.is_some();
+        (!overlay && (self.phase != Phase::Closed || self.shown().is_some()), overlay)
+    }
+
+    fn question(&self, id: &str) -> AppResult<&Question> {
+        self.queue
+            .iter()
+            .find(|question| question.id == id && !self.answering.contains(id))
+            .ok_or_else(|| AppError::new("Cette question n’attend plus de réponse."))
+    }
+
+    /// Une question de plus. Une conversation n’en garde que quelques-unes en attente.
+    pub fn enqueue(&mut self, question: Question) -> AppResult<usize> {
+        if self.queue.len() >= MAX_QUEUE {
+            return Err(AppError::new(format!(
+                "{MAX_QUEUE} questions attendent déjà dans la pastille : attends les réponses avant d’en poser d’autres."
+            )));
+        }
+        let mine = self.queue.iter().filter(|asked| asked.conversation == question.conversation).count();
+        if question.approval.is_none() && mine >= MAX_PER_CONVERSATION {
+            return Err(AppError::new(format!(
+                "Tu as déjà {mine} questions en attente dans la pastille : attends leurs réponses."
+            )));
+        }
+        self.queue.push(question);
+        self.card_hidden = false;
+        Ok(self.waiting())
+    }
+
+    /// Le raccourci est appuyé : la dictée commence, la question en attente revient.
+    pub fn start_listening(&mut self) {
+        self.generation += 1;
+        self.dismissed = None;
+        self.card_hidden = false;
+        self.phase = Phase::Listening;
+    }
+
+    /// Appui court, ou « Parler à Alfred » : saisie au clavier.
+    pub fn start_typing(&mut self) {
+        self.generation += 1;
+        self.dismissed = None;
+        self.card_hidden = false;
+        self.phase = Phase::Typing { change: None };
+    }
+
+    /// Échap : tout se ferme ; les questions restent en attente.
+    pub fn dismiss(&mut self) {
+        self.dismissed = Some(self.generation);
+        self.card_hidden = true;
+        self.preview = None;
+        self.phase = Phase::Closed;
+    }
+
+    /// Des mots dits ou tapés : pour le contenu montré, la question affichée, ou la conversation « Pastille ».
+    pub fn route(&mut self, text: &str) -> Effect {
+        let text = text.trim();
+        if text.is_empty() {
+            self.phase = Phase::Failed { message: crate::i18n::tr("Je n’ai rien entendu."), conversation: None };
+            return Effect::None;
+        }
+        let text: String = text.chars().take(MAX_TEXT).collect();
+        if let Phase::Typing { change: Some((question, item)) } = &self.phase {
+            let (question, item) = (question.clone(), item.clone());
+            return self.answer(&question, Answer::Change { item, text });
+        }
+        if let Some((question_id, item_id)) = self.preview.clone() {
+            let label = self.question(&question_id).ok().and_then(|question| question.item(&item_id)).and_then(|(_, item)| {
+                item.show.as_ref().and_then(|show| show.action.as_ref()).map(|action| action.label.clone())
+            });
+            return match questions::interpret_preview(&text, label.as_deref()) {
+                SpokenPreview::Approve if label.is_some() => self.approve(&question_id, &item_id),
+                SpokenPreview::Approve | SpokenPreview::Free => {
+                    self.preview = None;
+                    self.answer(&question_id, Answer::Words(text))
+                }
+                SpokenPreview::Decline => {
+                    self.preview = None;
+                    self.answer(&question_id, Answer::Decline(item_id))
+                }
+                SpokenPreview::Change(change) if change.is_empty() => {
+                    self.preview = None;
+                    self.phase = Phase::Typing { change: Some((question_id, item_id)) };
+                    Effect::None
+                }
+                SpokenPreview::Change(change) => {
+                    self.preview = None;
+                    self.answer(&question_id, Answer::Change { item: item_id, text: change })
+                }
+            };
+        }
+        if let Some(question) = self.shown().cloned() {
+            if let Some(approval) = &question.approval {
+                return self.spoken_approval(&question, approval, &text);
+            }
+            return match questions::interpret(&text, &question) {
+                Spoken::Pick(rank) => match (question.items.get(rank - 1), question.choices.get(rank - 1)) {
+                    (Some(item), _) => self.answer(&question.id, Answer::Item(item.id.clone())),
+                    (None, Some(choice)) => self.answer(&question.id, Answer::Choice(choice.id.clone())),
+                    _ => self.answer(&question.id, Answer::Words(text)),
+                },
+                Spoken::Show(rank) => match question.items.get(rank - 1) {
+                    Some(item) => self.show(&question.id, &item.id).unwrap_or(Effect::None),
+                    None => Effect::None,
+                },
+                Spoken::Action(id) => self.answer(&question.id, Answer::Action { id, item: None }),
+                Spoken::Free => self.answer(&question.id, Answer::Words(text)),
+            };
+        }
+        self.phase = Phase::Thinking;
+        Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()] }
+    }
+
+    /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée.
+    fn spoken_approval(&mut self, question: &Question, approval: &questions::Approval, text: &str) -> Effect {
+        let said = text.to_lowercase();
+        let allow = ["autorise", "autoriser", "oui", "accepte", "ok", "allow", "yes", "vas-y"];
+        let deny = ["refuse", "refuser", "non", "deny", "no"];
+        let kind = if allow.iter().any(|word| said.starts_with(word)) {
+            "allow"
+        } else if deny.iter().any(|word| said.starts_with(word)) {
+            "deny"
+        } else {
+            self.phase = Phase::Failed { message: crate::i18n::tr("Dites « Autoriser » ou « Refuser »."), conversation: None };
+            return Effect::None;
+        };
+        match approval.options.iter().find(|option| option.kind == kind) {
+            Some(option) => self.answer(&question.id, Answer::Action { id: option.id.clone(), item: None }),
+            None => Effect::None,
+        }
+    }
+
+    /// Une réponse à la question `id`.
+    pub fn answer(&mut self, id: &str, answer: Answer) -> Effect {
+        let Ok(question) = self.question(id).cloned() else {
+            self.phase = Phase::Failed { message: crate::i18n::tr("Cette question n’attend plus de réponse."), conversation: None };
+            return Effect::None;
+        };
+        self.generation += 1;
+        self.dismissed = None;
+        if let Some(approval) = &question.approval {
+            let Answer::Action { id: option, .. } = answer else { return Effect::None };
+            if !approval.options.iter().any(|known| known.id == option) {
+                return Effect::None;
+            }
+            self.queue.retain(|asked| asked.id != question.id);
+            self.phase = Phase::Closed;
+            return Effect::Approval { id: approval.id.clone(), option };
+        }
+        self.answering.insert(question.id.clone());
+        self.phase = Phase::Thinking;
+        Effect::Send {
+            conversation: Some(question.conversation.clone()),
+            text: questions::answer_text(&question, &answer),
+            question: Some(question.id.clone()),
+            contexts: Vec::new(),
+        }
+    }
+
+    /// « Montre-moi » : le calque s’ouvre sur le contenu de l’élément.
+    pub fn show(&mut self, question: &str, item: &str) -> AppResult<Effect> {
+        let found = self.question(question)?;
+        let has = found.item(item).is_some_and(|(_, item)| item.show.is_some());
+        if !has {
+            return Err(AppError::new("Cet élément n’a rien à montrer."));
+        }
+        self.card_hidden = false;
+        self.preview = Some((question.to_string(), item.to_string()));
+        if matches!(self.phase, Phase::Reply { .. } | Phase::LongReply { .. } | Phase::Failed { .. }) {
+            self.phase = Phase::Closed;
+        }
+        Ok(Effect::None)
+    }
+
+    /// L’accord pour l’action du contenu montré : annulable, il attend 5 s ; irréversible, il part tout de suite.
+    pub fn approve(&mut self, question_id: &str, item_id: &str) -> Effect {
+        let Ok(question) = self.question(question_id).cloned() else { return Effect::None };
+        let Some(action) = question.item(item_id).and_then(|(_, item)| item.show.as_ref()).and_then(|show| show.action.clone())
+        else {
+            return Effect::None;
+        };
+        self.preview = None;
+        if action.irreversible {
+            return self.answer(question_id, Answer::Approve(item_id.to_string()));
+        }
+        self.generation += 1;
+        self.dismissed = None;
+        self.answering.insert(question.id.clone());
+        self.phase = Phase::Confirmed {
+            message: action.done.clone(),
+            undo: Some(Undo { id: question.id.clone(), expires_at: now_ms() + UNDO_MS }),
+        };
+        self.pending_undo = Some((question.id.clone(), question, Answer::Approve(item_id.to_string())));
+        Effect::Delay { id: question_id.to_string() }
+    }
+
+    /// « Annuler » pendant le délai : l’action ne part pas ; l’agent apprend le refus.
+    pub fn undo(&mut self, id: &str) -> Effect {
+        match self.pending_undo.take() {
+            Some((pending, question, Answer::Approve(item))) if pending == id => {
+                self.answering.remove(&question.id);
+                self.answer(&question.id, Answer::Decline(item))
+            }
+            other => {
+                self.pending_undo = other;
+                Effect::None
+            }
+        }
+    }
+
+    /// Le délai d’« Annuler » est passé : l’accord part vers l’agent.
+    pub fn undo_expired(&mut self, id: &str) -> Effect {
+        match self.pending_undo.take() {
+            Some((pending, question, answer)) if pending == id => {
+                if matches!(&self.phase, Phase::Confirmed { undo: Some(undo), .. } if undo.id == id) {
+                    self.phase = Phase::Closed;
+                }
+                Effect::Send {
+                    conversation: Some(question.conversation.clone()),
+                    text: questions::answer_text(&question, &answer),
+                    question: Some(question.id.clone()),
+                    contexts: Vec::new(),
+                }
+            }
+            other => {
+                self.pending_undo = other;
+                Effect::None
+            }
+        }
+    }
+
+    /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la
+    /// même conversation parle pour elle.
+    pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
+        if generation != self.generation || self.dismissed == Some(generation) {
+            return;
+        }
+        let asked = self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started);
+        let text = text.trim();
+        self.phase = if asked || text.is_empty() {
+            if matches!(self.phase, Phase::Thinking) { Phase::Closed } else { self.phase.clone() }
+        } else if text.chars().count() <= SHORT_REPLY && !text.contains('\n') {
+            Phase::Reply { text: text.to_string() }
+        } else {
+            Phase::LongReply { conversation: conversation.to_string() }
+        };
+    }
+
+    /// L’envoi a échoué : la question revient, la panne est dite.
+    pub fn failed(&mut self, generation: u64, question: Option<&str>, message: &str, conversation: Option<String>) {
+        if let Some(question) = question {
+            self.answering.remove(question);
+            self.card_hidden = false;
+        }
+        if generation == self.generation {
+            self.phase = Phase::Failed { message: message.to_string(), conversation };
+        }
+    }
+
+    /// La réponse est arrivée chez l’agent : la question part.
+    pub fn delivered(&mut self, question: &str) {
+        self.answering.remove(question);
+        self.queue.retain(|asked| asked.id != question);
+    }
+
+    /// Une carte d’accord fermée ailleurs (réponse dans la conversation, délai) : son double part.
+    pub fn forget_approval(&mut self, approval: &str) -> bool {
+        let before = self.queue.len();
+        self.queue.retain(|question| question.approval.as_ref().is_none_or(|known| known.id != approval));
+        before != self.queue.len()
+    }
+
+    /// Questions à garder dans la base : celles des agents (les doubles de cartes d’accord meurent avec Alfred).
+    fn persisted(&self) -> Vec<Question> {
+        self.queue.iter().filter(|question| question.approval.is_none()).cloned().collect()
+    }
+}
+
+/// Ce que l’agent apprend d’un message dit dans la pastille.
+fn pill_context() -> Value {
+    json!({
+        "title": "Pastille",
+        "text": format!(
+            "Message dit dans la pastille d’Alfred, en bas de l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
+        ),
+    })
+}
+
+fn pill() -> std::sync::MutexGuard<'static, Pill> {
+    static PILL: OnceLock<Mutex<Pill>> = OnceLock::new();
+    PILL.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn shortcut_text() -> String {
+    shortcut::status()["shortcut"].as_str().unwrap_or_default().to_string()
+}
+
+/// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
+fn publish(state: &AppState, focus: bool) {
+    let (view, (pill_window, overlay), kept) = {
+        let pill = pill();
+        (pill.view(&shortcut_text()), pill.windows(), pill.persisted())
+    };
+    if let Ok(db) = state.app_db.lock() {
+        let _ = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &serde_json::to_value(&kept).unwrap_or(Value::Null));
+    }
+    let payload = serde_json::to_value(&view).unwrap_or(Value::Null);
+    state.emit(STATE_EVENT, payload);
+    let Some(app) = APP.get().cloned() else { return };
+    // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
+    tauri::async_runtime::spawn(async move {
+        if overlay {
+            windows::close_pill(&app);
+            windows::show_overlay(&app);
+        } else {
+            windows::close_overlay(&app);
+            if pill_window {
+                windows::show_pill(&app, focus);
+            } else {
+                windows::close_pill(&app);
+            }
+        }
+    });
+}
+
+fn shared() -> Option<Arc<AppState>> {
+    STATE.get().and_then(Weak::upgrade)
+}
+
+/// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
+pub fn install(app: &AppHandle, state: &Arc<AppState>) {
+    let _ = APP.set(app.clone());
+    let _ = STATE.set(Arc::downgrade(state));
+    let (stored_questions, stored_shortcut) = match state.app_db.lock() {
+        Ok(db) => (
+            crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten(),
+            crate::app_db::get_setting(&db, shortcut::SETTING).ok().flatten(),
+        ),
+        Err(_) => (None, None),
+    };
+    if let Some(kept) = stored_questions.and_then(|value| serde_json::from_value::<Vec<Question>>(value).ok()) {
+        let mut pill = pill();
+        pill.queue = kept;
+        // Au démarrage, les questions attendent : elles reviennent au premier raccourci, sans surgir.
+        pill.card_hidden = true;
+    }
+    shortcut::apply(app, &shortcut::stored(stored_shortcut.as_ref()));
+}
+
+/// Événement du raccourci global (plugin `global-shortcut`).
+pub fn on_shortcut(pressed: bool) {
+    let Some(state) = shared() else { return };
+    match shortcut::gesture(pressed, std::time::Instant::now()) {
+        shortcut::Gesture::Start => {
+            pill().start_listening();
+            publish(&state, false);
+            tauri::async_runtime::spawn(async move {
+                let _voice = voice_lock().lock().await;
+                if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
+                    let generation = pill().generation;
+                    pill().failed(generation, None, &error.message, None);
+                    publish(&state, false);
+                }
+            });
+        }
+        shortcut::Gesture::Hold => {
+            if pill().phase != Phase::Listening {
+                return;
+            }
+            pill().phase = Phase::Thinking;
+            publish(&state, false);
+            tauri::async_runtime::spawn(async move {
+                let stopped = {
+                    let _voice = voice_lock().lock().await;
+                    crate::voice::listen_stop(&state, crate::voice::PILL_OWNER).await
+                };
+                match stopped {
+                    Ok(result) => {
+                        let text = result["text"].as_str().unwrap_or_default().to_string();
+                        let effect = pill().route(&text);
+                        run(&state, effect).await;
+                    }
+                    // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
+                    Err(_) if matches!(pill().phase, Phase::Failed { .. }) => {}
+                    Err(error) => {
+                        let generation = pill().generation;
+                        pill().failed(generation, None, &error.message, None);
+                        publish(&state, false);
+                    }
+                }
+            });
+        }
+        shortcut::Gesture::Tap => {
+            pill().start_typing();
+            publish(&state, true);
+            tauri::async_runtime::spawn(async move {
+                let _voice = voice_lock().lock().await;
+                let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
+            });
+        }
+        shortcut::Gesture::Ignore => {}
+    }
+}
+
+/// Le démarrage et l’arrêt du micro se suivent : un relâchement attend que l’appui ait fini d’ouvrir le micro.
+fn voice_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
+pub fn talk() {
+    let Some(state) = shared() else { return };
+    pill().start_typing();
+    publish(&state, true);
+}
+
+/// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
+fn pill_conversation(state: &AppState) -> AppResult<String> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    if let Some(id) = crate::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
+        return Ok(id);
+    }
+    let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
+    crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
+    Ok(id)
+}
+
+/// Fait ce que le changement demande, hors du verrou.
+fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+    Box::pin(async move {
+        match effect {
+            Effect::None => publish(state, false),
+            Effect::Approval { id, option } => {
+                crate::agents::session::answer_own(&id, &option);
+                publish(state, false);
+            }
+            Effect::Open { conversation } => {
+                state.emit(OPEN_EVENT, json!({ "conversation": conversation }));
+                if let Some(app) = APP.get() {
+                    crate::background::reveal_main(app);
+                }
+                publish(state, false);
+            }
+            Effect::Delay { id } => {
+                publish(state, false);
+                let state = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(UNDO_MS as u64)).await;
+                    let effect = pill().undo_expired(&id);
+                    run(&state, effect).await;
+                });
+            }
+            Effect::Send { conversation, text, question, contexts } => {
+                publish(state, false);
+                let generation = pill().generation;
+                let state = state.clone();
+                tauri::async_runtime::spawn(async move { send(&state, generation, conversation, text, question, contexts).await });
+            }
+        }
+    })
+}
+
+/// Dit le texte à l’agent par la coquille, puis montre sa réponse.
+async fn send(
+    state: &Arc<AppState>,
+    generation: u64,
+    conversation: Option<String>,
+    text: String,
+    question: Option<String>,
+    contexts: Vec<Value>,
+) {
+    let pastille = conversation.is_none();
+    let conversation = match conversation {
+        Some(conversation) => conversation,
+        None => match pill_conversation(state) {
+            Ok(id) => id,
+            Err(error) => {
+                pill().failed(generation, None, &error.message, None);
+                return publish(state, false);
+            }
+        },
+    };
+    let started = now_ms();
+    let payload = json!({
+        "conversation": conversation,
+        "text": text,
+        "contexts": contexts,
+        "pastille": pastille,
+    });
+    let answer = state.ask_ui(AGENT_REQUEST, payload, AGENT_WAIT).await;
+    match answer {
+        Ok(answer) => {
+            // La coquille a pu recréer la conversation « Pastille » (supprimée ou archivée) : son nouvel identifiant.
+            let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
+            if pastille && used != conversation {
+                if let Ok(db) = state.app_db.lock() {
+                    let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
+                }
+            }
+            let status = answer["status"].as_str().unwrap_or("done");
+            {
+                let mut pill = pill();
+                if let Some(question) = &question {
+                    pill.delivered(question);
+                }
+                if status == "done" {
+                    pill.replied(generation, &used, answer["text"].as_str().unwrap_or_default(), started);
+                } else {
+                    let message = answer["error"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
+                    pill.failed(generation, None, &message, Some(used.clone()));
+                }
+            }
+            publish(state, false);
+            schedule_close(state, generation);
+        }
+        Err(error) => {
+            pill().failed(generation, question.as_deref(), &error.message, None);
+            publish(state, false);
+        }
+    }
+}
+
+/// Une réponse courte s’efface d’elle-même.
+fn schedule_close(state: &Arc<AppState>, generation: u64) {
+    if !matches!(pill().phase, Phase::Reply { .. }) {
+        return;
+    }
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(REPLY_MS)).await;
+        let closed = {
+            let mut pill = pill();
+            let still = pill.generation == generation && matches!(pill.phase, Phase::Reply { .. });
+            if still {
+                pill.phase = Phase::Closed;
+            }
+            still
+        };
+        if closed {
+            publish(&state, false);
+        }
+    });
+}
+
+/// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
+pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    let agent_id = crate::agent_roster::agent_of(state, conversation);
+    let agent = crate::agent_roster::find(state, &agent_id)
+        .ok()
+        .flatten()
+        .map(|agent| agent.definition.name)
+        .unwrap_or_else(|| "Alfred".to_string());
+    let question = questions::parse(args, conversation, &agent, now_ms())?;
+    let id = question.id.clone();
+    let waiting = pill().enqueue(question)?;
+    publish(state, false);
+    let next = if waiting > 1 {
+        format!("Question posée dans la pastille ; {} autres passent avant. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.", waiting - 1)
+    } else {
+        "Question posée dans la pastille. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.".to_string()
+    };
+    Ok(json!({ "asked": id, "waiting": waiting, "next": next }))
+}
+
+/// Une carte d’accord d’Alfred (écriture chez un service, AP-5) : doublée dans la pastille si l’utilisateur n’est pas
+/// dans Alfred.
+pub fn mirror_approval(
+    state: &AppState,
+    conversation: &str,
+    id: &str,
+    title: &str,
+    detail: &str,
+    options: &[crate::agents::event::ApprovalOption],
+) {
+    let Some(app) = APP.get() else { return };
+    if windows::alfred_focused(app) {
+        return;
+    }
+    let kind = |kind: crate::agents::event::OptionKind| match kind {
+        crate::agents::event::OptionKind::Allow => "allow",
+        crate::agents::event::OptionKind::AllowAlways => "allowAlways",
+        crate::agents::event::OptionKind::Deny => "deny",
+    };
+    let agent_id = crate::agent_roster::agent_of(state, conversation);
+    let agent = crate::agent_roster::find(state, &agent_id).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| "Alfred".into());
+    let question = Question {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        conversation: conversation.to_string(),
+        agent,
+        context: None,
+        question: title.to_string(),
+        items: Vec::new(),
+        choices: Vec::new(),
+        actions: Vec::new(),
+        approval: Some(questions::Approval {
+            id: id.to_string(),
+            detail: detail.to_string(),
+            options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
+        }),
+        asked_at: now_ms(),
+    };
+    if pill().enqueue(question).is_ok() {
+        publish(state, false);
+    }
+}
+
+/// La carte d’accord s’est fermée (réponse, délai) : son double quitte la pastille.
+pub fn approval_closed(state: &AppState, id: &str) {
+    if APP.get().is_none() {
+        return;
+    }
+    if pill().forget_approval(id) {
+        publish(state, false);
+    }
+}
+
+/// Commandes des fenêtres de la pastille et des réglages.
+pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    if !command.starts_with("pill.") {
+        return None;
+    }
+    Some(command_result(state, command, args).await)
+}
+
+fn view_value() -> Value {
+    serde_json::to_value(pill().view(&shortcut_text())).unwrap_or(Value::Null)
+}
+
+async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
+    let effect = match command {
+        "pill.state" => return Ok(view_value()),
+        "pill.resize" => {
+            let width: f64 = arg(args, "width")?;
+            let height: f64 = arg(args, "height")?;
+            if let Some(app) = APP.get().cloned() {
+                tauri::async_runtime::spawn(async move { windows::resize_pill(&app, width, height) });
+            }
+            return Ok(Value::Null);
+        }
+        "pill.focus" => {
+            if let Some(app) = APP.get().cloned() {
+                tauri::async_runtime::spawn(async move { windows::focus_pill(&app) });
+            }
+            return Ok(Value::Null);
+        }
+        "pill.dismiss" => {
+            let listening = pill().phase == Phase::Listening;
+            pill().dismiss();
+            if listening {
+                let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
+            }
+            Effect::None
+        }
+        "pill.talk" => {
+            pill().start_typing();
+            publish(state, true);
+            return Ok(view_value());
+        }
+        "pill.submit" => {
+            let text: String = arg(args, "text")?;
+            pill().route(&text)
+        }
+        "pill.answer" => {
+            let question: String = arg(args, "question")?;
+            let item: Option<String> = opt_arg(args, "item")?;
+            let answer = match (opt_arg::<String>(args, "action")?, opt_arg::<String>(args, "choice")?) {
+                (Some(action), _) => Answer::Action { id: action, item },
+                (None, Some(choice)) => Answer::Choice(choice),
+                (None, None) => Answer::Item(item.ok_or_else(|| AppError::new("Réponse sans élément, choix ni bouton."))?),
+            };
+            pill().answer(&question, answer)
+        }
+        "pill.show" => {
+            let question: String = arg(args, "question")?;
+            let item: String = arg(args, "item")?;
+            pill().show(&question, &item)?
+        }
+        "pill.preview" => {
+            let action: String = arg(args, "action")?;
+            let mut pill = pill();
+            let Some((question, item)) = pill.preview.clone() else { return Ok(view_value()) };
+            match action.as_str() {
+                "approve" => pill.approve(&question, &item),
+                "decline" => {
+                    pill.preview = None;
+                    pill.answer(&question, Answer::Decline(item))
+                }
+                "change" => {
+                    pill.preview = None;
+                    pill.phase = Phase::Typing { change: Some((question, item)) };
+                    drop(pill);
+                    publish(state, true);
+                    return Ok(view_value());
+                }
+                "close" => {
+                    pill.preview = None;
+                    Effect::None
+                }
+                other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
+            }
+        }
+        "pill.undo" => {
+            let id: String = arg(args, "id")?;
+            pill().undo(&id)
+        }
+        "pill.open" => {
+            let conversation = match opt_arg::<String>(args, "conversation")? {
+                Some(conversation) => conversation,
+                None => pill_conversation(state)?,
+            };
+            pill().dismiss();
+            Effect::Open { conversation }
+        }
+        "pill.shortcut.get" => return Ok(shortcut::status()),
+        "pill.shortcut.set" => {
+            let wanted: String = arg(args, "shortcut")?;
+            let wanted = if wanted.trim().is_empty() { String::new() } else { shortcut::normalize(&wanted)? };
+            {
+                let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+                crate::app_db::set_setting(&db, shortcut::SETTING, &json!(wanted))?;
+            }
+            match APP.get() {
+                Some(app) => shortcut::apply(app, &wanted),
+                None => shortcut::remember(&wanted),
+            }
+            return Ok(shortcut::status());
+        }
+        command => return Err(AppError::new(format!("Commande inconnue : {command}"))),
+    };
+    let focus = matches!(pill().phase, Phase::Typing { .. });
+    if focus {
+        publish(state, true);
+    }
+    run(state, effect).await;
+    Ok(view_value())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn question(args: Value, conversation: &str) -> Question {
+        questions::parse(&args, conversation, "Alfred", now_ms()).unwrap()
+    }
+
+    fn tickets() -> Question {
+        question(
+            json!({
+                "question": "Je lance le premier ?",
+                "items": [
+                    { "title": "PRJ-412" },
+                    { "title": "PRJ-415", "show": { "label": "Mail à Paul", "body": "Bonjour Paul", "action": { "label": "Envoyer", "done": "Envoyé à Paul" } } },
+                ],
+                "actions": [{ "id": "go", "label": "Lance le 1", "primary": true }],
+            }),
+            "c1",
+        )
+    }
+
+    #[test]
+    fn one_question_at_a_time_the_others_wait() {
+        let mut pill = Pill::default();
+        assert_eq!(pill.windows(), (false, false), "rien n’attend : aucune fenêtre");
+        let first = tickets();
+        let second = question(json!({ "question": "Et celui-ci ?", "actions": ["Oui"] }), "c2");
+        assert_eq!(pill.enqueue(first.clone()).unwrap(), 1);
+        assert_eq!(pill.enqueue(second.clone()).unwrap(), 2);
+        let view = pill.view("Alt+Space");
+        assert_eq!(view.question.as_ref().unwrap().id, first.id);
+        assert_eq!(view.pending, 1, "« +1 » dans la pastille");
+        assert_eq!(pill.windows(), (true, false));
+
+        // Échap : la pastille se ferme, la question reste en attente et revient au prochain raccourci.
+        pill.dismiss();
+        assert_eq!(pill.windows(), (false, false));
+        assert_eq!(pill.queue.len(), 2);
+        pill.start_listening();
+        assert_eq!(pill.view("").question.unwrap().id, first.id);
+
+        // Répondre fait partir la réponse ; la question suivante s’affiche pendant l’envoi.
+        let effect = pill.answer(&first.id, Answer::Item("2".into()));
+        assert!(matches!(&effect, Effect::Send { conversation: Some(c), question: Some(q), .. } if c == "c1" && *q == first.id));
+        assert_eq!(pill.view("").question.unwrap().id, second.id);
+        assert_eq!(pill.view("").pending, 0);
+        pill.delivered(&first.id);
+        assert_eq!(pill.queue.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_delivery_brings_the_question_back() {
+        let mut pill = Pill::default();
+        let asked = tickets();
+        pill.enqueue(asked.clone()).unwrap();
+        let effect = pill.answer(&asked.id, Answer::Action { id: "go".into(), item: None });
+        assert!(matches!(effect, Effect::Send { .. }));
+        assert!(pill.shown().is_none());
+        pill.failed(pill.generation, Some(&asked.id), "L’interface d’Alfred n’a pas répondu.", None);
+        assert_eq!(pill.shown().unwrap().id, asked.id, "une erreur n’est jamais une absence");
+        assert!(matches!(&pill.phase, Phase::Failed { message, .. } if message.contains("n’a pas répondu")));
+    }
+
+    #[test]
+    fn the_queue_is_bounded_per_conversation() {
+        let mut pill = Pill::default();
+        for _ in 0..MAX_PER_CONVERSATION {
+            pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c1")).unwrap();
+        }
+        let refused = pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c1")).unwrap_err();
+        assert!(refused.message.contains("attends leurs réponses"), "{}", refused.message);
+        assert!(pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c2")).is_ok());
+    }
+
+    #[test]
+    fn spoken_words_go_to_the_question_or_to_the_pill_conversation() {
+        let mut pill = Pill::default();
+        // Sans question : la conversation « Pastille », avec la consigne de la pastille.
+        pill.start_listening();
+        let effect = pill.route("Réponds à Paul que la livraison glisse à mardi");
+        match effect {
+            Effect::Send { conversation: None, text, question: None, contexts } => {
+                assert!(text.contains("mardi"));
+                assert!(contexts[0]["text"].as_str().unwrap().contains("ask_user"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(pill.phase, Phase::Thinking);
+        assert!(matches!(pill.route("   "), Effect::None));
+        assert!(matches!(pill.phase, Phase::Failed { .. }));
+
+        // Avec une question : « le premier » y répond, « montre-moi le 2 » ouvre le calque.
+        let asked = tickets();
+        pill.enqueue(asked.clone()).unwrap();
+        assert!(matches!(pill.route("montre-moi le 2"), Effect::None));
+        assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())));
+        assert_eq!(pill.windows(), (false, true), "le calque remplace la pastille");
+        // « Envoie » pendant le calque : l’accord, annulable 5 s.
+        assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
+        assert!(pill.preview.is_none());
+        assert!(matches!(&pill.phase, Phase::Confirmed { message: Some(m), undo: Some(_) } if m == "Envoyé à Paul"));
+    }
+
+    #[test]
+    fn an_undoable_action_waits_five_seconds_and_can_be_taken_back() {
+        let mut pill = Pill::default();
+        let asked = tickets();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "2").unwrap();
+        assert!(pill.show(&asked.id, "1").is_err(), "le premier n’a rien à montrer");
+        assert_eq!(pill.approve(&asked.id, "2"), Effect::Delay { id: asked.id.clone() });
+        let Phase::Confirmed { undo: Some(undo), .. } = &pill.phase else { panic!() };
+        assert!(undo.expires_at - now_ms() > UNDO_MS - 1000);
+        // « Annuler » : l’agent apprend le refus, rien n’est envoyé.
+        match pill.undo(&asked.id) {
+            Effect::Send { text, .. } => assert!(text.contains("refuse"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(pill.undo_expired(&asked.id), Effect::None), "le délai ne fait plus rien");
+
+        // Sans « Annuler », le délai passé fait partir l’accord.
+        let mut pill = Pill::default();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.preview = Some((asked.id.clone(), "2".into()));
+        pill.approve(&asked.id, "2");
+        match pill.undo_expired(&asked.id) {
+            Effect::Send { text, .. } => assert!(text.contains("Accord : « Envoyer »"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(pill.phase, Phase::Closed, "après l’action, tout se ferme");
+    }
+
+    #[test]
+    fn an_irreversible_action_leaves_at_the_explicit_agreement_only() {
+        let mut pill = Pill::default();
+        let asked = question(
+            json!({ "question": "Je publie ?", "items": [{ "title": "Annonce", "show": { "label": "Annonce", "body": "Texte", "action": { "label": "Publier", "irreversible": true } } }] }),
+            "c1",
+        );
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "1").unwrap();
+        // Un « oui » vague n’est pas l’accord d’une action irréversible : l’agent l’interprète.
+        match pill.route("ça a l’air bien") {
+            Effect::Send { text, .. } => assert!(text.contains("ça a l’air bien")),
+            other => panic!("{other:?}"),
+        }
+        let mut pill = Pill::default();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "1").unwrap();
+        match pill.route("Publier") {
+            Effect::Send { text, .. } => assert!(text.contains("Accord : « Publier »")),
+            other => panic!("{other:?}"),
+        }
+        assert!(pill.pending_undo.is_none(), "pas d’« Annuler » pour une action irréversible");
+    }
+
+    #[test]
+    fn the_reply_shows_short_and_points_to_the_conversation_when_long() {
+        let mut pill = Pill::default();
+        pill.start_listening();
+        pill.route("Quelle heure est-il à Tokyo ?");
+        let generation = pill.generation;
+        pill.replied(generation, "pastille-1", "Il est 18 h 42 à Tokyo.", now_ms());
+        assert_eq!(pill.phase, Phase::Reply { text: "Il est 18 h 42 à Tokyo.".into() });
+        pill.replied(generation, "pastille-1", &"mot ".repeat(60), now_ms());
+        assert_eq!(pill.phase, Phase::LongReply { conversation: "pastille-1".into() });
+        // Une réponse d’une demande plus ancienne ne remplace rien ; fermée par Échap, la pastille ne se rouvre pas.
+        pill.start_listening();
+        pill.replied(generation, "pastille-1", "Vieux", now_ms());
+        assert_eq!(pill.phase, Phase::Listening);
+        let current = pill.generation;
+        pill.dismiss();
+        pill.replied(current, "pastille-1", "Réponse", now_ms());
+        assert_eq!(pill.phase, Phase::Closed);
+        // Une question posée pendant le tour parle pour lui.
+        let mut pill = Pill::default();
+        pill.start_listening();
+        pill.route("Trie mes tickets");
+        let started = now_ms() - 10;
+        pill.enqueue(question(json!({ "question": "Lequel d’abord ?", "choices": ["A", "B"] }), "pastille-1")).unwrap();
+        pill.replied(pill.generation, "pastille-1", "Je vous pose la question.", started);
+        assert_eq!(pill.phase, Phase::Closed);
+        assert!(pill.shown().is_some());
+    }
+
+    #[test]
+    fn a_mirrored_approval_is_answered_with_its_options() {
+        let mut pill = Pill::default();
+        let mut asked = question(json!({ "question": "Écrire avec jira/creer", "actions": ["x"] }), "c1");
+        asked.actions.clear();
+        asked.approval = Some(questions::Approval {
+            id: "alfred-1".into(),
+            detail: "Entrée".into(),
+            options: vec![
+                questions::ApprovalOption { id: "once".into(), kind: "allow".into() },
+                questions::ApprovalOption { id: "deny".into(), kind: "deny".into() },
+            ],
+        });
+        pill.enqueue(asked.clone()).unwrap();
+        assert!(pill.persisted().is_empty(), "un double de carte d’accord n’est pas gardé");
+        assert_eq!(pill.route("Autorise"), Effect::Approval { id: "alfred-1".into(), option: "once".into() });
+        assert!(pill.queue.is_empty());
+        pill.enqueue(asked.clone()).unwrap();
+        assert!(pill.forget_approval("alfred-1"));
+        assert!(pill.queue.is_empty());
+    }
+
+    #[test]
+    fn a_change_typed_after_show_me_goes_to_the_agent() {
+        let mut pill = Pill::default();
+        let asked = tickets();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "2").unwrap();
+        assert_eq!(pill.route("modifie"), Effect::None);
+        assert_eq!(pill.phase, Phase::Typing { change: Some((asked.id.clone(), "2".into())) });
+        match pill.route("Mets mardi 24 au lieu de mardi 23") {
+            Effect::Send { text, question: Some(q), .. } => {
+                assert_eq!(q, asked.id);
+                assert!(text.contains("modifier l’élément 2") && text.contains("mardi 24"), "{text}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}

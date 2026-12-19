@@ -28,7 +28,7 @@ pub const KEEP_SETTING: &str = "background.keepOnClose";
 /// Argument du démarrage à l’ouverture de session : Alfred démarre sans montrer sa fenêtre.
 pub const HIDDEN_FLAG: &str = "--hidden";
 
-/// Événement « Parler à Alfred », émis vers toutes les fenêtres : la future pastille (AP-2) l’écoutera.
+/// Événement « Parler à Alfred », émis vers toutes les fenêtres ; la pastille (AP-2) s’ouvre en même temps.
 pub const TALK_EVENT: &str = "alfred:talk";
 
 const MAIN: &str = "main";
@@ -96,11 +96,10 @@ pub fn hide_main<R: Runtime>(window: &tauri::Window<R>) {
     let _ = window.hide();
 }
 
-/// « Parler à Alfred » : l’événement part vers toutes les fenêtres ; en attendant la pastille, la fenêtre principale
-/// s’ouvre.
+/// « Parler à Alfred » : l’événement part vers toutes les fenêtres, et la pastille s’ouvre en saisie au clavier (AP-2).
 fn talk<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit(TALK_EVENT, ());
-    reveal_main(app);
+    crate::pill::talk();
 }
 
 fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {

@@ -517,6 +517,8 @@ pub async fn ask_in_conversation(
     let id = format!("{OWN_APPROVAL}{}", uuid::Uuid::new_v4().simple());
     let (sender, receiver) = tokio::sync::oneshot::channel();
     own_approvals().lock().ok()?.insert(id.clone(), sender);
+    // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
+    crate::pill::mirror_approval(state, conversation, &id, title, detail, &options);
     sink.emit(HarnessEvent::Approval {
         request: super::event::ApprovalRequest { id: id.clone(), title: title.into(), detail: Some(detail.into()), options },
     });
@@ -524,8 +526,17 @@ pub async fn ask_in_conversation(
     if let Ok(mut pending) = own_approvals().lock() {
         pending.remove(&id);
     }
+    crate::pill::approval_closed(state, &id);
     sink.emit(HarnessEvent::ApprovalClosed { id });
     answer
+}
+
+/// Répond à une carte d’accord d’Alfred depuis ailleurs que la conversation (la pastille, AP-5).
+pub fn answer_own(approval: &str, option: &str) {
+    let sender = own_approvals().lock().ok().and_then(|mut pending| pending.remove(approval));
+    if let Some(sender) = sender {
+        let _ = sender.send(option.to_string());
+    }
 }
 
 fn sessions() -> &'static Mutex<HashMap<String, Arc<Entry>>> {
