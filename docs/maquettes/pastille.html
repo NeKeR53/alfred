@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+  .wrap{display:flex;flex-direction:column;gap:22px}
+  .lbl{font-size:13px;color:var(--muted-foreground);margin:0 0 6px}
+  .lbl b{color:var(--foreground)}
+  .scene{position:relative;height:360px;border-radius:var(--radius);overflow:hidden;
+    background:linear-gradient(135deg,#5b7fa6 0%,#8fa9c4 45%,#c9b79c 100%);font-family:var(--font-sans)}
+  .win{position:absolute;background:#f6f6f4;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);overflow:hidden}
+  .win .bar{height:22px;background:#e4e4e0;display:flex;gap:6px;align-items:center;padding:0 8px}
+  .win .bar i{width:9px;height:9px;border-radius:50%;background:#c9c9c4;display:block}
+  .win .ln{height:8px;border-radius:4px;background:#d9d9d4;margin:10px 14px}
+  .w1{left:30px;top:24px;width:400px;height:270px}
+  .w2{left:380px;top:60px;width:300px;height:230px}
+  .menubar{position:absolute;left:0;right:0;top:0;height:20px;background:rgba(255,255,255,.35);display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:0 10px;font-size:11px;color:#1d2430}
+  .tray{width:14px;height:14px;border-radius:4px;background:#1d2430;color:#fff;font-size:9px;display:grid;place-items:center;font-weight:700}
+  /* pastille */
+  .pill{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;background:rgba(18,18,22,.94);color:#f3f3f5;
+    border-radius:999px;display:flex;align-items:center;gap:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px;white-space:nowrap}
+  .dot{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffd98a,#e0a030);flex:none}
+  .wave{display:flex;gap:3px;align-items:center;height:20px}
+  .wave span{width:3px;border-radius:2px;background:#f3f3f5;animation:w 1s ease-in-out infinite}
+  @keyframes w{0%,100%{height:4px}50%{height:18px}}
+  .mut{color:#9a9aa3}
+  .kbd{font-size:11px;border:1px solid #44444c;border-radius:5px;padding:1px 5px;color:#b9b9c1}
+  /* carte qui sort de la pastille */
+  .card{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;width:440px;background:rgba(18,18,22,.95);color:#f3f3f5;
+    border-radius:20px;box-shadow:0 12px 36px rgba(0,0,0,.4);padding:14px;font-size:13px}
+  .head{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+  .head .t{font-weight:600}
+  .q{font-size:14px;margin:2px 0 10px;line-height:1.35}
+  .item{display:flex;gap:10px;align-items:flex-start;background:#26262c;border-radius:12px;padding:9px 10px;margin-bottom:6px}
+  .item.sel{outline:2px solid #e0a030}
+  .num{width:20px;height:20px;border-radius:6px;background:#3a3a42;display:grid;place-items:center;font-size:11px;flex:none;font-weight:600}
+  .item .tt{font-weight:600}
+  .item .sub{color:#a7a7b0;font-size:12px;margin-top:2px}
+  .tag{margin-left:auto;font-size:11px;border-radius:999px;padding:2px 8px;flex:none;align-self:center}
+  .ok{background:#1f3d2a;color:#8fe0a8}.need{background:#43311a;color:#f2c27a}
+  .acts{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .b{border-radius:999px;padding:6px 12px;background:#2e2e35;color:#f3f3f5;font-size:12px}
+  .b.p{background:#f3f3f5;color:#121216;font-weight:600}
+  .say{margin-left:auto;display:flex;gap:6px;align-items:center;color:#9a9aa3;font-size:12px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:#26262c;border-radius:10px;padding:8px 6px;text-align:center;flex:1}
+  .chip small{display:block;color:#a7a7b0;font-size:11px;margin-top:2px}
+  /* calque flouté */
+  .blur{position:absolute;inset:0;backdrop-filter:blur(14px) saturate(.9);-webkit-backdrop-filter:blur(14px);background:rgba(10,12,18,.28)}
+  .mail{position:absolute;left:50%;top:26px;transform:translateX(-50%);width:470px;background:#fbfbfa;color:#1b1d22;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;font-size:13px}
+  .mail .f{display:flex;gap:8px;padding:7px 16px;border-bottom:1px solid #ececea}
+  .mail .f span:first-child{color:#7a7d85;width:46px}
+  .mail .body{padding:12px 16px;line-height:1.45}
+  .mail .src{padding:8px 16px;background:#f2f2ef;color:#6d7078;font-size:12px}
+  .hl{background:#fff1cc;border-radius:3px;padding:0 2px}
+</style></head><body>
+<div class="wrap">
+
+<div><p class="lbl"><b>1. Tu parles.</b> Tu maintiens le raccourci. La pastille apparaît en bas et montre le flux de ta voix. Seule l'icône reste dans la barre des menus.</p>
+<div class="scene"><div class="menubar"><span>ven. 19 déc. 10:42</span><span class="tray">A</span></div>
+<div class="win w1"><div class="bar"><i></i><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:70%"></div></div>
+<div class="win w2"><div class="bar"><i></i><i></i><i></i></div><div class="ln"></div><div class="ln" style="width:50%"></div></div>
+<div class="pill"><span class="dot"></span><span class="wave"><span style="animation-delay:0s"></span><span style="animation-delay:.1s"></span><span style="animation-delay:.25s"></span><span style="animation-delay:.05s"></span><span style="animation-delay:.3s"></span><span style="animation-delay:.15s"></span><span style="animation-delay:.2s"></span><span style="animation-delay:.35s"></span><span style="animation-delay:.12s"></span></span><span>« Réponds à Paul, dis-lui que la livraison glisse à mardi »</span><span class="kbd">⌥ Espace</span></div>
+</div></div>
+
+<div><p class="lbl"><b>2. Alfred te pose une question, avec des éléments.</b> Il ne prend pas tout l'écran. Tu réponds à la voix (« le premier », « traite-le ») ou d'un clic.</p>
+<div class="scene"><div class="menubar"><span>10:47</span><span class="tray">A</span></div>
+<div class="win w1"><div class="bar"><i></i><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln"></div><div class="ln" style="width:80%"></div></div>
+<div class="win w2"><div class="bar"><i></i><i></i><i></i></div><div class="ln"></div></div>
+<div class="card">
+ <div class="head"><span class="dot"></span><span class="t">Alfred</span><span class="mut">· 2 nouveaux tickets Jira</span><span class="mut" style="margin-left:auto">✕</span></div>
+ <div class="q">Je les ai lus. Je peux traiter le premier seul. Pour le second, j'ai besoin de toi. Je lance le premier ?</div>
+ <div class="item sel"><span class="num">1</span><div><div class="tt">PRJ-412 · Export CSV vide</div><div class="sub">Cause trouvée dans le filtre de dates. Correctif simple.</div></div><span class="tag ok">Je peux</span></div>
+ <div class="item"><span class="num">2</span><div><div class="tt">PRJ-415 · Nouveau tarif client</div><div class="sub">Il manque le montant validé par la direction.</div></div><span class="tag need">Besoin de toi</span></div>
+ <div class="acts"><span class="b p">Lance le 1</span><span class="b">Montre-moi le 2</span><span class="b">Plus tard</span><span class="say"><span class="wave"><span style="height:6px;animation:none"></span><span style="height:10px;animation:none"></span><span style="height:5px;animation:none"></span></span>Réponds à la voix</span></div>
+</div></div></div>
+
+<div><p class="lbl"><b>3. Un choix rapide.</b> Même carte, des options courtes au lieu d'une liste.</p>
+<div class="scene" style="height:250px"><div class="menubar"><span>11:05</span><span class="tray">A</span></div>
+<div class="win w1" style="height:170px"><div class="bar"><i></i><i></i><i></i></div><div class="ln"></div></div>
+<div class="card">
+ <div class="head"><span class="dot"></span><span class="t">Alfred</span><span class="mut">· Réponse à Paul</span></div>
+ <div class="q">Paul propose un appel pour en parler. Quel créneau je lui donne ?</div>
+ <div class="chips"><span class="chip">Mardi<small>14 h – 15 h</small></span><span class="chip">Mercredi<small>10 h – 11 h</small></span><span class="chip">Jeudi<small>16 h – 17 h</small></span><span class="chip">Aucun<small>je décline</small></span></div>
+</div></div></div>
+
+<div><p class="lbl"><b>4. « Montre-moi. »</b> L'écran se floute derrière. Le mail s'affiche au centre, avec la source de ce qu'Alfred a repris en mémoire. « Envoie » : il envoie, tout se ferme.</p>
+<div class="scene" style="height:400px"><div class="menubar"><span>10:43</span><span class="tray">A</span></div>
+<div class="win w1"><div class="bar"><i></i><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:70%"></div></div>
+<div class="win w2"><div class="bar"><i></i><i></i><i></i></div><div class="ln"></div><div class="ln" style="width:50%"></div></div>
+<div class="blur"></div>
+<div class="mail">
+ <div class="f"><span>À</span><span>Paul Martin</span></div>
+ <div class="f"><span>Objet</span><span>Re: Livraison du lot 3</span></div>
+ <div class="body">Bonjour Paul,<br><br>La livraison du lot 3 glisse à <span class="hl">mardi 23</span>. Les tests de recette ont révélé <span class="hl">un défaut sur l'export</span>, corrigé hier.<br><br>Je te confirme l'heure mardi matin.<br><br>Alexandre</div>
+ <div class="src">Repris de la mémoire : compte rendu du 17 déc. · ticket PRJ-412</div>
+</div>
+<div class="pill"><span class="dot"></span><span>Je l'envoie ?</span><span class="b p">Envoyer</span><span class="b">Modifier</span><span class="b">Annuler</span><span class="mut">ou dis « envoie »</span></div>
+</div></div>
+
+<div><p class="lbl"><b>5. C'est fait.</b> Le flou disparaît. La pastille confirme. Pendant 5 secondes, tu peux encore annuler l'envoi. Puis elle s'efface.</p>
+<div class="scene" style="height:200px"><div class="menubar"><span>10:43</span><span class="tray">A</span></div>
+<div class="win w1" style="height:140px"><div class="bar"><i></i><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln"></div></div>
+<div class="win w2" style="height:120px"><div class="bar"><i></i><i></i><i></i></div><div class="ln"></div></div>
+<div class="pill"><span class="dot"></span><span>Envoyé à Paul</span><span style="color:#8fe0a8">✓</span><span class="b">Annuler · 5 s</span></div>
+</div></div>
+
+</div></body></html>
