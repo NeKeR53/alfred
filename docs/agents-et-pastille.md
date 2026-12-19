@@ -159,6 +159,58 @@ Raison : repris d’Argos (D13, D40), qui l’a éprouvé.
 
 Raison : un assistant personnel ne doit pas faire redire les mêmes faits à chaque agent.
 
+**AP-6 à AP-9 réalisés (2026-12-19).**
+
+- Fiche : `src-tauri/src/agent_roster.rs`. `agents/<id>/agent.json` (id, nom, mission, skills, harnais, modèle,
+  effort, `withoutAsking`, déclencheurs) et `agents/<id>/instructions.md` dans l’espace. L’accord vit dans la base
+  d’Alfred (`agent_roster`), avec l’empreinte de la fiche, comme les automatisations : une fiche changée à la main
+  ou par un agent repasse « à valider ». Créée ou modifiée dans les Réglages : validée par ce geste.
+- Vérifications à l’enregistrement : nom (60 caractères), mission en une phrase (240), identifiant non réservé,
+  consignes (20 000), skills installés dans l’espace, harnais connu, `withoutAsking` parmi `espace` et `exterieur`,
+  déclencheurs parmi les automatisations agentiques de l’espace (sans page).
+- Alfred et Builder sont virtuels : pas de fichier. Alfred garde son comportement et ses outils ; il apprend seulement
+  quels autres agents existent. Builder prend les mêmes consignes de construction, avec son identité ; il n’existe
+  que pour le profil créateur (Réglages, menu, palette, `usable` côté cœur). Un agent de l’espace n’a pas les outils
+  de construction (`creator_access::CREATION_TOOLS`) ; il reçoit sa charte (mission, consignes, skills avec le chemin
+  de leur `SKILL.md`, règle AP-5, carnet, mémoire, autres agents).
+- Conversation : `Conversation.agent` (absent = Alfred). Le cœur garde le lien conversation → agent
+  (`agent_bindings`, `roster.bind` à l’ouverture de la session) : la mémoire signe et les outils se filtrent par
+  conversation. Les conversations existantes restent à Alfred, sans migration.
+- Menu de gauche : une section par agent qui a des conversations, Alfred d’abord (`agentZoneSections`,
+  `src/shell/agentZone.ts`) ; chaque section a son « + ». Une section vide reste cachée (règle du socle). Une
+  conversation d’un agent retiré ou à valider revient sous Alfred. Fenêtre Agent détachée : la liste groupe par
+  agent.
+- Nouvelle conversation avec un agent : le choix « Agent » sous la saisie (affiché seulement quand l’espace a au
+  moins une fiche, pour ne rien monter de plus au démarrage : budget gardé), le « + » de sa section, ou la palette
+  (« Nouvelle conversation avec Builder »). Le choix prend le harnais et l’autonomie de la fiche.
+- Création : Réglages › Agent › « Vos agents » (`src/features/roster/RosterSettings.tsx`, `AgentForm.tsx`) ; la fiche
+  s’affiche tout de suite, skills et automatisations arrivent ensuite. Outil `propose_agent` : la fiche est écrite
+  « à valider », une notification le dit ; « Valider » la met au travail.
+- Outils (groupe `agents` de l’aide courte) : `agents`, `propose_agent`, `notebook_read`, `notebook_write`,
+  `send_to_agent` (Alfred seulement), `ask_agent` et `tell_agent` (agents de l’espace et Builder, pas un délégué).
+- `send_to_agent` passe par la délégation (`agents/delegation.rs`, colonne `agent` des tâches) : la conversation du
+  délégué est celle de l’agent, avec son harnais ; le rapport revient comme un message dans la conversation d’Alfred.
+- `ask_agent` et `tell_agent` : questions et informations seulement, 4 000 caractères, plafond de 20 messages par
+  paire en 10 minutes (`_alfred_agent_lateral` dans la base de l’espace). La coquille dépose le message
+  (`src/features/roster/lateral.ts`) : une réponse dans la conversation qui a posé la question, le reste dans une
+  conversation « Échanges avec … » de l’agent visé, créée au premier message.
+- Mémoire : `memory_note` signe avec la source de l’agent (`agent` pour Alfred, `agent:<id>` sinon) ; chaque agent
+  est une source réglable dans Réglages › Mémoire. Carnet privé : `<espace>/.alfred/agents/<id>/carnet/*.md` (local,
+  jamais versionné), 200 Ko par note.
+- Déclencheurs : une automatisation agentique nommée dans une fiche validée lance la conversation avec cet agent.
+- Tests : 8 tests Rust (fiche, accord, Builder, lien et charte, carnet, plafond, mission, signature) ; Vitest :
+  sections par agent, Builder caché hors profil créateur, Réglages avec un service muet, fiche qui s’enregistre sans
+  skills ni automatisations, dépôt d’un message entre agents. Essai dans le navigateur avec le faux cœur : choix
+  d’agent, section du menu, validation, création, service muet, palette.
+
+**Limites (AP-6 à AP-9).**
+
+- Les skills autorisés sont donnés dans les consignes : le harnais peut toujours lire un autre skill de l’espace.
+- Un message entre agents est marqué remis quand la coquille le prend : un dépôt en échec est notifié, pas rejoué.
+- `exterieur` est dit dans la charte ; l’accord des actions vers l’extérieur dépend d’AP-5, pas encore codé.
+- Supprimer une fiche garde son carnet ; ses conversations reviennent à Alfred.
+- Non vérifié : la vraie application, Windows, un vrai harnais (charte reçue, outils filtrés, rapports).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
