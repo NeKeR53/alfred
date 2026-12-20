@@ -70,6 +70,7 @@ mod creator_status;
 mod module_features;
 mod agent_pages;
 mod agent_roster;
+mod agent_skill_fence;
 mod conversation_views;
 mod agent_tools;
 mod menu;

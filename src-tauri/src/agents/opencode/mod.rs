@@ -120,6 +120,18 @@ fn folder_rules(dirs: &[String]) -> Vec<Value> {
         .collect()
 }
 
+/// Agent à fiche (AP-6) : dossiers de skills hors de sa fiche, refusés aux outils de lecture et d’écriture
+/// d’OpenCode. OpenCode n’a pas de bac à sable : une commande shell n’est bornée que par l’accord de son mode.
+fn denied_rules(dirs: &[String]) -> Vec<Value> {
+    dirs.iter()
+        .flat_map(|dir| {
+            let resource = format!("{}/*", dir.trim_end_matches('/'));
+            ["read", "list", "glob", "grep", "edit", "write"]
+                .map(|action| json!({ "action": action, "resource": resource, "effect": "deny" }))
+        })
+        .collect()
+}
+
 fn skill_denial(options: &StartOptions) -> Option<Value> {
     options.page_skills_only.then(|| rule("skill", "deny"))
 }
@@ -676,7 +688,8 @@ async fn open_session(
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
-    // Dernière règle : rien ne la rouvre.
+    // Dernières règles : rien ne les rouvre.
+    rules.extend(denied_rules(&options.denied_dirs));
     rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
@@ -939,6 +952,10 @@ mod tests {
         let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
         assert_eq!(skill_denial(&StartOptions::default()), None);
+        // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture.
+        let denied = denied_rules(&["/espace/skills/secret".into()]);
+        assert!(denied.contains(&json!({ "action": "read", "resource": "/espace/skills/secret/*", "effect": "deny" })));
+        assert!(denied.contains(&json!({ "action": "edit", "resource": "/espace/skills/secret/*", "effect": "deny" })));
     }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.

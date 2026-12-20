@@ -1,0 +1,138 @@
+//! Skills permis d’un agent à fiche (AP-6, `docs/agents-et-pastille.md`), imposés par le harnais et plus seulement
+//! dits dans ses consignes.
+//!
+//! Une conversation d’un agent de l’espace ne voit et ne lance que les skills cochés sur sa fiche : elle lit leurs
+//! dossiers, lance les scripts des skills classiques (sans module) et les CLI déclarées par le module d’un skill qui en
+//! a un. Tout autre dossier de skills est refusé par les règles du harnais : les autres skills de l’espace (et d’APM),
+//! les skills personnels, ceux du projet et des plugins. Alfred garde tous les skills installés ; Builder garde ce dont
+//! il a besoin pour construire : ni l’un ni l’autre n’a de clôture.
+//!
+//! La clôture se calcule à l’ouverture de chaque session (`agents::session::start`) : un skill retiré de la fiche est
+//! refusé dès la session suivante ; une session déjà ouverte garde ses règles jusqu’à sa fermeture.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use crate::agent_roster::{ALFRED, BUILDER};
+use crate::space::Space;
+use crate::state::AppState;
+
+/// Ce qu’une conversation d’agent à fiche peut toucher parmi les skills du poste.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SkillFence {
+    /// Dossiers des skills permis : lus sans demande, sans y écrire.
+    pub allowed: Vec<PathBuf>,
+    /// Dossiers de skills refusés : ni lus, ni écrits (règles du harnais et, sous bac à sable, commandes comprises).
+    pub denied: Vec<PathBuf>,
+    /// Scripts des skills permis sans module : lancés sans demande, comme hors d’Alfred.
+    pub scripts: Vec<String>,
+    /// Modules des skills permis qui en ont un : leurs CLI déclarées passent sans demande.
+    pub modules: Vec<String>,
+}
+
+/// Dossiers de skills des plugins des harnais, refusés en entier : un skill de plugin n’est jamais sur une fiche.
+fn plugin_roots(home: &Option<PathBuf>) -> Vec<PathBuf> {
+    let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|home| home.join(".codex")));
+    home.iter().map(|home| home.join(".claude").join("plugins")).chain(codex.map(|codex| codex.join("plugins"))).collect()
+}
+
+/// Dossiers de skills que lisent l’espace et les harnais pour ce dossier : ceux de l’espace (`skills/`, APM), ceux
+/// des harnais (projet et personnels, `composer::skill_roots`) et ceux des plugins. Seuls ceux qui existent.
+fn skill_roots(space: &Space, home: &Option<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = BTreeSet::new();
+    [space.root.join(crate::skills::SKILLS_DIR), crate::skills_apm::skills_root(&space.root)]
+        .into_iter()
+        .chain(crate::composer::skill_roots(&space.root, home))
+        .chain(plugin_roots(home))
+        .filter(|root| root.is_dir() && seen.insert(root.clone()))
+        .collect()
+}
+
+/// Clôture d’un agent dont la fiche permet `skills` (noms des skills de l’espace). Un dossier de skills qui ne
+/// contient aucun skill permis est refusé en entier ; dans celui qui en contient, chaque autre dossier l’est.
+pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> SkillFence {
+    let installed = crate::skills::space_skills(space).unwrap_or_default();
+    let permitted: Vec<&crate::skills::Skill> =
+        installed.iter().filter(|skill| skills.iter().any(|name| *name == skill.name)).collect();
+    let allowed: Vec<PathBuf> = permitted.iter().map(|skill| PathBuf::from(&skill.dir)).collect();
+    let mut denied = Vec::new();
+    for root in skill_roots(space, home) {
+        // Un dossier de skills sous un skill permis (rare) reste lisible avec lui.
+        if allowed.iter().any(|dir| root.starts_with(dir)) {
+            continue;
+        }
+        if !allowed.iter().any(|dir| dir.starts_with(&root)) {
+            denied.push(root);
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        let mut children: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir() || kind.is_symlink()))
+            .map(|entry| entry.path())
+            .filter(|child| !allowed.iter().any(|dir| dir.starts_with(child)))
+            .collect();
+        children.sort();
+        denied.extend(children);
+    }
+    let scripts = permitted
+        .iter()
+        .filter(|skill| skill.modules.is_empty())
+        .flat_map(|skill| crate::skills::scripts_of(Path::new(&skill.dir)))
+        .map(|path| path.to_string_lossy().to_string())
+        .collect();
+    let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
+    SkillFence { allowed, denied, scripts, modules }
+}
+
+/// Clôture de la conversation, si elle appartient à un agent à fiche validé. `None` pour Alfred, Builder, une
+/// conversation sans agent, ou une fiche qui ne peut pas travailler (retirée, à valider) : la coquille ne l’a alors
+/// pas rattachée et la conversation est revenue à Alfred.
+pub fn skill_fence(state: &AppState, conversation: &str) -> Option<SkillFence> {
+    let agent = crate::agent_roster::agent_of(state, conversation);
+    if agent == ALFRED || agent == BUILDER {
+        return None;
+    }
+    let found = crate::agent_roster::usable(state, &agent).ok()?;
+    let space = state.space().ok()?;
+    Some(fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(root: &Path, name: &str) -> PathBuf {
+        let dir = root.join(name);
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: {name}\n---\n")).unwrap();
+        std::fs::write(dir.join("scripts/run.py"), "print(1)\n").unwrap();
+        dir
+    }
+
+    /// Un agent avec un seul skill permis : l’autre skill de l’espace, les skills personnels et ceux des plugins sont
+    /// refusés ; le dossier et le script du skill permis sont ouverts.
+    #[test]
+    fn an_agent_sees_only_its_permitted_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let skills = space.root.join("skills");
+        let meteo = skill(&skills, "meteo");
+        let secret = skill(&skills, "secret");
+        let home = dir.path().join("home");
+        skill(&home.join(".claude/skills"), "perso");
+        std::fs::create_dir_all(home.join(".claude/plugins/cache")).unwrap();
+        let fence = fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        assert_eq!(fence.allowed, vec![meteo.clone()]);
+        assert!(fence.denied.contains(&secret), "{:?}", fence.denied);
+        assert!(!fence.denied.iter().any(|denied| meteo.starts_with(denied)), "{:?}", fence.denied);
+        assert!(fence.denied.contains(&home.join(".claude/skills")), "{:?}", fence.denied);
+        assert!(fence.denied.contains(&home.join(".claude/plugins")), "{:?}", fence.denied);
+        assert_eq!(fence.scripts, vec![meteo.join("scripts/run.py").to_string_lossy().to_string()]);
+        assert!(fence.modules.is_empty());
+        // Sans skill permis, le dossier `skills/` de l’espace est refusé en entier.
+        let none = fence_of(&space, &[], &Some(home));
+        assert!(none.allowed.is_empty() && none.scripts.is_empty());
+        assert!(none.denied.contains(&skills), "{:?}", none.denied);
+    }
+}

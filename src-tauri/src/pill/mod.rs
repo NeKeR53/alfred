@@ -128,6 +128,9 @@ pub struct View {
     pub pending: usize,
     pub preview: Option<Preview>,
     pub shortcut: String,
+    /// Conversation de chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui
+    /// dépendent du focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6).
+    pub waiting: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -177,6 +180,12 @@ impl Pill {
             pending,
             preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
             shortcut: shortcut.to_string(),
+            waiting: self
+                .queue
+                .iter()
+                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none())
+                .map(|question| question.conversation.clone())
+                .collect(),
         }
     }
 
@@ -1079,6 +1088,8 @@ mod tests {
         let view = pill.view("Alt+Space");
         assert_eq!(view.question.as_ref().unwrap().id, first.id);
         assert_eq!(view.pending, 1, "« +1 » dans la pastille");
+        // Le menu de gauche compte les questions par conversation (AP-6).
+        assert_eq!(view.waiting, vec!["c1".to_string(), "c2".to_string()]);
         assert_eq!(pill.windows(), (true, false));
 
         // Échap : la pastille se ferme, la question reste en attente et revient au prochain raccourci.
@@ -1093,6 +1104,7 @@ mod tests {
         assert!(matches!(&effect, Effect::Send { conversation: Some(c), question: Some(q), .. } if c == "c1" && *q == first.id));
         assert_eq!(pill.view("").question.unwrap().id, second.id);
         assert_eq!(pill.view("").pending, 0);
+        assert_eq!(pill.view("").waiting, vec!["c2".to_string()], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
     }

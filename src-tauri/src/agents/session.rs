@@ -135,6 +135,10 @@ pub struct StartOptions {
     /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
     #[serde(skip)]
     pub work_dirs: Vec<String>,
+    /// Conversation d’un agent à fiche (AP-6, `agent_skill_fence`) : dossiers de skills qu’il ne voit pas (les autres
+    /// skills de l’espace, les skills personnels, du projet et des plugins). Refusés par les règles du harnais.
+    #[serde(skip)]
+    pub denied_dirs: Vec<String>,
 }
 
 /// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
@@ -622,6 +626,32 @@ fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crat
     }
 }
 
+/// Conversation d’un agent à fiche (AP-6) : seuls ses skills permis, imposés par le harnais comme pour une page
+/// (`page_skills_only`) ; leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande,
+/// les autres dossiers de skills sont refusés. Relue à chaque session : un skill retiré vaut dès la suivante.
+fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
+    if options.one_shot || options.page_skills_only {
+        return;
+    }
+    let Some(fence) = options.conversation.as_deref().and_then(|conversation| crate::agent_skill_fence::skill_fence(state, conversation))
+    else {
+        return;
+    };
+    options.page_skills_only = true;
+    let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
+    options.skill_dirs = text(&fence.allowed);
+    options.denied_dirs = text(&fence.denied);
+    options.skill_scripts = fence.scripts;
+    if let Ok(space) = state.space() {
+        options.cli_commands = fence
+            .modules
+            .iter()
+            .filter_map(|module| space.module(module).ok())
+            .flat_map(|manifest| crate::module_cli::agent_commands(state, &space, &manifest))
+            .collect();
+    }
+}
+
 /// Ouvre une session et rend sa poignée.
 pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppResult<Value> {
     let mut provider: Provider = arg(args, "provider")?;
@@ -650,6 +680,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     apply_scope(state, &mut options, scope.as_ref());
+    apply_agent_fence(state, &mut options);
     options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {

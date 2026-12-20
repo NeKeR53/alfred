@@ -70,6 +70,10 @@ pub(super) struct ClaudeOptions {
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
     pub write_dirs: Vec<String>,
+    /// Dossiers refusés (skills hors de la fiche d’un agent, AP-6) : `Read`, `Edit`, `Glob`, `Grep` refusés, ce qui
+    /// passe avant toute permission, en « Autonomie totale » aussi. Sous bac à sable, Claude Code ajoute les refus de
+    /// lecture à ceux du système : une commande ne les lit pas non plus.
+    pub denied_dirs: Vec<String>,
 }
 
 /// Chemin absolu d’une règle de permission de Claude Code : `//chemin/**` depuis la racine. Un chemin Windows
@@ -181,6 +185,10 @@ pub(super) fn claude_arguments(
     // `Edit` vaut pour tous les outils qui écrivent un fichier (Edit, Write, NotebookEdit).
     for dir in &options.write_dirs {
         args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
+    }
+    for dir in &options.denied_dirs {
+        let rule = absolute_rule(dir);
+        args.extend(["Read", "Glob", "Grep", "Edit"].iter().flat_map(|tool| ["--disallowedTools".to_string(), format!("{tool}({rule})")]));
     }
     if cli_port.is_some() {
         // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
@@ -855,6 +863,7 @@ impl Claude {
             without_skills: options.page_skills_only,
             read_dirs: options.skill_dirs.clone(),
             write_dirs: options.work_dirs.clone(),
+            denied_dirs: options.denied_dirs.clone(),
         };
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
@@ -1122,6 +1131,51 @@ mod tests {
         assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{args:?}");
         let free = claude_arguments(&ClaudeOptions::default(), None, None).unwrap();
         assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
+    }
+
+    /// Agent à fiche avec un seul skill permis (AP-6) : l’autre skill de l’espace et les skills personnels sont
+    /// refusés par les règles, l’outil `Skill` aussi ; le dossier et le script du skill permis passent sans demande.
+    #[test]
+    fn an_agent_with_one_permitted_skill_is_fenced_by_the_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        for name in ["meteo", "secret"] {
+            let skill = space.root.join("skills").join(name);
+            std::fs::create_dir_all(skill.join("scripts")).unwrap();
+            std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+            std::fs::write(skill.join("scripts/run.py"), "print(1)\n").unwrap();
+        }
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(".claude/skills/perso")).unwrap();
+        let fence = crate::agent_skill_fence::fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
+        // Comme `Claude::start` avec les options de `session::apply_agent_fence`.
+        let options = ClaudeOptions {
+            without_skills: true,
+            read_dirs: text(&fence.allowed),
+            denied_dirs: text(&fence.denied),
+            skill_commands: crate::skills::script_commands(&fence.scripts, &space.root),
+            permission_mode: Some("bypassPermissions".into()),
+            ..ClaudeOptions::default()
+        };
+        let args = claude_arguments(&options, Some(4242), None).unwrap();
+        let rules = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
+        let (allowed, denied) = (rules("--allowedTools"), rules("--disallowedTools"));
+        let rule = |path: std::path::PathBuf| absolute_rule(&path.to_string_lossy());
+        let meteo = rule(space.root.join("skills/meteo"));
+        let secret = rule(space.root.join("skills/secret"));
+        let personal = rule(home.join(".claude/skills"));
+        assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
+        assert!(denied.contains(&"Skill".to_string()), "{denied:?}");
+        for tool in ["Read", "Glob", "Grep", "Edit"] {
+            assert!(denied.contains(&format!("{tool}({secret})")), "{denied:?}");
+            assert!(denied.contains(&format!("{tool}({personal})")), "{denied:?}");
+        }
+        assert!(allowed.contains(&format!("Read({meteo})")), "{allowed:?}");
+        assert!(!denied.iter().any(|rule| rule.contains("skills/meteo")), "{denied:?}");
+        let script = space.root.join("skills/meteo/scripts/run.py");
+        assert!(allowed.contains(&format!("Bash(python3 {})", script.display())), "{allowed:?}");
+        assert!(!allowed.iter().any(|rule| rule.contains("skills/secret")), "{allowed:?}");
     }
 
     #[test]

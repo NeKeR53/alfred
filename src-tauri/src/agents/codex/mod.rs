@@ -587,8 +587,14 @@ impl Inner {
     }
 
     fn policy(&self) -> (Value, Value, Value) {
-        page_policy(&self.options, cfg!(windows))
-            .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)))
+        let (approval, sandbox, turn) = page_policy(&self.options, cfg!(windows))
+            .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)));
+        // Agent à fiche : le profil de permissions du processus (`fence_profile`) fait le bac à sable ; une politique
+        // envoyée par le fil ou le tour le remplacerait, refus de lecture compris.
+        if fence_profile(&self.options, cfg!(windows)).is_some() {
+            return (approval, Value::Null, Value::Null);
+        }
+        (approval, sandbox, turn)
     }
 
     fn close_approvals(&self, rpc: &Rpc, decision: Option<&str>) {
@@ -875,14 +881,66 @@ fn base_config(options: &StartOptions) -> Value {
     json!({})
 }
 
+/// Nom du profil de permissions d’un agent à fiche, dans la configuration du processus.
+const FENCE_PROFILE: &str = "alfred_skills";
+
+/// Chaîne TOML entre guillemets (chemins Windows compris).
+fn toml_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Agent à fiche (AP-6) : un profil de permissions de Codex refuse les dossiers de skills hors de sa fiche (`"none"`,
+/// ni lus ni écrits, commandes comprises), et reprend pour le reste le bac à sable de son autonomie : lecture de tout
+/// le disque, écriture dans ses dossiers (et `/tmp` en mode demandé), pas de réseau. `None` quand il n’y a rien à
+/// refuser, pour un appel unique, ou quand l’autonomie donne un accès complet (« Autonomie totale », et le mode demandé
+/// sous Windows) : rien n’y borne alors les commandes, seules les consignes le font.
+fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
+    if options.one_shot || options.denied_dirs.is_empty() {
+        return None;
+    }
+    let writable: Vec<String> = match options.autonomy {
+        Autonomy::Auto => return None,
+        Autonomy::Ask if windows => return None,
+        Autonomy::Workspace => options.roots(),
+        Autonomy::Ask => {
+            let mut roots = options.roots();
+            roots.push("/tmp".into());
+            roots.push(std::env::temp_dir().to_string_lossy().to_string());
+            roots
+        }
+        Autonomy::Strict => Vec::new(),
+    };
+    let entries: Vec<String> = std::iter::once(format!("{}=\"read\"", toml_string(":root")))
+        .chain(writable.iter().map(|dir| format!("{}=\"write\"", toml_string(dir))))
+        .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
+        .collect();
+    Some(
+        [
+            format!("default_permissions={}", toml_string(FENCE_PROFILE)),
+            format!("permissions.{FENCE_PROFILE}.filesystem={{{}}}", entries.join(",")),
+            format!("permissions.{FENCE_PROFILE}.network.enabled=false"),
+        ]
+        .into_iter()
+        .flat_map(|value| ["-c".to_string(), value])
+        .collect(),
+    )
+}
+
 /// Réglages de `codex app-server` pour une conversation de page : aucun skill de Codex n’est montré au modèle (ni la
 /// liste des skills personnels, de plugins ou du projet, ni les skills livrés avec Codex). Ceux du module arrivent par
 /// les consignes. Passés au lancement (`-c`) : la configuration d’un fil ne touche pas à la liste des skills.
+/// Un agent à fiche y ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes
+/// réglages partagent leur processus.
 fn process_config(options: &StartOptions) -> Vec<String> {
     if !options.page_skills_only {
         return Vec::new();
     }
-    ["skills.include_instructions=false", "skills.bundled.enabled=false"].iter().flat_map(|value| ["-c".to_string(), value.to_string()]).collect()
+    let mut config: Vec<String> = ["skills.include_instructions=false", "skills.bundled.enabled=false"]
+        .iter()
+        .flat_map(|value| ["-c".to_string(), value.to_string()])
+        .collect();
+    config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
+    config
 }
 
 impl Codex {
@@ -1259,6 +1317,52 @@ mod tests {
         assert!(page_policy(&page, true).is_none());
         assert!(page_policy(&StartOptions { work_dirs: Vec::new(), ..page.clone() }, false).is_none());
         assert!(page_policy(&StartOptions { autonomy: Autonomy::Auto, ..page }, false).is_none());
+    }
+
+    /// Agent à fiche avec un seul skill permis (AP-6) : Codex ne montre aucun de ses skills, et son profil de
+    /// permissions refuse l’autre skill de l’espace et les skills personnels ; le skill permis reste lisible, son
+    /// script passe sans demande, et le fil comme le tour n’envoient plus de bac à sable qui remplacerait le profil.
+    #[test]
+    fn an_agent_with_one_permitted_skill_is_fenced_by_a_permission_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        for name in ["meteo", "secret"] {
+            let skill = space.root.join("skills").join(name);
+            std::fs::create_dir_all(skill.join("scripts")).unwrap();
+            std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+            std::fs::write(skill.join("scripts/run.py"), "print(1)\n").unwrap();
+        }
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(".agents/skills/perso")).unwrap();
+        let fence = crate::agent_skill_fence::fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
+        let cwd = space.root.to_string_lossy().to_string();
+        let options = StartOptions {
+            cwd: cwd.clone(),
+            autonomy: Autonomy::Workspace,
+            page_skills_only: true,
+            skill_dirs: text(&fence.allowed),
+            denied_dirs: text(&fence.denied),
+            skill_scripts: fence.scripts.clone(),
+            ..StartOptions::default()
+        };
+        let config = process_config(&options).join(" ");
+        assert!(config.contains("skills.include_instructions=false"), "{config}");
+        assert!(config.contains("default_permissions=\"alfred_skills\""), "{config}");
+        let secret = space.root.join("skills/secret").to_string_lossy().to_string();
+        let personal = home.join(".agents/skills").to_string_lossy().to_string();
+        assert!(config.contains(&format!("\"{secret}\"=\"none\"")), "{config}");
+        assert!(config.contains(&format!("\"{personal}\"=\"none\"")), "{config}");
+        assert!(config.contains(&format!("\"{cwd}\"=\"write\"")), "{config}");
+        assert!(!config.contains("skills/meteo"), "{config}");
+        assert!(config.contains("permissions.alfred_skills.network.enabled=false"), "{config}");
+        let script = space.root.join("skills/meteo/scripts/run.py");
+        assert!(crate::skills::is_script_command(&format!("python3 {}", script.display()), &options.skill_scripts, &space.root));
+        assert!(!crate::skills::is_script_command(&format!("python3 {secret}/scripts/run.py"), &options.skill_scripts, &space.root));
+        // « Autonomie totale » : aucun profil, Codex n’y borne pas les commandes (limite dite dans la fiche).
+        assert!(fence_profile(&StartOptions { autonomy: Autonomy::Auto, ..options.clone() }, false).is_none());
+        // Sans dossier à refuser, la politique habituelle reste.
+        assert!(fence_profile(&StartOptions { denied_dirs: Vec::new(), ..options }, false).is_none());
     }
 
     /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.
