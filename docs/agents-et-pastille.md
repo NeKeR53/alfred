@@ -358,6 +358,78 @@ Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêt
   la coordinatrice dans la page Agent.
 - Non vérifié : la vraie application, Windows, un vrai harnais qui appelle les outils, une vraie réunion.
 
+### AP-11. Réponse vocale : seulement l’utile
+
+Demande (2026-12-20) : « Je vais parler à Alfred et il va me répondre vocalement. Il faudrait qu’il lise seulement le
+texte utile de la réponse du LLM. S’il me présente une réponse de mail, me dire juste “j’ai préparé une réponse”, mais
+pas lire toute la réponse oralement. »
+
+Avant : la page Agent lisait toute la réponse d’une demande dictée, au fil de l’eau (`liveReading.ts`), brouillons et
+listes compris ; la pastille ne parlait pas.
+
+- On parle à Alfred (pastille ou dictée de la page Agent) : il répond à voix haute. On tape : il ne parle pas
+  (réglable pour la pastille).
+- La phrase dite est distincte du texte affiché. L’agent la donne par l’outil `say` : une ou deux phrases, 200
+  caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, code, lien ni chemin.
+  Au-delà, refusée avec la raison : l’agent reformule, rien n’est coupé.
+- Ne se lit jamais : un brouillon (mail, message), le contenu montré par « Montre-moi » ou porté par `ask_user`, le
+  code, les tableaux, les listes, les liens, les chemins. Pour un `ask_user`, la voix dit la question (« J’ai préparé
+  une réponse à Paul. Je l’envoie ? »).
+- Filet sans `say` : le cœur garde le premier paragraphe en prose courte. Un brouillon devient « J’ai préparé une
+  réponse : elle est dans la conversation. » ; au-delà de 200 caractères, une liste, un tableau ou du code : « J’ai
+  répondu dans la conversation. ».
+- Couper : Échap, une nouvelle dictée ou « Arrêter la voix » dans la pastille arrêtent la lecture tout de suite.
+- Le texte complet reste dans la conversation et la pastille ; la voix ne fait que résumer.
+
+Raison : une réponse écrite se parcourt, une réponse dite s’écoute en entier. Lire un mail ou un tableau à voix haute
+fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
+
+**Réalisé (2026-12-20).**
+
+- Cœur : `src-tauri/src/voice/reply.rs`. Outil `say` (groupe `pastille` de l’aide courte, refusé à une tâche
+  déléguée) : la phrase est vérifiée (vide, 200 caractères, deux phrases, Markdown, code, lien, chemin) puis gardée
+  pour la conversation ; la dernière donnée pendant le tour est dite à la fin du tour, une seule fois. Une phrase d’un
+  tour précédent ne parle pas pour le suivant. Si `say` et une question `ask_user` arrivent ensemble, la question suit
+  la phrase, sauf si celle-ci finit déjà sur une question.
+- Filet (`fallback`) : retire les blocs de code (le bloc de question compris), repère un brouillon (champs « Objet : »,
+  « À : », ou formule d’appel suivie d’une formule de politesse, dans les cinq langues, même dans une citation ou un
+  bloc de code), garde le premier paragraphe tant qu’il est de la prose, réduit un lien à son texte, retire adresses
+  et chemins et l’emphase. Une annonce qui finit par « : » suivie d’autre chose ne se lit pas.
+- Consigne « Demande vocale » jointe à chaque demande dite : dans la pastille par le cœur (`voice_request`), dans la
+  page Agent par la saisie (`src/features/voice/spokenRequest.ts`, même texte). Elle demande `alfred say` et rappelle
+  ce qui ne se lit jamais.
+- Pastille (`pill/mod.rs`) : une demande dite (raccourci maintenu), ou tapée si le réglage le veut, garde son numéro ;
+  à sa réponse, le cœur dit la phrase (voix active et « Lire les réponses aux demandes dictées » allumé), sauf si la
+  pastille a été fermée ou une autre demande partie entre-temps. Une panne de la voix est dite dans la pastille. La
+  réponse courte reste affichée tant qu’Alfred parle (une minute au plus), avec « Arrêter la voix ». Échap ou « Fermer »
+  (`pill.dismiss`), l’appui du raccourci (nouvelle dictée ou saisie) coupent la voix.
+- Page Agent : la lecture au fil de l’eau est retirée (`liveReading.ts`). À la fin d’un tour dicté, la coquille appelle
+  `voice.reply.speak` (conversation, réponse, début du tour) sans l’attendre ; le cœur choisit la phrase et la dit.
+  Une panne est notifiée.
+- Réglages › Voix et dictée › Agent : « Lire aussi les réponses tapées dans la pastille » (`readPillTyped`, éteint par
+  défaut), enregistré sans recharger la voix (`voice.preferences.set`). La description de « Lire les réponses aux
+  demandes dictées » dit la nouvelle règle.
+- `say` n’est ni une fonction du SDK, ni un champ de `module.json`, ni une capacité d’IA : il n’entre pas dans
+  `features.json`. Il se décrit par son schéma, que l’agent reçoit.
+- Tests : Rust (phrase dite limitée à 200 caractères et refusée au-delà, deux phrases au plus, Markdown, lien, chemin
+  et code refusés ; filet sur un mail cité et un mail en champs, du code, un tableau, une liste annoncée, un texte
+  long, un lien et un chemin ; phrase de `say` prioritaire, question qui suit, phrase périmée ignorée ; question
+  `ask_user` dite sans le contenu montré ; demande dite de la pastille qui porte la consigne). Vitest : pastille
+  (rien n’est lu par la fenêtre, « Arrêter la voix » pendant la lecture, fin de lecture, Échap, cœur qui ne répond
+  jamais) ; parcours de la page Agent (demande dictée avec la consigne, seule la réponse finale résumée, demande
+  tapée jamais lue, phrase de `say` dite à la place du texte, voix qui ne répond jamais sans rien bloquer). Essai dans
+  le navigateur avec le faux cœur : « Arrêter la voix » et Échap dans la pastille, réglage dans Réglages › Voix.
+
+**Limites (AP-11).**
+
+- La phrase est dite à la fin du tour, pas dès l’appel de `say` : une réponse longue à écrire fait attendre la voix.
+- Le filet ne reconnaît un brouillon qu’à ses champs ou à ses formules d’appel et de politesse ; un message sans
+  formule passe pour de la prose s’il est court. Un chemin ou une adresse retirés peuvent laisser une phrase bancale.
+- La langue de la phrase de `say` dépend de l’agent ; seules les phrases du filet sont traduites par Alfred.
+- Une carte d’accord d’Alfred doublée dans la pastille (AP-5) n’est pas dite.
+- Non vérifié : la vraie voix (Qwen3-TTS) et un vrai micro, la vraie application, Windows, un vrai harnais qui
+  appelle `say`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.

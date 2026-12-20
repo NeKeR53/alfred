@@ -44,6 +44,9 @@ formulaire de socle-ui n’a pas de champ conditionnel.
 | Modèle de langage | `llm` | aucun pour l’instant | `chat` |
 | Décisions | `decisions` | Laya | `decisions.rs` (`POST /chat/completions`, réponse JSON) |
 
+La voix ne lit jamais toute une réponse d’agent : après une demande dite, elle dit la phrase de l’outil d’agent
+`say` ou un résumé sûr (`voice/reply.rs`, AP-11 de `docs/agents-et-pastille.md`).
+
 ### Modèles locaux à venir : fait par la branche de la capacité
 
 Deux capacités reçoivent leur modèle local par leur propre branche. Cette branche-ci ne touche pas à leurs lignes de
