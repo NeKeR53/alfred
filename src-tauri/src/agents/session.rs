@@ -139,6 +139,13 @@ pub struct StartOptions {
     /// skills de l’espace, les skills personnels, du projet et des plugins). Refusés par les règles du harnais.
     #[serde(skip)]
     pub denied_dirs: Vec<String>,
+    /// Agent à fiche de la conversation (AP-6) : OpenCode lance alors son serveur dans un bac à sable
+    /// (`agents::opencode::enclosure`). `None` pour Alfred, Builder et les pages.
+    #[serde(skip)]
+    pub fenced_agent: Option<String>,
+    /// Dossiers accordés par la fiche de l’agent (AP-16), lecture seule ou lecture-écriture.
+    #[serde(skip)]
+    pub agent_folders: Vec<crate::agent_skill_fence::AgentFolder>,
 }
 
 /// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
@@ -641,6 +648,8 @@ fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
     options.denied_dirs = text(&fence.denied);
+    options.fenced_agent = Some(fence.agent.clone());
+    options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;
     if let Ok(space) = state.space() {
         options.cli_commands = fence

@@ -1,6 +1,7 @@
 //! Serveur OpenCode partagé : le vrai `opencode` du poste, dans des dossiers à lui, avec un faux modèle scripté (aucun
-//! compte, aucun réseau). Ignoré par défaut, comme `tests_reel` :
-//! `cargo test --lib agents::tests_opencode -- --ignored --nocapture`.
+//! compte, aucun réseau). Ignoré par défaut, comme `tests_reel`. Les essais changent l’environnement du processus :
+//! un à la fois.
+//! `cargo test --lib agents::tests_opencode -- --ignored --nocapture --test-threads=1`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -15,6 +16,8 @@ use super::Output;
 use crate::state::{AppState, ServerInfo};
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
+/// Outils que le faux modèle a reçus dans sa dernière requête.
+static TOOLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Arrête les serveurs de l’essai, même s’il échoue.
 struct Servers;
@@ -41,8 +44,17 @@ async fn completion(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
         let calls = json!([{ "index": 0, "id": format!("call_{call}"), "type": "function", "function": function }]);
         vec![chunk(json!({ "role": "assistant", "tool_calls": calls }), None), chunk(json!({}), Some("tool_calls"))]
     };
+    if let Ok(mut tools) = TOOLS.lock() {
+        *tools = body["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["function"]["name"].as_str()).map(String::from).collect();
+    }
     let show = "echo \"JETON=$ALFRED_SDK_TOKEN SECRET=${OPENCODE_SERVER_PASSWORD:-aucun}\"";
-    let (parts, pause) = if asked && text.contains("JETON") {
+    // `APPEL {"tool": …, "input": …}` : l’outil et ses arguments, tels quels.
+    let scripted = last["content"].as_str().and_then(|content| content.split_once("APPEL ")).and_then(|(_, call)| {
+        serde_json::Deserializer::from_str(call.trim()).into_iter::<Value>().next()?.ok()
+    });
+    let (parts, pause) = if let (true, Some(call)) = (asked, &scripted) {
+        (tool(call["tool"].as_str().unwrap_or_default(), call["input"].clone()), 0)
+    } else if asked && text.contains("JETON") {
         (tool("shell", json!({ "command": show })), 0)
     } else if asked && text.contains("FOND") {
         (tool("shell", json!({ "command": "sleep 397", "background": true })), 0)
@@ -235,4 +247,134 @@ async fn conversations_share_one_server_and_keep_their_own_rights() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(super::opencode::addresses().is_empty());
+}
+
+fn skill(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: skill {name}\n---\nCONTENU-{}\n", name.to_uppercase())).unwrap();
+    dir
+}
+
+/// Résident (Mo) d’un serveur OpenCode et de ses enfants.
+fn resident_mb(port: &str) -> u64 {
+    let found = std::process::Command::new("pgrep").args(["-f", &format!("opencode serve --hostname 127.0.0.1 --port {port}")]).output().unwrap();
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .filter_map(|pid| {
+            let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", pid.trim()]).output().ok()?;
+            String::from_utf8_lossy(&out.stdout).trim().parse::<u64>().ok()
+        })
+        .max()
+        .unwrap_or(0)
+        / 1024
+}
+
+/// Agent à fiche avec un seul skill permis, en « Autonomie totale » : le skill permis se lit ; l’autre skill de
+/// l’espace, un skill personnel et un skill d’OpenCode sont refusés à ses outils (règles) et à ses commandes (bac à
+/// sable) ; l’outil `skill` n’est pas proposé ; il n’écrit que dans ses dossiers. Sans aucune demande d’accord.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai opencode du poste"]
+async fn an_enclosed_agent_reads_only_its_folders() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let model = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(completion));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    for name in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        std::env::set_var(name, root.join(name));
+    }
+    let home = root.join("home");
+    std::env::set_var("HOME", &home);
+    let provider = json!({
+        "npm": "@ai-sdk/openai-compatible", "name": "Faux", "options": { "baseURL": model, "apiKey": "x" },
+        "models": { "m": { "name": "m", "limit": { "context": 100_000, "output": 4000 } } },
+    });
+    std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let skills = space.root.join("skills");
+    let (meteo, secret) = (skill(&skills, "meteo"), skill(&skills, "secret"));
+    let perso = skill(&home.join(".claude/skills"), "perso");
+    let config = skill(&root.join("XDG_CONFIG_HOME/opencode/skills"), "cfg");
+    let outside = root.join("hors");
+    std::fs::create_dir_all(&outside).unwrap();
+    let cwd = space.root.clone();
+    state.set_space(Some(space));
+    let saved = crate::agent_roster::save_by_user(
+        &state,
+        &json!({ "name": "Veille", "mission": "Suit la météo.", "skills": ["meteo"], "provider": "opencode" }),
+    )
+    .unwrap();
+    crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
+
+    let before = Instant::now();
+    let mut chat = Chat::open(&state, "c-veille", &cwd, None).await;
+    let enclosed_start = before.elapsed();
+    let call = |tool: &str, input: Value| format!("APPEL {}", json!({ "tool": tool, "input": input }));
+    let path = |dir: &std::path::Path, file: &str| dir.join(file).to_string_lossy().to_string();
+
+    // Le skill permis se lit ; les autres non, ni par l’outil ni par une commande.
+    let read = chat.ask(&call("read", json!({ "path": path(&meteo, "SKILL.md") }))).await;
+    assert!(read.contains("CONTENU-METEO"), "{read}");
+    for denied in [&secret, &perso, &config] {
+        // Dans le dossier de la session, la règle refuse ; hors de lui, OpenCode résout d’abord le chemin, et le bac à
+        // sable refuse avant la règle.
+        let read = chat.ask(&call("read", json!({ "path": path(denied, "SKILL.md") }))).await;
+        let refused = read.contains("permission.rejected") || read.contains("Unable to read");
+        assert!(refused && !read.contains("CONTENU-"), "{read}");
+        println!("lecture de {} refusée par {}", denied.display(), if read.contains("permission.rejected") { "la règle" } else { "le bac à sable" });
+        let shell = chat.ask(&call("shell", json!({ "command": format!("cat '{}'; echo code=$?", path(denied, "SKILL.md")) }))).await;
+        assert!(shell.contains("Operation not permitted") && shell.contains("code=1") && !shell.contains("CONTENU-"), "{shell}");
+    }
+    // `grep` et `glob` ne sont bornés que par le bac à sable : ils ne trouvent que le skill permis.
+    let found = chat.ask(&call("grep", json!({ "pattern": "CONTENU", "path": skills.to_string_lossy() }))).await;
+    assert!(found.contains("CONTENU-METEO") && !found.contains("CONTENU-SECRET"), "{found}");
+    // L’outil `skill` n’est pas proposé au modèle.
+    assert!(TOOLS.lock().unwrap().contains(&"read".to_string()));
+    assert!(!TOOLS.lock().unwrap().contains(&"skill".to_string()), "{:?}", TOOLS.lock().unwrap());
+    let refused = chat.ask(&call("skill", json!({ "id": "cfg" }))).await;
+    assert!(!refused.contains("CONTENU-CFG"), "{refused}");
+
+    // Écriture : dans son dossier et le dossier des échanges, pas dans un skill (lecture seule) ni ailleurs.
+    let exchange = state.data_dir.join("echanges").join("c-veille");
+    let script = format!(
+        "echo a > '{}' && echo dossier=ok; echo b > '{}' && echo echanges=ok; echo c > '{}' || echo skill=refus; echo d > '{}' || echo hors=refus",
+        path(&cwd, "note.txt"), path(&exchange, "capture.txt"), path(&meteo, "ajout.txt"), path(&outside, "fuite.txt"),
+    );
+    let written = chat.ask(&call("shell", json!({ "command": script }))).await;
+    for expected in ["dossier=ok", "echanges=ok", "skill=refus", "hors=refus"] {
+        assert!(written.contains(expected), "{expected} : {written}");
+    }
+    assert!(!meteo.join("ajout.txt").exists() && !outside.join("fuite.txt").exists());
+    let edit = chat.ask(&call("write", json!({ "path": path(&meteo, "ajout.txt"), "content": "x" }))).await;
+    assert!(edit.contains("permission.rejected"), "{edit}");
+
+    // Un serveur par clôture : Alfred garde le serveur partagé, sans bac à sable.
+    let enclosed = super::opencode::addresses();
+    assert_eq!(enclosed.len(), 1);
+    let before = Instant::now();
+    let mut alfred = Chat::open(&state, "c-alfred", &cwd, None).await;
+    let shared_start = before.elapsed();
+    assert_eq!(super::opencode::addresses().len(), 2);
+    let free = alfred.ask(&call("shell", json!({ "command": format!("cat '{}'", path(&secret, "SKILL.md")) }))).await;
+    assert!(free.contains("CONTENU-SECRET"), "{free}");
+    let port = |url: &String| url.rsplit(':').next().unwrap().to_string();
+    let shared = super::opencode::addresses().into_iter().find(|url| !enclosed.contains(url)).unwrap();
+    println!(
+        "ouverture : clos {} ms, partagé {} ms ; résident : clos {} Mo, partagé {} Mo",
+        enclosed_start.as_millis(), shared_start.as_millis(), resident_mb(&port(&enclosed[0])), resident_mb(&port(&shared)),
+    );
+    // Une deuxième conversation du même agent reprend son serveur.
+    let mut again = Chat::open(&state, "c-veille", &cwd, None).await;
+    assert_eq!(super::opencode::addresses().len(), 2);
+    let read = again.ask(&call("read", json!({ "path": path(&secret, "SKILL.md") }))).await;
+    assert!(read.contains("permission.rejected"), "{read}");
+    for chat in [&chat, &again, &alfred] {
+        chat.call("agents.close", json!({})).await;
+    }
 }

@@ -1,6 +1,7 @@
 //! `opencode serve` privé à Alfred : 127.0.0.1, port libre, mot de passe aléatoire passé par l'environnement (jamais
 //! en argument ni dans un journal), appairage dont le jeton reste dans le client Rust. Ce n'est pas le service
 //! d'arrière-plan de l'utilisateur. Repris de OneApp (ADR 0022). `pool.rs` le partage entre les conversations.
+use super::enclosure::Sandbox;
 use super::generated::Client;
 use crate::error::AppError;
 use crate::process_tree::OwnedProcess;
@@ -74,11 +75,24 @@ fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, A
 }
 
 impl Server {
-    /// Lance le serveur avec `env` (réglages communs à ses sessions) et l'appaire.
-    pub async fn start(program: &Path, cwd: &str, env: Vec<(&'static str, String)>) -> Result<Self, AppError> {
+    /// Lance le serveur avec `env` (réglages communs à ses sessions) et l'appaire. Avec `sandbox`, le serveur et tout ce
+    /// qu’il lance restent dans le bac à sable de la clôture (`enclosure.rs`).
+    pub async fn start(
+        program: &Path,
+        cwd: &str,
+        env: Vec<(&'static str, String)>,
+        sandbox: Option<&Sandbox>,
+    ) -> Result<Self, AppError> {
         let port = free_port()?;
         let password = random_secret();
-        let mut command = crate::agents::command(program, Some(cwd));
+        let mut command = match sandbox {
+            Some(Sandbox::Wrapped { program: wrapper, args }) => {
+                let mut command = crate::agents::command(wrapper, Some(cwd));
+                command.args(args).arg(program);
+                command
+            }
+            None => crate::agents::command(program, Some(cwd)),
+        };
         command
             .args(["serve", "--hostname", "127.0.0.1", "--port", &port.to_string()])
             .envs(env)

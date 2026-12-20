@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
+use super::enclosure::{Runtime, Sandbox};
 use super::server::Server;
 use crate::agents::pool::{Pool, Pooled};
 use crate::error::AppResult;
@@ -22,14 +23,33 @@ impl Pooled for Server {
     }
 }
 
+/// Serveur clos d’un agent à fiche : un par clôture.
+pub(super) struct Enclosed {
+    /// Empreinte de la clôture (`Enclosure::key`), dans la clé du pool.
+    pub key: String,
+    pub sandbox: Sandbox,
+    /// Dossiers que le serveur écrit pour lui-même, créés avant son lancement.
+    pub runtime: Runtime,
+}
+
 /// Emprunte le serveur de ces réglages, et le lance s’il ne tourne pas. `dir` : son dossier à lui, stable ; chaque
-/// session donne le sien à sa création.
-pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>) -> AppResult<Lease> {
-    let key = (program.to_owned(), flags.iter().map(|flag| flag.to_string()).collect());
-    POOL.borrow(key, async || {
+/// session donne le sien à sa création. Un serveur clos n’est partagé qu’entre les sessions de la même clôture.
+pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>, enclosed: Option<&Enclosed>) -> AppResult<Lease> {
+    let mut key: Vec<String> = flags.iter().map(|flag| flag.to_string()).collect();
+    if let Some(enclosed) = enclosed {
+        key.push(format!("enclos={}", enclosed.key));
+    }
+    POOL.borrow((program.to_owned(), key), async || {
         tokio::fs::create_dir_all(dir).await?;
-        let env = flags.into_iter().map(|flag| (flag, "1".to_string())).collect();
-        Server::start(program, &dir.to_string_lossy(), env).await
+        let mut env: Vec<(&'static str, String)> = flags.into_iter().map(|flag| (flag, "1".to_string())).collect();
+        if let Some(enclosed) = enclosed {
+            for dir in enclosed.runtime.writable.iter().chain([&enclosed.runtime.temp]) {
+                tokio::fs::create_dir_all(dir).await?;
+            }
+            let temp = enclosed.runtime.temp.to_string_lossy().to_string();
+            env.extend(["TMPDIR", "TEMP", "TMP"].map(|name| (name, temp.clone())));
+        }
+        Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await
     })
     .await
 }

@@ -17,9 +17,19 @@ use crate::agent_roster::{ALFRED, BUILDER};
 use crate::space::Space;
 use crate::state::AppState;
 
+/// Dossier accordé à un agent : lecture seule ou lecture-écriture. La liste de la fiche (AP-16) en donnera ; les
+/// harnais la traduisent (OpenCode : `agents::opencode::enclosure::folder_rules` et le bac à sable).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct AgentFolder {
+    pub path: PathBuf,
+    pub writable: bool,
+}
+
 /// Ce qu’une conversation d’agent à fiche peut toucher parmi les skills du poste.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct SkillFence {
+    /// Identifiant de l’agent (fiche).
+    pub agent: String,
     /// Dossiers des skills permis : lus sans demande, sans y écrire.
     pub allowed: Vec<PathBuf>,
     /// Dossiers de skills refusés : ni lus, ni écrits (règles du harnais et, sous bac à sable, commandes comprises).
@@ -28,6 +38,8 @@ pub struct SkillFence {
     pub scripts: Vec<String>,
     /// Modules des skills permis qui en ont un : leurs CLI déclarées passent sans demande.
     pub modules: Vec<String>,
+    /// Dossiers accordés par la fiche (AP-16) : vide tant que la fiche n’en a pas.
+    pub folders: Vec<AgentFolder>,
 }
 
 /// Dossiers de skills des plugins des harnais, refusés en entier : un skill de plugin n’est jamais sur une fiche.
@@ -53,7 +65,7 @@ fn skill_roots(space: &Space, home: &Option<PathBuf>) -> Vec<PathBuf> {
 pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> SkillFence {
     let installed = crate::skills::space_skills(space).unwrap_or_default();
     let permitted: Vec<&crate::skills::Skill> =
-        installed.iter().filter(|skill| skills.iter().any(|name| *name == skill.name)).collect();
+        installed.iter().filter(|skill| skills.contains(&skill.name)).collect();
     let allowed: Vec<PathBuf> = permitted.iter().map(|skill| PathBuf::from(&skill.dir)).collect();
     let mut denied = Vec::new();
     for root in skill_roots(space, home) {
@@ -82,7 +94,7 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
         .map(|path| path.to_string_lossy().to_string())
         .collect();
     let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
-    SkillFence { allowed, denied, scripts, modules }
+    SkillFence { agent: String::new(), allowed, denied, scripts, modules, folders: Vec::new() }
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche validé. `None` pour Alfred, Builder, une
@@ -95,7 +107,7 @@ pub fn skill_fence(state: &AppState, conversation: &str) -> Option<SkillFence> {
     }
     let found = crate::agent_roster::usable(state, &agent).ok()?;
     let space = state.space().ok()?;
-    Some(fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()))
+    Some(SkillFence { agent, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
 }
 
 #[cfg(test)]

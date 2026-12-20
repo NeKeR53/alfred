@@ -14,13 +14,14 @@
 #[rustfmt::skip]
 #[allow(clippy::all)]
 mod generated;
+pub(crate) mod enclosure;
 mod mapping;
 mod pool;
 mod server;
 mod tasks;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::Duration;
@@ -35,7 +36,10 @@ use tokio::sync::{watch, Mutex};
 
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
+use crate::agent_skill_fence::AgentFolder;
 use crate::error::{AppError, AppResult};
+use enclosure::{Enclosure, Runtime};
+use pool::Enclosed;
 
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
 const PREVIOUS_RUN_WAIT: Duration = Duration::from_secs(20);
@@ -108,30 +112,13 @@ fn exchange_rule(dir: &str) -> Value {
     json!({ "action": "external_directory", "resource": format!("{}/*", dir.trim_end_matches('/')), "effect": "allow" })
 }
 
-/// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms). Ceux du module arrivent par les
-/// consignes.
-/// Dossiers accordés au module d’une page : l’agent y lit et y écrit sans demande.
-fn folder_rules(dirs: &[String]) -> Vec<Value> {
-    dirs.iter()
-        .flat_map(|dir| {
-            let resource = format!("{}/*", dir.trim_end_matches('/'));
-            [exchange_rule(dir), json!({ "action": "edit", "resource": resource, "effect": "allow" })]
-        })
-        .collect()
+/// Dossiers d’une session, lecture seule ou lecture-écriture.
+fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
+    dirs.iter().map(|dir| AgentFolder { path: PathBuf::from(dir), writable }).collect()
 }
 
-/// Agent à fiche (AP-6) : dossiers de skills hors de sa fiche, refusés aux outils de lecture et d’écriture
-/// d’OpenCode. OpenCode n’a pas de bac à sable : une commande shell n’est bornée que par l’accord de son mode.
-fn denied_rules(dirs: &[String]) -> Vec<Value> {
-    dirs.iter()
-        .flat_map(|dir| {
-            let resource = format!("{}/*", dir.trim_end_matches('/'));
-            ["read", "list", "glob", "grep", "edit", "write"]
-                .map(|action| json!({ "action": action, "resource": resource, "effect": "deny" }))
-        })
-        .collect()
-}
-
+/// Conversation de page ou d’agent à fiche : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode 2.5.1
+/// le retire de la liste des outils). Ceux du module ou de la fiche arrivent par les consignes.
 fn skill_denial(options: &StartOptions) -> Option<Value> {
     options.page_skills_only.then(|| rule("skill", "deny"))
 }
@@ -231,15 +218,20 @@ impl OpenCode {
             // Les skills de ~/.claude/skills ne se chargent pas ; les autres sont refusés par la règle `skill`.
             flags.push("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS");
         }
-        let environment = session_environment(&launch)?;
         let dir = launch.state.data_dir.join("opencode");
-        let mut server = pool::borrow(&launch.program, &dir, flags.clone()).await?;
+        // Agent à fiche : son serveur à lui, dans le bac à sable de sa clôture (AP-6).
+        let enclosed = match (&options.fenced_agent, options.one_shot) {
+            (Some(agent), false) => enclosed(&launch, agent, &dir)?,
+            _ => None,
+        };
+        let environment = session_environment(&launch, enclosed.as_ref().map(|enclosed| enclosed.runtime.temp.as_path()))?;
+        let mut server = pool::borrow(&launch.program, &dir, flags.clone(), enclosed.as_ref()).await?;
         let mut opened = open_session(&server, &launch, &environment).await;
         // Réglage refusé par un serveur lancé il y a un moment : un compte ajouté depuis peut lui manquer. Un serveur
         // neuf tranche ; les conversations en cours gardent l’ancien.
         if server.reused && opened.as_ref().is_err_and(|error| error.detail.is_some()) {
             server.retire();
-            server = pool::borrow(&launch.program, &dir, flags).await?;
+            server = pool::borrow(&launch.program, &dir, flags, enclosed.as_ref()).await?;
             opened = open_session(&server, &launch, &environment).await;
         }
         let id = opened?;
@@ -594,9 +586,32 @@ pub fn shutdown() {
 #[cfg(test)]
 pub use pool::addresses;
 
+/// Clôture d’un agent à fiche et bac à sable de son serveur. `None` là où le système n’en a pas encore (Windows) : les
+/// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
+fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
+    let options = &launch.options;
+    let mut granted = folders(&options.skill_dirs, false);
+    granted.extend(options.agent_folders.iter().cloned());
+    granted.extend(folders(&options.work_dirs, true));
+    // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
+    granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
+    let (agent, cwd, denied) = (agent.to_owned(), PathBuf::from(&options.cwd), options.denied_dirs.iter().map(PathBuf::from).collect());
+    // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
+    crate::blocking::run(|| {
+        let enclosure = Enclosure { agent, cwd, folders: granted, denied }.normalized();
+        let key = enclosure.key();
+        let mut writable = vec![enclosure::real(server_dir)];
+        writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
+        let programs = launch.program.parent().map(enclosure::real).into_iter().collect();
+        let runtime = Runtime { writable, programs, temp: enclosure::real(server_dir).join("tmp").join(&key) };
+        Ok(enclosure::sandbox(&enclosure, &runtime)?.map(|sandbox| Enclosed { key, sandbox, runtime }))
+    })
+}
+
 /// Environnement des commandes d’une conversation : celui d’Alfred, avec la CLI `alfred` et son jeton. Il remplace
-/// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent.
-fn session_environment(launch: &Launch) -> AppResult<types::SessionEnvironmentBody> {
+/// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent. Dans un bac à sable,
+/// `temp` remplace le dossier temporaire, seul où une commande écrit hors des dossiers accordés.
+fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types::SessionEnvironmentBody> {
     let mut variables: serde_json::Map<String, Value> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, Value::from(value.into_string().ok()?))))
         // Windows garde des variables cachées (`=C:`) qu’un processus ne reçoit pas par son environnement.
@@ -608,6 +623,11 @@ fn session_environment(launch: &Launch) -> AppResult<types::SessionEnvironmentBo
         variables.insert(name.to_owned(), Value::from(value));
     };
     set("PATH", super::search_path().to_owned());
+    if let Some(temp) = temp {
+        for name in ["TMPDIR", "TEMP", "TMP"] {
+            set(name, temp.to_string_lossy().to_string());
+        }
+    }
     if let Some(token) = &launch.token {
         for (name, value) in crate::agent_cli::harness_env(&launch.state, launch.port, token) {
             set(name, value);
@@ -678,9 +698,12 @@ async fn open_session(
                 .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
         );
     }
-    // Skills d’une conversation de page : leurs dossiers se lisent sans demande (hors du dossier de travail).
-    rules.extend(options.skill_dirs.iter().map(|dir| exchange_rule(dir)));
-    rules.extend(folder_rules(&options.work_dirs));
+    // Skills d’une conversation de page ou d’agent : leurs dossiers se lisent sans demande, sans y écrire ; les dossiers
+    // accordés au module ou par la fiche se lisent, et s’écrivent selon leur mode.
+    let cwd = Path::new(&options.cwd);
+    rules.extend(enclosure::folder_rules(&folders(&options.skill_dirs, false), cwd));
+    rules.extend(enclosure::folder_rules(&options.agent_folders, cwd));
+    rules.extend(enclosure::folder_rules(&folders(&options.work_dirs, true), cwd));
     // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
     // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
     if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
@@ -689,7 +712,7 @@ async fn open_session(
         }
     }
     // Dernières règles : rien ne les rouvre.
-    rules.extend(denied_rules(&options.denied_dirs));
+    rules.extend(enclosure::denied_rules(&options.denied_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
@@ -908,7 +931,7 @@ async fn models_on(server: &Server, cwd: &str, wanted: Option<(&str, &str)>) -> 
 
 /// Catalogue des modèles, lu sur un serveur de service sans outils.
 pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
-    let server = Server::start(program, cwd, Vec::new()).await?;
+    let server = Server::start(program, cwd, Vec::new(), None).await?;
     let models = models_on(&server, cwd, None).await;
     server.stop();
     Ok(models?
@@ -937,13 +960,9 @@ mod tests {
 
     #[test]
     fn the_folders_of_a_page_are_read_and_written_without_a_prompt() {
-        assert_eq!(
-            folder_rules(&["/Users/a/Rapports/".into()]),
-            [
-                json!({ "action": "external_directory", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
-                json!({ "action": "edit", "resource": "/Users/a/Rapports/*", "effect": "allow" }),
-            ]
-        );
+        let rules = enclosure::folder_rules(&folders(&["/Users/a/Rapports/".into()], true), Path::new("/espace"));
+        assert!(rules.contains(&json!({ "action": "external_directory", "resource": "/Users/a/Rapports/*", "effect": "allow" })));
+        assert!(rules.contains(&json!({ "action": "edit", "resource": "/Users/a/Rapports/*", "effect": "allow" })));
     }
 
     /// Conversation de page : tous les skills d’OpenCode sont refusés ; une autre conversation garde les siens.
@@ -952,10 +971,12 @@ mod tests {
         let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
         assert_eq!(skill_denial(&StartOptions::default()), None);
-        // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture.
-        let denied = denied_rules(&["/espace/skills/secret".into()]);
+        // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture, par leur
+        // chemin relatif au dossier de la session (forme d’OpenCode 2.5.1 à l’intérieur) comme par l’absolu.
+        let denied = enclosure::denied_rules(&["/espace/skills/secret".into()], Path::new("/espace"));
+        assert!(denied.contains(&json!({ "action": "read", "resource": "skills/secret/*", "effect": "deny" })));
         assert!(denied.contains(&json!({ "action": "read", "resource": "/espace/skills/secret/*", "effect": "deny" })));
-        assert!(denied.contains(&json!({ "action": "edit", "resource": "/espace/skills/secret/*", "effect": "deny" })));
+        assert!(denied.contains(&json!({ "action": "edit", "resource": "skills/secret/*", "effect": "deny" })));
     }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.
