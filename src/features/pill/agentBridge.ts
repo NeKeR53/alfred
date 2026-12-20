@@ -143,7 +143,14 @@ async function handleStop(request: PillStopRequest) {
   handled.add(request.requestId);
   // Seule l’interface qui fait tourner la conversation sait interrompre sa session.
   if (request.conversation) await letOwnerClaimFirst(request.conversation);
-  const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
+  let claimed: boolean;
+  try {
+    claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId });
+  } catch (error) {
+    // Pas de réservation : une autre interface la prend, ou le cœur dit l’arrêt impossible à l’échéance (10 s).
+    console.warn("Arrêt de la pastille non réservé :", error);
+    return;
+  }
   if (!claimed) return;
   try {
     await invoke("ui.resolve", { requestId: request.requestId, result: await runPillStop(request) });

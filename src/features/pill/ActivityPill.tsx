@@ -46,6 +46,16 @@ function CompactActivity({ name, main, others }: { name: string; main: PillActiv
   );
 }
 
+/** Ouvre ou arrête une activité ; rend ce que la pastille doit dire (arrêt refusé), ou `null`. */
+async function runAction(id: string, action: string, stopFailed: string): Promise<string | null> {
+  if (action === "open") {
+    await openActivity(id);
+    return null;
+  }
+  const answer = await stopActivity(id);
+  return !answer.stopped || answer.message ? (answer.message ?? stopFailed) : null;
+}
+
 export function ActivityPill() {
   const p = useT().pill;
   const activities = useActivities((state) => state.view.activities);
@@ -69,18 +79,12 @@ export function ActivityPill() {
   const main = activities[0];
   if (!shown || !main) return null;
 
-  const onAction = async (id: string, action: string) => {
-    try {
-      if (action === "open") {
-        await openActivity(id);
-        return;
-      }
-      const answer = await stopActivity(id);
-      if (!answer.stopped || answer.message) setNotice(answer.message ?? p.activities.stopFailed);
-    } catch (error) {
-      setNotice(errorMessage(error));
-    }
-  };
+  const stopFailed = p.activities.stopFailed;
+  const onAction = (id: string, action: string) =>
+    runAction(id, action, stopFailed).then(
+      (message) => setNotice(message),
+      (error: unknown) => setNotice(errorMessage(error)),
+    );
 
   if (expanded)
     return (
