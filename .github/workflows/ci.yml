@@ -109,6 +109,18 @@ jobs:
       - name: Build de l'interface
         run: pnpm build
 
+      # Bac à sable Windows des agents à fiche (AP-6) : AppContainer sous un jeton sans droits d'administrateur
+      # (Administrateurs désactivé), avec le vrai OpenCode. Avant les autres tests, pour voir son tableau tout de suite.
+      - name: Installer OpenCode (essai du conteneur)
+        continue-on-error: true
+        run: |
+          npm install -g @opencode/cli@2.5.1
+          echo "OPENCODE_EXE=$(npm root -g)\@opencode\cli\bin\opencode.exe" >> "$GITHUB_ENV"
+
+      - name: Conteneur des agents (AppContainer, utilisateur standard)
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib enclosure_windows -- --nocapture --test-threads=1
+
       - name: Tests de l'interface
         run: pnpm test
 

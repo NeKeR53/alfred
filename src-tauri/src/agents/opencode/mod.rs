@@ -15,6 +15,8 @@
 #[allow(clippy::all)]
 mod generated;
 pub(crate) mod enclosure;
+#[cfg(windows)]
+pub(crate) mod enclosure_windows;
 mod mapping;
 mod pool;
 mod server;
