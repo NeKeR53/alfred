@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { completeSentences } from "../liveReading";
 import { plainText } from "../model";
 import { linkAgentFiles } from "./agentFileLinks";
 import { isViewLink, parseViewTarget, viewFromLink } from "./viewLinks";
@@ -57,13 +56,7 @@ describe("lien de vue", () => {
     expect(linkAgentFiles(`Voici ${bilan.slice(0, 45)}`, { views: true })).toBe("Voici Bilan T4");
   });
 
-  it("se lit et se résume par son libellé seul, sans couper la phrase dans ses données", () => {
+  it("se lit et se résume par son libellé seul", () => {
     expect(plainText(`Voici ${bilan}, prêt.`)).toBe("Voici Bilan T4, prêt.");
-    const text = `C’est fait. Voici ${bilan}`;
-    for (let end = "C’est fait. ".length; end <= text.length; end += 1)
-      expect(completeSentences(text.slice(0, end))).toBe("C’est fait.");
-    const titled = 'Fini. [Bilan : synthèse](<vue:a/b {"id": 1}>) est prêt. ';
-    expect(completeSentences(titled.slice(0, 20))).toBe("Fini.");
-    expect(completeSentences(titled)).toBe(titled.trimEnd());
   });
 });

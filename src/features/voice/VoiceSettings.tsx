@@ -13,6 +13,7 @@ import {
   type SystemVoice,
   saveVoiceSettings,
   type VoiceConfig,
+  type VoicePreferences,
 } from "./api";
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
@@ -97,6 +98,7 @@ export function useVoiceSections(): SettingsSection[] {
           dictation: live.dictation ?? wanted.dictation,
           readNotifications: live.readNotifications ?? wanted.readNotifications,
           pauseSendMs: live.pauseSendMs ?? wanted.pauseSendMs,
+          readPillTyped: live.readPillTyped ?? wanted.readPillTyped,
           readReplies:
             wanted.readReplies !== previous?.readReplies
               ? wanted.readReplies
@@ -153,8 +155,7 @@ export function useVoiceSections(): SettingsSection[] {
     }));
 
   /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix ; le store tient l’état. */
-  const setPreference = (preferences: { dictation?: boolean; readNotifications?: boolean; pauseSendMs?: number }) =>
-    useVoice.getState().setPreferences(preferences);
+  const setPreference = (preferences: VoicePreferences) => useVoice.getState().setPreferences(preferences);
 
   // Les réglages d’état se lisent dans `status` ; `config` ne sert qu’avant sa première lecture.
   const dictation = status?.dictation ?? config.dictation;
@@ -353,6 +354,14 @@ export function useVoiceSections(): SettingsSection[] {
           description: v.readRepliesDescription,
           value: status?.readReplies ?? config.readReplies,
           onChange: (readReplies) => save({ ...config, readReplies }),
+        },
+        {
+          id: "read-pill-typed",
+          type: "switch",
+          label: v.readPillTyped,
+          description: v.readPillTypedDescription,
+          value: status?.readPillTyped ?? config.readPillTyped ?? false,
+          onChange: (value) => setPreference({ readPillTyped: value }),
         },
         {
           id: "pause",

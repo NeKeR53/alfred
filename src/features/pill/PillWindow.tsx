@@ -16,6 +16,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { soclePlatform } from "../../shell/socle";
+import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
 import {
   answerAction,
@@ -32,6 +33,9 @@ import {
   undoAction,
 } from "./api";
 import { usePill } from "./store";
+
+/** Action « Arrêter la voix » de la pastille (AP-11). */
+const SILENCE = "silence";
 
 /** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
 const MARGIN = 16;
@@ -120,7 +124,15 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
 function pillState(
   view: PillView,
   error: string | null,
-  extra: { levels: number[]; transcript: string; text: string; setText: (text: string) => void; shortcut: string },
+  extra: {
+    levels: number[];
+    transcript: string;
+    text: string;
+    setText: (text: string) => void;
+    shortcut: string;
+    /** Alfred dit sa réponse : « Arrêter la voix » (AP-11). */
+    silence: { id: string; label: string } | null;
+  },
   p: ReturnType<typeof useT>["pill"],
 ): FloatingPillState | null {
   if (error) return { kind: "ask", message: error, actions: [{ id: "close", label: p.close }] };
@@ -151,13 +163,16 @@ function pillState(
     case "thinking":
       return { kind: "thinking", label: p.thinking };
     case "reply":
-      return { kind: "done", message: phase.text };
+      return extra.silence
+        ? { kind: "ask", message: phase.text, actions: [extra.silence] }
+        : { kind: "done", message: phase.text };
     case "longReply":
       return {
         kind: "ask",
         message: p.longReply,
         actions: [
           { id: "open", label: p.open, isPrimary: true },
+          ...(extra.silence ? [extra.silence] : []),
           { id: "close", label: p.close },
         ],
       };
@@ -186,6 +201,7 @@ export function PillWindow() {
   const error = usePill((state) => state.error);
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
+  const speaking = usePill((state) => state.speaking);
   const [text, setText] = useState("");
   const root = useRef<HTMLElement>(null);
   const sent = useRef("");
@@ -218,10 +234,14 @@ export function PillWindow() {
   });
 
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
-  const state = pillState(view, error, { levels, transcript, text, setText, shortcut }, p);
+  const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
+  const state = pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
   const question = view.question;
   const onAction = (id: string) => {
-    if (id === "open") {
+    if (id === SILENCE) {
+      usePill.setState({ speaking: false });
+      void stopSpeaking().catch((error: unknown) => console.warn("Voix non coupée :", error));
+    } else if (id === "open") {
       const phase = view.phase;
       const conversation =
         phase.kind === "longReply" || phase.kind === "failed" ? (phase.conversation ?? undefined) : undefined;

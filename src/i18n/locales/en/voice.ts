@@ -59,10 +59,13 @@ export const voice: typeof reference = {
   readNotifications: "Read notifications aloud",
   readNotificationsDescription:
     "The title and text of each notification are read, except during dictation or another reading.",
-  agentDescription: "The voice on the Agent page.",
+  agentDescription: "The voice on the Agent page and in the bubble.",
   readReplies: "Read replies to dictated requests",
   readRepliesDescription:
-    "Alfred starts speaking from the first sentence, while writing the rest. A typed request is never read. Reopening the microphone stops the reading.",
+    "Alfred says only what matters, in one or two sentences: never a draft, a table or code. The full text stays in the conversation. Reopening the microphone or Escape stops the voice.",
+  readPillTyped: "Also read replies typed in the bubble",
+  readPillTypedDescription: "Off, Alfred speaks only if you spoke to him.",
+  stopVoice: "Stop the voice",
   pauseSend: "Send after a silence",
   pauseSendDescription: "During dictation, a pause of this length after speaking sends the message, without clicking.",
   path: {

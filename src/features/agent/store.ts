@@ -15,6 +15,7 @@ import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, rosterStore, workingAgents } from "../roster/store";
+import { speakReply } from "../voice/api";
 import { useVoice } from "../voice/store";
 import {
   type AgentTask,
@@ -30,7 +31,6 @@ import {
   type TaskOutput,
   usableProvider,
 } from "./harness";
-import { finishReading, readAlong } from "./liveReading";
 import {
   type AgentQuestion,
   boundedActivityContent,
@@ -656,10 +656,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const finished = get().loaded[id]?.turns.find((item) => item.id === turn.id);
     if (finished) for (const resolve of waiters) resolve(finished);
     // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
-    if (current(id)?.turns.at(-1)?.id !== turn.id) {
-      if (finished) finishReading(id, finished, status);
-      return;
-    }
+    if (current(id)?.turns.at(-1)?.id !== turn.id) return;
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
@@ -696,13 +693,15 @@ export const useAgents = create<AgentState>((set, get) => {
         return;
       }
     }
-    // La réponse à une demande dictée est lue, si la voix le prévoit ; un tour suivant dicté la coupera. Lue au fil
-    // de l’eau pendant le tour, il ne reste qu’à dire la fin ; arrivée d’un bloc, elle est lue entière.
-    const streamed = finished ? finishReading(id, finished, status) : false;
-    if (!streamed && finished?.user.spoken && status === "done") {
-      const reply = plainText(lastAssistantText(finished));
+    // Demande dictée : Alfred dit seulement l’utile (AP-11), la phrase donnée par l’agent (`alfred say`) ou un résumé
+    // sûr tiré par le cœur, jamais un brouillon ni du code ; le texte complet reste ici. Une nouvelle dictée coupe la
+    // voix. Lancée sans attendre : la fin du tour ne dépend pas de la voix.
+    if (finished?.user.spoken && status === "done") {
       const voice = useVoice.getState().status;
-      if (reply && voice?.enabled !== false && voice?.readReplies !== false) void useVoice.getState().read(reply);
+      if (voice?.enabled !== false && voice?.readReplies !== false)
+        void speakReply(id, lastAssistantText(finished), finished.startedAt).catch((error: unknown) =>
+          notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
+        );
     }
     const title = get().loaded[id]?.title ?? conversation.title;
     if (finished && question)
@@ -1011,8 +1010,6 @@ export const useAgents = create<AgentState>((set, get) => {
             items: upsertItem(turn.items, { kind: "message", id: event.itemId, content, occurredAt: Date.now() }),
           };
         });
-        // Demande dictée : Alfred dit chaque phrase dès qu’elle est écrite.
-        readAlong(id, current(id)?.turns.at(-1));
         return;
       case "activity":
         // Un appel à `alfred plan` ne se montre que dans le plan : le cœur le tait, et une activité déjà posée
@@ -1047,8 +1044,6 @@ export const useAgents = create<AgentState>((set, get) => {
             }),
           };
         });
-        // L’outil clôt le message écrit avant lui : sa dernière phrase est dite sans attendre la suite.
-        readAlong(id, current(id)?.turns.at(-1));
         return;
       case "activityDelta":
         patchItem(id, event.itemId, (turn) => {

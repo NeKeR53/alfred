@@ -17,6 +17,8 @@ interface PillStore {
   error: string | null;
   levels: number[];
   transcript: string;
+  /** Alfred parle (`speech_started` … `speech_finished`) : « Arrêter la voix » s’affiche (AP-11). */
+  speaking: boolean;
   /** Élément choisi dans la carte (clic, touche), tenu ici : `onSelect` de FloatingCard. */
   selected: { question: string; item: string } | null;
   select: (question: string, item: string | null) => void;
@@ -35,6 +37,7 @@ export const usePill = create<PillStore>((set, get) => ({
   error: null,
   levels: [],
   transcript: "",
+  speaking: false,
   selected: null,
   select: (question, item) => set({ selected: item ? { question, item } : null }),
   bind: () => {
@@ -54,6 +57,10 @@ export const usePill = create<PillStore>((set, get) => ({
     };
     const stopState = onPillState(apply);
     const stopVoice = onVoiceEvent((event) => {
+      if (event.type === "speech_started" || event.type === "speech_finished") {
+        set({ speaking: event.type === "speech_started" });
+        return;
+      }
       if (get().view.phase.kind !== "listening") return;
       if (event.type === "level") set({ levels: [...get().levels, levelOf(event.rms)].slice(-LEVELS) });
       else if (event.type === "partial" || event.type === "final") set({ transcript: event.text });

@@ -60,10 +60,13 @@ export const voice = {
   readNotifications: "Lire les notifications à voix haute",
   readNotificationsDescription:
     "Le titre et le texte de chaque notification sont lus, sauf pendant une dictée ou une autre lecture.",
-  agentDescription: "La voix dans la page Agent.",
+  agentDescription: "La voix dans la page Agent et la pastille.",
   readReplies: "Lire les réponses aux demandes dictées",
   readRepliesDescription:
-    "Alfred commence à parler dès sa première phrase, pendant qu’il écrit la suite. Une demande tapée n’est jamais lue. Rouvrir le micro coupe la lecture.",
+    "Alfred dit seulement l’utile, en une ou deux phrases : jamais un brouillon, un tableau ni du code. Le texte complet reste dans la conversation. Rouvrir le micro ou Échap coupe la voix.",
+  readPillTyped: "Lire aussi les réponses tapées dans la pastille",
+  readPillTypedDescription: "Éteint, Alfred ne parle que si vous lui avez parlé.",
+  stopVoice: "Arrêter la voix",
   pauseSend: "Envoyer après un silence",
   pauseSendDescription:
     "Pendant une dictée, une pause de cette durée après avoir parlé envoie le message, sans cliquer.",

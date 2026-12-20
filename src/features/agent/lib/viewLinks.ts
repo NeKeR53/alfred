@@ -19,9 +19,6 @@ export const VIEW_LINK =
 /** Lien de vue encore en cours d’écriture, en fin de texte. */
 const UNFINISHED_VIEW_LINK = /\[((?:[^\]\\\n]|\\.)*)\]\(\s*<?\s*vue:[^\n]*$/;
 
-/** Lien en cours d’écriture, dont la cible n’est pas encore connue ou vise une vue. */
-const UNFINISHED_LINK = /\[[^\]\n]*(?:\](?:\(\s*<?\s*(?:v|vu|vue|vue:[^\n]*)?)?)?$/;
-
 /** Ancre que le Markdown garde telle quelle, comme celle des fichiers (`agentFileLinks.ts`). */
 const HREF = "#vue:";
 
@@ -67,10 +64,4 @@ export function viewFromLink(href: string): { title: string; link: ViewLink } {
 /** Remplace un lien de vue inachevé, en fin de texte, par son libellé : la cible ne s’affiche pas pendant l’écriture. */
 export function hideUnfinishedViewLink(text: string): string {
   return text.replace(UNFINISHED_VIEW_LINK, "$1");
-}
-
-/** Même longueur, liens de vue et lien en cours d’écriture neutralisés : leur contenu ne finit pas une phrase. */
-export function maskViewLinks(text: string): string {
-  const mask = (match: string) => "x".repeat(match.length);
-  return text.replace(VIEW_LINK, mask).replace(UNFINISHED_LINK, mask);
 }

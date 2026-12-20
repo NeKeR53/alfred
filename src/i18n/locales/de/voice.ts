@@ -63,10 +63,13 @@ export const voice: typeof reference = {
   readNotifications: "Benachrichtigungen vorlesen",
   readNotificationsDescription:
     "Titel und Text jeder Benachrichtigung werden vorgelesen, außer während eines Diktats oder eines anderen Vorlesens.",
-  agentDescription: "Die Stimme auf der Agentenseite.",
+  agentDescription: "Die Stimme auf der Agentenseite und in der Blase.",
   readReplies: "Antworten auf diktierte Anfragen vorlesen",
   readRepliesDescription:
-    "Alfred beginnt ab dem ersten Satz zu sprechen, während er den Rest schreibt. Eine getippte Anfrage wird nie vorgelesen. Das erneute Öffnen des Mikrofons beendet das Vorlesen.",
+    "Alfred sagt nur das Nützliche, in ein oder zwei Sätzen: nie einen Entwurf, eine Tabelle oder Code. Der vollständige Text bleibt in der Unterhaltung. Erneutes Öffnen des Mikrofons oder Esc beendet die Stimme.",
+  readPillTyped: "Auch in der Blase getippte Antworten vorlesen",
+  readPillTypedDescription: "Aus: Alfred spricht nur, wenn Sie mit ihm gesprochen haben.",
+  stopVoice: "Stimme anhalten",
   pauseSend: "Nach einer Stille senden",
   pauseSendDescription:
     "Während eines Diktats sendet eine Pause dieser Länge nach dem Sprechen die Nachricht, ohne Klick.",

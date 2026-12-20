@@ -24,6 +24,7 @@ import { isCreator, useShell } from "../../shell/store";
 import { ALFRED_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
+import { spokenContext } from "../voice/spokenRequest";
 import { useVoice } from "../voice/store";
 import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts } from "./drafts";
 import {
@@ -584,7 +585,8 @@ export function Composer({
     const message: UserMessage = {
       text: full.trim(),
       attachments: current.attachments.map(({ preview: _preview, ...attachment }) => attachment),
-      contexts: current.pastes,
+      // Dictée : l’agent apprend qu’il doit donner sa phrase à dire (AP-11).
+      contexts: dictated ? [...current.pastes, spokenContext()] : current.pastes,
       ...(references.length ? { references: trimComposerReferences(full, references) } : {}),
       ...(dictated ? { spoken: true } : {}),
     };

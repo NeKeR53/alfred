@@ -124,9 +124,12 @@ export class FakeBackend {
     transcript: "",
     listening: false,
     spoken: [] as string[],
-    /** Lecture au fil de l’eau en cours. */
-    streaming: "",
+    /** Phrase donnée par l’agent (`alfred say`) pour le tour en cours (AP-11). */
+    said: null as string | null,
+    /** `voice.reply.speak` ne répond jamais. */
+    replyHang: false,
     readReplies: true,
+    readPillTyped: false,
     dictation: true,
     readNotifications: false,
   };
@@ -477,6 +480,7 @@ export class FakeBackend {
       speakError: null,
       listening: this.voice.listening,
       readReplies: this.voice.readReplies,
+      readPillTyped: this.voice.readPillTyped,
       dictation: this.voice.dictation,
       readNotifications: this.voice.readNotifications,
       enabled: true,
@@ -503,25 +507,26 @@ export class FakeBackend {
       return { interrupted: false };
     },
     "voice.speak.stop": () => null,
-    // Lecture au fil de l’eau : ce qui est envoyé pendant le tour compte comme une seule lecture, à sa fin.
-    "voice.stream.begin": () => {
-      this.voice.streaming = "";
-      return null;
-    },
-    "voice.stream.delta": (args) => {
-      this.voice.streaming += String(args.text);
-      return null;
-    },
-    "voice.stream.end": () => {
-      const text = this.voice.streaming.replace(/\s+/g, " ").trim();
-      if (text) this.voice.spoken.push(text);
-      this.voice.streaming = "";
-      return null;
+    // Réponse à une demande dictée (AP-11, `voice/reply.rs`) : la phrase de `say`, ou un filet simplifié — le premier
+    // paragraphe en prose courte, sinon « J’ai répondu dans la conversation. ». Le vrai filet est testé côté Rust.
+    "voice.reply.speak": (args) => {
+      if (this.voice.replyHang) return new Promise(() => undefined);
+      const first =
+        String(args.text ?? "")
+          .trim()
+          .split(/\n\s*\n/)[0]
+          ?.trim() ?? "";
+      const prose = first.length > 0 && first.length <= 200 && !/^[`|>#*-]/.test(first) && !first.endsWith(":");
+      const phrase = this.voice.said ?? (prose ? first.replaceAll("**", "") : "J’ai répondu dans la conversation.");
+      this.voice.said = null;
+      if (this.voice.readReplies) this.voice.spoken.push(phrase);
+      return { phrase, spoken: this.voice.readReplies };
     },
     "voice.enabled.set": (args) => this.handlers["voice.status"]?.(args),
     "voice.preferences.set": (args) => {
       if (typeof args.dictation === "boolean") this.voice.dictation = args.dictation;
       if (typeof args.readNotifications === "boolean") this.voice.readNotifications = args.readNotifications;
+      if (typeof args.readPillTyped === "boolean") this.voice.readPillTyped = args.readPillTyped;
       if (!this.voice.dictation) this.voice.listening = false;
       return this.handlers["voice.status"]?.({});
     },

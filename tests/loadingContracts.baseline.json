@@ -17,7 +17,6 @@
     "src/features/agent/lib/markdown.ts": 1,
     "src/features/agent/lib/pageCaptures.ts": 2,
     "src/features/agent/lib/verification.ts": 2,
-    "src/features/agent/liveReading.ts": 1,
     "src/features/agent/model.ts": 1,
     "src/features/agent/oneShot.ts": 2,
     "src/features/agent/pageAgent.tsx": 1,

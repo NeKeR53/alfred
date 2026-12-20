@@ -62,10 +62,13 @@ export const voice: typeof reference = {
   readNotifications: "Leggi le notifiche ad alta voce",
   readNotificationsDescription:
     "Il titolo e il testo di ogni notifica vengono letti, tranne durante una dettatura o un’altra lettura.",
-  agentDescription: "La voce nella pagina Agente.",
+  agentDescription: "La voce nella pagina Agente e nella bolla.",
   readReplies: "Leggi le risposte alle richieste dettate",
   readRepliesDescription:
-    "Alfred inizia a parlare dalla prima frase, mentre scrive il resto. Una richiesta digitata non viene mai letta. Riaprire il microfono interrompe la lettura.",
+    "Alfred dice solo l’utile, in una o due frasi: mai una bozza, una tabella o del codice. Il testo completo resta nella conversazione. Riaprire il microfono o Esc interrompe la voce.",
+  readPillTyped: "Leggi anche le risposte digitate nella bolla",
+  readPillTypedDescription: "Spento, Alfred parla solo se gli avete parlato.",
+  stopVoice: "Ferma la voce",
   pauseSend: "Invia dopo un silenzio",
   pauseSendDescription:
     "Durante una dettatura, una pausa di questa durata dopo aver parlato invia il messaggio, senza cliccare.",

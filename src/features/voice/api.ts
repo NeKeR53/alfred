@@ -26,6 +26,8 @@ export interface VoiceConfig {
   partialIntervalMs: number;
   /** Lire à voix haute la réponse de l’agent à une demande dictée. */
   readReplies: boolean;
+  /** Lire aussi la réponse à une demande tapée dans la pastille (AP-11). */
+  readPillTyped: boolean;
   /** Voix active : coupée, ni dictée ni lecture, et rien ne reste chargé. */
   enabled: boolean;
   /** Dictée permise ; bloquée, le micro ne s’ouvre pour personne, même si l’on parle. */
@@ -45,6 +47,7 @@ export interface VoiceStatus {
   speakError: string | null;
   listening: boolean;
   readReplies: boolean;
+  readPillTyped?: boolean;
   enabled: boolean;
   dictation: boolean;
   readNotifications: boolean;
@@ -96,6 +99,7 @@ export interface VoicePreferences {
   dictation?: boolean;
   readNotifications?: boolean;
   pauseSendMs?: number;
+  readPillTyped?: boolean;
 }
 
 /** Bloque ou permet la dictée, lit ou non les notifications, sans recharger la voix ; rend le nouvel état. */
@@ -108,10 +112,12 @@ export const cancelListening = () => invoke<void>("voice.listen.cancel");
 /** Lit `text` (une nouvelle lecture coupe la précédente) ; se résout à la fin de la lecture. */
 export const speak = (text: string) => invoke<{ interrupted: boolean }>("voice.speak", { text });
 export const stopSpeaking = () => invoke<void>("voice.speak.stop");
-/** Lecture au fil de l’eau : commence (coupe ce qui se dit), ajoute du texte (chaque phrase complète est dite), finit. */
-export const beginStreamedSpeech = () => invoke<void>("voice.stream.begin");
-export const addStreamedSpeech = (text: string) => invoke<void>("voice.stream.delta", { text });
-export const endStreamedSpeech = () => invoke<void>("voice.stream.end");
+/**
+ * Réponse à une demande dictée (AP-11) : le cœur dit seulement l’utile, la phrase donnée par l’agent (`alfred say`) ou
+ * un résumé sûr de `text`, jamais un brouillon ni du code. `since` : début du tour. Se résout à la fin de la lecture.
+ */
+export const speakReply = (conversation: string, text: string, since: number) =>
+  invoke<{ phrase: string | null; spoken: boolean }>("voice.reply.speak", { conversation, text, since });
 
 export function onVoiceEvent(handler: (event: VoiceEvent) => void): () => void {
   return onNativeEvent("voice:event", (payload) => handler(payload as VoiceEvent));
