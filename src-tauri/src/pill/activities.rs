@@ -431,7 +431,7 @@ pub fn install(state: &Arc<AppState>) {
     let stored = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SHOW_SETTING).ok().flatten());
     SHOW.store(stored.and_then(|value| value.as_bool()).unwrap_or(true), Ordering::Relaxed);
     let weak = Arc::downgrade(state);
-    tauri::async_runtime::spawn(async move {
+    super::background(async move {
         loop {
             tokio::time::sleep(SWEEP_EVERY).await;
             let Some(state) = weak.upgrade() else { return };
@@ -798,10 +798,11 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         "pill.activities.settings" => Ok(json!({ "show": SHOW.load(Ordering::Relaxed) })),
         "pill.activities.setShow" => {
             let show: bool = arg(args, "show")?;
-            {
+            crate::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
                 crate::app_db::set_setting(&db, SHOW_SETTING, &json!(show))?;
-            }
+                Ok(())
+            })?;
             SHOW.store(show, Ordering::Relaxed);
             changed(state);
             Ok(json!({ "show": show }))

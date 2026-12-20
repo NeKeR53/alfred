@@ -484,12 +484,26 @@ fn publish(state: &AppState, focus: bool) {
         let pill = pill();
         (pill.view(&shortcut_text()), pill.windows(), pill.persisted())
     };
-    if let Ok(db) = state.app_db.lock() {
-        let _ = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &serde_json::to_value(&kept).unwrap_or(Value::Null));
-    }
+    persist_questions(state, serde_json::to_value(&kept).unwrap_or(Value::Null));
     let payload = serde_json::to_value(&view).unwrap_or(Value::Null);
     state.emit(STATE_EVENT, payload);
     show_windows(pill_window, overlay, focus);
+}
+
+/// Garde les questions en attente, seulement quand elles changent : un appui sur le raccourci (fil des événements)
+/// ne touche pas la base.
+fn persist_questions(state: &AppState, kept: Value) {
+    static LAST: Mutex<Option<Value>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.as_ref() == Some(&kept) {
+            return;
+        }
+        *last = Some(kept.clone());
+    }
+    if let Ok(db) = state.app_db.lock() {
+        let _ = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &kept);
+    }
 }
 
 /// Les activités ont changé (AP-10) : la fenêtre de la pastille paraît ou se ferme, sans redire l’état de la pastille.
@@ -503,7 +517,7 @@ fn show_windows(pill_window: bool, overlay: bool, focus: bool) {
     let pill_window = pill_window || (!overlay && activities::shown());
     let Some(app) = APP.get().cloned() else { return };
     // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
-    tauri::async_runtime::spawn(async move {
+    background(async move {
         if overlay {
             windows::close_pill(&app);
             windows::show_overlay(&app);
@@ -520,6 +534,16 @@ fn show_windows(pill_window: bool, overlay: bool, focus: bool) {
 
 fn shared() -> Option<Arc<AppState>> {
     STATE.get().and_then(Weak::upgrade)
+}
+
+/// Tâche de fond de la pastille. Elle part de n’importe quel fil (raccourci global, menu de l’icône) et cède son fil
+/// d’exécution pendant un accès à la base ou au disque (`blocking::off_workers`).
+pub(crate) fn background<F>(future: F)
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    drop(tauri::async_runtime::spawn(crate::blocking::off_workers(future)));
 }
 
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
@@ -550,7 +574,7 @@ pub fn on_shortcut(pressed: bool) {
         shortcut::Gesture::Start => {
             pill().start_listening();
             publish(&state, false);
-            tauri::async_runtime::spawn(async move {
+            background(async move {
                 // Une nouvelle dictée coupe la voix d’Alfred tout de suite (AP-11).
                 crate::voice::reply::stop().await;
                 let _voice = voice_lock().lock().await;
@@ -567,7 +591,7 @@ pub fn on_shortcut(pressed: bool) {
             }
             pill().phase = Phase::Thinking;
             publish(&state, false);
-            tauri::async_runtime::spawn(async move {
+            background(async move {
                 let stopped = {
                     let _voice = voice_lock().lock().await;
                     crate::voice::listen_stop(&state, crate::voice::PILL_OWNER).await
@@ -592,7 +616,7 @@ pub fn on_shortcut(pressed: bool) {
         shortcut::Gesture::Tap => {
             pill().start_typing();
             publish(&state, true);
-            tauri::async_runtime::spawn(async move {
+            background(async move {
                 crate::voice::reply::stop().await;
                 let _voice = voice_lock().lock().await;
                 let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
@@ -705,7 +729,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
             Effect::Delay { id } => {
                 publish(state, false);
                 let state = state.clone();
-                tauri::async_runtime::spawn(async move {
+                background(async move {
                     tokio::time::sleep(Duration::from_millis(UNDO_MS as u64)).await;
                     let effect = pill().undo_expired(&id);
                     run(&state, effect).await;
@@ -715,7 +739,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                 publish(state, false);
                 let generation = pill().generation;
                 let state = state.clone();
-                tauri::async_runtime::spawn(async move { send(&state, generation, conversation, text, question, contexts).await });
+                background(async move { send(&state, generation, conversation, text, question, contexts).await });
             }
         }
     })
@@ -754,9 +778,11 @@ async fn send(
             // La coquille a pu recréer la conversation « Pastille » (supprimée ou archivée) : son nouvel identifiant.
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             if pastille && used != conversation {
-                if let Ok(db) = state.app_db.lock() {
-                    let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
-                }
+                crate::blocking::run(|| {
+                    if let Ok(db) = state.app_db.lock() {
+                        let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
+                    }
+                });
             }
             let status = answer["status"].as_str().unwrap_or("done");
             {
@@ -793,7 +819,7 @@ fn schedule_close(state: &Arc<AppState>, generation: u64) {
         return;
     }
     let state = state.clone();
-    tauri::async_runtime::spawn(async move {
+    background(async move {
         tokio::time::sleep(Duration::from_millis(REPLY_MS)).await;
         // La pastille reste tant qu’Alfred dit sa réponse (une minute au plus) : « Arrêter la voix » y reste.
         for _ in 0..240 {
@@ -910,13 +936,13 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let width: f64 = arg(args, "width")?;
             let height: f64 = arg(args, "height")?;
             if let Some(app) = APP.get().cloned() {
-                tauri::async_runtime::spawn(async move { windows::resize_pill(&app, width, height) });
+                background(async move { windows::resize_pill(&app, width, height) });
             }
             return Ok(Value::Null);
         }
         "pill.focus" => {
             if let Some(app) = APP.get().cloned() {
-                tauri::async_runtime::spawn(async move { windows::focus_pill(&app) });
+                background(async move { windows::focus_pill(&app) });
             }
             return Ok(Value::Null);
         }
@@ -999,10 +1025,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.shortcut.set" => {
             let wanted: String = arg(args, "shortcut")?;
             let wanted = if wanted.trim().is_empty() { String::new() } else { shortcut::normalize(&wanted)? };
-            {
+            crate::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
                 crate::app_db::set_setting(&db, shortcut::SETTING, &json!(wanted))?;
-            }
+                Ok(())
+            })?;
             match APP.get() {
                 Some(app) => shortcut::apply(app, &wanted),
                 None => shortcut::remember(&wanted),
