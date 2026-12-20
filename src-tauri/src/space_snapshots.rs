@@ -3,7 +3,8 @@
 //! Le dépôt git de l’espace appartient à l’utilisateur : Alfred n’y crée ni commit, ni branche, ni référence, et ne
 //! touche pas à son index. Une photo est un arbre git écrit à partir d’un index temporaire (`.alfred/tmp`) : copie de
 //! l’index de l’utilisateur (pour ne pas relire chaque fichier), `git add -A` sur cette copie seulement, puis
-//! `git write-tree`. Le `.gitignore` est respecté et `.alfred/` est exclu. L’arbre n’est référencé par rien : git le
+//! `git write-tree`. Le `.gitignore` est respecté ; `.alfred/` et ce qu’Alfred réécrit à chaque ouverture
+//! (`docs::GENERATED` : `AGENTS.md`, `CLAUDE.md`, `docs/alfred/`) sont exclus. L’arbre n’est référencé par rien : git le
 //! nettoie un jour (`gc`), et l’annulation le dit alors au lieu d’échouer sans raison.
 //!
 //! Annuler un tour remet seulement les fichiers que le tour a changés, dans leur état de l’arbre de début, et refuse
@@ -119,16 +120,24 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
             }
         }
     }
-    // `.alfred/` (bases, sauvegardes, cet index) n’entre jamais dans la photo. Déjà ignoré, il ne doit pas être nommé :
-    // git refuse un chemin ignoré cité dans la commande.
-    let exclude = format!(":(exclude){LOCAL_DIR}");
+    // `.alfred/` (bases, sauvegardes, cet index) n’entre jamais dans la photo, ni la doc qu’Alfred réécrit à chaque
+    // ouverture (`docs::GENERATED`) : sans index de l’utilisateur qui la connaisse, elle serait relue à chaque photo,
+    // et une ouverture qui vient de l’écrire passe le budget de la photo sous Windows (plus de 5 s pour ses quelque
+    // 200 fichiers, mesuré en CI). Un chemin déjà ignoré ne doit pas être nommé : git refuse un chemin ignoré cité
+    // dans la commande. Un seul `check-ignore` les trie tous (code 1 : aucun n’est ignoré).
+    let local = format!("{LOCAL_DIR}/");
+    let candidates: Vec<&str> = std::iter::once(local.as_str()).chain(crate::docs::GENERATED.iter().copied()).collect();
+    let mut check = vec!["check-ignore", "--"];
+    check.extend(&candidates);
+    let ignored = repo.text(&check).unwrap_or_default();
+    let ignored: BTreeSet<&str> = ignored.lines().map(str::trim).collect();
+    let excludes: Vec<String> = candidates
+        .iter()
+        .filter(|path| !ignored.contains(**path))
+        .map(|path| format!(":(exclude){}", path.trim_end_matches('/')))
+        .collect();
     let mut add = vec!["add", "-A", "--ignore-errors", "--", "."];
-    if repo
-        .git(&["check-ignore", "-q", &format!("{LOCAL_DIR}/")], &[])
-        .is_err()
-    {
-        add.push(&exclude);
-    }
+    add.extend(excludes.iter().map(String::as_str));
     let write = |repo: &Repo| -> AppResult<String> {
         repo.git(&add, &env)?;
         let prefix = format!("--prefix={}", repo.prefix);
@@ -484,6 +493,38 @@ mod tests {
                 .is_none(),
             "aucun index temporaire ne reste"
         );
+    }
+
+    /// La doc qu’Alfred réécrit à chaque ouverture (`docs::GENERATED`) n’entre pas dans la photo : une mise à jour
+    /// d’Alfred pendant un tour n’est pas le travail de l’agent, et la photo ne la relit pas. Si l’utilisateur ignore
+    /// déjà ces chemins, la photo se prend quand même.
+    #[test]
+    fn the_doc_alfred_rewrites_stays_out_of_the_photos() {
+        let dir = repo();
+        let root = dir.path();
+        let write = |relative: &str, content: &str| {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        };
+        write("AGENTS.md", "guide\n");
+        write("CLAUDE.md", "@AGENTS.md\n");
+        write("docs/alfred/guides/page.md", "guide\n");
+        write("docs/notes.md", "à moi\n");
+        let before = take(root).unwrap().unwrap();
+        write("docs/alfred/guides/page.md", "guide mis à jour par Alfred\n");
+        write("AGENTS.md", "guide mis à jour\n");
+        write("docs/notes.md", "à moi, repris par l’agent\n");
+        let after = take(root).unwrap().unwrap();
+        let files: Vec<String> = changes(root, &before, &after).unwrap().into_iter().map(|(path, _)| path).collect();
+        assert_eq!(files, ["docs/notes.md"]);
+        let listed = git::run(root, &["ls-tree", "-r", "--name-only", &after]).unwrap();
+        assert!(!listed.contains("AGENTS.md") && !listed.contains("CLAUDE.md") && !listed.contains("docs/alfred"), "{listed}");
+        // Chemins déjà ignorés par l’utilisateur : ni nommés (git refuserait), ni photographiés.
+        fs::write(root.join(".gitignore"), ".alfred/\nignored.txt\ndocs/alfred/\nAGENTS.md\n").unwrap();
+        let ignored = take(root).unwrap().unwrap();
+        let listed = git::run(root, &["ls-tree", "-r", "--name-only", &ignored]).unwrap();
+        assert!(listed.contains("docs/notes.md") && !listed.contains("docs/alfred") && !listed.contains("AGENTS.md"), "{listed}");
     }
 
     #[test]

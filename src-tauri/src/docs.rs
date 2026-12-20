@@ -268,6 +268,10 @@ fn agents_md() -> String {
     GUIDE.replacen(MARCHES_INDEX, &marches_index(), 1)
 }
 
+/// Ce que `materialize` écrit dans l’espace, relatif à sa racine (`/` final : un dossier). Alfred le réécrit à chaque
+/// ouverture : ce n’est le travail ni de l’utilisateur ni de l’agent, et les photos des tours ne le prennent pas.
+pub const GENERATED: &[&str] = &["AGENTS.md", "CLAUDE.md", "docs/alfred/"];
+
 pub fn materialize(space: &Space) -> AppResult<()> {
     write_if_changed(&space.root.join("AGENTS.md"), agents_md())?;
     // Claude Code lit CLAUDE.md : il renvoie vers le même guide.
