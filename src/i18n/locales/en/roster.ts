@@ -63,8 +63,26 @@ export const roster = {
     triggersLoading: "Reading the automations…",
     triggersNone: "No automation starts a conversation with the agent.",
     triggersFailed: (reason: string) => `The automations could not be read: ${reason}`,
+    folders: "Folders",
+    foldersOf: (name: string) => `Folders of ${name}`,
+    foldersDescription:
+      "Folders on this computer it reads besides its workspace, kept on this computer (never in the workspace). A change applies from its next session.",
+    foldersLoading: "Reading the folders…",
+    foldersFailed: (reason: string) => `The folders could not be read: ${reason}. They stay as they are.`,
+    foldersNone: "No folder: it reads only its workspace.",
+    addFolder: "Add a folder",
+    pickFolder: "Folder to give the agent",
+    readOnly: "Read only",
+    readWrite: "Read and write",
+    allowWrite: (label: string) => `Allow writing in ${label}`,
+    removeFolder: (label: string) => `Remove ${label}`,
+    foldersLimitCodex:
+      "On Windows, Codex enforces the folders only with “Write in its working folder”. Without this box, only the instructions limit its commands.",
     save: "Save",
     cancel: "Cancel",
     saved: (name: string) => `${name} is saved`,
+  },
+  traces: {
+    label: "Exchanges between agents",
   },
 };

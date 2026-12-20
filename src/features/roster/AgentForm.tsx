@@ -2,7 +2,7 @@
  * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
  * autorisés parmi ceux de l’espace (seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), capacités
  * d’Alfred permises (AP-14 : le cœur refuse les autres, `agent_capabilities.rs`), harnais et modèle, ce qu’il fait sans
- * demander, et les automatisations qui le lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
+ * demander, les dossiers du poste qu’il lit (AP-16, `AgentFolders.tsx`) et les automatisations qui le lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
  * d’avance : le catalogue) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à
@@ -18,6 +18,7 @@ import { notify } from "../../shell/notifications";
 import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
 import type { AutomationsList } from "../automations/api";
 import type { SkillsList } from "../skills/store";
+import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import type { FreeAction, RosterAgent } from "./store";
 
@@ -79,6 +80,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [error, setError] = useState<string>();
   const skillChoices = useChoices(readSkills);
   const triggerChoices = useChoices(readTriggers);
+  const folders = useAgentFolders(initial?.id);
 
   const submit = async () => {
     setBusy(true);
@@ -94,6 +96,8 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
       withoutAsking: withoutAsking as FreeAction[],
       triggers,
+      // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
+      ...(folders.toSave ? { folders: folders.toSave } : {}),
     };
     const attempt = async () => {
       await invoke("roster.save", card);
@@ -190,6 +194,10 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           </Checkbox>
         ))}
       </CheckboxGroup>
+      <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
+      {provider === "codex" && !withoutAsking.includes("espace") && folders.draft?.length ? (
+        <Alert tone="warning">{f.foldersLimitCodex}</Alert>
+      ) : null}
       <Select
         label={f.provider}
         options={[

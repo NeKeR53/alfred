@@ -64,8 +64,26 @@ export const roster = {
     triggersLoading: "Lecture des automatisations…",
     triggersNone: "Aucune automatisation ne lance de conversation avec l’agent.",
     triggersFailed: (reason: string) => `Les automatisations n’ont pas pu être lues : ${reason}`,
+    folders: "Dossiers",
+    foldersOf: (name: string) => `Dossiers de ${name}`,
+    foldersDescription:
+      "Dossiers de l’ordinateur qu’il lit en plus de son espace, gardés sur cet ordinateur (jamais dans l’espace). Un changement vaut dès sa prochaine session.",
+    foldersLoading: "Lecture des dossiers…",
+    foldersFailed: (reason: string) => `Les dossiers n’ont pas pu être lus : ${reason}. Ils restent tels quels.`,
+    foldersNone: "Aucun dossier : il ne lit que son espace.",
+    addFolder: "Ajouter un dossier",
+    pickFolder: "Dossier à donner à l’agent",
+    readOnly: "Lecture seule",
+    readWrite: "Lecture et écriture",
+    allowWrite: (label: string) => `Permettre l’écriture dans ${label}`,
+    removeFolder: (label: string) => `Retirer ${label}`,
+    foldersLimitCodex:
+      "Sous Windows, Codex n’impose les dossiers qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes bornent ses commandes.",
     save: "Enregistrer",
     cancel: "Annuler",
     saved: (name: string) => `${name} est enregistré`,
+  },
+  traces: {
+    label: "Échanges entre agents",
   },
 };

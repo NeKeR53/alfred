@@ -108,7 +108,10 @@
           "notebook_write",
           "send_to_agent",
           "ask_agent",
-          "tell_agent"
+          "tell_agent",
+          "request_mission",
+          "decide_mission",
+          "request_folder"
         ],
         "always": true
       }

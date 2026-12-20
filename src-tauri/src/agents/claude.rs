@@ -13,7 +13,7 @@ use super::event::{
     plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
-use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Sink};
+use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
 use crate::error::{AppError, AppResult};
 
@@ -74,6 +74,12 @@ pub(super) struct ClaudeOptions {
     /// passe avant toute permission, en « Autonomie totale » aussi. Sous bac à sable, Claude Code ajoute les refus de
     /// lecture à ceux du système : une commande ne les lit pas non plus.
     pub denied_dirs: Vec<String>,
+    /// Dossiers accordés en lecture seule par la fiche d’un agent (AP-16) : lus sans demande (`read_dirs`), `Edit`
+    /// refusé (qui passe avant toute permission) et, sous bac à sable, écriture refusée aux commandes (`denyWrite`).
+    pub read_only_dirs: Vec<String>,
+    /// Dossiers accordés en lecture et écriture par la fiche d’un agent (AP-16) : sous bac à sable, les commandes y
+    /// écrivent (`allowWrite`).
+    pub sandbox_write_dirs: Vec<String>,
 }
 
 /// Chemin absolu d’une règle de permission de Claude Code : `//chemin/**` depuis la racine. Un chemin Windows
@@ -173,6 +179,11 @@ pub(super) fn claude_arguments(
         if let Some(port) = cli_port {
             sandbox["network"] = json!({ "allowedDomains": [format!("127.0.0.1:{port}")] });
         }
+        // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
+        // en lecture seule (`sandbox.filesystem`, Claude Code 2.1.350).
+        if !options.sandbox_write_dirs.is_empty() || !options.read_only_dirs.is_empty() {
+            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": options.read_only_dirs });
+        }
         args.extend(["--settings".to_string(), json!({ "sandbox": sandbox }).to_string()]);
     }
     let tools = |dir: &String, tools: &[&str]| -> Vec<String> {
@@ -185,6 +196,9 @@ pub(super) fn claude_arguments(
     // `Edit` vaut pour tous les outils qui écrivent un fichier (Edit, Write, NotebookEdit).
     for dir in &options.write_dirs {
         args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
+    }
+    for dir in &options.read_only_dirs {
+        args.extend(["--disallowedTools".to_string(), format!("Edit({})", absolute_rule(dir))]);
     }
     for dir in &options.denied_dirs {
         let rule = absolute_rule(dir);
@@ -828,6 +842,46 @@ impl Inner {
     }
 }
 
+/// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
+/// Les dossiers accordés par la fiche d’un agent (AP-16) y entrent chacun à son niveau : ouverts (`--add-dir`), lus sans
+/// demande ; écrits sans demande s’ils sont en lecture et écriture, `Edit` refusé et `denyWrite` sinon.
+pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> ClaudeOptions {
+    let mut roots = options.roots();
+    let (writable, read_only): (Vec<_>, Vec<_>) = options.agent_folders.iter().partition(|folder| folder.writable);
+    let text = |folders: &[&crate::agent_skill_fence::AgentFolder]| -> Vec<String> {
+        folders.iter().map(|folder| folder.path.to_string_lossy().to_string()).collect()
+    };
+    let (writable, read_only) = (text(&writable), text(&read_only));
+    for dir in writable.iter().chain(&read_only).chain(&extra) {
+        if !roots.contains(dir) {
+            roots.push(dir.clone());
+        }
+    }
+    ClaudeOptions {
+        model: options.model.clone(),
+        effort: options.effort.clone(),
+        resume: options.resume_session_id.clone(),
+        permission_mode: Some(permission_mode(options.autonomy).into()),
+        add_dirs: roots.into_iter().filter(|root| *root != options.cwd).collect(),
+        append_system_prompt: options.instructions.clone(),
+        one_shot: options.one_shot,
+        json_schema: options.output_schema.clone(),
+        sandbox: options.autonomy == Autonomy::Workspace,
+        skill_commands: [
+            crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            crate::skills::prefix_commands(&options.cli_commands),
+        ]
+        .concat(),
+        without_project: options.without_space_guide,
+        without_skills: options.page_skills_only,
+        read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
+        write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
+        denied_dirs: options.denied_dirs.clone(),
+        read_only_dirs: read_only,
+        sandbox_write_dirs: writable,
+    }
+}
+
 impl Claude {
     pub fn start(launch: Launch) -> AppResult<Arc<Self>> {
         let options = &launch.options;
@@ -836,7 +890,7 @@ impl Claude {
             Some(text) => Some(write_prompt(&launch.state, &launch.handle, text)?),
             None => None,
         };
-        let mut roots = options.roots();
+        let mut roots = Vec::new();
         // Le dossier d’échange de la conversation (le sien seul) : Claude Code relit ses captures
         // (`alfred page_screenshot`) sans carte d’accord, en mode espace de travail aussi.
         if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
@@ -844,27 +898,7 @@ impl Claude {
                 roots.push(dir.to_string_lossy().to_string());
             }
         }
-        let claude = ClaudeOptions {
-            model: options.model.clone(),
-            effort: options.effort.clone(),
-            resume: options.resume_session_id.clone(),
-            permission_mode: Some(permission_mode(options.autonomy).into()),
-            add_dirs: roots.into_iter().filter(|root| *root != options.cwd).collect(),
-            append_system_prompt: options.instructions.clone(),
-            one_shot: options.one_shot,
-            json_schema: options.output_schema.clone(),
-            sandbox: options.autonomy == Autonomy::Workspace,
-            skill_commands: [
-                crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
-                crate::skills::prefix_commands(&options.cli_commands),
-            ]
-            .concat(),
-            without_project: options.without_space_guide,
-            without_skills: options.page_skills_only,
-            read_dirs: options.skill_dirs.clone(),
-            write_dirs: options.work_dirs.clone(),
-            denied_dirs: options.denied_dirs.clone(),
-        };
+        let claude = claude_options(options, roots);
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
         if let Some(token) = &launch.token {

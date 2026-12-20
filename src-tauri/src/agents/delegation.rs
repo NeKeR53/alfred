@@ -896,9 +896,9 @@ fn checked_contract(cwd: &Path, report: &Value) -> (String, String, Vec<String>,
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
 pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let (coordinator, key, cwd, current, module): (String, String, String, String, Option<String>) = db
-        .query_row("SELECT coordinator, key, cwd, status, module FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+    let (coordinator, key, cwd, current, module, agent): (String, String, String, String, Option<String>, Option<String>) = db
+        .query_row("SELECT coordinator, key, cwd, status, module, agent FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
         })
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
@@ -917,6 +917,11 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     // Module secret et coordinatrice sur un modèle public : le statut seul, le résultat reste chez le délégué.
     let kept = kept_result(state, &coordinator, module.as_deref());
     let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{}", kept.as_deref().unwrap_or(&summary));
+    // Compte rendu d’une mission confiée à un agent d’Alfred (AP-8) : une ligne repliée dans le fil d’Alfred (AP-16).
+    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED) {
+        let text = format!("« {key} » : {status}.\n{}", kept.as_deref().unwrap_or(&summary));
+        crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, crate::agent_roster::ALFRED, &text);
+    }
     if !artifacts.is_empty() && kept.is_none() {
         message.push_str(&format!("\n\nLivrables (dans {cwd}) : {}", artifacts.join(", ")));
     }

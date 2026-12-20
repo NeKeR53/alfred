@@ -458,11 +458,20 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     if previous.is_none() && agent_dir(&space, &definition.id).join(FILE).exists() {
         return Err(AppError::new(format!("Un agent « {} » existe déjà.", definition.id)));
     }
+    // Dossiers de la fiche (AP-16), propres au poste : vérifiés avant d’écrire quoi que ce soit. Absents : inchangés
+    // (la rubrique n’a pas pu les lire).
+    let folders = match opt_arg::<Vec<crate::agent_folders::Wanted>>(args, "folders")? {
+        Some(wanted) => Some(crate::agent_folders::checked_all(state, &wanted)?),
+        None => None,
+    };
     write_files(&space, &definition, &instructions)?;
     let created_by = previous.as_ref().map(|agent| agent.created_by.clone()).unwrap_or_else(|| "user".into());
     let db = lock_db(state)?;
     set_approval(&db, &space, &definition.id, Some(&fingerprint(&definition, &instructions)), &created_by)?;
     drop(db);
+    if let Some(folders) = folders {
+        crate::agent_folders::replace(state, &definition.id, &folders)?;
+    }
     state.emit(CHANGED, Value::Null);
     Ok(json!({ "id": definition.id }))
 }
@@ -543,6 +552,7 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     let db = lock_db(state)?;
     db.execute("DELETE FROM agent_roster WHERE space = ?1 AND id = ?2", params![space_key(&space), id])?;
     drop(db);
+    crate::agent_folders::forget_agent(state, id)?;
     state.emit(CHANGED, Value::Null);
     Ok(json!({ "id": id }))
 }
@@ -587,8 +597,16 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     let space = state.space()?;
     let definition = &found.definition;
     let autonomy = if definition.without_asking.iter().any(|item| item == "espace") { "workspace" } else { "ask" };
+    let mut instructions = instructions_for(&space, &found);
+    if !found.built_in {
+        // Dossiers accordés (AP-16), propres au poste : lus dans la base d’Alfred, pas dans la fiche.
+        for line in crate::agent_folders::instruction_lines(state, &definition.id) {
+            instructions.push('\n');
+            instructions.push_str(&line);
+        }
+    }
     Ok(json!({
-        "instructions": instructions_for(&space, &found),
+        "instructions": instructions,
         "provider": definition.provider,
         "model": definition.model,
         "effort": definition.effort,
@@ -602,6 +620,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         format!("Ton carnet privé, que toi seul lis : `alfred notebook_read` (sans chemin : la liste de tes notes), `alfred notebook_write --path <note.md> \"…\"`. Garde-y ce qui sert ton métier, un sujet par note ; il est rangé dans {}.", notebook_dir(space, agent).display()),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
+        "Un travail qui relève d’un autre agent ne s’ordonne pas : `alfred request_mission --agent <id> --mission \"…\" --reason \"…\"` le demande à Alfred, qui le confie ou le soumet à l’utilisateur. Sa décision arrive plus tard, comme un message.".into(),
     ];
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());
@@ -774,6 +793,35 @@ fn pair_count(db: &Connection, a: &str, b: &str, since: i64) -> AppResult<i64> {
     )?)
 }
 
+/// Plafond atteint entre `a` et `b` (AP-8) : demandes de mission comprises (AP-16).
+pub(crate) fn lateral_capped(space: &Space, a: &str, b: &str) -> AppResult<bool> {
+    let db = lateral_db(space)?;
+    Ok(pair_count(&db, a, b, now_ms() - LATERAL_WINDOW_MS)? >= LATERAL_LIMIT)
+}
+
+/// Met un message dans la file des échanges, que la coquille dépose (`claim_lateral`). `kind` : `question`,
+/// `information`, ou `mission` (demande de mission pour Alfred, `agent_missions.rs`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn queue_lateral(
+    state: &AppState,
+    id: &str,
+    from: &str,
+    from_conversation: &str,
+    to: &str,
+    kind: &str,
+    text: &str,
+    reply_to: Option<&str>,
+) -> AppResult<()> {
+    let space = state.space()?;
+    lateral_db(&space)?.execute(
+        "INSERT INTO _alfred_agent_lateral (id, from_agent, from_conversation, to_agent, kind, text, reply_to, created_at, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')",
+        params![id, from, from_conversation, to, kind, text, reply_to, now_ms()],
+    )?;
+    state.emit(LATERAL_EVENT, json!({ "id": id }));
+    Ok(())
+}
+
 /// Garde un message entre agents, sous le plafond de la paire. `kind` : `question` ou `information`.
 fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
@@ -821,6 +869,13 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     )?;
     let summary = crate::i18n::fr(format!("{} → {} : {kind}", from, to));
     crate::functions::journal(state, "agent", &format!("agent:{from}"), true, None, &summary, None);
+    // Ligne repliée dans le fil d’Alfred (AP-16) : elle ne le réveille pas.
+    let trace = match (kind, &reply_to) {
+        ("question", _) => crate::agent_traces::Kind::Question,
+        (_, Some(_)) => crate::agent_traces::Kind::Answer,
+        _ => crate::agent_traces::Kind::Information,
+    };
+    crate::agent_traces::record(state, trace, &from, &to, &text);
     state.emit(LATERAL_EVENT, json!({ "id": id }));
     Ok(json!({
         "id": id,
@@ -854,6 +909,8 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
     let mut claimed = Vec::new();
     for (id, from, to, kind, text, reply_to) in pending {
         db.execute("UPDATE _alfred_agent_lateral SET status = 'delivered' WHERE id = ?1", [&id])?;
+        // Demande de mission (AP-16) : elle va à Alfred, qui décide, dans son fil.
+        let to = if kind == "mission" { ALFRED.to_string() } else { to };
         let origin: Option<String> = match &reply_to {
             Some(question) => db
                 .query_row("SELECT from_conversation FROM _alfred_agent_lateral WHERE id = ?1", [question], |row| row.get(0))
@@ -864,6 +921,7 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
             .query_row("SELECT conversation FROM _alfred_agent_exchanges WHERE agent = ?1 AND peer = ?2", params![to, from], |row| row.get(0))
             .optional()?;
         let message = match (kind.as_str(), &reply_to) {
+            ("mission", _) => crate::agent_missions::message_for_alfred(state, &id).unwrap_or(text),
             ("question", _) => format!(
                 "[Question de {} ({from})] {text}\n\nRéponds brièvement par `alfred tell_agent --agent {from} --reply-to {id} \"…\"`, sans engager de travail hors de ta mission.",
                 name(&from)
@@ -1003,7 +1061,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
 }
 
 /// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation.
-fn send_to_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     if agent_of(state, conversation) != ALFRED {
         return Err(AppError::new("Seul Alfred confie des missions ; entre agents, `ask_agent` et `tell_agent`."));
     }

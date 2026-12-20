@@ -64,8 +64,26 @@ export const roster = {
     triggersLoading: "Lettura delle automazioni…",
     triggersNone: "Nessuna automazione avvia una conversazione con l’agente.",
     triggersFailed: (reason: string) => `Impossibile leggere le automazioni: ${reason}`,
+    folders: "Cartelle",
+    foldersOf: (name: string) => `Cartelle di ${name}`,
+    foldersDescription:
+      "Cartelle del computer che legge oltre al suo spazio, conservate su questo computer (mai nello spazio). Una modifica vale dalla sua prossima sessione.",
+    foldersLoading: "Lettura delle cartelle…",
+    foldersFailed: (reason: string) => `Impossibile leggere le cartelle: ${reason}. Restano come sono.`,
+    foldersNone: "Nessuna cartella: legge solo il suo spazio.",
+    addFolder: "Aggiungi una cartella",
+    pickFolder: "Cartella da dare all’agente",
+    readOnly: "Sola lettura",
+    readWrite: "Lettura e scrittura",
+    allowWrite: (label: string) => `Consenti la scrittura in ${label}`,
+    removeFolder: (label: string) => `Rimuovi ${label}`,
+    foldersLimitCodex:
+      "Su Windows, Codex impone le cartelle solo con «Scrivere nella sua cartella di lavoro». Senza questa casella, solo le istruzioni limitano i suoi comandi.",
     save: "Salva",
     cancel: "Annulla",
     saved: (name: string) => `${name} è stato salvato`,
+  },
+  traces: {
+    label: "Scambi tra agenti",
   },
 };

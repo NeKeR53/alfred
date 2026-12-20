@@ -1105,6 +1105,9 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
+        // Demande de mission et dossiers accordés (AP-16).
+        list.extend(crate::agent_missions::tools(state, conversation));
+        list.extend(crate::agent_folders::tools(state, conversation));
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
@@ -1606,7 +1609,17 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
             return Err(refused);
         }
+        // Un agent à fiche ne lit par les outils du cœur que ses dossiers (AP-16).
+        if let Some(refused) = crate::agent_folders::confine(state, conversation, name, args) {
+            return Err(refused);
+        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
+            return result;
+        }
+        if let Some(result) = crate::agent_missions::call(state, conversation, name, args).await {
+            return result;
+        }
+        if let Some(result) = crate::agent_folders::call(state, conversation, name, args).await {
             return result;
         }
         if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {

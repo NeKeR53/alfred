@@ -636,7 +636,7 @@ fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crat
 /// Conversation d’un agent à fiche (AP-6) : seuls ses skills permis, imposés par le harnais comme pour une page
 /// (`page_skills_only`) ; leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande,
 /// les autres dossiers de skills sont refusés. Relue à chaque session : un skill retiré vaut dès la suivante.
-fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
+pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     if options.one_shot || options.page_skills_only {
         return;
     }

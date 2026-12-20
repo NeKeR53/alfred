@@ -894,8 +894,12 @@ fn toml_string(text: &str) -> String {
 /// le disque, écriture dans ses dossiers (et `/tmp` en mode demandé), pas de réseau. `None` quand il n’y a rien à
 /// refuser, pour un appel unique, ou quand l’autonomie donne un accès complet (« Autonomie totale », et le mode demandé
 /// sous Windows) : rien n’y borne alors les commandes, seules les consignes le font.
-fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
-    if options.one_shot || options.denied_dirs.is_empty() {
+///
+/// Dossiers accordés par la fiche (AP-16) : `write` pour ceux en lecture et écriture (sauf en « Accord à chaque
+/// action », où toute écriture demande), `read` pour ceux en lecture seule, après les dossiers de travail, pour qu’un
+/// dossier en lecture seule le reste même sous un dossier où l’agent écrit.
+pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
+    if options.one_shot || (options.denied_dirs.is_empty() && options.agent_folders.is_empty()) {
         return None;
     }
     let writable: Vec<String> = match options.autonomy {
@@ -910,8 +914,18 @@ fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
         }
         Autonomy::Strict => Vec::new(),
     };
+    let strict = options.autonomy == Autonomy::Strict;
+    let folder = |writable: bool| {
+        options
+            .agent_folders
+            .iter()
+            .filter(move |folder| folder.writable == writable && (!writable || !strict))
+            .map(|folder| folder.path.to_string_lossy().to_string())
+    };
     let entries: Vec<String> = std::iter::once(format!("{}=\"read\"", toml_string(":root")))
         .chain(writable.iter().map(|dir| format!("{}=\"write\"", toml_string(dir))))
+        .chain(folder(true).map(|dir| format!("{}=\"write\"", toml_string(&dir))))
+        .chain(folder(false).map(|dir| format!("{}=\"read\"", toml_string(&dir))))
         .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
         .collect();
     Some(

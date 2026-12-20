@@ -158,8 +158,9 @@ pub(crate) fn slug(label: &str) -> String {
 }
 
 /// Un dossier qui ne peut pas être accordé : la racine d’un disque, le dossier personnel lui-même, l’espace de
-/// travail (le code des modules) ou les données d’Alfred (accords, coffre), ce qui les contient ou s’y trouve.
-fn refuse_reserved(state: &AppState, canonical: &Path) -> AppResult<()> {
+/// travail (le code des modules) ou les données d’Alfred (accords, coffre), ce qui les contient ou s’y trouve. Sert aussi
+/// aux dossiers des agents à fiche (`agent_folders.rs`) : `agent` change le message.
+pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -> AppResult<()> {
     if canonical.parent().is_none() {
         return Err(AppError::new("La racine d’un disque ne peut pas être accordée : choisissez un dossier précis."));
     }
@@ -174,10 +175,12 @@ fn refuse_reserved(state: &AppState, canonical: &Path) -> AppResult<()> {
     for (what, path) in reserved {
         let Ok(path) = path.canonicalize() else { continue };
         if canonical.starts_with(&path) || path.starts_with(canonical) {
-            return Err(AppError::new(format!(
-                "« {} » contient {what} ou s’y trouve : Alfred ne l’accorde pas à un module.",
-                plain(canonical).display()
-            )));
+            let shown = plain(canonical).display().to_string();
+            return Err(AppError::new(if agent {
+                format!("« {shown} » contient {what} ou s’y trouve : Alfred ne l’accorde pas à un agent.")
+            } else {
+                format!("« {shown} » contient {what} ou s’y trouve : Alfred ne l’accorde pas à un module.")
+            }));
         }
     }
     Ok(())
@@ -197,7 +200,7 @@ pub fn grant(state: &AppState, module: &str, path: &Path, label: Option<&str>, b
     if !canonical.is_dir() {
         return Err(AppError::new(format!("« {} » n’est pas un dossier.", path.display())));
     }
-    refuse_reserved(state, &canonical)?;
+    refuse_reserved(state, &canonical, false)?;
     let shown = plain(&canonical);
     let space = state.space()?;
     let _lock = store_lock().lock().map_err(|_| AppError::new("Les dossiers sont indisponibles."))?;

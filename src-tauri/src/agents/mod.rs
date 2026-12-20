@@ -18,6 +18,8 @@ pub mod window;
 #[cfg(test)]
 mod tests_codex;
 #[cfg(test)]
+mod tests_dossiers;
+#[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]
 mod tests_opencode;

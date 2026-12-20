@@ -16,6 +16,8 @@ import {
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
+import { ALFRED_AGENT } from "../roster/store";
+import { useAlfredTraces } from "../roster/traces";
 import { Composer } from "./Composer";
 import { GitSummaryPill, type useWorkspaceGit } from "./ConversationList";
 import { PROVIDER_LABEL } from "./harness";
@@ -90,6 +92,10 @@ export function AgentChat({
   const saveError = useAgents((state) => state.saveError);
   const retrySave = useAgents((state) => state.retrySave);
   const [dragging, setDragging] = useState(false);
+  // Le fil d’Alfred montre, entre ses tours, les échanges entre agents (AP-16) ; ils ne le réveillent pas.
+  const traces = useAlfredTraces(
+    Boolean(conversation?.thread) && (conversation?.agent ?? ALFRED_AGENT) === ALFRED_AGENT,
+  );
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
@@ -177,10 +183,11 @@ export function AgentChat({
           </Alert>
         }
       />
-    ) : conversation?.turns.length ? (
+    ) : conversation && (conversation.turns.length || traces.length) ? (
       <Transcript
         conversation={conversation}
         runtime={runtime}
+        traces={traces}
         context={{
           modelLabel: modelChoiceLabel(
             { provider: conversation.provider, model: conversation.model, effort: conversation.effort },

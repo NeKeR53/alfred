@@ -226,7 +226,8 @@ Alfred confie une mission à un agent ; l’agent rend compte plus tard, comme u
 questions et des informations, jamais d’ordres, avec un plafond de messages par paire. Chaque niveau pilote seulement
 celui du dessous.
 
-Raison : repris d’Argos (D13, D40), qui l’a éprouvé.
+Raison : repris d’Argos (D13, D40), qui l’a éprouvé. *Complété par AP-16 : un agent demande une mission à Alfred
+(`request_mission`), qui la confie, la refuse ou la pose à l’utilisateur.*
 
 ### AP-9. Mémoire : commune, plus un carnet par agent
 
@@ -758,7 +759,7 @@ et les agents d’accord.
 **Limites (AP-14).**
 
 - `read_document` et `transcribe_audio` lisent tout chemin absolu, hors du bac à sable du harnais, comme
-  `look_at_image`.
+  `look_at_image`. *Fermé par AP-16 pour les agents à fiche.*
 - L’accord d’écoute vit en mémoire : il se perd au redémarrage. Alfred et Builder le demandent à chaque nouvelle
   conversation, même en Autonomie totale.
 - `notify` échoue si aucune fenêtre principale ne répond en 10 s.
@@ -850,6 +851,96 @@ dans Chrome : capture du menu, icônes et libellés alignés. Budgets de rendu :
 archivé laisse la place à un autre, adopté ou neuf. Un cœur qui ne répond plus du tout retient le message, comme tout
 envoi (photo de l’espace). Non vérifié : la vraie application, Windows, un vrai harnais qui appelle `fresh_start`.
 
+### AP-16. Missions demandées, traces des échanges, dossiers par agent
+
+Décision du 2026-12-20 (délégation : tranché sans question, selon la recommandation).
+
+**Demander une mission (`request_mission`).** Un agent à fiche ne donne pas d’ordre à un autre (AP-8). S’il pense
+qu’un autre agent doit agir, il le demande à Alfred : agent visé, mission (4 000 caractères), raison (1 000). Refusé
+d’emblée : Alfred lui-même, soi-même, un agent inconnu ou en attente de validation, et une paire qui a passé son
+plafond (le même que les échanges : 20 messages par paire en 10 min). La demande s’enregistre
+(`_alfred_agent_missions`, base de l’espace) et arrive dans le fil d’Alfred comme un message, avec la mission de
+l’agent visé et ce qu’il fait sans demander. Alfred décide seul par `decide_mission` :
+
+- `confier` : la mission est dans la mission de l’agent visé et ne demande aucune action extérieure sans accord ;
+  elle part par `send_to_agent`, et le demandeur l’apprend ;
+- `demander` : un doute ; la carte « Je confie cette mission à Compta ? » s’affiche dans la conversation et dans la
+  pastille (`consents::ask`), et le cœur applique la réponse (accord : confiée ; refus : refusée ; pas de réponse :
+  la demande reste en attente) ;
+- `refuser` : hors des règles, avec une raison, que le demandeur reçoit.
+
+Raison : Alfred garde la main sur qui fait quoi (AP-8, « chaque niveau pilote celui du dessous ») sans que
+l’utilisateur arbitre chaque demande ; le doute passe par la carte d’accord déjà connue.
+
+**Traces des échanges.** Chaque question, information et réponse entre agents (`ask_agent`, `tell_agent`), chaque
+demande de mission et chaque compte rendu de mission (`delegation::report`) laisse une ligne dans le fil d’Alfred
+(`_alfred_agent_traces`, 500 gardées, événement `roster:trace`). La ligne est repliée (`AgentMessage` de socle-ui :
+« Veille → Compta · Question · 10:05 ») ; le texte se lit au dépli. Une trace n’est pas un message de la conversation :
+elle ne lance aucun tour d’Alfred, elle s’affiche entre ses tours, à son heure. Seul le fil d’Alfred les lit
+(`roster.traces`, 100 dernières).
+
+**Dossiers par agent.** La fiche d’un agent a une rubrique « Dossiers » : des dossiers du poste, choisis par le
+sélecteur du système, chacun en lecture seule (par défaut) ou en lecture et écriture. Ils vivent dans la base
+d’Alfred, sur ce poste (`agent_folders`, comme `folders.rs`), jamais dans l’espace : un chemin d’un poste ne vaut pas
+sur un autre. Enregistrer la fiche vaut accord (`roster.save`, champ `folders` ; absent, rien ne change). Chaque
+harnais les impose à la session suivante :
+
+| Harnais | Lecture | Lecture seule imposée | Lecture et écriture |
+|---|---|---|---|
+| Claude Code | `--add-dir` | `--disallowedTools Edit(//…/**)` (vaut pour Write) ; bac à sable `denyWrite` | bac à sable `allowWrite` (mode « Écrire dans son dossier ») |
+| Codex | profil `alfred_skills` : `read` | `read` dans le profil, après les dossiers de travail | `write` (sauf « Accord à chaque action ») |
+| OpenCode | `external_directory` permis | `edit` refusé (vaut pour write) ; clôture Seatbelt, bubblewrap ou AppContainer sans écriture | `edit` permis ; écriture dans la clôture |
+
+L’agent peut aussi demander un dossier : `request_folder` (chemin, `write` facultatif) affiche « J’ai besoin de lire
+Documents/Factures. J’y accède ? » dans la conversation et dans la pastille. Accord : le dossier s’ajoute à la fiche
+(en lecture seule sauf demande d’écriture), pour la session suivante. Un dossier qui ne peut pas être donné reçoit un
+message clair : chemin relatif ou absent, fichier, dossier réservé (dossier personnel entier, données d’Alfred,
+dossiers de l’espace), dossier d’un autre propriétaire, illisible, ou lecteur réseau sous Windows (le bac à sable ne l’atteint pas). Alfred et
+Builder ne changent pas : ni rubrique, ni `request_folder`.
+
+**Outils du cœur bornés.** `read_document`, `transcribe_audio` et `look_at_image` lisaient tout chemin absolu
+(limite d’AP-14). Pour un agent à fiche, ils ne lisent plus que son dossier de travail, l’espace, le dossier
+d’échange de la conversation et ses dossiers accordés (chemins résolus, liens compris). Ailleurs : « Ce fichier est
+hors de tes dossiers… demande-le par `alfred request_folder` ». Alfred et Builder ne changent pas.
+
+**Chemin de chargement.** La fiche s’affiche sans attendre ; les dossiers d’un agent existant se lisent à part
+(`roster.folders.list`), car un dossier sur un partage lent ne doit retenir que cette rubrique. Tant qu’ils ne sont
+pas lus, « Ajouter un dossier » est désactivé et l’enregistrement ne les envoie pas : le cœur les garde. Une panne se
+dit sous la rubrique, jamais comme une liste vide. Le fil d’Alfred s’affiche sans attendre les traces ; elles arrivent
+par le store partagé (`createDomainStore`), relues à chaque `roster:trace` ; une panne garde les dernières lues. Côté
+cœur, les vérifications de dossier (disque, partage réseau) passent hors du fil principal (`blocking::run`,
+`vault::blocking`).
+
+**Vérifié.** Rust : `request_mission` refusé d’emblée (Alfred, soi-même, inconnu, plafond), confié dans les règles,
+refusé avec sa raison, posé à l’utilisateur (accord, refus, pas de réponse) ; trace de chaque échange sans tour
+d’Alfred ; `request_folder` (accord en lecture seule, déjà accordé, refus, pas de réponse, réservé à une fiche) ;
+dossiers refusés avec leur raison ; outils du cœur bornés (dossier accordé lu, fichier hors des dossiers refusé, lien
+qui sort refusé, Alfred libre) ; règles par harnais en lecture seule et en lecture et écriture (arguments et réglages
+de Claude, profil Codex dont « Accord à chaque action » et Windows en mode demandé, règles et profil Seatbelt
+d’OpenCode, retrait à la session suivante, rien pour Alfred). Vitest : rubrique Dossiers avec un service qui ne répond
+jamais (fiche enregistrée sans `folders`), panne dite, ajout par le sélecteur en lecture seule puis écriture, retrait,
+liste lue non renvoyée, limite Codex ; traces rangées entre les tours, repliées, sans tour ni envoi, lues seulement
+pour le fil d’Alfred et relues à chaque trace ; catalogue des capacités ; budgets de rendu inchangés (une première
+lecture vide des traces ne redessine pas le fil). Essai dans Chrome AI avec le faux cœur : traces repliées entre les
+tours du fil d’Alfred, dépliées au clic, absentes du fil de Compta ; fiche de Compta avec ses deux dossiers, écriture
+basculée, dossier retiré, enregistrement reçu par le cœur ; service muet : fiche affichée en 108 ms, « Lecture des
+dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
+
+**Limites (AP-16).**
+
+- Claude : hors du mode « Écrire dans son dossier de travail », pas de bac à sable ; la lecture seule tient par
+  `--disallowedTools`, qui ne borne pas une commande du terminal (seules les demandes d’accord la bornent).
+- Codex : pas de profil sous Windows en mode demandé, ni en Autonomie totale ; seules les consignes bornent alors ses
+  commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
+- OpenCode : la clôture Windows (AppContainer) suit l’essai d’AP-6 ; non vérifiée ici.
+- Un dossier accordé vaut à la session suivante, pas dans la session en cours.
+- Lecteur réseau refusé à tous les agents sous Windows, même hors bac à sable. Le refus « autre propriétaire » est
+  vérifié sous macOS et Linux seulement.
+- Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
+- Les traces sont gardées par espace (500) ; le fil n’en montre que les 100 dernières.
+- Non vérifié : la vraie application, Windows, un vrai harnais (Claude, Codex, OpenCode) qui reçoit ses dossiers, un
+  vrai Alfred qui décide une mission.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -862,6 +953,7 @@ envoi (photo de l’espace). Non vérifié : la vraie application, Windows, un v
 8. AP-13 : Alfred répond en réunion.
 9. AP-15 : section Agents du menu, un fil par agent, sessions derrière le fil.
 10. AP-14 : les capacités d’Alfred servent aussi aux agents.
+11. AP-16 : missions demandées à Alfred, traces des échanges, dossiers par agent.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

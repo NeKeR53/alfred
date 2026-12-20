@@ -17,8 +17,9 @@ use crate::agent_roster::{ALFRED, BUILDER};
 use crate::space::Space;
 use crate::state::AppState;
 
-/// Dossier accordé à un agent : lecture seule ou lecture-écriture. La liste de la fiche (AP-16) en donnera ; les
-/// harnais la traduisent (OpenCode : `agents::opencode::enclosure::folder_rules` et le bac à sable).
+/// Dossier accordé à un agent : lecture seule ou lecture-écriture. La liste vient de la fiche (AP-16, `agent_folders.rs`) ;
+/// chaque harnais la traduit (Claude : `--add-dir` et refus d’`Edit` ; Codex : profil de permissions ; OpenCode :
+/// `agents::opencode::enclosure::folder_rules` et le bac à sable).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct AgentFolder {
     pub path: PathBuf,
@@ -38,7 +39,7 @@ pub struct SkillFence {
     pub scripts: Vec<String>,
     /// Modules des skills permis qui en ont un : leurs CLI déclarées passent sans demande.
     pub modules: Vec<String>,
-    /// Dossiers accordés par la fiche (AP-16) : vide tant que la fiche n’en a pas.
+    /// Dossiers accordés par la fiche (AP-16, `agent_folders.rs`) qui existent encore.
     pub folders: Vec<AgentFolder>,
 }
 
@@ -107,7 +108,8 @@ pub fn skill_fence(state: &AppState, conversation: &str) -> Option<SkillFence> {
     }
     let found = crate::agent_roster::usable(state, &agent).ok()?;
     let space = state.space().ok()?;
-    Some(SkillFence { agent, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
+    let folders = crate::agent_folders::fence_folders(state, &agent);
+    Some(SkillFence { agent, folders, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, type ReactNode, startTransition, useEffect, useState } from "react";
+import { Fragment, memo, type ReactNode, startTransition, useEffect, useState } from "react";
 import {
   Alert,
   AttachmentChip,
@@ -24,6 +24,8 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { TraceLine } from "../roster/TraceLine";
+import { type AgentTrace, placeTraces } from "../roster/traces";
 import { Activities, type Activity, hasActivityOutput } from "./Activities";
 import { restoreMessageDraft } from "./Composer";
 import { followViewLink } from "./conversationViews";
@@ -725,11 +727,14 @@ export function Transcript({
   conversation,
   runtime,
   context,
+  traces,
 }: {
   conversation: Conversation;
   runtime: ConversationRuntime;
   /** Ligne de contexte en tête du relevé (« Depuis {origine} · {date} »), le modèle en infobulle. */
   context?: { modelLabel?: string };
+  /** Traces des échanges entre agents, rangées entre les tours par l’heure (fil d’Alfred, AP-16). */
+  traces?: readonly AgentTrace[];
 }) {
   const t = useT();
   const retry = useAgents((state) => state.retry);
@@ -753,6 +758,7 @@ export function Transcript({
     return () => cancelAnimationFrame(frame);
   }, [hidden, conversationId]);
   const visibleTurns = hidden ? turns.slice(hidden) : turns;
+  const placed = traces?.length ? placeTraces(turns, traces) : undefined;
 
   const lastTurn = turns.at(-1);
 
@@ -788,23 +794,30 @@ export function Transcript({
         <ConversationResourcesContext.Provider value={resources}>
           {/* Toutes les images du fil forment une seule suite : ← → passent d’un message à l’autre (D-614). */}
           <ImageViewerScope>
+            {/* Les traces d’avant le premier tour attendent que les tours plus anciens soient affichés. */}
+            {hidden ? null : placed?.before.map((trace) => <TraceLine key={trace.id} trace={trace} />)}
             {visibleTurns.map((turn, index) => {
               const last = index === visibleTurns.length - 1;
+              const after = placed?.after.get(turn.id);
               return (
-                <TurnView
-                  key={turn.id}
-                  conversationId={conversationId}
-                  cwd={cwd}
-                  turn={turn}
-                  last={last}
-                  working={last ? working : undefined}
-                  onQuote={onQuote}
-                  onOpenFile={onOpenFile}
-                  onRetry={onRetry}
-                  resend={resend}
-                  fork={fork}
-                  changes={summaries.get(turn.id)}
-                />
+                <Fragment key={turn.id}>
+                  <TurnView
+                    conversationId={conversationId}
+                    cwd={cwd}
+                    turn={turn}
+                    last={last}
+                    working={last ? working : undefined}
+                    onQuote={onQuote}
+                    onOpenFile={onOpenFile}
+                    onRetry={onRetry}
+                    resend={resend}
+                    fork={fork}
+                    changes={summaries.get(turn.id)}
+                  />
+                  {after?.map((trace) => (
+                    <TraceLine key={trace.id} trace={trace} />
+                  ))}
+                </Fragment>
               );
             })}
             {runtime.queued

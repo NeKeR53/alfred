@@ -1,0 +1,107 @@
+//! Dossiers accordés par la fiche d’un agent (AP-16) : du réglage gardé dans la base d’Alfred jusqu’aux règles de
+//! chaque harnais (Claude Code, Codex, OpenCode), lecture seule et lecture-écriture.
+
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use super::claude::{claude_arguments, claude_options};
+use super::codex::fence_profile;
+use super::opencode::enclosure::{folder_rules, Enclosure, Runtime};
+use super::session::{apply_agent_fence, Autonomy, StartOptions};
+use crate::agent_skill_fence::AgentFolder;
+use crate::clients::testing::test_state;
+
+/// Une fiche avec deux dossiers (Factures en lecture seule, Rapports en lecture et écriture), rattachée à `c-veille`.
+fn agent_with_folders() -> (std::sync::Arc<crate::state::AppState>, tempfile::TempDir, PathBuf, PathBuf) {
+    let (state, dir) = test_state();
+    let factures = dir.path().join("Factures");
+    let rapports = dir.path().join("Rapports");
+    std::fs::create_dir_all(&factures).unwrap();
+    std::fs::create_dir_all(&rapports).unwrap();
+    let saved = crate::agent_roster::save_by_user(
+        &state,
+        &json!({
+            "name": "Veille", "mission": "Suit les relances clients.",
+            "folders": [{ "path": factures, "writable": false }, { "path": rapports, "writable": true }],
+        }),
+    )
+    .unwrap();
+    crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
+    (state, dir, factures.canonicalize().unwrap(), rapports.canonicalize().unwrap())
+}
+
+fn text(path: &std::path::Path) -> String {
+    path.to_string_lossy().to_string()
+}
+
+/// La clôture de la session porte les dossiers de la fiche, chacun à son niveau ; chaque harnais les impose.
+#[test]
+fn the_folders_of_a_card_reach_each_harness_with_their_level() {
+    let (state, dir, factures, rapports) = agent_with_folders();
+    let space = state.space().unwrap();
+    let mut options = StartOptions {
+        cwd: text(&space.root),
+        conversation: Some("c-veille".into()),
+        autonomy: Autonomy::Workspace,
+        ..StartOptions::default()
+    };
+    apply_agent_fence(&state, &mut options);
+    let mut folders = options.agent_folders.clone();
+    folders.sort();
+    assert_eq!(
+        folders,
+        vec![AgentFolder { path: factures.clone(), writable: false }, AgentFolder { path: rapports.clone(), writable: true }]
+    );
+    let (factures_text, rapports_text) = (text(&factures), text(&rapports));
+
+    // Claude Code : les deux dossiers ouverts ; Factures lu sans demande, `Edit` refusé, `denyWrite` du bac à sable ;
+    // Rapports lu et écrit sans demande, `allowWrite`.
+    let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap();
+    let flags = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
+    let added = flags("--add-dir");
+    assert!(added.contains(&factures_text) && added.contains(&rapports_text), "{added:?}");
+    let rule = |path: &str| format!("//{}/**", path.trim_start_matches('/'));
+    let (allowed, denied) = (flags("--allowedTools"), flags("--disallowedTools"));
+    assert!(allowed.contains(&format!("Read({})", rule(&factures_text))), "{allowed:?}");
+    assert!(denied.contains(&format!("Edit({})", rule(&factures_text))), "{denied:?}");
+    assert!(!allowed.contains(&format!("Edit({})", rule(&factures_text))), "{allowed:?}");
+    assert!(allowed.contains(&format!("Edit({})", rule(&rapports_text))), "{allowed:?}");
+    assert!(!denied.iter().any(|value| value.contains(&rapports_text)), "{denied:?}");
+    let settings: Value = serde_json::from_str(&flags("--settings")[0]).unwrap();
+    assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], json!([factures_text]));
+    assert_eq!(settings["sandbox"]["filesystem"]["allowWrite"], json!([rapports_text]));
+
+    // Codex : profil de permissions, Rapports en écriture, Factures en lecture, après les dossiers de travail.
+    let profile = fence_profile(&options, false).expect("un profil pour un agent avec des dossiers").join(" ");
+    assert!(profile.contains(&format!("\"{rapports_text}\"=\"write\"")), "{profile}");
+    assert!(profile.contains(&format!("\"{factures_text}\"=\"read\"")), "{profile}");
+    assert!(profile.find(&format!("\"{factures_text}\"=\"read\"")) > profile.find(&format!("\"{}\"=\"write\"", options.cwd)), "{profile}");
+    // « Accord à chaque action » : aucune écriture sans demande, Rapports compris.
+    let strict = fence_profile(&StartOptions { autonomy: Autonomy::Strict, ..options.clone() }, false).unwrap().join(" ");
+    assert!(!strict.contains(&format!("\"{rapports_text}\"=\"write\"")), "{strict}");
+    // Codex sous Windows en mode Demander : pas de profil (limite dite dans la fiche).
+    assert!(fence_profile(&StartOptions { autonomy: Autonomy::Ask, ..options.clone() }, true).is_none());
+
+    // OpenCode : `external_directory` permis pour les deux, `edit` refusé pour Factures, permis pour Rapports ; le bac à
+    // sable du serveur refuse l’écriture dans Factures.
+    let rules = folder_rules(&options.agent_folders, std::path::Path::new(&options.cwd));
+    let has = |action: &str, path: &str, effect: &str| {
+        rules.iter().any(|rule| rule["action"] == action && rule["resource"].as_str().is_some_and(|resource| resource.starts_with(path)) && rule["effect"] == effect)
+    };
+    assert!(has("external_directory", &factures_text, "allow") && has("external_directory", &rapports_text, "allow"), "{rules:?}");
+    assert!(has("edit", &factures_text, "deny") && has("edit", &rapports_text, "allow"), "{rules:?}");
+    let enclosure = Enclosure { agent: "veille".into(), cwd: space.root.clone(), folders: options.agent_folders.clone(), denied: Vec::new() }.normalized();
+    let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
+    assert!(profile.contains(&format!("(deny file-write* (subpath \"{factures_text}\"))")), "{profile}");
+    assert!(profile.contains(&format!("(subpath \"{rapports_text}\")")), "{profile}");
+
+    // Un dossier retiré de la fiche ne vaut plus dès la session suivante ; Alfred n’a jamais de dossiers accordés.
+    crate::agent_folders::replace(&state, "veille", &[(rapports.clone(), true)]).unwrap();
+    let mut next = StartOptions { cwd: text(&space.root), conversation: Some("c-veille".into()), ..StartOptions::default() };
+    apply_agent_fence(&state, &mut next);
+    assert_eq!(next.agent_folders, vec![AgentFolder { path: rapports, writable: true }]);
+    let mut alfred = StartOptions { cwd: text(&space.root), conversation: Some("c-alfred".into()), ..StartOptions::default() };
+    apply_agent_fence(&state, &mut alfred);
+    assert!(alfred.agent_folders.is_empty() && alfred.denied_dirs.is_empty());
+}

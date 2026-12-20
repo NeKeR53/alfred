@@ -64,8 +64,26 @@ export const roster = {
     triggersLoading: "Automatisierungen werden gelesen…",
     triggersNone: "Keine Automatisierung startet eine Unterhaltung mit dem Agenten.",
     triggersFailed: (reason: string) => `Die Automatisierungen konnten nicht gelesen werden: ${reason}`,
+    folders: "Ordner",
+    foldersOf: (name: string) => `Ordner von ${name}`,
+    foldersDescription:
+      "Ordner auf diesem Computer, die es neben seinem Arbeitsbereich liest, auf diesem Computer gespeichert (nie im Arbeitsbereich). Eine Änderung gilt ab seiner nächsten Sitzung.",
+    foldersLoading: "Ordner werden gelesen…",
+    foldersFailed: (reason: string) => `Die Ordner konnten nicht gelesen werden: ${reason}. Sie bleiben, wie sie sind.`,
+    foldersNone: "Kein Ordner: Es liest nur seinen Arbeitsbereich.",
+    addFolder: "Ordner hinzufügen",
+    pickFolder: "Ordner für den Agenten",
+    readOnly: "Nur lesen",
+    readWrite: "Lesen und schreiben",
+    allowWrite: (label: string) => `Schreiben in ${label} erlauben`,
+    removeFolder: (label: string) => `${label} entfernen`,
+    foldersLimitCodex:
+      "Unter Windows setzt Codex die Ordner nur mit „In seinen Arbeitsordner schreiben“ durch. Ohne dieses Kästchen begrenzen nur die Anweisungen seine Befehle.",
     save: "Speichern",
     cancel: "Abbrechen",
     saved: (name: string) => `${name} wurde gespeichert`,
+  },
+  traces: {
+    label: "Austausch zwischen Agenten",
   },
 };

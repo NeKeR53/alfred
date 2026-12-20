@@ -160,6 +160,11 @@ export class FakeBackend {
   meetingActive = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */
   lateral: Json[] = [];
+  /** Dossiers accordés par agent (AP-16, `agent_folders.rs`) ; `agentFoldersHang` laisse leur lecture sans réponse. */
+  agentFolders: Record<string, Json[]> = {};
+  agentFoldersHang = false;
+  /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
+  traces: Json[] = [];
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
   journal: Json[] = [];
   /** Photos de l’espace prises aux tours de l’agent (`space.turnStart`, `space.turnEnd`), sans commit. */
@@ -947,6 +952,19 @@ export class FakeBackend {
         memorySource: `agent:${id}`,
       };
       delete (card as Record<string, unknown>).existing;
+      // Dossiers de la fiche (AP-16) : gardés à part, comme dans la base d’Alfred ; absents, inchangés.
+      const folders = (card as Record<string, unknown>).folders as
+        | Array<{ path: string; writable?: boolean }>
+        | undefined;
+      delete (card as Record<string, unknown>).folders;
+      if (folders)
+        this.agentFolders[id] = folders.map((folder) => ({
+          path: folder.path,
+          label: folder.path.split(/[\\/]/).filter(Boolean).at(-1) ?? folder.path,
+          writable: Boolean(folder.writable),
+          grantedAt: "2026-12-20T10:00:00Z",
+          grantedBy: "user",
+        }));
       this.roster = [...this.roster.filter((agent) => (agent as { id: string }).id !== id), card as Json];
       this.emit("roster:changed", null);
       return { id };
@@ -966,6 +984,11 @@ export class FakeBackend {
     "roster.bind": () => ({ instructions: "", provider: null, model: null, effort: null, autonomy: null }),
     "roster.lateral.claim": () => this.lateral.splice(0),
     "roster.lateral.attach": () => null,
+    "roster.folders.list": (args) => {
+      if (this.agentFoldersHang) return new Promise(() => undefined);
+      return clone(this.agentFolders[String(args.agent)] ?? []);
+    },
+    "roster.traces": () => clone(this.traces),
     // Vue de la pastille (AP-2 à AP-6) : seules les questions en attente servent hors de la pastille (menu de gauche).
     "pill.state": () => {
       if (this.pillHang) return new Promise(() => undefined);
