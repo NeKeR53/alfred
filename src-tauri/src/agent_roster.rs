@@ -1030,7 +1030,8 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     let space = state.space()?;
     let definition = &found.definition;
     let autonomy = if definition.without_asking.iter().any(|item| item == "espace") { "workspace" } else { "ask" };
-    let mut instructions = instructions_for(&space, &found);
+    let delegate = crate::agents::delegation::is_delegate_conversation(state, conversation);
+    let mut instructions = instructions_for(&space, &found, delegate);
     if !found.built_in {
         // Dossiers accordés (AP-16), propres au poste : lus dans la base d’Alfred, pas dans la fiche.
         for line in crate::agent_folders::instruction_lines(state, &definition.id) {
@@ -1045,6 +1046,29 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
         "effort": definition.effort,
         "autonomy": if found.built_in { Value::Null } else { json!(autonomy) },
     }))
+}
+
+/// Rattache le délégué d’une tâche à l’agent qui la mène (AP-22), par le cœur et avant sa première session : sa fiche
+/// le borne (skills, dossiers, capacités, permissions) sans attendre la coquille. Une fiche qui ne peut pas travailler
+/// refuse le délégué, qui ne part jamais sans elle.
+pub fn bind_delegate(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
+    usable(state, agent)?;
+    lock_db(state)?.execute(
+        "INSERT INTO agent_bindings (conversation, agent) VALUES (?1, ?2)
+         ON CONFLICT (conversation) DO UPDATE SET agent = excluded.agent",
+        params![conversation, agent],
+    )?;
+    Ok(())
+}
+
+/// Ce que le délégué d’un agent à fiche apprend à la place des échanges (AP-22 à AP-24) : il ne parle à personne.
+fn delegate_lines(space: &Space, agent: &Agent) -> Vec<String> {
+    vec![
+        format!("Tu es un délégué de {} : sa conversation t’a confié une partie de sa mission. Tu as son périmètre, jamais plus.", agent.definition.name),
+        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Carnet de {} : `alfred notebook_read`, en lecture ({}). Tu n’écris ni dans l’une ni dans l’autre : ce qu’il faut retenir va dans ton rapport.", agent.definition.name, notebook_dir(space, &agent.definition.id).display()),
+        "Tu ne parles à aucun agent, tu n’en crées aucun et tu ne crées aucune automatisation. Un besoin (un dossier, un accord, le travail d’un autre agent) va dans ton rapport (`questions`) : ta coordinatrice décide.".into(),
+        "Si ton harnais lance ses propres sous-agents, ils suivent les mêmes règles.".into(),
+    ]
 }
 
 /// Ce que tout agent hors Alfred apprend de son carnet et des autres agents.
@@ -1062,7 +1086,8 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     lines
 }
 
-fn instructions_for(space: &Space, agent: &Agent) -> String {
+/// Charte d’un agent ; `delegate` : celle de son délégué, qui ne parle à personne et ne demande rien.
+fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     let definition = &agent.definition;
     if definition.id == BUILDER {
         return shared_lines(space, BUILDER).join("\n");
@@ -1089,6 +1114,8 @@ fn instructions_for(space: &Space, agent: &Agent) -> String {
     });
     lines.push(if definition.without_asking.iter().any(|item| item == "exterieur") {
         "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait.".to_string()
+    } else if delegate {
+        "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur, et un délégué ne le demande pas : prépare-le et mets-le dans ton rapport, ta coordinatrice le proposera. Une écriture chez un service attend de toute façon une carte d’accord d’Alfred.".to_string()
     } else {
         "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur : prépare-le, propose-le par `alfred ask_user` (un élément avec `show` et son `action`, « Envoyer »), puis attends la réponse « Accord : … » avant d’agir. Une écriture chez un service sans cet accord attend de toute façon une carte d’accord d’Alfred.".to_string()
     });
@@ -1099,7 +1126,12 @@ fn instructions_for(space: &Space, agent: &Agent) -> String {
     } else {
         format!("Tes capacités d’Alfred : {}. `alfred guide capacites` dit comment t’en servir ; les autres te sont refusées.", granted.join(", "))
     });
-    lines.extend(shared_lines(space, &definition.id));
+    if delegate {
+        lines.extend(delegate_lines(space, agent));
+    } else {
+        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, `alfred delegate` lance tes propres délégués (sans `agent`). Ils ont ton périmètre (skills, dossiers, capacités, accords), jamais plus, et ne parlent à aucun agent. Si ton harnais lance ses propres sous-agents (Agent, spawn_agent, sessions filles), dis-leur de n’utiliser aucune commande `alfred` qui parle à un agent ou en crée (`ask_agent`, `tell_agent`, `request_mission`, `delegate`, `propose_agent`, `create_automation`) : seul toi le fais.".into());
+        lines.extend(shared_lines(space, &definition.id));
+    }
     lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
     lines.join("\n")
 }

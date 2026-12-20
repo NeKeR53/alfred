@@ -142,6 +142,7 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 - **Il ne peut pas** : changer la structure de l’espace (pages, modules, clients, accords, automatisations), lire la base des modules, écrire ou lancer quoi que ce soit hors de son dossier. Le périmètre MCP le refuse (module `automatisation:<id>` qui ne correspond à aucun module), et le mode « espace de travail » du harnais refuse sans demander ce qui sort du dossier.
 - **Il lit aussi la mémoire et prévient** (AP-21) : `memory_search`, `memory_read` et `notify` (pour un agent à fiche, si sa fiche a la capacité `notifications`). Il n’écrit pas dans la mémoire.
 - **Il ne pose pas de question** : la consigne le lui dit. Une question ou une demande d’accord restée sans réponse finit à la durée maximale.
+- **Il peut déléguer** (AP-25) : 5 tâches au plus par passage, à des délégués qui gardent ces limites, dans un sous-dossier de son dossier. Il les attend dans son tour (`task_status --wait`) ; ceux qui travaillent encore s’arrêtent à la fin du passage.
 - **Durée maximale** : 15 minutes par défaut, de 1 à 120. Au-delà, la coquille arrête la conversation ; le passage compte comme un échec.
 - **Un passage à la fois** par automatisation (A-8) : chaque passage a sa propre conversation.
 

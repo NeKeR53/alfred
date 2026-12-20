@@ -1267,6 +1267,130 @@ recommandation.
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la consigne et pose ses questions, la vraie
   application, Windows, un vrai module mail.
 
+### AP-22. Délégués d’un agent à fiche : son périmètre, jamais plus
+
+Demande d’Alexandre (2026-12-20) : Alfred orchestre les agents à fiche. Chaque agent à fiche exécute des tâches en
+parallèle par des sous-agents, seulement dans son périmètre. Les sous-agents ne parlent pas aux autres agents.
+Décisions déléguées : tranchées sans question, selon la recommandation (AP-22 à AP-26).
+
+Ce que faisait le code : le délégué d’un agent à fiche (tâche sans `agent`) n’était rattaché à aucune fiche. Il
+tournait comme Alfred : sans clôture des skills, sans dossiers ni capacités de la fiche, et la règle AP-5 suivait
+l’autonomie de la conversation. Trou confirmé.
+
+- Le délégué d’un agent à fiche **est cet agent**. Le cœur range l’agent dans la tâche (`agent`) et rattache la
+  conversation du délégué à la fiche dès `agents.tasks.attach` (`agent_roster::bind_delegate`), sans attendre la
+  coquille. Il a donc la clôture des skills, les dossiers accordés au même niveau (lecture seule reste lecture seule,
+  par les règles de Claude, Codex et OpenCode d’AP-16), les capacités cochées (AP-14), la règle AP-5 et la permission
+  d’écoute de la fiche.
+- **Harnais et modèle** : ceux de la coordinatrice (sa session, sinon le dernier gardé). La tâche ne les choisit pas
+  (`provider`, `model` refusés) et ne vise pas de module (`module` refusé). `effort` reste permis : il ne change ni le
+  modèle ni la destination des données. Raison : la fiche ou l’utilisateur ont choisi le modèle ; un modèle secret
+  doit le rester.
+- **Modèle secret**, pour toute coordinatrice, Alfred compris : sur un modèle secret, aucun délégué sur un modèle
+  public. Refusé au lot, et vérifié encore au départ de la tâche (la coordinatrice a pu changer de modèle). Raison : ce
+  qu’elle confie peut venir d’un module secret.
+- **Autonomie** : celle de la tâche, bornée à celle de la coordinatrice (sa session ouverte, sinon sa fiche : `workspace`
+  avec « Écrire dans son dossier », sinon `ask`). Ordre : `strict` < `ask` < `workspace` < `auto`. Alfred garde la
+  règle d’avant (S11) : ses délégués sont en `workspace` hors « Autonomie totale ».
+- **Mémoire** : lecture commune (`memory_read`, `memory_search`). **Carnet** de l’agent : lecture seulement. Raison :
+  des délégués en parallèle qui écrivent les mêmes notes se gênent, et le carnet est la mémoire de l’agent, qu’il
+  tient lui-même. Ce qu’il faut retenir va dans le rapport.
+- **Charte du délégué** (`roster.bind`) : « Tu es un délégué de X », ses skills, ses capacités et ses dossiers, sans
+  les lignes d’échanges. Sans `exterieur`, un envoi chez un service se prépare dans le rapport : un délégué ne pose
+  pas de question.
+- Une fiche qui ne peut plus travailler (retirée, à valider) : le délégué ne part pas, la tâche passe en échec avec la
+  raison. Jamais de délégué sans sa fiche.
+- Le rapport du délégué d’un agent à fiche ne laisse pas de trace de mission dans le fil d’Alfred (AP-16) : seule une
+  mission confiée par Alfred en laisse une.
+
+### AP-23. Seul Alfred confie une tâche à un autre agent
+
+Ce que faisait le code : `delegate` acceptait `agent` sans regarder qui confiait. Un agent à fiche pouvait donc confier
+une tâche à un autre agent à fiche et contourner AP-8. Trou confirmé.
+
+- `agent` n’est permis qu’à une conversation d’Alfred ouverte par l’utilisateur (sans périmètre). Un agent à fiche qui
+  nomme un autre agent, Alfred compris, reçoit : « seul Alfred confie une tâche à l’agent … Demande-la-lui par
+  `alfred request_mission` ». Son propre identifiant reste permis (même effet que sans `agent`).
+- Une page, un passage d’automatisation et Builder ne confient pas non plus de tâche à un agent.
+
+### AP-24. Un délégué ne parle à aucun agent
+
+Ce que faisait le code : la liste d’un délégué n’avait pas `ask_agent`, `tell_agent`, `send_to_agent`,
+`request_mission`, `decide_mission` ni `request_folder`, et la CLI refusait ce qui n’est pas dans la liste. Mais le
+cœur ne les refusait pas à l’appel, et la liste gardait `propose_agent`, `create_automation`, `remove_automation`,
+`notebook_write` et `memory_note`. Trou confirmé pour ces cinq outils ; pour les autres, seule la liste les fermait.
+
+- **Refus à l’appel**, dans le cœur, avant tout autre outil (`delegation::refuses_delegate`), et retrait de la liste :
+  `ask_agent`, `tell_agent`, `request_mission`, `send_to_agent`, `decide_mission`, `delegate`, `propose_agent`,
+  `create_automation`, `remove_automation`, `request_folder`, `notebook_write`, `memory_note`, `fresh_start`.
+  `ask_user` était déjà refusé.
+- `request_folder` : refusé. Le délégué écrit le dossier qui lui manque dans son rapport (`questions`) ; la
+  coordinatrice le demande. Raison : le dossier vaut pour la fiche, c’est à l’agent de le demander, devant
+  l’utilisateur.
+- Message : « mets ce besoin dans ton rapport (`questions`), ta coordinatrice décide ».
+
+### AP-25. Un passage d’automatisation délègue, dans ses limites
+
+- Un agent lancé par une automatisation (action agentique, étape agent, exception ou revue : périmètre
+  `automatisation:<id>`) peut appeler `delegate`. Raison : un passage qui lit trente mails gagne à les lire en
+  parallèle, et ses délégués n’ont pas plus que lui.
+- **Plafond : 5 tâches par passage**, tous lots compris. Raison : un passage tourne sans personne, souvent toutes les
+  10 minutes ; 5 délégués couvrent un travail en parallèle sans multiplier son coût.
+- **Limites A-15** : le délégué garde le périmètre du passage (fonctions de l’espace, mémoire en lecture, `notify`). Il
+  travaille dans un sous-dossier du dossier du passage, en `espace-de-travail` (`complet` refusé). Ni `agent`, ni
+  `module`, ni `folder`, ni `provider` ou `model`. Pas de question (règle des délégués).
+- **Le passage attend ses délégués dans son tour** : `task_status` avec `wait` (en secondes, 90 au plus, sous le délai
+  d’une commande de Claude Code) rend la main quand plus rien ne travaille ; l’agent le répète. Un rapport ne relance
+  pas le passage. Raison : la fin du tour est la fin du passage (A-14) ; un tour de plus tournerait hors des limites
+  A-15 (dans une conversation existante, A-18, le périmètre est déjà rendu).
+- **Durée** : à la fin du passage, quelle que soit son issue (réussi, échec, durée maximale, arrêt), le cœur arrête ses
+  délégués encore au travail, comme `stop_task` (`delegation::passage_ended`, appelé par `run_agent` et
+  `run_agent_in`) ; la coquille coupe leur tour. Les tâches d’un passage laissé par un Alfred arrêté s’arrêtent au
+  redémarrage au lieu de reprendre.
+
+### AP-26. Sous-agents natifs des harnais
+
+Étude : le cœur reçoit chaque commande `alfred` avec le jeton de la conversation. Les sous-agents natifs (Claude
+`Agent`/`Task`, Codex `spawn_agent`, sessions filles d’OpenCode) tournent dans la même session, avec le même
+environnement : leurs commandes portent le même jeton. Les pilotes voient bien les sous-agents dans le flux (Claude
+`parent_tool_use_id`, fils de sous-agents de Codex, sessions filles d’OpenCode), mais rien ne relie une commande
+`alfred` à l’appel d’outil qui l’a lancée. Le cœur ne peut donc pas les distinguer de façon sûre.
+
+- Un sous-agent natif agit sous l’identité de son agent : même bac à sable, mêmes skills, mêmes dossiers, mêmes
+  capacités, mêmes refus (le sous-agent d’un délégué reste un délégué), sous le plafond des échanges (20 messages par
+  paire en 10 minutes). Rien ne l’empêche de travailler.
+- La charte d’un agent à fiche lui dit de transmettre la règle à ses sous-agents natifs : aucune commande `alfred` qui
+  parle à un agent ou en crée. La charte d’un délégué dit que ses sous-agents suivent les mêmes règles.
+
+**Réalisé (AP-22 à AP-26, 2026-12-20).**
+
+- Cœur : `agents/delegation.rs` (`Perimeter`, `refuses_delegate`, `hide_from_delegate`, `capped_autonomy`,
+  `public_after_secret`, `passage_ended`, `call_waiting`, colonnes `passage` et `passage_done`, `wait` de
+  `task_status`), `agent_roster.rs` (`bind_delegate`, `delegate_lines`, ligne « Travail en parallèle » de la charte),
+  `agent_tools.rs` (refus à l’appel, liste), `automations.rs` (`passage_ended` après chaque passage agentique). Textes
+  du cœur dans les cinq langues (`src-tauri/locales`). Pas d’UI.
+- Tests Rust (`agents::tests_delegues`) : `a_card_delegate_keeps_the_card_perimeter_on_every_harness` (skills, dossiers
+  à leur niveau dans les règles de Claude, Codex et OpenCode, capacités, AP-5, écoute, harnais et modèle de la
+  coordinatrice sur les trois harnais, charte ; `provider`, `model`, `module` refusés),
+  `a_card_delegate_is_never_more_autonomous_than_its_coordinator` (fiche, session stricte, fiche retirée),
+  `a_coordinator_on_a_secret_model_keeps_its_delegates_secret`, `only_alfred_entrusts_a_task_to_another_agent`
+  (agent à fiche refusé vers un autre agent et vers Alfred, Alfred accepté, page refusée, trace de mission),
+  `a_delegate_is_refused_every_tool_that_talks_to_agents` (chaque outil refusé à l’appel et absent de la liste, pour un
+  délégué d’Alfred et d’un agent à fiche), `an_automation_run_delegates_within_its_limits` (plafond, limites, périmètre
+  du délégué, attente, arrêt en fin de passage, compteur remis à zéro),
+  `the_delegates_of_a_run_stop_when_it_reaches_its_maximum_duration` (bout à bout par `automations.runNow`) ;
+  `agents::delegation::tests::the_tasks_of_a_run_left_by_a_stopped_alfred_end_with_it`.
+
+**Limites (AP-22 à AP-26).**
+
+- Sous-agents natifs : la règle d’AP-24 tient pour eux par la consigne seule. Le sous-agent natif d’un agent à fiche
+  (pas d’un délégué) peut appeler `ask_agent` au nom de l’agent, sous le plafond des échanges.
+- Un délégué en `ask` ou `strict` attend la carte du harnais pour écrire, et personne ne regarde sa conversation : sa
+  tâche reste en cours jusqu’à la réponse (sauf dans un passage, arrêté à sa durée maximale).
+- `task_status --wait` attend 90 s au plus : un harnais qui coupe une commande plus tôt la coupe, et l’agent la relance.
+- Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui délègue et transmet la consigne à ses sous-agents ; la
+  vraie application ; Windows.
+
 ### AP-27. Consigne d’Alfred : un agent par responsabilité, pas par source
 
 Décidé par Alexandre le 2026-12-20.
@@ -1331,6 +1455,7 @@ fichiers et mêmes tests.
 12. AP-17 : panneau de droite d’un agent.
 13. AP-18 à AP-21 : agent du domaine, proposition validée en un geste, mémoire lue pendant un passage.
 14. AP-27 à AP-30 : un agent par responsabilité, automatisations supervisées par leur responsable.
+15. AP-22 à AP-26 : délégués dans le périmètre de leur agent, seul Alfred confie, passage qui délègue.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -27,6 +27,12 @@
 //!   `claim` la rend à l’interface qui tient le délégué, qui l’exécute. L’action survit ainsi à un rechargement.
 //! - Le rapport d’une tâche qui ne travaille plus est ignoré : un délégué arrêté par la coordinatrice (ou avec elle)
 //!   rend son tour annulé sans la relancer ; le résultat de l’outil lui suffit.
+//! - Périmètre (AP-22 à AP-26, `docs/agents-et-pastille.md`) : le délégué d’un agent à fiche est cet agent, rattaché
+//!   par le cœur (`attach`) : skills, dossiers, capacités, permissions et carnet de sa fiche, harnais et modèle de sa
+//!   coordinatrice, autonomie bornée à la sienne. Seul Alfred confie une tâche à un autre agent (`agent`). Un délégué
+//!   ne parle à aucun agent, ne crée ni agent ni automatisation et n’écrit ni mémoire ni carnet (`refuses_delegate`).
+//!   Un passage d’automatisation délègue au plus `MAX_PASSAGE_TASKS` tâches, dans son périmètre ; il les attend
+//!   (`task_status` avec `wait`) et elles s’arrêtent avec lui (`passage_ended`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -54,6 +60,29 @@ const STOPPED_REASON: &str = "Interrompue : Alfred s’est arrêté pendant la t
 const STOPPED_BY_COORDINATOR: &str = "Arrêtée par la coordinatrice.";
 /// Statuts d’une tâche qui travaille ou va travailler.
 const WORKING: &[&str] = &["waiting", "ready", "running", "interrupted"];
+/// Tâches qu’un passage d’automatisation peut confier, tous lots compris (AP-25).
+pub const MAX_PASSAGE_TASKS: i64 = 5;
+/// Attente la plus longue d’un appel `task_status` avec `wait`, en secondes : sous le délai d’une commande des
+/// harnais (deux minutes pour Claude Code), l’agent la répète.
+const MAX_WAIT_SECONDS: u64 = 90;
+const ENDED_WITH_PASSAGE: &str = "Arrêtée à la fin du passage de l’automatisation.";
+/// Outils fermés à un délégué, à l’appel comme dans sa liste (AP-24) : il ne parle à aucun agent, ne change ni
+/// l’équipe ni les automatisations et n’écrit ni mémoire commune ni carnet. `ask_user` lui est refusé à part.
+pub const DELEGATE_FORBIDDEN: [&str; 13] = [
+    "ask_agent",
+    "tell_agent",
+    "request_mission",
+    "send_to_agent",
+    "decide_mission",
+    "delegate",
+    "propose_agent",
+    "create_automation",
+    "remove_automation",
+    "request_folder",
+    "notebook_write",
+    "memory_note",
+    "fresh_start",
+];
 
 /// Colonnes ajoutées après coup (héritage du harnais, reprises) : une table d’avant les reçoit.
 const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
@@ -70,8 +99,12 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("_alfred_agent_tasks", "archived", "INTEGER NOT NULL DEFAULT 0"),
     // Module dont la tâche porte le travail : son harnais, son modèle, son périmètre (`module`).
     ("_alfred_agent_tasks", "module", "TEXT"),
-    // Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : sa conversation est la sienne.
+    // Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : sa conversation est la sienne. Pour le délégué d’un
+    // agent à fiche, cet agent lui-même (AP-22).
     ("_alfred_agent_tasks", "agent", "TEXT"),
+    // Automatisation dont un passage a confié la tâche (AP-25) ; `passage_done` quand ce passage a fini.
+    ("_alfred_agent_tasks", "passage", "TEXT"),
+    ("_alfred_agent_tasks", "passage_done", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
@@ -149,12 +182,53 @@ pub fn set_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str
 
 /// La conversation reçoit-elle les outils de délégation ?
 /// Une conversation peut déléguer : elle est coordinatrice, ou l’utilisateur l’a ouverte (ni page, ni délégué).
+/// Un passage d’automatisation délègue aussi, dans son périmètre (AP-25).
 pub fn may_delegate(state: &AppState, conversation: &str) -> bool {
     if is_coordinator(state, conversation) {
         return true;
     }
-    crate::agent_tools::scope_of(state, conversation).is_none()
+    let scope = crate::agent_tools::scope_of(state, conversation);
+    (scope.is_none() || passage_of(scope.as_ref()).is_some())
         && state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| !is_delegate(&db, conversation).unwrap_or(true))
+}
+
+/// Automatisation dont un passage tient la conversation de ce périmètre (`automatisation:<id>`, suivi d’un suffixe
+/// pour une revue).
+fn passage_of(scope: Option<&AgentScope>) -> Option<String> {
+    let rest = scope?.module.strip_prefix("automatisation:")?;
+    Some(rest.split(':').next().unwrap_or(rest).to_owned()).filter(|id| !id.is_empty())
+}
+
+/// La conversation est-elle la tâche déléguée d’une autre ? (`false` sans espace.)
+pub fn is_delegate_conversation(state: &AppState, conversation: &str) -> bool {
+    state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
+}
+
+/// Refus d’un outil à un délégué (AP-24), à l’appel : la liste ne le montre pas non plus (`hide_from_delegate`).
+pub fn refuses_delegate(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
+    if !DELEGATE_FORBIDDEN.contains(&name) || !is_delegate_conversation(state, conversation) {
+        return None;
+    }
+    let message = match name {
+        "delegate" => crate::i18n::fr("Un agent délégué ne délègue jamais : fais la tâche toi-même, ou rends `needs_information`."),
+        "notebook_write" | "memory_note" => crate::i18n::fr(
+            "Un délégué lit la mémoire et le carnet sans y écrire : mets ce qu’il faut retenir dans ton rapport, ta coordinatrice décide.",
+        ),
+        "request_folder" => crate::i18n::fr(
+            "Un délégué ne demande pas de dossier : dis dans ton rapport (`questions`) le dossier qui te manque, ta coordinatrice le demandera.",
+        ),
+        _ => crate::i18n::fr(
+            "Un délégué ne parle à aucun agent et ne crée ni agent ni automatisation : mets ce besoin dans ton rapport (`questions`), ta coordinatrice décide.",
+        ),
+    };
+    Some(AppError::new(message))
+}
+
+/// Retire de la liste d’un délégué les outils qui lui sont refusés.
+pub fn hide_from_delegate(state: &AppState, conversation: &str, list: &mut Vec<Value>) {
+    if is_delegate_conversation(state, conversation) {
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| !DELEGATE_FORBIDDEN.contains(&name)));
+    }
 }
 
 /// Conversation lancée par une page ou tâche déléguée : personne n’y répond, sauf si l’utilisateur y écrit.
@@ -170,7 +244,9 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
     if is_coordinator(state, conversation) {
         return Ok(());
     }
-    if crate::agent_tools::scope_of(state, conversation).is_some() {
+    let scope = crate::agent_tools::scope_of(state, conversation);
+    let passage = passage_of(scope.as_ref()).is_some();
+    if scope.is_some() && !passage {
         return Err(AppError::new("Une conversation lancée par une page ne répartit le travail que si la page l’a lancée avec `coordinator: true`."));
     }
     let space = state.space()?;
@@ -178,7 +254,8 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
         return Err(AppError::new("Un agent délégué ne délègue jamais : fais la tâche toi-même, ou rends `needs_information`."));
     }
     let cwd = crate::agents::session::cwd_of(state, conversation).unwrap_or_else(|| space.root.to_string_lossy().to_string());
-    let max_mode = if crate::consents::full(state, conversation) { "complet" } else { "espace-de-travail" };
+    // Un passage d’automatisation tourne « Seulement dans son dossier » (A-15) : ses délégués aussi.
+    let max_mode = if crate::consents::full(state, conversation) && !passage { "complet" } else { "espace-de-travail" };
     set_coordinator(state, conversation, true, &cwd, max_mode)?;
     state.emit("agent:coordinator", json!({ "conversation": conversation, "maxMode": max_mode }));
     Ok(())
@@ -400,6 +477,149 @@ fn task_dir(state: &AppState, scope: Option<&AgentScope>, root: &Path, task: &Ta
     Ok(crate::folders::plain(&path))
 }
 
+/// Ce qui borne les délégués d’une coordinatrice (AP-22 à AP-25).
+struct Perimeter {
+    /// Agent à fiche de la coordinatrice : chacun de ses délégués est cet agent, dans son périmètre.
+    agent: Option<String>,
+    /// Automatisation dont un passage délègue : ses délégués gardent les limites du passage (A-15).
+    passage: Option<String>,
+    /// Seule une conversation d’Alfred ouverte par l’utilisateur confie une tâche à un autre agent (AP-8).
+    entrusts: bool,
+}
+
+impl Perimeter {
+    fn of(state: &AppState, coordinator: &str, scope: Option<&AgentScope>) -> Self {
+        let agent = crate::agent_roster::agent_of(state, coordinator);
+        let fiche = agent != crate::agent_roster::ALFRED && agent != crate::agent_roster::BUILDER;
+        Perimeter {
+            entrusts: agent == crate::agent_roster::ALFRED && scope.is_none(),
+            passage: passage_of(scope),
+            agent: fiche.then_some(agent),
+        }
+    }
+
+    /// Agent à qui la coordinatrice confie la tâche, s’il n’est ni Alfred ni elle-même.
+    fn entrusted<'a>(&self, task: &'a TaskInput) -> Option<&'a str> {
+        let agent = task.agent.as_deref()?;
+        (self.entrusts && agent != crate::agent_roster::ALFRED).then_some(agent)
+    }
+
+    fn check(&self, task: &TaskInput) -> AppResult<()> {
+        let key = &task.key;
+        let other = task.agent.as_deref().filter(|agent| {
+            self.agent.as_deref() != Some(*agent) && !(self.entrusts && *agent == crate::agent_roster::ALFRED)
+        });
+        if let (Some(agent), false) = (other, self.entrusts) {
+            return Err(AppError::new(if self.passage.is_some() || self.agent.is_none() {
+                format!("« {key} » : cette conversation ne confie pas de tâche à l’agent « {agent} ». Ses délégués restent dans son périmètre : retire `agent`.")
+            } else {
+                format!("« {key} » : seul Alfred confie une tâche à l’agent « {agent} ». Demande-la-lui par `alfred request_mission --agent {agent} --mission \"…\" --reason \"…\"`. `delegate` ne lance que tes propres délégués, sans `agent`.")
+            }));
+        }
+        if self.agent.is_some() || self.passage.is_some() {
+            if task.provider.is_some() || task.model.is_some() {
+                return Err(AppError::new(format!(
+                    "« {key} » : ton délégué garde le harnais et le modèle de ta conversation. Retire `provider` et `model`."
+                )));
+            }
+            if task.module.is_some() {
+                return Err(AppError::new(format!(
+                    "« {key} » : ton délégué reste dans ton périmètre, sans travail sur un module. Retire `module`."
+                )));
+            }
+        }
+        if self.passage.is_some() {
+            if task.folder.is_some() {
+                return Err(AppError::new(format!("« {key} » : un délégué d’un passage travaille dans un sous-dossier du passage (`path`).")));
+            }
+            if task.mode.as_deref() == Some("complet") {
+                return Err(AppError::new(format!("« {key} » : un passage d’automatisation tourne seulement dans son dossier, ses délégués aussi.")));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Coordinatrices dont un passage d’automatisation délègue pendant cette exécution d’Alfred. Une tâche d’un passage
+/// qui n’y est pas vient d’une exécution arrêtée : son passage est fini.
+fn open_passages() -> &'static Mutex<HashSet<String>> {
+    static OPEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    OPEN.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Refus d’un délégué sur un modèle public quand sa coordinatrice tourne sur un modèle secret : ce qu’elle lui
+/// confie pourrait venir d’un module secret. Sans harnais précisé, le délégué prend celui de la coordinatrice.
+fn public_after_secret(state: &AppState, coordinator: &Harness, delegate: &Harness) -> Option<String> {
+    let secret = |harness: &Harness| {
+        harness.provider.as_deref().is_some_and(|provider| crate::ai_secret::harness_secret(state, provider, harness.model.as_deref()))
+    };
+    if !secret(coordinator) || delegate.provider.is_none() || secret(delegate) {
+        return None;
+    }
+    let provider = delegate.provider.as_deref().unwrap_or_default();
+    Some(crate::i18n::fr(format!(
+        "ta conversation tourne sur un modèle secret, et {} n’en est pas un.",
+        crate::ai_secret::harness_title(provider, delegate.model.as_deref())
+    )))
+}
+
+/// Fin d’un passage d’automatisation (AP-25), quelle que soit son issue : ses tâches encore au travail s’arrêtent,
+/// comme par `stop_task`. Rend le nombre de tâches arrêtées.
+pub fn passage_ended(state: &AppState, conversation: &str) -> usize {
+    if let Ok(mut open) = open_passages().lock() {
+        open.remove(conversation);
+    }
+    let Some(db) = state.try_space().and_then(|space| open(&space).ok()) else { return 0 };
+    let stopped = end_passage_tasks(&db, conversation, ENDED_WITH_PASSAGE).unwrap_or(0);
+    state.emit("agent:tasks", json!({ "coordinator": conversation }));
+    stopped
+}
+
+/// Arrête les tâches d’un passage de `coordinator` qui travaillent encore, et clôt ce passage.
+fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppResult<usize> {
+    let ids: Vec<String> = {
+        let mut statement = db.prepare(
+            "SELECT id FROM _alfred_agent_tasks WHERE coordinator = ?1 AND passage IS NOT NULL AND passage_done = 0
+             ORDER BY position",
+        )?;
+        let rows = statement.query_map([coordinator], |row| row.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut stopped = 0;
+    for id in &ids {
+        if stop_one(db, coordinator, id)?.is_some() {
+            db.execute("UPDATE _alfred_agent_tasks SET summary = ?2 WHERE id = ?1", params![id, reason])?;
+            stopped += 1;
+        }
+    }
+    db.execute(
+        "UPDATE _alfred_agent_tasks SET passage_done = 1 WHERE coordinator = ?1 AND passage IS NOT NULL AND passage_done = 0",
+        [coordinator],
+    )?;
+    Ok(stopped)
+}
+
+/// Autonomie du délégué d’un agent à fiche : celle de sa tâche, bornée à celle de sa coordinatrice (session ouverte,
+/// sinon ce que permet la fiche : « Écrire dans son dossier » ou une demande).
+fn capped_autonomy(state: &AppState, coordinator: &str, agent: &str, asked: &'static str) -> &'static str {
+    use crate::agents::session::Autonomy;
+    let rank = |autonomy: &str| ["strict", "ask", "workspace", "auto"].iter().position(|known| *known == autonomy).unwrap_or(0);
+    let bound = match crate::consents::autonomy(state, coordinator) {
+        Some(Autonomy::Strict) => "strict",
+        Some(Autonomy::Ask) => "ask",
+        Some(Autonomy::Workspace) => "workspace",
+        Some(Autonomy::Auto) => "auto",
+        None => {
+            let free = crate::agent_roster::find(state, agent)
+                .ok()
+                .flatten()
+                .is_some_and(|found| found.definition.without_asking.iter().any(|item| item == "espace"));
+            if free { "workspace" } else { "ask" }
+        }
+    };
+    if rank(asked) <= rank(bound) { asked } else { bound }
+}
+
 /// `delegate` : valide tout le lot, puis l’enregistre ; les tâches sans dépendance sont prêtes à partir.
 pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
@@ -454,19 +674,36 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         }
     }
     let order = topological(&tasks)?;
-    // Tâche menée par un agent d’Alfred : il peut travailler, et son harnais vaut pour ce que la tâche ne précise pas.
+    let scope = state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, coordinator).ok().flatten());
+    let perimeter = Perimeter::of(state, coordinator, scope.as_ref());
+    for task in &tasks {
+        perimeter.check(task)?;
+    }
+    if let Some(passage) = &perimeter.passage {
+        let used: i64 = db.query_row(
+            "SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND passage = ?2 AND passage_done = 0",
+            params![coordinator, passage],
+            |row| row.get(0),
+        )?;
+        if used + tasks.len() as i64 > MAX_PASSAGE_TASKS {
+            return Err(AppError::new(format!(
+                "Un passage d’automatisation confie {MAX_PASSAGE_TASKS} tâches au plus (déjà {used}) : fais le reste toi-même."
+            )));
+        }
+        open_passages().lock().map_err(|_| AppError::new("La délégation est indisponible."))?.insert(coordinator.to_owned());
+    }
+    // Tâche confiée par Alfred à un autre agent : il peut travailler, et son harnais vaut pour ce que la tâche ne
+    // précise pas. Le délégué d’un agent à fiche (lui-même) garde le harnais de sa coordinatrice.
     let mut agents: Vec<Option<Harness>> = Vec::new();
     for task in &tasks {
-        agents.push(match &task.agent {
-            Some(agent) if agent != crate::agent_roster::ALFRED => {
-                let found = crate::agent_roster::usable(state, agent)?;
-                let definition = found.definition;
+        agents.push(match perimeter.entrusted(task) {
+            Some(agent) => {
+                let definition = crate::agent_roster::usable(state, agent)?.definition;
                 Some(Harness { provider: definition.provider, model: definition.model, effort: definition.effort })
             }
-            _ => None,
+            None => None,
         });
     }
-    let scope = state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, coordinator).ok().flatten());
     // Tâche portée par un module : il existe, la coordinatrice l’atteint, et son harnais est celui du module.
     let mut harnesses: Vec<Option<Harness>> = Vec::new();
     for task in &tasks {
@@ -492,6 +729,32 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     for task in &tasks {
         dirs.push(task_dir(state, scope.as_ref(), Path::new(&root), task)?);
     }
+    // Harnais, modèle et effort de chaque tâche : le module l’emporte sur la tâche, puis l’agent qui la mène si ni
+    // le module ni la tâche n’en précisent un. Rien : ceux de la coordinatrice, au départ (`resolved`).
+    let mut chosen: Vec<Harness> = Vec::new();
+    for (i, task) in tasks.iter().enumerate() {
+        let own = harnesses[i].as_ref();
+        let pick = |module: Option<&Option<String>>, asked: &Option<String>| module.cloned().unwrap_or_else(|| asked.clone());
+        let mut harness = Harness {
+            provider: pick(own.map(|own| &own.provider), &task.provider),
+            model: pick(own.map(|own| &own.model), &task.model),
+            effort: pick(own.map(|own| &own.effort), &task.effort),
+        };
+        if let (None, None, Some(agent)) = (own, &harness.provider, agents[i].as_ref()) {
+            if agent.provider.is_some() {
+                harness = agent.clone();
+            }
+        }
+        chosen.push(harness);
+    }
+    // Coordinatrice sur un modèle secret : aucun délégué sur un modèle public (AP-22).
+    if let Some(coordinator_harness) = coordinator_harness(state, &db, coordinator) {
+        for (i, task) in tasks.iter().enumerate() {
+            if let Some(refused) = public_after_secret(state, &coordinator_harness, &chosen[i]) {
+                return Err(AppError::new(format!("La tâche « {} » ne part pas : {refused}", task.key)));
+            }
+        }
+    }
     let start: i64 = db.query_row(
         "SELECT coalesce(max(position), 0) FROM _alfred_agent_tasks WHERE coordinator = ?1",
         [coordinator],
@@ -504,22 +767,11 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         let id = uuid::Uuid::new_v4().to_string();
         let status = if task.depends_on.is_empty() { "ready" } else { "waiting" };
         let depends: Vec<&String> = task.depends_on.iter().map(|key| &ids[key]).collect();
-        // Le harnais du module l’emporte sur celui que la tâche précise.
-        let own = harnesses[i].as_ref();
-        let pick = |module: Option<&Option<String>>, asked: &Option<String>| module.cloned().unwrap_or_else(|| asked.clone());
-        let mut provider = pick(own.map(|own| &own.provider), &task.provider);
-        let mut model = pick(own.map(|own| &own.model), &task.model);
-        let mut effort = pick(own.map(|own| &own.effort), &task.effort);
-        // L’agent qui mène la tâche donne son harnais si ni le module ni la tâche n’en précisent un.
-        if let (None, None, Some(agent)) = (own, &provider, agents[i].as_ref()) {
-            if agent.provider.is_some() {
-                (provider, model, effort) = (agent.provider.clone(), agent.model.clone(), agent.effort.clone());
-            }
-        }
+        let harness = &chosen[i];
         db.execute(
             "INSERT INTO _alfred_agent_tasks (id, coordinator, request_id, key, goal, cwd, mode, depends, provider, model,
-               status, position, created_at, updated_at, effort, module, agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16)",
+               status, position, created_at, updated_at, effort, module, agent, passage)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17)",
             params![
                 id,
                 coordinator,
@@ -529,14 +781,15 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
                 dirs[i].to_string_lossy(),
                 task.mode.as_deref().unwrap_or("espace-de-travail"),
                 serde_json::to_string(&depends)?,
-                provider,
-                model,
+                harness.provider,
+                harness.model,
                 status,
                 start + 1 + offset as i64,
                 now,
-                effort,
+                harness.effort,
                 task.module,
-                task.agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED),
+                perimeter.agent.as_deref().or(perimeter.entrusted(task)),
+                perimeter.passage,
             ],
         )?;
         ids.insert(task.key.clone(), id);
@@ -544,7 +797,11 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     Ok(json!({
         "tasks": masked(state, coordinator, tasks_of(&db, coordinator)?),
-        "next": "Les tâches partent dès que leurs dépendances ont réussi. Termine ton tour : Alfred te relance avec le rapport de chaque tâche.",
+        "next": if perimeter.passage.is_some() {
+            "Les tâches partent dès que leurs dépendances ont réussi. Personne ne te relancera : attends-les par `alfred task_status --wait 90`, à répéter jusqu’à leur fin, puis lis leurs rapports et finis ton tour. Elles s’arrêtent à la fin du passage."
+        } else {
+            "Les tâches partent dès que leurs dépendances ont réussi. Termine ton tour : Alfred te relance avec le rapport de chaque tâche."
+        },
     }))
 }
 
@@ -639,6 +896,18 @@ fn claim_with(
             "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, STOPPED_REASON, now_ms()],
         )?;
+    }
+    // Tâches d’un passage d’automatisation qu’aucune exécution en cours ne tient : son passage est fini (AP-25).
+    let orphans: Vec<String> = {
+        let mut statement = db.prepare(
+            "SELECT DISTINCT coordinator FROM _alfred_agent_tasks WHERE passage IS NOT NULL AND passage_done = 0",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let open_now = open_passages().lock().map(|open| open.clone()).unwrap_or_default();
+    for coordinator in orphans.iter().filter(|coordinator| !open_now.contains(*coordinator)) {
+        end_passage_tasks(&db, coordinator, ENDED_WITH_PASSAGE)?;
     }
     let mut allowed: HashMap<String, bool> = HashMap::new();
     // Une autre interface tient la coordinatrice ou un de ses délégués : ses tâches partent chez elle.
@@ -739,7 +1008,9 @@ fn claim_with(
             let summary =
                 format!("{reason} Pas de nouvelle reprise automatique après {resumes} reprises : `relaunch_task` la relance.");
             let reported = report(state, &id, &json!({ "status": "failed", "summary": summary }), "")?;
-            claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+            if !reported["message"].is_null() {
+                claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+            }
             continue;
         }
         let known = harnesses.entry(coordinator.clone()).or_insert_with(|| coordinator_harness(state, &db, &coordinator));
@@ -752,7 +1023,9 @@ fn claim_with(
             Some(Err(error)) => {
                 db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
                 let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
-                claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+                if !reported["message"].is_null() {
+                    claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+                }
                 continue;
             }
             Some(Ok(own)) => own,
@@ -762,6 +1035,25 @@ fn claim_with(
             Some(own) => (own, true),
             None => resolved(&asked, known.as_ref()),
         };
+        // Coordinatrice passée sur un modèle secret depuis le lot : le délégué public ne part pas (AP-22).
+        if let Some(refused) = known.as_ref().and_then(|known| public_after_secret(state, known, &harness)) {
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+            let reported = report(state, &id, &json!({ "status": "failed", "summary": format!("La tâche ne part pas : {refused}") }), "")?;
+            if !reported["message"].is_null() {
+                claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+            }
+            continue;
+        }
+        // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, à valider) : le délégué ne part pas, plutôt
+        // que de partir sans sa fiche.
+        if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agent_roster::usable(state, agent)) {
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+            let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
+            if !reported["message"].is_null() {
+                claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
+            }
+            continue;
+        }
         // Une reprise emporte les précisions que la coordinatrice a données pendant l’interruption.
         let extra: Vec<String> = if resume {
             let (texts, others): (Vec<Action>, Vec<Action>) =
@@ -786,7 +1078,12 @@ fn claim_with(
             task["secret"] = json!(crate::ai_secret::module_secret(state, module));
         }
         task["status"] = json!("running");
-        task["autonomy"] = json!(autonomy_of(task["mode"].as_str().unwrap_or_default()));
+        let asked = autonomy_of(task["mode"].as_str().unwrap_or_default());
+        // Délégué d’un agent à fiche (AP-22) : jamais plus d’autonomie que sa coordinatrice.
+        task["autonomy"] = json!(match task["agent"].as_str() {
+            Some(agent) if crate::agent_roster::agent_of(state, &coordinator) == agent => capped_autonomy(state, &coordinator, agent, asked),
+            _ => asked,
+        });
         task["launch"] = json!(if resume {
             "resume"
         } else if continued {
@@ -842,10 +1139,17 @@ pub fn session_closed(state: &AppState, conversation: &str) {
 /// imposées), si bien que la confidentialité d’un agent de page vaut pour toute la chaîne.
 pub fn attach(state: &AppState, id: &str, conversation: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let (coordinator, module): (String, Option<String>) = db
-        .query_row("SELECT coordinator, module FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+    let (coordinator, module, agent): (String, Option<String>, Option<String>) = db
+        .query_row("SELECT coordinator, module, agent FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    // L’agent qui mène la tâche tient la conversation dès maintenant, par le cœur (AP-22) : sa fiche borne le délégué
+    // (skills, dossiers, capacités, permissions) même si la coquille ne l’a pas encore rattachée.
+    if let Some(agent) = &agent {
+        crate::agent_roster::bind_delegate(state, conversation, agent)?;
+    }
     db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2 WHERE id = ?1", params![id, conversation])?;
     let app = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     // Tâche portée par un module : le délégué n’atteint que lui (le périmètre de la coordinatrice, s’il est déjà tenu
@@ -896,9 +1200,10 @@ fn checked_contract(cwd: &Path, report: &Value) -> (String, String, Vec<String>,
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
 pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let (coordinator, key, cwd, current, module, agent): (String, String, String, String, Option<String>, Option<String>) = db
-        .query_row("SELECT coordinator, key, cwd, status, module, agent FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
+    type Row = (String, String, String, String, Option<String>, Option<String>, Option<String>);
+    let (coordinator, key, cwd, current, module, agent, passage): Row = db
+        .query_row("SELECT coordinator, key, cwd, status, module, agent, passage FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
         })
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
@@ -917,8 +1222,10 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     // Module secret et coordinatrice sur un modèle public : le statut seul, le résultat reste chez le délégué.
     let kept = kept_result(state, &coordinator, module.as_deref());
     let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{}", kept.as_deref().unwrap_or(&summary));
-    // Compte rendu d’une mission confiée à un agent d’Alfred (AP-8) : une ligne repliée dans le fil d’Alfred (AP-16).
-    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED) {
+    // Compte rendu d’une mission confiée par Alfred à un agent (AP-8) : une ligne repliée dans le fil d’Alfred
+    // (AP-16). Le délégué d’un agent à fiche (lui-même, AP-22) n’en laisse pas.
+    let entrusted = || crate::agent_roster::agent_of(state, &coordinator) == crate::agent_roster::ALFRED;
+    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED && entrusted()) {
         let text = format!("« {key} » : {status}.\n{}", kept.as_deref().unwrap_or(&summary));
         crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, crate::agent_roster::ALFRED, &text);
     }
@@ -936,6 +1243,11 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     message.push_str(&format!("\n\nTâches encore en cours ou en attente : {remaining}."));
     if kept.is_none() {
         message.push_str(&format!(" `read_report` lit le rapport complet (identifiant {id})."));
+    }
+    // Passage d’automatisation (AP-25) : il attend ses délégués dans son tour (`task_status` avec `wait`) ; un
+    // message le relancerait après la fin du passage, hors de ses limites.
+    if passage.is_some() {
+        return Ok(json!({ "coordinator": coordinator, "status": status }));
     }
     Ok(json!({ "coordinator": coordinator, "message": message, "status": status }))
 }
@@ -1257,7 +1569,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "delegate",
-            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail.",
+            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail. Seul Alfred confie une tâche à un autre agent (`agent`) ; un agent à fiche ne lance que ses propres délégués, dans son périmètre (sans `provider`, `model`, `module` ni `agent`). Un délégué ne parle à aucun agent. Un passage d’automatisation confie 5 tâches au plus et les attend (`task_status --wait`).",
             json!({
                 "requestId": { "type": "string" },
                 "tasks": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object",
@@ -1267,12 +1579,17 @@ pub fn tools() -> Vec<Value> {
                         "dependsOn": { "type": "array", "items": { "type": "string" } },
                         "provider": { "enum": ["claude", "codex", "opencode"] }, "model": { "type": "string" },
                         "effort": { "type": "string" }, "module": { "type": "string" },
-                        "agent": { "type": "string", "description": "Agent d’Alfred qui mène la tâche (`alfred agents`)." }
+                        "agent": { "type": "string", "description": "Agent d’Alfred qui mène la tâche (`alfred agents`) : pour Alfred seulement." }
                     }, "required": ["key", "goal"] } },
             }),
             &["tasks"],
         ),
-        tool("task_status", "État des tâches que tu as déléguées : statut, résumé, livrables, questions.", json!({}), &[]),
+        tool(
+            "task_status",
+            "État des tâches que tu as déléguées : statut, résumé, livrables, questions. `wait` (secondes, 90 au plus) attend d’abord que toutes aient fini : dans un passage d’automatisation, personne ne te relance, répète-le jusqu’à leur fin.",
+            json!({ "wait": { "type": "integer", "minimum": 1, "maximum": MAX_WAIT_SECONDS } }),
+            &[],
+        ),
         tool(
             "read_report",
             "Rapport complet d’une tâche déléguée, par pages de 4 000 caractères.",
@@ -1304,6 +1621,33 @@ pub fn tools() -> Vec<Value> {
             &["id"],
         ),
     ]
+}
+
+/// Comme `call`, avec l’attente de `task_status` (`wait`, en secondes, `MAX_WAIT_SECONDS` au plus) : la réponse part
+/// quand plus aucune tâche ne travaille, ou au bout de l’attente. Un passage d’automatisation attend ainsi ses
+/// délégués dans son tour (AP-25).
+pub async fn call_waiting(state: &AppState, conversation: &str, name: &str, args: &Value) -> Option<AppResult<Value>> {
+    let wait = if name == "task_status" { args.get("wait").and_then(Value::as_u64).filter(|seconds| *seconds > 0) } else { None };
+    if let (Some(seconds), true) = (wait, is_coordinator(state, conversation)) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds.min(MAX_WAIT_SECONDS));
+        let step = std::time::Duration::from_millis(if cfg!(test) { 20 } else { 1000 });
+        while working_count(state, conversation) > 0 && std::time::Instant::now() < deadline {
+            tokio::time::sleep(step).await;
+        }
+    }
+    call(state, conversation, name, args)
+}
+
+/// Tâches de la coordinatrice qui travaillent ou vont travailler.
+fn working_count(state: &AppState, coordinator: &str) -> i64 {
+    let Some(db) = state.try_space().and_then(|space| open(&space).ok()) else { return 0 };
+    let working = WORKING.iter().map(|status| format!("'{status}'")).collect::<Vec<_>>().join(", ");
+    db.query_row(
+        &format!("SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status IN ({working})"),
+        [coordinator],
+        |row| row.get(0),
+    )
+    .unwrap_or(0)
 }
 
 /// Appel d’un outil de délégation par la coordinatrice `conversation`.
@@ -1375,8 +1719,41 @@ fn progress(state: &AppState) -> AppResult<Vec<(String, usize, usize)>> {
 /// Les tâches déléguées en cours se voient dans la pastille (AP-10), d’après la base : une activité par coordinatrice.
 fn sync_pill(state: &AppState) {
     match progress(state) {
+        #[cfg(not(test))]
         Ok(working) => crate::pill::activities::sync_delegation(state, working),
+        #[cfg(test)]
+        Ok(working) => tests_pill::sync(state, working),
         Err(error) => log::warn!("Tâches déléguées non montrées dans la pastille : {}", error.message),
+    }
+}
+
+/// Tests : chaque test a son état et son espace, mais la pastille est commune. Un test ne ferme pas l’activité des
+/// tâches d’un autre test : les coordinatrices des autres espaces restent montrées, telles que leur test les a
+/// laissées. Le verrou garde chaque mise à jour entière.
+#[cfg(test)]
+mod tests_pill {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    use crate::state::AppState;
+
+    /// Par coordinatrice : l’espace de son test, puis ses tâches finies et en tout.
+    type Shown = HashMap<String, (String, usize, usize)>;
+
+    pub fn sync(state: &AppState, mut working: Vec<(String, usize, usize)>) {
+        static SHOWN: OnceLock<Mutex<Shown>> = OnceLock::new();
+        let mut shown = SHOWN.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let space = state.try_space().map(|space| space.root.to_string_lossy().to_string()).unwrap_or_default();
+        shown.retain(|_, (root, _, _)| *root != space);
+        for (coordinator, done, total) in &working {
+            shown.insert(coordinator.clone(), (space.clone(), *done, *total));
+        }
+        for (coordinator, (root, done, total)) in shown.iter() {
+            if *root != space {
+                working.push((coordinator.clone(), *done, *total));
+            }
+        }
+        crate::pill::activities::sync_delegation(state, working);
     }
 }
 
@@ -2094,6 +2471,28 @@ mod tests {
         // L’interface, elle, lit la tâche entière : l’utilisateur ouvre la conversation du délégué.
         let tasks = tasks_of(&open(&state.space().unwrap()).unwrap(), "utilisateur").unwrap();
         assert_eq!(tasks[0]["summary"], "Salaire de Paul : 4 200 €");
+    }
+
+    /// AP-25 : Alfred s’arrête pendant un passage qui a délégué. Au redémarrage, plus aucun passage ne tient ses
+    /// tâches : elles s’arrêtent au lieu de reprendre sans lui.
+    #[test]
+    fn the_tasks_of_a_run_left_by_a_stopped_alfred_end_with_it() {
+        let (state, _dir, _work) = setup();
+        let scope = AgentScope { module: "automatisation:veille".into(), ..AgentScope::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-veille", &scope).unwrap();
+        let two = json!({ "tasks": [{ "key": "a", "goal": "x" }, { "key": "b", "goal": "y", "dependsOn": ["a"] }] });
+        call(&state, "auto-veille", "delegate", &two).unwrap().unwrap();
+        let ready = claim(&state, None, &[], &[]).unwrap();
+        attach(&state, ready[0]["id"].as_str().unwrap(), "d-veille").unwrap();
+        // Redémarrage : ni passage ouvert, ni tâche partie pendant cette exécution.
+        open_passages().lock().unwrap().remove("auto-veille");
+        claimed_here().lock().unwrap().remove(ready[0]["id"].as_str().unwrap());
+        claim(&state, None, &[], &[]).unwrap();
+        let tasks = tasks_of(&open(&state.space().unwrap()).unwrap(), "auto-veille").unwrap();
+        assert!(tasks.iter().all(|task| task["status"] == "cancelled"), "{tasks:?}");
+        assert_eq!(tasks[0]["summary"], ENDED_WITH_PASSAGE, "{tasks:?}");
+        // Le passage suivant a de nouveau ses tâches.
+        call(&state, "auto-veille", "delegate", &json!({ "tasks": [{ "key": "c", "goal": "z" }] })).unwrap().unwrap();
     }
 
     /// Un module sans modèle propre ni secret s’atteint comme avant, depuis n’importe quelle conversation.

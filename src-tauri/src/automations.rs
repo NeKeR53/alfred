@@ -1713,6 +1713,8 @@ async fn run_agent(
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
+    // AP-25 : les délégués du passage s’arrêtent avec lui.
+    crate::agents::delegation::passage_ended(state, &conversation);
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
 
@@ -1887,6 +1889,8 @@ async fn run_agent_in(
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, target);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
+    // AP-25 : les délégués du passage s’arrêtent avec lui.
+    crate::agents::delegation::passage_ended(state, target);
     (agent_outcome(answer, target, max_minutes), Some(target.to_string()))
 }
 

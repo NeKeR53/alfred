@@ -1187,6 +1187,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         let fence = crate::agent_capabilities::fence(state, conversation);
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_capabilities::allows(fence.as_ref(), name)));
     }
+    crate::agents::delegation::hide_from_delegate(state, conversation, &mut list);
     list
 }
 
@@ -1659,7 +1660,11 @@ fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value
 
 async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    if let Some(result) = crate::agents::delegation::call(state, conversation, name, args) {
+    // Un délégué ne parle à aucun agent ni ne crée agent ou automatisation (AP-24) : refusé à l’appel.
+    if let Some(refused) = crate::agents::delegation::refuses_delegate(state, conversation, name) {
+        return Err(refused);
+    }
+    if let Some(result) = crate::agents::delegation::call_waiting(state, conversation, name, args).await {
         return result;
     }
     let scope = scope_of(state, conversation);
