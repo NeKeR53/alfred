@@ -1317,7 +1317,7 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
             let _ = remember_harness(&db, conversation, &live);
         }
     }
-    Some(match name {
+    let result = match name {
         "delegate" => delegate(state, conversation, args),
         "task_status" => status_of_tasks(state, conversation).map(Value::from),
         "read_report" => arg::<String>(args, "id").and_then(|id| {
@@ -1335,11 +1335,51 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
         }),
         "stop_task" => arg::<String>(args, "id").and_then(|id| stop_task(state, conversation, &id)),
         _ => arg::<String>(args, "id").and_then(|id| archive_task(state, conversation, &id)),
-    })
+    };
+    if name != "task_status" && name != "read_report" {
+        sync_pill(state);
+    }
+    Some(result)
+}
+
+/// Tâches au travail, par coordinatrice : (coordinatrice, finies, en tout), comptées depuis la plus ancienne tâche
+/// encore au travail (le lot en cours, pas tout l’historique).
+fn progress(state: &AppState) -> AppResult<Vec<(String, usize, usize)>> {
+    let db = open(&state.space()?)?;
+    let working = WORKING.iter().map(|status| format!("'{status}'")).collect::<Vec<_>>().join(", ");
+    let query = format!(
+        "SELECT coordinator, COUNT(*), SUM(CASE WHEN status IN ({working}) THEN 1 ELSE 0 END) FROM _alfred_agent_tasks AS task
+         WHERE created_at >= (SELECT MIN(created_at) FROM _alfred_agent_tasks AS other
+                              WHERE other.coordinator = task.coordinator AND other.status IN ({working}))
+         GROUP BY coordinator ORDER BY coordinator"
+    );
+    let mut statement = db.prepare(&query)?;
+    let rows = statement.query_map([], |row| {
+        let total: i64 = row.get(1)?;
+        let busy: i64 = row.get(2)?;
+        Ok((row.get::<_, String>(0)?, usize::try_from(total - busy).unwrap_or(0), usize::try_from(total).unwrap_or(0)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Les tâches déléguées en cours se voient dans la pastille (AP-10), d’après la base : une activité par coordinatrice.
+fn sync_pill(state: &AppState) {
+    match progress(state) {
+        Ok(working) => crate::pill::activities::sync_delegation(state, working),
+        Err(error) => log::warn!("Tâches déléguées non montrées dans la pastille : {}", error.message),
+    }
 }
 
 /// Commandes de la coquille.
 pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    let result = commands(state, command, args)?;
+    if !matches!(command, "agents.tasks.links" | "agents.tasks.list") {
+        sync_pill(state);
+    }
+    Some(result)
+}
+
+fn commands(state: &AppState, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
         "agents.coordinator.set" => (|| {
             let conversation: String = arg(args, "conversation")?;
@@ -1526,6 +1566,27 @@ mod tests {
         let full = json!({ "tasks": [{ "key": "a", "goal": "x", "mode": "complet" }] });
         assert!(call(&state, "totale", "delegate", &full).unwrap().is_ok());
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "totale");
+    }
+
+    /// AP-10 : les tâches au travail d’une coordinatrice se voient dans la pastille, avec leur avancement ; l’activité
+    /// se ferme quand plus rien ne travaille.
+    #[test]
+    fn delegated_tasks_show_in_the_pill_while_they_work() {
+        let (state, _dir, _work) = setup();
+        let coordinator = format!("pastille-{}", uuid::Uuid::new_v4().simple());
+        let two = json!({ "tasks": [{ "key": "notes", "goal": "Module notes" }, { "key": "contacts", "goal": "Module contacts" }] });
+        call(&state, &coordinator, "delegate", &two).unwrap().unwrap();
+        assert_eq!(progress(&state).unwrap(), vec![(coordinator.clone(), 0, 2)]);
+        let shown = |coordinator: &str| crate::pill::activities::test_find_delegation(coordinator);
+        assert_eq!(shown(&coordinator).map(|(_, detail, progress)| (detail, progress)), Some((Some("0 sur 2 finies".into()), Some(0.0))));
+        let ready = claim(&state, None, &[], &[]).unwrap();
+        attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-1").unwrap();
+        report(&state, ready[0]["id"].as_str().unwrap(), &json!({ "status": "success", "summary": "Fait." }), "").unwrap();
+        sync_pill(&state);
+        assert_eq!(shown(&coordinator).and_then(|(_, detail, _)| detail).as_deref(), Some("1 sur 2 finies"));
+        stop(&state, &coordinator).unwrap();
+        sync_pill(&state);
+        assert!(shown(&coordinator).is_none(), "plus rien ne travaille : l’activité se ferme");
     }
 
     #[test]

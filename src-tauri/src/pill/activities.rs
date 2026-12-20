@@ -1,0 +1,969 @@
+//! Activités en arrière-plan dans la pastille (AP-10, `docs/agents-et-pastille.md`) : ce qu’Alfred fait sans attendre
+//! l’utilisateur (écouter une réunion, lire, attendre un build) se voit en bas de l’écran, plusieurs à la fois.
+//!
+//! - **Registre** : une activité a un identifiant, un genre (il choisit le signe et l’animation de socle-ui), un
+//!   libellé court créé à la volée (40 caractères au plus, refusé au-delà, jamais coupé), une précision facultative
+//!   (70), un avancement facultatif (0 à 1), un propriétaire, une heure de début et ce qu’« Arrêter » et « Ouvrir »
+//!   font.
+//! - **Sources** : les agents par les outils `activity_start`, `activity_update`, `activity_end` (8 par conversation) ;
+//!   le cœur pour ce qu’il sait déjà : l’enregistrement d’une réunion (avec les niveaux du son), les tâches déléguées
+//!   d’une coordinatrice, les passages agentiques des automatisations.
+//! - **Pas d’activité fantôme** : une activité suit son propriétaire. Celle d’un tour d’agent se ferme à la fin du
+//!   tour ; celle d’une conversation, à la fermeture de sa session ou sans nouvelles pendant son délai ; celles du cœur,
+//!   quand la réunion s’arrête, que les tâches finissent ou que le passage rend la main.
+//! - **Arrêter** arrête vraiment la chose (réunion, tâches, tour d’agent) ; si ce n’est pas possible, la réponse le dit.
+//! - État à part de celui de la pastille (`pill.activities.state`, événement `pill:activities`) : un avancement ne
+//!   redessine pas la carte d’une question. Les niveaux du son passent par `pill:levels`, lus seulement par le signe
+//!   de l’écoute.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::state::AppState;
+
+/// Ce que les fenêtres écoutent : la liste des activités.
+pub const EVENT: &str = "pill:activities";
+/// Niveaux du son d’une écoute, 10 fois par seconde.
+pub const LEVELS_EVENT: &str = "pill:levels";
+/// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
+pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
+/// Demande à la coquille : arrêter le tour de cette conversation, et dire s’il tournait.
+pub const STOP_REQUEST: &str = "pill:stop";
+/// Attente de la coquille pour « Arrêter ».
+const STOP_WAIT: Duration = Duration::from_secs(10);
+/// Réglage « Montrer les activités dans la pastille ».
+pub const SHOW_SETTING: &str = "pill.showActivities";
+
+pub const MAX_LABEL: usize = 40;
+pub const MAX_DETAIL: usize = 70;
+/// Activités d’une même conversation d’agent, au plus.
+pub const MAX_PER_CONVERSATION: usize = 8;
+/// Activités en tout, au plus.
+const MAX_TOTAL: usize = 32;
+/// Délai d’une activité de conversation sans nouvelles, par défaut et au plus (minutes).
+const DEFAULT_MINUTES: u32 = 30;
+const MAX_MINUTES: u32 = 8 * 60;
+/// Un tour d’agent qui ne se termine jamais (harnais muet) ne garde pas son activité plus longtemps.
+const TURN_SAFETY_MS: i64 = 4 * 60 * 60 * 1000;
+/// Ronde des activités périmées.
+const SWEEP_EVERY: Duration = Duration::from_secs(30);
+
+static SHOW: AtomicBool = AtomicBool::new(true);
+
+/// Genre d’une activité : le signe et l’animation de la pastille (`FloatingActivityKind` de socle-ui).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Listening,
+    Reading,
+    Writing,
+    Searching,
+    Waiting,
+    Working,
+}
+
+impl Kind {
+    pub const NAMES: [&'static str; 6] = ["listening", "reading", "writing", "searching", "waiting", "working"];
+
+    fn parse(text: &str) -> AppResult<Kind> {
+        serde_json::from_value(json!(text)).map_err(|_| {
+            AppError::new(format!("Genre d’activité inconnu : « {text} ». Genres possibles : {}.", Kind::NAMES.join(", ")))
+        })
+    }
+}
+
+/// À qui appartient une activité : ce qui la ferme d’elle-même, et ce qu’« Arrêter » arrête.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Owner {
+    /// Un tour d’agent : fermée à la fin du tour.
+    Turn(String),
+    /// Une conversation d’agent : fermée à la fermeture de sa session, ou sans nouvelles pendant `minutes`.
+    Conversation { conversation: String, minutes: u32 },
+    /// L’enregistrement d’une réunion.
+    Meeting(String),
+    /// Les tâches déléguées d’une coordinatrice.
+    Delegation(String),
+    /// Un passage agentique d’automatisation, dans cette conversation.
+    Automation { automation: String, conversation: String },
+}
+
+impl Owner {
+    /// La conversation d’agent dont l’activité dépend, s’il y en a une.
+    fn conversation(&self) -> Option<&str> {
+        match self {
+            Owner::Turn(conversation) | Owner::Conversation { conversation, .. } => Some(conversation),
+            Owner::Automation { conversation, .. } => Some(conversation),
+            Owner::Delegation(coordinator) => Some(coordinator),
+            Owner::Meeting(_) => None,
+        }
+    }
+
+    /// Activité créée par un agent (et non par le cœur).
+    fn by_agent(&self) -> bool {
+        matches!(self, Owner::Turn(_) | Owner::Conversation { .. })
+    }
+}
+
+/// Ce qu’« Ouvrir » ouvre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "target")]
+pub enum Open {
+    Conversation(String),
+    Page(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Activity {
+    pub id: String,
+    pub kind: Kind,
+    pub label: String,
+    pub detail: Option<String>,
+    pub progress: Option<f64>,
+    pub owner: Owner,
+    /// Nom de l’agent, ou de la partie d’Alfred, qui la mène.
+    pub source: String,
+    pub started_at: i64,
+    pub touched_at: i64,
+    pub open: Option<Open>,
+}
+
+/// Ce que les fenêtres reçoivent d’une activité.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityView {
+    pub id: String,
+    pub kind: Kind,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
+    pub source: String,
+    pub started_at: i64,
+    /// « Arrêter » est offert : ce qu’elle mène peut s’arrêter d’ici.
+    pub stoppable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open: Option<Open>,
+}
+
+/// Ce que montrent les fenêtres : la liste (la principale d’abord) et si la pastille compacte doit paraître.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub activities: Vec<ActivityView>,
+    /// Le réglage les montre et l’utilisateur ne les a pas cachées (Échap) depuis la dernière nouvelle activité.
+    pub shown: bool,
+}
+
+/// Une activité à créer.
+#[derive(Debug, Clone)]
+pub struct New {
+    pub kind: Kind,
+    pub label: String,
+    pub detail: Option<String>,
+    pub progress: Option<f64>,
+    pub owner: Owner,
+    pub source: String,
+    pub open: Option<Open>,
+}
+
+/// Ce qu’une mise à jour change.
+#[derive(Debug, Clone, Default)]
+pub struct Patch {
+    pub kind: Option<Kind>,
+    pub label: Option<String>,
+    /// `Some(None)` retire la précision.
+    pub detail: Option<Option<String>>,
+    pub progress: Option<Option<f64>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Registry {
+    list: Vec<Activity>,
+    /// Échap sur la pastille d’activité : cachée jusqu’à la prochaine nouvelle activité.
+    hidden: bool,
+}
+
+/// Libellé court : non vide, une ligne, 40 caractères au plus. Refusé avec la raison, jamais coupé.
+pub fn check_label(label: &str) -> AppResult<String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(AppError::new("Le libellé de l’activité est vide : dis en quelques mots ce que tu fais (« J’écoute la réunion »)."));
+    }
+    if label.contains('\n') {
+        return Err(AppError::new("Le libellé de l’activité tient sur une ligne."));
+    }
+    let count = label.chars().count();
+    if count > MAX_LABEL {
+        return Err(AppError::new(format!(
+            "Libellé trop long ({count} caractères, {MAX_LABEL} au plus) : « {label} ». Reformule plus court, sans couper ; le reste va dans `detail`."
+        )));
+    }
+    Ok(label.to_string())
+}
+
+fn check_detail(detail: &str) -> AppResult<Option<String>> {
+    let detail = detail.trim();
+    if detail.is_empty() {
+        return Ok(None);
+    }
+    let count = detail.chars().count();
+    if count > MAX_DETAIL || detail.contains('\n') {
+        return Err(AppError::new(format!(
+            "Précision trop longue ({count} caractères, {MAX_DETAIL} au plus, sur une ligne) : « {detail} ». Reformule plus court."
+        )));
+    }
+    Ok(Some(detail.to_string()))
+}
+
+fn check_progress(progress: f64) -> AppResult<f64> {
+    if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
+        return Err(AppError::new(format!("Avancement invalide : {progress}. Donne une valeur entre 0 et 1 (0,42 pour 42 %).")));
+    }
+    Ok(progress)
+}
+
+/// Un texte du cœur qui tient dans la limite, sinon rien (jamais coupé).
+fn fits(text: &str, max: usize) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && text.chars().count() <= max && !text.contains('\n')).then(|| text.to_string())
+}
+
+impl Registry {
+    pub fn start(&mut self, new: New, now: i64) -> AppResult<String> {
+        let label = check_label(&new.label)?;
+        let detail = match &new.detail {
+            Some(detail) => check_detail(detail)?,
+            None => None,
+        };
+        let progress = new.progress.map(check_progress).transpose()?;
+        if new.owner.by_agent() {
+            let conversation = new.owner.conversation().unwrap_or_default();
+            let mine = self.list.iter().filter(|known| known.owner.by_agent() && known.owner.conversation() == Some(conversation)).count();
+            if mine >= MAX_PER_CONVERSATION {
+                return Err(AppError::new(format!(
+                    "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre."
+                )));
+            }
+        }
+        if self.list.len() >= MAX_TOTAL {
+            return Err(AppError::new(format!("{MAX_TOTAL} activités sont déjà en cours dans la pastille.")));
+        }
+        let id = format!("act-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        self.list.push(Activity {
+            id: id.clone(),
+            kind: new.kind,
+            label,
+            detail,
+            progress,
+            owner: new.owner,
+            source: new.source,
+            started_at: now,
+            touched_at: now,
+            open: new.open,
+        });
+        self.hidden = false;
+        Ok(id)
+    }
+
+    fn find_mut(&mut self, id: &str, conversation: Option<&str>) -> AppResult<&mut Activity> {
+        self.list
+            .iter_mut()
+            .find(|activity| activity.id == id && conversation.is_none_or(|mine| activity.owner.by_agent() && activity.owner.conversation() == Some(mine)))
+            .ok_or_else(|| AppError::new(format!("Aucune activité « {id} » en cours dans cette conversation : elle est finie, ou a été arrêtée.")))
+    }
+
+    /// Change une activité. `conversation` : seule une activité de cette conversation d’agent peut changer.
+    pub fn update(&mut self, id: &str, conversation: Option<&str>, patch: Patch, now: i64) -> AppResult<()> {
+        let label = patch.label.as_deref().map(check_label).transpose()?;
+        let detail = match &patch.detail {
+            Some(Some(detail)) => Some(check_detail(detail)?),
+            Some(None) => Some(None),
+            None => None,
+        };
+        let progress = match patch.progress {
+            Some(Some(progress)) => Some(Some(check_progress(progress)?)),
+            other => other,
+        };
+        let activity = self.find_mut(id, conversation)?;
+        if let Some(kind) = patch.kind {
+            activity.kind = kind;
+        }
+        if let Some(label) = label {
+            activity.label = label;
+        }
+        if let Some(detail) = detail {
+            activity.detail = detail;
+        }
+        if let Some(progress) = progress {
+            activity.progress = progress;
+        }
+        activity.touched_at = now;
+        Ok(())
+    }
+
+    pub fn end(&mut self, id: &str, conversation: Option<&str>) -> AppResult<Activity> {
+        self.find_mut(id, conversation)?;
+        let index = self.list.iter().position(|activity| activity.id == id).unwrap_or_default();
+        Ok(self.list.remove(index))
+    }
+
+    /// Ferme ce qui répond à `which` ; rend le nombre d’activités fermées.
+    pub fn end_where(&mut self, which: impl Fn(&Activity) -> bool) -> usize {
+        let before = self.list.len();
+        self.list.retain(|activity| !which(activity));
+        before - self.list.len()
+    }
+
+    /// Le tour d’agent de cette conversation est fini : ses activités de tour se ferment.
+    pub fn turn_ended(&mut self, conversation: &str) -> usize {
+        self.end_where(|activity| matches!(&activity.owner, Owner::Turn(owner) if owner == conversation))
+    }
+
+    /// Ferme les activités d’agent sans nouvelles : celles d’une conversation après leur délai, celles d’un tour après
+    /// la borne de sûreté, et celles dont la session n’existe plus (`alive`).
+    pub fn sweep(&mut self, now: i64, alive: impl Fn(&str) -> bool) -> usize {
+        self.end_where(|activity| match &activity.owner {
+            Owner::Conversation { conversation, minutes } => {
+                now - activity.touched_at > i64::from(*minutes) * 60_000 || !alive(conversation)
+            }
+            Owner::Turn(conversation) => now - activity.touched_at > TURN_SAFETY_MS || !alive(conversation),
+            _ => false,
+        })
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Activity> {
+        self.list.iter().find(|activity| activity.id == id)
+    }
+
+    pub fn find_owner(&self, owner: &Owner) -> Option<&Activity> {
+        self.list.iter().find(|activity| activity.owner == *owner)
+    }
+
+    pub fn hide(&mut self) {
+        self.hidden = true;
+    }
+
+    /// La principale d’abord : une écoute (on doit savoir que le micro est ouvert), puis la plus récente.
+    pub fn view(&self, show: bool) -> View {
+        let mut list: Vec<&Activity> = self.list.iter().collect();
+        list.sort_by_key(|activity| (activity.kind != Kind::Listening, std::cmp::Reverse(activity.started_at)));
+        View {
+            activities: list
+                .into_iter()
+                .map(|activity| ActivityView {
+                    id: activity.id.clone(),
+                    kind: activity.kind,
+                    label: activity.label.clone(),
+                    detail: activity.detail.clone(),
+                    progress: activity.progress,
+                    source: activity.source.clone(),
+                    started_at: activity.started_at,
+                    stoppable: true,
+                    open: activity.open.clone(),
+                })
+                .collect(),
+            shown: show && !self.hidden && !self.list.is_empty(),
+        }
+    }
+
+    /// Libellés et identifiants : ce que le menu de l’icône montre (il ne se refait que s’ils changent).
+    fn menu_lines(&self) -> Vec<(String, String)> {
+        self.view(true).activities.into_iter().map(|activity| (activity.id, activity.label)).collect()
+    }
+}
+
+fn registry() -> std::sync::MutexGuard<'static, Registry> {
+    static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Les activités paraissent-elles dans la pastille ? Lu par `publish` pour ouvrir ou fermer sa fenêtre.
+pub fn shown() -> bool {
+    registry().view(SHOW.load(Ordering::Relaxed)).shown
+}
+
+fn view_value() -> Value {
+    serde_json::to_value(registry().view(SHOW.load(Ordering::Relaxed))).unwrap_or(Value::Null)
+}
+
+/// Dernier menu de l’icône posé : il ne se refait que si les libellés changent, pas à chaque avancement.
+fn menu_cache() -> &'static Mutex<Vec<(String, String)>> {
+    static MENU: OnceLock<Mutex<Vec<(String, String)>>> = OnceLock::new();
+    MENU.get_or_init(Default::default)
+}
+
+/// Montre le changement : événement vers les fenêtres, fenêtre de la pastille, menu de l’icône.
+fn changed(state: &AppState) {
+    state.emit(EVENT, view_value());
+    super::refresh_windows(state);
+    let lines = registry().menu_lines();
+    let refresh = menu_cache().lock().map(|mut known| {
+        let differs = *known != lines;
+        *known = lines;
+        differs
+    });
+    if refresh.unwrap_or(true) {
+        crate::background::refresh_menu();
+    }
+}
+
+fn shared() -> Option<Arc<AppState>> {
+    super::shared()
+}
+
+/// Les lignes du menu de l’icône : (identifiant, libellé).
+pub fn menu_entries() -> Vec<(String, String)> {
+    registry().menu_lines()
+}
+
+/// Réglage gardé, et ronde des activités périmées.
+pub fn install(state: &Arc<AppState>) {
+    let stored = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SHOW_SETTING).ok().flatten());
+    SHOW.store(stored.and_then(|value| value.as_bool()).unwrap_or(true), Ordering::Relaxed);
+    let weak = Arc::downgrade(state);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(SWEEP_EVERY).await;
+            let Some(state) = weak.upgrade() else { return };
+            let closed = registry().sweep(now_ms(), |conversation| crate::agents::session::harness_of(&state, conversation).is_some());
+            if closed > 0 {
+                changed(&state);
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sources du cœur
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Crée une activité du cœur ; une panne (registre plein) est notée sans arrêter ce qui est en cours.
+fn start_core(state: &AppState, new: New) -> Option<String> {
+    let started = registry().start(new, now_ms());
+    match started {
+        Ok(id) => {
+            changed(state);
+            Some(id)
+        }
+        Err(error) => {
+            log::warn!("Activité de la pastille non créée : {}", error.message);
+            None
+        }
+    }
+}
+
+fn end_owner(state: &AppState, owner: &Owner) {
+    if registry().end_where(|activity| activity.owner == *owner) > 0 {
+        changed(state);
+    }
+}
+
+/// Une réunion s’enregistre : « J’écoute la réunion », avec les niveaux du son.
+pub fn meeting_started(state: &AppState, meeting: &str, title: &str) {
+    end_owner(state, &Owner::Meeting(meeting.to_string()));
+    start_core(
+        state,
+        New {
+            kind: Kind::Listening,
+            label: crate::i18n::tr("J’écoute la réunion"),
+            detail: fits(title, MAX_DETAIL),
+            progress: None,
+            owner: Owner::Meeting(meeting.to_string()),
+            source: crate::i18n::tr("Réunions"),
+            open: None,
+        },
+    );
+}
+
+/// La page qui a lancé l’enregistrement : « Ouvrir » y mène.
+pub fn meeting_page(state: &AppState, meeting: &str, page: &str) {
+    let found = {
+        let mut registry = registry();
+        let owner = Owner::Meeting(meeting.to_string());
+        let id = registry.find_owner(&owner).map(|activity| activity.id.clone());
+        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| {
+            activity.open = Some(Open::Page(page.to_string()));
+        })
+    };
+    if found.is_some() {
+        changed(state);
+    }
+}
+
+/// L’enregistrement s’est arrêté (bouton, panne, fin) : l’écoute se ferme.
+pub fn meeting_ended(state: &AppState, meeting: &str) {
+    end_owner(state, &Owner::Meeting(meeting.to_string()));
+}
+
+/// Niveaux du son de l’enregistrement (RMS du micro et du système) : vers le signe de l’écoute, si elle se montre.
+pub fn meeting_level(state: &AppState, meeting: &str, mic: f32, system: f32) {
+    let id = {
+        let registry = registry();
+        if !SHOW.load(Ordering::Relaxed) || registry.hidden {
+            return;
+        }
+        registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone())
+    };
+    if let Some(id) = id {
+        state.emit(LEVELS_EVENT, json!({ "id": id, "rms": mic.max(system) }));
+    }
+}
+
+/// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
+pub type DelegationProgress = Vec<(String, usize, usize)>;
+
+/// Remet les activités des tâches déléguées d’après la base : une par coordinatrice qui a des tâches au travail.
+pub fn sync_delegation(state: &AppState, working: DelegationProgress) {
+    let mut touched = false;
+    {
+        let mut registry = registry();
+        let current: Vec<String> = working.iter().map(|(coordinator, _, _)| coordinator.clone()).collect();
+        touched |= registry.end_where(|activity| matches!(&activity.owner, Owner::Delegation(owner) if !current.contains(owner))) > 0;
+        for (coordinator, done, total) in working {
+            let owner = Owner::Delegation(coordinator.clone());
+            let detail = crate::i18n::translate(&crate::i18n::fr(format!("{done} sur {total} finies")));
+            let progress = (total > 0).then(|| done as f64 / total as f64);
+            match registry.find_owner(&owner).map(|activity| activity.id.clone()) {
+                Some(id) => {
+                    let same = registry.get(&id).is_some_and(|known| known.detail.as_deref() == Some(detail.as_str()));
+                    if !same {
+                        let patch = Patch { detail: Some(Some(detail)), progress: Some(progress), ..Patch::default() };
+                        touched |= registry.update(&id, None, patch, now_ms()).is_ok();
+                    }
+                }
+                None => {
+                    let new = New {
+                        kind: Kind::Working,
+                        label: crate::i18n::tr("Je mène des tâches déléguées"),
+                        detail: Some(detail),
+                        progress,
+                        owner,
+                        source: "Alfred".into(),
+                        open: Some(Open::Conversation(coordinator)),
+                    };
+                    touched |= registry.start(new, now_ms()).is_ok();
+                }
+            }
+        }
+    }
+    if touched {
+        changed(state);
+    }
+}
+
+/// Un passage agentique d’automatisation : l’activité vit autant que cette garde.
+pub struct AutomationGuard {
+    owner: Owner,
+}
+
+impl Drop for AutomationGuard {
+    fn drop(&mut self) {
+        if let Some(state) = shared() {
+            end_owner(&state, &self.owner);
+        } else {
+            registry().end_where(|activity| activity.owner == self.owner);
+        }
+    }
+}
+
+/// Commence l’activité d’un passage d’automatisation dans `conversation`.
+pub fn automation(state: &AppState, automation: &str, name: &str, conversation: &str) -> AutomationGuard {
+    let owner = Owner::Automation { automation: automation.to_string(), conversation: conversation.to_string() };
+    let (label, detail) = match fits(name, MAX_LABEL) {
+        Some(label) => (label, Some(crate::i18n::tr("Automatisation"))),
+        None => (crate::i18n::tr("J’exécute une automatisation"), fits(name, MAX_DETAIL)),
+    };
+    start_core(
+        state,
+        New {
+            kind: Kind::Working,
+            label,
+            detail,
+            progress: None,
+            owner: owner.clone(),
+            source: crate::i18n::tr("Automatisations"),
+            open: Some(Open::Conversation(conversation.to_string())),
+        },
+    );
+    AutomationGuard { owner }
+}
+
+/// Fin d’un tour d’agent : ses activités de tour se ferment (dit par la coquille, qui tient les tours).
+pub fn turn_ended(state: &AppState, conversation: &str) {
+    if registry().turn_ended(conversation) > 0 {
+        changed(state);
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Outils d’agent
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Outils `activity_start`, `activity_update`, `activity_end`.
+pub fn tools() -> Vec<Value> {
+    let kind = json!({ "enum": Kind::NAMES, "description": "Genre : listening (écouter un son, une réunion), reading (lire), writing (écrire, rédiger), searching (chercher), waiting (attendre un service, un build), working (autre travail)." });
+    vec![
+        json!({
+            "name": "activity_start",
+            "group": "pastille",
+            "description": format!(
+                "Montre dans la pastille d’Alfred, en bas de l’écran, un travail que tu mènes en arrière-plan, pendant que l’utilisateur fait autre chose : « J’écoute la réunion », « Je lis vos mails non lus ». Crée tes états à la volée, plusieurs à la fois ({MAX_PER_CONVERSATION} au plus). Libellé ≤ {MAX_LABEL} caractères, à la première personne, au présent ; précision ≤ {MAX_DETAIL}. Un texte trop long est refusé : reformule, ne coupe pas. Par défaut, l’activité se ferme à la fin de ton tour ; `lasts: \"conversation\"` la garde après ton tour (travail de fond que tu suis), jusqu’à `activity_end`, la fermeture de ta session, ou {DEFAULT_MINUTES} minutes sans `activity_update` (`minutes` change ce délai, {MAX_MINUTES} au plus). L’utilisateur peut l’arrêter : ton tour est alors interrompu. Rend `activity`, l’identifiant à passer aux deux autres outils."
+            ),
+            "inputSchema": { "type": "object", "required": ["label", "kind"], "additionalProperties": false, "properties": {
+                "label": { "type": "string", "maxLength": MAX_LABEL },
+                "kind": kind,
+                "detail": { "type": "string", "maxLength": MAX_DETAIL, "description": "Précision montrée dans la liste dépliée : « Point d’équipe · 3 voix »." },
+                "progress": { "type": "number", "minimum": 0, "maximum": 1, "description": "Avancement de 0 à 1, s’il est connu." },
+                "lasts": { "enum": ["turn", "conversation"], "description": "turn (par défaut) : fermée à la fin de ton tour. conversation : gardée après." },
+                "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES, "description": "Avec lasts=conversation : délai sans nouvelles avant fermeture." },
+            } },
+        }),
+        json!({
+            "name": "activity_update",
+            "group": "pastille",
+            "description": "Change une activité de la pastille : libellé, genre, précision, avancement. Chaque appel repousse son délai sans nouvelles.",
+            "inputSchema": { "type": "object", "required": ["activity"], "additionalProperties": false, "properties": {
+                "activity": { "type": "string" },
+                "label": { "type": "string", "maxLength": MAX_LABEL },
+                "kind": kind,
+                "detail": { "type": "string", "maxLength": MAX_DETAIL, "description": "Vide : retire la précision." },
+                "progress": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "null : retire l’avancement." },
+            } },
+        }),
+        json!({
+            "name": "activity_end",
+            "group": "pastille",
+            "description": "Ferme une activité de la pastille quand le travail est fini. Sans cet appel, une activité de tour se ferme à la fin de ton tour.",
+            "inputSchema": { "type": "object", "required": ["activity"], "additionalProperties": false, "properties": {
+                "activity": { "type": "string" },
+            } },
+        }),
+    ]
+}
+
+/// Appel d’un outil d’activité par l’agent de `conversation`.
+pub fn agent_tool(state: &AppState, conversation: &str, source: &str, name: &str, args: &Value) -> AppResult<Value> {
+    let result = match name {
+        "activity_start" => {
+            let lasts = opt_arg::<String>(args, "lasts")?.unwrap_or_else(|| "turn".into());
+            let minutes = opt_arg::<u32>(args, "minutes")?.unwrap_or(DEFAULT_MINUTES);
+            if !(1..=MAX_MINUTES).contains(&minutes) {
+                return Err(AppError::new(format!("`minutes` va de 1 à {MAX_MINUTES}.")));
+            }
+            let owner = match lasts.as_str() {
+                "turn" => Owner::Turn(conversation.to_string()),
+                "conversation" => Owner::Conversation { conversation: conversation.to_string(), minutes },
+                other => return Err(AppError::new(format!("`lasts` vaut « turn » ou « conversation », pas « {other} »."))),
+            };
+            let new = New {
+                kind: Kind::parse(&arg::<String>(args, "kind")?)?,
+                label: arg(args, "label")?,
+                detail: opt_arg(args, "detail")?,
+                progress: opt_arg(args, "progress")?,
+                owner,
+                source: source.to_string(),
+                open: Some(Open::Conversation(conversation.to_string())),
+            };
+            let watch = matches!(new.owner, Owner::Turn(_));
+            let id = registry().start(new, now_ms())?;
+            // La coquille tient les tours : elle dira au cœur quand celui-ci finit.
+            if watch {
+                state.emit(TURN_WATCH_EVENT, json!({ "conversation": conversation }));
+            }
+            json!({ "activity": id, "next": "Activité montrée dans la pastille. `activity_update` pour la changer, `activity_end` quand c’est fini." })
+        }
+        "activity_update" => {
+            let id: String = arg(args, "activity")?;
+            let patch = Patch {
+                kind: opt_arg::<String>(args, "kind")?.map(|kind| Kind::parse(&kind)).transpose()?,
+                label: opt_arg(args, "label")?,
+                detail: opt_arg::<String>(args, "detail")?.map(|detail| Some(detail).filter(|text| !text.trim().is_empty())),
+                progress: if args.get("progress").is_some() { Some(opt_arg::<f64>(args, "progress")?) } else { None },
+            };
+            registry().update(&id, Some(conversation), patch, now_ms())?;
+            json!({ "activity": id, "updated": true })
+        }
+        "activity_end" => {
+            let id: String = arg(args, "activity")?;
+            registry().end(&id, Some(conversation))?;
+            json!({ "activity": id, "ended": true })
+        }
+        _ => return Err(AppError::new(format!("Commande inconnue : {name}"))),
+    };
+    changed(state);
+    Ok(result)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Commandes des fenêtres et des réglages
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Ce qu’« Arrêter » doit faire, hors du verrou.
+enum Stop {
+    Interrupt(String),
+    Meeting,
+    Delegation(String),
+}
+
+/// « Arrêter » : arrête vraiment ce que l’activité mène. Rend `{ stopped, message? }` ; une activité qui ne peut pas
+/// s’arrêter d’ici le dit, sans disparaître.
+async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
+    let action = {
+        let registry = registry();
+        let activity = registry.get(id).ok_or_else(|| AppError::new("Cette activité est déjà finie."))?;
+        match &activity.owner {
+            Owner::Turn(conversation) | Owner::Conversation { conversation, .. } | Owner::Automation { conversation, .. } => {
+                Stop::Interrupt(conversation.clone())
+            }
+            Owner::Meeting(_) => Stop::Meeting,
+            Owner::Delegation(coordinator) => Stop::Delegation(coordinator.clone()),
+        }
+    };
+    let outcome: AppResult<Option<String>> = match action {
+        // La coquille tient les tours : elle arrête celui de la conversation, comme le bouton « Arrêter » de la page
+        // Agent. Le tour arrêté, ou déjà fini, l’activité n’a plus de raison d’être.
+        Stop::Interrupt(conversation) => state.ask_ui(STOP_REQUEST, json!({ "conversation": conversation }), STOP_WAIT).await.map(|_| None),
+        Stop::Meeting => {
+            let state = state.clone();
+            crate::blocking::run(move || crate::meetings::stop_recording_from_pill(&state)).map(|_| None)
+        }
+        // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
+        Stop::Delegation(coordinator) => {
+            state.ask_ui(STOP_REQUEST, json!({ "coordinator": coordinator }), STOP_WAIT).await.map(|_| None)
+        }
+    };
+    match outcome {
+        Ok(message) => {
+            // Une réunion se ferme à la fin de son enregistrement ; le reste tout de suite.
+            if registry().get(id).is_some_and(|activity| !matches!(activity.owner, Owner::Meeting(_))) {
+                registry().end_where(|activity| activity.id == id);
+            }
+            changed(state);
+            Ok(json!({ "stopped": true, "message": message }))
+        }
+        Err(error) => Ok(json!({
+            "stopped": false,
+            "message": crate::i18n::translate(&crate::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
+
+        })),
+    }
+}
+
+/// « Ouvrir » : la conversation ou la page dans la fenêtre principale.
+fn open(state: &AppState, id: &str) -> AppResult<Value> {
+    let open = registry().get(id).and_then(|activity| activity.open.clone());
+    match open {
+        Some(Open::Conversation(conversation)) => state.emit(super::OPEN_EVENT, json!({ "conversation": conversation })),
+        Some(Open::Page(page)) => state.emit(super::OPEN_EVENT, json!({ "page": page })),
+        None => {}
+    }
+    if let Some(app) = super::APP.get() {
+        crate::background::reveal_main(app);
+    }
+    Ok(view_value())
+}
+
+/// Clic sur une activité dans le menu de l’icône : elle s’ouvre.
+pub fn open_from_menu(id: &str) {
+    if let Some(state) = shared() {
+        let _ = open(&state, id);
+    }
+}
+
+pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
+    match command {
+        "pill.activities.state" => Ok(view_value()),
+        "pill.activities.turnEnded" => {
+            turn_ended(state, &arg::<String>(args, "conversation")?);
+            Ok(Value::Null)
+        }
+        "pill.activities.hide" => {
+            registry().hide();
+            changed(state);
+            Ok(view_value())
+        }
+        "pill.activities.stop" => stop(state, &arg::<String>(args, "id")?).await,
+        "pill.activities.open" => open(state, &arg::<String>(args, "id")?),
+        "pill.activities.settings" => Ok(json!({ "show": SHOW.load(Ordering::Relaxed) })),
+        "pill.activities.setShow" => {
+            let show: bool = arg(args, "show")?;
+            {
+                let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+                crate::app_db::set_setting(&db, SHOW_SETTING, &json!(show))?;
+            }
+            SHOW.store(show, Ordering::Relaxed);
+            changed(state);
+            Ok(json!({ "show": show }))
+        }
+        _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
+    }
+}
+
+/// Pour les tests des sources : l’activité des tâches d’une coordinatrice (identifiant, précision, avancement).
+#[cfg(test)]
+pub fn test_find_delegation(coordinator: &str) -> Option<(String, Option<String>, Option<f64>)> {
+    registry()
+        .find_owner(&Owner::Delegation(coordinator.to_string()))
+        .map(|activity| (activity.id.clone(), activity.detail.clone(), activity.progress))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(label: &str, conversation: &str) -> New {
+        New {
+            kind: Kind::Listening,
+            label: label.into(),
+            detail: None,
+            progress: None,
+            owner: Owner::Turn(conversation.into()),
+            source: "Alfred".into(),
+            open: Some(Open::Conversation(conversation.into())),
+        }
+    }
+
+    #[test]
+    fn an_activity_is_created_on_the_fly_and_shown_first_when_it_listens() {
+        let mut registry = Registry::default();
+        assert!(!registry.view(true).shown, "sans activité, rien ne paraît");
+        let reading = registry.start(New { kind: Kind::Reading, progress: Some(0.42), ..agent("Je lis vos mails", "c1") }, 1_000).unwrap();
+        let listening = registry.start(agent("J’écoute la réunion", "c1"), 500).unwrap();
+        let view = registry.view(true);
+        assert!(view.shown);
+        assert_eq!(view.activities[0].id, listening, "l’écoute passe devant");
+        assert_eq!(view.activities[1].id, reading);
+        assert_eq!(view.activities[1].progress, Some(0.42));
+        assert!(!registry.view(false).shown, "réglage éteint : la pastille ne les montre pas");
+        let json = serde_json::to_value(&view.activities[0]).unwrap();
+        assert_eq!(json["kind"], "listening");
+        assert_eq!(json["open"], json!({ "kind": "conversation", "target": "c1" }));
+    }
+
+    #[test]
+    fn a_long_label_is_refused_never_cut() {
+        let mut registry = Registry::default();
+        let long = "J’écoute la réunion d’équipe du lundi matin avec Paul";
+        let refused = registry.start(agent(long, "c1"), 0).unwrap_err();
+        assert!(refused.message.contains("Libellé trop long") && refused.message.contains(long), "{}", refused.message);
+        assert!(registry.start(agent("", "c1"), 0).is_err());
+        assert!(registry.start(agent("Deux\nlignes", "c1"), 0).is_err());
+        assert!(registry.start(agent(&"é".repeat(MAX_LABEL), "c1"), 0).is_ok(), "40 caractères, accents compris, passent");
+        let detail = New { detail: Some("x".repeat(MAX_DETAIL + 1)), ..agent("Je lis", "c1") };
+        assert!(registry.start(detail, 0).is_err());
+        let progress = New { progress: Some(1.5), ..agent("Je lis", "c1") };
+        assert!(registry.start(progress, 0).unwrap_err().message.contains("entre 0 et 1"));
+        assert_eq!(registry.view(true).activities.len(), 1, "rien n’est créé par un appel refusé");
+    }
+
+    #[test]
+    fn an_agent_has_eight_activities_at_most() {
+        let mut registry = Registry::default();
+        for i in 0..MAX_PER_CONVERSATION {
+            registry.start(agent(&format!("Activité {i}"), "c1"), 0).unwrap();
+        }
+        let refused = registry.start(agent("Une de trop", "c1"), 0).unwrap_err();
+        assert!(refused.message.contains("activity_end"), "{}", refused.message);
+        assert!(registry.start(agent("Autre conversation", "c2"), 0).is_ok());
+        // Le cœur n’entre pas dans le plafond d’un agent.
+        let meeting = New { owner: Owner::Meeting("m1".into()), ..agent("J’écoute la réunion", "c1") };
+        assert!(registry.start(meeting, 0).is_ok());
+    }
+
+    #[test]
+    fn an_activity_closes_by_itself_when_its_owner_ends() {
+        let mut registry = Registry::default();
+        let turn = registry.start(agent("Je lis", "c1"), 0).unwrap();
+        let kept = registry
+            .start(New { owner: Owner::Conversation { conversation: "c1".into(), minutes: 10 }, ..agent("J’écoute", "c1") }, 0)
+            .unwrap();
+        let other = registry.start(agent("J’écris", "c2"), 0).unwrap();
+        assert_eq!(registry.turn_ended("c1"), 1, "fin du tour : seule l’activité du tour se ferme");
+        assert!(registry.get(&turn).is_none() && registry.get(&kept).is_some());
+        // Sans nouvelles pendant son délai, l’activité de conversation se ferme ; une mise à jour le repousse.
+        registry.update(&kept, Some("c1"), Patch { progress: Some(Some(0.5)), ..Patch::default() }, 9 * 60_000).unwrap();
+        assert_eq!(registry.sweep(15 * 60_000, |_| true), 0);
+        assert_eq!(registry.sweep(20 * 60_000, |_| true), 1);
+        // Session fermée : tout ce que l’agent avait ouvert se ferme.
+        assert_eq!(registry.sweep(20 * 60_000, |conversation| conversation != "c2"), 1);
+        assert!(registry.get(&other).is_none());
+        // Un tour muet ne garde pas son activité au-delà de la borne de sûreté.
+        registry.start(agent("Je cherche", "c4"), 0).unwrap();
+        assert_eq!(registry.sweep(TURN_SAFETY_MS + 1, |_| true), 1);
+    }
+
+    #[test]
+    fn an_agent_only_touches_its_own_activities() {
+        let mut registry = Registry::default();
+        let id = registry.start(agent("Je lis", "c1"), 0).unwrap();
+        assert!(registry.update(&id, Some("c2"), Patch { label: Some("Volé".into()), ..Patch::default() }, 0).is_err());
+        assert!(registry.end(&id, Some("c2")).is_err());
+        registry.update(&id, Some("c1"), Patch { label: Some("Je lis le 2e mail".into()), detail: Some(Some("Boîte pro".into())), ..Patch::default() }, 0).unwrap();
+        assert_eq!(registry.get(&id).unwrap().label, "Je lis le 2e mail");
+        assert!(registry.update(&id, Some("c1"), Patch { label: Some("x".repeat(41)), ..Patch::default() }, 0).is_err());
+        assert_eq!(registry.end(&id, Some("c1")).unwrap().id, id);
+        assert!(registry.end(&id, Some("c1")).unwrap_err().message.contains("finie"));
+    }
+
+    #[test]
+    fn escape_hides_the_activity_pill_until_a_new_activity() {
+        let mut registry = Registry::default();
+        registry.start(agent("Je lis", "c1"), 0).unwrap();
+        registry.hide();
+        assert!(!registry.view(true).shown);
+        assert_eq!(registry.view(true).activities.len(), 1, "la liste garde l’activité (menu de l’icône)");
+        registry.start(agent("J’écris", "c1"), 0).unwrap();
+        assert!(registry.view(true).shown, "une nouvelle activité revient");
+    }
+
+    #[test]
+    fn a_meeting_shows_while_it_records_and_stops_from_the_pill() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let meeting = format!("m-{}", uuid::Uuid::new_v4().simple());
+        meeting_started(&state, &meeting, "Point d’équipe");
+        let owner = Owner::Meeting(meeting.clone());
+        let found = registry().find_owner(&owner).cloned().unwrap();
+        assert_eq!((found.kind, found.detail.as_deref()), (Kind::Listening, Some("Point d’équipe")));
+        assert_eq!(found.label, crate::i18n::tr("J’écoute la réunion"));
+        meeting_page(&state, &meeting, "reunions/direct");
+        assert_eq!(registry().find_owner(&owner).unwrap().open, Some(Open::Page("reunions/direct".into())));
+        // « Arrêter » passe par l’arrêt de l’enregistrement : sans réunion en cours, la panne est dite, l’activité reste.
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let answer = runtime.block_on(stop(&state, &found.id)).unwrap();
+        assert_eq!(answer["stopped"], false);
+        assert!(answer["message"].as_str().unwrap().contains("Aucune réunion"), "{answer}");
+        assert!(registry().get(&found.id).is_some(), "une erreur n’est jamais une absence");
+        meeting_ended(&state, &meeting);
+        assert!(registry().find_owner(&owner).is_none(), "l’enregistrement arrêté ferme l’écoute");
+    }
+
+    #[test]
+    fn the_meeting_and_delegation_sources_follow_the_core() {
+        let mut registry = Registry::default();
+        let meeting = New {
+            owner: Owner::Meeting("m1".into()),
+            label: crate::i18n::tr("J’écoute la réunion"),
+            detail: fits("Point d’équipe", MAX_DETAIL),
+            open: None,
+            ..agent("x", "c1")
+        };
+        registry.start(meeting, 0).unwrap();
+        assert!(registry.find_owner(&Owner::Meeting("m1".into())).is_some());
+        assert_eq!(registry.end_where(|activity| activity.owner == Owner::Meeting("m1".into())), 1);
+        // Un titre trop long n’est pas coupé : il n’est pas montré.
+        assert_eq!(fits(&"mot ".repeat(30), MAX_DETAIL), None);
+        assert_eq!(fits("Revue", MAX_LABEL).as_deref(), Some("Revue"));
+    }
+}

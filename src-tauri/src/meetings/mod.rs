@@ -790,6 +790,8 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
         })
         .map_err(|error| AppError::new(error.to_string()))?;
     changed(state, &id);
+    // AP-10 : l’enregistrement se voit dans la pastille, avec les niveaux du son, jusqu’à son arrêt.
+    crate::pill::activities::meeting_started(state, &id, title.trim());
     let db = db(state)?;
     store::get(&db, &id)
 }
@@ -809,6 +811,7 @@ fn after_recording(
         add_notice(&state, &id, &format!("Enregistrement interrompu : {error}"));
     }
     activity().recording = None;
+    crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
     crate::blocking::spawn(async move {
@@ -871,6 +874,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
             let _ = chunks.send(chunk);
         }
         live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
+        crate::pill::activities::meeting_level(state, id, capture::rms(&mic), capture::rms(&other));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
         if errors.len() > last_reported_error {
             last_reported_error = errors.len();
@@ -922,6 +926,11 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
         add_notice(state, id, crate::i18n::fr("Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."));
     }
     result.and(finalized)
+}
+
+/// « Arrêter » de l’activité de la pastille (AP-10) : comme le bouton de la page des réunions.
+pub fn stop_recording_from_pill(state: &AppState) -> AppResult<Value> {
+    stop_recording(state)
 }
 
 fn stop_recording(state: &AppState) -> AppResult<Value> {
@@ -1666,7 +1675,14 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "knownVoiceSample" => call("meetings.voices.sample", pick(&["voice"])).await,
         "recording" => call("meetings.recording", json!({})).await,
         "transcript" => call("meetings.transcript", pick(&["id"])).await,
-        "start" => call("meetings.record.start", pick(&["title", "participants", "people"])).await,
+        "start" => {
+            let started = call("meetings.record.start", pick(&["title", "participants", "people"])).await?;
+            // Lancé depuis une page : « Ouvrir » de l’activité de la pastille y mène (AP-10).
+            if let (true, Some(id)) = (subject.kind == "page", started["id"].as_str()) {
+                crate::pill::activities::meeting_page(state, id, &subject.reference);
+            }
+            Ok(started)
+        }
         "stop" => call("meetings.record.stop", json!({})).await,
         "import" => {
             let file: String = arg(&args, "file")?;

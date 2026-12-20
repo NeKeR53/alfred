@@ -17,6 +17,7 @@
 //! - L’état vit ici ; les fenêtres (`windows.rs`) l’affichent (`pill.state`, événement `pill:state`) et ne s’ouvrent
 //!   que si quelque chose est à montrer.
 
+pub mod activities;
 pub mod questions;
 pub mod shortcut;
 pub mod windows;
@@ -488,6 +489,18 @@ fn publish(state: &AppState, focus: bool) {
     }
     let payload = serde_json::to_value(&view).unwrap_or(Value::Null);
     state.emit(STATE_EVENT, payload);
+    show_windows(pill_window, overlay, focus);
+}
+
+/// Les activités ont changé (AP-10) : la fenêtre de la pastille paraît ou se ferme, sans redire l’état de la pastille.
+fn refresh_windows(_state: &AppState) {
+    let (pill_window, overlay) = pill().windows();
+    show_windows(pill_window, overlay, false);
+}
+
+/// Ouvre ou ferme les fenêtres voulues. La pastille compacte reste tant qu’une activité se montre (AP-10).
+fn show_windows(pill_window: bool, overlay: bool, focus: bool) {
+    let pill_window = pill_window || (!overlay && activities::shown());
     let Some(app) = APP.get().cloned() else { return };
     // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
     tauri::async_runtime::spawn(async move {
@@ -527,6 +540,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
         pill.card_hidden = true;
     }
     shortcut::apply(app, &shortcut::stored(stored_shortcut.as_ref()));
+    activities::install(state);
 }
 
 /// Événement du raccourci global (plugin `global-shortcut`).
@@ -804,6 +818,9 @@ pub fn approval_closed(state: &AppState, id: &str) {
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !command.starts_with("pill.") {
         return None;
+    }
+    if command.starts_with("pill.activities.") {
+        return Some(activities::command(state, command, args).await);
     }
     Some(command_result(state, command, args).await)
 }

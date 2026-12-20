@@ -1108,6 +1108,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
         if !crate::agents::delegation::runs_for_another(state, conversation) {
             list.push(crate::pill::questions::tool());
+            // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
+            list.extend(crate::pill::activities::tools());
         }
     }
     list
@@ -1640,6 +1642,18 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 ));
             }
             crate::pill::ask(state, conversation, args)
+        }
+        "activity_start" | "activity_update" | "activity_end" => {
+            if crate::agents::delegation::runs_for_another(state, conversation) {
+                return Err(AppError::new("Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches."));
+            }
+            let agent_id = crate::agent_roster::agent_of(state, conversation);
+            let source = crate::agent_roster::find(state, &agent_id)
+                .ok()
+                .flatten()
+                .map(|agent| agent.definition.name)
+                .unwrap_or_else(|| "Alfred".to_string());
+            crate::pill::activities::agent_tool(state, conversation, &source, name, args)
         }
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),

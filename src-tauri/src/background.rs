@@ -36,6 +36,8 @@ const TRAY_ID: &str = "alfred";
 const OPEN_ITEM: &str = "background.open";
 const TALK_ITEM: &str = "background.talk";
 const QUIT_ITEM: &str = "background.quit";
+/// Préfixe des lignes d’activité du menu (AP-10) : la suite est l’identifiant de l’activité.
+const ACTIVITY_ITEM: &str = "background.activity:";
 
 /// Icône monochrome de la barre des menus de macOS : noire sur fond transparent, le système la teinte (« template »).
 #[cfg(target_os = "macos")]
@@ -107,7 +109,18 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let talk = MenuItem::with_id(app, TALK_ITEM, tr("Parler à Alfred"), true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ITEM, tr("Quitter Alfred"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &talk, &separator, &quit])
+    let menu = Menu::with_items(app, &[&open, &talk, &separator])?;
+    // Activités en cours (AP-10) : un titre, puis une ligne par activité ; un clic l’ouvre.
+    let activities = crate::pill::activities::menu_entries();
+    if !activities.is_empty() {
+        menu.append(&MenuItem::with_id(app, "activities", tr("En cours"), false, None::<&str>)?)?;
+        for (id, label) in activities {
+            menu.append(&MenuItem::with_id(app, format!("{ACTIVITY_ITEM}{id}"), label, true, None::<&str>)?)?;
+        }
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&quit)?;
+    Ok(menu)
 }
 
 /// Pose l’icône et garde l’application pour les réglages. Appelée une fois, au démarrage.
@@ -123,7 +136,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             OPEN_ITEM => reveal_main(app),
             TALK_ITEM => talk(app),
             QUIT_ITEM => app.exit(0),
-            _ => {}
+            other => {
+                if let Some(id) = other.strip_prefix(ACTIVITY_ITEM) {
+                    crate::pill::activities::open_from_menu(id);
+                }
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if cfg!(not(target_os = "macos")) {
@@ -158,7 +175,7 @@ fn template_icon() -> tauri::Result<tauri::image::Image<'static>> {
     Ok(tauri::image::Image::new_owned(decoded.into_raw(), width, height))
 }
 
-/// La langue a changé : le menu de l’icône se refait dans la nouvelle.
+/// La langue a changé, ou les activités en cours (AP-10) : le menu de l’icône se refait.
 pub fn refresh_menu() {
     let Some(app) = APP.get() else { return };
     if let Some(tray) = app.tray_by_id(TRAY_ID) {

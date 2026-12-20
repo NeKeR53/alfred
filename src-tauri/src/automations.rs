@@ -1096,6 +1096,8 @@ async fn run_agent(
     });
     // La coquille coupe la conversation à la durée maximale ; une marge couvre son démarrage.
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
+    // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
+    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
@@ -1149,6 +1151,8 @@ async fn run_page_agent(
         "maxMinutes": max_minutes,
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
+    // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
+    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
@@ -1260,6 +1264,8 @@ async fn run_agent_in(
         "maxMinutes": max_minutes,
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
+    // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
+    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, target);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(answer, target, max_minutes), Some(target.to_string()))
 }
