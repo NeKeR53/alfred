@@ -13,6 +13,7 @@ import {
   type DetailField,
   type DetailSection,
   Drawer,
+  Link,
   ProgressBar,
   Stack,
   type StatusTone,
@@ -29,6 +30,7 @@ import { isCreator, useShell } from "../../../shell/store";
 import type { AutomationItem } from "../../automations/api";
 import { type Automation, fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
+import { resumeWithAgent } from "../../automations/supervision";
 import { asView, type PillActivity, stopActivity } from "../../pill/activities";
 import { pillWaitingStore } from "../../pill/waiting";
 import { folderLabel, useAgentFolders } from "../../roster/AgentFolders";
@@ -157,7 +159,17 @@ function Identity({
 
 const TRIGGER_TONE: Record<string, StatusTone> = { error: "danger", running: "running", paused: "neutral" };
 
-function triggerField(p: Labels, automation: Automation): DetailField {
+/**
+ * Une automatisation du panneau : son état, son déclencheur, son dernier échec ; son responsable quand c’est un
+ * autre agent (elle lance celui-ci, A-25) ; et « Reprendre avec <agent> » après un passage (A-31). Le lien vit dans la
+ * ligne, une seule action par ligne (spec Drawer).
+ */
+function triggerField(
+  p: Labels,
+  automation: Automation,
+  card: RosterAgent,
+  nameOf: (id: string) => string,
+): DetailField {
   const when = (at: string | null) => (at ? formatDateTimeShort(Date.parse(at)) : "");
   const s = p.triggers.statuses;
   const state = automation.running
@@ -200,6 +212,18 @@ function triggerField(p: Labels, automation: Automation): DetailField {
           {automation.lastError}
         </Text>
       ) : null}
+      {automation.owner && automation.owner !== card.id ? (
+        <Text size="meta" tone="muted">
+          {p.triggers.owner(nameOf(automation.owner))}
+        </Text>
+      ) : null}
+      {automation.lastRunAt && automation.origin === "space" ? (
+        <Text size="meta">
+          <Link onPress={() => void resumeWithAgent(automation.id)}>
+            {messages().automations.supervision.resumeWith(nameOf(automation.owner ?? card.id))}
+          </Link>
+        </Text>
+      ) : null}
     </Stack>,
   );
 }
@@ -213,8 +237,9 @@ function stepAgentOf(item: AutomationItem): string | null {
 }
 
 /**
- * Déclencheurs : ceux de la fiche, et les automatisations dont l’étape agent le vise (A-21) ; pour Alfred, les
- * automatisations agentiques qu’aucune fiche ne réclame et celles dont l’étape agent le vise.
+ * Automatisations du panneau : celles dont il est responsable (A-27, le cœur le dit dans `owner`), puis celles qui le
+ * lancent (déclencheurs de sa fiche, étape agent qui le vise, A-21 et A-25). Sans `owner` (cœur d’avant A-27) : pour
+ * Alfred, les automatisations agentiques qu’aucune fiche ne réclame.
  */
 function triggerItemsOf(
   card: RosterAgent,
@@ -222,14 +247,13 @@ function triggerItemsOf(
   automations: readonly AutomationItem[],
 ): AutomationItem[] {
   if (card.id === BUILDER_AGENT) return [];
-  if (card.id !== ALFRED_AGENT)
-    return automations.filter((item) => card.triggers.includes(item.id) || stepAgentOf(item) === card.id);
   const claimed = new Set(agents.flatMap((agent) => agent.triggers));
-  return automations.filter(
-    (item) =>
-      (item.action.kind === "agent" && !item.action.page && !claimed.has(item.id)) ||
-      stepAgentOf(item) === ALFRED_AGENT,
-  );
+  const launches = (item: AutomationItem) =>
+    card.id === ALFRED_AGENT
+      ? (item.action.kind === "agent" && !item.action.page && !claimed.has(item.id)) ||
+        stepAgentOf(item) === ALFRED_AGENT
+      : card.triggers.includes(item.id) || stepAgentOf(item) === card.id;
+  return automations.filter((item) => item.owner === card.id || launches(item));
 }
 
 /** Modifications de la conversation ouverte : Git n’est lu que section dépliée (le repli ne monte pas son contenu). */
@@ -470,7 +494,8 @@ export function AgentDetails() {
   // Le plan et les tâches de fond de la conversation ouverte suivent « Maintenant » : ce qui tourne en ce moment.
   const plan = planSection(conversation?.plan);
 
-  // 3. Déclencheurs.
+  // 3. Automatisations : celles dont il répond, et celles qui le lancent.
+  const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
   const triggers = triggerItems.map((item) => fromSpace(item));
   const failedTriggers = triggers.filter((automation) => automation.lastStatus === "error").length;
   const runningTriggers = triggers.filter((automation) => automation.running).length;
@@ -488,7 +513,7 @@ export function AgentDetails() {
                 : runningTriggers
                   ? { indicator: { tone: "running" as const, label: p.triggers.runningCount(runningTriggers) } }
                   : {}),
-              fields: triggers.map((automation) => triggerField(p, automation)),
+              fields: triggers.map((automation) => triggerField(p, automation, card, nameOf)),
             }
           : undefined;
 

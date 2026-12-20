@@ -4,8 +4,10 @@
  * même niveau : pas de sous-pages. Plus aucune conversation dans le menu : un clic sur un agent ouvre son fil
  * (`threadActions.ts`).
  *
- * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`), sinon
- * le point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille.
+ * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`) et
+ * d’échecs pas encore vus des automatisations dont il est responsable (A-32, `alerts` de `roster.list`), sinon le
+ * point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille. Ouvrir l’agent vaut avoir vu
+ * ses échecs : son panneau les montre.
  *
  * Chemin de chargement : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec `roster.list`, les
  * questions avec `pill.state`. Une panne garde les entrées connues.
@@ -14,6 +16,7 @@ import type { ConversationHeader } from "../features/agent/model";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
+import { markFailuresSeen } from "../features/automations/supervision";
 import { pillWaitingStore } from "../features/pill/waiting";
 import {
   ALFRED_AGENT,
@@ -42,7 +45,7 @@ const BUSY: readonly ConversationState[] = ["working", "waiting"];
 export function agentEntries(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
-  agents: readonly Pick<RosterAgent, "id" | "name">[],
+  agents: readonly (Pick<RosterAgent, "id" | "name"> & { alerts?: number })[],
   waiting: readonly string[] = [],
 ): AgentEntry[] {
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
@@ -58,6 +61,7 @@ export function agentEntries(
         ? { icon: "builder" as const }
         : {}),
     questions: waiting.filter((conversation) => agentOf(conversation) === agent.id).length,
+    ...(agent.alerts ? { alerts: agent.alerts } : {}),
     working: headers.some(
       (header) =>
         !header.archived && agentOfConversation(header, agents) === agent.id && BUSY.includes(stateOf(header)),
@@ -68,7 +72,11 @@ export function agentEntries(
 /** Libellé lu d’une entrée : son nom, puis ses questions ou « En cours ». */
 export function agentEntryLabel(entry: AgentEntry): string {
   const t = messages().shell;
-  if (entry.questions > 0) return `${entry.name}, ${t.agentQuestions(entry.questions)}`;
+  const said = [
+    ...(entry.questions > 0 ? [t.agentQuestions(entry.questions)] : []),
+    ...(entry.alerts ? [t.agentAlerts(entry.alerts)] : []),
+  ];
+  if (said.length > 0) return `${entry.name}, ${said.join(", ")}`;
   return entry.working ? `${entry.name}, ${CONVERSATION_STATE_LABEL.working}` : entry.name;
 }
 
@@ -90,9 +98,11 @@ export function useAgentZone(): AgentZone {
   return {
     agents: agentEntries(headers, (header) => conversationState(header, runtime[header.id]), working, waiting),
     activeAgent: active ? agentOfConversation(active, working) : undefined,
-    onOpen: (agent) =>
+    onOpen: (agent) => {
+      if (working.find((known) => known.id === agent)?.alerts) markFailuresSeen(agent);
       void openThread(agent).catch((error: unknown) =>
         notify({ title: messages().shell.agentZone.notOpened, description: errorMessage(error), tone: "error" }),
-      ),
+      );
+    },
   };
 }

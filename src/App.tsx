@@ -9,6 +9,7 @@ import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
 import { openThread } from "./features/agent/threadActions";
 import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
+import { bindAutomationAlerts } from "./features/automations/supervision";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { bindPillAgent } from "./features/pill/agentBridge";
@@ -62,6 +63,8 @@ export function App() {
       serveAgentsWindow().catch((error: unknown) => console.warn("Échange entre fenêtres :", error));
       // Les notifications demandées par un agent (`alfred notify`, AP-14) : une seule fenêtre les montre.
       bindAgentNotify();
+      // Les alertes des automatisations (A-32) : un échec prévient toujours, une seule fenêtre le montre.
+      bindAutomationAlerts();
     }
     void start();
     // Illisibles, les raccourcis par défaut servent ; en changer un relit d’abord les autres.

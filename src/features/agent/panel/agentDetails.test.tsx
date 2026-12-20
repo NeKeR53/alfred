@@ -164,6 +164,17 @@ beforeEach(() => {
         return { phase: { kind: "closed" }, question: null, pending: 0, preview: null, shortcut: "", waiting };
       case "automations.list":
         return { automations, functions: [], baseUrl: null };
+      case "automations.report":
+        return {
+          automation: args.id,
+          name: "Tickets depuis les mails",
+          owner: "veille",
+          ownerName: "Veille",
+          report: 7,
+          at: new Date(NOW).toISOString(),
+          status: "ok",
+          text: "Passage de l’automatisation « Tickets depuis les mails » : réussi.",
+        };
       case "schedules.list":
       case "webhooks.list":
         return [];
@@ -261,11 +272,11 @@ describe("panneau d’un agent (AP-17)", () => {
     await findConversationTitle("Alfred");
     await region("Activité sur 7 jours");
     await waitFor(() => expect(regionNames()).toContain("Maintenant"));
-    await waitFor(() => expect(regionNames()).toContain("Déclencheurs"));
+    await waitFor(() => expect(regionNames()).toContain("Automatisations"));
     expect(regionNames()).toEqual([
       "Identité",
       "Maintenant",
-      "Déclencheurs",
+      "Automatisations",
       "Missions et échanges",
       "Accès",
       "Mémoire",
@@ -284,7 +295,7 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(within(now).getByRole("button", { name: /Voir/ })).toBeInTheDocument();
     expect(now).toHaveTextContent("Je relis les nouveaux tickets");
     expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
-    const triggers = await region("Déclencheurs");
+    const triggers = await region("Automatisations");
     expect(triggers).toHaveTextContent("Point du matin");
     expect(triggers).toHaveTextContent("Échec");
     expect(await region("Missions et échanges")).toHaveTextContent("Mission confiée à Veille");
@@ -373,12 +384,49 @@ describe("panneau d’un agent (AP-17)", () => {
     render(<Page />);
     await findConversationTitle("Alfred");
     // Alfred : l’étape sans agent nommé est la sienne.
-    const ofAlfred = await region("Déclencheurs");
+    const ofAlfred = await region("Automatisations");
     expect(ofAlfred).toHaveTextContent("Tri du soir");
     expect(ofAlfred).not.toHaveTextContent("Mails importants");
     await openAgent("veille-fil", "Veille");
-    await waitFor(async () => expect(await region("Déclencheurs")).toHaveTextContent("Mails importants"));
-    expect(await region("Déclencheurs")).not.toHaveTextContent("Tri du soir");
+    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Mails importants"));
+    expect(await region("Automatisations")).not.toHaveTextContent("Tri du soir");
+  });
+
+  it("les automatisations dont l’agent est responsable sont dans son panneau, avec « Reprendre avec » (A-27, A-31)", async () => {
+    automations = [
+      {
+        id: "tickets",
+        name: "Tickets depuis les mails",
+        action: { kind: "steps", steps: [{ function: "mail/lire", input: {} }] },
+        summary: "fonction mail/lire",
+        trigger: { kind: "cron", cron: "*/10 * * * *" },
+        enabled: true,
+        status: "active",
+        problem: null,
+        createdBy: "user",
+        running: false,
+        lastRunAt: new Date(NOW - 600_000).toISOString(),
+        lastStatus: "ok",
+        lastError: null,
+        lastTrigger: null,
+        lastConversation: null,
+        nextRunAt: null,
+        scriptFile: null,
+        url: null,
+        owner: "veille",
+        ownerSet: "veille",
+      },
+    ];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await openAgent("veille-fil", "Veille");
+    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Tickets depuis les mails"));
+    const section = await region("Automatisations");
+    // La ligne s’ouvre (PropertyRow à détails), le lien « Reprendre avec » est dedans.
+    fireEvent.click(within(section).getByRole("button", { name: /Tickets depuis les mails/ }));
+    fireEvent.click(await within(section).findByRole("button", { name: "Reprendre avec Veille" }));
+    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.report", { id: "tickets" }));
+    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.seen", { owner: "veille" }));
   });
 
   it("le repli d’une section est gardé ; les modifications sont repliées, sauf pour Builder", async () => {
@@ -400,7 +448,7 @@ describe("panneau d’un agent (AP-17)", () => {
     const builderChanges = await region("Modifications et dossier");
     expect(toggleOf(builderChanges)).toHaveAttribute("aria-expanded", "true");
     expect(builderChanges).toHaveTextContent("Dossier de travail");
-    expect(regionNames()).not.toContain("Déclencheurs");
+    expect(regionNames()).not.toContain("Automatisations");
   });
 
   it("une partie en panne se dit dans sa section, les autres s’affichent", async () => {

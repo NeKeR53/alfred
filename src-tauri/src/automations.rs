@@ -30,6 +30,10 @@ use crate::permissions::Subject;
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
+#[path = "automation_supervision.rs"]
+mod supervision;
+pub use supervision::{propose_correction, reports_for_agent, unseen_failures};
+
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
 /// Taille maximale du corps d’un appel HTTP.
@@ -257,6 +261,9 @@ pub struct Step {
     /// Conversation d’un agent, lancée par la dernière étape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<StepAgent>,
+    /// Carte de la pastille qui attend la réponse de l’utilisateur (A-30) ; sa réponse est la sortie de l’étape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<StepAsk>,
     #[serde(default = "empty_object")]
     pub input: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,14 +295,86 @@ pub struct StepAgent {
     pub page: Option<AgentPage>,
 }
 
+/// Étape « Demander à l’utilisateur » (A-30) : la carte de la pastille d’AP-3 (question de 120 caractères au plus,
+/// choix courts, « Montre-moi » avec un contenu), puis l’attente de la réponse, au plus `max_minutes`. Une valeur qui
+/// est entièrement une référence (`$prev.brouillon`) est lue au passage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepAsk {
+    pub question: String,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<AskShow>,
+    #[serde(default = "default_ask_minutes")]
+    pub max_minutes: u32,
+}
+
+/// Contenu que « Montre-moi » ouvre en grand (AP-4) : un titre et un texte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AskShow {
+    pub label: String,
+    pub body: String,
+}
+
+fn default_ask_minutes() -> u32 {
+    60
+}
+
+/// Attente maximale d’une réponse à l’étape « Demander à l’utilisateur » : un jour.
+pub const MAX_ASK_MINUTES: u32 = 24 * 60;
+
+/// Revue régulière par l’agent responsable (A-29).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Review {
+    #[default]
+    Never,
+    Daily,
+    Weekly,
+}
+
+impl Review {
+    fn is_never(&self) -> bool {
+        *self == Self::Never
+    }
+}
+
+/// Supervision par l’agent responsable, sans être sur le chemin de chaque passage (A-27 à A-29, A-31).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Supervision {
+    /// « Confier les exceptions à <responsable> » : un échec, ou la condition d’exception vraie, réveille l’agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exceptions: bool,
+    /// Condition d’exception, une comparaison A-12 lue après le passage (« $steps.2.confidence < 0.7 »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exception_if: Option<String>,
+    #[serde(default, skip_serializing_if = "Review::is_never")]
+    pub review: Review,
+    /// « Me prévenir quand elle agit ».
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notify: bool,
+}
+
+impl Supervision {
+    /// L’agent responsable tourne pour elle : réveil sur exception ou revue.
+    fn wakes_agent(&self) -> bool {
+        self.exceptions || !self.review.is_never()
+    }
+}
+
 impl Step {
     /// Une étape qui appelle une fonction.
     pub fn function(function: String, input: Value, instance: Option<String>) -> Self {
         Self { function, input, instance, ..Self::default() }
     }
 
-    /// Ce qu’on montre au Journal et dans une ligne : la fonction, la capacité ou l’agent.
+    /// Ce qu’on montre au Journal et dans une ligne : la fonction, la capacité, la question ou l’agent.
     fn label(&self) -> String {
+        if self.ask.is_some() {
+            return crate::i18n::fr("question à l’utilisateur").into();
+        }
         match (&self.capability, &self.agent) {
             (Some(capability), _) => crate::i18n::fr(format!("capacité {capability}")),
             (_, Some(StepAgent { page: Some(page), .. })) => crate::i18n::fr(format!("agent de la page {}", page.reference)),
@@ -390,6 +469,16 @@ struct AgentRun<'a> {
     max_minutes: u32,
     conversation: Option<&'a str>,
     page: Option<&'a AgentPage>,
+    /// Passage, exception confiée à l’agent responsable (A-28) ou revue (A-29).
+    purpose: Purpose,
+}
+
+/// Pourquoi une automatisation lance un agent : son action, une exception, ou la revue de ses passages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Passage,
+    Exception,
+    Review,
 }
 
 impl Action {
@@ -403,6 +492,7 @@ impl Action {
                 max_minutes: *max_minutes,
                 conversation: conversation.as_deref(),
                 page: page.as_ref(),
+                purpose: Purpose::Passage,
             }),
             Self::Steps { steps } => steps.iter().rev().find_map(|step| step.agent.as_ref()).map(|agent| AgentRun {
                 // « alfred » écrit en toutes lettres vaut l’absence d’agent.
@@ -412,6 +502,7 @@ impl Action {
                 max_minutes: agent.max_minutes,
                 conversation: agent.conversation.as_deref(),
                 page: agent.page.as_ref(),
+                purpose: Purpose::Passage,
             }),
             Self::Script { .. } => None,
         }
@@ -453,6 +544,15 @@ pub struct Automation {
     last_error: Option<String>,
     last_trigger: Option<String>,
     last_conversation: Option<String>,
+    /// Agent responsable (A-27) ; absent : celui que l’action lance, sinon Alfred (`owner_of`).
+    pub owner: Option<String>,
+    pub supervision: Supervision,
+    /// Correction proposée par la revue de l’agent (A-29) : elle attend l’accord, la version validée reste en vigueur.
+    proposal: Option<Value>,
+    /// Un passage a échoué et l’utilisateur ne l’a pas encore vu (A-32).
+    unseen_failure: bool,
+    /// Dernière revue de l’agent responsable (A-29).
+    last_review: Option<String>,
 }
 
 /// Empreinte du code d’un script : son fichier et sa déclaration. Toute modification remet l’automatisation à
@@ -480,7 +580,7 @@ impl Automation {
         if let Action::Steps { steps } = &self.action {
             if let [step] = steps.as_slice() {
                 // Une capacité ou un agent (A-21, A-22) prennent la forme complète : l’empreinte les couvre.
-                let plain = step.capability.is_none() && step.agent.is_none();
+                let plain = step.capability.is_none() && step.agent.is_none() && step.ask.is_none() && !self.supervision.wakes_agent();
                 if plain && step.when.is_none() && step.stop_if.is_none() && step.on_error == OnError::Stop {
                     return json!({
                         "function": step.function,
@@ -495,6 +595,16 @@ impl Automation {
         let mut print = json!({ "action": self.action, "trigger": self.trigger });
         if let Action::Script { function, .. } = &self.action {
             print["code"] = json!(code_hash(space, function));
+        }
+        // A-27 : le responsable n’entre dans l’empreinte que s’il tourne pour elle (exceptions, revue) ; prévenir
+        // l’utilisateur n’exécute rien. Sans supervision, l’empreinte reste celle d’avant.
+        if self.supervision.wakes_agent() {
+            print["supervision"] = json!({
+                "owner": self.owner,
+                "exceptions": self.supervision.exceptions,
+                "exceptionIf": self.supervision.exception_if,
+                "review": self.supervision.review,
+            });
         }
         print.to_string()
     }
@@ -525,8 +635,8 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
             PRIMARY KEY (space, id))",
         [],
     )?;
-    // Colonnes ajoutées avec les actions : une table d’avant les reçoit.
-    for column in ["action", "last_conversation"] {
+    // Colonnes ajoutées avec les actions, puis la supervision (A-27 à A-32) : une table d’avant les reçoit.
+    for column in ["action", "last_conversation", "owner", "supervision", "proposal", "unseen_failure", "last_review"] {
         let present: i64 = db.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name = ?1",
             params![column],
@@ -539,7 +649,7 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
     Ok(db)
 }
 
-const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation";
+const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation, owner, supervision, proposal, unseen_failure, last_review";
 
 fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
     let input: String = row.get(3)?;
@@ -569,6 +679,11 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
         last_error: row.get(13)?,
         last_trigger: row.get(14)?,
         last_conversation: row.get(16)?,
+        owner: row.get(17)?,
+        supervision: row.get::<_, Option<String>>(18)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
+        proposal: row.get::<_, Option<String>>(19)?.and_then(|text| serde_json::from_str(&text).ok()),
+        unseen_failure: row.get::<_, Option<String>>(20)?.is_some_and(|flag| flag == "1"),
+        last_review: row.get(21)?,
     })
 }
 
@@ -602,11 +717,12 @@ fn existing(db: &Connection, space: &str, id: &str) -> AppResult<Automation> {
 
 fn store(db: &Connection, space: &str, automation: &Automation) -> AppResult<()> {
     db.execute(
-        "INSERT INTO automations (space, id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, updated_at, secret, action)
-         VALUES (?1, ?2, ?3, ?4, '{}', NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        "INSERT INTO automations (space, id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, updated_at, secret, action, owner, supervision)
+         VALUES (?1, ?2, ?3, ?4, '{}', NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (space, id) DO UPDATE SET name = excluded.name, function = excluded.function, input = '{}',
            instance = NULL, trigger = excluded.trigger, enabled = excluded.enabled, validated = excluded.validated,
-           updated_at = excluded.updated_at, secret = excluded.secret, action = excluded.action",
+           updated_at = excluded.updated_at, secret = excluded.secret, action = excluded.action, owner = excluded.owner,
+           supervision = excluded.supervision",
         params![
             space,
             automation.id,
@@ -620,6 +736,8 @@ fn store(db: &Connection, space: &str, automation: &Automation) -> AppResult<()>
             crate::app_db::now(),
             automation.secret,
             serde_json::to_string(&automation.action)?,
+            automation.owner,
+            serde_json::to_string(&automation.supervision)?,
         ],
     )?;
     Ok(())
@@ -674,7 +792,7 @@ pub(crate) fn slug(name: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Ce que les références d’une étape lisent : les données du déclencheur, les sorties des étapes déjà passées.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Context {
     event: Value,
     /// Sortie de chaque étape, dans l’ordre ; `null` pour une étape passée.
@@ -948,13 +1066,18 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             }
             for (index, step) in steps.iter().enumerate() {
                 let label = format!("Étape {}", index + 1);
-                let kinds = usize::from(!step.function.is_empty()) + usize::from(step.capability.is_some()) + usize::from(step.agent.is_some());
+                let kinds = usize::from(!step.function.is_empty())
+                    + usize::from(step.capability.is_some())
+                    + usize::from(step.agent.is_some())
+                    + usize::from(step.ask.is_some());
                 if kinds != 1 {
                     return Err(AppError::new(format!(
-                        "{label} : choisissez une seule chose à lancer : une fonction, une capacité d’Alfred ou un agent."
+                        "{label} : choisissez une seule chose à lancer : une fonction, une capacité d’Alfred, une question à l’utilisateur ou un agent."
                     )));
                 }
-                if let Some(capability) = &step.capability {
+                if let Some(ask) = &step.ask {
+                    check_ask(ask).map_err(|error| AppError::new(format!("{label} : {}", error.message)))?;
+                } else if let Some(capability) = &step.capability {
                     check_capability(capability, &step.input, &label)?;
                 } else if let Some(agent) = &step.agent {
                     // A-21 : un seul agent, en dernier ; personne après lui ne lirait sa réponse.
@@ -1007,7 +1130,66 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             check_agent(instruction, *max_minutes, conversation.as_deref(), page.as_ref())?;
         }
     }
+    if let Some(owner) = &automation.owner {
+        if !valid_id(owner) {
+            return Err(AppError::new("Agent responsable inconnu : choisissez-en un dans la liste."));
+        }
+        if owner == crate::agent_roster::BUILDER {
+            return Err(AppError::new("Builder construit pages et modules : il ne répond pas d’une automatisation. Choisissez Alfred ou un agent à fiche."));
+        }
+    }
+    if let Some(condition) = &automation.supervision.exception_if {
+        // Lue après le passage : elle peut lire toutes les étapes.
+        let steps = match &automation.action {
+            Action::Steps { steps } => steps.len(),
+            _ => 1,
+        };
+        parse_condition(condition, steps).map_err(|error| AppError::new(format!("Condition d’exception : {}", error.message)))?;
+    }
     automation.trigger.check()
+}
+
+/// Étape « Demander à l’utilisateur » (A-30) : les limites de la carte d’AP-3, vérifiées dès l’enregistrement pour
+/// une valeur écrite telle quelle ; une référence se vérifie au passage.
+fn check_ask(ask: &StepAsk) -> AppResult<()> {
+    use crate::pill::questions::{MAX_CHOICES, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
+    let fixed = |text: &str| !is_reference(text.trim());
+    if ask.question.trim().is_empty() {
+        return Err(AppError::new("Écrivez la question à poser."));
+    }
+    if fixed(&ask.question) && ask.question.trim().chars().count() > MAX_QUESTION {
+        return Err(AppError::new(format!("La question dépasse {MAX_QUESTION} caractères : la carte de la pastille se lit d’un coup d’œil.")));
+    }
+    let room = if ask.show.is_some() { MAX_CHOICES.min(2) } else { MAX_CHOICES };
+    if ask.choices.is_empty() || ask.choices.len() > room {
+        return Err(AppError::new(if ask.show.is_some() {
+            format!("Donnez 1 ou {room} choix : « Montre-moi » prend la troisième place de la carte.")
+        } else {
+            format!("Donnez de 1 à {room} choix (« Créer », « Ignorer »).")
+        }));
+    }
+    let mut seen = HashSet::new();
+    for choice in &ask.choices {
+        let choice = choice.trim();
+        if choice.is_empty() || choice.chars().count() > MAX_LABEL {
+            return Err(AppError::new(format!("Un choix tient en 1 à {MAX_LABEL} caractères : « {choice} ».")));
+        }
+        if !seen.insert(choice.to_lowercase()) {
+            return Err(AppError::new(format!("Le choix « {choice} » est donné deux fois.")));
+        }
+    }
+    if let Some(show) = &ask.show {
+        if show.label.trim().is_empty() || show.body.trim().is_empty() {
+            return Err(AppError::new("Le contenu à montrer a un titre et un texte."));
+        }
+        if fixed(&show.label) && show.label.trim().chars().count() > MAX_TITLE {
+            return Err(AppError::new(format!("Le titre du contenu à montrer dépasse {MAX_TITLE} caractères.")));
+        }
+    }
+    if !(1..=MAX_ASK_MINUTES).contains(&ask.max_minutes) {
+        return Err(AppError::new(format!("L’attente de la réponse va de 1 à {MAX_ASK_MINUTES} minutes.")));
+    }
+    Ok(())
 }
 
 /// Consigne, durée, conversation et page d’un agent (action agentique ou étape agent).
@@ -1152,6 +1334,18 @@ fn input_for(context: &Context, input: &Value, instance: Option<&String>) -> Val
     Value::Object(object)
 }
 
+/// Ce qu’un passage laisse pour son compte rendu (A-28) : chaque étape, le contexte final (lu par la condition
+/// d’exception), et l’arrêt faute de réponse à une question (A-30).
+#[derive(Debug, Default)]
+struct Trace {
+    steps: Vec<Value>,
+    context: Context,
+    /// Une question est restée sans réponse : le passage s’est arrêté là, sans échec.
+    unanswered: bool,
+    /// La dernière étape a tourné (ni passée, ni coupée avant) : le passage « agit » (A-32).
+    acted: bool,
+}
+
 /// Action déterministe : chaque étape au Journal, puis la sortie de la dernière étape lancée. Une étape agent (A-21)
 /// note sa conversation dans `conversation`, même en échec.
 async fn run_steps(
@@ -1161,6 +1355,7 @@ async fn run_steps(
     steps: &[Step],
     event: Value,
     conversation: &mut Option<String>,
+    trace: &mut Trace,
 ) -> AppResult<Value> {
     let id = automation.id.as_str();
     let total = steps.len();
@@ -1170,31 +1365,49 @@ async fn run_steps(
             crate::functions::journal(state, "automation", id, ok, duration, summary, detail);
         }
     };
-    let mut context = Context { event, ..Context::default() };
+    trace.context = Context { event, ..Context::default() };
     // A-24 : un module secret dont une fonction a tourné ; ses données ne vont qu’à un modèle secret.
     let mut secret: Option<String> = None;
     for (index, step) in steps.iter().enumerate() {
         let n = index + 1;
         let head = crate::i18n::fr(format!("étape {n}/{total} {}", step.label()));
+        let mut record = json!({ "step": n, "label": step.label() });
         if let Some(when) = &step.when {
             let condition = parse_condition(when, index)?;
-            if !holds(&condition, &context) {
+            if !holds(&condition, &trace.context) {
                 journal(true, Some(0), &crate::i18n::fr(format!("{head} : passée (« {when} » est faux)")), None);
-                context.steps.push(Value::Null);
+                record["status"] = json!("skipped");
+                record["why"] = json!(format!("« {when} » est faux"));
+                trace.steps.push(record);
+                trace.context.steps.push(Value::Null);
                 continue;
             }
         }
         let started = Instant::now();
         let mut used = None;
-        let result = if let Some(capability) = &step.capability {
-            call_capability(state, automation, capability, substitute(&context, &step.input), secret.as_deref()).await
+        let result = if let Some(ask) = &step.ask {
+            match ask_user(state, automation, ask, &trace.context).await {
+                Ok(Some(answer)) => Ok(answer),
+                Ok(None) => {
+                    let summary = crate::i18n::fr(format!("{head} : sans réponse après {} min, passage arrêté", ask.max_minutes));
+                    // Une seule étape : la ligne du passage le dit aussi.
+                    crate::functions::journal(state, "automation", id, true, Some(started.elapsed().as_millis() as u64), &summary, None);
+                    record["status"] = json!("unanswered");
+                    trace.steps.push(record);
+                    trace.unanswered = true;
+                    return Ok(trace.context.prev.clone());
+                }
+                Err(error) => Err(error),
+            }
+        } else if let Some(capability) = &step.capability {
+            call_capability(state, automation, capability, substitute(&trace.context, &step.input), secret.as_deref()).await
         } else if let Some(agent) = &step.agent {
             if let Some(module) = &secret {
                 Err(AppError::new(format!(
                     "Le module « {module} » est secret : ses données ne partent pas vers un agent depuis une automatisation. Gardez ses étapes sans étape agent, ou faites-les traiter par une capacité d’Alfred."
                 )))
             } else {
-                let (result, launched) = run_step_agent(state, space, automation, agent, agent_data(&context, &step.input)).await;
+                let (result, launched) = run_step_agent(state, space, automation, agent, agent_data(&trace.context, &step.input)).await;
                 used = launched;
                 result
             }
@@ -1203,11 +1416,12 @@ async fn run_steps(
             if secret.is_none() && crate::blocking::run(|| crate::ai_secret::module_secret(state, &module)) {
                 secret = Some(module);
             }
-            let input = input_for(&context, &step.input, step.instance.as_ref());
+            let input = input_for(&trace.context, &step.input, step.instance.as_ref());
             crate::functions::call(state, &step.function, input, "automatisation").await
         };
         if used.is_some() {
             conversation.clone_from(&used);
+            record["conversation"] = json!(used);
         }
         let duration = Some(started.elapsed().as_millis() as u64);
         match result {
@@ -1217,8 +1431,11 @@ async fn run_steps(
                     detail["conversation"] = json!(used);
                 }
                 journal(true, duration, &crate::i18n::fr(format!("{head} : réussie")), Some(&detail));
-                context.steps.push(output.clone());
-                context.prev = output;
+                record["status"] = json!("ok");
+                record["output"] = output.clone();
+                trace.steps.push(record);
+                trace.context.steps.push(output.clone());
+                trace.context.prev = output;
             }
             Err(error) => {
                 let mut detail = json!({ "step": n, "error": error.message });
@@ -1226,23 +1443,63 @@ async fn run_steps(
                     detail["conversation"] = json!(used);
                 }
                 journal(false, duration, &crate::i18n::fr(format!("{head} : échec")), Some(&detail));
+                record["status"] = json!("error");
+                record["error"] = json!(error.message);
+                trace.steps.push(record);
                 if step.on_error == OnError::Stop {
                     return Err(AppError::new(format!("Étape {n} ({}) : {}", step.label(), error.message)));
                 }
                 let failed = json!({ "error": error.message });
-                context.steps.push(failed.clone());
-                context.prev = failed;
+                trace.context.steps.push(failed.clone());
+                trace.context.prev = failed;
             }
         }
+        trace.acted = n == total;
         if let Some(stop) = &step.stop_if {
             let condition = parse_condition(stop, index + 1)?;
-            if holds(&condition, &context) {
+            if holds(&condition, &trace.context) {
                 journal(true, Some(0), &crate::i18n::fr(format!("arrêt après l’étape {n} (« {stop} » est vrai)")), None);
+                if let Some(last) = trace.steps.last_mut() {
+                    last["stopped"] = json!(format!("« {stop} » est vrai"));
+                }
                 break;
             }
         }
     }
-    Ok(context.prev)
+    Ok(trace.context.prev.clone())
+}
+
+/// Étape « Demander à l’utilisateur » (A-30) : la carte d’AP-3 entre dans la file de la pastille, par le même
+/// chemin que `ask_user` (vérifications de `questions::parse`, file, réponse au clic, aux touches ou à la voix) ;
+/// la réponse revient ici au lieu de partir vers un agent. Rend `{ answer, choice }`, ou rien sans réponse.
+async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask: &StepAsk, context: &Context) -> AppResult<Option<Value>> {
+    let read = |text: &str| -> String {
+        let text = text.trim();
+        if is_reference(text) {
+            as_text(&resolve(context, text)).unwrap_or_default()
+        } else {
+            text.to_string()
+        }
+    };
+    let question = read(&ask.question);
+    let mut args = json!({ "question": question });
+    // Le nom de l’automatisation suit celui d’Alfred dans la carte, s’il y tient.
+    if automation.name.chars().count() <= crate::pill::questions::MAX_CONTEXT {
+        args["context"] = json!(automation.name);
+    }
+    match &ask.show {
+        Some(show) => {
+            args["items"] = json!([{ "id": "contenu", "title": read(&show.label), "show": { "label": read(&show.label), "body": read(&show.body) } }]);
+            args["actions"] = json!(ask.choices.iter().map(|choice| choice.trim()).collect::<Vec<_>>());
+        }
+        None => args["choices"] = json!(ask.choices.iter().map(|choice| choice.trim()).collect::<Vec<_>>()),
+    }
+    let mut card = crate::pill::questions::parse(&args, &format!("automation:{}", automation.id), "Alfred", chrono::Utc::now().timestamp_millis())?;
+    card.automation = Some(automation.id.clone());
+    let wait = if cfg!(test) { Duration::from_millis(300) * ask.max_minutes } else { Duration::from_secs(60) * ask.max_minutes };
+    let Some(answer) = crate::pill::ask_and_wait(state, card, wait).await? else { return Ok(None) };
+    let choice = ask.choices.iter().position(|choice| choice.trim() == answer).map(|rank| rank + 1);
+    Ok(Some(json!({ "answer": answer, "choice": choice })))
 }
 
 /// Données confiées à l’agent d’une étape (A-21) : son entrée, références remplacées ; vide, la sortie de la
@@ -1410,13 +1667,20 @@ async fn run_agent(
     let prepared = crate::blocking::run(|| -> AppResult<std::path::PathBuf> {
         let cwd = space.root.join(crate::space::LOCAL_DIR).join("automations").join(&automation.id);
         std::fs::create_dir_all(&cwd)?;
-        let scope = space_scope(space, &automation.id);
+        let mut scope = space_scope(space, &automation.id);
+        if run.purpose == Purpose::Review {
+            // A-29 : la revue peut aussi proposer une correction de cette automatisation (`create_automation`).
+            scope.module = format!("{}{REVIEW_SUFFIX}", scope.module);
+        }
         let db = lock_db(state)?;
         crate::app_db::set_agent_scope(&db, &conversation, &scope)?;
-        db.execute(
-            "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-            params![space_key(space), automation.id, conversation],
-        )?;
+        // Une exception ou une revue ne remplace pas la conversation du dernier passage.
+        if run.purpose == Purpose::Passage {
+            db.execute(
+                "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
+                params![space_key(space), automation.id, conversation],
+            )?;
+        }
         Ok(cwd)
     });
     let cwd = match prepared {
@@ -1432,6 +1696,11 @@ async fn run_agent(
         "context": event,
         "stepData": run.from_step,
         "maxMinutes": max_minutes,
+        "purpose": match run.purpose {
+            Purpose::Passage => "passage",
+            Purpose::Exception => "exception",
+            Purpose::Review => "review",
+        },
         // Agent nommé par l’étape (A-21), sinon celui dont la fiche prend cette automatisation pour déclencheur
         // (AP-6) : la conversation est la sienne.
         "agent": match (run.from_step, run.agent) {
@@ -1666,6 +1935,15 @@ fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppResult<Value
     Ok(Value::Null)
 }
 
+/// Fin du périmètre d’une revue (A-29) : `automatisation:<id>:revue`. Elle garde les outils d’un passage, et peut
+/// proposer une correction de cette automatisation.
+pub const REVIEW_SUFFIX: &str = ":revue";
+
+/// Automatisation revue par la conversation dont le périmètre est `module`, s’il s’agit d’une revue.
+pub fn reviewed(module: &str) -> Option<&str> {
+    module.strip_prefix("automatisation:")?.strip_suffix(REVIEW_SUFFIX)
+}
+
 /// Périmètre d’un passage agentique : toutes les fonctions de l’espace, aucun outil qui change sa structure.
 fn space_scope(space: &Space, id: &str) -> crate::app_db::AgentScope {
     let mut scope = crate::app_db::AgentScope { module: format!("automatisation:{id}"), ..Default::default() };
@@ -1701,19 +1979,33 @@ pub async fn run(
     state.emit("automations:changed", Value::Null);
     let started = Instant::now();
     let event = event.unwrap_or(Value::Null);
+    let mut trace = Trace::default();
     let (result, conversation) = match (&automation.action, automation.action.agent_run()) {
         (Action::Steps { steps }, _) => {
             let mut conversation = None;
-            let result = run_steps(state, &opened, automation, steps, event, &mut conversation).await;
+            let result = run_steps(state, &opened, automation, steps, event, &mut conversation, &mut trace).await;
             (result, conversation)
         }
         (Action::Script { function, input }, _) => {
             let context = Context { event, ..Context::default() };
-            (crate::functions::call(state, function, input_for(&context, input, None), "automatisation").await, None)
+            let result = crate::functions::call(state, function, input_for(&context, input, None), "automatisation").await;
+            trace.context = context;
+            (result, None)
         }
-        (Action::Agent { .. }, Some(run)) => launch_agent(state, &opened, automation, run, event).await,
+        (Action::Agent { .. }, Some(run)) => {
+            trace.context = Context { event: event.clone(), ..Context::default() };
+            launch_agent(state, &opened, automation, run, event).await
+        }
         (Action::Agent { .. }, None) => (Err(AppError::new("L’agent de l’automatisation est introuvable.")), None),
     };
+    // Une action d’une seule pièce (script, agent) : sa sortie est `$prev` et `$steps.1` pour la condition d’exception.
+    if !matches!(automation.action, Action::Steps { .. }) {
+        if let Ok(output) = &result {
+            trace.context.prev = output.clone();
+            trace.context.steps = vec![output.clone()];
+        }
+        trace.acted = result.is_ok();
+    }
     let duration = Some(started.elapsed().as_millis() as u64);
     // À la lecture, chaque côté de « → » se traduit (`i18n`).
     let summary = format!("{} → {}", origin.label(), automation.action.label());
@@ -1721,10 +2013,18 @@ pub async fn run(
     if let Some(conversation) = &conversation {
         detail["conversation"] = json!(conversation);
     }
+    // A-28 : le compte rendu du passage, déposé chez l’agent responsable, sans lancer de tour.
+    let report = supervision::report(state, &opened, automation, &origin, &result, &trace, conversation.as_deref(), duration);
+    if let Some(report) = &report {
+        detail["report"] = json!(report.id);
+    }
     match &result {
         Ok(output) => {
             record_run(state, space, id, "ok", None, None);
             detail["output"] = kept_output(output);
+            if trace.unanswered {
+                detail["unanswered"] = json!(true);
+            }
             crate::functions::journal(state, "automation", id, true, duration, &summary, Some(&detail));
         }
         Err(error) => {
@@ -1735,6 +2035,10 @@ pub async fn run(
     }
     drop(slot);
     state.emit("automations:changed", Value::Null);
+    // Alertes (A-32) et réveil de l’agent sur exception (A-28), après le passage : il n’attend ni l’un ni l’autre.
+    if let Some(report) = report {
+        supervision::after_run(state, &opened, automation, &result, &trace, report);
+    }
     result
 }
 
@@ -1751,6 +2055,8 @@ pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
     let key = space_key(&space);
     let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &key)) else { return Vec::new() };
     let minute = minute_of(now);
+    // A-29 : les revues par l’agent responsable partent de la même boucle, à leur heure.
+    supervision::reviews(state, &space, &all, minute);
     let mut launched = Vec::new();
     for automation in all {
         let Trigger::Cron { cron } = &automation.trigger else { continue };
@@ -1955,7 +2261,7 @@ fn script_file(space: &Space, automation: &Automation) -> Option<String> {
     Some(space.function_file(module, name).to_string_lossy().to_string())
 }
 
-fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime) -> Value {
+fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime, owners: &supervision::Owners) -> Value {
     let key = space_key(space);
     let (status, problem) = status_of(state, space, automation);
     let next = match &automation.trigger {
@@ -1992,6 +2298,12 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
             _ => Value::Null,
         },
         "url": (automation.trigger == Trigger::Webhook).then(|| url_of(state, &automation.id)).flatten(),
+        // A-27 : le responsable en vigueur (donné, sinon l’agent lancé, sinon Alfred), et celui choisi s’il l’est.
+        "owner": supervision::owner_of(automation, owners),
+        "ownerSet": automation.owner,
+        "supervision": automation.supervision,
+        "proposal": automation.proposal,
+        "unseenFailure": automation.unseen_failure,
     })
 }
 
@@ -2102,6 +2414,20 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
             action
         }
     };
+    // A-27 : responsable donné ou gardé ; vide ou « alfred » : celui que l’action lance, sinon Alfred.
+    let owner = match args.get("owner") {
+        None => previous.and_then(|previous| previous.owner.clone()),
+        Some(Value::Null) => None,
+        Some(_) => opt_arg::<String>(args, "owner")?
+            .map(|owner| owner.trim().to_string())
+            .filter(|owner| !owner.is_empty() && owner != crate::agent_roster::ALFRED),
+    };
+    let supervision: Supervision = match args.get("supervision") {
+        None | Some(Value::Null) => previous.map(|previous| previous.supervision.clone()).unwrap_or_default(),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
+            AppError::new("Supervision invalide : { \"exceptions\": true, \"exceptionIf\": \"$steps.2.confidence < 0.7\", \"review\": \"never\" | \"daily\" | \"weekly\", \"notify\": false }.")
+        })?,
+    };
     let mut secret = previous.and_then(|previous| previous.secret.clone());
     if trigger == Trigger::Webhook && secret.is_none() {
         secret = Some(generate_secret());
@@ -2124,6 +2450,11 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
         last_error: None,
         last_trigger: None,
         last_conversation: None,
+        owner,
+        supervision: Supervision { exception_if: supervision.exception_if.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()), ..supervision },
+        proposal: previous.and_then(|previous| previous.proposal.clone()),
+        unseen_failure: previous.is_some_and(|previous| previous.unseen_failure),
+        last_review: previous.and_then(|previous| previous.last_review.clone()),
     })
 }
 
@@ -2145,6 +2476,10 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     automation.validated = Some(automation.fingerprint(&space));
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
     store(&db, &key, &automation)?;
+    // A-29 : la version que l’utilisateur enregistre lui-même gagne sur une correction proposée.
+    if automation.proposal.is_some() {
+        supervision::set_proposal(&db, &key, &automation.id, None)?;
+    }
     drop(db);
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "id": automation.id }))
@@ -2164,8 +2499,14 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
     check(&space, &automation)?;
+    // A-33 : une étape agent peut viser un agent pas encore validé, ou pas encore proposé : `propose_agent` la
+    // montrera dans la même carte que sa fiche. Une page absente ou sans agent reste refusée.
+    let pending_agent =
+        automation.action.agent_run().and_then(|run| run.agent).filter(|agent| *agent != crate::agent_roster::BUILDER).map(str::to_string);
     if let Some(problem) = page_problem(&db, &space, &automation) {
-        return Err(AppError::new(problem));
+        if pending_agent.is_none() {
+            return Err(AppError::new(problem));
+        }
     }
     if !automation.is_validated(&space) {
         automation.validated = None;
@@ -2186,7 +2527,9 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({
         "id": automation.id,
         "status": status,
-        "next": if status == "toValidate" {
+        "next": if status == "toValidate" && pending_agent.is_some() {
+            "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la montre dans la même carte que sa fiche ; un « Autoriser » valide le tout. Sinon, elle attend dans la page Activité, une fois l’agent validé."
+        } else if status == "toValidate" {
             "Dis à l’utilisateur que l’automatisation l’attend dans la page Activité : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."
         } else {
             "Rien de ce que l’utilisateur a validé n’a changé : l’automatisation garde son état."
@@ -2216,6 +2559,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
 pub fn agent_list(state: &AppState) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
+    let owners = supervision::trigger_owners(state);
     let all = load_all(&*lock_db(state)?, &key)?;
     Ok(Value::Array(
         all.iter()
@@ -2233,6 +2577,9 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "lastStatus": automation.last_status,
                     "lastError": automation.last_error,
                     "lastConversation": automation.last_conversation,
+                    "owner": supervision::owner_of(automation, &owners),
+                    "supervision": automation.supervision,
+                    "proposal": automation.proposal.as_ref().map(|proposal| proposal["reason"].clone()),
                 })
             })
             .collect(),
@@ -2283,16 +2630,36 @@ fn approval_lines(automation: &Automation) -> Vec<String> {
     lines
 }
 
-/// Automatisations nommées qui attendent l’accord : lisibles, correctes, pas encore validées dans leur état actuel.
-/// Une automatisation active ou mise en pause par l’utilisateur n’y est pas : la carte ne la touche pas.
-pub fn awaiting_approval(state: &AppState, ids: &[String]) -> AppResult<Vec<AwaitingApproval>> {
+/// Automatisations qui attendent l’accord, pour la carte de l’agent `agent` (AP-20) : celles nommées (`ids`, ses
+/// `triggers`), puis celles dont l’étape agent le vise ou dont il est responsable (A-33). Lisibles, correctes, pas
+/// encore validées dans leur état actuel. Une étape agent qui vise `agent` passe même si sa fiche attend encore
+/// l’accord : la même carte la valide d’abord. Une automatisation active ou mise en pause par l’utilisateur n’y est
+/// pas : la carte ne la touche pas.
+pub fn awaiting_approval(state: &AppState, ids: &[String], agent: Option<&str>) -> AppResult<Vec<AwaitingApproval>> {
     let space = state.space()?;
     let db = lock_db(state)?;
     let key = space_key(&space);
+    let mut wanted: Vec<String> = ids.to_vec();
+    if let Some(agent) = agent {
+        for automation in load_all(&db, &key)? {
+            let aimed = automation.action.agent_run().is_some_and(|run| run.agent == Some(agent));
+            if (aimed || automation.owner.as_deref() == Some(agent)) && !wanted.contains(&automation.id) {
+                wanted.push(automation.id);
+            }
+        }
+    }
     let mut found = Vec::new();
-    for id in ids {
+    for id in &wanted {
         let Some(automation) = load(&db, &key, id)? else { continue };
-        if automation.is_validated(&space) || check(&space, &automation).is_err() || page_problem(&db, &space, &automation).is_some() {
+        if automation.is_validated(&space) || check(&space, &automation).is_err() {
+            continue;
+        }
+        let shown_with_card = |run: AgentRun<'_>| run.agent.is_some() && run.agent == agent;
+        let problem = match automation.action.agent_run() {
+            Some(run) if shown_with_card(run) => crate::agent_roster::automation_problem_before_card(&db, &space, run.agent.unwrap_or_default()),
+            _ => page_problem(&db, &space, &automation),
+        };
+        if problem.is_some() {
             continue;
         }
         found.push(AwaitingApproval {
@@ -2453,8 +2820,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 "automations.list" => {
                     let now = Local::now().naive_local();
                     let items: Vec<Value> = crate::blocking::run(|| -> AppResult<Vec<Value>> {
+                        let owners = supervision::trigger_owners(&state);
                         let all = load_all(&*lock_db(&state)?, &key)?;
-                        Ok(all.iter().map(|a| describe(&state, &space, a, now)).collect())
+                        Ok(all.iter().map(|a| describe(&state, &space, a, now, &owners)).collect())
                     })?;
                     Ok(json!({
                         "automations": items,
@@ -2523,6 +2891,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     Ok(json!({ "secret": secret }))
                 }),
                 "automations.history" => history(&state, args),
+                "automations.applyProposal" => crate::blocking::run(|| supervision::apply_proposal(&state, &space, &id()?)),
+                "automations.declineProposal" => crate::blocking::run(|| supervision::decline_proposal(&state, &space, &id()?)),
+                "automations.report" => crate::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
+                "automations.seen" => crate::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
                 "automations.newScript" => new_script(&state, args).await,
                 "automations.agentScope" => agent_scope(&state, &space, args),
                 "frame.automations.trigger" => trigger_from_script(&state, args).await,
@@ -3439,6 +3811,12 @@ mod tests {
             let args = json!({ "name": "Essai", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": steps } });
             let by_user = call(&state, "automations.save", args.clone()).await.unwrap_err().message;
             assert!(by_user.contains(expected), "{steps} : {by_user}");
+            // A-33 : l’agent peut viser un agent à fiche pas encore proposé ou pas encore validé ; la carte de sa
+            // fiche montrera l’automatisation.
+            if ["n’existe pas", "attend votre accord"].contains(&expected) {
+                assert_eq!(agent_save(&state, &args).unwrap()["status"], "toValidate", "{steps}");
+                continue;
+            }
             let by_agent = agent_save(&state, &args).unwrap_err().message;
             assert!(by_agent.contains(expected), "{steps} : {by_agent}");
         }
@@ -3447,5 +3825,357 @@ mod tests {
             let args = json!({ "name": "Alfred", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [echo.clone(), { "agent": agent }] } });
             call(&state, "automations.save", args).await.unwrap();
         }
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // Supervision par l’agent responsable (A-27 à A-33)
+    // -----------------------------------------------------------------------------------------------------------
+
+    fn listed_one(listed: &Value, id: &str) -> Value {
+        listed["automations"].as_array().unwrap().iter().find(|item| item["id"] == json!(id)).unwrap().clone()
+    }
+
+    fn reports(state: &AppState, space: &Space, id: &str) -> Vec<Value> {
+        let db = state.app_db.lock().unwrap();
+        supervision::read_reports_for_test(&db, &space_key(space), id)
+    }
+
+    fn agent_requests(asked: &Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Vec<Value> {
+        asked.lock().unwrap().iter().filter(|(name, _)| name == "automation:agent").map(|(_, payload)| payload.clone()).collect()
+    }
+
+    async fn wait_until(mut done: impl FnMut() -> bool) {
+        for _ in 0..100 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("attente dépassée");
+    }
+
+    /// A-27 : chaque automatisation a un responsable ; sans choix, Alfred (ou l’agent que l’action lance). Builder
+    /// est refusé ; un agent qui n’existe plus rend la main à Alfred. Hors supervision, le responsable n’entre pas
+    /// dans l’empreinte.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_owner_is_alfred_unless_another_agent_is_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+        let echo = json!({ "kind": "steps", "steps": [{ "function": "outils/echo" }] });
+        let save = |args: Value| {
+            let state = state.clone();
+            async move { call(&state, "automations.save", args).await }
+        };
+        save(json!({ "name": "Seule", "trigger": { "kind": "script" }, "action": echo })).await.unwrap();
+        save(json!({ "name": "Choisie", "owner": "jira", "trigger": { "kind": "script" }, "action": echo })).await.unwrap();
+        save(json!({ "name": "Lancée", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "agent": { "id": "jira", "instruction": "Ouvre le ticket." } }] } })).await.unwrap();
+        save(json!({ "name": "Perdue", "owner": "ancien", "trigger": { "kind": "script" }, "action": echo })).await.unwrap();
+        // « alfred », envoyé par le formulaire sans choix, vaut l’absence de choix : l’agent lancé reste responsable.
+        save(json!({ "name": "Par défaut", "owner": "alfred", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "agent": { "id": "jira", "instruction": "Ouvre le ticket." } }] } })).await.unwrap();
+        let error = save(json!({ "name": "Builder", "owner": "builder", "trigger": { "kind": "script" }, "action": echo })).await.unwrap_err();
+        assert!(error.message.contains("Builder"), "{}", error.message);
+
+        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+        assert_eq!(listed_one(&listed, "seule")["owner"], "alfred");
+        assert_eq!(listed_one(&listed, "seule")["ownerSet"], Value::Null);
+        assert_eq!(listed_one(&listed, "choisie")["owner"], "jira");
+        assert_eq!(listed_one(&listed, "lancee")["owner"], "jira");
+        assert_eq!(listed_one(&listed, "perdue")["owner"], "alfred", "agent inconnu : Alfred");
+        assert_eq!(listed_one(&listed, "par-defaut")["owner"], "jira");
+        assert_eq!(listed_one(&listed, "par-defaut")["ownerSet"], Value::Null);
+
+        // L’agent change le responsable d’une automatisation sans supervision : rien de validé ne change.
+        let changed = agent_save(&state, &json!({ "id": "seule", "owner": "jira" })).unwrap();
+        assert_eq!(changed["status"], "unchanged", "{changed}");
+        // Avec les exceptions confiées, le responsable tourne pour elle : il entre dans l’empreinte.
+        let supervised = agent_save(&state, &json!({ "id": "seule", "supervision": { "exceptions": true } })).unwrap();
+        assert_eq!(supervised["status"], "toValidate", "{supervised}");
+    }
+
+    /// A-28 : chaque passage laisse un compte rendu chez son responsable (déclencheur, étapes, décision et certitude,
+    /// ce qui a été créé), sans lancer de tour d’agent. L’agent le lit par `automation_reports`.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn each_run_leaves_a_report_without_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let _port = serve(&state).await;
+        let asked = simulated_ui(&state);
+        let created = call(&state, "automations.save", json!({
+            "name": "Ticket", "trigger": { "kind": "script" },
+            "action": { "kind": "steps", "steps": [
+                { "function": "outils/echo", "input": { "key": "PROJ-12", "url": "https://jira.example/PROJ-12", "answer": "yes", "confidence": 0.82 } }
+            ] }
+        })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let run = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
+        assert_eq!(run["ok"], true, "{run}");
+
+        let found = reports(&state, &space, &id);
+        assert_eq!(found.len(), 1);
+        let report = &found[0];
+        assert_eq!(report["owner"], "alfred");
+        assert_eq!(report["status"], "ok");
+        assert_eq!(report["trigger"], "exécution manuelle");
+        assert_eq!(report["steps"][0]["status"], "ok");
+        let text = report["text"].as_str().unwrap();
+        assert!(text.contains("Déclencheur : exécution manuelle.") && text.contains("Étape 1 (outils/echo) : réussie"), "{text}");
+        // Le Journal lie le passage à son compte rendu.
+        let line = journal(&state, &space).into_iter().find(|entry| entry["subject"] == json!(id)).unwrap();
+        assert_eq!(line["detail"]["report"], report["id"]);
+        // Aucun tour d’agent.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(agent_requests(&asked).is_empty());
+
+        // L’agent le lit ; un agent à fiche ne voit que les automatisations dont il est responsable.
+        let read = reports_for_agent(&state, "conv-alfred", &json!({ "automation": id })).unwrap();
+        assert_eq!(read["reports"].as_array().unwrap().len(), 1, "{read}");
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+        crate::agent_roster::bind(&state, "conv-jira", "jira").unwrap();
+        let read = reports_for_agent(&state, "conv-jira", &json!({})).unwrap();
+        assert!(read["reports"].as_array().unwrap().is_empty(), "{read}");
+
+        // « Reprendre avec » : le compte rendu du dernier passage, et son responsable.
+        let resume = call(&state, "automations.report", json!({ "id": id })).await.unwrap();
+        assert_eq!(resume["owner"], "alfred");
+        assert_eq!(resume["report"], report["id"]);
+        assert!(resume["text"].as_str().unwrap().contains("Passage de l’automatisation « Ticket »"));
+    }
+
+    /// Décisions et créations relevées dans les sorties.
+    #[test]
+    fn a_report_reads_decisions_and_what_was_created() {
+        let steps = vec![
+            json!({ "step": 1, "label": "capacité ai.decide", "status": "ok", "output": { "type": "yesno", "answer": true, "probability": 0.64, "confidence": 0.28 } }),
+            json!({ "step": 2, "label": "jira/creer", "status": "ok", "output": { "key": "PROJ-12", "url": "https://jira.example/PROJ-12" } }),
+            json!({ "step": 3, "label": "jira/creer", "status": "skipped" }),
+        ];
+        let decisions = supervision::decisions_for_test(&steps);
+        assert_eq!(decisions.len(), 1);
+        assert_eq!(decisions[0]["answer"], true);
+        assert_eq!(decisions[0]["confidence"], 0.28);
+        let created = supervision::created_for_test(&steps);
+        assert_eq!(created, vec![json!({ "step": 2, "label": "jira/creer", "key": "PROJ-12", "url": "https://jira.example/PROJ-12" })]);
+    }
+
+    /// A-28 : « Confier les exceptions » : un échec, ou la condition d’exception vraie, lance le responsable avec le
+    /// compte rendu, par le chemin de l’étape agent (périmètre A-15). Un passage normal ne lance rien.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_exception_wakes_the_owner_and_a_normal_run_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let _port = serve(&state).await;
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+        let asked = simulated_ui(&state);
+        let action = |function: &str, confidence: f64| json!({ "kind": "steps", "steps": [{ "function": function, "input": { "confidence": confidence } }] });
+        let supervision = json!({ "exceptions": true, "exceptionIf": "$prev.recu.confidence < 0.7" });
+        let created = call(&state, "automations.save", json!({
+            "name": "Tickets", "owner": "jira", "supervision": supervision, "trigger": { "kind": "script" }, "action": action("outils/echo", 0.9)
+        })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let woken = |count: usize| {
+            let (state, space, id) = (state.clone(), space.clone(), id.clone());
+            move || journal(&state, &space, ).iter().filter(|e| e["subject"] == json!(id) && e["summary"] == "exception confiée à l’agent jira").count() >= count
+        };
+
+        // Passage normal : aucun tour.
+        assert_eq!(call(&state, "automations.runNow", json!({ "id": id })).await.unwrap()["ok"], true);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(agent_requests(&asked).is_empty(), "un passage normal ne lance aucun tour");
+
+        // Certitude basse : la condition d’exception réveille Jira, avec le compte rendu.
+        call(&state, "automations.save", json!({ "id": id, "action": action("outils/echo", 0.4) })).await.unwrap();
+        assert_eq!(call(&state, "automations.runNow", json!({ "id": id })).await.unwrap()["ok"], true);
+        wait_until(woken(1)).await;
+        let requests = agent_requests(&asked);
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request["agent"], "jira");
+        assert_eq!(request["purpose"], "exception");
+        assert_eq!(request["context"]["status"], "ok");
+        assert_eq!(request["context"]["automation"], json!(id));
+        assert!(request["text"].as_str().unwrap().contains("condition d’exception"), "{request}");
+        let conversation = request["conversation"].as_str().unwrap();
+        let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), conversation).unwrap().unwrap();
+        assert_eq!(scope.module, format!("automatisation:{id}"), "mêmes limites que l’étape agent");
+        // La conversation du dernier passage reste celle du passage, pas celle de l’exception.
+        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+        assert_eq!(listed_one(&listed, &id)["lastConversation"], Value::Null);
+
+        // Échec : réveil aussi.
+        call(&state, "automations.save", json!({ "id": id, "action": action("outils/boum", 0.9) })).await.unwrap();
+        assert_eq!(call(&state, "automations.runNow", json!({ "id": id })).await.unwrap()["ok"], false);
+        wait_until(woken(2)).await;
+        let requests = agent_requests(&asked);
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1]["context"]["status"], "error");
+        assert!(requests[1]["text"].as_str().unwrap().contains("a échoué"));
+    }
+
+    /// A-29 : la revue quotidienne relit les comptes rendus et propose une correction, qui attend l’accord ; la
+    /// version validée continue de tourner. Un tour par revue ; sans passage depuis la dernière, aucun.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_review_proposes_a_correction_to_validate() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        let _port = serve(&state).await;
+        let asked = simulated_ui(&state);
+        let action = |n: i64| json!({ "kind": "steps", "steps": [{ "function": "outils/echo", "input": { "n": n } }] });
+        let created = call(&state, "automations.save", json!({
+            "name": "Écho", "supervision": { "review": "daily" }, "trigger": { "kind": "cron", "cron": "0 3 * * *" }, "action": action(1)
+        })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        // Aucun passage : la revue ne lance rien.
+        tick(&state, at("2026-12-21 08:30"));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(agent_requests(&asked).is_empty());
+
+        call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
+        // Pas l’heure : rien.
+        tick(&state, at("2026-12-22 08:31"));
+        tick(&state, at("2026-12-22 08:30"));
+        tick(&state, at("2026-12-22 08:30"));
+        wait_until(|| !agent_requests(&asked).is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let requests = agent_requests(&asked);
+        assert_eq!(requests.len(), 1, "une seule revue pour la minute prévue");
+        let request = &requests[0];
+        assert_eq!(request["purpose"], "review");
+        assert_eq!(request["context"]["reports"].as_array().unwrap().len(), 1, "{request}");
+        assert!(request["text"].as_str().unwrap().starts_with("Revue quotidienne de l’automatisation « Écho »"));
+        let conversation = request["conversation"].as_str().unwrap().to_string();
+        let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
+        assert_eq!(scope.module, format!("automatisation:{id}:revue"));
+
+        // La revue propose une correction : elle attend, la version validée reste active.
+        let correction = json!({ "id": id, "action": action(2), "reason": "Le n de l’écho est toujours corrigé à la main." });
+        let proposed = crate::agent_tools::run_tool(&state, &conversation, "create_automation", &correction).await.unwrap();
+        assert_eq!(proposed["status"], "proposed", "{proposed}");
+        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+        let row = listed_one(&listed, &id);
+        assert_eq!(row["status"], "active");
+        assert_eq!(row["action"], action(1));
+        assert_eq!(row["proposal"]["reason"], "Le n de l’écho est toujours corrigé à la main.");
+        // Elle ne corrige que l’automatisation revue.
+        let other = json!({ "id": "autre", "action": action(3), "reason": "x" });
+        assert!(crate::agent_tools::run_tool(&state, &conversation, "create_automation", &other).await.is_err());
+
+        // L’utilisateur l’applique : elle devient l’automatisation, validée par son geste.
+        call(&state, "automations.applyProposal", json!({ "id": id })).await.unwrap();
+        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+        let row = listed_one(&listed, &id);
+        assert_eq!(row["action"], action(2));
+        assert_eq!(row["status"], "active");
+        assert_eq!(row["proposal"], Value::Null);
+    }
+
+    async fn ask_and_answer(state: &Arc<AppState>, id: &str, choice: Option<usize>) -> Value {
+        let run = tokio::spawn({
+            let (state, id) = (state.clone(), id.to_string());
+            async move { call(&state, "automations.runNow", json!({ "id": id })).await.unwrap() }
+        });
+        if let Some(choice) = choice {
+            let mut question = None;
+            wait_until(|| {
+                question = crate::pill::queued_for(id);
+                question.is_some()
+            })
+            .await;
+            let question = question.unwrap();
+            assert_eq!(question.question, "Je crée le ticket ?");
+            let answer = json!({ "question": question.id, "choice": question.choices[choice].id });
+            crate::pill::handle(state, "pill.answer", &answer).await.unwrap().unwrap();
+        }
+        run.await.unwrap()
+    }
+
+    /// A-30 : l’étape « Demander à l’utilisateur » pose la carte de la pastille et attend ; la réponse est sa sortie,
+    /// lue par les conditions suivantes. Sans réponse à temps, le passage s’arrête et le Journal le dit.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_ask_step_waits_for_the_answer_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let _port = serve(&state).await;
+        let action = |minutes: u32| json!({ "kind": "steps", "steps": [
+            { "ask": { "question": "Je crée le ticket ?", "choices": ["Oui", "Non"], "maxMinutes": minutes } },
+            { "function": "outils/echo", "input": { "choix": "$prev.answer" }, "when": "$prev.choice == 1" }
+        ] });
+        let created = call(&state, "automations.save", json!({ "name": "Ticket ?", "trigger": { "kind": "script" }, "action": action(20) })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let yes = ask_and_answer(&state, &id, Some(0)).await;
+        assert_eq!(yes["ok"], true, "{yes}");
+        assert_eq!(yes["output"]["recu"]["choix"], "Oui");
+
+        let no = ask_and_answer(&state, &id, Some(1)).await;
+        assert_eq!(no["output"], json!({ "answer": "Non", "choice": 2 }), "{no}");
+        assert!(journal(&state, &space).iter().any(|e| e["summary"] == "étape 2/2 outils/echo : passée (« $prev.choice == 1 » est faux)"));
+
+        call(&state, "automations.save", json!({ "id": id, "action": action(1) })).await.unwrap();
+        let silent = ask_and_answer(&state, &id, None).await;
+        assert_eq!(silent["ok"], true, "sans réponse : arrêt sans échec");
+        assert!(crate::pill::queued_for(&id).is_none(), "la carte quitte la pastille");
+        let entries = journal(&state, &space);
+        assert!(entries.iter().any(|e| e["summary"] == "étape 1/2 question à l’utilisateur : sans réponse après 1 min, passage arrêté"));
+        let line = entries.iter().find(|e| e["subject"] == json!(id) && e["summary"].as_str().unwrap().starts_with("exécution manuelle")).unwrap();
+        assert_eq!(line["detail"]["unanswered"], true);
+        assert_eq!(reports(&state, &space, &id)[0]["status"], "unanswered");
+        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+        assert_eq!(listed_one(&listed, &id)["unseenFailure"], false, "pas d’alerte d’échec");
+
+        // Une question trop longue est refusée dès l’enregistrement.
+        let long = json!({ "kind": "steps", "steps": [{ "ask": { "question": "x".repeat(121), "choices": ["Oui"] } }] });
+        assert!(call(&state, "automations.save", json!({ "id": id, "action": long })).await.is_err());
+    }
+
+    /// A-32 : un échec prévient toujours (événement d’alerte, compteur sur l’entrée du responsable jusqu’à ce qu’il soit
+    /// vu) ; « Me prévenir quand elle agit » prévient d’une action.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failure_always_warns_until_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        let _port = serve(&state).await;
+        let alerts = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let mut events = state.events.subscribe();
+        tokio::spawn({
+            let alerts = alerts.clone();
+            async move {
+                while let Ok(event) = events.recv().await {
+                    if event.name == "automation:alert" {
+                        alerts.lock().unwrap().push(event.payload.clone());
+                    }
+                }
+            }
+        });
+        let roster_alerts = |state: Arc<AppState>| async move {
+            let listed = crate::agent_roster::handle(&state, "roster.list", &Value::Null).await.unwrap().unwrap();
+            listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "alfred").unwrap()["alerts"].clone()
+        };
+        call(&state, "automations.save", json!({ "name": "Panne", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "function": "outils/boum" }] } })).await.unwrap();
+        assert_eq!(call(&state, "automations.runNow", json!({ "id": "panne" })).await.unwrap()["ok"], false);
+        wait_until(|| !alerts.lock().unwrap().is_empty()).await;
+        let alert = alerts.lock().unwrap()[0].clone();
+        assert_eq!(alert["kind"], "failure");
+        assert_eq!(alert["owner"], "alfred");
+        assert_eq!(alert["ownerName"], "Alfred");
+        assert!(alert["error"].as_str().unwrap().contains("panne du service"), "{alert}");
+        assert_eq!(roster_alerts(state.clone()).await, 1);
+
+        let seen = call(&state, "automations.seen", json!({})).await.unwrap();
+        assert_eq!(seen["cleared"], 1);
+        assert_eq!(roster_alerts(state.clone()).await, Value::Null);
+
+        call(&state, "automations.save", json!({
+            "name": "Écho", "supervision": { "notify": true }, "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "function": "outils/echo" }] }
+        })).await.unwrap();
+        call(&state, "automations.runNow", json!({ "id": "echo" })).await.unwrap();
+        wait_until(|| alerts.lock().unwrap().len() == 2).await;
+        assert_eq!(alerts.lock().unwrap()[1]["kind"], "acted");
     }
 }

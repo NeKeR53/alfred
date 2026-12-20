@@ -289,6 +289,8 @@ export const de: AlfredMessages = {
     activityHistory: "Verlauf",
     agentsSection: "Agenten",
     agentSettings: "Einstellungen der Agenten",
+    agentAlerts: (count: number) =>
+      count === 1 ? "1 Automatisierung fehlgeschlagen" : `${count} Automatisierungen fehlgeschlagen`,
     agentQuestions: (count: number) => (count === 1 ? "1 Frage wartet auf Sie" : `${count} Fragen warten auf Sie`),
     openOtherFolder: "Anderen Ordner öffnen…",
     createSpace: "Arbeitsbereich erstellen…",

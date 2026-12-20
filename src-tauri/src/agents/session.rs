@@ -542,6 +542,37 @@ pub async fn ask_in_conversation(
     answer
 }
 
+/// Réponse attendue à une carte posée par Alfred hors d’une conversation (étape « Demander à l’utilisateur » d’une
+/// automatisation, A-30) ; même registre que les cartes d’accord, rempli par `answer_own`. Inscrite avant que la carte
+/// ne se montre, pour qu’une réponse rapide ne se perde pas ; retirée du registre quand elle tombe.
+pub struct OwnWait {
+    id: String,
+    receiver: Option<tokio::sync::oneshot::Receiver<String>>,
+}
+
+impl OwnWait {
+    /// La réponse, au plus `wait` ; rien au-delà.
+    pub async fn answer(mut self, wait: std::time::Duration) -> Option<String> {
+        let receiver = self.receiver.take()?;
+        tokio::time::timeout(wait, receiver).await.ok().and_then(Result::ok)
+    }
+}
+
+impl Drop for OwnWait {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = own_approvals().lock() {
+            pending.remove(&self.id);
+        }
+    }
+}
+
+/// Inscrit l’attente de la réponse à la carte `id`.
+pub fn expect_own(id: &str) -> Option<OwnWait> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    own_approvals().lock().ok()?.insert(id.to_string(), sender);
+    Some(OwnWait { id: id.to_string(), receiver: Some(receiver) })
+}
+
 /// Répond à une carte d’accord d’Alfred depuis ailleurs que la conversation (la pastille, AP-5).
 pub fn answer_own(approval: &str, option: &str) {
     let sender = own_approvals().lock().ok().and_then(|mut pending| pending.remove(approval));

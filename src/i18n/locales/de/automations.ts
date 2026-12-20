@@ -47,6 +47,7 @@ export const automations: typeof reference = {
     failed: "Fehlgeschlagen",
     paused: "Pausiert",
     active: "Aktiv",
+    proposal: "Korrektur vorgeschlagen",
   },
   validationMessageInConversation: (title: string) => `eine Nachricht in der Unterhaltung „${title}“`,
   validationNewConversation: "eine neue Unterhaltung mit dem Agenten",
@@ -211,4 +212,57 @@ export const automations: typeof reference = {
   stepAgentData: "Daten für den Agenten (JSON)",
   stepAgentDataDescription:
     'Sie gehen als Kontext mit. "$prev.mail" oder "$steps.1.items" wird durch den gelesenen Wert ersetzt. Leer: die Ausgabe des vorigen Schritts.',
+  stepAskLabel: "Frage an den Benutzer",
+  stepKindAsk: "Eine Frage an den Benutzer",
+  askQuestion: "Frage",
+  askQuestionPlaceholder: "Soll ich das Jira-Ticket für diese E-Mail anlegen?",
+  askQuestionDescription:
+    "Sie erscheint in der Pille, mit höchstens 120 Zeichen. „$prev.betreff“ allein wird durch den gelesenen Wert ersetzt.",
+  askChoices: "Optionen, eine pro Zeile",
+  askChoicesDescription:
+    "1 bis 4 Optionen mit höchstens 20 Zeichen (2 mit anzuzeigendem Inhalt). Der Schritt liefert { answer, choice }: Der nächste Schritt prüft „$prev.choice == 1“.",
+  askShowLabel: "Titel des anzuzeigenden Inhalts",
+  askShowBody: "Anzuzeigender Inhalt",
+  askShowDescription:
+    "Optional. „Zeig es mir“ öffnet ihn groß: ein Entwurf, eine Zusammenfassung. „$prev.entwurf“ allein wird durch den gelesenen Wert ersetzt.",
+  askMinutes: "Maximale Wartezeit",
+  askMinutesDescription: "Ohne Antwort in dieser Zeit stoppt der Lauf, und der Verlauf vermerkt es.",
+  validationSupervised: (agent: string) => ` Der Agent ${agent} wird bei Ausnahmen oder zur Überprüfung gestartet.`,
+  validationAsk: (question: string) => ` (Frage: „${question}“)`,
+  supervisionLegend: "Verantwortlicher Agent",
+  owner: "Verantwortlich",
+  ownerDescription:
+    "Er erhält den Bericht jedes Laufs, ohne gestartet zu werden. Die Automatisierung erscheint in seinem Bereich. Standard: der Agent des Agentenschritts, sonst Alfred.",
+  agentsLoading: "Agenten werden geladen…",
+  exceptions: (agent: string) => `Ausnahmen an ${agent} übergeben`,
+  exceptionsDescription:
+    "Ein Fehler oder die Bedingung unten startet den Agenten mit dem Bericht. Ein normaler Lauf startet nichts.",
+  exceptionIf: "Auch eine Ausnahme, wenn",
+  exceptionIfPlaceholder: "$steps.1.confidence < 0.7",
+  exceptionIfDescription: "Ein Vergleich, der nach dem Lauf gelesen wird: zum Beispiel eine unsichere Entscheidung.",
+  review: "Überprüfung durch den Agenten",
+  reviewOptions: { never: "Nie", daily: "Jeden Tag", weekly: "Jede Woche" },
+  reviewDescription:
+    "Um 8:30 Uhr (montags bei wöchentlich) liest der Agent die Berichte. Er kann eine Korrektur vorschlagen, die auf Ihre Zustimmung wartet.",
+  notifyWhenActing: "Mich benachrichtigen, wenn sie handelt",
+  notifyWhenActingDescription:
+    "Eine Benachrichtigung bei jedem Lauf, der bis zum Ende geht. Ein Fehler benachrichtigt immer.",
+  supervision: {
+    reportTitle: (name: string) => `Lauf von „${name}“`,
+    resumeFailed: "Dieser Lauf konnte nicht fortgesetzt werden",
+    resumeWith: (agent: string) => `Mit ${agent} fortsetzen`,
+    resumeWithAgent: "Mit einem Agenten fortsetzen",
+    failedTitle: (name: string) => `„${name}“ ist fehlgeschlagen`,
+    actedTitle: (name: string) => `„${name}“ hat gehandelt`,
+    open: "Öffnen",
+    proposal: (reason: string) => `Korrektur vorgeschlagen: ${reason}`,
+    applyProposal: "Korrektur übernehmen",
+    declineProposal: "Korrektur ablehnen",
+    applyTitle: (name: string) => `Die Korrektur von „${name}“ übernehmen?`,
+    applyMessage: (reason: string, summary: string) =>
+      `${reason} Neue Aktion: ${summary}. Sie wird bestätigt und ersetzt die aktuelle Version.`,
+    proposalApplied: "Korrektur übernommen",
+    proposalNotApplied: "Korrektur nicht übernommen",
+    proposalNotDeclined: "Korrektur nicht abgelehnt",
+  },
 };

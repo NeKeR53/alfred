@@ -38,11 +38,30 @@ export interface StepAgent {
   page?: { reference: string; document?: { id: string; title?: string } };
 }
 
-/** Une étape : une fonction (`function`), une capacité d’Alfred (`capability`) ou un agent (`agent`, en dernier). */
+/**
+ * Étape « Demander à l’utilisateur » (A-30) : la carte de la pastille (question de 120 caractères au plus, choix
+ * courts, « Montre-moi » avec un contenu), puis l’attente de la réponse au plus `maxMinutes`. La sortie de l’étape
+ * est `{ answer, choice }` (`choice` : rang du choix, à partir de 1).
+ */
+export interface StepAsk {
+  question: string;
+  choices: string[];
+  show?: { label: string; body: string };
+  maxMinutes: number;
+}
+
+/** Attente maximale d’une réponse (`MAX_ASK_MINUTES` du cœur) : un jour. */
+export const MAX_ASK_MINUTES = 24 * 60;
+
+/**
+ * Une étape : une fonction (`function`), une capacité d’Alfred (`capability`), une question à l’utilisateur (`ask`)
+ * ou un agent (`agent`, en dernier).
+ */
 export interface AutomationStep {
   /** `module/fonction`. */
   function?: string;
   capability?: string;
+  ask?: StepAsk;
   agent?: StepAgent;
   input: Record<string, unknown>;
   instance?: string;
@@ -83,6 +102,30 @@ export interface ConversationChoice {
 
 export const listConversations = () => invoke<ConversationChoice[]>("conversations.list");
 
+/** Revue régulière par l’agent responsable (A-29). */
+export type AutomationReview = "never" | "daily" | "weekly";
+
+/** Supervision par l’agent responsable (A-27 à A-32) ; un champ absent vaut sa valeur par défaut. */
+export interface AutomationSupervision {
+  /** « Confier les exceptions à <responsable> » : un échec, ou `exceptionIf` vraie, le lance avec le compte rendu. */
+  exceptions?: boolean;
+  exceptionIf?: string;
+  review?: AutomationReview;
+  /** « Me prévenir quand elle agit ». */
+  notify?: boolean;
+}
+
+/** Correction proposée par la revue de l’agent (A-29) : elle attend l’accord, la version validée reste en vigueur. */
+export interface AutomationProposal {
+  automation: Pick<AutomationDraft, "name" | "action" | "trigger"> & {
+    owner?: string | null;
+    supervision?: AutomationSupervision;
+  };
+  summary: string;
+  reason: string;
+  at: string;
+}
+
 export interface AutomationItem {
   id: string;
   name: string;
@@ -107,6 +150,14 @@ export interface AutomationItem {
   /** Fichier du script, pour l’ouvrir. */
   scriptFile: string | null;
   url: string | null;
+  /** Agent responsable en vigueur (A-27) : celui choisi, sinon l’agent lancé, sinon Alfred. */
+  owner?: string;
+  /** Responsable choisi ; `null` : aucun choix. */
+  ownerSet?: string | null;
+  supervision?: AutomationSupervision;
+  proposal?: AutomationProposal | null;
+  /** Un passage a échoué et l’utilisateur ne l’a pas encore vu (A-32). */
+  unseenFailure?: boolean;
 }
 
 export interface AutomationFunction {
@@ -132,6 +183,8 @@ export interface AutomationDraft {
   action: AutomationAction;
   trigger: AutomationTrigger;
   enabled: boolean;
+  owner?: string | null;
+  supervision?: AutomationSupervision;
 }
 
 export type RunResult = { ok: true; output: unknown } | { ok: false; error: string };
@@ -159,10 +212,10 @@ export function triggerLabel(trigger: AutomationTrigger): string {
   }
 }
 
-/** L’action, en clair. */
-/** Ce que lance une étape, en clair : la fonction, la capacité ou l’agent. */
+/** Ce que lance une étape, en clair : la fonction, la capacité, la question ou l’agent. */
 export function stepLabel(step: AutomationStep): string {
   const t = messages().automations;
+  if (step.ask) return t.stepAskLabel;
   if (step.capability) return t.stepCapabilityLabel(step.capability);
   if (step.agent) {
     if (step.agent.page) return t.stepPageAgentLabel(pageTitleOf(step.agent.page.reference));
@@ -171,6 +224,7 @@ export function stepLabel(step: AutomationStep): string {
   return step.function ?? "";
 }
 
+/** L’action, en clair. */
 export function actionLabel(action: AutomationAction): string {
   const t = messages().automations;
   switch (action.kind) {

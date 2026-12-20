@@ -49,8 +49,9 @@ const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la 
 
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
-/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur.
-const PASSAGE_TOOLS: [&str; 3] = ["memory_search", "memory_read", "notify"];
+/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur, lire les comptes
+/// rendus des passages (A-28).
+const PASSAGE_TOOLS: [&str; 4] = ["memory_search", "memory_read", "notify", "automation_reports"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -782,18 +783,29 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche validé, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Elle naît « à valider » et en pause, et y revient à chaque modification (et à chaque modification du fichier d’un script) : seul l’utilisateur la valide et l’active, dans la page Activité. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche validé, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et propose une correction à valider), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle naît « à valider » et en pause, et y revient à chaque modification (et à chaque modification du fichier d’un script) : seul l’utilisateur la valide et l’active, dans la page Activité. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
                 "action": {
                     "type": "object",
-                    "description": "{ kind: steps, steps: [{ function | capability | agent, input?, instance?, when?, stopIf?, onError? }] } | { kind: script, function, input? } | { kind: agent, instruction, maxMinutes?, conversation?, page?: { reference, document?: { id, title? } } }",
+                    "description": "{ kind: steps, steps: [{ function | capability | ask | agent, input?, instance?, when?, stopIf?, onError? }] } | { kind: script, function, input? } | { kind: agent, instruction, maxMinutes?, conversation?, page?: { reference, document?: { id, title? } } }",
                     "properties": {
                         "kind": { "enum": ["steps", "script", "agent"] },
                         "steps": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
                             "function": { "type": "string" },
                             "capability": { "enum": ["ai.decide", "ai.oneShot", "shell.notify"], "description": "Capacité d’Alfred appelée à la place d’une fonction." },
+                            "ask": {
+                                "type": "object",
+                                "description": "Demander à l’utilisateur : la carte de la pastille, puis l’attente de sa réponse. Une valeur qui est une référence (`$prev.brouillon`) est lue au passage.",
+                                "properties": {
+                                    "question": { "type": "string", "description": "120 caractères au plus." },
+                                    "choices": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4, "description": "Choix courts (« Créer », « Ignorer ») ; 2 au plus avec `show`." },
+                                    "show": { "type": "object", "description": "Contenu que « Montre-moi » ouvre en grand (un brouillon).", "properties": { "label": { "type": "string" }, "body": { "type": "string" } }, "required": ["label", "body"] },
+                                    "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "Attente de la réponse, 60 par défaut ; au-delà, le passage s’arrête." },
+                                },
+                                "required": ["question", "choices"],
+                            },
                             "agent": {
                                 "type": "object",
                                 "description": "Dernière étape seulement : conversation sans surveillance avec un agent (mêmes limites que `kind: agent`).",
@@ -826,6 +838,18 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                     },
                     "required": ["kind"],
                 },
+                "owner": { "type": ["string", "null"], "description": "Agent responsable (`alfred agents`) : celui de la responsabilité (la décision, le service où il écrit). Omis : l’agent que l’action lance, sinon toi." },
+                "supervision": {
+                    "type": "object",
+                    "description": "Supervision par le responsable, hors du chemin de chaque passage.",
+                    "properties": {
+                        "exceptions": { "type": "boolean", "description": "Un échec, ou `exceptionIf` vraie, lance le responsable avec le compte rendu." },
+                        "exceptionIf": { "type": "string", "description": "Comparaison lue après le passage, « $steps.1.confidence < 0.7 »." },
+                        "review": { "enum": ["never", "daily", "weekly"], "description": "Revue des passages ; une correction proposée attend l’accord." },
+                        "notify": { "type": "boolean", "description": "Prévenir l’utilisateur quand elle agit." },
+                    },
+                },
+                "reason": { "type": "string", "description": "Revue seulement : pourquoi la correction proposée, en une phrase." },
                 "function": { "type": "string", "description": "Forme courte : « module/fonction », une seule étape." },
                 "input": { "type": "object", "description": "Forme courte : entrée fixe ({} par défaut). La clé `event` est réservée." },
                 "instance": { "type": ["string", "null"], "description": "Forme courte : compte du client que vise la fonction (`input.instance`)." },
@@ -852,7 +876,16 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &["path"],
         ),
-        tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `toValidate`, `invalid`) et leur dernier passage.", json!({}), &[]),
+        tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `toValidate`, `invalid`), leur agent responsable (`owner`), leur supervision et leur dernier passage.", json!({}), &[]),
+        tool(
+            "automation_reports",
+            "Comptes rendus des passages des automatisations dont tu es responsable (toutes pour Alfred), du plus récent au plus ancien : déclencheur, étapes, décision et certitude, ce qui a été créé, liens. Aucun passage n’est lancé. Sert à répondre à « pourquoi ce ticket ? » ou à juger une automatisation.",
+            json!({
+                "automation": { "type": "string", "description": "Identifiant d’une automatisation ; omis : toutes celles dont tu es responsable." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Nombre de comptes rendus (10 par défaut)." },
+            }),
+            &[],
+        ),
         tool(
             "remove_automation",
             "Supprime une automatisation que tu as créée. Celles de l’utilisateur ne se suppriment que par lui.",
@@ -1113,8 +1146,12 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if let Some(scope) = &scope {
         // Un passage d’automatisation lit aussi la mémoire et prévient l’utilisateur (AP-21).
         let passage = scope.module.starts_with("automatisation:");
+        // A-29 : la revue d’une automatisation peut proposer sa correction.
+        let review = crate::automations::reviewed(&scope.module).is_some();
         list.retain(|tool| {
-            tool["name"].as_str().is_some_and(|name| scoped_tool(scope, name) || (passage && PASSAGE_TOOLS.contains(&name)))
+            tool["name"].as_str().is_some_and(|name| {
+                scoped_tool(scope, name) || (passage && PASSAGE_TOOLS.contains(&name)) || (review && name == "create_automation")
+            })
         });
         if passage && crate::agent_capabilities::refuses(state, conversation, "notify").is_none() {
             list.extend(crate::agent_capabilities::tools().into_iter().filter(|tool| tool["name"] == "notify"));
@@ -1666,6 +1703,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         };
         // Un passage sans surveillance d’une automatisation (A-15, AP-21) lit aussi la mémoire et prévient
         // l’utilisateur ; il n’y écrit rien. Les capacités d’un agent à fiche restent celles de sa fiche.
+        if let (Some(reviewed), "create_automation") = (crate::automations::reviewed(&scope.module), name) {
+            // A-29 : la correction proposée attend l’accord ; la version validée continue de tourner.
+            return crate::automations::propose_correction(state, reviewed, args);
+        }
         if scope.module.starts_with("automatisation:") && PASSAGE_TOOLS.contains(&name) {
             if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
                 return Err(refused);
@@ -2071,6 +2112,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
         "create_automation" => crate::automations::agent_save(state, args),
         "list_automations" => crate::automations::agent_list(state),
+        "automation_reports" => crate::automations::reports_for_agent(state, conversation, args),
         "look_at_image" => {
             let command = if args.get("question").and_then(Value::as_str).is_some_and(|question| !question.trim().is_empty()) { "vision.ask" } else { "vision.describe" };
             delegated(crate::vision::handle(state, command, args).await)

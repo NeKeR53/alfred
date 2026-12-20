@@ -282,6 +282,7 @@ export const en: AlfredMessages = {
     activityHistory: "History",
     agentsSection: "Agents",
     agentSettings: "Agent settings",
+    agentAlerts: (count: number) => (count === 1 ? "1 automation failed" : `${count} automations failed`),
     agentQuestions: (count: number) =>
       count === 1 ? "1 question is waiting for you" : `${count} questions are waiting for you`,
     openOtherFolder: "Open another folder…",

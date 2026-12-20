@@ -50,6 +50,8 @@ export interface RosterAgent {
    * vigueur jusqu’à « Valider la modification ».
    */
   change?: string[] | null;
+  /** Passages en échec, pas encore vus, des automatisations dont il est responsable (A-32). */
+  alerts?: number;
 }
 
 export interface RosterList {

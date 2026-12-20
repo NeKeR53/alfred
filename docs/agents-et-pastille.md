@@ -1258,7 +1258,7 @@ recommandation.
 
 - Une automatisation à étape agent qui vise l’agent (A-21) n’entre pas dans la carte : A-21 demande une fiche déjà
   validée, et la fiche ne la liste pas (A-25). Elle se valide à part. La consigne fait donc prendre l’action `agent`
-  nommée dans `triggers`. Suite possible : ajouter ces automatisations à la carte d’une extension.
+  nommée dans `triggers`. *Fermé par AP-29 (A-33).*
 - Le brouillon reste chez Alfred (conversation du passage et notification). Déposer un brouillon dans la boîte est une
   écriture chez le service : il faut `exterieur`, qui permet aussi l’envoi. Pas de permission « brouillon chez le
   service sans envoi ».
@@ -1266,6 +1266,54 @@ recommandation.
   titre et « Voir »).
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la consigne et pose ses questions, la vraie
   application, Windows, un vrai module mail.
+
+### AP-27. Consigne d’Alfred : un agent par responsabilité, pas par source
+
+Décidé par Alexandre le 2026-12-20.
+
+- Un agent répond d’une **responsabilité** : une décision, ou le service où il écrit. Pas d’une source de données.
+  « Mail reçu → ticket Jira si besoin » relève de l’agent Jira, qui lit le mail par un skill ; l’agent Mails fait les
+  brouillons et les réponses.
+- Pas d’agent quand une question fermée suffit : `ai.decide` puis `ai.oneShot` dans une chaîne d’étapes (A-22). Le
+  doute (certitude basse) part à l’étape agent, ou au responsable comme exception (A-28).
+- Chaque automatisation a son responsable (A-27), qui la supervise sans être sur le chemin de chaque passage :
+  compte rendu sans tour (A-28), réveil sur exception, revue régulière au choix (A-29).
+- Consigne : `docs/espace/AGENTS.md` (ligne des services, au plus court : le fichier reste sous 24 000 octets avec
+  son index) ; le détail et l’exemple Jira dans `docs/espace/marches/automatiser.md` (sous 5 000 octets) ; les champs
+  dans `docs/espace/guides/fonction.md` et le schéma de `create_automation`.
+
+### AP-28. Panneau d’un agent : les automatisations dont il répond
+
+- La section « Déclencheurs » d’AP-17 devient « Automatisations » : celles dont l’agent est responsable (A-27), puis
+  celles qui le lancent (A-25). Une ligne dit « Responsable : X » quand c’est un autre agent, et porte « Reprendre
+  avec <agent> » après un passage (A-31 ; un lien dans le détail de la ligne, une seule action par ligne du `Drawer`).
+- L’entrée d’un agent dans le menu compte aussi les échecs pas encore vus de ses automatisations (A-32), ajoutés aux
+  questions qui attendent ; le nom lu le dit (« 2 automatisations en échec »). Ouvrir l’agent les marque vus.
+
+### AP-29. Carte d’accord unique : aussi les automatisations à étape agent
+
+- La carte de `propose_agent` (AP-20) montre, en plus des `triggers` de la fiche, les automatisations à valider dont
+  l’étape agent vise cet agent, ou dont il est responsable (A-33). Un seul « Autoriser » valide la fiche puis elles,
+  dans l’état montré.
+- Raison : le cas courant selon AP-27 est une chaîne d’étapes qui finit par l’agent du domaine (« décide, puis l’agent
+  Jira crée le ticket »), pas une action `agent` seule. Elle devait passer par la même carte.
+
+### AP-30. Une étape d’automatisation pose sa question dans la pastille
+
+- L’étape « Demander à l’utilisateur » (A-30) entre dans la file de la pastille comme une question `ask_user`
+  (`Question.automation`), avec les mêmes limites et les mêmes réponses (clic, touches, voix). Sa réponse revient au
+  passage qui attend par le registre des cartes d’accord d’Alfred (`session::expect_own`, `answer_own`), pas à un
+  agent. Raison : un seul chemin de question pour l’utilisateur, quelle que soit la source.
+- Elle n’est pas gardée dans la base de la pastille (elle meurt avec le passage), ne compte pas parmi les questions
+  d’un agent, et quitte la file à l’échéance.
+
+**Réalisé (AP-27 à AP-30, 2026-12-20).** Voir « Réalisé (A-27 à A-34) » dans `docs/automatisations.md` : mêmes
+fichiers et mêmes tests.
+
+**Limites (AP-27 à AP-30).**
+
+- Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la règle de découpage et choisit le bon
+  responsable ; la vraie application ; Windows.
 
 ## Ordre de réalisation
 
@@ -1282,6 +1330,7 @@ recommandation.
 11. AP-16 : missions demandées à Alfred, traces des échanges, dossiers par agent.
 12. AP-17 : panneau de droite d’un agent.
 13. AP-18 à AP-21 : agent du domaine, proposition validée en un geste, mémoire lue pendant un passage.
+14. AP-27 à AP-30 : un agent par responsabilité, automatisations supervisées par leur responsable.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

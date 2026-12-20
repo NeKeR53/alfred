@@ -157,6 +157,10 @@ pub struct Question {
     pub actions: Vec<Action>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
+    /// Posée par l’étape « Demander à l’utilisateur » de cette automatisation (A-30) : la réponse revient au passage
+    /// qui l’attend, pas à un agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<String>,
     pub asked_at: i64,
 }
 
@@ -410,6 +414,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         choices,
         actions,
         approval: None,
+        automation: None,
         asked_at: now,
     })
 }

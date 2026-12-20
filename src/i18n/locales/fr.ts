@@ -294,6 +294,7 @@ export const fr = {
     activityHistory: "Historique",
     agentsSection: "Agents",
     agentSettings: "Réglages des agents",
+    agentAlerts: (count: number) => (count === 1 ? "1 automatisation en échec" : `${count} automatisations en échec`),
     agentQuestions: (count: number) => (count === 1 ? "1 question vous attend" : `${count} questions vous attendent`),
     openOtherFolder: "Ouvrir un autre dossier…",
     createSpace: "Créer un espace de travail…",

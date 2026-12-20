@@ -33,12 +33,13 @@ export const agentPanel: typeof reference = {
     activitiesRunning: (count: number) => `${count} ${plural(count, "attività in corso", "attività in corso")}`,
   },
   triggers: {
-    title: "Attivatori",
+    title: "Automazioni",
     next: (when: string) => `Prossima esecuzione ${when}`,
     last: (when: string) => `Ultima esecuzione ${when}`,
     statuses: { ok: "Riuscita", error: "Errore", running: "In corso", paused: "In pausa", none: "Non ancora eseguita" },
-    failedCount: (count: number) => (count > 1 ? `${count} attivatori in errore` : "Ultima esecuzione in errore"),
-    runningCount: (count: number) => `${count} ${plural(count, "attivatore in corso", "attivatori in corso")}`,
+    failedCount: (count: number) => (count > 1 ? `${count} automazioni in errore` : "Ultima esecuzione in errore"),
+    runningCount: (count: number) => `${count} ${plural(count, "automazione in corso", "automazioni in corso")}`,
+    owner: (agent: string) => `Responsabile: ${agent}`,
   },
   exchanges: {
     title: "Missioni e scambi",

@@ -217,5 +217,51 @@ it("un cœur muet : le formulaire d’une étape agent s’affiche quand même e
   // Agents et conversations pas encore lus : l’agent enregistré reste visible par son identifiant.
   expect(within(agent).getByRole("button", { name: /Agent$/ })).toHaveTextContent("mails");
   expect(within(agent).getByRole("button", { name: /Conversation$/ })).toHaveTextContent("Chargement…");
+  // La liste des agents n’a pas répondu : les choix d’agent le disent, au lieu de ne montrer qu’Alfred.
+  expect(screen.getAllByText("Chargement des agents…")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+});
+
+it("choisit le responsable, lui confie les exceptions et la revue, et pose une question (A-27 à A-30)", async () => {
+  const user = userEvent.setup();
+  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Ticket depuis un mail");
+  await choose(user, step(1), /Ce que lance l’étape$/, "Une question à l’utilisateur");
+  await user.type(within(step(1)).getByRole("textbox", { name: /Question/ }), "Je crée le ticket ?");
+  await user.type(within(step(1)).getByRole("textbox", { name: /Choix, un par ligne/ }), "Créer{Enter}Ignorer");
+  // Une question n’a pas d’entrée JSON.
+  expect(within(step(1)).queryByRole("textbox", { name: /Entrée/ })).toBeNull();
+
+  const supervision = screen.getByRole("group", { name: "Agent responsable" });
+  expect(within(supervision).getByRole("button", { name: /Responsable$/ })).toHaveTextContent("Alfred");
+  await choose(user, supervision, /Responsable$/, "Mails");
+  await user.click(within(supervision).getByRole("checkbox", { name: /^Confier les exceptions à Mails/ }));
+  await user.type(within(supervision).getByRole("textbox", { name: /Exception aussi si/ }), "$steps.1.choice == 2");
+  await choose(user, supervision, /Revue par l’agent/, "Chaque semaine");
+  await user.click(within(supervision).getByRole("checkbox", { name: /^Me prévenir quand elle agit/ }));
+
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+    "automations.save",
+    expect.objectContaining({
+      owner: "mails",
+      supervision: { exceptions: true, exceptionIf: "$steps.1.choice == 2", review: "weekly", notify: true },
+      action: {
+        kind: "steps",
+        steps: [{ ask: { question: "Je crée le ticket ?", choices: ["Créer", "Ignorer"], maxMinutes: 60 }, input: {} }],
+      },
+    }),
+  );
+});
+
+it("sans choix, le responsable montré est Alfred, aucun n’est envoyé et rien n’est confié", async () => {
+  const user = userEvent.setup();
+  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Relevé");
+  await choose(user, step(1), /Fonction$/, "lire");
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+    "automations.save",
+    expect.objectContaining({ owner: null, supervision: {} }),
+  );
 });

@@ -201,7 +201,7 @@ impl Pill {
             waiting: self
                 .queue
                 .iter()
-                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none())
+                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none())
                 .map(|question| question.conversation.clone())
                 .collect(),
         }
@@ -348,6 +348,20 @@ impl Pill {
         };
         self.generation += 1;
         self.dismissed = None;
+        // A-30 : la réponse revient au passage de l’automatisation qui attend (même registre que les cartes d’accord).
+        if question.automation.is_some() {
+            let reply = match answer {
+                Answer::Choice(id) => question.choices.iter().find(|choice| choice.id == id).map(|choice| choice.label.clone()),
+                Answer::Action { id, .. } => question.actions.iter().find(|action| action.id == id).map(|action| action.label.clone()),
+                Answer::Item(id) => question.item(&id).map(|(_, item)| item.title.clone()),
+                Answer::Words(text) | Answer::Change { text, .. } => Some(text),
+                Answer::Approve(_) | Answer::Decline(_) => None,
+            };
+            let Some(reply) = reply else { return Effect::None };
+            self.queue.retain(|asked| asked.id != question.id);
+            self.phase = Phase::Closed;
+            return Effect::Approval { id: question.id.clone(), option: reply };
+        }
         if let Some(approval) = &question.approval {
             let Answer::Action { id: option, .. } = answer else { return Effect::None };
             if !approval.options.iter().any(|known| known.id == option) {
@@ -488,7 +502,19 @@ impl Pill {
 
     /// Questions à garder dans la base : celles des agents (les doubles de cartes d’accord meurent avec Alfred).
     fn persisted(&self) -> Vec<Question> {
-        self.queue.iter().filter(|question| question.approval.is_none()).cloned().collect()
+        // Une question d’automatisation meurt avec le passage qui l’attend.
+        self.queue.iter().filter(|question| question.approval.is_none() && question.automation.is_none()).cloned().collect()
+    }
+
+    /// La question `id` ne doit plus attendre (délai passé) : elle quitte la file.
+    pub fn forget(&mut self, id: &str) -> bool {
+        let before = self.queue.len();
+        self.queue.retain(|question| question.id != id);
+        self.answering.remove(id);
+        if self.preview.as_ref().is_some_and(|(question, _)| question == id) {
+            self.preview = None;
+        }
+        before != self.queue.len()
     }
 }
 
@@ -1072,6 +1098,27 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     Ok(json!({ "asked": id, "waiting": waiting, "next": next }))
 }
 
+/// Étape « Demander à l’utilisateur » d’une automatisation (A-30) : la carte entre dans la file de la pastille comme
+/// une question `ask_user`, et sa réponse (le libellé du choix, ou les mots dits) revient ici, par le registre des
+/// cartes d’accord d’Alfred. Sans réponse à `wait` : rien, et la carte quitte la file.
+pub async fn ask_and_wait(state: &AppState, question: Question, wait: Duration) -> AppResult<Option<String>> {
+    let id = question.id.clone();
+    let waiting = crate::agents::session::expect_own(&id).ok_or_else(|| AppError::new("La pastille est indisponible."))?;
+    pill().enqueue(question)?;
+    publish(state, false);
+    let answer = waiting.answer(wait).await;
+    if pill().forget(&id) {
+        publish(state, false);
+    }
+    Ok(answer)
+}
+
+/// Question posée par l’étape « Demander à l’utilisateur » de l’automatisation `automation`, pour les tests.
+#[cfg(test)]
+pub fn queued_for(automation: &str) -> Option<Question> {
+    pill().queue.iter().find(|question| question.automation.as_deref() == Some(automation)).cloned()
+}
+
 /// Une carte d’accord d’Alfred (écriture chez un service, AP-5) : doublée dans la pastille si l’utilisateur n’est pas
 /// dans Alfred.
 pub fn mirror_approval(
@@ -1107,6 +1154,7 @@ pub fn mirror_approval(
             detail: detail.to_string(),
             options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
+        automation: None,
         asked_at: now_ms(),
     };
     if pill().enqueue(question).is_ok() {

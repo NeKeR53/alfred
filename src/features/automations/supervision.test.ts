@@ -1,0 +1,97 @@
+/**
+ * « Reprendre avec <agent> » (A-31) et alertes des passages (A-32) : le fil du responsable s’ouvre avec le compte rendu
+ * en contexte ; un échec prévient avec « Ouvrir » et « Reprendre avec » ; un cœur muet n’ouvre rien et ne bloque pas.
+ */
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  notifySystem: vi.fn(async () => true),
+  ensureThread: vi.fn(async (agent: string) => `fil-${agent}`),
+  openThread: vi.fn(async () => undefined),
+  setComposerDraft: vi.fn(),
+  openActivity: vi.fn(),
+}));
+vi.mock("../../lib/native", () => ({
+  invoke: mocks.invoke,
+  notifySystem: mocks.notifySystem,
+  onNativeEvent: vi.fn(() => () => undefined),
+}));
+vi.mock("../agent/threadActions", () => ({ ensureThread: mocks.ensureThread, openThread: mocks.openThread }));
+vi.mock("../agent/drafts", () => ({ setComposerDraft: mocks.setComposerDraft }));
+vi.mock("../activity/open", () => ({ openActivity: mocks.openActivity }));
+
+import { useNotifications } from "../../shell/notifications";
+import { resumeWithAgent, showAlert } from "./supervision";
+
+const report = {
+  automation: "tickets",
+  name: "Tickets depuis les mails",
+  owner: "jira",
+  ownerName: "Jira",
+  report: 12,
+  at: "2026-12-20T10:00:00Z",
+  status: "error",
+  text: "Passage de l’automatisation « Tickets depuis les mails » (tickets) : échec : Jira ne répond pas.",
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useNotifications.setState({ items: [], toasts: [] });
+  mocks.invoke.mockImplementation(async (command: string) => (command === "automations.report" ? report : null));
+});
+
+it("« Reprendre avec » ouvre le fil du responsable avec le compte rendu du passage en contexte", async () => {
+  await resumeWithAgent("tickets", 12);
+  expect(mocks.invoke).toHaveBeenCalledWith("automations.report", { id: "tickets", report: 12 });
+  expect(mocks.ensureThread).toHaveBeenCalledWith("jira", { name: "Jira" });
+  expect(mocks.setComposerDraft).toHaveBeenCalledWith("fil-jira", {
+    contexts: [{ id: "automation-tickets-12", title: "Passage de « Tickets depuis les mails »", text: report.text }],
+  });
+  expect(mocks.openThread).toHaveBeenCalledWith("jira");
+  // Reprendre vaut avoir vu l’échec : le compteur de l’entrée de Jira s’efface.
+  expect(mocks.invoke).toHaveBeenCalledWith("automations.seen", { owner: "jira" });
+});
+
+it("un cœur qui refuse : rien ne s’ouvre, l’erreur se dit", async () => {
+  mocks.invoke.mockRejectedValue(new Error("L’automatisation « tickets » n’existe pas."));
+  await resumeWithAgent("tickets");
+  expect(mocks.openThread).not.toHaveBeenCalled();
+  expect(useNotifications.getState().items[0]).toMatchObject({
+    title: "Impossible de reprendre ce passage",
+    tone: "error",
+  });
+});
+
+it("un cœur qui ne répond jamais : la reprise attend sans rien bloquer ni ouvrir", async () => {
+  mocks.invoke.mockImplementation(() => new Promise(() => undefined));
+  void resumeWithAgent("tickets");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(mocks.ensureThread).not.toHaveBeenCalled();
+  expect(useNotifications.getState().items).toHaveLength(0);
+});
+
+it("un échec prévient : « Ouvrir » mène à son Historique, « Reprendre avec Jira » au fil de Jira", async () => {
+  showAlert({
+    kind: "failure",
+    automation: "tickets",
+    name: "Tickets depuis les mails",
+    owner: "jira",
+    ownerName: "Jira",
+    error: "Jira ne répond pas.",
+    report: 12,
+  });
+  const [shown] = useNotifications.getState().items;
+  expect(shown).toMatchObject({ title: "« Tickets depuis les mails » a échoué", tone: "error", source: "Jira" });
+  expect(mocks.notifySystem).toHaveBeenCalledWith("« Tickets depuis les mails » a échoué", "Jira ne répond pas.");
+  shown?.action?.run();
+  expect(mocks.openActivity).toHaveBeenCalledWith({ history: { kind: "automation", subject: "tickets" } });
+  expect(shown?.actions?.[0]?.label).toBe("Reprendre avec Jira");
+  shown?.actions?.[0]?.run();
+  await vi.waitFor(() => expect(mocks.openThread).toHaveBeenCalledWith("jira"));
+});
+
+it("« Me prévenir quand elle agit » : une notification d’information", () => {
+  showAlert({ kind: "acted", automation: "echo", name: "Écho", owner: "alfred", ownerName: "Alfred", report: 3 });
+  expect(useNotifications.getState().items[0]).toMatchObject({ title: "« Écho » a agi", tone: "info" });
+});

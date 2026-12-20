@@ -37,6 +37,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { AutomationForm } from "../automations/AutomationForm";
 import { automationsStore } from "../automations/store";
+import { markFailuresSeen, resumeWithAgent } from "../automations/supervision";
 import { JOURNAL_KINDS, journalLines } from "../journal/lines";
 import { journalStore, runsStore } from "../journal/store";
 import { acceptKept, removeKept } from "../scripts/store";
@@ -451,7 +452,7 @@ function Track() {
 const ALL = "__tout__";
 
 function History() {
-  const { activity: t, journal } = useT();
+  const { activity: t, journal, automations } = useT();
   const view = useActivityView();
   const filter = view.history;
   const store = journalStore(filter);
@@ -530,6 +531,14 @@ function History() {
             isRefreshing: refreshing,
             onPress: () => store.refresh(),
           },
+          // A-31 : filtré sur une automatisation de l’espace, l’Historique reprend son dernier passage avec son
+          // responsable. Une action par ligne du journal est hors design (LogViewer n’en a pas).
+          {
+            id: "resume",
+            label: automations.supervision.resumeWithAgent,
+            isHidden: filter.kind !== "automation" || !filter.subject,
+            onPress: () => (filter.subject ? void resumeWithAgent(filter.subject) : undefined),
+          },
         ]}
       />
     </Page>
@@ -539,5 +548,7 @@ function History() {
 /** Contenu de la page Activité, selon l’onglet choisi dans la barre du haut. */
 export function ActivityPage() {
   const tab = useActivityView((state) => state.tab);
+  // A-32 : ouvrir la page Activité vaut avoir vu les échecs ; le compteur de l’entrée des agents s’efface.
+  useEffect(() => markFailuresSeen(), []);
   return tab === "history" ? <History /> : <Track />;
 }

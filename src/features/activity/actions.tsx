@@ -8,6 +8,7 @@ import {
   Check,
   KeyRound,
   MessageSquare,
+  MessageSquareReply,
   Pause,
   Pencil,
   Play,
@@ -35,6 +36,7 @@ import {
   validationMessage,
 } from "../automations/model";
 import { automationsStore } from "../automations/store";
+import { resumeWithAgent } from "../automations/supervision";
 import { actOnJob } from "../jobs/store";
 import { openModuleSettings } from "../settings/open";
 import type { Tracked } from "./track";
@@ -120,6 +122,18 @@ async function setAutomationEnabled(automation: Automation, enabled: boolean) {
   }
 }
 
+/** Applique ou refuse la correction proposée par la revue (A-29) ; le cœur émet `automations:changed`. */
+function decideProposal(automation: Automation, apply: boolean) {
+  const t = messages().automations.supervision;
+  return attempt(
+    async () => {
+      await invoke(apply ? "automations.applyProposal" : "automations.declineProposal", { id: automation.id });
+      if (apply) notify({ title: t.proposalApplied, tone: "success" });
+    },
+    apply ? t.proposalNotApplied : t.proposalNotDeclined,
+  );
+}
+
 export interface AutomationHandlers {
   /** Ouvre l’Historique sur ses passages. */
   openJournal?: () => void;
@@ -132,9 +146,32 @@ export interface AutomationHandlers {
 /** Les actions d’une automatisation, les mêmes quelle que soit sa source. */
 export function automationActions(automation: Automation, handlers: AutomationHandlers = {}): Action[] {
   const t = messages().activity.actions;
+  const s = messages().automations.supervision;
   const { can } = automation;
   const ran = automation.lastRunAt !== null;
+  const proposal = automation.source?.proposal;
   return [
+    {
+      id: "apply-proposal",
+      label: s.applyProposal,
+      primary: !can.validate,
+      icon: icon(Check),
+      isHidden: !proposal || can.validate,
+      confirm: proposal
+        ? {
+            title: s.applyTitle(automation.name),
+            message: s.applyMessage(proposal.reason, proposal.summary),
+            confirmLabel: s.applyProposal,
+          }
+        : undefined,
+      onPress: () => decideProposal(automation, true),
+    },
+    {
+      id: "decline-proposal",
+      label: s.declineProposal,
+      isHidden: !proposal || can.validate,
+      onPress: () => decideProposal(automation, false),
+    },
     {
       id: "validate",
       label: t.validate,
@@ -183,6 +220,14 @@ export function automationActions(automation: Automation, handlers: AutomationHa
       icon: icon(Pencil),
       isHidden: !can.edit || !handlers.edit,
       onPress: () => handlers.edit?.(),
+    },
+    {
+      // A-31 : le fil du responsable s’ouvre avec le compte rendu du dernier passage.
+      id: "resume",
+      label: s.resumeWithAgent,
+      icon: icon(MessageSquareReply),
+      isHidden: automation.origin !== "space" || !ran,
+      onPress: () => resumeWithAgent(automation.id),
     },
     {
       id: "conversation",

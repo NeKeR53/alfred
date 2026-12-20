@@ -70,6 +70,8 @@ export interface AgentEntry {
   icon?: "alfred" | "builder";
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
   questions: number;
+  /** Passages en échec des automatisations dont il est responsable, pas encore vus (A-32). */
+  alerts?: number;
   /** Une de ses conversations travaille (son fil, une tâche). */
   working: boolean;
 }

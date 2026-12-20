@@ -47,6 +47,7 @@ export const automations = {
     failed: "En échec",
     paused: "En pause",
     active: "Active",
+    proposal: "Correction proposée",
   },
   validationMessageInConversation: (title: string) => `un message dans la conversation « ${title} »`,
   validationNewConversation: "une conversation neuve avec l’agent",
@@ -210,4 +211,58 @@ export const automations = {
   stepAgentData: "Données pour l’agent (JSON)",
   stepAgentDataDescription:
     'Elles partent en contexte. "$prev.mail" ou "$steps.1.items" est remplacé par la valeur lue. Vide : la sortie de l’étape précédente.',
+  // Étape « Demander à l’utilisateur » (A-30).
+  stepAskLabel: "question à l’utilisateur",
+  stepKindAsk: "Une question à l’utilisateur",
+  askQuestion: "Question",
+  askQuestionPlaceholder: "Je crée le ticket Jira pour ce mail ?",
+  askQuestionDescription:
+    "Elle s’affiche dans la pastille, en 120 caractères au plus. « $prev.sujet » seul est remplacé par la valeur lue.",
+  askChoices: "Choix, un par ligne",
+  askChoicesDescription:
+    "De 1 à 4 choix de 20 caractères au plus (2 avec un contenu à montrer). L’étape rend { answer, choice } : l’étape suivante teste « $prev.choice == 1 ».",
+  askShowLabel: "Titre du contenu à montrer",
+  askShowBody: "Contenu à montrer",
+  askShowDescription:
+    "Facultatif. « Montre-moi » l’ouvre en grand : un brouillon, un résumé. « $prev.brouillon » seul est remplacé par la valeur lue.",
+  askMinutes: "Attente maximale",
+  askMinutesDescription: "Sans réponse dans ce délai, le passage s’arrête et l’Historique le dit.",
+  validationSupervised: (agent: string) => ` L’agent ${agent} est lancé sur exception ou pour la revue.`,
+  validationAsk: (question: string) => ` (question : « ${question} »)`,
+  // Agent responsable et supervision (A-27 à A-32).
+  supervisionLegend: "Agent responsable",
+  owner: "Responsable",
+  ownerDescription:
+    "Il reçoit le compte rendu de chaque passage, sans être lancé. L’automatisation apparaît dans son panneau. Par défaut : l’agent de l’étape agent, sinon Alfred.",
+  agentsLoading: "Chargement des agents…",
+  exceptions: (agent: string) => `Confier les exceptions à ${agent}`,
+  exceptionsDescription:
+    "Un échec, ou la condition ci-dessous, lance l’agent avec le compte rendu. Un passage normal ne lance rien.",
+  exceptionIf: "Exception aussi si",
+  exceptionIfPlaceholder: "$steps.1.confidence < 0.7",
+  exceptionIfDescription: "Une comparaison lue après le passage : par exemple, une décision peu sûre.",
+  review: "Revue par l’agent",
+  reviewOptions: { never: "Jamais", daily: "Chaque jour", weekly: "Chaque semaine" },
+  reviewDescription:
+    "À 8 h 30 (le lundi pour chaque semaine), l’agent relit les comptes rendus. Il peut proposer une correction, qui attend votre accord.",
+  notifyWhenActing: "Me prévenir quand elle agit",
+  notifyWhenActingDescription: "Une notification à chaque passage qui va jusqu’au bout. Un échec prévient toujours.",
+  supervision: {
+    reportTitle: (name: string) => `Passage de « ${name} »`,
+    resumeFailed: "Impossible de reprendre ce passage",
+    resumeWith: (agent: string) => `Reprendre avec ${agent}`,
+    resumeWithAgent: "Reprendre avec un agent",
+    failedTitle: (name: string) => `« ${name} » a échoué`,
+    actedTitle: (name: string) => `« ${name} » a agi`,
+    open: "Ouvrir",
+    proposal: (reason: string) => `Correction proposée : ${reason}`,
+    applyProposal: "Appliquer la correction",
+    declineProposal: "Refuser la correction",
+    applyTitle: (name: string) => `Appliquer la correction de « ${name} » ?`,
+    applyMessage: (reason: string, summary: string) =>
+      `${reason} Nouvelle action : ${summary}. Elle sera validée et remplacera la version actuelle.`,
+    proposalApplied: "Correction appliquée",
+    proposalNotApplied: "Correction non appliquée",
+    proposalNotDeclined: "Correction non refusée",
+  },
 };

@@ -284,6 +284,7 @@ export const it: AlfredMessages = {
     activityHistory: "Cronologia",
     agentsSection: "Agenti",
     agentSettings: "Impostazioni degli agenti",
+    agentAlerts: (count: number) => (count === 1 ? "1 automazione in errore" : `${count} automazioni in errore`),
     agentQuestions: (count: number) => (count === 1 ? "1 domanda ti aspetta" : `${count} domande ti aspettano`),
     openOtherFolder: "Apri un’altra cartella…",
     createSpace: "Crea uno spazio di lavoro…",

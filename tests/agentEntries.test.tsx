@@ -13,9 +13,10 @@ import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
-import { agentEntries } from "../src/shell/agentZone";
+import { agentEntries, agentEntryLabel } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShell } from "../src/shell/store";
+import type { AgentEntry } from "../src/shell/types";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 
@@ -150,6 +151,25 @@ it("Alfred reste en haut, même quand la liste des agents le donne après les au
     ["Veille", undefined],
     ["Builder", "builder"],
   ]);
+});
+
+it("les échecs pas encore vus des automatisations s’ajoutent au compteur de leur responsable (A-32)", () => {
+  const [alfred, veilleEntry] = agentEntries(
+    [],
+    () => "idle",
+    [
+      { id: "alfred", name: "Alfred" },
+      { id: "veille", name: "Veille", alerts: 2 },
+    ],
+    ["c-inconnue"],
+  );
+  expect(alfred).toMatchObject({ questions: 1 });
+  expect(alfred?.alerts).toBeUndefined();
+  expect(veilleEntry).toMatchObject({ questions: 0, alerts: 2 });
+  expect(agentEntryLabel(veilleEntry as AgentEntry)).toBe("Veille, 2 automatisations en échec");
+  expect(agentEntryLabel({ ...(veilleEntry as AgentEntry), questions: 1 })).toBe(
+    "Veille, 1 question vous attend, 2 automatisations en échec",
+  );
 });
 
 it("profil utilisateur sans fiche : Alfred seul sous le titre, sélectionné, avec ses questions à droite", async () => {

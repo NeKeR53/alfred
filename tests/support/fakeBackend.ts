@@ -874,6 +874,8 @@ export class FakeBackend {
     "schedules.list": () => clone(this.schedules),
     // Page Activité : l’entrée de la barre latérale lit ce qui tourne seul (vide ici).
     "automations.list": () => ({ automations: [], functions: [], baseUrl: null, maxAgentMinutes: 120 }),
+    // Ouvrir la page Activité marque vus les échecs des automatisations (A-32) : aucun ici.
+    "automations.seen": () => ({ cleared: 0 }),
     "journal.recentRuns": () => ({}),
     "states.freshness": () => ({ states: [] }),
     "scripts.list": () => ({ kept: [], keepDays: 7 }),

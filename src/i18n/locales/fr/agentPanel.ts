@@ -31,12 +31,13 @@ export const agentPanel = {
     activitiesRunning: (count: number) => `${count} ${plural(count, "activité en cours", "activités en cours")}`,
   },
   triggers: {
-    title: "Déclencheurs",
+    title: "Automatisations",
     next: (when: string) => `Prochain passage ${when}`,
     last: (when: string) => `Dernier passage ${when}`,
     statuses: { ok: "Réussi", error: "Échec", running: "En cours", paused: "En pause", none: "Pas encore lancé" },
-    failedCount: (count: number) => (count > 1 ? `${count} déclencheurs en échec` : "Dernier passage en échec"),
-    runningCount: (count: number) => `${count} ${plural(count, "déclencheur en cours", "déclencheurs en cours")}`,
+    failedCount: (count: number) => (count > 1 ? `${count} automatisations en échec` : "Dernier passage en échec"),
+    runningCount: (count: number) => `${count} ${plural(count, "automatisation en cours", "automatisations en cours")}`,
+    owner: (agent: string) => `Responsable : ${agent}`,
   },
   exchanges: {
     title: "Missions et échanges",

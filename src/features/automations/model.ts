@@ -48,6 +48,8 @@ export interface Automation {
   can: { run: boolean; toggle: boolean; validate: boolean; edit: boolean; remove: boolean; secret: boolean };
   /** L’automatisation de l’espace d’origine, pour le formulaire. */
   source?: AutomationItem;
+  /** Agent responsable (A-27), pour une automatisation de l’espace. */
+  owner: string | null;
 }
 
 type Labels = AlfredMessages["automations"];
@@ -83,6 +85,7 @@ export function fromSpace(item: AutomationItem): Automation {
       secret: item.trigger.kind === "webhook",
     },
     source: item,
+    owner: item.owner ?? null,
   };
 }
 
@@ -108,6 +111,7 @@ export function fromSchedule(item: ScheduleItem, t: Labels = messages().automati
     lastConversation: null,
     journal: { kind: "schedule", subject: id },
     can: { run: !invalid, toggle: !invalid, validate: false, edit: false, remove: false, secret: false },
+    owner: null,
   };
 }
 
@@ -139,6 +143,7 @@ export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messa
     lastConversation: null,
     journal: { kind: "webhook", subject: id },
     can: { run: false, toggle: false, validate: false, edit: false, remove: false, secret: true },
+    owner: null,
   };
 }
 
@@ -152,6 +157,7 @@ export function badgeOf(automation: Automation): {
   if (automation.status === "toValidate") return { label: t.toValidate, tone: "warning" };
   if (automation.running) return { label: t.running, tone: "info" };
   if (automation.lastStatus === "error") return { label: t.failed, tone: "danger" };
+  if (automation.source?.proposal) return { label: t.proposal, tone: "info" };
   if (automation.status === "paused") return { label: t.paused, tone: "neutral" };
   return { label: t.active, tone: "success" };
 }
@@ -176,10 +182,12 @@ export function validationMessage(item: AutomationItem): string {
         : action.steps
             .map(
               (step, index) =>
-                `${index + 1}. ${stepLabel(step)} ${JSON.stringify(step.input)}${step.agent ? t.validationStepAgent(step.agent.maxMinutes, step.agent.instruction.slice(0, 300)) : ""}${step.when ? t.validationIf(step.when) : ""}`,
+                `${index + 1}. ${stepLabel(step)}${step.ask ? t.validationAsk(step.ask.question) : ` ${JSON.stringify(step.input)}`}${step.agent ? t.validationStepAgent(step.agent.maxMinutes, step.agent.instruction.slice(0, 300)) : ""}${step.when ? t.validationIf(step.when) : ""}`,
             )
             .join(" ; ");
-  return t.validationMessage(triggerLabel(item.trigger), what);
+  // A-27 : le responsable lancé sur exception ou pour la revue fait partie de ce que l’utilisateur valide.
+  const supervised = item.supervision?.exceptions || (item.supervision?.review ?? "never") !== "never";
+  return `${t.validationMessage(triggerLabel(item.trigger), what)}${supervised ? t.validationSupervised(item.owner ?? "alfred") : ""}`;
 }
 
 // --- Actions : les mêmes pour toutes les sources ------------------------------------------------------------------

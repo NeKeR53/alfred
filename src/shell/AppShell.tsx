@@ -784,9 +784,14 @@ export function AppShell({
     />
   );
 
-  /** Questions qui attendent l’utilisateur, sinon le point « En cours » : à droite de l’entrée d’un agent. */
-  const agentBadge = (entry: AgentEntry) =>
-    entry.questions > 0 ? { count: entry.questions } : entry.working ? { indicator: "activity" as const } : {};
+  /**
+   * Questions qui attendent l’utilisateur et échecs pas encore vus de ses automatisations (A-32), sinon le point
+   * « En cours » : à droite de l’entrée d’un agent.
+   */
+  const agentBadge = (entry: AgentEntry) => {
+    const count = entry.questions + (entry.alerts ?? 0);
+    return count > 0 ? { count } : entry.working ? { indicator: "activity" as const } : {};
+  };
   const agents = agentZone?.agents ?? [];
 
   const sidebar = (

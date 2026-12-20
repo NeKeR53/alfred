@@ -232,7 +232,7 @@ Règle des modèles secrets (`ai_secret.rs`) : les données d’un module secret
 
 ### A-25. Une étape agent compte parmi les déclencheurs de son agent
 
-- Le panneau de droite d’un agent (AP-17, section « Déclencheurs ») montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
+- Le panneau de droite d’un agent (AP-17, section « Déclencheurs », devenue « Automatisations » en A-27) montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
 - La fiche n’est pas modifiée : son champ `triggers` reste la liste des actions agentiques qui la lancent (A-14). Une étape agent nomme son agent elle-même ; l’écrire aussi dans la fiche créerait deux sources pour le même lien. La liste des déclencheurs du formulaire de la fiche ne propose donc pas les automatisations à étape agent.
 
 Raison : l’utilisateur cherche « ce qui lance cet agent » dans le panneau de l’agent ; peu importe que le lien soit écrit dans la fiche ou dans l’automatisation.
@@ -244,6 +244,152 @@ Raison : l’utilisateur cherche « ce qui lance cet agent » dans le panneau de
 - L’action « Fonctions, dans l’ordre » devient « Étapes, dans l’ordre ».
 - **Chargement** : le formulaire s’affiche tout de suite. Les agents (`roster.list`) et les conversations (`conversations.list`) ne se lisent qu’une fois une étape agent présente, en fond ; Alfred est connu d’avance, et un agent enregistré reste visible par son identifiant tant que la liste n’est pas lue. La liste des capacités est fixe : rien à lire. Un cœur muet laisse le formulaire en place et enregistrable.
 - `/design check` : tout est prévu par socle-ui 4.1.2 (`Fieldset` contient des champs Socle : `Select`, `TextArea`, `NumberField`, `TextInput`, `Checkbox` ; `Select` accepte une option grisée). Rien de « Hors design ».
+
+### A-27. Un agent responsable pour chaque automatisation
+
+Décidé le 2026-12-20, par délégation (demande d’Alexandre : découper les agents par responsabilité, pas par source de
+données ; superviser une automatisation sans être sur le chemin de chaque passage).
+
+- Chaque automatisation a un **responsable** (`owner`). Choisi par l’utilisateur ou l’agent, sinon déduit : l’agent à
+  fiche que l’étape agent lance, puis la fiche qui la prend pour déclencheur (AP-6), puis Alfred. Un agent qui
+  n’existe plus rend la main à Alfred. Builder est refusé : il construit, il ne répond pas d’une automatisation.
+- `owner` vide ou « alfred » vaut « aucun choix » : le formulaire envoie `null` tant que l’utilisateur ne choisit rien,
+  et le choix « Responsable » suit l’agent de l’étape agent. Raison : l’agent qui agit est presque toujours celui qui
+  en répond ; un responsable figé à Alfred le cacherait.
+- `automations.list` et `list_automations` donnent le responsable en vigueur (`owner`) et le choix (`ownerSet`).
+- **Accord** : le responsable n’entre dans l’empreinte (A-3) que s’il tourne pour elle (exceptions confiées ou revue,
+  A-28, A-29). Sans supervision, changer de responsable ne remet rien « à valider » : il ne fait que recevoir des
+  comptes rendus. « Me prévenir quand elle agit » n’entre pas non plus dans l’empreinte : prévenir n’exécute rien.
+  Une automatisation déjà validée garde son empreinte (le bloc `supervision` n’y entre que s’il réveille l’agent).
+- Le panneau de droite d’un agent (AP-17) montre, dans « Automatisations » (ex-« Déclencheurs »), celles dont il est
+  responsable et celles qui le lancent (A-25) ; « Responsable : X » quand c’est un autre agent (AP-28).
+
+### A-28. Compte rendu de chaque passage, sans tour ; réveil seulement sur exception
+
+- **Compte rendu** : chaque passage range un compte rendu chez son responsable, dans la base d’Alfred (table
+  `automation_reports`, 200 gardés par automatisation) : déclencheur, chaque étape (réussie, passée et pourquoi, en
+  échec, sans réponse ; sortie coupée à 600 caractères), arrêt par `stopIf`, décisions (sortie qui a `answer` et
+  `confidence` ou `probability`, comme `ai.decide`), ce qui a été créé (champ `url`, `key`, `number`, `ticket` ou `id`
+  d’une sortie de fonction, heuristique), la conversation de l’étape agent, l’erreur. Une version texte l’accompagne.
+  La ligne du passage au Journal porte `detail.report`.
+- **Aucun tour d’agent** pour le ranger. L’agent le lit quand il en a besoin : outil `automation_reports` (« pourquoi
+  ce ticket ? », juger une automatisation). Un agent à fiche ne lit que les comptes rendus des automatisations dont il
+  est responsable ; Alfred les lit tous. La charte commune des agents à fiche le dit ; un passage (A-15) a aussi
+  l’outil. Raison : superviser sans payer un tour de modèle par passage.
+- **Exceptions** (« Confier les exceptions à <responsable> », `supervision.exceptions`) : un échec, ou la condition
+  d’exception (`exceptionIf`, une comparaison A-12 lue après le passage, sur toutes les étapes ; pour un script ou une
+  action agent, sa sortie vaut `$prev` et `$steps.1`) lance le responsable avec le compte rendu. Le doute d’une
+  décision (« $steps.1.confidence < 0.7 ») passe par là. Un passage normal ne lance rien. Une question restée sans
+  réponse (A-30) n’est pas une exception.
+- Le tour d’exception prend le chemin de l’étape agent (`run_agent`, demande `automation:agent`, `purpose:
+  "exception"`) : conversation neuve, périmètre `automatisation:<id>` (A-15), 15 minutes, activité dans la pastille.
+  Un seul à la fois par automatisation ; un second est noté au Journal (« exception non confiée : l’agent responsable
+  s’en occupe déjà »). Une fiche à valider ou illisible : le tour ne part pas, et le Journal le dit avec la raison. Il
+  ne remplace pas la « dernière conversation » du passage. La consigne lui dit de faire ce qui manque sans refaire ce
+  qui a réussi, et de signaler une automatisation à corriger sans la changer.
+
+### A-29. Revue régulière : une correction proposée, à valider
+
+- `supervision.review` : `never` (défaut), `daily`, `weekly`. À 8 h 30, heure locale (le lundi pour `weekly`), la
+  boucle du planning (A-4) lance la revue de chaque automatisation active, **seulement si elle a tourné** depuis la
+  dernière revue (ou depuis un jour, une semaine). Une seule revue par minute prévue, même après un redémarrage
+  (`last_review`). Raison : une heure fixe, connue, plutôt qu’un réglage de plus ; aucun tour quand rien n’a tourné.
+- Le responsable reçoit la définition et au plus 50 comptes rendus, par le même chemin que l’exception (`purpose:
+  "review"`), dans le périmètre `automatisation:<id>:revue` : les outils d’un passage, plus `create_automation`.
+- Dans ce périmètre, `create_automation` ne crée rien : il **propose une correction** de cette seule automatisation,
+  avec `reason` (une phrase, 300 caractères au plus), vérifiée comme une création. Elle est rangée à côté (`proposal`)
+  ; la version validée **continue de tourner**. Raison : comme l’extension d’un agent (AP-20), couper une
+  automatisation qui marche le temps d’un accord ferait perdre des passages.
+- L’utilisateur la voit dans la page Activité (étiquette « Correction proposée », notification, ligne du Journal) :
+  « Appliquer la correction » (confirmation avec la raison et la nouvelle action ; enregistrée comme par lui, donc
+  validée) ou « Refuser la correction ». Enregistrer l’automatisation soi-même écarte la proposition.
+
+### A-30. Étape « Demander à l’utilisateur »
+
+- Une étape peut poser une question : `{ "ask": { "question": "…", "choices": ["Créer", "Ignorer"], "show": { "label":
+  "…", "body": "$prev.brouillon" }, "maxMinutes": 60 } }`. La carte est celle de la pastille (AP-3), vérifiée par le
+  même `questions::parse` qu’`ask_user` : question de 120 caractères, 1 à 4 choix de 20 caractères ; avec `show`
+  (« Montre-moi », AP-4), 2 choix au plus. Le nom de l’automatisation sert de contexte s’il tient en 40 caractères.
+  Une valeur qui est entièrement une référence est lue au passage ; une valeur fixe est vérifiée dès l’enregistrement.
+- La réponse (libellé du choix, ou mots dits) est la sortie de l’étape : `{ answer, choice }` (`choice` : rang, à
+  partir de 1). L’étape suivante teste « $prev.choice == 1 ».
+- **Sans réponse** à `maxMinutes` (1 à 1 440, 60 par défaut) : la carte quitte la pastille, le passage s’arrête
+  **sans échec**, le Journal dit « sans réponse après N min, passage arrêté » (`detail.unanswered`), le compte rendu
+  dit « sans réponse ». Ni alerte d’échec, ni exception. Raison : l’utilisateur absent n’est pas une panne.
+- Le formulaire ne propose pour elle ni entrée JSON, ni « Continuer si elle échoue ».
+- La carte ne survit pas au passage : elle n’est pas gardée dans la base de la pastille, et ne compte pas parmi les
+  questions des agents (compteur du menu).
+
+### A-31. « Reprendre avec <agent> »
+
+- Sur chaque automatisation de l’espace qui a tourné (page Activité, panneau de l’agent), dans l’Historique filtré
+  sur une automatisation (action en haut : LogViewer n’a pas d’action par ligne, hors design), et dans l’alerte d’un
+  passage. Le fil du responsable s’ouvre, avec le compte rendu du passage en contexte dans la saisie
+  (`automations.report`) ; rien ne part sans l’utilisateur. Sans compte rendu (passage d’avant A-28), un résumé du
+  dernier passage connu.
+
+### A-32. Alertes : un échec prévient toujours
+
+- Un passage en échec émet `automation:alert` : notification d’Alfred (« Ouvrir » → son Historique, dans le toast ;
+  « Reprendre avec <agent> » en plus dans la cloche, Socle ne montrant qu’une action par toast, D-155) et du système. L’échec reste compté jusqu’à ce que l’utilisateur le voie (`unseen_failure`) : compteur
+  sur l’entrée du responsable dans le menu (`alerts` de `roster.list`, ajouté aux questions). Ouvrir la page Activité
+  les efface tous ; ouvrir l’agent ou « Reprendre avec » efface les siens. Aucun bandeau (D-253).
+- « Me prévenir quand elle agit » (`supervision.notify`) : une notification quand la dernière étape a tourné (ni
+  passée, ni coupée avant par `stopIf`, ni question sans réponse).
+
+### A-33. Carte d’accord unique : les automatisations qui lancent l’agent proposé
+
+- La carte de `propose_agent` (AP-20) montre aussi les automatisations à valider dont l’étape agent vise l’agent
+  proposé, ou dont il est responsable. Un « Autoriser » valide la fiche puis elles. Ferme la limite d’AP-18 à AP-21.
+- Pour cela, `create_automation` (agent) accepte une étape agent qui vise un agent à fiche pas encore validé, ou pas
+  encore proposé : elle naît « à valider », et `next` dit de passer par `propose_agent`. Une étape qui vise un autre
+  agent inconnu reste invalide et hors de la carte. L’enregistrement par l’utilisateur refuse toujours un agent
+  inconnu ou à valider (A-21).
+
+### A-34. Formulaire : supervision et question
+
+- « Ce que lance l’étape » gagne « Une question à l’utilisateur » : question, choix (un par ligne), titre et contenu
+  à montrer (facultatifs), attente maximale. Pas d’entrée JSON.
+- `Fieldset` « Agent responsable » : « Responsable » (`Select` : Alfred et les agents à fiche validés ; un
+  responsable enregistré qui n’y est plus reste visible), « Confier les exceptions à <agent> » (`Checkbox`) et
+  « Exception aussi si » (`TextInput`, montré une fois la case cochée), « Revue par l’agent » (`Select` : Jamais,
+  Chaque jour, Chaque semaine), « Me prévenir quand elle agit » (`Checkbox`).
+- **Chargement** : la liste des agents se lit à l’ouverture du formulaire, en fond (le responsable en a besoin).
+  Tant qu’elle n’a pas répondu, les choix d’agent disent « Chargement des agents… » au lieu de ne montrer qu’Alfred ;
+  le formulaire reste enregistrable.
+- `/design check` : composants socle-ui seulement (`Fieldset`, `Select`, `Checkbox`, `TextInput`, `TextArea`,
+  `NumberField` ; `Link` dans le détail d’une ligne du `Drawer` ; action de ligne avec confirmation). Hors design :
+  une action par ligne du Journal (LogViewer), d’où l’action en haut de l’Historique filtré (A-31).
+
+**Réalisé (A-27 à A-34, 2026-12-20).**
+
+- Cœur : `automation_supervision.rs` (nouveau : responsable, comptes rendus, exceptions, revue, correction, échecs
+  pas encore vus), `automations.rs` (champs `owner`, `supervision`, `proposal`, `unseen_failure`, `last_review` ;
+  étape `ask` ; `Trace` du passage ; commandes `automations.applyProposal`, `declineProposal`, `report`, `seen`),
+  `agent_tools.rs` (outil `automation_reports`, schéma de `create_automation`, périmètre de revue), `agent_roster.rs`
+  (carte unique, compteur `alerts`, charte), `pill/` (question d’automatisation, `ask_and_wait`), `agents/session.rs`
+  (`expect_own`). Textes du cœur dans les cinq langues.
+- Coquille : `supervision.ts` (nouveau : « Reprendre avec », alertes), `AutomationForm.tsx`, `actions.tsx`,
+  `ActivityPage.tsx`, `AgentDetails.tsx`, `agentZone.ts`, `AppShell.tsx`, `App.tsx` ; textes dans les cinq langues.
+- Consigne d’Alfred : `docs/espace/AGENTS.md` (ligne des services), `docs/espace/marches/automatiser.md` (règle de
+  découpage), `docs/espace/guides/fonction.md` (étape `ask`, responsable, supervision).
+- Tests Rust : `automations::tests::the_owner_is_alfred_unless_another_agent_is_chosen`,
+  `each_run_leaves_a_report_without_a_turn`, `a_report_reads_decisions_and_what_was_created`,
+  `an_exception_wakes_the_owner_and_a_normal_run_does_not`, `a_review_proposes_a_correction_to_validate`,
+  `an_ask_step_waits_for_the_answer_of_the_user` (oui, non, sans réponse), `a_failure_always_warns_until_seen` ;
+  `agent_roster::tests::one_card_approves_the_agent_and_the_automations_that_launch_it_or_that_it_owns`.
+- Vitest : `AutomationForm.test.tsx` (responsable, supervision, question ; défaut ; cœur muet), `agentDetails.test.tsx`
+  (automatisations dont il répond, « Reprendre avec »), `supervision.test.ts` (« Reprendre avec », alertes, cœur
+  muet), `agentEntries.test.tsx` (compteur d’échecs).
+
+**Limites (A-27 à A-34).**
+
+- Une question qui attend garde la place du passage (A-8) : un planning qui revient pendant l’attente est sauté.
+- « Ce qui a été créé » est deviné d’après les noms de champs des sorties ; une fonction qui rend autre chose
+  n’apparaît que par sa sortie.
+- L’heure de la revue est fixe (8 h 30) ; une revue manquée (Alfred fermé) n’est pas rattrapée, comme un planning (A-4).
+- Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui lit les comptes rendus, traite une exception ou propose
+  une correction ; la vraie application ; Windows ; un vrai module mail ou Jira.
 
 ## Suites possibles (non faites)
 

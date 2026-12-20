@@ -721,7 +721,8 @@ fn prepare(state: &AppState, args: &Value) -> AppResult<Prepared> {
             (kind, Some(print.clone()), change_lines(None, (&definition, &instructions), &name_of))
         }
     };
-    let automations = crate::automations::awaiting_approval(state, &definition.triggers)?;
+    // A-33 : la carte montre aussi les automatisations dont l’étape agent le vise, ou dont il est responsable.
+    let automations = crate::automations::awaiting_approval(state, &definition.triggers, Some(&definition.id))?;
     state.emit(CHANGED, Value::Null);
     Ok(Prepared { id: definition.id, name: definition.name, kind, card, lines, automations })
 }
@@ -980,6 +981,15 @@ pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<St
     None
 }
 
+/// Comme `automation_problem`, pour une automatisation montrée dans la carte de l’agent `id` (AP-20, A-33) : une
+/// fiche qui attend l’accord n’est pas un problème, puisque la même carte la valide d’abord. Inconnue ou illisible,
+/// elle en reste un.
+pub fn automation_problem_before_card(db: &Connection, space: &Space, id: &str) -> Option<String> {
+    let problem = automation_problem(db, space, id)?;
+    let pending = valid_id(id).then(|| custom(db, space, id)).flatten().is_some_and(|agent| agent.error.is_none() && !agent.valid);
+    (!pending).then_some(problem)
+}
+
 /// Premier agent valide qui prend cette automatisation pour déclencheur : la conversation du passage est la sienne.
 pub fn triggered_agent(state: &AppState, automation: &str) -> Option<String> {
     all(state).ok()?.into_iter().find(|agent| !agent.built_in && agent.valid && agent.definition.triggers.iter().any(|id| id == automation)).map(|agent| agent.definition.id)
@@ -1044,6 +1054,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
         "Un travail qui relève d’un autre agent ne s’ordonne pas : `alfred request_mission --agent <id> --mission \"…\" --reason \"…\"` le demande à Alfred, qui le confie ou le soumet à l’utilisateur. Sa décision arrive plus tard, comme un message.".into(),
+        "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());
@@ -1589,7 +1600,18 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             let roster = all(state)?;
             let names = if roster.iter().any(|agent| agent.draft.is_some()) { automation_names(state) } else { Default::default() };
             let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
-            let agents: Vec<Value> = roster.iter().map(|agent| agent.view(creator, &name_of)).collect();
+            // A-32 : passages en échec que l’utilisateur n’a pas encore vus, comptés sur l’entrée du responsable.
+            let alerts = crate::automations::unseen_failures(state, &roster);
+            let agents: Vec<Value> = roster
+                .iter()
+                .map(|agent| {
+                    let mut view = agent.view(creator, &name_of);
+                    if let Some(count) = alerts.get(&agent.definition.id) {
+                        view["alerts"] = json!(count);
+                    }
+                    view
+                })
+                .collect();
             Ok(json!({ "agents": agents, "creator": creator }))
         }
         "roster.save" => save_by_user(state, args),
@@ -1915,6 +1937,46 @@ mod tests {
         // Reproposée telle quelle : rien n’attend, pas de carte.
         let again = propose_with_card(&state, "c-new", &json!({ "id": "mails" })).await.unwrap();
         assert_eq!(again["status"], "unchanged");
+    }
+
+    /// A-33 : l’agent prépare une automatisation dont l’étape agent vise un agent pas encore proposé, et une autre dont
+    /// cet agent sera responsable ; la carte de sa fiche les montre, et un seul « Autoriser » valide le tout. Une
+    /// étape qui vise un autre agent inconnu n’y entre pas.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_card_approves_the_agent_and_the_automations_that_launch_it_or_that_it_owns() {
+        let (state, _dir) = test_state();
+        let cron = json!({ "kind": "cron", "cron": "*/10 * * * *" });
+        let launch = crate::automations::agent_save(&state, &json!({
+            "name": "Ticket depuis un mail", "trigger": cron,
+            "action": { "kind": "steps", "steps": [
+                { "capability": "ai.decide", "input": { "text": "$event", "question": "Ce mail demande-t-il un ticket ?" } },
+                { "agent": { "id": "jira", "instruction": "Crée le ticket Jira de ce mail." }, "when": "$prev.answer == true" }
+            ] },
+        }))
+        .unwrap();
+        assert_eq!(launch["status"], "toValidate", "{launch}");
+        let owned = crate::automations::agent_save(&state, &json!({
+            "name": "Rappel des tickets", "owner": "jira", "trigger": cron,
+            "action": { "kind": "steps", "steps": [{ "capability": "shell.notify", "input": { "title": "Tickets à revoir" } }] },
+        }))
+        .unwrap();
+        let other = crate::automations::agent_save(&state, &json!({
+            "name": "Autre agent", "trigger": cron,
+            "action": { "kind": "steps", "steps": [{ "agent": { "id": "compta", "instruction": "Range la facture." } }] },
+        }))
+        .unwrap();
+        let (launch, owned, other) = (launch["id"].as_str().unwrap(), owned["id"].as_str().unwrap(), other["id"].as_str().unwrap());
+
+        answer("c-jira", Some("once"));
+        let proposed = propose_with_card(&state, "c-jira", &json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira." })).await.unwrap();
+        answer("c-jira", None);
+        assert_eq!(proposed["status"], "approved", "{proposed}");
+        let names: Vec<&str> = proposed["automations"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(names.contains(&"Ticket depuis un mail") && names.contains(&"Rappel des tickets"), "{proposed}");
+        assert!(usable(&state, "jira").is_ok());
+        assert_eq!(automation_status(&state, launch), "active");
+        assert_eq!(automation_status(&state, owned), "active");
+        assert_eq!(automation_status(&state, other), "invalid", "un autre agent inconnu : hors de la carte");
     }
 
     /// Agent existant étendu : la version validée reste en vigueur jusqu’à l’accord (silence : rien ne change) ;
