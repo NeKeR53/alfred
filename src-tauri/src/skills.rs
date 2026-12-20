@@ -608,16 +608,23 @@ fn script_interpreters(path: &Path) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Le script tel que l’agent l’écrit : absolu, ou relatif à son dossier de travail s’il y est.
+/// Le script tel que l’agent l’écrit : absolu, ou relatif à son dossier de travail s’il y est. Sous Windows, l’agent
+/// écrit aussi bien `C:/x/a.py` et `skills/x/a.py` (Git Bash, où une barre oblique inverse non citée disparaît) que
+/// `C:\x\a.py` et `.\skills\x\a.py` (PowerShell, cmd). Ailleurs, `\` fait partie d’un nom : il reste tel quel.
 fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
+    let slashed = |text: &str| if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
     let mut spellings = vec![script.to_string()];
+    if slashed(script) != script {
+        spellings.push(slashed(script));
+    }
     if let Ok(relative) = Path::new(script).strip_prefix(cwd) {
-        // Sous Windows, l’agent écrit aussi bien `skills/x/a.py` que `skills\x\a.py`.
         let native = relative.to_string_lossy().to_string();
-        let slashed = native.replace('\\', "/");
-        for relative in if slashed == native { vec![native] } else { vec![slashed, native] } {
-            spellings.push(format!("./{relative}"));
-            spellings.push(relative);
+        let forward = slashed(&native);
+        spellings.push(format!("./{forward}"));
+        spellings.push(forward.clone());
+        if native != forward {
+            spellings.push(format!(".\\{native}"));
+            spellings.push(native);
         }
     }
     spellings

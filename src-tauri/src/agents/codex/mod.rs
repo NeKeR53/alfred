@@ -898,7 +898,7 @@ fn base_config(options: &StartOptions) -> Value {
 const FENCE_PROFILE: &str = "alfred_skills";
 
 /// Chaîne TOML entre guillemets (chemins Windows compris).
-fn toml_string(text: &str) -> String {
+pub(in crate::agents) fn toml_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -1384,14 +1384,14 @@ mod tests {
         let config = process_config(&options).join(" ");
         assert!(config.contains("skills.include_instructions=false"), "{config}");
         assert!(config.contains("default_permissions=\"alfred_skills\""), "{config}");
-        let secret = space.root.join("skills/secret").to_string_lossy().to_string();
-        let personal = home.join(".agents/skills").to_string_lossy().to_string();
-        assert!(config.contains(&format!("\"{secret}\"=\"none\"")), "{config}");
-        assert!(config.contains(&format!("\"{personal}\"=\"none\"")), "{config}");
-        assert!(config.contains(&format!("\"{cwd}\"=\"write\"")), "{config}");
-        assert!(!config.contains("skills/meteo"), "{config}");
+        let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
+        let personal = home.join(".agents").join("skills").to_string_lossy().to_string();
+        assert!(config.contains(&format!("{}=\"none\"", toml_string(&secret))), "{config}");
+        assert!(config.contains(&format!("{}=\"none\"", toml_string(&personal))), "{config}");
+        assert!(config.contains(&format!("{}=\"write\"", toml_string(&cwd))), "{config}");
+        assert!(!config.replace("\\\\", "/").contains("skills/meteo"), "{config}");
         assert!(config.contains("permissions.alfred_skills.network.enabled=false"), "{config}");
-        let script = space.root.join("skills/meteo/scripts/run.py");
+        let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
         assert!(crate::skills::is_script_command(&format!("python3 {}", script.display()), &options.skill_scripts, &space.root));
         assert!(!crate::skills::is_script_command(&format!("python3 {secret}/scripts/run.py"), &options.skill_scripts, &space.root));
         // « Autonomie totale » : aucun profil, Codex n’y borne pas les commandes (limite dite dans la fiche).

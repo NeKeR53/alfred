@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-use super::claude::{claude_arguments, claude_options};
-use super::codex::fence_profile;
+use super::claude::{absolute_rule, claude_arguments, claude_options};
+use super::codex::{fence_profile, toml_string};
 use super::opencode::enclosure::{folder_rules, Enclosure, Runtime};
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
 use crate::agent_skill_fence::AgentFolder;
@@ -28,7 +28,9 @@ fn agent_with_folders() -> (std::sync::Arc<crate::state::AppState>, tempfile::Te
     )
     .unwrap();
     crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
-    (state, dir, factures.canonicalize().unwrap(), rapports.canonicalize().unwrap())
+    // Comme le cœur les garde : chemin canonique, sans le préfixe `\\?\` de Windows (`folders::plain`).
+    let canonical = |path: &PathBuf| crate::folders::plain(&path.canonicalize().unwrap());
+    (state, dir, canonical(&factures), canonical(&rapports))
 }
 
 fn text(path: &std::path::Path) -> String {
@@ -61,25 +63,26 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     let flags = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
     let added = flags("--add-dir");
     assert!(added.contains(&factures_text) && added.contains(&rapports_text), "{added:?}");
-    let rule = |path: &str| format!("//{}/**", path.trim_start_matches('/'));
+    let rule = absolute_rule;
     let (allowed, denied) = (flags("--allowedTools"), flags("--disallowedTools"));
     assert!(allowed.contains(&format!("Read({})", rule(&factures_text))), "{allowed:?}");
     assert!(denied.contains(&format!("Edit({})", rule(&factures_text))), "{denied:?}");
     assert!(!allowed.contains(&format!("Edit({})", rule(&factures_text))), "{allowed:?}");
     assert!(allowed.contains(&format!("Edit({})", rule(&rapports_text))), "{allowed:?}");
-    assert!(!denied.iter().any(|value| value.contains(&rapports_text)), "{denied:?}");
+    assert!(!denied.iter().any(|value| value.contains(&rule(&rapports_text))), "{denied:?}");
     let settings: Value = serde_json::from_str(&flags("--settings")[0]).unwrap();
     assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], json!([factures_text]));
     assert_eq!(settings["sandbox"]["filesystem"]["allowWrite"], json!([rapports_text]));
 
     // Codex : profil de permissions, Rapports en écriture, Factures en lecture, après les dossiers de travail.
     let profile = fence_profile(&options, false).expect("un profil pour un agent avec des dossiers").join(" ");
-    assert!(profile.contains(&format!("\"{rapports_text}\"=\"write\"")), "{profile}");
-    assert!(profile.contains(&format!("\"{factures_text}\"=\"read\"")), "{profile}");
-    assert!(profile.find(&format!("\"{factures_text}\"=\"read\"")) > profile.find(&format!("\"{}\"=\"write\"", options.cwd)), "{profile}");
+    let entry = |path: &str, level: &str| format!("{}=\"{level}\"", toml_string(path));
+    assert!(profile.contains(&entry(&rapports_text, "write")), "{profile}");
+    assert!(profile.contains(&entry(&factures_text, "read")), "{profile}");
+    assert!(profile.find(&entry(&factures_text, "read")) > profile.find(&entry(&options.cwd, "write")), "{profile}");
     // « Accord à chaque action » : aucune écriture sans demande, Rapports compris.
     let strict = fence_profile(&StartOptions { autonomy: Autonomy::Strict, ..options.clone() }, false).unwrap().join(" ");
-    assert!(!strict.contains(&format!("\"{rapports_text}\"=\"write\"")), "{strict}");
+    assert!(!strict.contains(&entry(&rapports_text, "write")), "{strict}");
     // Codex sous Windows en mode Demander : pas de profil (limite dite dans la fiche).
     assert!(fence_profile(&StartOptions { autonomy: Autonomy::Ask, ..options.clone() }, true).is_none());
 
@@ -91,10 +94,14 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     };
     assert!(has("external_directory", &factures_text, "allow") && has("external_directory", &rapports_text, "allow"), "{rules:?}");
     assert!(has("edit", &factures_text, "deny") && has("edit", &rapports_text, "allow"), "{rules:?}");
-    let enclosure = Enclosure { agent: "veille".into(), cwd: space.root.clone(), folders: options.agent_folders.clone(), denied: Vec::new() }.normalized();
-    let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
-    assert!(profile.contains(&format!("(deny file-write* (subpath \"{factures_text}\"))")), "{profile}");
-    assert!(profile.contains(&format!("(subpath \"{rapports_text}\")")), "{profile}");
+    // Le profil Seatbelt ne sert pas sous Windows : le jeton restreint de l’agent y fait ce travail
+    // (`enclosure_windows`, testé à part).
+    if cfg!(not(windows)) {
+        let enclosure = Enclosure { agent: "veille".into(), cwd: space.root.clone(), folders: options.agent_folders.clone(), denied: Vec::new() }.normalized();
+        let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
+        assert!(profile.contains(&format!("(deny file-write* (subpath \"{factures_text}\"))")), "{profile}");
+        assert!(profile.contains(&format!("(subpath \"{rapports_text}\")")), "{profile}");
+    }
 
     // Un dossier retiré de la fiche ne vaut plus dès la session suivante ; Alfred n’a jamais de dossiers accordés.
     crate::agent_folders::replace(&state, "veille", &[(rapports.clone(), true)]).unwrap();

@@ -142,7 +142,7 @@ mod tests {
         assert!(!fence.denied.iter().any(|denied| meteo.starts_with(denied)), "{:?}", fence.denied);
         assert!(fence.denied.contains(&home.join(".claude/skills")), "{:?}", fence.denied);
         assert!(fence.denied.contains(&home.join(".claude/plugins")), "{:?}", fence.denied);
-        assert_eq!(fence.scripts, vec![meteo.join("scripts/run.py").to_string_lossy().to_string()]);
+        assert_eq!(fence.scripts, vec![meteo.join("scripts").join("run.py").to_string_lossy().to_string()]);
         assert!(fence.modules.is_empty());
         // Sans skill permis, le dossier `skills/` de l’espace est refusé en entier.
         let none = fence_of(&space, &[], &Some(home));

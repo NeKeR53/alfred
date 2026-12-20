@@ -1243,11 +1243,16 @@ pub fn links(state: &AppState) -> AppResult<Value> {
     Ok(json!({ "delegates": rows, "coordinators": coordinators }))
 }
 
-/// Outils de délégation, offerts aux seules coordinatrices.
+/// Outils de délégation, offerts aux seules coordinatrices. Le suivi des tâches (tout sauf `delegate`) forme le
+/// groupe `taches` : une seule ligne dans l’aide courte de la CLI, le détail par `alfred help <commande>`.
 pub fn tools() -> Vec<Value> {
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
-        json!({ "name": name, "description": description,
-                "inputSchema": { "type": "object", "properties": properties, "required": required } })
+        let mut tool = json!({ "name": name, "description": description,
+                "inputSchema": { "type": "object", "properties": properties, "required": required } });
+        if name != "delegate" {
+            tool["group"] = json!("taches");
+        }
+        tool
     };
     vec![
         tool(

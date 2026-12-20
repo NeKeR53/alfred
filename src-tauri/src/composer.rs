@@ -207,12 +207,12 @@ fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>)
             if kind == "skill" {
                 roots.extend(cwd.ancestors().flat_map(|ancestor| {
                     [
-                        ancestor.join(".agents/skills"),
-                        ancestor.join(".codex/skills"),
+                        ancestor.join(".agents").join("skills"),
+                        ancestor.join(".codex").join("skills"),
                     ]
                 }));
                 roots.extend(codex.iter().map(|codex| codex.join("skills")));
-                roots.extend(home.iter().map(|home| home.join(".agents/skills")));
+                roots.extend(home.iter().map(|home| home.join(".agents").join("skills")));
             } else {
                 roots.extend(codex.iter().map(|codex| codex.join("prompts")));
             }
@@ -220,14 +220,14 @@ fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>)
         _ => {
             if kind == "skill" {
                 for ancestor in cwd.ancestors() {
-                    for relative in [".opencode/skills", ".agents/skills", ".claude/skills"] {
-                        roots.push(ancestor.join(relative));
+                    for folder in [".opencode", ".agents", ".claude"] {
+                        roots.push(ancestor.join(folder).join("skills"));
                     }
                 }
             } else {
                 roots.extend(
                     cwd.ancestors()
-                        .map(|ancestor| ancestor.join(".opencode/commands")),
+                        .map(|ancestor| ancestor.join(".opencode").join("commands")),
                 );
             }
             let config = std::env::var_os("XDG_CONFIG_HOME")
@@ -243,7 +243,7 @@ fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>)
             if kind == "skill" {
                 roots.extend(
                     home.iter().flat_map(|home| {
-                        [home.join(".agents/skills"), home.join(".claude/skills")]
+                        [home.join(".agents").join("skills"), home.join(".claude").join("skills")]
                     }),
                 );
             }

@@ -65,10 +65,8 @@ async fn no_operation_of_alfred_commits_nor_touches_the_users_index() {
     assert_eq!(user_state(&root), user, "ouverture");
 
     // Un tour de l’agent, puis son annulation.
-    let before = invoke(&state, "space.turnStart", json!({})).await["tree"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let start = invoke(&state, "space.turnStart", json!({})).await;
+    let before = start["tree"].as_str().unwrap_or_else(|| panic!("photo de départ : {start}")).to_string();
     let menu = json!({ "kind": "menu", "label": "Suivi" });
     invoke(
         &state,

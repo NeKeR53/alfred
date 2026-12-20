@@ -84,7 +84,7 @@ pub(super) struct ClaudeOptions {
 
 /// Chemin absolu d’une règle de permission de Claude Code : `//chemin/**` depuis la racine. Un chemin Windows
 /// (`C:\dossier`) s’écrit `//c/dossier/**`.
-fn absolute_rule(dir: &str) -> String {
+pub(in crate::agents) fn absolute_rule(dir: &str) -> String {
     let path = dir.replace('\\', "/");
     let path = path.trim_end_matches('/');
     let mut chars = path.chars();
@@ -1212,9 +1212,12 @@ mod tests {
         let rules = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
         let (allowed, denied) = (rules("--allowedTools"), rules("--disallowedTools"));
         let rule = |path: std::path::PathBuf| absolute_rule(&path.to_string_lossy());
-        let meteo = rule(space.root.join("skills/meteo"));
-        let secret = rule(space.root.join("skills/secret"));
-        let personal = rule(home.join(".claude/skills"));
+        let skills = space.root.join("skills");
+        let meteo = rule(skills.join("meteo"));
+        let secret = rule(skills.join("secret"));
+        let personal = rule(home.join(".claude").join("skills"));
+        // Une règle cite un chemin avec `/` ou, sous Windows, `\` : la recherche vaut pour les deux.
+        let cites = |rule: &str, path: &str| rule.replace('\\', "/").contains(path);
         assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
         assert!(denied.contains(&"Skill".to_string()), "{denied:?}");
         for tool in ["Read", "Glob", "Grep", "Edit"] {
@@ -1222,10 +1225,11 @@ mod tests {
             assert!(denied.contains(&format!("{tool}({personal})")), "{denied:?}");
         }
         assert!(allowed.contains(&format!("Read({meteo})")), "{allowed:?}");
-        assert!(!denied.iter().any(|rule| rule.contains("skills/meteo")), "{denied:?}");
-        let script = space.root.join("skills/meteo/scripts/run.py");
+        assert!(!denied.iter().any(|rule| cites(rule, "skills/meteo")), "{denied:?}");
+        let script = skills.join("meteo").join("scripts").join("run.py");
         assert!(allowed.contains(&format!("Bash(python3 {})", script.display())), "{allowed:?}");
-        assert!(!allowed.iter().any(|rule| rule.contains("skills/secret")), "{allowed:?}");
+        assert!(allowed.contains(&format!("Bash(python3 {})", script.display().to_string().replace('\\', "/"))), "{allowed:?}");
+        assert!(!allowed.iter().any(|rule| cites(rule, "skills/secret")), "{allowed:?}");
     }
 
     #[test]
