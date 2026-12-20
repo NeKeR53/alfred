@@ -33,7 +33,6 @@ import {
   producedFiles,
   producedImages,
   QUOTE_EVENT,
-  RECENT_TURNS,
   Transcript,
   turnDelivery,
   turnSequences,
@@ -243,21 +242,41 @@ describe("relevé", () => {
     });
   });
 
-  it("s’ouvre sur les derniers tours puis montre les précédents", async () => {
-    const turns = Array.from({ length: RECENT_TURNS + 4 }, (_, index) => turn(`t${index}`));
+  it("donne tout le fil au relevé, qui s’ouvre en bas et monte le début quand on y remonte", () => {
+    const turns = Array.from({ length: 60 }, (_, index) => turn(`t${index}`));
     render(<Transcript conversation={conversation(turns)} runtime={idle} />);
-    await waitFor(() => expect(screen.getByText("Demande t0")).toBeInTheDocument(), { timeout: 5000 });
-    expect(screen.getByText(`Demande t${RECENT_TURNS + 3}`)).toBeInTheDocument();
+    // Un élément du relevé par tour : seuls les derniers sont montés, sans bouton ni paquets.
+    expect(screen.getByText("Demande t59")).toBeInTheDocument();
+    expect(screen.queryByText("Demande t0")).toBeNull();
+    expect(screen.queryByRole("button", { name: /messages précédents/ })).toBeNull();
+    const items = document.querySelectorAll("[data-transcript-item]");
+    expect(items.length).toBeGreaterThan(1);
+    expect(items.length).toBeLessThan(turns.length);
+    // Remonté au début (zone de 600 px, jsdom ne mesure rien) : le premier tour est monté, le dernier le reste.
+    const scroller = screen.getByRole("region", { name: "Conversation de Factures" });
+    let top = 60 * 160 - 600;
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 600 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 60 * 160 });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => (top = value),
+    });
+    // En bas d'abord, puis un geste vers le haut : seul un défilement de l'utilisateur vers le haut décroche le suivi.
+    fireEvent.scroll(scroller);
+    fireEvent.wheel(scroller, { deltaY: -100 });
+    top = 0;
+    fireEvent.scroll(scroller);
+    expect(screen.getByText("Demande t0")).toBeInTheDocument();
+    expect(screen.getByText("Demande t59")).toBeInTheDocument();
   });
 
-  it("un nouvel échange n’en masque aucun, même quand la conversation dépasse les derniers tours", () => {
-    const turns = Array.from({ length: RECENT_TURNS + 1 }, (_, index) => turn(`t${index}`));
-    const { rerender } = render(
-      <Transcript conversation={conversation(turns.slice(0, RECENT_TURNS))} runtime={idle} />,
-    );
+  it("un nouvel échange s’ajoute en bas d’un long fil sans en masquer aucun", () => {
+    const turns = Array.from({ length: 61 }, (_, index) => turn(`t${index}`));
+    const { rerender } = render(<Transcript conversation={conversation(turns.slice(0, 60))} runtime={idle} />);
     rerender(<Transcript conversation={conversation(turns)} runtime={idle} />);
-    expect(screen.getByText("Demande t0")).toBeInTheDocument();
-    expect(screen.getByText(`Demande t${RECENT_TURNS}`)).toBeInTheDocument();
+    expect(screen.getByText("Demande t59")).toBeInTheDocument();
+    expect(screen.getByText("Demande t60")).toBeInTheDocument();
   });
 
   it("montre l’en-tête avec le modèle, la remise, un long message en carte et les pastilles", async () => {

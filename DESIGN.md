@@ -413,7 +413,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 3.19.0
+### Catalogue de socle-ui 4.0.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -436,7 +436,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `Chart` | Composant | `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution. `Sparkline` dessine la petite courbe d'un chiffre clé, sans axe. | `docs/alfred/socle/specs/Chart.md` |
 | `ChatComposer` | Composant | Zone de saisie d'un chat avec un agent : écrire un message, citer des ressources (`@fichier`, `/commande`), joindre des fichiers, mettre un message en file pendant une réponse, arrêter l'agent. | `docs/alfred/socle/specs/ChatComposer.md` |
 | `ChatOptions` | Composant | Rangée de réglages sous `ChatComposer` : à gauche un état court, à droite les contrôles de la conversation (modèle, autonomie, jauge de contexte), en boutons texte. | `docs/alfred/socle/specs/ChatOptions.md` |
-| `ChatTranscript` | Composant | Zone défilante d'une conversation avec un agent : colonne centrée de 760 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`). Elle suit la réponse en cours tant que l'utilisateur est en bas (D-375). | `docs/alfred/socle/specs/ChatTranscript.md` |
+| `ChatTranscript` | Composant | Zone défilante d'une conversation avec un agent : colonne centrée de 760 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`). Elle suit la réponse en cours tant que l'utilisateur est en bas (D-375). Elle reçoit tout le fil et ne monte que les éléments à l'écran et à ses abords : une conversation de plusieurs centaines d'échanges s'ouvre aussi vite qu'une courte et se remonte jusqu'au début sans bouton ni saut (D-697). | `docs/alfred/socle/specs/ChatTranscript.md` |
 | `ChatMessage` | Composant | Un message d'une conversation dans `ChatTranscript` : la bulle de l'utilisateur ou la réponse de l'assistant, avec ses pièces jointes et ses actions (D-375). | `docs/alfred/socle/specs/ChatMessage.md` |
 | `MessageActions` | Composant | Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit (D-375, D-442). | `docs/alfred/socle/specs/MessageActions.md` |
 | `Checkbox` | Composant | `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »). `CheckboxGroup` : plusieurs choix indépendants dans une liste courte, sous un libellé commun. | `docs/alfred/socle/specs/Checkbox.md` |

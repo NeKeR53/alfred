@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { Fragment, memo, type ReactNode, startTransition, useEffect, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import {
   Alert,
   AttachmentChip,
@@ -70,11 +70,6 @@ import { noteUserWords } from "./userWords";
 
 /** Événement qui demande à la saisie d’une conversation d’ajouter une citation (« Citer dans la réponse »). */
 export const QUOTE_EVENT = "alfred:agent-quote";
-
-/** Tours affichés dès l’ouverture d’une conversation (les 12 derniers blocs de OneApp : message et travail). */
-export const RECENT_TURNS = 6;
-/** Échanges plus anciens ajoutés à chaque paquet : montés d’un coup, 120 échanges bloquaient la page 365 ms (× 4). */
-const EARLIER_TURNS = 12;
 
 /** Un message de l’utilisateur long (2 000 caractères ou 20 lignes) s’affiche en pièce « Message », comme un collage. */
 export const isLongChatText = isLongPaste;
@@ -743,21 +738,8 @@ export function Transcript({
   const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
 
-  // Une longue conversation s’ouvre sur ses derniers échanges ; les précédents suivent par paquets, en transition
-  // interruptible, pour que l’interface ne se fige ni à l’ouverture ni quand ils arrivent.
-  // Compté depuis le début : un nouvel échange n’en masque aucun.
-  const older = Math.max(0, turns.length - RECENT_TURNS);
-  const [opening, setOpening] = useState({ id: conversationId, hidden: older });
-  if (opening.id !== conversationId) setOpening({ id: conversationId, hidden: older });
-  const hidden = Math.min(opening.id === conversationId ? opening.hidden : older, older);
-  useEffect(() => {
-    if (!hidden) return;
-    const frame = requestAnimationFrame(() =>
-      startTransition(() => setOpening({ id: conversationId, hidden: Math.max(0, hidden - EARLIER_TURNS) })),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [hidden, conversationId]);
-  const visibleTurns = hidden ? turns.slice(hidden) : turns;
+  // Tout le fil va au relevé, qui ne monte que l’écran et ses abords (socle-ui 4, D-697) : une longue conversation
+  // s’ouvre aussi vite qu’une courte et se remonte jusqu’au début sans rien recharger.
   const placed = traces?.length ? placeTraces(turns, traces) : undefined;
 
   const lastTurn = turns.at(-1);
@@ -779,58 +761,56 @@ export function Transcript({
   const settled = conversationSettled(conversation, runtime);
   const summaries = useStableSummaries(changeSummaries(turns, settled));
 
+  // Chaque élément du fil est un enfant direct du relevé, à clé stable : traces, tours, envois en cours, cartes de
+  // placement. Les fournisseurs l’entourent.
+  const entries: ReactNode[] = [];
+  for (const trace of placed?.before ?? []) entries.push(<TraceLine key={trace.id} trace={trace} />);
+  turns.forEach((turn, index) => {
+    const last = index === turns.length - 1;
+    entries.push(
+      <TurnView
+        key={turn.id}
+        conversationId={conversationId}
+        cwd={cwd}
+        turn={turn}
+        last={last}
+        working={last ? working : undefined}
+        onQuote={onQuote}
+        onOpenFile={onOpenFile}
+        onRetry={onRetry}
+        resend={resend}
+        fork={fork}
+        changes={summaries.get(turn.id)}
+      />,
+    );
+    for (const trace of placed?.after.get(turn.id) ?? []) entries.push(<TraceLine key={trace.id} trace={trace} />);
+  });
+  for (const item of runtime.queued) {
+    if (item.sending) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);
+  }
+  for (const placement of runtime.questions) {
+    entries.push(<QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />);
+  }
+
   return (
-    <ChatTranscript
-      label={t.agent.conversationOf(conversation.title)}
-      context={context ? contextLine(conversation) : undefined}
-      contextDetail={context?.modelLabel}
-      // Une conversation ouverte part du bas ; un envoi de l’utilisateur l’y recolle, même s’il était remonté.
-      followKey={`${conversationId}:${sent}`}
-      // Position de lecture gardée par conversation : en revenant d’une page, au même endroit, ou en bas (D-397).
-      scrollKey={conversationId}
-      announce={settled && lastTurn?.status === "done" ? t.agent.transcript.answerDone : ""}
-    >
-      <ErrorBoundary resetKey={conversationId}>
-        <ConversationResourcesContext.Provider value={resources}>
-          {/* Toutes les images du fil forment une seule suite : ← → passent d’un message à l’autre (D-614). */}
-          <ImageViewerScope>
-            {/* Les traces d’avant le premier tour attendent que les tours plus anciens soient affichés. */}
-            {hidden ? null : placed?.before.map((trace) => <TraceLine key={trace.id} trace={trace} />)}
-            {visibleTurns.map((turn, index) => {
-              const last = index === visibleTurns.length - 1;
-              const after = placed?.after.get(turn.id);
-              return (
-                <Fragment key={turn.id}>
-                  <TurnView
-                    conversationId={conversationId}
-                    cwd={cwd}
-                    turn={turn}
-                    last={last}
-                    working={last ? working : undefined}
-                    onQuote={onQuote}
-                    onOpenFile={onOpenFile}
-                    onRetry={onRetry}
-                    resend={resend}
-                    fork={fork}
-                    changes={summaries.get(turn.id)}
-                  />
-                  {after?.map((trace) => (
-                    <TraceLine key={trace.id} trace={trace} />
-                  ))}
-                </Fragment>
-              );
-            })}
-            {runtime.queued
-              .filter((item) => item.sending)
-              .map((item) => (
-                <LeavingEntry key={item.id} cwd={cwd} item={item} />
-              ))}
-            {runtime.questions.map((placement) => (
-              <QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />
-            ))}
-          </ImageViewerScope>
-        </ConversationResourcesContext.Provider>
-      </ErrorBoundary>
-    </ChatTranscript>
+    <ErrorBoundary resetKey={conversationId}>
+      <ConversationResourcesContext.Provider value={resources}>
+        {/* Toutes les images du fil forment une seule suite : ← → passent d’un message à l’autre (D-614). */}
+        <ImageViewerScope>
+          <ChatTranscript
+            label={t.agent.conversationOf(conversation.title)}
+            context={context ? contextLine(conversation) : undefined}
+            contextDetail={context?.modelLabel}
+            // Une conversation ouverte part du bas ; un envoi de l’utilisateur l’y recolle, même s’il était remonté.
+            followKey={`${conversationId}:${sent}`}
+            // Position de lecture gardée par conversation : en revenant d’une page, au même endroit, ou en bas (D-397).
+            scrollKey={conversationId}
+            announce={settled && lastTurn?.status === "done" ? t.agent.transcript.answerDone : ""}
+          >
+            {entries}
+          </ChatTranscript>
+        </ImageViewerScope>
+      </ConversationResourcesContext.Provider>
+    </ErrorBoundary>
   );
 }
