@@ -43,6 +43,12 @@ export const roster = {
     skillsLoading: "Lettura degli skill dello spazio…",
     skillsNone: "Nessuno skill nello spazio.",
     skillsFailed: (reason: string) => `Impossibile leggere gli skill: ${reason}`,
+    skillsRule:
+      "Solo questi skill sono permessi: l’harness rifiuta gli altri skill dello spazio, i tuoi skill personali e quelli dei plugin. Una modifica vale dalla sua prossima sessione.",
+    skillsLimitOpencode:
+      "OpenCode non ha una sandbox: i suoi strumenti per i file rifiutano gli altri skill, ma un comando può ancora leggerli. Claude Code e Codex li rifiutano anche ai comandi.",
+    skillsLimitCodex:
+      "Su Windows, Codex rifiuta gli altri skill ai comandi solo con «Scrivere nella sua cartella di lavoro». Senza questa opzione, lo fermano solo le istruzioni.",
     provider: "Harness",
     providerDefault: "Predefinito",
     model: "Modello",

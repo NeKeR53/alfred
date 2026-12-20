@@ -43,6 +43,12 @@ export const roster = {
     skillsLoading: "Lecture des skills de l’espace…",
     skillsNone: "Aucun skill dans l’espace.",
     skillsFailed: (reason: string) => `Les skills n’ont pas pu être lus : ${reason}`,
+    skillsRule:
+      "Seuls ces skills lui sont permis : le harnais refuse les autres skills de l’espace, vos skills personnels et ceux des plugins. Un changement vaut dès sa prochaine session.",
+    skillsLimitOpencode:
+      "OpenCode n’a pas de bac à sable : ses outils de fichiers refusent les autres skills, mais une commande peut encore les lire. Claude Code et Codex les refusent aussi aux commandes.",
+    skillsLimitCodex:
+      "Sous Windows, Codex ne refuse les autres skills aux commandes qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes l’en empêchent.",
     provider: "Harnais",
     providerDefault: "Par défaut",
     model: "Modèle",

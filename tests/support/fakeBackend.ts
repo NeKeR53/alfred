@@ -141,6 +141,9 @@ export class FakeBackend {
   /** Fiches d’agents de l’espace (`agent_roster.rs`), sans Alfred ni Builder ; `rosterHang` laisse la liste sans réponse. */
   roster: Json[] = [];
   rosterHang = false;
+  /** Conversations des questions `ask_user` en attente (`pill.state`) ; `pillHang` laisse la vue sans réponse. */
+  pillWaiting: string[] = [];
+  pillHang = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */
   lateral: Json[] = [];
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
@@ -949,6 +952,18 @@ export class FakeBackend {
     "roster.bind": () => ({ instructions: "", provider: null, model: null, effort: null, autonomy: null }),
     "roster.lateral.claim": () => this.lateral.splice(0),
     "roster.lateral.attach": () => null,
+    // Vue de la pastille (AP-2 à AP-6) : seules les questions en attente servent hors de la pastille (menu de gauche).
+    "pill.state": () => {
+      if (this.pillHang) return new Promise(() => undefined);
+      return {
+        phase: { kind: "closed" },
+        question: null,
+        pending: Math.max(0, this.pillWaiting.length - 1),
+        preview: null,
+        shortcut: "Alt+Space",
+        waiting: [...this.pillWaiting],
+      };
+    },
     // Skills de l’espace et du poste ; `skillsHang` laisse la lecture sans réponse.
     "skills.list": () => (this.skillsHang ? new Promise(() => undefined) : clone(this.skills as unknown as Json)),
     "skills.read": () => ({

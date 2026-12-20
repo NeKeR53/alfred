@@ -8,10 +8,13 @@
  * Les délégués d’une coordinatrice sont rangés sous elle (`conversationTree`) : elle montre leur état et s’ouvre
  * dépliée quand l’un d’eux attend une réponse ou a échoué.
  *
- * Agents (AP-6) : chaque agent a sa section, sous son nom, avec ses conversations ; celles d’Alfred (toutes celles
- * d’avant les agents) gardent la section « Conversations d’Alfred ». Une conversation d’un agent qui ne travaille plus
- * ici (fiche retirée, Builder hors profil créateur) revient sous Alfred. Une mission confiée à un agent est dans la
- * section de cet agent et dit de qui elle vient (« Délégué de … »).
+ * Agents (AP-6) : chaque agent qui travaille ici a son entrée, toujours visible, même sans conversation (section
+ * d’entité de socle-ui, D-692) : avatar (icône d’Alfred ou de Builder, sinon initiales, teinte tirée de l’identifiant),
+ * nom, nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`) ou « En cours », « + » pour une
+ * nouvelle conversation, et ses conversations dessous, repliables. Les conversations d’Alfred sont toutes celles
+ * d’avant les agents. Une conversation d’un agent qui ne travaille plus ici (fiche retirée, Builder hors profil
+ * créateur) revient sous Alfred. Une mission confiée à un agent est sous cet agent et dit de qui elle vient
+ * (« Délégué de … »).
  */
 import {
   type ConversationNode,
@@ -26,9 +29,11 @@ import type { ConversationHeader } from "../features/agent/model";
 import { listedConversations } from "../features/agent/pageOrigin";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
+import { pillWaitingStore } from "../features/pill/waiting";
 import {
   ALFRED_AGENT,
   agentOfConversation,
+  BUILDER_AGENT,
   knownAgents,
   type RosterAgent,
   rosterStore,
@@ -97,9 +102,19 @@ export function agentZoneRows(
     .map((node) => conversationRow(node, windowAction));
 }
 
+/** Une entrée d’agent : ses conversations, ses questions en attente, et s’il travaille. */
+export interface AgentSection {
+  agent: Pick<RosterAgent, "id" | "name">;
+  rows: ConversationRow[];
+  questions: number;
+  working: boolean;
+}
+
 /**
  * Conversations rangées par agent : Alfred d’abord, puis chaque agent qui travaille ici, dans l’ordre de la liste. Un
- * agent sans conversation n’a pas de lignes (sa section ne s’affiche pas).
+ * agent sans conversation a son entrée, sans lignes. `waiting` : la conversation de chaque question qui attend
+ * l’utilisateur ; une question d’une conversation archivée ou inconnue compte pour son agent quand même, comme la
+ * pastille la montre.
  */
 export function agentZoneSections(
   headers: readonly ConversationHeader[],
@@ -107,20 +122,29 @@ export function agentZoneSections(
   agents: readonly Pick<RosterAgent, "id" | "name">[],
   windowAction = true,
   order: AgentOrder = "created",
-): Array<{ agent: Pick<RosterAgent, "id" | "name">; rows: ConversationRow[] }> {
+  waiting: readonly string[] = [],
+): AgentSection[] {
   const listed = listedConversations(headers);
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
   const all = [alfred, ...agents.filter((agent) => agent.id !== ALFRED_AGENT)];
-  return all.map((agent) => ({
-    agent,
-    rows: conversationTree(
-      listed.filter((header) => agentOfConversation(header, agents) === agent.id),
-      stateOf,
-      headers,
-    )
-      .sort(byOrder(order))
-      .map((node) => conversationRow(node, windowAction)),
-  }));
+  const byId = new Map(headers.map((header) => [header.id, header]));
+  const agentOf = (conversation: string) => agentOfConversation(byId.get(conversation) ?? {}, agents);
+  return all.map((agent) => {
+    const own = listed.filter((header) => agentOfConversation(header, agents) === agent.id);
+    return {
+      agent,
+      rows: conversationTree(own, stateOf, headers)
+        .sort(byOrder(order))
+        .map((node) => conversationRow(node, windowAction)),
+      questions: waiting.filter((conversation) => agentOf(conversation) === agent.id).length,
+      working: headers.some(
+        (header) =>
+          !header.archived &&
+          agentOfConversation(header, agents) === agent.id &&
+          ["working", "waiting"].includes(stateOf(header)),
+      ),
+    };
+  });
 }
 
 const failed = (title: string) => (error: unknown) =>
@@ -138,6 +162,9 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
   const spaceKnown = useShell((state) => Boolean(state.snapshot?.path));
   useRetain(spaceKnown ? rosterStore : undefined);
   const roster = rosterStore.useStore((state) => state.data);
+  // Questions qui attendent l’utilisateur : lues avec l’espace, comme la liste des agents.
+  useRetain(spaceKnown ? pillWaitingStore : undefined);
+  const waiting = pillWaitingStore.useStore((state) => state.data);
   const working = workingAgents(knownAgents(roster), creator);
   const sections = agentZoneSections(
     headers,
@@ -145,6 +172,7 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
     working,
     Boolean(openWindow),
     order,
+    waiting,
   );
   /** Nouvelle conversation avec `agent` : un brouillon vide du même agent est repris plutôt que doublé. */
   const startWith = (agent: string) => {
@@ -155,16 +183,23 @@ export function useAgentZone(openWindow?: (conversation: string) => void): Agent
     void agents.open(id).catch(failed(text.notOpened));
     useShell.getState().setView({ kind: "agent" });
   };
-  const others: AgentZoneGroup[] = sections.slice(1).map(({ agent, rows }) => ({
+  const groups: AgentZoneGroup[] = sections.map(({ agent, rows, questions, working: busy }) => ({
     id: agent.id,
     title: agent.name,
+    ...(agent.id === ALFRED_AGENT
+      ? { icon: "alfred" as const }
+      : agent.id === BUILDER_AGENT
+        ? { icon: "builder" as const }
+        : {}),
     rows,
+    questions,
+    working: busy,
     newLabel: messages().roster.newConversationWith(agent.name),
     onNew: () => startWith(agent.id),
   }));
   return {
     rows: sections[0]?.rows ?? [],
-    others,
+    agents: groups,
     activeId: activeId ?? undefined,
     visible: 8,
     onOpen: (id) => void useAgents.getState().open(id).catch(failed(text.notOpened)),

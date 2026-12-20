@@ -1,6 +1,7 @@
 /**
  * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
- * autorisés parmi ceux de l’espace, harnais et modèle, ce qu’il fait sans demander, et les automatisations qui le
+ * autorisés parmi ceux de l’espace (seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), harnais et
+ * modèle, ce qu’il fait sans demander, et les automatisations qui le
  * lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir ; les skills et les automatisations
@@ -160,7 +161,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         label={f.skills}
         value={skills}
         onChange={setSkills}
-        description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed)}
+        description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed) ?? f.skillsRule}
       >
         {shown(skillChoices, skills).map((skill) => (
           <Checkbox key={skill.id} value={skill.id}>
@@ -168,6 +169,11 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           </Checkbox>
         ))}
       </CheckboxGroup>
+      {/* Ce que le harnais choisi ne peut pas refuser aux commandes (AP-6) : dit sous les skills, pas caché. */}
+      {provider === "opencode" ? <Alert tone="warning">{f.skillsLimitOpencode}</Alert> : null}
+      {provider === "codex" && !withoutAsking.includes("espace") ? (
+        <Alert tone="warning">{f.skillsLimitCodex}</Alert>
+      ) : null}
       <Select
         label={f.provider}
         options={[

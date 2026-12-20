@@ -286,7 +286,7 @@ export const de: AlfredMessages = {
     creation: "Erstellung",
     activityTrack: "Verfolgung",
     activityHistory: "Verlauf",
-    alfredConversations: "Alfred",
+    agentQuestions: (count: number) => (count === 1 ? "1 Frage wartet auf Sie" : `${count} Fragen warten auf Sie`),
     sortConversations: "Unterhaltungen sortieren",
     conversationOrder: {
       title: "Unterhaltungen anzeigen",

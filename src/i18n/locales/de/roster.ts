@@ -43,6 +43,12 @@ export const roster = {
     skillsLoading: "Skills des Arbeitsbereichs werden gelesen…",
     skillsNone: "Kein Skill im Arbeitsbereich.",
     skillsFailed: (reason: string) => `Die Skills konnten nicht gelesen werden: ${reason}`,
+    skillsRule:
+      "Nur diese Skills sind erlaubt: Der Harness verweigert die anderen Skills des Bereichs, Ihre persönlichen Skills und die der Plugins. Eine Änderung gilt ab seiner nächsten Sitzung.",
+    skillsLimitOpencode:
+      "OpenCode hat keine Sandbox: Seine Dateiwerkzeuge verweigern die anderen Skills, aber ein Befehl kann sie noch lesen. Claude Code und Codex verweigern sie auch Befehlen.",
+    skillsLimitCodex:
+      "Unter Windows verweigert Codex die anderen Skills für Befehle nur mit „In seinen Arbeitsordner schreiben“. Ohne diese Option halten es nur die Anweisungen davon ab.",
     provider: "Harness",
     providerDefault: "Standard",
     model: "Modell",

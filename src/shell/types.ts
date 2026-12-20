@@ -86,14 +86,23 @@ export interface ConversationRow extends ZoneRow {
   expanded?: boolean;
 }
 
-/** Conversations d’un agent d’Alfred autre qu’Alfred (AP-6) : sa section dans le menu, sous celle d’Alfred. */
+/**
+ * Un agent d’Alfred dans le menu (AP-6) : son entrée, toujours visible (section d’entité de socle-ui, D-692), avec ses
+ * conversations dessous. Alfred d’abord, Builder pour un créateur, puis les fiches validées de l’espace.
+ */
 export interface AgentZoneGroup {
-  /** Identifiant de l’agent. */
+  /** Identifiant de l’agent ; la teinte de son avatar en est tirée. */
   id: string;
-  /** Nom de l’agent, titre de sa section. */
+  /** Nom de l’agent, titre de son entrée. */
   title: string;
+  /** Avatar : l’icône d’un agent fourni d’office, sinon les initiales du nom. */
+  icon?: "alfred" | "builder";
   rows: ConversationRow[];
-  /** « + » de la section : nouvelle conversation avec cet agent, et son libellé. */
+  /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
+  questions: number;
+  /** Une de ses conversations travaille. */
+  working: boolean;
+  /** « + » de l’entrée : nouvelle conversation avec cet agent, et son libellé. */
   onNew?: () => void;
   newLabel?: string;
 }
@@ -102,8 +111,8 @@ export interface AgentZoneGroup {
 export interface AgentZone {
   /** Conversations d’Alfred (et celles d’un agent qui ne travaille plus ici). */
   rows: ConversationRow[];
-  /** Conversations des autres agents, une section par agent qui en a. */
-  others?: AgentZoneGroup[];
+  /** Une entrée par agent, Alfred d’abord ; sans elle, Alfred seul avec `rows`. */
+  agents?: AgentZoneGroup[];
   activeId?: string;
   visible?: number;
   onOpen: (id: string) => void;

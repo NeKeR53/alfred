@@ -42,6 +42,12 @@ export const roster = {
     skillsLoading: "Reading the workspace skills…",
     skillsNone: "No skill in the workspace.",
     skillsFailed: (reason: string) => `The skills could not be read: ${reason}`,
+    skillsRule:
+      "Only these skills are allowed: the harness refuses the other skills of the space, your personal skills and plugin skills. A change applies from its next session.",
+    skillsLimitOpencode:
+      "OpenCode has no sandbox: its file tools refuse the other skills, but a command can still read them. Claude Code and Codex also refuse them to commands.",
+    skillsLimitCodex:
+      "On Windows, Codex refuses the other skills to commands only with “Write in its work folder”. Without it, only the instructions stop it.",
     provider: "Harness",
     providerDefault: "Default",
     model: "Model",

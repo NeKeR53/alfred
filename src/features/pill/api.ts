@@ -59,6 +59,8 @@ export interface PillView {
   preview: { question: string; item: string } | null;
   /** Raccourci de la pastille, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
+  /** Conversation de chaque question `ask_user` en attente : le menu de gauche en compte les questions par agent. */
+  waiting?: string[];
 }
 
 /** Identifiant de l’action « Montre-moi » (`questions.rs`). */

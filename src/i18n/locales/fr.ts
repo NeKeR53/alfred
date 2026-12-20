@@ -291,7 +291,7 @@ export const fr = {
     creation: "Création",
     activityTrack: "Suivi",
     activityHistory: "Historique",
-    alfredConversations: "Alfred",
+    agentQuestions: (count: number) => (count === 1 ? "1 question vous attend" : `${count} questions vous attendent`),
     sortConversations: "Trier les conversations",
     conversationOrder: {
       title: "Afficher les conversations",

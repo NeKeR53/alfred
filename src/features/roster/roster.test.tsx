@@ -73,6 +73,31 @@ describe("conversations rangées par agent", () => {
     expect(titles(creator.find((section) => section.agent.id === "builder"))).toEqual(["Conversation c2"]);
   });
 
+  it("l’état d’une entrée : questions en attente de ses conversations, et « en cours » tant que l’une travaille", () => {
+    const headers = [header("c1"), header("c2", "veille"), header("c3", "veille")];
+    const working = workingAgents([...builtInAgents(), veille], false);
+    const result = agentZoneSections(
+      headers,
+      (conversation) => (conversation.id === "c3" ? "working" : "idle"),
+      working,
+      false,
+      "created",
+      ["c2", "c3", "c1", "inconnue"],
+    );
+    const of = (id: string) => result.find((section) => section.agent.id === id);
+    // Une question d’une conversation inconnue revient à Alfred, comme la conversation elle-même.
+    expect(of("alfred")).toMatchObject({ questions: 2, working: false });
+    expect(of("veille")).toMatchObject({ questions: 2, working: true });
+    // Une conversation archivée ne compte plus comme « en cours ».
+    const archived = agentZoneSections(
+      [{ ...header("c3", "veille"), archived: true } as ConversationHeader],
+      () => "working",
+      working,
+      false,
+    );
+    expect(archived.find((section) => section.agent.id === "veille")?.working).toBe(false);
+  });
+
   it("une fiche à valider ou retirée ne prend aucune conversation", () => {
     const pending = { ...veille, status: "pending" as const };
     const working = workingAgents([...builtInAgents(), pending], true);

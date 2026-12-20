@@ -10,16 +10,18 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, ListFilter, MoreHorizontal, Plus } from "lucide-react";
+import { Activity, AppWindow, Bot, Boxes, ConciergeBell, Hammer, ListFilter, MoreHorizontal, Plus } from "lucide-react";
 import { createRef, lazy, memo, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import {
   type Action,
   ActionBar,
   Alert,
+  Avatar,
   Button,
   DropdownMenu,
   EmptyState,
   IconButton,
+  hueOf as identityHue,
   NotificationCenter,
   Sidebar,
   AppShell as SocleShell,
@@ -30,6 +32,7 @@ import { type ActivityTab, activityViews, useActivityView } from "../features/ac
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { useIsCreator } from "../features/profile/profile";
+import { ALFRED_AGENT } from "../features/roster/store";
 import { openModuleSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
@@ -69,10 +72,22 @@ import type {
   AgentPanelRenderer,
   AgentSummary,
   AgentZone,
+  AgentZoneGroup,
   BuiltInTab,
   ConversationRow,
   PageToolsRenderer,
 } from "./types";
+
+/** Entrée d’Alfred seule, pour une zone sans liste d’agents. */
+const alfredOnly = (zone: AgentZone): AgentZoneGroup => ({
+  id: ALFRED_AGENT,
+  title: "Alfred",
+  icon: "alfred",
+  rows: zone.rows,
+  questions: 0,
+  working: false,
+  ...(zone.onNew ? { onNew: zone.onNew } : {}),
+});
 
 /** Zone dont les lignes sont des conversations : celle d’Alfred. */
 type ConversationZone = Pick<AgentZone, "onAction">;
@@ -940,53 +955,51 @@ export function AppShell({
       {(snapshot.createdSections ?? []).map((created) =>
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
-      {agentAvailable === true && agentZone?.rows.length ? (
-        <Sidebar.Section
-          id="agent-conversations"
-          title={t.shell.alfredConversations}
-          limit={agentZone.visible}
-          // « + » au survol du titre : nouvelle conversation, comme Ctrl+N (D-392) ; puis « Trier », épinglé.
-          actions={
-            agentZone.onNew
-              ? [
-                  {
-                    icon: <Plus size={14} aria-hidden="true" />,
-                    label: t.shell.newConversation,
-                    onPress: agentZone.onNew,
-                  },
-                  orderAction,
-                ]
-              : [orderAction]
-          }
-        >
-          {agentZone.rows.map((row) => conversationItem(row, agentZone))}
-        </Sidebar.Section>
-      ) : null}
-      {/* Les autres agents (AP-6) : une section chacun, à son nom, avec ses conversations et « + ». */}
-      {agentAvailable === true
-        ? agentZone?.others?.map((group) =>
-            group.rows.length ? (
-              <Sidebar.Section
-                key={group.id}
-                id={`agent-conversations-${group.id}`}
-                title={group.title}
-                limit={agentZone.visible}
-                actions={
-                  group.onNew
-                    ? [
-                        {
-                          icon: <Plus size={14} aria-hidden="true" />,
-                          label: group.newLabel ?? t.shell.newConversation,
-                          onPress: group.onNew,
-                        },
-                      ]
-                    : []
-                }
-              >
-                {group.rows.map((row) => conversationItem(row, agentZone))}
-              </Sidebar.Section>
-            ) : null,
-          )
+      {/* Un agent par entrée (AP-6), toujours visible : avatar, nom, questions ou « En cours », « + », et ses
+          conversations dessous, repliables (section d’entité de socle-ui, D-692). Alfred d’abord, avec « Trier ». */}
+      {agentAvailable === true && agentZone
+        ? (agentZone.agents ?? [alfredOnly(agentZone)]).map((group) => (
+            <Sidebar.Section
+              key={group.id}
+              id={group.id === ALFRED_AGENT ? "agent-conversations" : `agent-conversations-${group.id}`}
+              title={group.title}
+              avatar={
+                <Avatar
+                  name={group.title}
+                  hue={identityHue(group.id)}
+                  icon={
+                    group.icon === "alfred" ? (
+                      <ConciergeBell aria-hidden="true" />
+                    ) : group.icon === "builder" ? (
+                      <Hammer aria-hidden="true" />
+                    ) : undefined
+                  }
+                />
+              }
+              {...(group.questions > 0
+                ? { count: group.questions, countLabel: t.shell.agentQuestions(group.questions) }
+                : group.working
+                  ? { indicator: "activity" as const }
+                  : {})}
+              limit={agentZone.visible}
+              // « + » au survol ou au focus de l’entrée (D-693) ; Alfred ajoute « Trier », épinglé, dès qu’il a des
+              // conversations à trier.
+              actions={[
+                ...(group.onNew
+                  ? [
+                      {
+                        icon: <Plus size={14} aria-hidden="true" />,
+                        label: group.newLabel ?? t.shell.newConversation,
+                        onPress: group.onNew,
+                      },
+                    ]
+                  : []),
+                ...(group.id === ALFRED_AGENT && group.rows.length > 0 ? [orderAction] : []),
+              ]}
+            >
+              {group.rows.map((row) => conversationItem(row, agentZone))}
+            </Sidebar.Section>
+          ))
         : null}
     </Sidebar>
   );
