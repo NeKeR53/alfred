@@ -4,10 +4,13 @@
 //! Lignes JSON sur l'entrée :
 //! - `{"op": "prepare", "text": "…"}` : calcule la phrase d'avance, sans la dire (aucune réponse) ;
 //! - `{"op": "say", "id": 3, "text": "…"}` : dit la phrase, calculée d'avance si elle a été préparée ;
-//! - `{"op": "stop"}` : coupe la phrase en cours, oublie celles en attente et ce qui a été préparé.
+//! - `{"op": "stop"}` : coupe la phrase en cours, oublie celles en attente et ce qui a été préparé ;
+//! - `{"op": "route", "also": "BlackHole 2ch"}` : les phrases suivantes sont jouées aussi sur cette sortie (le micro
+//!   de réunion, AP-13), en plus de la sortie par défaut ; `"also": null` revient à la seule sortie par défaut.
 //!
 //! Chaque « say » reçoit une ligne : `{"id": 3, "ok": true}`, `{"id": 3, "interrupted": true}` ou
-//! `{"id": 3, "error": "…"}`. `{"ready": true}` (ou `{"ready": false, "error": "…"}`) annonce que le modèle est chargé
+//! `{"id": 3, "error": "…"}`. Une seconde sortie qui ne s'ouvre pas ou se perd rend l'erreur de la phrase : la voix
+//! n'est pas entrée dans la réunion. `{"ready": true}` (ou `{"ready": false, "error": "…"}`) annonce que le modèle est chargé
 //! et préchauffé. La fin de l'entrée (Alfred arrêté) termine le processus.
 //!
 //! Un fil calcule les phrases dans l'ordre, un autre les dit dans l'ordre : la suivante se calcule pendant que la
@@ -38,6 +41,7 @@ enum Command {
     Prepare { text: String },
     Say { id: u64, text: String },
     Stop,
+    Route { also: Option<String> },
 }
 
 enum Chunk {
@@ -76,6 +80,12 @@ pub(super) trait Player {
     /// Attend que tout soit joué, au plus `timeout`.
     fn drained(&self, timeout: Duration) -> bool;
     fn clear(&mut self);
+    /// Sortie à ajouter à la sortie par défaut pour les phrases suivantes (AP-13) ; `None` : la seule sortie par défaut.
+    fn route(&mut self, _also: Option<&str>) {}
+    /// Pourquoi la sortie ajoutée n'a pas joué la dernière phrase.
+    fn take_route_error(&mut self) -> Option<String> {
+        None
+    }
 }
 
 fn reply(message: Value) {
@@ -171,8 +181,10 @@ fn serve(
 ) {
     // Chaque « stop » ouvre une nouvelle époque : ce qui appartient à une époque passée n'est pas dit.
     let epoch = Arc::new(AtomicU64::new(0));
+    // Sortie ajoutée (AP-13) : chaque phrase part avec la route en vigueur quand elle est demandée.
+    let mut route: Option<String> = None;
     let (to_generate, generating) = mpsc::channel::<Arc<Sentence>>();
-    let (to_say, saying) = mpsc::channel::<(u64, u64, Arc<Sentence>)>();
+    let (to_say, saying) = mpsc::channel::<(u64, u64, Arc<Sentence>, Option<String>)>();
     let generator = std::thread::spawn(move || {
         for sentence in generating {
             let result = if sentence.cancelled.load(Ordering::SeqCst) { Ok(()) } else { synthesis.speak(&sentence) };
@@ -184,9 +196,15 @@ fn serve(
     });
     let current = Arc::clone(&epoch);
     let speaker = std::thread::spawn(move || {
-        for (id, said_in, sentence) in saying {
+        for (id, said_in, sentence, also) in saying {
             let cut = || current.load(Ordering::SeqCst) != said_in;
-            reply(match say(&sentence, player.as_mut(), whole, &cut) {
+            player.route(also.as_deref());
+            let said = say(&sentence, player.as_mut(), whole, &cut);
+            let said = match (said, player.take_route_error()) {
+                (Ok(_), Some(error)) => Err(error),
+                (said, _) => said,
+            };
+            reply(match said {
                 Ok(true) => json!({ "id": id, "ok": true }),
                 Ok(false) => json!({ "id": id, "interrupted": true }),
                 Err(error) => json!({ "id": id, "error": error.replace('\n', " ") }),
@@ -216,7 +234,10 @@ fn serve(
                 });
                 live.retain(|sentence| Arc::strong_count(sentence) > 1);
                 live.push_back(Arc::clone(&sentence));
-                let _ = to_say.send((id, epoch.load(Ordering::SeqCst), sentence));
+                let _ = to_say.send((id, epoch.load(Ordering::SeqCst), sentence, route.clone()));
+            }
+            Command::Route { also } => {
+                route = also.map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
             }
             Command::Stop => {
                 epoch.fetch_add(1, Ordering::SeqCst);
@@ -295,10 +316,14 @@ struct Queue {
     lost: AtomicBool,
 }
 
-/// La sortie par défaut du système, ouverte à la première phrase.
+/// La sortie par défaut du système, ouverte à la première phrase ; et la sortie ajoutée (micro de réunion, AP-13).
 #[derive(Default)]
 pub(super) struct Speakers {
     output: Option<Output>,
+    /// Nom de la sortie ajoutée, et la sortie une fois ouverte.
+    also: Option<(String, Option<Output>)>,
+    /// La sortie ajoutée n'a pas joué : pourquoi.
+    also_error: Option<String>,
 }
 
 struct Output {
@@ -312,30 +337,73 @@ impl Speakers {
     fn output(&mut self) -> Result<&mut Output, String> {
         if self.output.as_ref().is_none_or(|output| output.queue.lost.load(Ordering::SeqCst)) {
             self.output = None;
-            self.output = Some(Output::open()?);
+            self.output = Some(Output::open(None)?);
         }
         self.output.as_mut().ok_or_else(|| crate::i18n::fr("aucun haut-parleur").into())
+    }
+
+    /// La sortie ajoutée, ouverte au besoin ; une panne est gardée pour la phrase, sans arrêter la sortie par défaut.
+    fn also_output(&mut self) -> Option<&mut Output> {
+        if self.also_error.is_some() {
+            return None;
+        }
+        let (name, output) = self.also.as_mut()?;
+        if output.as_ref().is_some_and(|output| output.queue.lost.load(Ordering::SeqCst)) {
+            *output = None;
+            self.also_error = Some(crate::i18n::fr(format!("la sortie « {name} » s'est arrêtée")));
+            return None;
+        }
+        if output.is_none() {
+            match Output::open(Some(name.as_str())) {
+                Ok(opened) => *output = Some(opened),
+                Err(error) => {
+                    self.also_error = Some(error);
+                    return None;
+                }
+            }
+        }
+        output.as_mut()
+    }
+}
+
+fn push(output: &mut Output, samples: &[f32]) {
+    let mut converted = Vec::new();
+    output.upsampler.process(samples, &mut converted);
+    if let Ok(mut queue) = output.queue.samples.lock() {
+        queue.extend(converted);
+    }
+}
+
+fn finish_output(output: &mut Output) {
+    let mut rest = Vec::new();
+    output.upsampler.finish(&mut rest);
+    if let Ok(mut queue) = output.queue.samples.lock() {
+        queue.extend(rest);
+    }
+}
+
+fn clear_output(output: &mut Output) {
+    output.upsampler.reset();
+    if let Ok(mut queue) = output.queue.samples.lock() {
+        queue.clear();
     }
 }
 
 impl Player for Speakers {
     fn feed(&mut self, samples: &[f32]) -> Result<(), String> {
-        let output = self.output()?;
-        let mut converted = Vec::new();
-        output.upsampler.process(samples, &mut converted);
-        if let Ok(mut queue) = output.queue.samples.lock() {
-            queue.extend(converted);
+        push(self.output()?, samples);
+        if let Some(also) = self.also_output() {
+            push(also, samples);
         }
         Ok(())
     }
 
     fn finish(&mut self) {
         if let Some(output) = &mut self.output {
-            let mut rest = Vec::new();
-            output.upsampler.finish(&mut rest);
-            if let Ok(mut queue) = output.queue.samples.lock() {
-                queue.extend(rest);
-            }
+            finish_output(output);
+        }
+        if let Some((_, Some(output))) = &mut self.also {
+            finish_output(output);
         }
     }
 
@@ -350,21 +418,36 @@ impl Player for Speakers {
 
     fn clear(&mut self) {
         if let Some(output) = &mut self.output {
-            output.upsampler.reset();
-            if let Ok(mut queue) = output.queue.samples.lock() {
-                queue.clear();
-            }
+            clear_output(output);
         }
+        if let Some((_, Some(output))) = &mut self.also {
+            clear_output(output);
+        }
+    }
+
+    fn route(&mut self, also: Option<&str>) {
+        self.also_error = None;
+        match also {
+            None => self.also = None,
+            Some(name) if self.also.as_ref().is_some_and(|(current, _)| current == name) => {}
+            Some(name) => self.also = Some((name.to_string(), None)),
+        }
+    }
+
+    fn take_route_error(&mut self) -> Option<String> {
+        self.also_error.take()
     }
 }
 
 impl Output {
-    fn open() -> Result<Self, String> {
+    /// Ouvre la sortie par défaut (`None`) ou celle de ce nom.
+    fn open(device: Option<&str>) -> Result<Self, String> {
+        let device = device.map(str::to_string);
         let queue = Arc::new(Queue::default());
         let (stop, stopped) = mpsc::channel::<()>();
         let (ready, opened) = mpsc::sync_channel(1);
         let shared = Arc::clone(&queue);
-        std::thread::spawn(move || match open_stream(shared) {
+        std::thread::spawn(move || match open_stream(shared, device.as_deref()) {
             Ok((stream, rate)) => {
                 let _ = ready.send(Ok(rate));
                 let _ = stopped.recv();
@@ -381,10 +464,14 @@ impl Output {
 
 /// Ouvre la sortie à son taux natif : la voix y est convertie ici, avec soin ; la conversion au vol du système laisse
 /// des aigus parasites, un grésillement.
-fn open_stream(queue: Arc<Queue>) -> Result<(cpal::Stream, u32), String> {
+fn open_stream(queue: Arc<Queue>, name: Option<&str>) -> Result<(cpal::Stream, u32), String> {
     use cpal::SampleFormat;
     let failed = |error: cpal::Error| format!("haut-parleur indisponible : {error}");
-    let device = cpal::default_host().default_output_device().ok_or(crate::i18n::fr("aucun haut-parleur"))?;
+    let device = match name {
+        None => cpal::default_host().default_output_device().ok_or(crate::i18n::fr("aucun haut-parleur"))?,
+        Some(name) => super::meeting_mic::output_device(name)
+            .ok_or_else(|| crate::i18n::fr(format!("la sortie « {name} » est introuvable")))?,
+    };
     let supported = device.default_output_config().map_err(failed)?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
@@ -501,6 +588,46 @@ mod tests {
         use cpal::ErrorKind::*;
         assert!([Xrun, DeviceChanged, RealtimeDenied].into_iter().all(|kind| !closes_output(kind)));
         assert!([DeviceNotAvailable, StreamInvalidated, BackendError].into_iter().all(closes_output));
+    }
+
+    /// AP-13 : la sortie ajoutée suit `route` ; une sortie ajoutée en panne rend l'erreur de la phrase.
+    #[test]
+    fn a_route_adds_an_output_and_its_failure_fails_the_sentence() {
+        #[derive(Default)]
+        struct Routed {
+            routes: Arc<Mutex<Vec<Option<String>>>>,
+            failing: bool,
+            pending: Option<String>,
+        }
+        impl Player for Routed {
+            fn feed(&mut self, _: &[f32]) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(&mut self) {}
+            fn drained(&self, _: Duration) -> bool {
+                true
+            }
+            fn clear(&mut self) {}
+            fn route(&mut self, also: Option<&str>) {
+                self.routes.lock().unwrap().push(also.map(str::to_string));
+                self.pending = also.filter(|_| self.failing).map(|name| format!("la sortie « {name} » est introuvable"));
+            }
+            fn take_route_error(&mut self) -> Option<String> {
+                self.pending.take()
+            }
+        }
+        let input = "{\"op\":\"say\",\"id\":1,\"text\":\"un\"}\n{\"op\":\"route\",\"also\":\"BlackHole 2ch\"}\n\
+                     {\"op\":\"say\",\"id\":2,\"text\":\"deux\"}\n{\"op\":\"route\",\"also\":null}\n{\"op\":\"say\",\"id\":3,\"text\":\"trois\"}\n";
+        let replies = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&replies);
+        let routes = Arc::new(Mutex::new(Vec::new()));
+        let player = Box::new(Routed { routes: Arc::clone(&routes), failing: true, pending: None });
+        serve(input.as_bytes(), Box::new(Fake), player, false, Arc::new(move |value| seen.lock().unwrap().push(value)));
+        assert_eq!(*routes.lock().unwrap(), [None, Some("BlackHole 2ch".to_string()), None]);
+        assert_eq!(
+            *replies.lock().unwrap(),
+            [json!({"id":1,"ok":true}), json!({"id":2,"error":"la sortie « BlackHole 2ch » est introuvable"}), json!({"id":3,"ok":true})]
+        );
     }
 
     #[test]

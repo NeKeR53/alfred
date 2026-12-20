@@ -33,6 +33,16 @@ export const pill = {
     end: "Terminar",
     stopVoice: "Detener la voz",
   },
+  meeting: {
+    context: "Pregunta en la reunión",
+    answerLabel: "Respuesta preparada",
+    searching: "Buscando…",
+    say: "Decir",
+    cancel: "Cancelar",
+    speaking: "Alfred está hablando en la reunión…",
+    done: "Dicho en la reunión.",
+    failed: "Alfred no tiene nada que proponer.",
+  },
   activities: {
     stop: "Detener",
     open: "Abrir",
@@ -46,6 +56,11 @@ export const pill = {
       "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Doble pulsación: hable sin parar. Esc cierra.",
     notTaken: "El atajo no está activo",
     notRead: "No se ha podido leer el atajo",
+    meetingShortcut: "Responder en la reunión",
+    meetingShortcutDescription:
+      "Durante una reunión grabada por Alfred: detecta la pregunta hecha y prepara una respuesta corta. «Decir» la hace oír en la reunión, con su voz y en su nombre. Una segunda pulsación o Esc cancela.",
+    meetingNotTaken: "El atajo «Responder en la reunión» no está activo",
+    meetingNotRead: "No se ha podido leer el atajo «Responder en la reunión»",
     showActivities: "Mostrar lo que Alfred hace en segundo plano",
     showActivitiesDescription:
       "Escuchar una reunión, leer, esperar: la burbuja se queda en la parte inferior de la pantalla mientras dura. Esc la oculta hasta la próxima actividad.",

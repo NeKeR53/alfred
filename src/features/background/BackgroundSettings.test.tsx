@@ -23,10 +23,12 @@ const LOGIN = "Ouvrir Alfred à l’ouverture de session";
 
 const PILL = /Changer le raccourci : Raccourci de la pastille/;
 const ACTIVITIES = "Montrer ce qu’Alfred fait en arrière-plan";
+const MEETING = /Changer le raccourci : Répondre en réunion/;
 
 let settings: BackgroundSettings;
 let calls: { command: string; args: unknown }[];
 let pill: ShortcutStatus;
+let meeting: ShortcutStatus;
 let showActivities: boolean | Error;
 let live: LiveSettings | Error;
 
@@ -46,6 +48,11 @@ function liveCommand(command: string, args: unknown): LiveSettings | undefined {
 
 /** Le raccourci de la pastille, tel que le cœur le garde ; `undefined` pour une autre commande. */
 function pillCommand(command: string, args: unknown): ShortcutStatus | undefined {
+  if (command === "pill.meetingShortcut.get") return meeting;
+  if (command === "pill.meetingShortcut.set") {
+    meeting = { ...meeting, shortcut: (args as { shortcut: string }).shortcut };
+    return meeting;
+  }
   if (command === "pill.shortcut.get") return pill;
   if (command === "pill.shortcut.set") {
     pill = { ...pill, shortcut: (args as { shortcut: string }).shortcut };
@@ -72,6 +79,7 @@ beforeEach(() => {
   calls = [];
   settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
   pill = { shortcut: "Alt+Space", default: "Alt+Space", active: true, error: null };
+  meeting = { shortcut: "Alt+Shift+Space", default: "Alt+Shift+Space", active: true, error: null };
   showActivities = true;
   live = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
@@ -337,4 +345,36 @@ it("montre la conversation à la voix tout de suite quand le cœur ne répond ja
   expect(screen.getByRole("button", { name: SILENCE })).toBeDisabled();
   expect(screen.getByRole("button", { name: IDLE })).toBeDisabled();
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+it("règle le raccourci « Répondre en réunion » à part, sans prendre celui de la pastille (AP-13)", async () => {
+  const user = userEvent.setup();
+  pill = { ...pill, shortcut: "Mod+Shift+K" };
+  renderSections(useBackgroundSections);
+  const button = await screen.findByRole("button", { name: MEETING });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText(/Un second appui ou Échap annule/)).toBeInTheDocument();
+  await user.click(button);
+  // Le raccourci de la pastille est refusé en la nommant ; la saisie continue.
+  await user.keyboard("{Meta>}{Shift>}k{/Shift}{/Meta}");
+  expect(await screen.findByText(/Déjà pris par « Raccourci de la pastille »/)).toBeInTheDocument();
+  expect(calls.some((call) => call.command === "pill.meetingShortcut.set")).toBe(false);
+  await user.keyboard("{Meta>}{Shift>}j{/Shift}{/Meta}");
+  await waitFor(() =>
+    expect(calls.filter((call) => call.command === "pill.meetingShortcut.set").map((call) => call.args)).toEqual([
+      { shortcut: "Mod+Shift+J" },
+    ]),
+  );
+  expect(calls.some((call) => call.command === "pill.shortcut.set")).toBe(false);
+});
+
+it("dit pourquoi le raccourci « Répondre en réunion » n’est pas actif, et le laisse réglable", async () => {
+  meeting = {
+    ...meeting,
+    active: false,
+    error: "Le raccourci Alt+Shift+Space n’a pas pu être pris : une autre app l’utilise peut-être.",
+  };
+  renderSections(useBackgroundSections);
+  expect(await screen.findByText("Le raccourci « Répondre en réunion » n’est pas actif")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: MEETING })).toBeEnabled();
 });

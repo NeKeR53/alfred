@@ -51,9 +51,22 @@ export type PillPhase =
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
   | { kind: "live"; stage: LiveStage; text?: string }
+  /** Répondre en réunion (AP-13) : recherche, carte question et réponse, voix, fait ou panne. */
+  | {
+      kind: "meeting";
+      stage: MeetingStage;
+      question?: string;
+      /** La réponse telle qu’elle sera dite, annonce « Ici Alfred. » comprise. */
+      answer?: string;
+      /** Refus ou panne : la carte reste, le texte toujours lisible. */
+      message?: string;
+      conversation?: string;
+    }
   | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number } };
 
 export type LiveStage = "listening" | "thinking" | "speaking";
+
+export type MeetingStage = "searching" | "ready" | "speaking" | "done" | "failed";
 
 export interface PillView {
   phase: PillPhase;
@@ -106,6 +119,15 @@ export interface ShortcutStatus {
 
 export const readShortcut = () => invoke<ShortcutStatus>("pill.shortcut.get");
 export const saveShortcut = (shortcut: string) => invoke<ShortcutStatus>("pill.shortcut.set", { shortcut });
+/** Raccourci « Répondre en réunion » (AP-13). */
+export const readMeetingShortcut = () => invoke<ShortcutStatus>("pill.meetingShortcut.get");
+export const saveMeetingShortcut = (shortcut: string) =>
+  invoke<ShortcutStatus>("pill.meetingShortcut.set", { shortcut });
+
+/** Répondre en réunion (AP-13, `src-tauri/src/pill/meeting.rs`). */
+export const startMeetingReply = () => invoke<{ active: boolean }>("pill.meeting.start");
+export const sayMeetingReply = () => invoke<{ active: boolean; sent: boolean }>("pill.meeting.say");
+export const cancelMeetingReply = () => invoke<{ active: boolean; stopped: boolean }>("pill.meeting.cancel");
 
 /** Réglages de la conversation vocale continue (AP-12, `src-tauri/src/pill/live.rs`). */
 export interface LiveSettings {

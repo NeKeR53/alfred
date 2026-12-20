@@ -33,6 +33,16 @@ export const pill = {
     end: "End",
     stopVoice: "Stop the voice",
   },
+  meeting: {
+    context: "Meeting question",
+    answerLabel: "Prepared answer",
+    searching: "Searching…",
+    say: "Say it",
+    cancel: "Cancel",
+    speaking: "Alfred is speaking in the meeting…",
+    done: "Said in the meeting.",
+    failed: "Alfred has nothing to suggest.",
+  },
   activities: {
     stop: "Stop",
     open: "Open",
@@ -46,6 +56,11 @@ export const pill = {
       "Hold: dictate, then release to send. Short press: type. Double press: talk continuously. Esc closes.",
     notTaken: "The shortcut is not active",
     notRead: "The shortcut could not be read",
+    meetingShortcut: "Answer in a meeting",
+    meetingShortcutDescription:
+      "During a meeting recorded by Alfred: he finds the question asked and prepares a short answer. “Say it” plays it in the meeting, in his voice and in his own name. A second press or Esc cancels.",
+    meetingNotTaken: "The “Answer in a meeting” shortcut is not active",
+    meetingNotRead: "The “Answer in a meeting” shortcut could not be read",
     showActivities: "Show what Alfred is doing in the background",
     showActivitiesDescription:
       "Listening to a meeting, reading, waiting: the bubble stays at the bottom of the screen while it lasts. Esc hides it until the next activity.",

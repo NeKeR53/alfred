@@ -16,11 +16,14 @@
 //!   doublée dans la pastille quand aucune fenêtre d’Alfred n’a le focus ; répondre d’un côté ferme l’autre.
 //! - **Conversation vocale continue** (AP-12, `live.rs`) : double appui sur le raccourci ; on parle, Alfred répond à
 //!   voix haute, la pastille réécoute.
+//! - **Répondre en réunion** (AP-13, `meeting.rs`) : un second raccourci ; Alfred repère la question posée en réunion,
+//!   prépare une réponse courte, et la dit en son nom dans la réunion sur « Dire ».
 //! - L’état vit ici ; les fenêtres (`windows.rs`) l’affichent (`pill.state`, événement `pill:state`) et ne s’ouvrent
 //!   que si quelque chose est à montrer.
 
 pub mod activities;
 pub mod live;
+pub mod meeting;
 pub mod questions;
 pub mod shortcut;
 pub mod windows;
@@ -92,6 +95,11 @@ pub enum Phase {
         stage: live::Stage,
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+    },
+    /// Répondre en réunion (AP-13) : recherche, carte question et réponse, voix, fait ou panne.
+    Meeting {
+        #[serde(flatten)]
+        view: meeting::View,
     },
     /// Accord donné ; `undo` tant que l’action peut encore être retenue.
     Confirmed {
@@ -582,6 +590,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
         ),
         Err(_) => (None, None),
     };
+    let stored_meeting = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, shortcut::MEETING_SETTING).ok().flatten());
     if let Some(kept) = stored_questions.and_then(|value| serde_json::from_value::<Vec<Question>>(value).ok()) {
         let mut pill = pill();
         pill.queue = kept;
@@ -589,6 +598,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
         pill.card_hidden = true;
     }
     shortcut::apply(app, &shortcut::stored(stored_shortcut.as_ref()));
+    shortcut::apply_to(shortcut::Slot::Meeting, app, &shortcut::stored_for(shortcut::Slot::Meeting, stored_meeting.as_ref()));
     activities::install(state);
 }
 
@@ -596,6 +606,14 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
 pub fn on_shortcut(pressed: bool) {
     let Some(state) = shared() else { return };
     let gesture = shortcut::gesture(pressed, std::time::Instant::now());
+    // Pendant « Répondre en réunion » (AP-13), un appui sur le raccourci de la pastille l’annule d’abord.
+    if meeting::active() {
+        if matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap) {
+            shortcut::swallow_release();
+            meeting::stop();
+        }
+        return;
+    }
     // Pendant la conversation vocale, un appui la finit (AP-12) ; son relâchement ne fait rien.
     if live::active() {
         if matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap) {
@@ -725,6 +743,60 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
             publish(state, false);
         }
     }
+}
+
+/// Raccourci « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
+pub fn on_meeting_shortcut() {
+    if let Some(state) = shared() {
+        meeting::toggle(&state);
+    }
+}
+
+/// Échap pris pour tout le système (AP-12, AP-13) : la conversation vocale ou la réponse en réunion s’arrête.
+pub fn on_escape() {
+    live::stop();
+    meeting::stop();
+}
+
+/// La pastille montre l’étape de « Répondre en réunion ».
+fn meeting_show(state: &AppState, view: meeting::View) {
+    {
+        let mut pill = pill();
+        if !matches!(pill.phase, Phase::Meeting { .. }) {
+            pill.generation += 1;
+            pill.dismissed = None;
+            pill.card_hidden = false;
+            pill.preview = None;
+        }
+        pill.phase = Phase::Meeting { view };
+    }
+    publish(state, false);
+}
+
+/// Le parcours est fini : la pastille se ferme, ou garde la panne affichée (« Ouvrir », « Fermer »).
+fn meeting_ended(state: &AppState, end: meeting::End) {
+    {
+        let mut pill = pill();
+        if !matches!(pill.phase, Phase::Meeting { .. }) {
+            return;
+        }
+        if !matches!(end, meeting::End::Failed(_)) {
+            pill.phase = Phase::Closed;
+        }
+    }
+    publish(state, false);
+}
+
+/// Ferme une carte de « Répondre en réunion » restée affichée.
+fn meeting_close(state: &AppState) {
+    {
+        let mut pill = pill();
+        if !matches!(pill.phase, Phase::Meeting { .. }) {
+            return;
+        }
+        pill.phase = Phase::Closed;
+    }
+    publish(state, false);
 }
 
 /// « Parler en continu » (menu de l’icône, AP-12) : la conversation vocale commence.
@@ -1063,6 +1135,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if command.starts_with("pill.live.") {
         return Some(live::command(state, command, args).await);
     }
+    if command.starts_with("pill.meeting.") && !command.starts_with("pill.meetingShortcut.") {
+        return Some(meeting::command(state, command, args).await);
+    }
     Some(command_result(state, command, args).await)
 }
 
@@ -1090,6 +1165,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.dismiss" => {
             // Échap ou « Fermer » pendant la conversation vocale la finit (AP-12).
             if live::stop() {
+                crate::voice::reply::stop().await;
+                return Ok(view_value());
+            }
+            // … et « Répondre en réunion » (AP-13), voix comprise.
+            if meeting::stop() {
                 crate::voice::reply::stop().await;
                 return Ok(view_value());
             }
@@ -1168,19 +1248,26 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             Effect::Open { conversation }
         }
         "pill.shortcut.get" => return Ok(shortcut::status()),
-        "pill.shortcut.set" => {
+        "pill.meetingShortcut.get" => return Ok(shortcut::status_of(shortcut::Slot::Meeting)),
+        "pill.shortcut.set" | "pill.meetingShortcut.set" => {
+            let slot = if command == "pill.shortcut.set" { shortcut::Slot::Pill } else { shortcut::Slot::Meeting };
             let wanted: String = arg(args, "shortcut")?;
             let wanted = if wanted.trim().is_empty() { String::new() } else { shortcut::normalize(&wanted)? };
+            if shortcut::taken_by_other(slot, &wanted) {
+                return Err(AppError::new(format!(
+                    "Le raccourci {wanted} sert déjà à l’autre geste de la pastille : choisissez-en un autre."
+                )));
+            }
             crate::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-                crate::app_db::set_setting(&db, shortcut::SETTING, &json!(wanted))?;
+                crate::app_db::set_setting(&db, slot.setting(), &json!(wanted))?;
                 Ok(())
             })?;
             match APP.get() {
-                Some(app) => shortcut::apply(app, &wanted),
-                None => shortcut::remember(&wanted),
+                Some(app) => shortcut::apply_to(slot, app, &wanted),
+                None => shortcut::remember_for(slot, &wanted),
             }
-            return Ok(shortcut::status());
+            return Ok(shortcut::status_of(slot));
         }
         command => return Err(AppError::new(format!("Commande inconnue : {command}"))),
     };

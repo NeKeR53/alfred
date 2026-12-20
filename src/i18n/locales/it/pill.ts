@@ -33,6 +33,16 @@ export const pill = {
     end: "Termina",
     stopVoice: "Ferma la voce",
   },
+  meeting: {
+    context: "Domanda in riunione",
+    answerLabel: "Risposta preparata",
+    searching: "Sto cercando…",
+    say: "Di’",
+    cancel: "Annulla",
+    speaking: "Alfred sta parlando nella riunione…",
+    done: "Detto nella riunione.",
+    failed: "Alfred non ha nulla da proporre.",
+  },
   activities: {
     stop: "Ferma",
     open: "Apri",
@@ -46,6 +56,11 @@ export const pill = {
       "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Doppia pressione: parli di continuo. Esc chiude.",
     notTaken: "La scorciatoia non è attiva",
     notRead: "Impossibile leggere la scorciatoia",
+    meetingShortcut: "Rispondi in riunione",
+    meetingShortcutDescription:
+      "Durante una riunione registrata da Alfred: individua la domanda posta e prepara una risposta breve. «Di’» la fa sentire nella riunione, con la sua voce e a suo nome. Una seconda pressione o Esc annulla.",
+    meetingNotTaken: "La scorciatoia «Rispondi in riunione» non è attiva",
+    meetingNotRead: "Non è stato possibile leggere la scorciatoia «Rispondi in riunione»",
     showActivities: "Mostra cosa fa Alfred in background",
     showActivitiesDescription:
       "Ascoltare una riunione, leggere, attendere: la bolla resta in fondo allo schermo finché dura. Esc la nasconde fino alla prossima attività.",

@@ -68,7 +68,7 @@ fn take(conversation: &str, since: i64) -> Option<String> {
 }
 
 /// Un mot qui ne se dit pas : lien ou chemin.
-fn unspeakable_word(word: &str) -> bool {
+pub(crate) fn unspeakable_word(word: &str) -> bool {
     let word = word.trim_matches(|c: char| matches!(c, '(' | ')' | '«' | '»' | '"' | ',' | ';' | '.' | '!' | '?' | ':'));
     let lower = word.to_lowercase();
     lower.starts_with("http://")
@@ -83,7 +83,7 @@ fn unspeakable_word(word: &str) -> bool {
 }
 
 /// Nombre de phrases : une fin de phrase suivie d’un blanc puis d’une majuscule en ouvre une autre.
-fn sentences(text: &str) -> usize {
+pub(crate) fn sentences(text: &str) -> usize {
     let chars: Vec<char> = text.trim().chars().collect();
     let mut count = 1;
     for (index, c) in chars.iter().enumerate() {

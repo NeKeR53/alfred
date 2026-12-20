@@ -8,6 +8,7 @@ import { Button, Modal } from "socle-ui";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
+import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
@@ -249,6 +250,8 @@ function bind() {
       action: { label: text.relaunch, run: () => void relaunch() },
     });
   });
+  // Micro de réunion en panne (AP-13) : la réunion n’entend plus l’utilisateur ; dit une fois, par la fenêtre principale.
+  if (!pageWindowReference() && !isAgentsWindow()) watchMeetingMic();
   // Notification venue du code d’un module hors page (`alfred.notify` en Python, script) : comme `shell.notify`.
   onNativeEvent("module:notify", (payload) => {
     const message = payload as {

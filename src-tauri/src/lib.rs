@@ -323,9 +323,12 @@ pub fn run() {
                     let pressed = event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed;
                     if pill::shortcut::is_ours(shortcut) {
                         pill::on_shortcut(pressed);
+                    } else if pressed && pill::shortcut::is_slot(pill::shortcut::Slot::Meeting, shortcut) {
+                        // « Répondre en réunion » (AP-13) : un appui lance, un second annule.
+                        pill::on_meeting_shortcut();
                     } else if pressed && pill::shortcut::is_escape(shortcut) {
-                        // Échap pendant la conversation vocale continue (AP-12).
-                        pill::live::stop();
+                        // Échap pendant la conversation vocale continue (AP-12) ou la réponse en réunion (AP-13).
+                        pill::on_escape();
                     }
                 })
                 .build(),
@@ -406,6 +409,8 @@ pub fn run() {
             agents::watches::start(state.clone());
             ai_providers::start(state.clone());
             meetings::start(state.clone());
+            // Micro de réunion (AP-13) : le pont du vrai micro vers le micro virtuel, si l’interrupteur est allumé.
+            voice::meeting_mic::install(&state);
             module_semantic::start(state.clone());
             memory::start(state.clone());
             file_text::start(state.clone());

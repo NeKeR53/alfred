@@ -12,6 +12,32 @@ export const voice: typeof reference = {
     "2000": "2 Sekunden",
     "3000": "3 Sekunden",
   },
+  meetingMic: {
+    title: "Besprechungsmikrofon",
+    description:
+      "Damit Alfred in einer Besprechung antwortet (Teams, Meet, Zoom): Wählen Sie das virtuelle Mikrofon als Mikrofon in der Besprechungs-App. Alfred sendet Ihr Mikrofon ständig hinein, und seine Stimme, wenn er antwortet.",
+    device: "Virtuelles Mikrofon",
+    none: "Keines",
+    unknown: "Suche…",
+    enable: "Mein Mikrofon ins Besprechungsmikrofon senden",
+    enableDescription: "Ihr Mikrofon geht ohne Unterbrechung ins virtuelle Mikrofon, auch während Alfred spricht.",
+    notRead: "Das Besprechungsmikrofon konnte nicht gelesen werden",
+    missingTitle: "Installieren Sie ein virtuelles Mikrofon",
+    installMac:
+      "Installieren Sie BlackHole 2ch (kostenlos, existential.audio/blackhole, oder „brew install blackhole-2ch“). Alfred findet es von selbst in wenigen Sekunden.",
+    installWindows:
+      "Installieren Sie VB-Cable (kostenlos, vb-audio.com/Cable) und starten Sie den Computer neu. Alfred findet es von selbst in wenigen Sekunden.",
+    installOther: "Installieren Sie ein virtuelles Mikrofon: BlackHole unter macOS, VB-Cable unter Windows.",
+    found: (device: string) =>
+      `„${device}“ ist installiert. Schalten Sie den Schalter ein und wählen Sie es in der Besprechungs-App als Mikrofon.`,
+    activeTitle: "Bereit für die Besprechung",
+    active: (input: string, device: string) =>
+      `„${input}“ geht in „${device}“. Wählen Sie in der Besprechungs-App „${device}“ als Mikrofon.`,
+    lostTitle: "Die Besprechung hört Sie nicht mehr",
+    lostHelp:
+      "Alfred versucht es alle 3 Sekunden erneut. Wählen Sie bis dahin Ihr echtes Mikrofon in der Besprechungs-App.",
+    back: "Die Besprechung hört Sie wieder",
+  },
   sections: {
     voice: "Stimme",
     dictation: "Diktat",

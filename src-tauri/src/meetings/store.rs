@@ -153,6 +153,20 @@ pub fn add_segment(db: &Connection, meeting: &str, start_ms: u64, end_ms: u64, t
     Ok(idx)
 }
 
+/// Ajoute la réponse dite par Alfred en réunion (AP-13), au nom de son locuteur réservé ; le crée au besoin, son temps
+/// de parole grandit à chaque réponse. Rend le numéro du passage.
+pub fn add_alfred_segment(db: &Connection, meeting: &str, start_ms: u64, end_ms: u64, text: &str) -> AppResult<i64> {
+    let idx = add_segment(db, meeting, start_ms, end_ms, text)?;
+    let alfred = super::alfred::ALFRED_SPEAKER;
+    db.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, alfred])?;
+    db.execute(
+        "INSERT INTO meeting_speakers (meeting, speaker, name, voice, embedding, speech_ms) VALUES (?1, ?2, ?3, NULL, NULL, ?4)
+         ON CONFLICT (meeting, speaker) DO UPDATE SET speech_ms = speech_ms + excluded.speech_ms",
+        params![meeting, alfred, super::alfred::ALFRED_NAME, end_ms.saturating_sub(start_ms) as i64],
+    )?;
+    Ok(idx)
+}
+
 pub fn segments(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(
         "SELECT idx, start_ms, end_ms, text, speaker FROM meeting_segments WHERE meeting = ?1 ORDER BY idx",
@@ -168,9 +182,12 @@ pub fn segments(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
     Ok(rows)
 }
 
-/// Bornes des segments, pour leur attribuer un locuteur.
+/// Bornes des segments, pour leur attribuer un locuteur. Les passages d’Alfred (AP-13) n’en font pas partie : ils
+/// gardent son nom.
 pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, u64, u64)>> {
-    let mut statement = db.prepare("SELECT idx, start_ms, end_ms FROM meeting_segments WHERE meeting = ?1 ORDER BY idx")?;
+    let mut statement = db.prepare(
+        "SELECT idx, start_ms, end_ms FROM meeting_segments WHERE meeting = ?1 AND (speaker IS NULL OR speaker >= 0) ORDER BY idx",
+    )?;
     let rows = statement
         .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u64, row.get::<_, i64>(2)? as u64)))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -222,7 +239,8 @@ pub struct Speaker {
 /// `finished` : la séparation est complète ; pendant l’enregistrement, les passes en direct laissent `diarized` à 0.
 pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker], assignments: &[(i64, Option<i64>)], finished: bool) -> AppResult<()> {
     let tx = db.transaction()?;
-    tx.execute("DELETE FROM meeting_speakers WHERE meeting = ?1", params![meeting])?;
+    // Le locuteur réservé d’Alfred (AP-13) reste : la séparation ne le connaît pas.
+    tx.execute("DELETE FROM meeting_speakers WHERE meeting = ?1 AND speaker >= 0", params![meeting])?;
     for speaker in speakers {
         tx.execute(
             "INSERT INTO meeting_speakers (meeting, speaker, name, voice, embedding, speech_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -230,7 +248,10 @@ pub fn replace_speakers(db: &mut Connection, meeting: &str, speakers: &[Speaker]
         )?;
     }
     for (idx, speaker) in assignments {
-        tx.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, speaker])?;
+        tx.execute(
+            "UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2 AND (speaker IS NULL OR speaker >= 0)",
+            params![meeting, idx, speaker],
+        )?;
     }
     if finished {
         tx.execute("UPDATE meetings SET diarized = 1 WHERE id = ?1", params![meeting])?;
@@ -264,7 +285,7 @@ pub type SpeakerName = (String, Option<String>);
 
 /// Les locuteurs nommés d’une réunion : `(numéro, (nom, voix enregistrée))`.
 pub fn speaker_names(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, SpeakerName)>> {
-    let mut statement = db.prepare("SELECT speaker, name, voice FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL")?;
+    let mut statement = db.prepare("SELECT speaker, name, voice FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL AND speaker >= 0")?;
     let rows = statement
         .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, (row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -277,7 +298,7 @@ pub type NamedSpeaker = (String, Option<String>, Vec<f32>);
 /// Les locuteurs nommés d’une réunion, avec leur empreinte. Une nouvelle séparation, qui renumérote, s’en sert pour
 /// rendre chaque nom à sa voix.
 pub fn named_speakers(db: &Connection, meeting: &str) -> AppResult<Vec<NamedSpeaker>> {
-    let mut statement = db.prepare("SELECT name, voice, embedding FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL ORDER BY speaker")?;
+    let mut statement = db.prepare("SELECT name, voice, embedding FROM meeting_speakers WHERE meeting = ?1 AND name IS NOT NULL AND speaker >= 0 ORDER BY speaker")?;
     let rows = statement
         .query_map(params![meeting], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<Vec<u8>>>(2)?.map(|b| blob_to_embedding(&b)).unwrap_or_default()))

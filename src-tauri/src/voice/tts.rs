@@ -23,6 +23,12 @@ pub trait Speaker: Send + Sync {
     /// Phrase qui sera dite ensuite : un moteur lent la calcule d'avance, pendant que la
     /// précédente est dite. Sans effet par défaut.
     fn prepare(&self, _text: &str) {}
+
+    /// Joue aussi les phrases suivantes sur cette sortie (le micro de réunion, AP-13) ; `None` : la seule sortie par
+    /// défaut. Rend `false` si la voix ne sait pas choisir sa sortie (seule la voix d'Alfred, Qwen, le sait).
+    fn route(&self, _also: Option<&str>) -> bool {
+        false
+    }
 }
 
 /// La voix du système : `say` sur macOS, SAPI (PowerShell) sous Windows, `spd-say` ailleurs.
@@ -283,6 +289,7 @@ pub struct QwenSpeaker {
 }
 
 enum QwenCommand {
+    Route(Option<String>),
     Prepare(String),
     Say(String, tokio::sync::oneshot::Sender<Result<(), VoiceError>>),
     Stop,
@@ -351,6 +358,10 @@ impl Speaker for QwenSpeaker {
 
     fn prepare(&self, text: &str) {
         let _ = self.commands.send(QwenCommand::Prepare(text.to_string()));
+    }
+
+    fn route(&self, also: Option<&str>) -> bool {
+        self.commands.send(QwenCommand::Route(also.map(str::to_string))).is_ok()
     }
 }
 
@@ -460,8 +471,17 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
     let mut process: Option<QwenProcess> = None;
     let cpu_only = Arc::new(AtomicBool::new(false));
     let mut next_id = 0u64;
+    // Sortie ajoutée en vigueur (AP-13) : redite à un processus relancé, avant sa première phrase.
+    let mut route: Option<String> = None;
     while let Some(command) = commands.recv().await {
         let (message, done) = match command {
+            QwenCommand::Route(also) => {
+                route = also;
+                if process.is_none() {
+                    continue;
+                }
+                (serde_json::json!({ "op": "route", "also": route }), None)
+            }
             QwenCommand::Prepare(text) => {
                 (serde_json::json!({ "op": "prepare", "text": text }), None)
             }
@@ -488,7 +508,13 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
             }
             if process.is_none() {
                 match QwenProcess::start(&settings, &cpu_only) {
-                    Ok(started) => process = Some(started),
+                    Ok(mut started) => {
+                        if route.is_some() && started.send(serde_json::json!({ "op": "route", "also": route })).await.is_err() {
+                            failure = Some(VoiceError::Speech(qwen_message(crate::i18n::fr("le processus s'est arrêté"))));
+                            break;
+                        }
+                        process = Some(started)
+                    }
                     Err(error) => {
                         failure = Some(error);
                         break;

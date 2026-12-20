@@ -1110,6 +1110,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             list.push(crate::pill::questions::tool());
             // Phrase dite à voix haute quand l’utilisateur a parlé (AP-11).
             list.push(crate::voice::reply::tool());
+            // Réponse préparée pour une question posée en réunion (AP-13).
+            list.push(crate::pill::meeting::tool());
             // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
             list.extend(crate::pill::activities::tools());
         }
@@ -1646,6 +1648,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             crate::pill::ask(state, conversation, args)
         }
         "say" => crate::voice::reply::agent_tool(state, conversation, args),
+        "meeting_reply" => crate::pill::meeting::agent_tool(state, conversation, args),
         "activity_start" | "activity_update" | "activity_end" => {
             if crate::agents::delegation::runs_for_another(state, conversation) {
                 return Err(AppError::new("Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches."));

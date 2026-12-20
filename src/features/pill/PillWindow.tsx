@@ -23,12 +23,14 @@ import {
   answerAction,
   answerChoice,
   answerItem,
+  cancelMeetingReply,
   dismissPill,
   openConversation,
   type PillQuestion,
   type PillView,
   resizePill,
   SHOW_ACTION,
+  sayMeetingReply,
   showItem,
   silenceLive,
   stopLive,
@@ -43,6 +45,10 @@ const SILENCE = "silence";
 const END_LIVE = "endLive";
 /** « Arrêter la voix » pendant la conversation vocale : la pastille réécoute (AP-12). */
 const SILENCE_LIVE = "silenceLive";
+
+/** « Dire » et « Annuler » de « Répondre en réunion » (AP-13). */
+const MEETING_SAY = "meetingSay";
+const MEETING_CANCEL = "meetingCancel";
 
 /** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
 const MARGIN = 16;
@@ -127,6 +133,41 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
   );
 }
 
+type MeetingPhase = Extract<PillView["phase"], { kind: "meeting" }>;
+
+/** Carte de « Répondre en réunion » (AP-13) : la question repérée, la réponse préparée, « Dire » et « Annuler ». */
+function MeetingCard({ phase, onAction }: { phase: MeetingPhase; onAction: (id: string) => void }) {
+  const p = useT().pill;
+  const ready = phase.stage === "ready";
+  return (
+    <FloatingCard
+      name={p.name}
+      context={p.meeting.context}
+      question={phase.question ?? ""}
+      body={phase.answer ?? ""}
+      bodyLabel={p.meeting.answerLabel}
+      {...(ready
+        ? {
+            actions: [
+              { id: MEETING_SAY, label: p.meeting.say, isPrimary: true },
+              { id: MEETING_CANCEL, label: p.meeting.cancel },
+            ],
+            onAction,
+          }
+        : {})}
+      voiceHint={false}
+      onClose={() => onAction(MEETING_CANCEL)}
+    />
+  );
+}
+
+/** La carte de « Répondre en réunion » se montre dès que la réponse est prête, et reste pendant la voix. */
+function meetingCard(view: PillView): MeetingPhase | null {
+  const phase = view.phase;
+  if (phase.kind !== "meeting" || !phase.answer) return null;
+  return phase.stage === "ready" || phase.stage === "speaking" ? phase : null;
+}
+
 /** État de la pastille d’une ligne ; `null` : rien à montrer sous la carte. */
 function pillState(
   view: PillView,
@@ -179,6 +220,22 @@ function pillState(
         kind: "speaking",
         ...(phase.text ? { message: phase.text } : {}),
         actions: [{ id: SILENCE_LIVE, label: p.live.stopVoice }, end],
+      };
+    }
+    case "meeting": {
+      // Répondre en réunion (AP-13) : « Annuler » à chaque étape ; la carte porte la question et la réponse.
+      const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel };
+      if (phase.stage === "searching") return { kind: "thinking", label: p.meeting.searching, actions: [cancel] };
+      if (phase.stage === "ready") return phase.message ? { kind: "ask", message: phase.message, actions: [] } : null;
+      if (phase.stage === "speaking") return { kind: "speaking", message: p.meeting.speaking, actions: [cancel] };
+      if (phase.stage === "done") return { kind: "done", message: p.meeting.done };
+      return {
+        kind: "ask",
+        message: phase.message ?? p.meeting.failed,
+        actions: [
+          ...(phase.conversation ? [{ id: "open", label: p.open }] : []),
+          { id: MEETING_CANCEL, label: p.close },
+        ],
       };
     }
     case "reply":
@@ -255,9 +312,15 @@ export function PillWindow() {
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
   const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
   const state = pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
-  const question = view.question;
+  const meeting = meetingCard(view);
+  // Pendant « Répondre en réunion », la question d’un agent attend derrière.
+  const question = view.phase.kind === "meeting" ? null : view.question;
   const onAction = (id: string) => {
-    if (id === END_LIVE) {
+    if (id === MEETING_SAY) {
+      void sayMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
+    } else if (id === MEETING_CANCEL) {
+      void cancelMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
+    } else if (id === END_LIVE) {
       void stopLive().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
     } else if (id === SILENCE_LIVE) {
       void silenceLive().catch((error: unknown) => console.warn("Voix non coupée :", error));
@@ -267,25 +330,28 @@ export function PillWindow() {
     } else if (id === "open") {
       const phase = view.phase;
       const conversation =
-        phase.kind === "longReply" || phase.kind === "failed" ? (phase.conversation ?? undefined) : undefined;
+        phase.kind === "longReply" || phase.kind === "failed" || phase.kind === "meeting"
+          ? (phase.conversation ?? undefined)
+          : undefined;
       void openConversation(conversation);
     } else void dismissPill();
   };
 
   return (
     <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
+      {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
       {state ? (
         <FloatingPill
           name={p.name}
           state={state}
-          pending={question ? 0 : view.pending}
+          pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
-          onDismiss={() => void dismissPill()}
+          onDismiss={() => void (view.phase.kind === "meeting" ? cancelMeetingReply() : dismissPill())}
         />
       ) : null}
       {/* Activités en arrière-plan (AP-10) : seulement quand ni question, ni dictée, ni réponse ne passent devant. */}
-      {!question && !state ? <ActivityPill /> : null}
+      {!question && !meeting && !state ? <ActivityPill /> : null}
     </Stack>
   );
 }

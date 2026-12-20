@@ -792,7 +792,11 @@ export interface MeetingInfo {
   people: string[];
 }
 
-/** Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. */
+/**
+ * Une réunion lue en entier : passages, locuteurs, compte rendu, et la transcription en texte. Le locuteur `-1` est
+ * Alfred (AP-13, « Répondre en réunion ») : sa réponse dite dans la réunion, écrite en texte ; il ne se renomme pas et
+ * n’a pas d’extrait de voix.
+ */
 export interface MeetingDetail extends Omit<MeetingInfo, "segments" | "speakers"> {
   segments: { idx: number; startMs: number; endMs: number; text: string; speaker: number | null }[];
   speakers: { speaker: number; name: string; named: boolean; voice: string | null; speechMs: number }[];

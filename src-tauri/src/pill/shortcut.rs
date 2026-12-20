@@ -18,6 +18,9 @@ use crate::error::{AppError, AppResult};
 
 pub const SETTING: &str = "pill.shortcut";
 pub const DEFAULT: &str = "Alt+Space";
+/// Raccourci « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
+pub const MEETING_SETTING: &str = "pill.meetingShortcut";
+pub const MEETING_DEFAULT: &str = "Alt+Shift+Space";
 /// En deçà, un appui est court : la pastille s’ouvre en saisie au clavier, sans dicter.
 pub const HOLD_MS: u128 = 350;
 /// Un deuxième appui moins de ce temps après un appui court : double appui (AP-12).
@@ -33,6 +36,46 @@ struct Registered {
 }
 
 static REGISTERED: Mutex<Registered> = Mutex::new(Registered { wanted: String::new(), active: None, error: None });
+static MEETING: Mutex<Registered> = Mutex::new(Registered { wanted: String::new(), active: None, error: None });
+
+/// Les deux raccourcis globaux de la pastille.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// Dictée, saisie, conversation vocale (AP-2, AP-12).
+    Pill,
+    /// Répondre en réunion (AP-13).
+    Meeting,
+}
+
+impl Slot {
+    fn registered(self) -> &'static Mutex<Registered> {
+        match self {
+            Slot::Pill => &REGISTERED,
+            Slot::Meeting => &MEETING,
+        }
+    }
+
+    fn other(self) -> Slot {
+        match self {
+            Slot::Pill => Slot::Meeting,
+            Slot::Meeting => Slot::Pill,
+        }
+    }
+
+    pub fn setting(self) -> &'static str {
+        match self {
+            Slot::Pill => SETTING,
+            Slot::Meeting => MEETING_SETTING,
+        }
+    }
+
+    pub fn default_shortcut(self) -> &'static str {
+        match self {
+            Slot::Pill => DEFAULT,
+            Slot::Meeting => MEETING_DEFAULT,
+        }
+    }
+}
 
 /// Touches reconnues, sous leur nom canonique.
 fn key_name(key: &str) -> Option<String> {
@@ -111,19 +154,29 @@ pub fn to_hotkey(canonical: &str) -> String {
 
 /// Le raccourci gardé : absent, le défaut ; vide, coupé ; illisible, le défaut.
 pub fn stored(value: Option<&Value>) -> String {
+    stored_for(Slot::Pill, value)
+}
+
+/// Le raccourci gardé d’un emplacement : absent, son défaut ; vide, coupé ; illisible, son défaut.
+pub fn stored_for(slot: Slot, value: Option<&Value>) -> String {
+    let default = slot.default_shortcut();
     match value.and_then(Value::as_str) {
         Some("") => String::new(),
-        Some(text) => normalize(text).unwrap_or_else(|_| DEFAULT.to_string()),
-        None => DEFAULT.to_string(),
+        Some(text) => normalize(text).unwrap_or_else(|_| default.to_string()),
+        None => default.to_string(),
     }
 }
 
 /// État pour les réglages : le raccourci voulu, le défaut, et pourquoi le système l’a refusé.
 pub fn status() -> Value {
-    let registered = REGISTERED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    status_of(Slot::Pill)
+}
+
+pub fn status_of(slot: Slot) -> Value {
+    let registered = slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     json!({
         "shortcut": registered.wanted,
-        "default": DEFAULT,
+        "default": slot.default_shortcut(),
         "active": registered.active.is_some(),
         "error": registered.error.as_deref().map(crate::i18n::translate),
     })
@@ -131,16 +184,31 @@ pub fn status() -> Value {
 
 /// Le raccourci reçu est-il celui de la pastille ?
 pub fn is_ours(shortcut: &Shortcut) -> bool {
-    REGISTERED
+    is_slot(Slot::Pill, shortcut)
+}
+
+/// Le raccourci reçu est-il celui de cet emplacement ?
+pub fn is_slot(slot: Slot, shortcut: &Shortcut) -> bool {
+    slot.registered()
         .lock()
         .ok()
         .and_then(|registered| registered.active)
         .is_some_and(|active| active.id() == shortcut.id())
 }
 
+/// Le raccourci voulu par l’autre emplacement est-il déjà `wanted` ? Deux gestes ne partagent pas une touche.
+pub fn taken_by_other(slot: Slot, wanted: &str) -> bool {
+    !wanted.is_empty() && slot.other().registered().lock().is_ok_and(|registered| registered.wanted == wanted)
+}
+
 /// Remplace le raccourci enregistré auprès du système. Le voulu est gardé même s’il est refusé, avec la raison.
 pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: &str) {
-    let mut registered = REGISTERED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    apply_to(Slot::Pill, app, wanted);
+}
+
+/// Comme [`apply`], pour un emplacement.
+pub fn apply_to<R: Runtime>(slot: Slot, app: &AppHandle<R>, wanted: &str) {
+    let mut registered = slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(previous) = registered.active.take() {
         let _ = app.global_shortcut().unregister(previous);
     }
@@ -163,8 +231,8 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: &str) {
 }
 
 /// Le raccourci voulu (hors application : pour les tests et le pont de développement).
-pub fn remember(wanted: &str) {
-    REGISTERED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).wanted = wanted.to_string();
+pub fn remember_for(slot: Slot, wanted: &str) {
+    slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).wanted = wanted.to_string();
 }
 
 /// Ce que le raccourci retient d’un appui à l’autre.
@@ -281,6 +349,10 @@ mod tests {
 
     #[test]
     fn the_stored_shortcut_falls_back_to_the_default() {
+        assert_eq!(stored_for(Slot::Meeting, None), MEETING_DEFAULT, "« Répondre en réunion » a son propre défaut");
+        assert_eq!(stored_for(Slot::Meeting, Some(&json!(""))), "");
+        assert_ne!(MEETING_DEFAULT, DEFAULT, "deux gestes ne partagent pas une touche");
+        assert_eq!(normalize(MEETING_DEFAULT).unwrap(), MEETING_DEFAULT);
         assert_eq!(stored(None), DEFAULT);
         assert_eq!(stored(Some(&json!("Mod+Shift+D"))), "Mod+Shift+D");
         assert_eq!(stored(Some(&json!(""))), "", "une chaîne vide coupe le raccourci");

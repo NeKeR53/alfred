@@ -33,6 +33,16 @@ export const pill = {
     end: "Beenden",
     stopVoice: "Stimme stoppen",
   },
+  meeting: {
+    context: "Frage in der Besprechung",
+    answerLabel: "Vorbereitete Antwort",
+    searching: "Ich suche…",
+    say: "Sagen",
+    cancel: "Abbrechen",
+    speaking: "Alfred spricht in der Besprechung…",
+    done: "In der Besprechung gesagt.",
+    failed: "Alfred hat nichts vorzuschlagen.",
+  },
   activities: {
     stop: "Stoppen",
     open: "Öffnen",
@@ -46,6 +56,11 @@ export const pill = {
       "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
     notTaken: "Das Tastenkürzel ist nicht aktiv",
     notRead: "Das Tastenkürzel konnte nicht gelesen werden",
+    meetingShortcut: "In der Besprechung antworten",
+    meetingShortcutDescription:
+      "Während einer von Alfred aufgezeichneten Besprechung: Er erkennt die gestellte Frage und bereitet eine kurze Antwort vor. „Sagen“ spielt sie in der Besprechung ab, mit seiner Stimme und in seinem Namen. Ein zweiter Druck oder Esc bricht ab.",
+    meetingNotTaken: "Das Tastenkürzel „In der Besprechung antworten“ ist nicht aktiv",
+    meetingNotRead: "Das Tastenkürzel „In der Besprechung antworten“ konnte nicht gelesen werden",
     showActivities: "Zeigen, was Alfred im Hintergrund tut",
     showActivitiesDescription:
       "Einem Meeting zuhören, lesen, warten: Die Blase bleibt unten am Bildschirm, solange es dauert. Esc blendet sie bis zur nächsten Aktivität aus.",

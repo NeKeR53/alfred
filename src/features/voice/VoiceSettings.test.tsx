@@ -63,6 +63,8 @@ beforeEach(() => {
     if (command === "voice.settings.get") return config;
     if (command === "voice.status") return status();
     if (command === "voice.voices") return [];
+    if (command === "voice.meetingMic.state")
+      return { enabled: false, status: { state: "missing" }, platform: "macos" };
     throw new Error(`Commande inattendue : ${command}`);
   });
 });

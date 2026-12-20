@@ -64,6 +64,8 @@ pub struct VoiceEngine {
     source: Arc<dyn AudioSource>,
     transcriber: Arc<dyn Transcriber>,
     speech: SpeechQueue,
+    /// La voix, pour choisir sa sortie (AP-13).
+    speaker: Arc<dyn Speaker>,
     partial_interval: Duration,
     listening: Mutex<Option<Listening>>,
     /// Écoute continue (AP-12) : micro ouvert sans partielles ; l'appelant relève les échantillons.
@@ -121,8 +123,10 @@ impl VoiceEngine {
     /// parole y démarre sa tâche).
     pub fn with_backends(backends: Backends, partial_interval: Duration) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
+        let speaker = backends.speaker.clone();
         let speech = SpeechQueue::spawn(backends.speaker, events.clone());
         Self {
+            speaker,
             events,
             source: backends.source,
             transcriber: backends.transcriber,
@@ -237,6 +241,11 @@ impl VoiceEngine {
     /// Fin du texte : le reste est prononcé même sans ponctuation finale.
     pub fn finish_speech(&self) {
         self.speech.finish();
+    }
+
+    /// Joue aussi les phrases suivantes sur cette sortie (micro de réunion, AP-13) ; `false` si la voix ne le sait pas.
+    pub fn route_speech(&self, also: Option<&str>) -> bool {
+        self.speaker.route(also)
     }
 
     /// Coupe immédiatement la phrase en cours et oublie la suite.

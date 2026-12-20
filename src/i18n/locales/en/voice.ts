@@ -12,6 +12,31 @@ export const voice: typeof reference = {
     "2000": "2 seconds",
     "3000": "3 seconds",
   },
+  meetingMic: {
+    title: "Meeting microphone",
+    description:
+      "For Alfred to answer in a meeting (Teams, Meet, Zoom): choose the virtual microphone as the microphone in the meeting app. Alfred sends your microphone into it continuously, and his voice when he answers.",
+    device: "Virtual microphone",
+    none: "None",
+    unknown: "Searching…",
+    enable: "Send my microphone into the meeting microphone",
+    enableDescription: "Your microphone goes into the virtual microphone without a break, even during Alfred’s voice.",
+    notRead: "The meeting microphone could not be read",
+    missingTitle: "Install a virtual microphone",
+    installMac:
+      "Install BlackHole 2ch (free, existential.audio/blackhole, or “brew install blackhole-2ch”). Alfred finds it by himself within a few seconds.",
+    installWindows:
+      "Install VB-Cable (free, vb-audio.com/Cable), then restart the computer. Alfred finds it by himself within a few seconds.",
+    installOther: "Install a virtual microphone: BlackHole on macOS, VB-Cable on Windows.",
+    found: (device: string) =>
+      `“${device}” is installed. Turn on the switch, then choose it as the microphone in the meeting app.`,
+    activeTitle: "Ready for the meeting",
+    active: (input: string, device: string) =>
+      `“${input}” goes into “${device}”. In the meeting app, choose “${device}” as the microphone.`,
+    lostTitle: "The meeting can no longer hear you",
+    lostHelp: "Alfred retries every 3 seconds. Meanwhile, choose your real microphone in the meeting app.",
+    back: "The meeting can hear you again",
+  },
   sections: {
     voice: "Voice",
     dictation: "Dictation",

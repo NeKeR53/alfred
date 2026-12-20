@@ -148,6 +148,16 @@ export class FakeBackend {
   live = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
   liveActive = false;
   liveHang = false;
+  /** Micro de réunion (AP-13, `voice/meeting_mic.rs`) ; `meetingMicHang` laisse sa lecture sans réponse. */
+  meetingMic: { enabled: boolean; status: Record<string, unknown>; platform: string } = {
+    enabled: false,
+    status: { state: "missing" },
+    platform: "macos",
+  };
+  meetingMicHang = false;
+  /** Répondre en réunion (AP-13, `pill/meeting.rs`) : son raccourci et le parcours en cours. */
+  meetingShortcut = { shortcut: "Alt+Shift+Space", default: "Alt+Shift+Space", active: true, error: null };
+  meetingActive = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */
   lateral: Json[] = [];
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
@@ -990,6 +1000,36 @@ export class FakeBackend {
     },
     "pill.live.silence": () => null,
     "pill.live.state": () => ({ active: this.liveActive, latency: null }),
+    // Répondre en réunion (AP-13) : le parcours tourne dans le cœur ; la fenêtre ne fait que l’afficher.
+    "pill.meeting.start": () => {
+      this.meetingActive = true;
+      return { active: true };
+    },
+    "pill.meeting.say": () => ({ active: this.meetingActive, sent: this.meetingActive }),
+    "pill.meeting.cancel": () => {
+      const stopped = this.meetingActive;
+      this.meetingActive = false;
+      return { active: false, stopped };
+    },
+    "pill.meeting.state": () => ({ active: this.meetingActive, recording: false, latency: null }),
+    "pill.meetingShortcut.get": () => ({ ...this.meetingShortcut }),
+    "pill.meetingShortcut.set": (args) => {
+      this.meetingShortcut = { ...this.meetingShortcut, shortcut: String((args as { shortcut: string }).shortcut) };
+      return { ...this.meetingShortcut };
+    },
+    "voice.meetingMic.state": () =>
+      this.meetingMicHang ? new Promise(() => undefined) : clone(this.meetingMic as unknown as Json),
+    "voice.meetingMic.set": (args) => {
+      if (this.meetingMicHang) return new Promise(() => undefined);
+      const enabled = Boolean((args as { enabled: boolean }).enabled);
+      const device = "BlackHole 2ch";
+      this.meetingMic = {
+        ...this.meetingMic,
+        enabled,
+        status: enabled ? { state: "active", device, input: "Micro MacBook Pro" } : { state: "off", device },
+      };
+      return clone(this.meetingMic as unknown as Json);
+    },
     // Skills de l’espace et du poste ; `skillsHang` laisse la lecture sans réponse.
     "skills.list": () => (this.skillsHang ? new Promise(() => undefined) : clone(this.skills as unknown as Json)),
     "skills.read": () => ({

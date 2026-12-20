@@ -547,6 +547,140 @@ chaque tour doit repartir seul.
 - Le premier appui d’un double appui ouvre un instant la dictée, puis la saisie.
 - Non vérifié : un vrai micro, un vrai écho, la vraie voix, la vraie application, Windows.
 
+### AP-13. Alfred répond en réunion
+
+Demande (2026-12-20) : en réunion (Teams, Zoom, Meet…), quelqu’un pose une question. Alexandre dit « je vais demander
+à Alfred ». Alfred prend la main, en son nom.
+
+Règles fixées par Alexandre :
+
+- Alfred ne parle **jamais** à la place d’Alexandre. Pas de voix clonée qui se fait passer pour lui. Alfred s’annonce :
+  « Ici Alfred. … », avec sa voix Qwen par défaut.
+- Déclenchement à la main. Pas de mot d’appel automatique.
+- Rien ne part dans la réunion sans « Dire ».
+- Échap, un second appui ou « Annuler » arrêtent tout, même pendant la voix.
+
+**Déclenchement : un raccourci à part, « Répondre en réunion ».** Défaut Alt+Shift+Espace, réglable dans Réglages ›
+Arrière-plan › Pastille, comme celui de la pastille. Raison : le raccourci d’AP-2 porte déjà trois gestes (maintien,
+appui court, double appui d’AP-12). Lui donner un sens de plus pendant une réunion empêcherait de dicter en privé à
+Alfred pendant la réunion, et un appui court prévu pour la saisie lancerait la recherche. Un geste, un sens : c’est
+la règle d’AP-12. Une action dans la pastille ne convient pas : sous macOS, un clic dans la pastille active Alfred et
+retire le focus à l’app de réunion (limite d’AP-2), et la rangée de l’activité « J’écoute la réunion » a déjà ses deux
+actions (Arrêter, Ouvrir). Sans réunion enregistrée, le raccourci le dit dans la pastille.
+
+**Parcours.**
+
+1. Une réunion s’enregistre dans Alfred (`src-tauri/src/meetings/` : micro, son du système, transcription en direct).
+2. Alexandre appuie sur « Répondre en réunion ».
+3. La pastille montre tout de suite « Je cherche… », avec « Annuler ».
+4. Alfred relit les 90 dernières secondes de la transcription, repère la question, cherche la réponse (espace,
+   mémoire, modules) avec l’agent Alfred, et écrit une réponse orale courte.
+5. La pastille montre la question repérée et la réponse, avec « Dire » et « Annuler ».
+6. « Dire » : Alfred parle dans la réunion avec sa voix Qwen, diffusée pendant le calcul, et dans le casque
+   d’Alexandre.
+7. La réponse entre au compte rendu de la réunion, au nom d’Alfred.
+
+**Chemin de chargement.**
+
+- Premier affichage : l’appui met la pastille en « Je cherche… » avant toute lecture. L’état vit en mémoire dans le
+  cœur (`pill.state`).
+- Arrière-plan, dans l’ordre :
+  1. Le cœur demande à l’enregistreur de couper le morceau en cours, puis attend que la transcription l’ait traité,
+     10 s au plus. Sans cela, la question, dite juste avant l’appui, ne serait pas encore transcrite.
+  2. Il lit les passages des 90 dernières secondes dans la base (fil bloquant), avec le nom des voix déjà séparées.
+  3. Il les envoie à l’agent Alfred, dans la conversation « Pastille », avec la consigne « Question en réunion ».
+  4. L’agent cherche, puis donne `alfred meeting_reply` : la question repérée (120 caractères au plus, limite d’AP-3)
+     et la réponse (280 caractères au plus, trois phrases au plus, sans Markdown, lien ni chemin). Un dépassement
+     est refusé avec la raison ; l’agent reformule. Rien n’est coupé. Le cœur ajoute « Ici Alfred. » (dans la langue
+     de l’interface) si la réponse ne s’annonce pas : la carte tient alors en 300 caractères.
+  5. La pastille montre la carte « Question en réunion ».
+- Requêtes : une lecture de la base, une demande à l’agent. Alfred n’appelle aucun service lui-même ; l’agent choisit
+  ses lectures.
+- Panne :
+  - Pas de réunion enregistrée, transcription vide : dit dans la pastille, sans appeler l’agent.
+  - Transcription en retard au-delà de 10 s : l’agent reçoit ce qui est là, et la consigne le dit.
+  - Agent muet : 90 s au plus, puis « Alfred n’a pas répondu à temps », avec « Ouvrir » la conversation.
+  - Agent sans `meeting_reply` : « Alfred n’a pas trouvé de question à laquelle répondre », avec « Ouvrir ».
+  - Micro de réunion absent ou en panne au moment de « Dire » : refusé avec la raison ; la réponse reste lisible.
+  - Voix en panne : la raison est dite ; la question et la réponse restent affichées, pour les lire soi-même.
+- Annulation : Échap (pris pour tout le système pendant le parcours, comme AP-12), le raccourci, « Annuler ». La voix
+  se tait, l’attente de l’agent est abandonnée (sa réponse reste dans la conversation), la sortie vers la réunion se
+  ferme et l’enregistreur reprend le son. Sans décision, la carte se ferme après 3 minutes.
+
+**Son : le micro de réunion.**
+
+- Dans l’app de réunion, le micro choisi est un micro virtuel : BlackHole 2ch sous macOS, VB-Cable (« CABLE Output »)
+  sous Windows.
+- Réglages › Voix › « Micro de réunion » : Alfred cherche BlackHole ou VB-Cable. Absent, il dit comment l’installer et
+  quoi choisir dans l’app de réunion. Présent, un interrupteur « Envoyer mon micro dans le micro de réunion » (éteint
+  par défaut).
+- Allumé, un pont du cœur envoie le vrai micro (entrée par défaut) dans le micro virtuel, en continu : fil audio à
+  part, tampon de 60 ms au plus. Le micro est donc ouvert tant que l’interrupteur est allumé ; macOS le montre.
+- La voix d’Alfred s’y ajoute pendant « Dire » : le processus de la voix ouvre une seconde sortie sur le micro virtuel
+  (`route`) et joue la même voix dans les deux. Le système mélange les deux flux (CoreAudio, WASAPI partagé) : le
+  micro d’Alexandre ne s’arrête jamais pendant la voix.
+- Garde : si l’entrée par défaut du système est le micro virtuel lui-même, le pont refuse (boucle) et le dit.
+- Panne : si le micro virtuel disparaît ou si un flux échoue, la réunion n’entend plus Alexandre. Alfred le dit tout de
+  suite par une notification (« La réunion ne vous entend plus »), et dans les Réglages, avec la raison et le geste à
+  faire. Il réessaie toutes les 3 s et dit quand le micro revient.
+- Aujourd’hui la voix sort sur `default_output_device()` : la sortie choisie (`route`) s’ajoute à celle-ci.
+
+**Pas de boucle dans le compte rendu.** La voix d’Alfred revient par le son du système (le casque) et, sans casque,
+par le micro. De « Dire » à 300 ms après la fin de la voix, l’enregistreur écrit du silence à la place du micro et du
+son du système. Le morceau en cours est coupé à l’ouverture de ce masque. Rien de la voix n’est transcrit ni séparé.
+La réponse entre au compte rendu en texte, à l’instant où la voix a commencé, au nom d’Alfred : un locuteur réservé
+(numéro -1, nom « Alfred », sans empreinte), que la séparation des voix garde et ne renomme jamais.
+
+**Mesures.** Latence de l’appui au texte prêt (question et réponse), et de « Dire » au début de la voix. Au journal et
+dans `pill.meeting.state`.
+
+Raison : répondre à une question en réunion sans qu’Alexandre ait à chercher, sans jamais parler à sa place. Le texte
+d’abord, puis la voix sur accord : rien ne part dans la réunion sans « Dire ».
+
+**Réalisé.**
+
+- Cœur, `src-tauri/src/pill/meeting.rs` : la boucle `answer` (recherche, carte, voix) ne connaît que le trait `Io` ;
+  les tests la font tourner en temps virtuel (parcours complet, annulation à chaque étape et pendant la voix, agent
+  muet, pas de question, pas de réunion, transcription vide, micro de réunion absent, voix en panne puis nouvel essai,
+  carte laissée 3 minutes). Outil `alfred meeting_reply` (groupe pastille, refusé aux tâches déléguées), consigne
+  « Question en réunion », annonce « Ici Alfred. », commandes `pill.meeting.start|say|cancel|state`, phase `meeting`
+  de la pastille.
+- Raccourci : second emplacement dans `pill/shortcut.rs` (`pill.meetingShortcut`, Alt+Shift+Espace), refus d’une
+  touche déjà prise par l’autre geste ; Échap global partagé avec AP-12 (`pill::on_escape`). Un appui sur le
+  raccourci de la pastille pendant le parcours l’annule.
+- Réunion, `src-tauri/src/meetings/alfred.rs` : coupe du morceau en cours et marque de fin de transcription
+  (`Chunker::flush`), lecture des 90 dernières secondes, masque de l’enregistreur (silence de « Dire » à 300 ms après
+  la voix), passage d’Alfred au compte rendu (locuteur -1 « Alfred », gardé par la séparation des voix, jamais
+  renommé, sans extrait de voix).
+- Micro de réunion, `src-tauri/src/voice/meeting_mic.rs` : détection de BlackHole et VB-Cable, pont du vrai micro
+  (tampon de 60 ms, conversion de fréquence), refus de la boucle, supervision toutes les 3 s, événement
+  `voice:meetingMic`. Voix : opération `route` du processus Qwen (seconde sortie, panne de la sortie = panne de la
+  phrase), reprise de la route après un redémarrage du processus.
+- Interface : carte « Question en réunion » (socle-ui 3.18.0, D-695 : `body`, `bodyLabel` de `FloatingCard`),
+  « Je cherche… », voix avec « Annuler », fin, panne avec « Ouvrir ». Réglages › Arrière-plan : second raccourci.
+  Réglages › Voix : rubrique « Micro de réunion » (état détecté, interrupteur, encart d’installation selon le système,
+  encart de panne), dernière valeur connue, mise à jour poussée par le cœur. Notification persistante « La réunion ne
+  vous entend plus » (et du système), puis « La réunion vous entend de nouveau ». Textes dans les cinq langues.
+- Mesures, en temps virtuel (faux agent de 3,6 s, relecture de la réunion de 1,4 s, voix entendue après 450 ms) :
+  appui → texte prêt 5 000 ms, « Dire » → voix 450 ms. Ces chiffres valident la mesure, pas les vrais temps : vrai
+  agent et vraie voix Qwen ne sont pas mesurés ici. Les vraies valeurs se lisent au journal et dans
+  `pill.meeting.state`.
+
+**Limites.**
+
+- Voix Qwen seulement : la voix du système (`say`, SAPI) ne sait pas jouer sur une seconde sortie. Sans Qwen, « Dire »
+  est refusé avec la raison.
+- Le compte rendu a un silence pendant la voix d’Alfred : une personne qui parle par-dessus lui n’est pas transcrite.
+- Le micro reste ouvert tant que l’interrupteur du micro de réunion est allumé (macOS le montre).
+- Sans casque, la voix d’Alfred sort aussi des haut-parleurs : le micro l’entend et l’envoie dans la réunion par le
+  pont (écho). Au casque, rien de tel.
+- Le pont suit l’entrée par défaut du système au moment où il s’ouvre ; un changement d’entrée se prend au prochain
+  essai (panne du flux), pas tout de suite.
+- Une réponse refusée par l’agent (pas de question claire) n’est pas reformulée par Alfred : la conversation
+  « Pastille » dit pourquoi.
+- Non vérifié : vraie réunion Teams, Meet ou Zoom ; vrai BlackHole et vrai VB-Cable ; Windows ; vraie voix Qwen sur
+  deux sorties ; vraie application (seulement tests, `cargo test`, vitest avec le faux cœur).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -556,6 +690,7 @@ chaque tour doit repartir seul.
 5. AP-10 : activités en arrière-plan dans la pastille.
 6. AP-11 : réponse vocale, seulement l’utile.
 7. AP-12 : conversation vocale continue.
+8. AP-13 : Alfred répond en réunion.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

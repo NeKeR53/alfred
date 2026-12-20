@@ -11,6 +11,7 @@ mod config;
 pub(crate) mod dictation;
 mod engine;
 mod error;
+pub(crate) mod meeting_mic;
 mod resample;
 pub(crate) mod reply;
 mod service;
@@ -579,6 +580,25 @@ async fn stream_end() -> AppResult<Value> {
     Ok(Value::Null)
 }
 
+/// La voix d’Alfred joue aussi sur `also` (le micro de réunion, AP-13), ou revient à la seule sortie par défaut.
+/// Seule la voix d’Alfred (Qwen, en local) sait choisir sa sortie : une autre voix est refusée avec la raison.
+pub(crate) async fn route_speech(state: &Arc<AppState>, also: Option<&str>) -> AppResult<()> {
+    if also.is_none() {
+        if let Some(engine) = voice().engine.lock().await.as_ref() {
+            engine.route_speech(None);
+        }
+        return Ok(());
+    }
+    let engine = engine(state).await?;
+    if engine.route_speech(also) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            "Pour parler dans la réunion, Alfred a besoin de sa propre voix, installée sur ce poste (Réglages › Voix › Voix d’Alfred).",
+        ))
+    }
+}
+
 async fn stop_speaking() -> AppResult<Value> {
     if let Some(engine) = voice().engine.lock().await.as_ref() {
         engine.stop_speech();
@@ -777,6 +797,7 @@ pub async fn handle(
             Err(error) => Err(error),
         },
         "voice.preferences.set" => set_preferences(state, args).await,
+        "voice.meetingMic.state" | "voice.meetingMic.set" => meeting_mic::command(state, command, args).await,
         "voice.status" => status(state),
         "voice.qwen.install" => speech_model::download(state.clone(), |state| async move {
             reset().await;

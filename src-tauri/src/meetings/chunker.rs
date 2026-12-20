@@ -106,6 +106,16 @@ impl Chunker {
         (voiced >= MIN_VOICED_FRAMES).then_some(chunk)
     }
 
+    /// Coupe le morceau en cours ici, sans finir le son (AP-13 : la question vient d’être dite) ; rend le morceau
+    /// s’il a de la voix. La trame partielle reste pour le suivant.
+    pub fn flush(&mut self) -> Option<Chunk> {
+        let len = self.levels.len();
+        if len == 0 {
+            return None;
+        }
+        self.cut(len)
+    }
+
     /// Fin du son : le dernier morceau, s’il a de la voix.
     pub fn finish(&mut self) -> Option<Chunk> {
         let pending = std::mem::take(&mut self.pending);

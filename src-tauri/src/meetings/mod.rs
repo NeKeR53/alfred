@@ -10,6 +10,7 @@
 //! **Mémoire bornée** : le son va dans un WAV écrit au fil de l’eau ; le découpeur ne garde que des niveaux ; la
 //! transcription relit chaque morceau (25 s au plus) dans le fichier.
 
+pub mod alfred;
 pub mod audio_file;
 pub mod capture;
 pub mod chunker;
@@ -33,7 +34,8 @@ use crate::permissions::Subject;
 use crate::state::AppState;
 use crate::voice::stt::Transcriber;
 
-use chunker::{Chunk, Chunker};
+use alfred::Item;
+use chunker::Chunker;
 use providers::Diarization;
 
 const SETTING: &str = "meetings";
@@ -270,7 +272,7 @@ impl Drop for Owned {
 }
 
 /// Transcrit les morceaux au fur et à mesure qu’ils arrivent, dans l’ordre. Rend quand le canal se ferme.
-async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppResult<Arc<dyn Transcriber>>, mut chunks: mpsc::UnboundedReceiver<Chunk>) {
+async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppResult<Arc<dyn Transcriber>>, mut chunks: mpsc::UnboundedReceiver<Item>) {
     let wav = audio_path(&state, &id);
     let transcriber = match transcriber {
         Ok(transcriber) => Some(transcriber),
@@ -280,7 +282,18 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
         }
     };
     let mut failures = 0;
-    while let Some(chunk) = chunks.recv().await {
+    while let Some(item) = chunks.recv().await {
+        let chunk = match item {
+            Item::Audio(chunk) => chunk,
+            Item::Mark(done) => {
+                let _ = done.send(());
+                continue;
+            }
+            Item::Said { start_ms, end_ms, text } => {
+                said_by_alfred(&state, &id, start_ms, end_ms, &text);
+                continue;
+            }
+        };
         let Some(transcriber) = transcriber.as_ref() else { continue };
         let path = wav.clone();
         let samples = match tokio::task::spawn_blocking(move || audio_file::read_range(&path, chunk.start, chunk.end)).await {
@@ -304,6 +317,18 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 }
             }
         }
+    }
+}
+
+/// La réponse dite par Alfred en réunion (AP-13) : un passage à son nom, poussé à la page avec ses locuteurs.
+fn said_by_alfred(state: &AppState, id: &str, start_ms: u64, end_ms: u64, text: &str) {
+    let added = db(state).and_then(|db| store::add_alfred_segment(&db, id, start_ms, end_ms, text));
+    match added {
+        Ok(idx) => {
+            live::emit(state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": alfred::ALFRED_SPEAKER } }));
+            live::emit(state, CHANGED, json!({ "id": id, "speakers": true }));
+        }
+        Err(error) => log::warn!("Réunion {id} : réponse d’Alfred non écrite ({})", error.message),
     }
 }
 
@@ -769,6 +794,8 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
     }
     let stop = Arc::new(AtomicBool::new(false));
     activity().recording = Some((id.clone(), stop.clone()));
+    // AP-13 : la pastille peut couper le morceau en cours et masquer la voix d’Alfred.
+    let control = alfred::started(&id, title.trim());
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
     let (transcriber, _) = match providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await {
@@ -784,7 +811,7 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
     std::thread::Builder::new()
         .name("alfred-meeting-recorder".into())
         .spawn(move || {
-            let result = record(&recorder_state, &recorder_id, opened, &stop, &sender);
+            let result = record(&recorder_state, &recorder_id, opened, &stop, &sender, &control);
             drop(sender);
             after_recording(&runtime, recorder_state, recorder_id, result, transcription, voices);
         })
@@ -811,6 +838,7 @@ fn after_recording(
         add_notice(&state, &id, &format!("Enregistrement interrompu : {error}"));
     }
     activity().recording = None;
+    alfred::ended(&id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
@@ -821,7 +849,14 @@ fn after_recording(
 }
 
 /// La boucle d’enregistrement : toutes les 100 ms, mélange, écrit et découpe. Rend à l’arrêt.
-fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool, chunks: &mpsc::UnboundedSender<Chunk>) -> Result<(), String> {
+fn record(
+    state: &AppState,
+    id: &str,
+    opened: capture::Opened,
+    stop: &AtomicBool,
+    chunks: &mpsc::UnboundedSender<Item>,
+    control: &alfred::Control,
+) -> Result<(), String> {
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
     let mut voices = if capture::ECHO_GATE { Some(audio_file::create(&dir(state, id).join("voices.wav"), 1)?) } else { None };
@@ -836,7 +871,11 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     let result = loop {
         std::thread::sleep(Duration::from_millis(100));
         let stopping = stop.load(Ordering::SeqCst);
-        let (mic, other) = capture::drain(&opened.mic, system.as_ref());
+        let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
+        // AP-13 : coupe demandée par la pastille, et silence à la place de la voix d’Alfred.
+        control.tick(&mut chunker, total, &mut mic, &mut other, &mut |item| {
+            let _ = chunks.send(item);
+        });
         let mixed = capture::mix(&mic, &other);
         gated_out.clear();
         if voices.is_some() {
@@ -871,7 +910,7 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
             last_flush = Instant::now();
         }
         for chunk in done {
-            let _ = chunks.send(chunk);
+            let _ = chunks.send(chunk.into());
         }
         live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
         crate::pill::activities::meeting_level(state, id, capture::rms(&mic), capture::rms(&other));
@@ -896,8 +935,11 @@ fn record(state: &AppState, id: &str, opened: capture::Opened, stop: &AtomicBool
     let last = chunker.finish();
     let finalized = voices_done.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
     if let Some(chunk) = last {
-        let _ = chunks.send(chunk);
+        let _ = chunks.send(chunk.into());
     }
+    control.finish(total, &mut |item| {
+        let _ = chunks.send(item);
+    });
     if let Ok(db) = db(state) {
         let _ = store::set_duration(&db, id, total * 1000 / SAMPLE_RATE);
     }
@@ -972,7 +1014,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
             let result = audio_file::import(&path, &output, |samples| {
                 total += samples.len() as u64;
                 for chunk in chunker.push(samples) {
-                    let _ = sender.send(chunk);
+                    let _ = sender.send(chunk.into());
                 }
                 if last_emit.elapsed() > Duration::from_millis(500) {
                     last_emit = Instant::now();
@@ -981,7 +1023,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
                 !activity().cancelled.contains(&key)
             });
             if let Some(chunk) = chunker.finish() {
-                let _ = sender.send(chunk);
+                let _ = sender.send(chunk.into());
             }
             result
         })
@@ -1139,6 +1181,9 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
 /// les empreintes déjà gardées sous ce nom).
 fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: bool) -> AppResult<Value> {
     valid_id(id)?;
+    if speaker == alfred::ALFRED_SPEAKER {
+        return Err(AppError::new("Ce passage est celui d’Alfred : il garde son nom."));
+    }
     let db = db(state)?;
     let name = name.trim();
     let embedding = store::speaker_embedding(&db, id, speaker)?;
@@ -1209,6 +1254,9 @@ fn audio_slice(state: &AppState, id: &str, start: u64, end: u64) -> AppResult<Va
 
 /// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus.
 fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64) -> AppResult<(u64, u64, Vec<u8>)> {
+    if speaker == alfred::ALFRED_SPEAKER {
+        return Err(AppError::new("La voix d’Alfred n’est pas enregistrée dans la réunion : seule sa réponse écrite est gardée."));
+    }
     let longest = store::segments(db, id)?
         .iter()
         .filter(|segment| segment["speaker"].as_i64() == Some(speaker))

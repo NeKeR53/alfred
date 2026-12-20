@@ -15,6 +15,7 @@ import {
   type VoiceConfig,
   type VoicePreferences,
 } from "./api";
+import { useMeetingMicSection } from "./meetingMic";
 import { pathSetting } from "./PathField";
 import { useVoice } from "./store";
 
@@ -61,6 +62,8 @@ export function useVoiceSections(): SettingsSection[] {
   const openForm = useOpenForm();
   const t = useT();
   const v = t.voice;
+  // Micro de réunion (AP-13) : lu à part, il s’affiche même si le reste de la voix attend ou tombe en panne.
+  const meetingMic = useMeetingMicSection();
 
   useEffect(() => {
     getVoiceSettings()
@@ -145,14 +148,18 @@ export function useVoiceSections(): SettingsSection[] {
           </Alert>
         ),
       },
+      meetingMic,
     ];
   }
   // L’interface d’abord : les titres des sections tout de suite, chacune attend ses réglages.
   if (!config)
-    return voiceSections(t).map((section) => ({
-      ...section,
-      content: <LoadingRows label={v.loading(section.title)} rows={2} />,
-    }));
+    return [
+      ...voiceSections(t).map((section) => ({
+        ...section,
+        content: <LoadingRows label={v.loading(section.title)} rows={2} />,
+      })),
+      meetingMic,
+    ];
 
   /** Bloquer la dictée, lire les notifications : appliqué sans recharger la voix ; le store tient l’état. */
   const setPreference = (preferences: VoicePreferences) => useVoice.getState().setPreferences(preferences);
@@ -327,6 +334,7 @@ export function useVoiceSections(): SettingsSection[] {
         </Alert>
       ) : undefined,
     },
+    meetingMic,
     {
       id: "notifications",
       title: v.sections.notifications,

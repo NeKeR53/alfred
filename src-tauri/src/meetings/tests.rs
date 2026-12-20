@@ -1,4 +1,5 @@
 use super::*;
+use super::chunker::Chunk;
 use crate::voice::stt::BoxFuture;
 use crate::voice::VoiceError;
 
@@ -44,11 +45,11 @@ async fn chunks_are_transcribed_in_order_and_pushed_to_the_page() {
         }
         writer.flush().unwrap();
         for chunk in chunker.push(&part) {
-            sender.send(chunk).unwrap();
+            sender.send(chunk.into()).unwrap();
         }
     }
     if let Some(chunk) = chunker.finish() {
-        sender.send(chunk).unwrap();
+        sender.send(chunk.into()).unwrap();
     }
     writer.finalize().unwrap();
     drop(sender);
@@ -73,7 +74,7 @@ async fn a_missing_transcriber_is_told_not_hidden() {
     let id = "20261208-100000-aaaaaa";
     store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     let (sender, receiver) = mpsc::unbounded_channel();
-    sender.send(Chunk { start: 0, end: 16_000 }).unwrap();
+    sender.send(Chunk { start: 0, end: 16_000 }.into()).unwrap();
     drop(sender);
     transcribe_chunks(state.clone(), id.into(), Err(AppError::new("Le modèle Whisper large-v3-turbo n’est pas téléchargé.")), receiver).await;
     let meeting = store::get(&db(&state).unwrap(), id).unwrap();
@@ -739,4 +740,35 @@ async fn a_known_voice_keeps_a_clip_and_can_be_renamed_or_forgotten() {
     assert!(known_voice_sample(&state, &voice).unwrap_err().message.starts_with("Pas d’extrait"));
     // Un identifiant qui sortirait du dossier est refusé.
     assert!(known_voice_sample(&state, "../alfred").is_err());
+}
+
+/// Le passage d’Alfred (AP-13) entre au compte rendu sous son nom, et la séparation des voix ne le touche pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn alfreds_reply_keeps_his_name_through_diarization() {
+    let (_dir, state) = state();
+    let id = "20261220-100000-a1f4ed";
+    {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, id, 0, 4_000, "Alfred, quand livre-t-on ?").unwrap();
+        store::add_alfred_segment(&db, id, 4_000, 6_000, "Ici Alfred. La livraison est prévue jeudi.").unwrap();
+        store::add_segment(&db, id, 6_000, 9_000, "Merci.").unwrap();
+        let spans = store::segment_spans(&db, id).unwrap();
+        assert_eq!(spans.iter().map(|span| span.0).collect::<Vec<_>>(), vec![0, 2], "la voix d’Alfred ne se sépare pas");
+    }
+    let diarization = Diarization {
+        turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 6.0, end: 9.0, speaker: 1 }],
+        embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
+    };
+    apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+    let meeting = get(&state, id).unwrap();
+    assert_eq!(meeting["segments"][0]["speaker"], 0);
+    assert_eq!(meeting["segments"][1]["speaker"], alfred::ALFRED_SPEAKER);
+    assert_eq!(meeting["segments"][2]["speaker"], 1);
+    let alfred_row = meeting["speakers"].as_array().unwrap().iter().find(|speaker| speaker["speaker"] == alfred::ALFRED_SPEAKER).cloned();
+    assert_eq!(alfred_row.map(|speaker| speaker["name"].clone()), Some(json!("Alfred")));
+    assert!(name_speaker(&state, id, alfred::ALFRED_SPEAKER, "Paul", false).is_err(), "Alfred ne se renomme pas");
+    let (transcript, passages) = alfred::read_recent(&db(&state).unwrap(), id, 0).unwrap();
+    assert_eq!(passages, 3);
+    assert!(transcript.contains("[00:04] Alfred : Ici Alfred."), "{transcript}");
 }

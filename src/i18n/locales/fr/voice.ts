@@ -11,6 +11,31 @@ export const voice = {
     "2000": "2 secondes",
     "3000": "3 secondes",
   },
+  meetingMic: {
+    title: "Micro de réunion",
+    description:
+      "Pour qu’Alfred réponde dans une réunion (Teams, Meet, Zoom) : choisissez le micro virtuel comme micro dans l’app de réunion. Alfred y envoie votre micro en continu, et sa voix quand il répond.",
+    device: "Micro virtuel",
+    none: "Aucun",
+    unknown: "Recherche…",
+    enable: "Envoyer mon micro dans le micro de réunion",
+    enableDescription: "Votre micro part dans le micro virtuel, sans coupure, même pendant la voix d’Alfred.",
+    notRead: "Le micro de réunion n’a pas pu être lu",
+    missingTitle: "Installez un micro virtuel",
+    installMac:
+      "Installez BlackHole 2ch (gratuit, existential.audio/blackhole, ou « brew install blackhole-2ch »). Alfred le trouve tout seul en quelques secondes.",
+    installWindows:
+      "Installez VB-Cable (gratuit, vb-audio.com/Cable), puis redémarrez l’ordinateur. Alfred le trouve tout seul en quelques secondes.",
+    installOther: "Installez un micro virtuel : BlackHole sous macOS, VB-Cable sous Windows.",
+    found: (device: string) =>
+      `« ${device} » est installé. Allumez l’interrupteur, puis choisissez-le comme micro dans l’app de réunion.`,
+    activeTitle: "Prêt pour la réunion",
+    active: (input: string, device: string) =>
+      `« ${input} » part dans « ${device} ». Dans l’app de réunion, choisissez « ${device} » comme micro.`,
+    lostTitle: "La réunion ne vous entend plus",
+    lostHelp: "Alfred réessaie toutes les 3 secondes. En attendant, choisissez votre vrai micro dans l’app de réunion.",
+    back: "La réunion vous entend de nouveau",
+  },
   sections: {
     voice: "Voix",
     dictation: "Dictée",
