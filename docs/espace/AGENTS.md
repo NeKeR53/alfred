@@ -54,7 +54,7 @@ Tu as des services en plus des pages, pour toi aussi.
   - des données qui comptent (contrats, fiches, montants) → l’**historique** pour revenir en arrière, et rappeler que les **sauvegardes** sont automatiques ;
   - beaucoup de lignes ou de texte (notes, mails, tickets) → la **recherche**, et la **recherche par le sens** pour des questions en langage courant ;
   - ce que l’utilisateur a fait (« qu’ai-je fait mardi ? ») → sa **mémoire** : `alfred memory_search` puis `memory_read` ; « retiens que… » → `memory_note` ;
-  - quelque chose à faire à heure fixe → une **planification** ; une fonction qui s’exécute seule (planning, appel d’un service ou d’un programme, script) → une **automatisation** (`create_automation`), qu’il valide lui-même ;
+  - quelque chose à faire à heure fixe → une **planification** ; des fonctions, puis un agent si besoin, lancés seuls (planning, appel d’un service, script) → une **automatisation** (`create_automation`), qu’il valide lui-même ;
   - quelque chose à surveiller → une **notification** et un **compteur** sur l’entrée du menu ;
   - un service extérieur qui prévient d’un changement → un **webhook** ;
   - une action d’un module qui doit en déclencher une autre ailleurs → un **événement** ;

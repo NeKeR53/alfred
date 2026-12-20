@@ -10,7 +10,7 @@ L’action est une fonction qui existe déjà (sinon `alfred guide fonction` d�
    - quand un état partagé change (nouveau ticket, build en échec) → automatisation `state` ;
    - appel d’un service ou d’un programme → automatisation `webhook` ;
    - relevé régulier qui sert le module lui-même (pas une demande de l’utilisateur) → `declare_schedule`.
-2. `alfred create_automation --json -` avec `name`, `trigger` et l’action : `function` (+ `input`) pour une seule fonction, `action` (`steps`, `script` ou `agent`) sinon.
+2. `alfred create_automation --json -` avec `name`, `trigger` et l’action : `function` (+ `input`) pour une seule fonction, `action` (`steps`, `script` ou `agent`) sinon. Des étapes peuvent appeler une capacité d’Alfred (`ai.decide`, `ai.oneShot`, `shell.notify`) et finir par un agent qui ne part que si le résultat le demande (`when`).
 3. Dis à l’utilisateur qu’elle l’attend dans Réglages → Automatisations : il la valide et l’active lui-même.
 4. `alfred list_automations` seulement si tu dois vérifier son état.
 

@@ -87,9 +87,9 @@ export const automations: typeof reference = {
   name: "Nombre",
   namePlaceholder: "Recordatorio de impagos",
   action: "Acción",
-  stepsOption: "Funciones, en orden",
+  stepsOption: "Pasos, en orden",
   stepsDescription:
-    "Una o varias funciones; la salida de un paso puede alimentar el siguiente, con condiciones sencillas.",
+    "Funciones y capacidades de Alfred, y luego un agente si hace falta. La salida de un paso alimenta el siguiente, con condiciones simples.",
   scriptOption: "Script",
   scriptDescription:
     "Una función que encadena las demás con su propia lógica (Python o TypeScript). Su código forma parte de su aprobación.",
@@ -165,4 +165,49 @@ export const automations: typeof reference = {
     "Minuto, hora, día, mes, día de la semana. 0 8 * * 1-5: a las 8:00 de lunes a viernes. */15 * * * *: cada cuarto de hora.",
   enabledOnSave: "Activa en cuanto se guarde",
   enabledDescription: "Si no, espera en pausa: la activa desde su fila.",
+  // Étapes capacité et agent (A-21, A-22).
+  stepCapabilityLabel: (capability: string) => `capacidad ${capability}`,
+  stepAgentLabel: (agent: string) => `agente ${agent}`,
+  stepPageAgentLabel: (page: string) => `agente de la página ${page}`,
+  validationStepAgent: (minutes: number, instruction: string) =>
+    ` (${minutes} min como máximo, instrucción: «${instruction}»)`,
+  stepData: "Datos de la automatización",
+  stepKind: "Qué lanza el paso",
+  stepKindFunction: "Una función",
+  stepKindCapability: "Una capacidad de Alfred",
+  stepKindAgent: "Un agente",
+  stepKindAgentLast: "Un agente solo se lanza en el último paso.",
+  capability: "Capacidad",
+  capabilityDescription: "Un servicio de Alfred, sin escribir un script.",
+  capabilities: {
+    "ai.decide": {
+      label: "Decidir sí o no (ai.decide)",
+      description:
+        "Sí o no sobre un texto, en local. Devuelve answer (verdadero o falso) y probability: el paso siguiente comprueba «$prev.answer == true».",
+      example: `{\n  "text": "$prev.sujet",\n  "question": "¿Es importante este correo?"\n}`,
+    },
+    "ai.oneShot": {
+      label: "Preguntar al modelo (ai.oneShot)",
+      description:
+        "Una respuesta del modelo de las páginas, conforme al esquema JSON dado: resumir, extraer, clasificar.",
+      example: `{\n  "instruction": "Resume este correo en una frase.",\n  "context": "$prev",\n  "schema": { "type": "object", "properties": { "resume": { "type": "string" } } }\n}`,
+    },
+    "shell.notify": {
+      label: "Notificar (shell.notify)",
+      description: "Una notificación de Alfred, y del sistema cuando Alfred está oculto.",
+      example: `{\n  "title": "Correo importante",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
+    },
+  },
+  stepAgent: "Agente",
+  stepAgentDescription:
+    "Alfred, uno de sus agentes aprobados o el agente de una página. Nadie mira: mismos límites que una acción Agente.",
+  stepPageAgentOption: (page: string) => `Agente de la página ${page}`,
+  stepInstructionPlaceholder: "Lee este correo y prepara un borrador de respuesta.",
+  stepInstructionDescription:
+    "El agente también recibe los datos del paso. Llama a las funciones del espacio y escribe en su carpeta, nada más, y no hace preguntas.",
+  stepConversationDescription:
+    "Una conversación nueva en cada pasada, o una conversación existente de este agente, en modo «Solo en su carpeta».",
+  stepAgentData: "Datos para el agente (JSON)",
+  stepAgentDataDescription:
+    'Se envían como contexto. "$prev.mail" o "$steps.1.items" se sustituye por el valor leído. Vacío: la salida del paso anterior.',
 };

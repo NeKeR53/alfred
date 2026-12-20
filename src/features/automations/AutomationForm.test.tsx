@@ -1,12 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
+import { forgetDomainStores } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
+import { builtInAgents } from "../roster/store";
 import { AutomationForm } from "./AutomationForm";
 import type { AutomationItem } from "./api";
 
@@ -49,10 +51,28 @@ const item = (action: AutomationItem["action"]): AutomationItem => ({
   url: null,
 });
 
+const mails = {
+  id: "mails",
+  name: "Mails",
+  mission: "Traite les mails importants.",
+  instructions: "",
+  skills: [],
+  withoutAsking: [],
+  triggers: [],
+  builtIn: false,
+  status: "valid",
+  createdBy: "user",
+  available: true,
+  memorySource: "agent:mails",
+};
+
 beforeEach(() => {
+  forgetDomainStores();
+  vi.mocked(onNativeEvent).mockImplementation(() => () => undefined);
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command: string) => {
     if (command === "conversations.list") return conversations;
+    if (command === "roster.list") return { agents: [...builtInAgents(), mails], creator: false };
     if (command === "automations.save") return { id: "point" };
     return null;
   });
@@ -114,4 +134,88 @@ it("garde l’agent d’Alfred quand l’action ne vise pas de page", async () =
   );
   expect(screen.getByRole("radio", { name: /L’agent d’Alfred/ })).toBeChecked();
   expect(screen.queryByText("Page")).toBeNull();
+});
+
+const functions = [
+  { reference: "mail/lire", module: "mail", moduleName: "Mail", id: "lire", description: "", instances: [] },
+];
+const step = (n: number) => screen.getByRole("group", { name: `Étape ${n}` });
+async function choose(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, label: RegExp, option: string) {
+  await user.click(within(scope).getByRole("button", { name: label }));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
+
+it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis enregistre la chaîne (A-21, A-22)", async () => {
+  const user = userEvent.setup();
+  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Mails importants");
+  await choose(user, step(1), /Fonction$/, "lire");
+
+  await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
+  await choose(user, step(2), /Ce que lance l’étape$/, "Une capacité d’Alfred");
+  await choose(user, step(2), /Capacité$/, "Décider oui ou non (ai.decide)");
+  // L’entrée vide reçoit l’exemple de la capacité.
+  expect(within(step(2)).getByRole("textbox", { name: /Entrée/ })).toHaveValue(
+    '{\n  "text": "$prev.sujet",\n  "question": "Ce mail est-il important ?"\n}',
+  );
+
+  await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
+  // L’agent ne se choisit qu’à la dernière étape.
+  await user.click(within(step(2)).getByRole("button", { name: /Ce que lance l’étape$/ }));
+  expect(await screen.findByRole("option", { name: "Un agent" })).toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Escape}");
+  await choose(user, step(3), /Ce que lance l’étape$/, "Un agent");
+  await choose(user, step(3), /Agent$/, "Mails");
+  await user.type(within(step(3)).getByRole("textbox", { name: /Consigne/ }), "Réponds à ce mail.");
+  await user.type(within(step(3)).getByRole("textbox", { name: /Lancer seulement si/ }), "$prev.answer == true");
+  expect(within(step(3)).queryByRole("checkbox", { name: "Continuer si elle échoue" })).toBeNull();
+
+  // Une étape ajoutée après coup vient avant l’agent, qui reste le dernier.
+  await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
+  expect(within(step(4)).getByRole("textbox", { name: /Consigne/ })).toHaveValue("Réponds à ce mail.");
+  await user.click(screen.getByRole("button", { name: "Retirer l’étape 3" }));
+
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+    "automations.save",
+    expect.objectContaining({
+      name: "Mails importants",
+      action: {
+        kind: "steps",
+        steps: [
+          { function: "mail/lire", input: {} },
+          { capability: "ai.decide", input: { text: "$prev.sujet", question: "Ce mail est-il important ?" } },
+          {
+            agent: { id: "mails", instruction: "Réponds à ce mail.", maxMinutes: 15 },
+            input: {},
+            when: "$prev.answer == true",
+          },
+        ],
+      },
+    }),
+  );
+});
+
+it("un cœur muet : le formulaire d’une étape agent s’affiche quand même et reste enregistrable", async () => {
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
+  render(
+    <AutomationForm
+      initial={item({
+        kind: "steps",
+        steps: [
+          { function: "mail/lire", input: {} },
+          { agent: { id: "mails", instruction: "Réponds.", maxMinutes: 10, conversation: "c-9" }, input: {} },
+        ],
+      })}
+      functions={functions}
+      maxMinutes={120}
+      onClose={() => undefined}
+    />,
+  );
+  const agent = step(2);
+  expect(within(agent).getByRole("textbox", { name: /Consigne/ })).toHaveValue("Réponds.");
+  // Agents et conversations pas encore lus : l’agent enregistré reste visible par son identifiant.
+  expect(within(agent).getByRole("button", { name: /Agent$/ })).toHaveTextContent("mails");
+  expect(within(agent).getByRole("button", { name: /Conversation$/ })).toHaveTextContent("Chargement…");
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
 });

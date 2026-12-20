@@ -87,8 +87,9 @@ export const automations: typeof reference = {
   name: "Name",
   namePlaceholder: "Unpaid invoice reminders",
   action: "Action",
-  stepsOption: "Functions, in order",
-  stepsDescription: "One or more functions; the output of one step can feed the next, with simple conditions.",
+  stepsOption: "Steps, in order",
+  stepsDescription:
+    "Functions and Alfred capabilities, then an agent if needed. The output of a step feeds the next one, with simple conditions.",
   scriptOption: "Script",
   scriptDescription:
     "A function that chains the others with its own logic (Python or TypeScript). Its code is part of your approval.",
@@ -162,4 +163,48 @@ export const automations: typeof reference = {
     "Minute, hour, day, month, day of the week. 0 8 * * 1-5: at 8:00 from Monday to Friday. */15 * * * *: every quarter of an hour.",
   enabledOnSave: "Active as soon as it is saved",
   enabledDescription: "Otherwise, it waits paused: you turn it on from its row.",
+  // Étapes capacité et agent (A-21, A-22).
+  stepCapabilityLabel: (capability: string) => `capability ${capability}`,
+  stepAgentLabel: (agent: string) => `agent ${agent}`,
+  stepPageAgentLabel: (page: string) => `agent of the ${page} page`,
+  validationStepAgent: (minutes: number, instruction: string) =>
+    ` (${minutes} min at most, instruction: “${instruction}”)`,
+  stepData: "Automation data",
+  stepKind: "What the step runs",
+  stepKindFunction: "A function",
+  stepKindCapability: "An Alfred capability",
+  stepKindAgent: "An agent",
+  stepKindAgentLast: "An agent can only run at the last step.",
+  capability: "Capability",
+  capabilityDescription: "An Alfred service, without writing a script.",
+  capabilities: {
+    "ai.decide": {
+      label: "Decide yes or no (ai.decide)",
+      description:
+        "Yes or no on a text, locally. Returns answer (true or false) and probability: the next step tests “$prev.answer == true”.",
+      example: `{\n  "text": "$prev.sujet",\n  "question": "Is this email important?"\n}`,
+    },
+    "ai.oneShot": {
+      label: "Ask the model (ai.oneShot)",
+      description: "An answer from the pages model, matching the given JSON schema: summarize, extract, classify.",
+      example: `{\n  "instruction": "Summarize this email in one sentence.",\n  "context": "$prev",\n  "schema": { "type": "object", "properties": { "resume": { "type": "string" } } }\n}`,
+    },
+    "shell.notify": {
+      label: "Notify (shell.notify)",
+      description: "An Alfred notification, and a system one when Alfred is hidden.",
+      example: `{\n  "title": "Important email",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
+    },
+  },
+  stepAgent: "Agent",
+  stepAgentDescription:
+    "Alfred, one of your approved agents, or the agent of a page. Nobody is watching: same limits as an Agent action.",
+  stepPageAgentOption: (page: string) => `Agent of the ${page} page`,
+  stepInstructionPlaceholder: "Read this email and draft a reply.",
+  stepInstructionDescription:
+    "The agent also receives the step data. It calls the workspace functions and writes in its folder, nothing else, and asks no questions.",
+  stepConversationDescription:
+    "A new conversation on each run, or an existing conversation of this agent, in “Only in its folder” mode.",
+  stepAgentData: "Data for the agent (JSON)",
+  stepAgentDataDescription:
+    'Sent as context. "$prev.mail" or "$steps.1.items" is replaced by the value read. Empty: the output of the previous step.',
 };

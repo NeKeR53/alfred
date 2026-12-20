@@ -1070,8 +1070,9 @@ vide est absente. Dans l’ordre :
 2. **Maintenant** : questions `ask_user` en attente (« Voir » ouvre la conversation) et activités en cours (AP-10,
    « Arrêter »). Suivent, quand la conversation ouverte en a, son **plan** et ses **tâches de fond** : ce qui tourne
    en ce moment (choix : ils gardent leurs sections d’avant, juste après « Maintenant »).
-3. **Déclencheurs** : les automatisations de la fiche (pour Alfred : les automatisations agentiques qu’aucune fiche
-   ne réclame), prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et par le
+3. **Déclencheurs** : les automatisations de la fiche, et celles dont l’étape agent le vise (A-21, A-25 de
+   `docs/automatisations.md`) ; pour Alfred : les automatisations agentiques qu’aucune fiche ne réclame, et les étapes
+   agent sans agent nommé. Prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et par le
    point à gauche du titre de la section ; le dépli donne le planning, le prochain passage et l’erreur.
 4. **Missions et échanges** : missions reçues (délégation, `send_to_agent`), demandes de mission (AP-16) et
    questions, informations, réponses avec les autres agents, avec leur état ; texte au dépli. Pour Alfred : les

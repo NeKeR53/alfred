@@ -11,7 +11,7 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
-import { type AutomationItem, actionLabel, pageTitleOf, type RunResult, triggerLabel } from "./api";
+import { type AutomationItem, actionLabel, pageTitleOf, type RunResult, stepLabel, triggerLabel } from "./api";
 
 type AutomationOrigin = "space" | "schedule" | "webhook";
 
@@ -176,7 +176,7 @@ export function validationMessage(item: AutomationItem): string {
         : action.steps
             .map(
               (step, index) =>
-                `${index + 1}. ${step.function} ${JSON.stringify(step.input)}${step.when ? t.validationIf(step.when) : ""}`,
+                `${index + 1}. ${stepLabel(step)} ${JSON.stringify(step.input)}${step.agent ? t.validationStepAgent(step.agent.maxMinutes, step.agent.instruction.slice(0, 300)) : ""}${step.when ? t.validationIf(step.when) : ""}`,
             )
             .join(" ; ");
   return t.validationMessage(triggerLabel(item.trigger), what);

@@ -204,16 +204,32 @@ function triggerField(p: Labels, automation: Automation): DetailField {
   );
 }
 
-/** Déclencheurs : ceux de la fiche ; pour Alfred, les automatisations agentiques qu’aucune fiche ne réclame. */
+/** Agent que lance l’étape agent d’une action déterministe (A-21) : Alfred sans `id` ; `null` sans étape agent ou pour une page. */
+function stepAgentOf(item: AutomationItem): string | null {
+  if (item.action.kind !== "steps") return null;
+  const agent = item.action.steps.at(-1)?.agent;
+  if (!agent || agent.page) return null;
+  return agent.id ?? ALFRED_AGENT;
+}
+
+/**
+ * Déclencheurs : ceux de la fiche, et les automatisations dont l’étape agent le vise (A-21) ; pour Alfred, les
+ * automatisations agentiques qu’aucune fiche ne réclame et celles dont l’étape agent le vise.
+ */
 function triggerItemsOf(
   card: RosterAgent,
   agents: readonly RosterAgent[],
   automations: readonly AutomationItem[],
 ): AutomationItem[] {
   if (card.id === BUILDER_AGENT) return [];
-  if (card.id !== ALFRED_AGENT) return automations.filter((item) => card.triggers.includes(item.id));
+  if (card.id !== ALFRED_AGENT)
+    return automations.filter((item) => card.triggers.includes(item.id) || stepAgentOf(item) === card.id);
   const claimed = new Set(agents.flatMap((agent) => agent.triggers));
-  return automations.filter((item) => item.action.kind === "agent" && !item.action.page && !claimed.has(item.id));
+  return automations.filter(
+    (item) =>
+      (item.action.kind === "agent" && !item.action.page && !claimed.has(item.id)) ||
+      stepAgentOf(item) === ALFRED_AGENT,
+  );
 }
 
 /** Modifications de la conversation ouverte : Git n’est lu que section dépliée (le repli ne monte pas son contenu). */

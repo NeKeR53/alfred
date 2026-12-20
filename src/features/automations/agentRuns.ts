@@ -52,8 +52,13 @@ export interface AgentRunRequest {
   page?: AgentRunPage;
   text: string;
   context: unknown;
+  /** Lancée par l’étape agent d’une action (A-21) : le contexte vient des étapes, pas seulement du déclencheur. */
+  stepData?: boolean;
   maxMinutes: number;
-  /** Agent d’Alfred dont la fiche prend cette automatisation pour déclencheur (AP-6) : la conversation est la sienne. */
+  /**
+   * Agent à fiche qui tient la conversation : celui que nomme l’étape agent (A-21), ou celui dont la fiche prend
+   * cette automatisation pour déclencheur (AP-6).
+   */
   agent?: string | null;
 }
 
@@ -70,12 +75,12 @@ const handled = new Set<string>();
 type Wait = (ms: number) => Promise<void>;
 const sleep: Wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function triggerContext(context: unknown) {
+function triggerContext(context: unknown, fromStep = false) {
   if (context === null || context === undefined) return [];
   return [
     {
       id: crypto.randomUUID(),
-      title: messages().automations.triggerData,
+      title: fromStep ? messages().automations.stepData : messages().automations.triggerData,
       text: typeof context === "string" ? context : JSON.stringify(context, null, 2),
     },
   ];
@@ -125,7 +130,7 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
       {
         text: `${automationMarker(request.name)} :\n\n${request.text}`,
         attachments: [],
-        contexts: triggerContext(request.context),
+        contexts: triggerContext(request.context, request.stepData),
       },
       { messageId },
     );
@@ -155,7 +160,7 @@ async function runNew(
   conversation: Conversation,
   request: AgentRunRequest,
   wait: Wait,
-  contexts = triggerContext(request.context),
+  contexts = triggerContext(request.context, request.stepData),
 ): Promise<AgentRunAnswer> {
   const done = waitForTurn(conversation.id);
   await useAgents.getState().send(conversation.id, { text: request.text, attachments: [], contexts });
@@ -234,7 +239,7 @@ async function runPageAgent(request: AgentRunRequest, page: AgentRunPage, wait: 
           },
         ]
       : []),
-    ...triggerContext(request.context),
+    ...triggerContext(request.context, request.stepData),
   ];
   return runNew(conversation, request, wait, contexts);
 }
@@ -279,25 +284,68 @@ export async function letOwnerClaimFirst(id: string) {
   if (!runsHere(id)) await sleep(OWNER_FIRST_MS);
 }
 
+/** Vrai à la première réception d’une demande du cœur : elle peut arriver par l’événement et par `ui.waiting`. */
+function firstTime(requestId: string) {
+  if (handled.has(requestId)) return false;
+  handled.add(requestId);
+  return true;
+}
+
+/**
+ * Réserve une demande diffusée à toutes les interfaces ouvertes, fait le travail, puis rend sa réponse ou son erreur.
+ * Seule l’interface qui la réserve la traite.
+ */
+async function answer(requestId: string, work: () => Promise<unknown>) {
+  const claimed = await invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+  if (!claimed) return;
+  try {
+    await invoke("ui.resolve", { requestId, result: await work() });
+  } catch (error) {
+    await invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch(() => undefined);
+  }
+}
+
 async function handle(request: AgentRunRequest) {
-  if (handled.has(request.requestId)) return;
-  handled.add(request.requestId);
+  if (!firstTime(request.requestId)) return;
   // Une conversation existante ne se suit que là où elle tourne : la fenêtre principale et celle des agents ont
   // chacune leur copie de la conversation. Celle qui y fait tourner un tour réserve tout de suite ; les autres
   // attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur.
   if (request.existing) await letOwnerClaimFirst(request.conversation);
-  // Diffusée à toutes les interfaces ouvertes : seule celle qui la réserve lance la conversation.
-  const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
-  if (!claimed) return;
-  try {
-    const answer = await runAgentRequest(request);
-    await invoke("ui.resolve", { requestId: request.requestId, result: answer });
-  } catch (error) {
-    await invoke("ui.resolve", {
-      requestId: request.requestId,
-      error: errorMessage(error),
-    }).catch(() => undefined);
-  }
+  await answer(request.requestId, () => runAgentRequest(request));
+}
+
+/** Étape « ai.oneShot » d’une automatisation (A-22) : le cœur la demande, la coquille fait l’appel unique. */
+export interface OneShotRunRequest {
+  requestId: string;
+  automation: string;
+  name: string;
+  request: { instruction: string; context?: unknown; schema: Record<string, unknown> };
+  /** Module secret dont une étape d’avant a tourné : l’appel unique suit sa règle (modèle secret seulement, A-24). */
+  module?: string | null;
+}
+
+/**
+ * Même appel unique que celui d’une page ou d’une fonction (`oneShot`) : modèle des pages, relais, journal. Chargé à
+ * la première demande, pour ne rien ajouter au démarrage.
+ */
+async function handleOneShot(request: OneShotRunRequest) {
+  if (!firstTime(request.requestId)) return;
+  await answer(request.requestId, async () => {
+    const { oneShot } = await import("../agent/oneShot");
+    const caller = `automation:${request.automation}`;
+    return oneShot(request.request, caller, request.module ?? caller);
+  });
+}
+
+/** Écoute les demandes `name` du cœur, et reprend celles faites avant l’ouverture de cette interface. */
+function listen<T>(name: string, handler: (request: T) => Promise<void>) {
+  onNativeEvent(name, (payload) => void handler(payload as T));
+  void invoke<T[]>("ui.waiting", { name }).then(
+    (waiting) => {
+      for (const request of waiting ?? []) void handler(request);
+    },
+    () => undefined,
+  );
 }
 
 let bound = false;
@@ -306,13 +354,8 @@ let bound = false;
 export function bindAutomationAgents() {
   if (bound) return;
   bound = true;
-  onNativeEvent("automation:agent", (payload) => void handle(payload as AgentRunRequest));
-  void invoke<AgentRunRequest[]>("ui.waiting", { name: "automation:agent" }).then(
-    (waiting) => {
-      for (const request of waiting ?? []) void handle(request);
-    },
-    () => undefined,
-  );
+  listen("automation:agent", handle);
+  listen("automation:oneShot", handleOneShot);
 }
 
 /** Ouvre une conversation dans la page Agent (lien depuis une automatisation). */

@@ -269,3 +269,17 @@ it("laisse à une conversation de page son périmètre", async () => {
   expect(await running).toMatchObject({ status: "done" });
   expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("automations.agentScope", expect.anything());
 });
+
+it("étape agent (A-21) : la conversation est celle de l’agent nommé, avec les données de l’automatisation", async () => {
+  const never = () => new Promise<void>(() => undefined);
+  const running = runAgentRequest(
+    { ...request, agent: "mails", stepData: true, context: { mail: { sujet: "Facture" } } },
+    never,
+  );
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(created[0]).toMatchObject({ id: "auto-1", agent: "mails", autonomy: "workspace" });
+  expect(sent[0]?.message.contexts[0]?.title).toBe("Données de l’automatisation");
+  expect(JSON.parse(sent[0]?.message.contexts[0]?.text ?? "null")).toEqual({ mail: { sujet: "Facture" } });
+  finish?.({ status: "done", text: "Réponse prête." });
+  expect((await running).status).toBe("done");
+});

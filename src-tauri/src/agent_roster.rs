@@ -557,6 +557,29 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     Ok(json!({ "id": id }))
 }
 
+/// Pourquoi l’agent `id` ne peut pas tenir la conversation d’une étape agent (A-21), base d’Alfred déjà prise par
+/// l’appelant. Alfred : toujours ; Builder : jamais (il construit, une automatisation tourne sans personne) ; une
+/// fiche : lisible et validée dans son état actuel.
+pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<String> {
+    if id == ALFRED {
+        return None;
+    }
+    if id == BUILDER {
+        return Some(crate::i18n::fr("Builder construit pages et modules : une automatisation lance Alfred ou un agent à fiche.").into());
+    }
+    let Some(agent) = valid_id(id).then(|| custom(db, space, id)).flatten() else {
+        return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agent.")));
+    };
+    if let Some(error) = agent.error {
+        return Some(crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")));
+    }
+    if !agent.valid {
+        let name = agent.definition.name;
+        return Some(crate::i18n::fr(format!("L’agent « {name} » attend votre accord dans Réglages › Agent.")));
+    }
+    None
+}
+
 /// Premier agent valide qui prend cette automatisation pour déclencheur : la conversation du passage est la sienne.
 pub fn triggered_agent(state: &AppState, automation: &str) -> Option<String> {
     all(state).ok()?.into_iter().find(|agent| !agent.built_in && agent.valid && agent.definition.triggers.iter().any(|id| id == automation)).map(|agent| agent.definition.id)

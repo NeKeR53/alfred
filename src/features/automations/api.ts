@@ -24,9 +24,26 @@ export async function listDeclaredStates(): Promise<DeclaredState[]> {
 
 type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
 
+/** Capacités d’Alfred qu’une étape appelle sans script (A-22, `CAPABILITIES` du cœur). */
+export const STEP_CAPABILITIES = ["ai.decide", "ai.oneShot", "shell.notify"] as const;
+export type StepCapability = (typeof STEP_CAPABILITIES)[number];
+
+/** Agent que lance la dernière étape (A-21) : Alfred (sans `id`), un agent à fiche, ou l’agent d’une page. */
+export interface StepAgent {
+  id?: string;
+  instruction: string;
+  maxMinutes: number;
+  /** Conversation existante de cet agent ; absente : une conversation neuve à chaque passage. */
+  conversation?: string;
+  page?: { reference: string; document?: { id: string; title?: string } };
+}
+
+/** Une étape : une fonction (`function`), une capacité d’Alfred (`capability`) ou un agent (`agent`, en dernier). */
 export interface AutomationStep {
   /** `module/fonction`. */
-  function: string;
+  function?: string;
+  capability?: string;
+  agent?: StepAgent;
   input: Record<string, unknown>;
   instance?: string;
   /** L’étape ne part que si cette comparaison est vraie (« $prev.total > 0 »). */
@@ -58,6 +75,8 @@ export interface ConversationChoice {
   title: string;
   archived?: boolean;
   autonomy?: string;
+  /** Agent à fiche de la conversation ; absent : Alfred. */
+  agent?: string;
   /** Page qui tient la conversation (`agent` : avec l’agent de la page), et son document. */
   origin?: { reference: string; title: string; agent?: boolean; document?: { id: string; title: string } };
 }
@@ -141,13 +160,25 @@ export function triggerLabel(trigger: AutomationTrigger): string {
 }
 
 /** L’action, en clair. */
+/** Ce que lance une étape, en clair : la fonction, la capacité ou l’agent. */
+export function stepLabel(step: AutomationStep): string {
+  const t = messages().automations;
+  if (step.capability) return t.stepCapabilityLabel(step.capability);
+  if (step.agent) {
+    if (step.agent.page) return t.stepPageAgentLabel(pageTitleOf(step.agent.page.reference));
+    return t.stepAgentLabel(step.agent.id ?? "Alfred");
+  }
+  return step.function ?? "";
+}
+
 export function actionLabel(action: AutomationAction): string {
   const t = messages().automations;
   switch (action.kind) {
-    case "steps":
-      return action.steps.length === 1
-        ? t.actionFunction(action.steps[0]?.function ?? "")
-        : t.actionSteps(action.steps.length, action.steps.map((step) => step.function).join(" → "));
+    case "steps": {
+      const only = action.steps[0];
+      if (action.steps.length === 1 && only) return only.function ? t.actionFunction(only.function) : stepLabel(only);
+      return t.actionSteps(action.steps.length, action.steps.map(stepLabel).join(" → "));
+    }
     case "script":
       return t.actionScript(action.function);
     case "agent":

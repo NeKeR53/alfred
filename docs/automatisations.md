@@ -9,7 +9,7 @@ Une automatisation exécute une **action** sans que l’utilisateur la lance lui
 - un **nom** et un identifiant (tiré du nom) ;
 - un **déclencheur** : planning cron, appel HTTP local, script, ou **un état qui change** (A-19) ;
 - une **action**, parmi trois :
-  - **déterministe** : une ou plusieurs fonctions de n’importe quel module, dans l’ordre, chacune avec son entrée fixe, son compte (`input.instance`) et ses conditions ;
+  - **déterministe** : une ou plusieurs étapes, dans l’ordre, chacune avec son entrée fixe et ses conditions : une fonction de n’importe quel module (avec son compte, `input.instance`), une capacité d’Alfred (A-22), et en dernier, si besoin, un agent (A-21) ;
   - **script** : une fonction de module qui enchaîne les autres avec sa propre logique ;
   - **agentique** : une conversation avec l’agent d’Alfred, ou avec l’agent d’une page (A-20) ;
 - un état : **à valider**, **active**, **en pause**, ou **invalide** (fonction absente, planning illisible) ;
@@ -191,6 +191,57 @@ Quatrième déclencheur : `{ "kind": "state", "state": "jira/tickets-du-filtre",
 - Rien ne tourne quand Alfred est fermé (A-9) : le fournisseur ne rafraîchit pas, et l’automatisation ne part pas.
 
 Raison : réagir à une donnée d’un service (un nouveau ticket dans un filtre, un CI qui passe au rouge) sans planning qui relit le service de son côté : la lecture est faite une fois, par le fournisseur, pour tous ses abonnés.
+
+### A-21. Étape agent : une action déterministe finit par un agent
+
+Décidé le 2026-12-20, par délégation (demande d’Alexandre : « toutes les 10 min, un script lit les mails ; s’il en trouve un important, l’agent Mails part avec ce mail »).
+
+- Une étape peut lancer un agent au lieu d’une fonction : `{ "agent": { "id": "mails", "instruction": "…", "maxMinutes": 15, "conversation": "…", "page": { "reference": "module/page" } }, "input": {…}, "when": "…" }`.
+  - **Quel agent** : `id` absent (ou `alfred`) : Alfred ; `id` : un agent à fiche, validé dans son état actuel ; `page` : l’agent d’une page (A-20). Builder est refusé : il construit, et personne ne regarde.
+  - **Quelle conversation** : neuve à chaque passage, ou existante (`conversation`, comme A-18). Une conversation existante doit être celle de l’agent visé (la sienne, celle d’Alfred, ou une conversation de la page).
+- **Une seule étape agent, en dernier.** Raisons : son passage dure des minutes ; sa sortie est un texte libre qu’aucune comparaison ne lit bien ; un passage garde une seule conversation, donc un seul lien au Journal et une seule activité dans la pastille. Après elle, il n’y a rien : `stopIf` et `onError: "continue"` y sont refusés. Le formulaire grise « Un agent » ailleurs qu’à la dernière étape, et une étape ajoutée vient avant l’agent.
+- **`when`** comme les autres étapes : faux, l’étape est passée, aucune conversation ne s’ouvre, le passage réussit.
+- **Données** : son `input` (références `$prev`, `$steps.N`, `$event` remplacées) part en contexte, sous « Données de l’automatisation », avec `event`. Une entrée vide donne la sortie de l’étape précédente (`prev`) : le cas courant marche sans référence. La consigne reste fixe (pas d’interpolation, comme A-12).
+- **Même chemin que l’action agentique** (pas de second moteur) : Rust prépare le passage et la coquille le lance (`automation:agent`, A-14) ; mêmes limites sans surveillance (A-15, périmètre `automatisation:<id>`) ; même activité dans la pastille (AP-10) ; même Journal (A-16) : la ligne de l’étape et celle du passage portent `detail.conversation`, et « Ouvrir la dernière conversation » la retrouve. Un agent à fiche tient la conversation (`Conversation.agent`), avec sa charte et ses skills.
+- **Vérifié à l’enregistrement** : agent inconnu, illisible ou à valider (« L’agent « … » attend votre accord dans Réglages › Agent. »), Builder, étape agent qui n’est pas la dernière, référence vers une étape à venir, consigne vide, durée hors de 1 à 120 minutes. Une fiche qui repasse « à valider » plus tard rend l’automatisation « À corriger », avec la raison ; au passage, l’étape échoue avec le même message.
+
+### A-22. Étape capacité d’Alfred : sans script
+
+- Une étape peut appeler une **capacité d’Alfred** au lieu d’une fonction : `{ "capability": "ai.decide", "input": { "text": "$prev.sujet", "question": "Important ?" } }`. La liste est courte et fermée (`CAPABILITIES`, `automations.rs`) :
+  - `ai.decide` : oui ou non sur un texte (`text`, `question`, `type`, `choices`, `questions`, `preset`) ; rend `answer` et `probability`. Il remplace le script de tri le plus courant : l’étape suivante teste `$prev.answer == true`.
+  - `ai.oneShot` : une réponse du modèle des pages, conforme à un schéma (`instruction`, `context`, `schema`).
+  - `shell.notify` : une notification d’Alfred, et du système quand Alfred est caché (`title`, `description`, `tone`).
+- **Aucun double** : chacune appelle le service que le SDK appelle déjà. `ai.decide` passe par `frame.ai.decide` (cœur) ; `ai.oneShot` par l’appel unique de la coquille (`oneShot`, demande `automation:oneShot`), avec le modèle des pages, son relais et son journal ; `shell.notify` par la notification de la coquille, comme `alfred notify` (`agent:notify`). Seuls les champs de la capacité passent, comme par le pont du SDK : un `subject` glissé dans l’entrée est refusé.
+- **Pourquoi celles-là** : ce sont les trois gestes qu’un script d’automatisation fait le plus (trier, rédiger ou extraire, prévenir), et aucune n’écrit chez un service. Écartées : la mémoire (une automatisation sans personne y écrirait des faits non relus), la voix (parler sans personne devant l’écran), les fichiers et les clients (ils appartiennent à un module : une fonction les porte, avec ses accords). Une capacité qui écrirait chez un service suivrait l’accord habituel des écritures (carte d’accord, A-13) ; aucune n’est dans la liste.
+- **Vérifié à l’enregistrement** : capacité inconnue, champ requis absent (`text`, `instruction` et `schema`, `title`), champ que la capacité ne prend pas, ton inconnu, titre de plus de 120 caractères, schéma qui n’est pas un objet, compte (`instance`) sur une étape qui n’est pas une fonction. Une valeur lue par référence se vérifie au passage : un titre trop long est coupé, une valeur vide fait échouer l’étape avec sa raison.
+
+### A-23. Accord : l’empreinte couvre les nouvelles étapes
+
+- L’empreinte validée (A-3) est l’action entière : pour une étape agent, l’agent, la page, la consigne, la durée, la conversation et l’entrée ; pour une capacité, son nom et son entrée. Changer l’un d’eux remet l’automatisation « à valider ».
+- Une étape unique sans condition gardait la forme des premières automatisations (fonction, entrée, compte) ; une étape capacité ou agent prend toujours la forme complète, sinon la capacité ou l’agent sortiraient de l’empreinte. Les automatisations déjà validées gardent leur empreinte : une étape fonction se range comme avant (les champs nouveaux sont omis).
+- Créée ou modifiée par l’agent (`create_automation`) : « à valider » et en pause, comme toujours. L’accord d’une fiche reste celui de la fiche (AP-6) : il n’entre pas dans l’empreinte de l’automatisation, mais une fiche à valider bloque le passage (A-21).
+
+### A-24. Module secret : ses données ne quittent pas un modèle secret
+
+Règle des modèles secrets (`ai_secret.rs`) : les données d’un module secret ne passent que par un modèle secret. Une chaîne d’étapes pourrait la contourner : une fonction d’un module secret, puis une étape qui donne sa sortie à un modèle public.
+
+- Dès qu’une fonction d’un module secret a tourné dans le passage, `ai.decide` part avec ce module pour sujet (un service public est écarté, comme pour le module lui-même) et `ai.oneShot` avec ce module (un modèle secret seulement ; le cœur le vérifie à l’ouverture de la session).
+- Une étape agent qui suit refuse de partir : « Le module « … » est secret : ses données ne partent pas vers un agent depuis une automatisation. » Raison : le modèle de la conversation est choisi par la coquille au lancement ; le cœur ne peut pas garantir avant l’envoi qu’il est secret. Limite assumée : pour faire traiter des données secrètes par un agent, l’utilisateur passe par une action agentique simple ou une conversation sur un modèle secret.
+
+### A-25. Une étape agent compte parmi les déclencheurs de son agent
+
+- Le panneau de droite d’un agent (AP-17, section « Déclencheurs ») montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
+- La fiche n’est pas modifiée : son champ `triggers` reste la liste des actions agentiques qui la lancent (A-14). Une étape agent nomme son agent elle-même ; l’écrire aussi dans la fiche créerait deux sources pour le même lien. La liste des déclencheurs du formulaire de la fiche ne propose donc pas les automatisations à étape agent.
+
+Raison : l’utilisateur cherche « ce qui lance cet agent » dans le panneau de l’agent ; peu importe que le lien soit écrit dans la fiche ou dans l’automatisation.
+
+### A-26. Formulaire des étapes
+
+- Chaque étape (`Fieldset` « Étape N ») commence par « Ce que lance l’étape » (`Select`) : « Une fonction », « Une capacité d’Alfred », « Un agent ». « Un agent » est grisé sauf à la dernière étape.
+- Fonction : comme avant (fonction, compte). Capacité : son choix (`Select`), avec son aide ; une entrée encore vide reçoit l’exemple de la capacité, ses champs requis prêts à remplir. Agent : l’agent (`Select` : Alfred, les agents à fiche validés, les agents des pages), la consigne (`TextArea`), la durée maximale (`NumberField`), la conversation (`Select` : « Une nouvelle conversation à chaque passage », puis les conversations de cet agent ; une conversation qui n’est pas « Seulement dans son dossier » est grisée), puis « Données pour l’agent (JSON) ». « Arrêter ensuite si » et « Continuer si elle échoue » n’existent pas pour l’étape agent.
+- L’action « Fonctions, dans l’ordre » devient « Étapes, dans l’ordre ».
+- **Chargement** : le formulaire s’affiche tout de suite. Les agents (`roster.list`) et les conversations (`conversations.list`) ne se lisent qu’une fois une étape agent présente, en fond ; Alfred est connu d’avance, et un agent enregistré reste visible par son identifiant tant que la liste n’est pas lue. La liste des capacités est fixe : rien à lire. Un cœur muet laisse le formulaire en place et enregistrable.
+- `/design check` : tout est prévu par socle-ui 4.1.2 (`Fieldset` contient des champs Socle : `Select`, `TextArea`, `NumberField`, `TextInput`, `Checkbox` ; `Select` accepte une option grisée). Rien de « Hors design ».
 
 ## Suites possibles (non faites)
 

@@ -20,8 +20,10 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
+import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
 import {
   type AutomationAction,
   type AutomationDraft,
@@ -34,15 +36,32 @@ import {
   listConversations,
   listDeclaredStates,
   newAutomationScript,
+  STEP_CAPABILITIES,
+  type StepAgent,
   saveAutomation,
 } from "./api";
 
 const NONE = "__aucun__";
+/** Préfixe de l’agent d’une page dans le choix de l’agent d’une étape. */
+const PAGE = "page:";
+
+/** Ce que lance une étape : une fonction, une capacité d’Alfred (A-22) ou un agent (A-21, en dernier). */
+type StepKind = "function" | "capability" | "agent";
 
 /** Une étape telle que le formulaire la tient : l’entrée en texte JSON. */
 interface StepDraft {
   key: string;
+  kind: StepKind;
   function: string | null;
+  capability: string | null;
+  /** Agent visé : `alfred`, l’identifiant d’une fiche, ou `page:module/page`. */
+  agent: string;
+  instruction: string;
+  minutes: number | null;
+  /** Conversation existante visée ; `NONE` : une conversation neuve à chaque passage. */
+  conversation: string;
+  /** Document gardé tel quel d’une étape agent de page (choisi par l’agent ou la CLI). */
+  document?: { id: string; title?: string };
   instance: string;
   input: string;
   when: string;
@@ -52,7 +71,13 @@ interface StepDraft {
 
 const newStep = (): StepDraft => ({
   key: crypto.randomUUID(),
+  kind: "function",
   function: null,
+  capability: null,
+  agent: ALFRED_AGENT,
+  instruction: "",
+  minutes: 15,
+  conversation: NONE,
   instance: NONE,
   input: "{}",
   when: "",
@@ -61,15 +86,70 @@ const newStep = (): StepDraft => ({
 });
 
 function stepDraft(step: AutomationStep): StepDraft {
+  const agent = step.agent;
   return {
-    key: crypto.randomUUID(),
-    function: step.function,
+    ...newStep(),
+    kind: step.capability ? "capability" : agent ? "agent" : "function",
+    function: step.function ?? null,
+    capability: step.capability ?? null,
+    agent: agent?.page ? `${PAGE}${agent.page.reference}` : (agent?.id ?? ALFRED_AGENT),
+    instruction: agent?.instruction ?? "",
+    minutes: agent?.maxMinutes ?? 15,
+    conversation: agent?.conversation ?? NONE,
+    ...(agent?.page?.document ? { document: agent.page.document } : {}),
     instance: step.instance ?? NONE,
     input: JSON.stringify(step.input ?? {}, null, 2),
     when: step.when ?? "",
     stopIf: step.stopIf ?? "",
     continueOnError: step.onError === "continue",
   };
+}
+
+/** L’étape telle que le cœur la range ; `undefined` tant qu’il lui manque un champ requis. */
+function builtStep(step: StepDraft, input: Record<string, unknown>): AutomationStep | undefined {
+  const when = step.when.trim() ? { when: step.when.trim() } : {};
+  const after = {
+    ...(step.stopIf.trim() ? { stopIf: step.stopIf.trim() } : {}),
+    ...(step.continueOnError ? { onError: "continue" as const } : {}),
+  };
+  if (step.kind === "capability")
+    return step.capability ? { capability: step.capability, input, ...when, ...after } : undefined;
+  if (step.kind === "agent") {
+    if (!step.instruction.trim() || !step.minutes) return undefined;
+    const page = step.agent.startsWith(PAGE) ? step.agent.slice(PAGE.length) : null;
+    const conversation = step.conversation !== NONE ? step.conversation : null;
+    const agent: StepAgent = {
+      ...(page || step.agent === ALFRED_AGENT ? {} : { id: step.agent }),
+      instruction: step.instruction.trim(),
+      maxMinutes: step.minutes,
+      ...(conversation ? { conversation } : {}),
+      ...(page
+        ? { page: { reference: page, ...(step.document && !conversation ? { document: step.document } : {}) } }
+        : {}),
+    };
+    // Une étape agent est la dernière : ni arrêt après elle, ni suite à son échec.
+    return { agent, input, ...when };
+  }
+  if (!step.function) return undefined;
+  return {
+    function: step.function,
+    input,
+    ...(step.instance !== NONE ? { instance: step.instance } : {}),
+    ...when,
+    ...after,
+  };
+}
+
+/** Conversations qu’une étape agent peut viser : celles de l’agent choisi. */
+function stepConversations(choices: ConversationChoice[] | undefined, agent: string, current: string) {
+  const page = agent.startsWith(PAGE) ? agent.slice(PAGE.length) : null;
+  return (choices ?? [])
+    .filter((choice) => !choice.archived || choice.id === current)
+    .filter((choice) =>
+      page
+        ? choice.origin?.agent === true && choice.origin.reference === page
+        : !choice.origin?.agent && (choice.agent ?? ALFRED_AGENT) === agent,
+    );
 }
 
 /** Lit une entrée JSON : un objet, sans la clé réservée `event`. */
@@ -175,16 +255,40 @@ export function AutomationForm({
     action?.kind === "agent" ? (action.page?.document?.id ?? NONE) : NONE,
   );
   const [conversations, setConversations] = useState<ConversationChoice[]>();
+  // Étape agent (A-21) : ses conversations et ses agents ne se lisent qu’une fois l’étape choisie.
+  const agentStep = actionKind === "steps" && steps.some((step) => step.kind === "agent");
   useEffect(() => {
-    if (actionKind !== "agent" || (target !== "existing" && agentOf !== "page") || conversations) return;
+    const needed = actionKind === "agent" ? target === "existing" || agentOf === "page" : agentStep;
+    if (!needed || conversations) return;
     listConversations().then(setConversations, () => setConversations([]));
-  }, [actionKind, target, agentOf, conversations]);
+  }, [actionKind, target, agentOf, agentStep, conversations]);
+  useRetain(agentStep ? rosterStore : undefined);
+  const roster = rosterStore.useStore((state) => state.data);
   const snapshot = useShell((state) => state.snapshot);
   // Pages avec un agent : celles qui le déclarent dans module.json, et celles qui ont déjà placé une conversation.
   const agentPages = agentPagesOf(snapshot, conversations, pageRef);
   // Documents de la page qui ont une conversation, le plus récent d’abord (la liste vient triée du cœur).
   const pageDocuments = pageDocumentsOf(conversations, pageRef, action, documentId);
   const chosenDocument = pageDocuments.find((document) => document.id === documentId);
+  /** Agents qu’une étape peut lancer : Alfred, les agents à fiche validés, puis les agents des pages. */
+  const agentTargets = (current: string) => {
+    const fiches = knownAgents(roster)
+      .filter((agent) => !agent.builtIn && agent.status === "valid" && !agent.error)
+      .map((agent) => ({ id: agent.id, label: agent.name }));
+    const pages = agentPagesOf(snapshot, conversations, null).map((page) => ({
+      id: `${PAGE}${page.id}`,
+      label: t.stepPageAgentOption(page.label),
+    }));
+    const options = [{ id: ALFRED_AGENT, label: "Alfred" }, ...fiches, ...pages];
+    // Un agent enregistré qui n’est plus dans la liste reste visible : le cœur dit pourquoi l’automatisation est à
+    // corriger.
+    if (!options.some((option) => option.id === current))
+      options.push({
+        id: current,
+        label: current.startsWith(PAGE) ? t.stepPageAgentOption(current.slice(PAGE.length)) : current,
+      });
+    return options;
+  };
   const [kind, setKind] = useState<AutomationTrigger["kind"]>(initial?.trigger.kind ?? "cron");
   const [cron, setCron] = useState(initial?.trigger.kind === "cron" ? initial.trigger.cron : "0 8 * * 1-5");
   // Déclencheur « un état change » : l’état suivi et ses paramètres (A-19).
@@ -220,18 +324,10 @@ export function AutomationForm({
 
   const built = ((): AutomationAction | undefined => {
     if (actionKind === "steps") {
-      if (steps.some((step) => !step.function) || parsedSteps.some((parsed) => parsed.error)) return undefined;
-      return {
-        kind: "steps",
-        steps: steps.map((step, index) => ({
-          function: step.function ?? "",
-          input: parsedSteps[index]?.value ?? {},
-          ...(step.instance !== NONE ? { instance: step.instance } : {}),
-          ...(step.when.trim() ? { when: step.when.trim() } : {}),
-          ...(step.stopIf.trim() ? { stopIf: step.stopIf.trim() } : {}),
-          ...(step.continueOnError ? { onError: "continue" as const } : {}),
-        })),
-      };
+      if (parsedSteps.some((parsed) => parsed.error)) return undefined;
+      const made = steps.map((step, index) => builtStep(step, parsedSteps[index]?.value ?? {}));
+      if (made.some((step) => !step)) return undefined;
+      return { kind: "steps", steps: made as AutomationStep[] };
     }
     if (actionKind === "script") return script ? { kind: "script", function: script } : undefined;
     if (!instruction.trim() || !minutes) return undefined;
@@ -355,17 +451,38 @@ export function AutomationForm({
         ? steps.map((step, index) => {
             const accounts = functions.find((fn) => fn.reference === step.function)?.instances ?? [];
             const n = index + 1;
+            const last = index === steps.length - 1;
             return [
               <Fieldset key={step.key} legend={t.step(n)}>
                 <Select
-                  label={t.function}
+                  label={t.stepKind}
                   isRequired
-                  options={sections}
-                  value={step.function}
-                  onChange={(id) => update(step.key, { function: id, instance: NONE })}
-                  description={functions.length === 0 ? t.noFunction : undefined}
+                  options={[
+                    { id: "function", label: t.stepKindFunction },
+                    { id: "capability", label: t.stepKindCapability },
+                    // A-21 : un seul agent, en dernier.
+                    { id: "agent", label: t.stepKindAgent, isDisabled: !last && step.kind !== "agent" },
+                  ]}
+                  value={step.kind}
+                  onChange={(id) =>
+                    update(step.key, {
+                      kind: (id ?? "function") as StepKind,
+                      ...(id === "agent" ? { stopIf: "", continueOnError: false } : {}),
+                    })
+                  }
+                  description={last ? undefined : t.stepKindAgentLast}
                 />
-                {accounts.length > 0 ? (
+                {step.kind === "function" ? (
+                  <Select
+                    label={t.function}
+                    isRequired
+                    options={sections}
+                    value={step.function}
+                    onChange={(id) => update(step.key, { function: id, instance: NONE })}
+                    description={functions.length === 0 ? t.noFunction : undefined}
+                  />
+                ) : null}
+                {step.kind === "function" && accounts.length > 0 ? (
                   <Select
                     label={t.account}
                     description={t.accountDescription}
@@ -377,13 +494,89 @@ export function AutomationForm({
                     onChange={(id) => update(step.key, { instance: id ?? NONE })}
                   />
                 ) : null}
+                {step.kind === "capability" ? (
+                  <Select
+                    label={t.capability}
+                    isRequired
+                    options={STEP_CAPABILITIES.map((id) => ({ id, label: t.capabilities[id].label }))}
+                    value={step.capability}
+                    onChange={(id) => {
+                      const example = id
+                        ? t.capabilities[id as (typeof STEP_CAPABILITIES)[number]]?.example
+                        : undefined;
+                      // Une entrée encore vide reçoit l’exemple de la capacité : ses champs requis, prêts à remplir.
+                      update(step.key, {
+                        capability: id,
+                        ...(example && step.input.trim().replace(/\s/g, "") === "{}" ? { input: example } : {}),
+                      });
+                    }}
+                    description={
+                      step.capability
+                        ? t.capabilities[step.capability as (typeof STEP_CAPABILITIES)[number]]?.description
+                        : t.capabilityDescription
+                    }
+                  />
+                ) : null}
+                {step.kind === "agent" ? (
+                  <>
+                    <Select
+                      label={t.stepAgent}
+                      isRequired
+                      options={agentTargets(step.agent)}
+                      value={step.agent}
+                      onChange={(id) => update(step.key, { agent: id ?? ALFRED_AGENT, conversation: NONE })}
+                      description={t.stepAgentDescription}
+                    />
+                    <TextArea
+                      label={t.instruction}
+                      isRequired
+                      value={step.instruction}
+                      onChange={(value) => update(step.key, { instruction: value })}
+                      minRows={3}
+                      placeholder={t.stepInstructionPlaceholder}
+                      description={t.stepInstructionDescription}
+                    />
+                    <NumberField
+                      label={t.maxDuration}
+                      unit={t.minutesUnit}
+                      isRequired
+                      minValue={1}
+                      maxValue={maxMinutes}
+                      value={step.minutes}
+                      onChange={(value) => update(step.key, { minutes: value })}
+                      description={step.conversation !== NONE ? t.maxDurationExisting : t.maxDurationNew}
+                    />
+                    <Select
+                      label={t.conversation}
+                      isRequired
+                      placeholder={conversations ? t.choose : t.loading}
+                      options={[
+                        { id: NONE, label: t.newConversationOption },
+                        ...stepConversations(conversations, step.agent, step.conversation).map((choice) => ({
+                          id: choice.id,
+                          label: choice.autonomy === "workspace" ? choice.title : t.notOnlyFolder(choice.title),
+                          isDisabled: choice.autonomy !== "workspace" && choice.id !== step.conversation,
+                        })),
+                      ]}
+                      value={step.conversation}
+                      onChange={(id) => update(step.key, { conversation: id ?? NONE })}
+                      description={t.stepConversationDescription}
+                    />
+                  </>
+                ) : null}
                 <TextArea
-                  label={t.input}
+                  label={step.kind === "agent" ? t.stepAgentData : t.input}
                   value={step.input}
                   onChange={(value) => update(step.key, { input: value })}
                   minRows={2}
                   error={parsedSteps[index]?.error}
-                  description={index === 0 ? t.inputFirstDescription : t.inputNextDescription}
+                  description={
+                    step.kind === "agent"
+                      ? t.stepAgentDataDescription
+                      : index === 0
+                        ? t.inputFirstDescription
+                        : t.inputNextDescription
+                  }
                 />
                 <TextInput
                   label={t.when}
@@ -392,18 +585,22 @@ export function AutomationForm({
                   placeholder={index === 0 ? t.whenFirstPlaceholder : t.whenNextPlaceholder}
                   description={t.whenDescription}
                 />
-                <TextInput
-                  label={t.stopIf}
-                  value={step.stopIf}
-                  onChange={(value) => update(step.key, { stopIf: value })}
-                  placeholder={t.stopIfPlaceholder}
-                />
-                <Checkbox
-                  isSelected={step.continueOnError}
-                  onChange={(value) => update(step.key, { continueOnError: value })}
-                >
-                  {t.continueOnError}
-                </Checkbox>
+                {step.kind !== "agent" ? (
+                  <TextInput
+                    label={t.stopIf}
+                    value={step.stopIf}
+                    onChange={(value) => update(step.key, { stopIf: value })}
+                    placeholder={t.stopIfPlaceholder}
+                  />
+                ) : null}
+                {step.kind !== "agent" ? (
+                  <Checkbox
+                    isSelected={step.continueOnError}
+                    onChange={(value) => update(step.key, { continueOnError: value })}
+                  >
+                    {t.continueOnError}
+                  </Checkbox>
+                ) : null}
               </Fieldset>,
               steps.length > 1 ? (
                 <Button
@@ -419,7 +616,17 @@ export function AutomationForm({
           })
         : null}
       {actionKind === "steps" ? (
-        <Button size="sm" onPress={() => setSteps((current) => [...current, newStep()])}>
+        <Button
+          size="sm"
+          onPress={() =>
+            // Une étape agent reste la dernière : la nouvelle étape vient avant elle.
+            setSteps((current) =>
+              current.at(-1)?.kind === "agent"
+                ? [...current.slice(0, -1), newStep(), ...current.slice(-1)]
+                : [...current, newStep()],
+            )
+          }
+        >
           {t.addStep}
         </Button>
       ) : null}

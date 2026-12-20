@@ -339,6 +339,48 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(access).toHaveTextContent("Demande avant d’agir");
   });
 
+  it("une automatisation dont l’étape agent vise l’agent compte parmi ses déclencheurs (A-21)", async () => {
+    const stepAutomation = (id: string, name: string, agent: Record<string, unknown>) => ({
+      id,
+      name,
+      action: {
+        kind: "steps",
+        steps: [
+          { function: "mail/lire", input: {} },
+          { agent: { instruction: "Réponds.", maxMinutes: 5, ...agent }, input: {}, when: "$prev.important == true" },
+        ],
+      },
+      summary: "",
+      trigger: { kind: "cron", cron: "*/10 * * * *" },
+      enabled: true,
+      status: "active",
+      problem: null,
+      createdBy: "user",
+      running: false,
+      lastRunAt: null,
+      lastStatus: "ok",
+      lastError: null,
+      lastTrigger: null,
+      lastConversation: null,
+      nextRunAt: new Date(NOW + 600_000).toISOString(),
+      scriptFile: null,
+      url: null,
+    });
+    automations = [
+      stepAutomation("mails", "Mails importants", { id: "veille" }),
+      stepAutomation("tri", "Tri du soir", {}),
+    ];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    // Alfred : l’étape sans agent nommé est la sienne.
+    const ofAlfred = await region("Déclencheurs");
+    expect(ofAlfred).toHaveTextContent("Tri du soir");
+    expect(ofAlfred).not.toHaveTextContent("Mails importants");
+    await openAgent("veille-fil", "Veille");
+    await waitFor(async () => expect(await region("Déclencheurs")).toHaveTextContent("Mails importants"));
+    expect(await region("Déclencheurs")).not.toHaveTextContent("Tri du soir");
+  });
+
   it("le repli d’une section est gardé ; les modifications sont repliées, sauf pour Builder", async () => {
     const view = render(<Page />);
     await findConversationTitle("Alfred");

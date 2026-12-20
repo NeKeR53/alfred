@@ -90,9 +90,9 @@ export const automations = {
   name: "Nom",
   namePlaceholder: "Relance des impayés",
   action: "Action",
-  stepsOption: "Fonctions, dans l’ordre",
+  stepsOption: "Étapes, dans l’ordre",
   stepsDescription:
-    "Une ou plusieurs fonctions ; la sortie d’une étape peut nourrir la suivante, avec des conditions simples.",
+    "Des fonctions et des capacités d’Alfred, puis un agent si besoin. La sortie d’une étape nourrit la suivante, avec des conditions simples.",
   scriptOption: "Script",
   scriptDescription:
     "Une fonction qui enchaîne les autres avec sa propre logique (Python ou TypeScript). Son code fait partie de votre accord.",
@@ -166,4 +166,48 @@ export const automations = {
     "Minute, heure, jour, mois, jour de la semaine. 0 8 * * 1-5 : à 8 h du lundi au vendredi. */15 * * * * : tous les quarts d’heure.",
   enabledOnSave: "Active dès l’enregistrement",
   enabledDescription: "Sinon, elle attend en pause : vous l’activez depuis sa ligne.",
+  // Étapes capacité et agent (A-21, A-22).
+  stepCapabilityLabel: (capability: string) => `capacité ${capability}`,
+  stepAgentLabel: (agent: string) => `agent ${agent}`,
+  stepPageAgentLabel: (page: string) => `agent de la page ${page}`,
+  validationStepAgent: (minutes: number, instruction: string) =>
+    ` (${minutes} min au plus, consigne : « ${instruction} »)`,
+  stepData: "Données de l’automatisation",
+  stepKind: "Ce que lance l’étape",
+  stepKindFunction: "Une fonction",
+  stepKindCapability: "Une capacité d’Alfred",
+  stepKindAgent: "Un agent",
+  stepKindAgentLast: "Un agent se lance seulement à la dernière étape.",
+  capability: "Capacité",
+  capabilityDescription: "Un service d’Alfred, sans écrire de script.",
+  capabilities: {
+    "ai.decide": {
+      label: "Décider oui ou non (ai.decide)",
+      description:
+        "Oui ou non sur un texte, en local. Rend answer (vrai ou faux) et probability : l’étape suivante teste « $prev.answer == true ».",
+      example: `{\n  "text": "$prev.sujet",\n  "question": "Ce mail est-il important ?"\n}`,
+    },
+    "ai.oneShot": {
+      label: "Demander au modèle (ai.oneShot)",
+      description: "Une réponse du modèle des pages, conforme au schéma JSON donné : résumer, extraire, classer.",
+      example: `{\n  "instruction": "Résume ce mail en une phrase.",\n  "context": "$prev",\n  "schema": { "type": "object", "properties": { "resume": { "type": "string" } } }\n}`,
+    },
+    "shell.notify": {
+      label: "Notifier (shell.notify)",
+      description: "Une notification d’Alfred, et du système quand Alfred est caché.",
+      example: `{\n  "title": "Mail important",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
+    },
+  },
+  stepAgent: "Agent",
+  stepAgentDescription:
+    "Alfred, un de vos agents validés, ou l’agent d’une page. Personne ne regarde : mêmes limites qu’une action Agent.",
+  stepPageAgentOption: (page: string) => `Agent de la page ${page}`,
+  stepInstructionPlaceholder: "Lis ce mail et prépare une réponse en brouillon.",
+  stepInstructionDescription:
+    "L’agent reçoit aussi les données de l’étape. Il appelle les fonctions de l’espace et écrit dans son dossier, rien d’autre, et ne pose pas de question.",
+  stepConversationDescription:
+    "Une nouvelle conversation à chaque passage, ou une conversation existante de cet agent, en mode « Seulement dans son dossier ».",
+  stepAgentData: "Données pour l’agent (JSON)",
+  stepAgentDataDescription:
+    'Elles partent en contexte. "$prev.mail" ou "$steps.1.items" est remplacé par la valeur lue. Vide : la sortie de l’étape précédente.',
 };
