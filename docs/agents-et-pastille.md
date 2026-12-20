@@ -252,10 +252,9 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 - Conversation : `Conversation.agent` (absent = Alfred). Le cœur garde le lien conversation → agent
   (`agent_bindings`, `roster.bind` à l’ouverture de la session) : la mémoire signe et les outils se filtrent par
   conversation. Les conversations existantes restent à Alfred, sans migration.
-- Menu de gauche : une section par agent qui a des conversations, Alfred d’abord (`agentZoneSections`,
-  `src/shell/agentZone.ts`) ; chaque section a son « + ». Une section vide reste cachée (règle du socle). Une
-  conversation d’un agent retiré ou à valider revient sous Alfred. Fenêtre Agent détachée : la liste groupe par
-  agent.
+- Menu de gauche : une entrée par agent, toujours visible, même sans conversation (complété le 2026-12-20, voir
+  « Entrée par agent et skills imposés » plus bas). Une conversation d’un agent retiré ou à valider revient sous
+  Alfred. Fenêtre Agent détachée : la liste groupe par agent.
 - Nouvelle conversation avec un agent : le choix « Agent » sous la saisie (affiché seulement quand l’espace a au
   moins une fiche, pour ne rien monter de plus au démarrage : budget gardé), le « + » de sa section, ou la palette
   (« Nouvelle conversation avec Builder »). Le choix prend le harnais et l’autonomie de la fiche.
@@ -281,11 +280,57 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 
 **Limites (AP-6 à AP-9).**
 
-- Les skills autorisés sont donnés dans les consignes : le harnais peut toujours lire un autre skill de l’espace.
+- Les skills autorisés sont imposés par le harnais depuis le 2026-12-20, avec des limites par harnais (voir
+  « Entrée par agent et skills imposés » plus bas).
 - Un message entre agents est marqué remis quand la coquille le prend : un dépôt en échec est notifié, pas rejoué.
 - `exterieur` : appliqué depuis AP-5 (voir plus haut).
 - Supprimer une fiche garde son carnet ; ses conversations reviennent à Alfred.
 - Non vérifié : la vraie application, Windows, un vrai harnais (charte reçue, outils filtrés, rapports).
+
+**Entrée par agent et skills imposés (AP-6, 2026-12-20).**
+
+- Menu de gauche : chaque agent qui travaille ici a son entrée, toujours visible, même sans conversation. Alfred
+  d’abord, Builder pour un créateur, puis les fiches validées. L’entrée est une section d’entité de socle-ui
+  (`Sidebar.Section` avec `avatar`, D-692) : avatar (icône d’Alfred ou de Builder, sinon initiales ; teinte tirée de
+  l’identifiant, visible en couleurs teintées), nom, puis le nombre de questions `ask_user` qui attendent
+  l’utilisateur, ou le point « En cours » tant qu’une de ses conversations travaille. Ses conversations sont dessous,
+  repliables. Le « + » (au survol ou au focus) démarre une conversation avec l’agent ; Alfred garde « Trier » dès
+  qu’il a des conversations. Les entrées voisines partagent un arbre et défilent ensemble (D-693).
+- Questions en attente : la vue de la pastille donne la conversation de chaque question (`pill.state`, champ
+  `waiting`) ; `pillWaitingStore` (`src/features/pill/waiting.ts`) la relit à chaque `pill:state`, regroupé. Les
+  entrées s’affichent sans attendre : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec
+  `roster.list`, le compte avec `pill.state`. Un service muet laisse les entrées et la page en place.
+- Budgets de rendu : deux entrées de plus coûtaient près de 100 composants par page. socle-ui 3.16.0 (D-693) monte
+  bulles, menus, liste des vues et notifications à leur première ouverture, met les entrées voisines dans un arbre et
+  garde le contexte du menu stable. Mesure (faux cœur, parcours des budgets) : démarrage 324 montés / 1335 rendus
+  (budget 392 / 1569), Suivi 270 / 350 (295 / 523), Activité 297 / 390 (302 / 523), Réglages fermés 307 / 191
+  (308 / 191), Marketplaces 378 / 249 (405 / 279). Aucun budget relevé.
+- Skills imposés : à chaque ouverture de session d’un agent à fiche, le cœur calcule sa clôture
+  (`src-tauri/src/agent_skill_fence.rs`). Racines de skills : `skills/` de l’espace, skills installés par APM, ceux
+  des modules et ceux des plugins (`~/.claude/plugins`, `CODEX_HOME/plugins`). Une racine sans skill permis est
+  refusée en entier, sinon chaque skill non permis ; les scripts et les fonctions des modules des skills permis
+  restent ouverts. Alfred garde tous les skills ; Builder garde les siens (pas de clôture).
+  - Claude : `--disable-slash-commands`, outil `Skill` refusé, `Read`, `Glob`, `Grep` et `Edit` refusés sur chaque
+    dossier refusé (`--disallowedTools`, qui passe avant les autorisations), seuls les scripts des skills permis
+    autorisés. En « Espace de travail », le bac à sable de Claude Code reprend ces refus pour les commandes.
+  - Codex : un profil de permissions (`default_permissions`, `permissions.alfred_skills.filesystem` : lecture
+    partout, écriture dans les dossiers de travail, `none` sur chaque dossier refusé, réseau coupé), passé par `-c`
+    au serveur d’app ; Alfred n’envoie plus de `sandboxPolicy`, qui remplacerait le profil. Vérifié avec Codex
+    0.178 : l’autre skill et un skill personnel sont refusés, le skill permis se lit.
+  - OpenCode : règles qui refusent lecture, liste, recherche et écriture sur chaque dossier refusé.
+- Limites : en « Autonomie totale », Claude et Codex n’ont pas de bac à sable : une commande du shell peut lire un
+  skill refusé (les outils de lecture restent refusés). En mode Demander, Claude demande l’accord pour toute commande
+  hors liste ; Codex sous Windows en mode Demander n’a pas de profil. OpenCode n’a pas de bac à sable : une commande
+  peut lire. La fiche le dit dans un encart (Codex sans « espace » dans « sans demander », OpenCode). Un skill retiré
+  est refusé dès la session suivante ; une session ouverte garde la clôture de son ouverture, et les consignes de sa
+  première session (Claude) peuvent encore citer l’ancienne liste.
+- Fiche dans Réglages : les skills en cases à cocher, avec la règle « seuls ces skills sont permis ».
+- Tests : Rust, `an_agent_sees_only_its_permitted_skill`, `an_agent_with_one_permitted_skill_is_fenced_by_the_rules`
+  (Claude), `..._by_a_permission_profile` (Codex), `a_page_conversation_denies_every_opencode_skill` (OpenCode),
+  `one_question_at_a_time_the_others_wait` (`waiting`) ; Vitest, `tests/agentEntries.test.tsx` (entrée sans
+  conversation, avatar, « + », questions qui suivent la pastille, service muet) et `roster.test.tsx` (état d’une
+  entrée).
+- Non vérifié : la vraie application, Windows, un vrai harnais Claude ou OpenCode avec la clôture.
 
 ### AP-10. Activités en arrière-plan dans la pastille
 
