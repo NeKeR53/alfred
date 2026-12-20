@@ -323,6 +323,25 @@ d’authentification (`service_auth`) est prête pour un autre mode (compte de l
 - Une clé ne part qu’à l’hôte de son adresse : les redirections ne sont pas suivies.
 - En distant, les données (texte, audio, images) quittent l’ordinateur pour ce service. En local, rien ne part.
 
+## Agents : les capacités sans module
+
+Les capacités servent aussi aux agents, sans module (AP-14, [agents-et-pastille.md](agents-et-pastille.md)). Le
+catalogue des fonctionnalités (`src/features/modules/page/creation/features.json`) dit, pour chacune, les outils
+d’agent qui la portent (`agent`) ou pourquoi elle ne sert pas aux agents (`agentExcluded`). Les outils sont dans
+`src-tauri/src/agent_capabilities.rs` ; chacun appelle la commande du cœur que le SDK appelle déjà, avec la même
+résolution de la capacité :
+
+| Capacité | Outils d’agent | Service du cœur |
+| --- | --- | --- |
+| Transcription, séparation des voix | `meeting_start`, `meeting_stop`, `meetings`, `meeting_read`, `transcribe_audio` | `meetings.record.start`, `meetings.record.stop`, `meetings.list`, `meetings.get`, `meetings.transcript`, `meetings.import` |
+| OCR, compréhension des images | `read_document` (`ocr: true`), `look_at_image` | `documents::extract_text`, `documents::ocr_file`, `vision.describe`, `vision.ask` |
+| Vecteurs | `semantic_search` | `module_semantic::search` |
+| Voix | `say` | `voice::reply` |
+
+Hors module, la capacité se résout sans module : `ocr::reader_any` (service choisi pour l’OCR, sinon modèle local) et
+`vision::describer_any` (moteur réglé pour Alfred). Un agent à fiche n’a que les capacités cochées sur sa fiche ; le
+guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.md`).
+
 ## Commandes
 
 | Commande | Rôle |

@@ -48,6 +48,9 @@ export const roster = {
       "OpenCode non ha una sandbox: i suoi strumenti per i file rifiutano gli altri skill, ma un comando può ancora leggerli. Claude Code e Codex li rifiutano anche ai comandi.",
     skillsLimitCodex:
       "Su Windows, Codex rifiuta gli altri skill ai comandi solo con «Scrivere nella sua cartella di lavoro». Senza questa opzione, lo fermano solo le istruzioni.",
+    capabilities: "Capacità di Alfred",
+    capabilitiesRule:
+      "Sono permesse solo queste capacità: Alfred rifiuta le altre (riunioni, documenti, ricerca…). La memoria e gli scambi tra agenti restano aperti a tutti.",
     provider: "Harness",
     providerDefault: "Predefinito",
     model: "Modello",
@@ -55,6 +58,7 @@ export const roster = {
     withoutAsking: "Senza chiedere",
     workspace: "Scrivere nella sua cartella di lavoro",
     external: "Agire su un servizio (inviare un’email, creare un ticket)",
+    listening: "Avviare l’ascolto di una riunione (microfono e audio del computer)",
     triggers: "Attivatori",
     triggersDescription: "Automazioni che lo avviano. Si creano in Attività.",
     triggersLoading: "Lettura delle automazioni…",

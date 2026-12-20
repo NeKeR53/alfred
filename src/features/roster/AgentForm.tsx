@@ -1,11 +1,12 @@
 /**
  * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
- * autorisés parmi ceux de l’espace (seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), harnais et
- * modèle, ce qu’il fait sans demander, et les automatisations qui le
- * lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
+ * autorisés parmi ceux de l’espace (seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), capacités
+ * d’Alfred permises (AP-14 : le cœur refuse les autres, `agent_capabilities.rs`), harnais et modèle, ce qu’il fait sans
+ * demander, et les automatisations qui le lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
  *
- * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir ; les skills et les automatisations
- * se lisent en parallèle et remplissent leurs listes à leur arrivée. Une liste qui ne répond pas laisse le reste de
+ * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
+ * d’avance : le catalogue) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à
+ * leur arrivée. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import { notify } from "../../shell/notifications";
 import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
 import type { AutomationsList } from "../automations/api";
 import type { SkillsList } from "../skills/store";
+import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import type { FreeAction, RosterAgent } from "./store";
 
 const DEFAULT = "default";
@@ -68,6 +70,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [mission, setMission] = useState(initial?.mission ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
+  const [capabilities, setCapabilities] = useState<string[]>(initial?.capabilities ?? [...DEFAULT_CAPABILITIES]);
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
   const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? []);
@@ -86,6 +89,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       mission: mission.trim(),
       instructions,
       skills,
+      capabilities,
       provider: provider === DEFAULT ? null : (provider as Provider),
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
       withoutAsking: withoutAsking as FreeAction[],
@@ -174,6 +178,18 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       {provider === "codex" && !withoutAsking.includes("espace") ? (
         <Alert tone="warning">{f.skillsLimitCodex}</Alert>
       ) : null}
+      <CheckboxGroup
+        label={f.capabilities}
+        value={capabilities}
+        onChange={setCapabilities}
+        description={f.capabilitiesRule}
+      >
+        {AGENT_CAPABILITIES.map((id) => (
+          <Checkbox key={id} value={id}>
+            {(t.creation.features.items as Record<string, { label: string }>)[id]?.label ?? id}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
       <Select
         label={f.provider}
         options={[
@@ -189,6 +205,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       <CheckboxGroup label={f.withoutAsking} value={withoutAsking} onChange={setWithoutAsking}>
         <Checkbox value="espace">{f.workspace}</Checkbox>
         <Checkbox value="exterieur">{f.external}</Checkbox>
+        <Checkbox value="ecoute">{f.listening}</Checkbox>
       </CheckboxGroup>
       <CheckboxGroup
         label={f.triggers}

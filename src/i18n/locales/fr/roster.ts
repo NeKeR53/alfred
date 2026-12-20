@@ -48,6 +48,9 @@ export const roster = {
       "OpenCode n’a pas de bac à sable : ses outils de fichiers refusent les autres skills, mais une commande peut encore les lire. Claude Code et Codex les refusent aussi aux commandes.",
     skillsLimitCodex:
       "Sous Windows, Codex ne refuse les autres skills aux commandes qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes l’en empêchent.",
+    capabilities: "Capacités d’Alfred",
+    capabilitiesRule:
+      "Seules ces capacités lui sont permises : Alfred refuse les autres (réunions, documents, recherche…). La mémoire et les échanges entre agents restent ouverts à tous.",
     provider: "Harnais",
     providerDefault: "Par défaut",
     model: "Modèle",
@@ -55,6 +58,7 @@ export const roster = {
     withoutAsking: "Sans demander",
     workspace: "Écrire dans son dossier de travail",
     external: "Agir chez un service (envoyer un mail, créer un ticket)",
+    listening: "Lancer l’écoute d’une réunion (micro et son de l’ordinateur)",
     triggers: "Déclencheurs",
     triggersDescription: "Automatisations qui le lancent. Elles se créent dans Activité.",
     triggersLoading: "Lecture des automatisations…",

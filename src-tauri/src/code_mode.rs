@@ -941,32 +941,45 @@ fn write_without_card(outside: Option<bool>, full: bool, granted: bool) -> Optio
 /// Une écriture dans une conversation ouverte par l’utilisateur : accordée pour la conversation, ou demandée par une
 /// carte. Le temps d’attente repousse l’échéance de l’exécution.
 async fn approve_write(state: &AppState, run: &Run, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
-    let outside = crate::agent_roster::acts_outside_freely(state, &run.conversation);
-    let full = crate::consents::full(state, &run.conversation);
-    if let Some(reason) = write_without_card(outside, full, granted(state, &run.conversation, &function.reference)) {
-        crate::consents::record(state, &run.conversation, &function.reference, &reason);
+    approve(state, &run.conversation, function, input, Some(run)).await
+}
+
+/// La même règle d’accord pour une écriture qu’un agent lance hors de Code Mode (tâche de fond, AP-14).
+pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
+    approve(state, conversation, function, input, None).await
+}
+
+async fn approve(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value, run: Option<&Run>) -> AppResult<()> {
+    let outside = crate::agent_roster::acts_outside_freely(state, conversation);
+    let full = crate::consents::full(state, conversation);
+    if let Some(reason) = write_without_card(outside, full, granted(state, conversation, &function.reference)) {
+        crate::consents::record(state, conversation, &function.reference, &reason);
         return Ok(());
     }
     let started = Instant::now();
     // Pendant l’attente, l’échéance recule d’autant : la carte a tout son temps, le calcul garde ses 60 s.
-    let before = run.deadline_at();
-    if let Ok(mut deadline) = run.deadline.lock() {
-        *deadline = before + APPROVAL_WAIT + Duration::from_secs(5);
+    let before = run.map(Run::deadline_at);
+    if let (Some(run), Some(before)) = (run, before) {
+        if let Ok(mut deadline) = run.deadline.lock() {
+            *deadline = before + APPROVAL_WAIT + Duration::from_secs(5);
+        }
     }
-    let answer = ask_user(state, &run.conversation, function, input).await;
-    if let Ok(mut deadline) = run.deadline.lock() {
-        *deadline = before + started.elapsed();
+    let answer = ask_user(state, conversation, function, input).await;
+    if let (Some(run), Some(before)) = (run, before) {
+        if let Ok(mut deadline) = run.deadline.lock() {
+            *deadline = before + started.elapsed();
+        }
     }
     match answer.as_deref() {
         Some("once") => {
-            crate::consents::record(state, &run.conversation, &function.reference, "Écriture : accord de l’utilisateur (une fois)");
+            crate::consents::record(state, conversation, &function.reference, "Écriture : accord de l’utilisateur (une fois)");
             Ok(())
         }
         Some("conversation") => {
-            crate::consents::record(state, &run.conversation, &function.reference, "Écriture : accord de l’utilisateur pour cette conversation");
+            crate::consents::record(state, conversation, &function.reference, "Écriture : accord de l’utilisateur pour cette conversation");
             grants_db(state)?.execute(
                 "INSERT OR IGNORE INTO code_grants (conversation, reference, granted_at) VALUES (?1, ?2, ?3)",
-                rusqlite::params![run.conversation, function.reference, chrono::Utc::now().to_rfc3339()],
+                rusqlite::params![conversation, function.reference, chrono::Utc::now().to_rfc3339()],
             )?;
             Ok(())
         }

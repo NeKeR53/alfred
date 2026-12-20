@@ -209,6 +209,12 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
+    // `alfred api` et `alfred run` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
+    if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::scope_of(state, conversation).is_none() {
+        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
+            return Err(refused);
+        }
+    }
     if let Some(result) = crate::code_mode::handle(state, conversation, &command, rest, stdin, cwd.as_deref()).await {
         return result;
     }

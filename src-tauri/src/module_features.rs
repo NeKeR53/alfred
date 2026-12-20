@@ -28,7 +28,7 @@ const SKIPPED: &[&str] = &["node_modules", "dist", "build", ".git", ".venv", "__
 /// Le catalogue des fonctionnalités, partagé avec le front (`features.ts`) : la seule source. Chaque entrée dit les
 /// appels du SDK (`calls`) et les chemins de `module.json` (`manifest`) qui montrent qu’un module l’utilise.
 /// `tests/moduleFeatures.test.ts` vérifie qu’il couvre tout le SDK, tout `module.json` et toutes les capacités d’IA.
-const CATALOG: &str = include_str!("../../src/features/modules/page/creation/features.json");
+pub(crate) const CATALOG: &str = include_str!("../../src/features/modules/page/creation/features.json");
 
 #[derive(Debug, Deserialize)]
 struct Catalog {

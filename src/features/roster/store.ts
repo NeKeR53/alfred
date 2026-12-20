@@ -16,7 +16,7 @@ import type { Provider } from "../agent/harness";
 export const ALFRED_AGENT = "alfred";
 export const BUILDER_AGENT = "builder";
 
-export type FreeAction = "espace" | "exterieur";
+export type FreeAction = "espace" | "exterieur" | "ecoute";
 
 export interface RosterAgent {
   id: string;
@@ -27,8 +27,13 @@ export interface RosterAgent {
   provider?: Provider | null;
   model?: string | null;
   effort?: string | null;
-  /** Ce qu’il fait sans demander : écrire dans son dossier (`espace`), agir chez un service (`exterieur`). */
+  /**
+   * Ce qu’il fait sans demander : écrire dans son dossier (`espace`), agir chez un service (`exterieur`), lancer
+   * l’écoute d’une réunion (`ecoute`).
+   */
   withoutAsking: FreeAction[];
+  /** Capacités d’Alfred permises (AP-14, ids du catalogue) ; `null` pour Alfred et Builder, qui ont tout. */
+  capabilities?: string[] | null;
   /** Automatisations agentiques qui le lancent. */
   triggers: string[];
   builtIn: boolean;

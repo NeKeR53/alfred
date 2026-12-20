@@ -557,6 +557,15 @@ pub fn describer<'a>(state: &'a AppState, module: &str) -> AppResult<Option<Desc
     }
 }
 
+/// La description des images pour un agent (AP-14), hors de tout module : le moteur réglé pour Alfred.
+pub fn describer_any(state: &AppState) -> AppResult<Option<Describer<'_>>> {
+    match backend_blocking(state, None) {
+        Ok(backend) => Ok(backend.map(|backend| Describer { state, backend })),
+        Err(error) if is_setup_needed(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn reply_json(reply: &Reply, cached: Option<bool>) -> Value {
     let mut value = json!({ "text": reply.text, "model": reply.model, "seconds": reply.seconds });
     if let Some(cached) = cached {

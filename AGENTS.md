@@ -80,3 +80,7 @@ performance ». Il exporte un rapport JSON.
 - Ce qui n’est pas une fonctionnalité (outil de page, plomberie du SDK) va dans `excluded`, avec sa raison.
 - `tests/moduleFeatures.test.ts` le contrôle : il échoue pour toute fonction du SDK, tout champ de `module.json` ou
   toute capacité d’IA sans entrée ni écart.
+- Toute nouvelle capacité dit aussi son sort pour les agents (AP-14) : `agent` (les outils d’agent ou commandes
+  `alfred …` qui la portent, écrits dans `agent_capabilities.rs` en appelant le service du cœur déjà appelé par le SDK,
+  jamais un double ; `default` si une fiche l’a d’office) ou `agentExcluded` (sa raison : seulement dans une page, déjà
+  fait par le harnais, construction). `tests/agentCapabilities.test.ts` échoue pour une capacité sans l’un ni l’autre.

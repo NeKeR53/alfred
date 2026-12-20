@@ -55,8 +55,9 @@ const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
 
-/// Ce qu’un agent peut faire sans demander : écrire dans son dossier de travail, agir chez un service.
-const FREE_ACTIONS: [&str; 2] = ["espace", "exterieur"];
+/// Ce qu’un agent peut faire sans demander : écrire dans son dossier de travail, agir chez un service, lancer l’écoute
+/// d’une réunion (micro et son du système, AP-14).
+const FREE_ACTIONS: [&str; 3] = ["espace", "exterieur", "ecoute"];
 const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
@@ -75,8 +76,13 @@ pub struct Definition {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    /// `espace` : écrit dans son dossier de travail sans demander ; `exterieur` : agit chez un service sans demander.
+    /// `espace` : écrit dans son dossier de travail sans demander ; `exterieur` : agit chez un service sans demander ;
+    /// `ecoute` : lance l’écoute d’une réunion sans demander.
     pub without_asking: Vec<String>,
+    /// Capacités d’Alfred permises (AP-14, ids du catalogue des fonctionnalités). Absente (fiche d’avant AP-14) : les
+    /// capacités `default` du catalogue (`agent_capabilities::granted`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
     /// Automatisations agentiques de l’espace qui le lancent.
     pub triggers: Vec<String>,
 }
@@ -108,6 +114,7 @@ impl Agent {
             "model": self.definition.model,
             "effort": self.definition.effort,
             "withoutAsking": self.definition.without_asking,
+            "capabilities": if self.built_in { Value::Null } else { json!(crate::agent_capabilities::granted(&self.definition)) },
             "triggers": self.definition.triggers,
             "builtIn": self.built_in,
             "status": if self.valid { "valid" } else { "pending" },
@@ -312,6 +319,18 @@ pub fn acts_outside_freely(state: &AppState, conversation: &str) -> Option<bool>
     Some(free)
 }
 
+/// Permission « Lancer l’écoute d’une réunion » de l’agent de la conversation (AP-14). Alfred et Builder n’ont pas de
+/// fiche : ils demandent la première fois dans une conversation.
+pub fn listens_freely(state: &AppState, conversation: &str) -> bool {
+    let agent = agent_of(state, conversation);
+    agent != ALFRED
+        && agent != BUILDER
+        && find(state, &agent)
+            .ok()
+            .flatten()
+            .is_some_and(|found| found.valid && found.definition.without_asking.iter().any(|item| item == "ecoute"))
+}
+
 fn trimmed(text: &str) -> String {
     text.replace("\r\n", "\n").trim().to_string()
 }
@@ -382,7 +401,7 @@ fn checked(state: &AppState, space: &Space, args: &Value, previous: Option<&Defi
         None => previous.map(|p| p.without_asking.clone()).unwrap_or_default(),
     };
     if let Some(unknown) = without_asking.iter().find(|item| !FREE_ACTIONS.contains(&item.as_str())) {
-        return Err(AppError::new(format!("Permission inconnue : « {unknown} » (espace ou exterieur).")));
+        return Err(AppError::new(format!("Permission inconnue : « {unknown} » (espace, exterieur ou ecoute).")));
     }
     let triggers: Vec<String> = match opt_arg::<Vec<String>>(args, "triggers")? {
         Some(list) => list,
@@ -396,9 +415,20 @@ fn checked(state: &AppState, space: &Space, args: &Value, previous: Option<&Defi
             )));
         }
     }
+    let capabilities = match opt_arg::<Vec<String>>(args, "capabilities")? {
+        Some(list) => {
+            let known = crate::agent_capabilities::checkable();
+            if let Some(unknown) = list.iter().find(|id| !known.contains(id)) {
+                return Err(AppError::new(format!("Capacité inconnue : « {unknown} ».")));
+            }
+            // Dans l’ordre du catalogue, sans doublon.
+            Some(known.into_iter().filter(|id| list.contains(id)).collect())
+        }
+        None => previous.and_then(|p| p.capabilities.clone()),
+    };
     let mut free: Vec<String> = FREE_ACTIONS.iter().filter(|item| without_asking.iter().any(|x| x == *item)).map(|x| x.to_string()).collect();
     free.dedup();
-    let definition = Definition { id, name, mission, skills: kept, provider, model, effort, without_asking: free, triggers };
+    let definition = Definition { id, name, mission, skills: kept, provider, model, effort, without_asking: free, capabilities, triggers };
     Ok((definition, instructions))
 }
 
@@ -610,6 +640,12 @@ fn instructions_for(space: &Space, agent: &Agent) -> String {
         "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur : prépare-le, propose-le par `alfred ask_user` (un élément avec `show` et son `action`, « Envoyer »), puis attends la réponse « Accord : … » avant d’agir. Une écriture chez un service sans cet accord attend de toute façon une carte d’accord d’Alfred.".to_string()
     });
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
+    let granted = crate::agent_capabilities::granted(definition);
+    lines.push(if granted.is_empty() {
+        "Aucune capacité d’Alfred ne t’est confiée (réunions, documents, recherche…) : seules la mémoire et les échanges entre agents te sont ouverts.".to_string()
+    } else {
+        format!("Tes capacités d’Alfred : {}. `alfred guide capacites` dit comment t’en servir ; les autres te sont refusées.", granted.join(", "))
+    });
     lines.extend(shared_lines(space, &definition.id));
     lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
     lines.join("\n")
@@ -898,12 +934,13 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `pending` : à valider par l’utilisateur).", json!({}), &[]),
         tool(
             "propose_agent",
-            "Prépare la fiche d’un agent (nouvel agent, ou `id` d’un agent existant à modifier) quand l’utilisateur le demande. Elle reste « à valider » : l’utilisateur l’accepte dans Réglages › Agents ; rien ne tourne avant. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (skills de l’espace qu’il peut utiliser), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `exterieur` : agir chez un service sans demander), `triggers` (automatisations agentiques qui le lancent).",
+            "Prépare la fiche d’un agent (nouvel agent, ou `id` d’un agent existant à modifier) quand l’utilisateur le demande. Elle reste « à valider » : l’utilisateur l’accepte dans Réglages › Agents ; rien ne tourne avant. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (skills de l’espace qu’il peut utiliser), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `exterieur` : agir chez un service sans demander ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },
                 "provider": { "enum": PROVIDERS }, "model": { "type": "string" }, "effort": { "type": "string" },
                 "withoutAsking": { "type": "array", "items": { "enum": FREE_ACTIONS } },
+                "capabilities": { "type": "array", "items": { "enum": crate::agent_capabilities::checkable() } },
                 "triggers": { "type": "array", "items": { "type": "string" } },
             }),
             &["name", "mission"],

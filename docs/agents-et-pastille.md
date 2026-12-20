@@ -682,6 +682,92 @@ d’abord, puis la voix sur accord : rien ne part dans la réunion sans « Dire 
 - Non vérifié : vraie réunion Teams, Meet ou Zoom ; vrai BlackHole et vrai VB-Cable ; Windows ; vraie voix Qwen sur
   deux sorties ; vraie application (seulement tests, `cargo test`, vitest avec le faux cœur).
 
+### AP-14. Les capacités d’Alfred servent aussi aux agents
+
+Demande (2026-12-20) : « je demande à un agent de lancer une écoute pour transcrire une réunion : il le fait, sans
+module ». Les modules ont les capacités d’Alfred par le SDK (réunions, voix, vision, documents, recherche…). Les agents
+n’avaient que leurs outils de construction et de pastille.
+
+- **Une seule source** : le catalogue des fonctionnalités (`src/features/modules/page/creation/features.json`) dit, pour
+  chaque capacité, son sort pour les agents. `agent` : les outils d’agent ou les commandes `alfred …` qui la portent,
+  `default` si une fiche l’a d’office, `always` si tout agent l’a (mémoire, agents). `agentExcluded` : pourquoi elle
+  ne sert pas aux agents (ce qui n’a de sens que dans une page, ce que le harnais fait déjà, ce qui est de la
+  construction). Un test échoue pour toute capacité sans l’un ni l’autre, pour tout outil cité qui n’existe pas, et
+  pour tout outil de capacité absent du catalogue.
+- **Aucun double** : chaque outil appelle le service du cœur déjà appelé par le SDK (`meetings.record.start`,
+  `documents::extract_text`, `module_search::query`, `frame.jobs.start`…). Seule la désignation change : un chemin de
+  fichier au lieu d’un fichier du module.
+- **Outils ajoutés** (groupe `capacites` de l’aide courte) : réunions (`meeting_start`, `meeting_stop`, `meetings`,
+  `meeting_read`, transcription en cours comprise), `transcribe_audio` (un fichier audio devient une réunion
+  transcrite), `read_document` (PDF, Word, PowerPoint, classeur, image ; OCR local), `search` et `semantic_search`
+  (index des modules), `notify` (notification d’Alfred, et du système quand Alfred est caché), `job_start`, `jobs`,
+  `job_cancel` (tâches de fond des fonctions de l’espace). Déjà là : `say`, `look_at_image`, `db_query`, `alfred run`,
+  `memory_*`, automatisations, `wait_for_event`.
+- **Sécurité.** AP-5 s’applique : une fonction qui écrit, lancée en tâche de fond, attend la même carte d’accord que
+  `alfred run`, sauf permission « agir chez un service ». Démarrer l’écoute du micro et du son du système est une
+  action sensible : la première fois dans une conversation, une carte d’accord (« Je lance l’écoute de la réunion ? »),
+  doublée dans la pastille comme toute carte d’accord ; sauf la permission « Lancer l’écoute d’une réunion » de la
+  fiche. L’activité « J’écoute la réunion » (AP-10) reste visible tant que l’écoute tourne ; « Ouvrir » mène à la
+  conversation de l’agent.
+- **Fiche** : la liste des capacités, à côté des skills. Un agent à fiche n’a que les capacités cochées ; le cœur
+  refuse les autres outils, et la CLI ne les montre pas (comme la clôture des skills, `agent_skill_fence.rs`). Alfred
+  et Builder ont tout. Une fiche écrite avant AP-14 (sans liste) garde ce qu’elle avait : les capacités `default`.
+- **Guide** : `alfred guide capacites`, chargé à la demande ; AGENTS.md n’en a qu’une ligne d’index (limite de
+  24 000 octets).
+
+Raison : une capacité d’Alfred ne doit pas attendre qu’un module la recopie pour servir. Une seule source garde le SDK
+et les agents d’accord.
+
+**Réalisé (2026-12-20).**
+
+- Catalogue : `agent` ou `agentExcluded` sur les 29 capacités de `features.json`. 14 servent aux agents, 15 en sont
+  exclues avec leur raison. `tests/agentCapabilities.test.ts` contrôle le catalogue et les outils cités ; le test Rust
+  `the_catalogue_names_every_capability_tool_and_only_known_ones` contrôle l’autre sens.
+- Cœur : `src-tauri/src/agent_capabilities.rs`. Il lit le catalogue (`module_features::CATALOG`), décrit les 12 outils
+  ajoutés, les appelle et pose la clôture des capacités. `agent_tools.rs` les ajoute à la liste et les refuse hors
+  fiche ; `agent_cli.rs` refuse aussi `alfred api|run|call|runs` sans « Services en ligne ».
+- Services réutilisés : `meetings.record.start|stop`, `meetings.list|search|get|transcript|recording|import`,
+  `documents::extract_text` et `documents::ocr_file` (lecteurs `ocr::reader_any` et `vision::describer_any`, qui
+  prennent le service choisi dans Réglages, sinon le local), `module_search::query`, `module_semantic::search`,
+  `frame.jobs.start`, `jobs.list|get|cancel`. L’accord d’une écriture passe par `code_mode::approve_for_agent`, la même
+  règle que `alfred run`.
+- Écoute : carte d’accord par `consents::ask`, une fois par conversation, notée au Journal. Permission `ecoute` de la
+  fiche (`agent_roster::listens_freely`) : sans carte. Une tâche déléguée sans cette permission rend
+  `needs_information`. L’activité de l’enregistreur (AP-10) mène à la conversation (`activities::meeting_conversation`).
+- Notification : événement `agent:notify` (`ask_ui`), servi par la fenêtre principale (`agentNotify.ts`) : notification
+  d’Alfred, et notification du système quand la fenêtre est cachée.
+- Fiche : `Definition.capabilities` (absente des anciennes fiches, dont l’empreinte ne change pas), validée contre le
+  catalogue, écrite dans les consignes de l’agent et dans `propose_agent`. Formulaire : « Capacités d’Alfred » (cases
+  tirées du catalogue, défauts cochés pour une fiche neuve) et « Lancer l’écoute d’une réunion » dans « Sans
+  demander ». Textes dans les cinq langues (coquille et cœur).
+- Guide : `docs/espace/marches/capacites.md` (`alfred guide capacites`, alias « réunion », « transcrire »…). AGENTS.md
+  reste sous 24 000 octets.
+- Tests Rust (`agent_capabilities::tests`, `docs::`) : écoute (pas de réponse ou refus : rien ne démarre ; accord :
+  l’enregistrement démarre, l’activité s’ouvre et mène à la conversation ; l’arrêt la ferme ; pas de seconde carte dans
+  la conversation, une autre conversation redemande), clôture (Alfred a tout ; une fiche « documents » n’a ni réunion,
+  ni base, ni recherche, ni notification, ni tâche, ni `alfred run` ; une ancienne fiche garde les défauts ; capacité
+  inconnue refusée ; permission `ecoute` sans carte), services réels (`read_document` sur un .docx, chemin relatif
+  refusé, `search` sur un index, `semantic_search` sans index, `meetings`, `meeting_read`, `transcribe_audio` d’un
+  fichier absent, `job_start` d’une écriture refusée puis d’une lecture lancée, `jobs`, `job_cancel`, `notify`).
+  Vitest : catalogue, fiche neuve avec les défauts, fiche existante avec ses capacités, skills et automatisations qui
+  ne répondent jamais.
+- Essai dans Chrome AI avec le faux cœur (skills et automatisations sans réponse) : la fiche s’affiche, les cases
+  suivent la fiche, l’enregistrement envoie `["meetings", "notifications"]` dans l’ordre du catalogue ; une fiche neuve
+  a les défauts cochés.
+
+**Limites (AP-14).**
+
+- `read_document` et `transcribe_audio` lisent tout chemin absolu, hors du bac à sable du harnais, comme
+  `look_at_image`.
+- L’accord d’écoute vit en mémoire : il se perd au redémarrage. Alfred et Builder le demandent à chaque nouvelle
+  conversation, même en Autonomie totale.
+- `notify` échoue si aucune fenêtre principale ne répond en 10 s.
+- `semantic_search` calcule le vecteur de la question une fois par index.
+- Pas d’outil pour produire un document (PDF, Word) ni pour piloter la séparation des voix.
+- Le test de l’activité passe par un faux enregistreur, qui appelle les vrais crochets de la pastille.
+- Non vérifié : la vraie application, Windows, un vrai micro, une vraie réunion, un vrai harnais (Claude, Codex,
+  OpenCode).
+
 ### AP-15. Menu : section Agents, Alfred en chef, plus de conversations
 
 Retour d’Alexandre (2026-12-20) sur le menu d’AP-6 : les avatars ne s’alignent pas sur les icônes des pages, et on y
@@ -764,6 +850,7 @@ envoi (photo de l’espace). Non vérifié : la vraie application, Windows, un v
 7. AP-12 : conversation vocale continue.
 8. AP-13 : Alfred répond en réunion.
 9. AP-15 : section Agents du menu, un fil par agent, sessions derrière le fil.
+10. AP-14 : les capacités d’Alfred servent aussi aux agents.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

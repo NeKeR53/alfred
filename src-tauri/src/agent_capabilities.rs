@@ -1,0 +1,603 @@
+//! Capacités d’Alfred offertes aux agents (AP-14, `docs/agents-et-pastille.md`) : ce que le SDK donne aux modules
+//! (réunions, documents, recherche, notifications, tâches de fond…), un agent s’en sert sans module.
+//!
+//! - **Une seule source** : le catalogue des fonctionnalités (`features.json`, lu aussi par `module_features.rs` et le
+//!   front). Pour chaque capacité, `agent.tools` nomme les outils et commandes `alfred …` qui la portent, ou
+//!   `agentExcluded` dit pourquoi elle ne sert pas aux agents. `tests/agentCapabilities.test.ts` le contrôle.
+//! - **Aucun double** : chaque outil appelle la commande du cœur que le SDK appelle déjà (`meetings.record.start`,
+//!   `documents::extract_text`, `module_search::query`, `frame.jobs.start`…). Seule la désignation change : un chemin
+//!   au lieu d’un fichier du module, toutes les tables de l’espace au lieu de celles d’un module.
+//! - **Clôture** : un agent à fiche n’a que les capacités cochées sur sa fiche (`capabilities`, sinon celles marquées
+//!   `default`) ; les outils des autres sont retirés de la CLI et refusés par le cœur. Les capacités `always` (mémoire,
+//!   agents) sont à tous. Alfred et Builder ont tout.
+//! - **Accords** : AP-5 pour une fonction qui écrit lancée en tâche de fond (la carte de Code Mode) ; l’écoute du micro
+//!   et du son du système demande l’accord la première fois dans une conversation, sauf permission « ecoute » de la
+//!   fiche. La carte est doublée dans la pastille.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::agent_roster::{ALFRED, BUILDER};
+use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::state::AppState;
+
+type Shared = Arc<AppState>;
+
+/// Groupe des outils dans l’aide courte de la CLI : une seule ligne.
+const GROUP: &str = "capacites";
+/// Outils écrits ici : tous cités par le catalogue (test).
+pub const TOOL_NAMES: [&str; 12] = [
+    "meeting_start",
+    "meeting_stop",
+    "meetings",
+    "meeting_read",
+    "transcribe_audio",
+    "read_document",
+    "search",
+    "semantic_search",
+    "notify",
+    "job_start",
+    "jobs",
+    "job_cancel",
+];
+/// Texte d’une transcription ou d’un document rendu en une fois ; la suite par `offset`.
+const PART: usize = 30_000;
+/// Un document plus gros n’est pas lu : il viendrait par morceaux sans fin.
+const MAX_DOCUMENT: u64 = 100 * 1024 * 1024;
+/// Attente de la coquille pour une notification.
+const NOTIFY_WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Deserialize)]
+struct Catalog {
+    features: Vec<Feature>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Feature {
+    id: String,
+    #[serde(default)]
+    agent: Option<AgentSide>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AgentSide {
+    tools: Vec<String>,
+    /// Une fiche sans liste de capacités (écrite avant AP-14) l’a d’office.
+    #[serde(default)]
+    default: bool,
+    /// Tout agent l’a, sans case sur la fiche.
+    #[serde(default)]
+    always: bool,
+}
+
+fn catalog() -> &'static Catalog {
+    static CELL: OnceLock<Catalog> = OnceLock::new();
+    CELL.get_or_init(|| serde_json::from_str(crate::module_features::CATALOG).expect("features.json se lit"))
+}
+
+/// Capacités qu’une fiche peut cocher, dans l’ordre du catalogue.
+pub fn checkable() -> Vec<String> {
+    catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| !a.always)).map(|f| f.id.clone()).collect()
+}
+
+/// Capacités d’une fiche qui n’a pas de liste.
+pub fn defaults() -> Vec<String> {
+    catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| a.default && !a.always)).map(|f| f.id.clone()).collect()
+}
+
+/// Capacités cochées d’une fiche : sa liste, sinon les capacités `default`.
+pub fn granted(definition: &crate::agent_roster::Definition) -> Vec<String> {
+    definition.capabilities.clone().unwrap_or_else(defaults)
+}
+
+/// Clôture d’une conversation : `None` pour Alfred et Builder (tout permis), sinon les capacités de la fiche.
+pub fn fence(state: &AppState, conversation: &str) -> Option<BTreeSet<String>> {
+    let agent = crate::agent_roster::agent_of(state, conversation);
+    if agent == ALFRED || agent == BUILDER {
+        return None;
+    }
+    // Fiche illisible ou absente : aucune capacité cochée, seules les capacités `always` restent.
+    let granted = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| granted(&found.definition)).unwrap_or_default();
+    Some(granted.into_iter().collect())
+}
+
+/// L’outil passe-t-il la clôture ? Un outil qu’aucune capacité ne cite (construction, pastille) n’est pas concerné.
+pub fn allows(fence: Option<&BTreeSet<String>>, tool: &str) -> bool {
+    let Some(fence) = fence else { return true };
+    let owners: Vec<&Feature> =
+        catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| a.tools.iter().any(|t| t == tool))).collect();
+    owners.is_empty() || owners.iter().any(|f| f.agent.as_ref().is_some_and(|a| a.always) || fence.contains(&f.id))
+}
+
+/// Refus d’un outil hors des capacités de la fiche ; `None` s’il passe.
+pub fn refuses(state: &AppState, conversation: &str, tool: &str) -> Option<AppError> {
+    let fence = fence(state, conversation);
+    (!allows(fence.as_ref(), tool)).then(|| {
+        AppError::new(format!(
+            "La fiche de cet agent ne lui donne pas la capacité de « {tool} » : demande-la à l’utilisateur (Réglages › Agents) ou confie la tâche à Alfred."
+        ))
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Outils
+// ---------------------------------------------------------------------------------------------------------------
+
+fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({ "name": name, "description": description, "group": GROUP,
+            "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false } })
+}
+
+/// Définitions des outils, pour la CLI `alfred` (aide et lecture des options).
+pub fn tools() -> Vec<Value> {
+    vec![
+        tool(
+            "meeting_start",
+            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. La première fois dans la conversation, l’utilisateur donne son accord (carte, doublée dans la pastille), sauf permission « ecoute » de ta fiche. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
+            json!({
+                "title": { "type": "string", "description": "Titre de la réunion ; omis, « Réunion » et la date." },
+                "people": { "type": "array", "items": { "type": "string" }, "description": "Voix connues des personnes présentes (identifiants des voix nommées) : seules elles sont reconnues." },
+            }),
+            &[],
+        ),
+        tool("meeting_stop", "Arrête l’écoute de la réunion en cours. La transcription se termine, puis la séparation des voix.", json!({}), &[]),
+        tool(
+            "meetings",
+            "Réunions enregistrées ou importées, de la plus récente à la plus ancienne : identifiant, titre, état, date, durée. Avec `text` : les passages qui le contiennent.",
+            json!({
+                "text": { "type": "string", "description": "Mots cherchés dans les titres, les transcriptions et les comptes rendus." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "20 par défaut." },
+            }),
+            &[],
+        ),
+        tool(
+            "meeting_read",
+            "Lit une réunion : état, compte rendu s’il y en a un, et transcription avec le nom des voix. Sans `id` : celle qui s’enregistre, sinon la plus récente. Pendant l’écoute, la transcription arrive au fil de l’eau : relis plus tard pour la suite. Long texte : par morceaux de 30 000 caractères (`offset`, `next`).",
+            json!({
+                "id": { "type": "string", "description": "Identifiant de la réunion (`meetings`)." },
+                "offset": { "type": "integer", "minimum": 0, "description": "Caractère de départ dans la transcription." },
+            }),
+            &[],
+        ),
+        tool(
+            "transcribe_audio",
+            "Transcrit un fichier audio ou vidéo (mp3, m4a, wav, mp4…) de l’ordinateur : il devient une réunion importée, transcrite en arrière-plan avec la séparation des voix. Lire le résultat : `meeting_read <id>`.",
+            json!({
+                "path": { "type": "string", "description": "Chemin absolu du fichier." },
+                "title": { "type": "string", "description": "Titre ; omis, le nom du fichier." },
+            }),
+            &["path"],
+        ),
+        tool(
+            "read_document",
+            "Lit le texte d’un fichier de l’ordinateur : PDF (pages scannées lues par l’OCR local), Word (.docx), PowerPoint (.pptx), classeur (xlsx, xls, ods), image (OCR, puis description si elle n’a presque pas de texte) ou texte. Pages séparées par un saut de page. `ocr: true` relit tout par l’OCR (PDF ou image), avec chaque ligne et sa certitude pour une image.",
+            json!({
+                "path": { "type": "string", "description": "Chemin absolu du fichier." },
+                "ocr": { "type": "boolean", "description": "Tout lire par l’OCR, même les pages qui ont du texte." },
+                "offset": { "type": "integer", "minimum": 0, "description": "Caractère de départ, pour la suite d’un long texte." },
+            }),
+            &["path"],
+        ),
+        tool(
+            "search",
+            "Recherche plein texte dans les index des modules de l’espace (mots sans accents, début de mot), du plus pertinent au moins pertinent : module, index, clé de la ligne, extrait. Sans `module` : tous les modules. La ligne se lit ensuite par `db_query` ou `alfred run`.",
+            json!({
+                "text": { "type": "string", "description": "Mots cherchés." },
+                "module": { "type": "string", "description": "Un seul module." },
+                "index": { "type": "string", "description": "Un seul index du module (`search` de son module.json)." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "10 par défaut." },
+            }),
+            &["text"],
+        ),
+        tool(
+            "semantic_search",
+            "Recherche par le sens dans les index sémantiques des modules (`semantic` de module.json) : les lignes les plus proches d’une question, même sans les mêmes mots. Sans `module` : tous les modules. Modèle à installer dans Réglages › Général, sinon l’erreur le dit.",
+            json!({
+                "text": { "type": "string", "description": "Question ou idée cherchée." },
+                "module": { "type": "string", "description": "Un seul module." },
+                "index": { "type": "string", "description": "Un seul index du module." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "10 par défaut." },
+            }),
+            &["text"],
+        ),
+        tool(
+            "notify",
+            "Notifie l’utilisateur : une notification d’Alfred (surimpression et cloche), et du système quand Alfred est caché. Pour un fait qu’il doit voir sans ouvrir la conversation (une tâche finie, une alerte). Une question passe par `ask_user`, pas par ici.",
+            json!({
+                "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
+                "body": { "type": "string", "description": "Détail en une ou deux phrases." },
+                "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
+            }),
+            &["title"],
+        ),
+        tool(
+            "job_start",
+            "Lance une fonction de l’espace en tâche de fond (`module/fonction`, une fonction faite pour les tâches de fond : elle rend `{ state, done }` à chaque étape). Une fonction qui écrit attend l’accord de l’utilisateur, comme `alfred run`. Suivre : `jobs` ; arrêter : `job_cancel`.",
+            json!({
+                "function": { "type": "string", "description": "« module/fonction »." },
+                "input": { "type": "object", "description": "Entrée de la fonction." },
+                "title": { "type": "string", "description": "Titre montré dans Activité ; omis, la description de la fonction." },
+            }),
+            &["function"],
+        ),
+        tool(
+            "jobs",
+            "Tâches de fond de l’espace : état, avancement, résultat ou erreur. Avec `id` : une seule.",
+            json!({
+                "id": { "type": "string" },
+                "status": { "enum": ["queued", "running", "done", "failed", "cancelled"] },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "20 par défaut." },
+            }),
+            &[],
+        ),
+        tool("job_cancel", "Arrête une tâche de fond.", json!({ "id": { "type": "string" } }), &["id"]),
+    ]
+}
+
+/// Appel d’un outil de capacité ; `None` si ce n’en est pas un.
+pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) -> Option<AppResult<Value>> {
+    if !TOOL_NAMES.contains(&name) {
+        return None;
+    }
+    Some(match name {
+        "meeting_start" => meeting_start(state, conversation, args).await,
+        "meeting_stop" => core(state, "meetings.record.stop", json!({})).await.map(|meeting| {
+            json!({ "meeting": brief(&meeting), "next": "La transcription se termine en arrière-plan : `alfred meeting_read` la lit." })
+        }),
+        "meetings" => meetings(state, args).await,
+        "meeting_read" => meeting_read(state, args).await,
+        "transcribe_audio" => transcribe_audio(state, args).await,
+        "read_document" => read_document(state, args).await,
+        "search" => search(state, args, false).await,
+        "semantic_search" => search(state, args, true).await,
+        "notify" => notify(state, conversation, args).await,
+        "job_start" => job_start(state, conversation, args).await,
+        "jobs" => jobs(state, args).await,
+        _ => core(state, "jobs.cancel", json!({ "id": arg::<String>(args, "id").unwrap_or_default() })).await,
+    })
+}
+
+/// Une commande du cœur, celle que le SDK appelle déjà. Les tests remplacent l’enregistreur (micro et son du système).
+async fn core(state: &Shared, command: &str, args: Value) -> AppResult<Value> {
+    #[cfg(test)]
+    if let Some(answer) = tests::fake_core(state, command, &args) {
+        return answer;
+    }
+    crate::dispatch::dispatch(state.clone(), command, args).await
+}
+
+/// Ce qu’un agent lit d’une réunion, sans ses passages ni ses voix.
+fn brief(meeting: &Value) -> Value {
+    let mut shown = serde_json::Map::new();
+    for key in ["id", "title", "status", "createdAt", "durationMs", "source", "progress", "notice", "error"] {
+        if let Some(value) = meeting.get(key).filter(|value| !value.is_null()) {
+            shown.insert(key.to_string(), value.clone());
+        }
+    }
+    Value::Object(shown)
+}
+
+// --- Réunions ----------------------------------------------------------------------------------------------------
+
+/// Conversations où l’utilisateur a déjà accepté l’écoute : en mémoire, jamais au-delà de la vie d’Alfred.
+fn listening_granted() -> &'static Mutex<BTreeSet<String>> {
+    static GRANTED: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    GRANTED.get_or_init(Default::default)
+}
+
+/// L’écoute du micro et du son du système : accord de l’utilisateur la première fois dans la conversation, sauf
+/// permission « ecoute » de la fiche.
+async fn consent_to_listen(state: &AppState, conversation: &str) -> AppResult<()> {
+    if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
+        return Ok(());
+    }
+    if crate::agent_roster::listens_freely(state, conversation) {
+        crate::consents::record(state, conversation, "meeting_start", "Écoute : permission « Lancer l’écoute d’une réunion » de la fiche de l’agent");
+        return Ok(());
+    }
+    if crate::agents::delegation::runs_for_another(state, conversation) {
+        return Err(AppError::new(
+            "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.",
+        ));
+    }
+    let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
+    let detail = crate::i18n::tr("Alfred enregistre le micro et le son de l’ordinateur, et transcrit la réunion. La pastille le montre tant que l’écoute tourne.");
+    match crate::consents::ask(state, conversation, &title, &detail).await.as_deref() {
+        Some("once") => {
+            crate::consents::record(state, conversation, "meeting_start", "Écoute : accord de l’utilisateur pour cette conversation");
+            if let Ok(mut granted) = listening_granted().lock() {
+                granted.insert(conversation.to_string());
+            }
+            Ok(())
+        }
+        Some(_) => Err(AppError::new("L’utilisateur a refusé l’écoute : rien n’est enregistré.")),
+        None => Err(AppError::new("Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.")),
+    }
+}
+
+async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
+    let mut fields = serde_json::Map::new();
+    if let Some(title) = opt_arg::<String>(args, "title")? {
+        fields.insert("title".into(), json!(title));
+    }
+    if let Some(people) = opt_arg::<Vec<String>>(args, "people")? {
+        fields.insert("people".into(), json!(people));
+    }
+    consent_to_listen(state, conversation).await?;
+    let started = core(state, "meetings.record.start", Value::Object(fields)).await?;
+    // « Ouvrir » de l’activité « J’écoute la réunion » (créée par l’enregistreur) mène à cette conversation.
+    if let Some(id) = started["id"].as_str() {
+        crate::pill::activities::meeting_conversation(state, id, conversation);
+    }
+    Ok(json!({
+        "meeting": brief(&started),
+        "next": "L’écoute tourne ; la pastille le montre. `alfred meeting_read` lit la transcription au fil de l’eau, `alfred meeting_stop` arrête.",
+    }))
+}
+
+async fn meetings(state: &Shared, args: &Value) -> AppResult<Value> {
+    let limit = opt_arg::<usize>(args, "limit")?.unwrap_or(20).clamp(1, 100);
+    match opt_arg::<String>(args, "text")?.filter(|text| !text.trim().is_empty()) {
+        Some(text) => core(state, "meetings.search", json!({ "text": text, "limit": limit })).await,
+        None => {
+            let listed = core(state, "meetings.list", json!({})).await?;
+            let rows: Vec<Value> = listed.as_array().map(|rows| rows.iter().take(limit).map(brief).collect()).unwrap_or_default();
+            let recording = core(state, "meetings.recording", json!({})).await?;
+            Ok(json!({ "meetings": rows, "recording": recording }))
+        }
+    }
+}
+
+/// Morceau d’un long texte à partir du caractère `offset`, coupé sur un caractère entier.
+fn part(text: &str, offset: usize) -> (String, Option<usize>) {
+    let total = text.chars().count();
+    let shown: String = text.chars().skip(offset).take(PART).collect();
+    let next = (offset + PART < total).then_some(offset + PART);
+    (shown, next)
+}
+
+async fn meeting_read(state: &Shared, args: &Value) -> AppResult<Value> {
+    let recording = core(state, "meetings.recording", json!({})).await?;
+    let id = match opt_arg::<String>(args, "id")? {
+        Some(id) => id,
+        None => match recording.as_str() {
+            Some(id) => id.to_string(),
+            None => core(state, "meetings.list", json!({})).await?[0]["id"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| AppError::new("Aucune réunion enregistrée ni importée."))?,
+        },
+    };
+    let meeting = core(state, "meetings.get", json!({ "id": id })).await?;
+    let transcript = core(state, "meetings.transcript", json!({ "id": id })).await?;
+    let offset = opt_arg::<usize>(args, "offset")?.unwrap_or(0);
+    let (text, next) = part(transcript["text"].as_str().unwrap_or_default(), offset);
+    let mut read = brief(&meeting);
+    read["recording"] = json!(recording.as_str() == Some(id.as_str()));
+    if !meeting["summary"].is_null() {
+        read["summary"] = meeting["summary"].clone();
+    }
+    read["transcript"] = json!(text);
+    if let Some(next) = next {
+        read["next"] = json!(format!("Suite : `alfred meeting_read {id} --offset {next}`."));
+    }
+    Ok(read)
+}
+
+async fn transcribe_audio(state: &Shared, args: &Value) -> AppResult<Value> {
+    let path: String = arg(args, "path")?;
+    let mut fields = json!({ "path": path });
+    if let Some(title) = opt_arg::<String>(args, "title")? {
+        fields["title"] = json!(title);
+    }
+    let imported = core(state, "meetings.import", fields).await?;
+    Ok(json!({
+        "meeting": brief(&imported),
+        "next": "La transcription avance en arrière-plan : `alfred meeting_read <id>` la lit, `alfred meetings` montre son état.",
+    }))
+}
+
+// --- Documents ---------------------------------------------------------------------------------------------------
+
+/// Le fichier, sous la forme qu’attend la lecture des documents des modules.
+fn document_file(path: &Path) -> AppResult<(crate::module_files::FileInfo, Vec<u8>)> {
+    use sha2::{Digest, Sha256};
+    let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Fichier introuvable ({}) : {error}", path.display())))?;
+    if !metadata.is_file() {
+        return Err(AppError::new(format!("« {} » n’est pas un fichier.", path.display())));
+    }
+    if metadata.len() > MAX_DOCUMENT {
+        return Err(AppError::new("Fichier trop gros pour être lu d’un coup (100 Mo au plus)."));
+    }
+    let bytes = std::fs::read(path)?;
+    let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+    let info = crate::module_files::FileInfo {
+        id: String::new(),
+        mime: crate::module_files::mime_for(&name).to_string(),
+        name,
+        size: metadata.len(),
+        sha256: crate::hex::encode(&Sha256::digest(&bytes)),
+        created_at: String::new(),
+    };
+    Ok((info, bytes))
+}
+
+async fn read_document(state: &Shared, args: &Value) -> AppResult<Value> {
+    let path: String = arg(args, "path")?;
+    let ocr_only = opt_arg::<bool>(args, "ocr")?.unwrap_or(false);
+    let offset = opt_arg::<usize>(args, "offset")?.unwrap_or(0);
+    let worker = state.clone();
+    // Un gros PDF, l’OCR ou la description d’une image prennent des secondes : hors des fils d’exécution.
+    let mut read = tokio::task::spawn_blocking(move || -> AppResult<Value> {
+        let path = Path::new(&path);
+        if !path.is_absolute() {
+            return Err(AppError::new("Donne le chemin absolu du fichier."));
+        }
+        let (info, bytes) = document_file(path)?;
+        let ocr = crate::ocr::reader_any(&worker)?;
+        if ocr_only {
+            return crate::documents::ocr_file(&info, &bytes, ocr.as_deref());
+        }
+        let describer = crate::vision::describer_any(&worker);
+        let vision = describer.as_ref().map(|found| found.as_ref().map(|d| d as &dyn crate::vision::Describe)).map_err(Clone::clone);
+        crate::documents::extract_text(&info, &bytes, ocr.as_deref(), vision)
+    })
+    .await
+    .unwrap_or_else(|_| Err(AppError::new("Le document n’a pas pu être lu.")))?;
+    let (text, next) = part(read["text"].as_str().unwrap_or_default(), offset);
+    read["text"] = json!(text);
+    if let Some(next) = next {
+        read["next"] = json!(format!("Suite : `--offset {next}`."));
+    }
+    Ok(read)
+}
+
+// --- Recherche ---------------------------------------------------------------------------------------------------
+
+async fn search(state: &Shared, args: &Value, semantic: bool) -> AppResult<Value> {
+    let text: String = arg(args, "text")?;
+    let module: Option<String> = opt_arg(args, "module")?;
+    let index: Option<String> = opt_arg(args, "index")?;
+    let limit = opt_arg::<usize>(args, "limit")?.unwrap_or(10).clamp(1, 50);
+    let worker = state.clone();
+    tokio::task::spawn_blocking(move || search_blocking(&worker, &text, module.as_deref(), index.as_deref(), limit, semantic))
+        .await
+        .unwrap_or_else(|_| Err(AppError::new("La recherche a échoué.")))
+}
+
+/// Les index visés (`module`, `index`), cherchés un à un avec la même requête que le SDK, puis fondus par score.
+fn search_blocking(state: &AppState, text: &str, module: Option<&str>, index: Option<&str>, limit: usize, semantic: bool) -> AppResult<Value> {
+    let space = state.space()?;
+    let modules = match module {
+        Some(module) => vec![module.to_string()],
+        None => space.module_ids(),
+    };
+    let skipped = if semantic { crate::module_semantic::excluded(state)? } else { Default::default() };
+    let embedder = if semantic { Some(crate::module_semantic::embedder(state)?.ok_or_else(crate::module_semantic::missing_model)?) } else { None };
+    let mut results: Vec<Value> = Vec::new();
+    let mut problems: Vec<Value> = Vec::new();
+    let mut searched = 0;
+    for id in modules {
+        let Ok(manifest) = space.module(&id) else {
+            if module.is_some() {
+                return Err(AppError::new(format!("Le module « {id} » n’existe pas.")));
+            }
+            continue;
+        };
+        if skipped.contains(&id) {
+            continue;
+        }
+        let indexes = if semantic { &manifest.semantic } else { &manifest.search };
+        for declared in indexes.iter().filter(|declared| index.is_none_or(|wanted| wanted == declared.id)) {
+            searched += 1;
+            let found = match &embedder {
+                Some(model) => crate::module_semantic::search(&space, &id, &declared.id, text, limit, model.as_ref()),
+                None => crate::module_search::query(
+                    &space,
+                    &id,
+                    &crate::module_search::Query { index: &declared.id, text, limit, offset: 0, raw: false, prefix: true },
+                ),
+            };
+            match found {
+                Ok(found) => {
+                    for mut row in found["results"].as_array().cloned().unwrap_or_default() {
+                        row["module"] = json!(id);
+                        row["index"] = json!(declared.id);
+                        row.as_object_mut().map(|object| object.remove("parts"));
+                        results.push(row);
+                    }
+                }
+                // Un index en panne se dit, sans cacher les résultats des autres.
+                Err(error) => problems.push(json!({ "module": id, "index": declared.id, "error": error.message })),
+            }
+        }
+    }
+    if searched == 0 {
+        return Err(AppError::new(if semantic {
+            "Aucun index sémantique ne correspond : un module le déclare dans son module.json (`semantic`)."
+        } else {
+            "Aucun index de recherche ne correspond : un module le déclare dans son module.json (`search`)."
+        }));
+    }
+    results.sort_by(|a, b| b["score"].as_f64().unwrap_or(0.0).total_cmp(&a["score"].as_f64().unwrap_or(0.0)));
+    results.truncate(limit);
+    let mut answer = json!({ "results": results });
+    if !problems.is_empty() {
+        answer["problems"] = json!(problems);
+    }
+    Ok(answer)
+}
+
+// --- Notifications -----------------------------------------------------------------------------------------------
+
+async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
+    let title: String = arg(args, "title")?;
+    if title.trim().is_empty() || title.chars().count() > 120 {
+        return Err(AppError::new("Donne un titre de 120 caractères au plus."));
+    }
+    let tone = opt_arg::<String>(args, "tone")?.unwrap_or_else(|| "info".into());
+    if !["info", "success", "warning", "error"].contains(&tone.as_str()) {
+        return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
+    }
+    let agent = crate::agent_roster::agent_of(state, conversation);
+    let source = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name).unwrap_or_else(|| "Alfred".into());
+    let body = opt_arg::<String>(args, "body")?.filter(|body| !body.trim().is_empty());
+    // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
+    let shown = state
+        .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation }), NOTIFY_WAIT)
+        .await?;
+    Ok(json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) }))
+}
+
+// --- Tâches de fond ----------------------------------------------------------------------------------------------
+
+async fn job_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
+    let reference: String = arg(args, "function")?;
+    let Some((module, _)) = reference.split_once('/') else {
+        return Err(AppError::new("Désigne la fonction par « module/fonction »."));
+    };
+    let function = state
+        .space()?
+        .snapshot()?
+        .functions
+        .into_iter()
+        .find(|function| function.reference == reference)
+        .ok_or_else(|| AppError::new(format!("La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.")))?;
+    crate::ai_secret::guard_reference(state, conversation, &reference)?;
+    let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
+    // AP-5 : une fonction qui écrit attend la carte d’accord, comme dans `alfred run`.
+    if function.effect != Some(crate::space::Effect::Read) {
+        crate::code_mode::approve_for_agent(state, conversation, &function, &input).await?;
+    }
+    let subject = crate::permissions::Subject {
+        kind: "agent".into(),
+        module: module.to_string(),
+        reference: format!("agent/{conversation}"),
+        ..Default::default()
+    };
+    let mut request = json!({ "subject": subject, "function": reference, "input": input });
+    if let Some(title) = opt_arg::<String>(args, "title")? {
+        request["title"] = json!(title);
+    }
+    let job = core(state, "frame.jobs.start", request).await?;
+    Ok(json!({ "job": job, "next": "La tâche tourne en arrière-plan (Activité la montre) : `alfred jobs <id>` suit son avancement." }))
+}
+
+async fn jobs(state: &Shared, args: &Value) -> AppResult<Value> {
+    if let Some(id) = opt_arg::<String>(args, "id")? {
+        return core(state, "jobs.get", json!({ "id": id })).await;
+    }
+    let mut request = json!({ "limit": opt_arg::<usize>(args, "limit")?.unwrap_or(20).clamp(1, 100) });
+    if let Some(status) = opt_arg::<String>(args, "status")? {
+        request["status"] = json!(status);
+    }
+    core(state, "jobs.list", request).await
+}
+
+#[cfg(test)]
+mod tests;

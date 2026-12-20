@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
+import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
 import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
@@ -57,8 +58,11 @@ export function App() {
       bindPillAgent();
     }
     // Les fenêtres secondaires affichent et pilotent les conversations de la fenêtre principale.
-    if (!isSecondaryWindow())
+    if (!isSecondaryWindow()) {
       serveAgentsWindow().catch((error: unknown) => console.warn("Échange entre fenêtres :", error));
+      // Les notifications demandées par un agent (`alfred notify`, AP-14) : une seule fenêtre les montre.
+      bindAgentNotify();
+    }
     void start();
     // Illisibles, les raccourcis par défaut servent ; en changer un relit d’abord les autres.
     useShortcuts

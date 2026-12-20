@@ -502,6 +502,20 @@ pub fn meeting_page(state: &AppState, meeting: &str, page: &str) {
     }
 }
 
+/// Un agent a lancé l’écoute (AP-14) : « Ouvrir » mène à sa conversation.
+pub fn meeting_conversation(state: &AppState, meeting: &str, conversation: &str) {
+    let found = {
+        let mut registry = registry();
+        let id = registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone());
+        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| {
+            activity.open = Some(Open::Conversation(conversation.to_string()));
+        })
+    };
+    if found.is_some() {
+        changed(state);
+    }
+}
+
 /// L’enregistrement s’est arrêté (bouton, panne, fin) : l’écoute se ferme.
 pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));

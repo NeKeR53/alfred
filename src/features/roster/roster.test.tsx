@@ -182,6 +182,34 @@ describe("Réglages › Agent : vos agents", () => {
     });
   });
 
+  it("une nouvelle fiche coche les capacités d’office ; Réunions et l’écoute sans demander s’ajoutent, services muets", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm onClose={onClose} />);
+    // Les capacités viennent du catalogue : là tout de suite, même quand skills et automatisations ne répondent pas.
+    expect(screen.getByText("Capacités d’Alfred")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Base de données" })).toHaveProperty("checked", true);
+    const meetings = screen.getByRole("checkbox", { name: "Réunions" });
+    expect(meetings).toHaveProperty("checked", false);
+    expect(screen.queryByRole("checkbox", { name: "Mémoire" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Scribe");
+    await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Prend les notes des réunions.");
+    await user.click(meetings);
+    await user.click(screen.getByRole("checkbox", { name: "Base de données" }));
+    await user.click(screen.getByRole("checkbox", { name: /Lancer l’écoute d’une réunion/ }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const saved = calls.find((call) => call.command === "roster.save")?.args as { capabilities: string[] };
+    expect(saved).toMatchObject({ withoutAsking: ["ecoute"] });
+    expect(saved.capabilities).toContain("meetings");
+    expect(saved.capabilities).not.toContain("db");
+  });
+
+  it("une fiche existante montre ses capacités cochées, pas celles d’office", () => {
+    renderWithSocle(<AgentForm initial={{ ...veille, capabilities: ["documents"] }} onClose={() => {}} />);
+    expect(screen.getByRole("checkbox", { name: "Documents" })).toHaveProperty("checked", true);
+    expect(screen.getByRole("checkbox", { name: "Base de données" })).toHaveProperty("checked", false);
+  });
 });
 
 describe("messages entre agents", () => {

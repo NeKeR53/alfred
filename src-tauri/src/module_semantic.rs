@@ -989,7 +989,7 @@ pub fn start(state: Arc<AppState>) {
 }
 
 /// Modules dont les lignes ne partent pas vers le fournisseur des vecteurs : les modules secrets, quand il est public.
-fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet<String>> {
+pub(crate) fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet<String>> {
     let provider = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?;
     if crate::ai_secret::provider_secret(state, &provider) {
         return Ok(Default::default());
@@ -997,7 +997,7 @@ fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet<String>> {
     Ok(crate::ai_secret::secret_modules(state))
 }
 
-fn missing_model() -> AppError {
+pub(crate) fn missing_model() -> AppError {
     AppError::new(
         "La recherche par le sens n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages → Général.",
     )

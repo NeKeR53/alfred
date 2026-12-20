@@ -1,33 +1,86 @@
 {
-  "$comment": "Catalogue des fonctionnalités qu’Alfred offre aux modules : la seule source. Le front en tire la section « Fonctionnalités » (features.ts), le cœur sa détection (src-tauri/src/module_features.rs). calls : appels du SDK cherchés dans le code du module (« ns. » couvre tout l’espace de noms). manifest : chemins de module.json (« a.b », « a.* » pour les clés, « a[champ=valeur] » pour filtrer). excluded : ce que le SDK, module.json ou les capacités d’IA offrent sans être une fonctionnalité, avec sa raison. tests/moduleFeatures.test.ts contrôle le tout.",
+  "$comment": "Catalogue des fonctionnalités qu’Alfred offre aux modules : la seule source. Le front en tire la section « Fonctionnalités » (features.ts), le cœur sa détection (src-tauri/src/module_features.rs). calls : appels du SDK cherchés dans le code du module (« ns. » couvre tout l’espace de noms). manifest : chemins de module.json (« a.b », « a.* » pour les clés, « a[champ=valeur] » pour filtrer). excluded : ce que le SDK, module.json ou les capacités d’IA offrent sans être une fonctionnalité, avec sa raison. tests/moduleFeatures.test.ts contrôle le tout. agent : outils d’agent ou commandes `alfred …` qui offrent la fonctionnalité aux agents (default : une fiche l’a d’office ; always : tout agent l’a). agentExcluded : pourquoi elle ne sert pas aux agents. tests/agentCapabilities.test.ts contrôle cette part (AP-14).",
   "features": [
-    { "id": "db", "group": "data", "calls": ["db."] },
+    {
+      "id": "db",
+      "group": "data",
+      "calls": ["db."],
+      "agent": {
+        "tools": ["db_schema", "db_query"],
+        "default": true
+      }
+    },
     {
       "id": "states",
       "group": "data",
       "calls": ["states.", "useAlfredState("],
-      "manifest": ["states", "entities"]
+      "manifest": ["states", "entities"],
+      "agentExcluded": "Un état partagé est une lecture d’un service pour une page ; l’agent lit la même donnée par `alfred run` (capacité Services en ligne)."
     },
-    { "id": "files", "group": "data", "calls": ["files.", "folders.", "useFileDrop("] },
-    { "id": "documents", "group": "data", "calls": ["documents.", "loadPdf(", "loadOffice("] },
+    {
+      "id": "files",
+      "group": "data",
+      "calls": ["files.", "folders.", "useFileDrop("],
+      "agentExcluded": "L’agent lit et écrit les fichiers par son harnais ; `read_document` lit un PDF ou une image (capacité Documents)."
+    },
+    {
+      "id": "documents",
+      "group": "data",
+      "calls": ["documents.", "loadPdf(", "loadOffice("],
+      "agent": {
+        "tools": ["read_document"]
+      }
+    },
     {
       "id": "history",
       "group": "data",
       "setting": "history",
       "calls": ["history.list(", "history.revert("],
-      "manifest": ["history"]
+      "manifest": ["history"],
+      "agentExcluded": "Annuler la modification d’une ligne se fait dans la page qui la montre."
     },
-    { "id": "sync", "group": "data", "manifest": ["sync.tables"] },
-    { "id": "git", "group": "data", "calls": ["git."] },
-    { "id": "search", "group": "knowledge", "calls": ["search.query("], "manifest": ["search"] },
+    {
+      "id": "sync",
+      "group": "data",
+      "manifest": ["sync.tables"],
+      "agentExcluded": "Partage des tables entre postes, réglé par le module : aucun geste à faire."
+    },
+    {
+      "id": "git",
+      "group": "data",
+      "calls": ["git."],
+      "agentExcluded": "L’agent a git par son harnais, dans ses dossiers de travail."
+    },
+    {
+      "id": "search",
+      "group": "knowledge",
+      "calls": ["search.query("],
+      "manifest": ["search"],
+      "agent": {
+        "tools": ["search"]
+      }
+    },
     {
       "id": "semantic",
       "group": "knowledge",
       "setting": "module",
       "calls": ["semantic."],
-      "manifest": ["semantic", "ai[capability=embeddings]"]
+      "manifest": ["semantic", "ai[capability=embeddings]"],
+      "agent": {
+        "tools": ["semantic_search"]
+      }
     },
-    { "id": "memory", "group": "knowledge", "setting": "module", "calls": ["memory."], "manifest": ["memory"] },
+    {
+      "id": "memory",
+      "group": "knowledge",
+      "setting": "module",
+      "calls": ["memory."],
+      "manifest": ["memory"],
+      "agent": {
+        "tools": ["memory_search", "memory_read", "memory_note"],
+        "always": true
+      }
+    },
     {
       "id": "agent",
       "group": "ai",
@@ -46,66 +99,170 @@
         "useConversationView(",
         "conversation.send("
       ],
-      "manifest": ["agent"]
+      "manifest": ["agent"],
+      "agent": {
+        "tools": [
+          "agents",
+          "propose_agent",
+          "notebook_read",
+          "notebook_write",
+          "send_to_agent",
+          "ask_agent",
+          "tell_agent"
+        ],
+        "always": true
+      }
     },
-    { "id": "llm", "group": "ai", "setting": "module", "calls": ["ai.oneShot("], "manifest": ["ai[capability=llm]"] },
+    {
+      "id": "llm",
+      "group": "ai",
+      "setting": "module",
+      "calls": ["ai.oneShot("],
+      "manifest": ["ai[capability=llm]"],
+      "agentExcluded": "L’agent est lui-même un modèle de langage : il n’en appelle pas un autre."
+    },
     {
       "id": "decide",
       "group": "ai",
       "setting": "module",
       "calls": ["ai.decide("],
-      "manifest": ["ai[capability=decisions]"]
+      "manifest": ["ai[capability=decisions]"],
+      "agentExcluded": "Trancher (oui ou non, un choix) est le travail de l’agent lui-même."
     },
     {
       "id": "voice",
       "group": "ai",
       "setting": "module",
       "calls": ["voice."],
-      "manifest": ["ai[capability=speech]", "ai[capability=transcription]"]
+      "manifest": ["ai[capability=speech]", "ai[capability=transcription]"],
+      "agent": {
+        "tools": ["say"],
+        "default": true
+      }
     },
     {
       "id": "vision",
       "group": "ai",
       "setting": "module",
       "calls": ["vision.", "documents.ocr("],
-      "manifest": ["ai[capability=ocr]", "ai[capability=vision]"]
+      "manifest": ["ai[capability=ocr]", "ai[capability=vision]"],
+      "agent": {
+        "tools": ["look_at_image"],
+        "default": true
+      }
     },
     {
       "id": "meetings",
       "group": "ai",
       "setting": "module",
       "calls": ["meetings.", "useMeetingsLive(", "playVoiceSample("],
-      "manifest": ["ai[capability=diarization]"]
+      "manifest": ["ai[capability=diarization]"],
+      "agent": {
+        "tools": ["meeting_start", "meeting_stop", "meetings", "meeting_read", "transcribe_audio"]
+      }
     },
     {
       "id": "clients",
       "group": "links",
       "setting": "module",
       "calls": ["client(", "channels.", "useChannel(", "useTerminalConnection(", "loadTerminal("],
-      "manifest": ["clients"]
+      "manifest": ["clients"],
+      "agent": {
+        "tools": ["api", "run", "call", "runs"],
+        "default": true
+      }
     },
-    { "id": "secrets", "group": "links", "calls": ["secrets.", "SECRET_REF_PREFIX"] },
-    { "id": "cli", "group": "links", "setting": "module", "calls": ["cli("], "manifest": ["cli.*"] },
-    { "id": "commands", "group": "links", "calls": ["commands."] },
+    {
+      "id": "secrets",
+      "group": "links",
+      "calls": ["secrets.", "SECRET_REF_PREFIX"],
+      "agentExcluded": "Un secret ne passe jamais par un agent : il se saisit dans le coffre, et le service l’utilise sans le montrer."
+    },
+    {
+      "id": "cli",
+      "group": "links",
+      "setting": "module",
+      "calls": ["cli("],
+      "manifest": ["cli.*"],
+      "agentExcluded": "L’agent lance les CLI par son harnais ; celles des skills permis passent sans demande (`agent_skill_fence.rs`)."
+    },
+    {
+      "id": "commands",
+      "group": "links",
+      "calls": ["commands."],
+      "agentExcluded": "L’agent lance les programmes du poste par son harnais."
+    },
     {
       "id": "python",
       "group": "links",
       "calls": ["python.", "usePythonObject(", "usePythonChannel(", "isPythonObjectLost("],
-      "manifest": ["python.requirements", "functions[runtime=python]"]
+      "manifest": ["python.requirements", "functions[runtime=python]"],
+      "agentExcluded": "L’agent lance Python par son harnais ; une fonction Python de l’espace passe par `alfred run`."
     },
-    { "id": "skills", "group": "links", "setting": "skills", "manifest": ["skill", "skills"] },
-    { "id": "requires", "group": "links", "manifest": ["requires"] },
-    { "id": "schedules", "group": "automation", "setting": "activity", "manifest": ["schedules"] },
-    { "id": "webhooks", "group": "automation", "setting": "activity", "manifest": ["webhooks"] },
-    { "id": "automations", "group": "automation", "setting": "activity", "calls": ["automations."] },
-    { "id": "jobs", "group": "automation", "setting": "activity", "calls": ["jobs."] },
+    {
+      "id": "skills",
+      "group": "links",
+      "setting": "skills",
+      "manifest": ["skill", "skills"],
+      "agentExcluded": "Les skills d’un agent se cochent sur sa fiche (AP-6) : ce n’est pas un service du cœur."
+    },
+    {
+      "id": "requires",
+      "group": "links",
+      "manifest": ["requires"],
+      "agentExcluded": "Dépendance entre modules, sans geste à l’exécution."
+    },
+    {
+      "id": "schedules",
+      "group": "automation",
+      "setting": "activity",
+      "manifest": ["schedules"],
+      "agentExcluded": "Déclarée dans module.json : c’est de la construction (`declare_schedule`, Alfred et Builder) ; un agent planifie par une automatisation."
+    },
+    {
+      "id": "webhooks",
+      "group": "automation",
+      "setting": "activity",
+      "manifest": ["webhooks"],
+      "agentExcluded": "Déclaré dans module.json : c’est de la construction (`declare_webhook`, Alfred et Builder)."
+    },
+    {
+      "id": "automations",
+      "group": "automation",
+      "setting": "activity",
+      "calls": ["automations."],
+      "agent": {
+        "tools": ["create_automation", "list_automations", "remove_automation"],
+        "default": true
+      }
+    },
+    {
+      "id": "jobs",
+      "group": "automation",
+      "setting": "activity",
+      "calls": ["jobs."],
+      "agent": {
+        "tools": ["job_start", "jobs", "job_cancel"]
+      }
+    },
     {
       "id": "events",
       "group": "automation",
       "calls": ["events."],
-      "manifest": ["events.publishes", "events.subscribes"]
+      "manifest": ["events.publishes", "events.subscribes"],
+      "agent": {
+        "tools": ["wait_for_event", "cancel_wait"],
+        "default": true
+      }
     },
-    { "id": "notifications", "group": "automation", "calls": ["shell.notify(", "badge."] }
+    {
+      "id": "notifications",
+      "group": "automation",
+      "calls": ["shell.notify(", "badge."],
+      "agent": {
+        "tools": ["notify"]
+      }
+    }
   ],
   "excluded": {
     "sdk": {

@@ -462,6 +462,16 @@ pub fn reader_for<'a>(state: &'a AppState, module: &str) -> AppResult<Option<Box
     }
 }
 
+/// La lecture des images pour un agent (AP-14) : le service choisi pour l’OCR, sinon le modèle local installé ; `None`
+/// si rien ne lit les images. À appeler dans un fil bloquant.
+pub fn reader_any(state: &AppState) -> AppResult<Option<Box<dyn Ocr + '_>>> {
+    let remote = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Ocr).ok().and_then(|provider| provider.remote().cloned());
+    Ok(match remote {
+        Some(remote) => Some(Box::new(Service(remote))),
+        None => reader(state).map(|local| Box::new(local) as Box<dyn Ocr>),
+    })
+}
+
 pub fn model_status(state: &AppState) -> Value {
     let current = lock();
     let installed = installed(state);

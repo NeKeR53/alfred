@@ -1105,6 +1105,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
+        // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
+        list.extend(crate::agent_capabilities::tools());
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
         list.extend(crate::agent_sessions::tools(state, conversation));
         // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
@@ -1117,6 +1119,9 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
             list.extend(crate::pill::activities::tools());
         }
+        // Un agent à fiche n’a que les capacités cochées : les outils des autres ne lui sont pas montrés.
+        let fence = crate::agent_capabilities::fence(state, conversation);
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_capabilities::allows(fence.as_ref(), name)));
     }
     list
 }
@@ -1598,7 +1603,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
             return Err(refused);
         }
+        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
+            return Err(refused);
+        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
+            return result;
+        }
+        if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
             return result;
         }
         if let Some(result) = crate::agent_sessions::call(state, conversation, name, args) {
