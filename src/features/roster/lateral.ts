@@ -2,9 +2,9 @@
  * Messages entre agents (AP-8) : une question ou une information d’un agent à un autre, gardée par le cœur sous un
  * plafond par paire (`agent_roster.rs`, `ask_agent`, `tell_agent`). La coquille les dépose comme des messages :
  *
- * - la réponse à une question, dans la conversation qui l’a posée ;
- * - une question ou une information, dans la conversation d’échanges de l’agent visé avec l’expéditeur
- *   (« Échanges avec Veille »), créée à la première et rattachée par `roster.lateral.attach`.
+ * - la réponse à une question, dans la conversation qui l’a posée (encore ouverte), sinon dans le fil de l’agent ;
+ * - une question ou une information, dans le fil de l’agent visé (AP-15), rattaché par `roster.lateral.attach`. Les
+ *   anciennes conversations « Échanges avec … » restent dans l’historique de l’agent.
  *
  * Le message attend son tour si la conversation travaille (file de la conversation). Seule la fenêtre principale
  * dépose : deux fenêtres déposeraient deux fois.
@@ -16,6 +16,7 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import type { Provider } from "../agent/harness";
 import { useAgents } from "../agent/store";
+import { ensureThread } from "../agent/threadActions";
 
 export interface LateralMessage {
   id: string;
@@ -29,7 +30,7 @@ export interface LateralMessage {
   conversation: string | null;
   reply: boolean;
   text: string;
-  /** Harnais de l’agent visé, pour une conversation d’échanges neuve. */
+  /** Harnais de l’agent visé, pour son fil s’il faut le créer. */
   provider?: Provider | null;
   model?: string | null;
   effort?: string | null;
@@ -44,20 +45,19 @@ async function usable(id: string | null): Promise<string | undefined> {
   return conversation && !conversation.archived ? id : undefined;
 }
 
-/** Dépose un message : dans sa conversation si elle est encore là, sinon dans une conversation d’échanges neuve. */
+/** Dépose un message : une réponse dans la conversation qui a demandé si elle est encore là, sinon le fil de l’agent. */
 export async function deliver(message: LateralMessage): Promise<void> {
-  let target = await usable(message.conversation);
+  let target = message.reply ? await usable(message.conversation) : undefined;
   if (!target) {
-    const store = useAgents.getState();
-    const created = store.create({
-      agent: message.agent,
-      title: messages().roster.exchangeTitle(message.peerName),
-      provider: message.provider ?? undefined,
-      model: message.model ?? undefined,
-      effort: message.effort ?? undefined,
+    target = await ensureThread(message.agent, {
+      name: message.agentName,
+      provider: message.provider,
+      model: message.model,
+      effort: message.effort,
     });
-    await invoke("roster.lateral.attach", { agent: message.agent, peer: message.peer, conversation: created.id });
-    target = created.id;
+    await useAgents.getState().ensureLoaded(target);
+    if (target !== message.conversation)
+      await invoke("roster.lateral.attach", { agent: message.agent, peer: message.peer, conversation: target });
   }
   await useAgents
     .getState()

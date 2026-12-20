@@ -19,6 +19,8 @@ import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
+import { historyOf } from "./thread";
+import { ensureThread, openThread, threadNow } from "./threadActions";
 import { useRenameConversation } from "./useRenameConversation";
 
 /**
@@ -62,7 +64,7 @@ function ConversationDetails({ withList }: { withList: boolean }) {
   // Fenêtre détachée, sans menu de gauche : les conversations d’un autre agent qu’Alfred se rangent sous son nom.
   const creator = useShell((state) => isCreator(state));
   const roster = rosterStore.useStore((state) => state.data);
-  useRetain(withList ? rosterStore : undefined);
+  useRetain(rosterStore);
   const working = workingAgents(knownAgents(roster), creator);
   const groupOf = (header: ConversationHeader): ConversationGroup | undefined => {
     const agent = agentOfConversation(header, working);
@@ -75,6 +77,12 @@ function ConversationDetails({ withList }: { withList: boolean }) {
   const visible = listedConversations(headers);
   const git = useWorkspaceGit(conversation);
   const archiveConversation = useArchiveConversation();
+  // Fenêtre principale (AP-15) : l’historique de l’agent ouvert, ses autres conversations, sans le fil.
+  const shownAgent = conversation ? agentOfConversation(conversation, working) : ALFRED_AGENT;
+  const threadId = headers.find(
+    (header) => header.thread && !header.archived && (header.agent ?? ALFRED_AGENT) === shownAgent,
+  )?.id;
+  const history = withList ? undefined : historyOf(headers, shownAgent, working, threadId);
   return (
     <ConversationList
       conversations={visible}
@@ -84,7 +92,7 @@ function ConversationDetails({ withList }: { withList: boolean }) {
       git={git}
       onArchive={(header) => archiveConversation(header.id, header.title)}
       withList={withList}
-      {...(withList ? { groupOf } : {})}
+      {...(withList ? { groupOf } : { history })}
     />
   );
 }
@@ -93,8 +101,6 @@ function ConversationDetails({ withList }: { withList: boolean }) {
 function useConversationActions({ detached, onRename }: { detached: boolean; onRename: () => void }): Action[] {
   const t = useT();
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
-  const open = useAgents((state) => state.open);
-  const create = useAgents((state) => state.create);
   const markUnread = useAgents((state) => state.markUnread);
   const archiveConversation = useArchiveConversation();
   const { textEditor } = usePreferences();
@@ -116,18 +122,12 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
     }
   };
 
-  // Un brouillon abandonné ne s’accumule pas : « Nouvelle conversation » réutilise celui qui est ouvert.
-  const draft = conversation && !conversation.started ? conversation : undefined;
   const failed = (title: string) => (error: unknown) =>
     notify({ title, description: errorMessage(error), tone: "error" });
+  // Le fil d’un agent (AP-15) ne se renomme, ne s’archive ni ne se marque : il n’a qu’un nom, celui de l’agent. Un
+  // ancien échange de son historique garde ces actions.
+  const past = Boolean(conversation?.started) && !conversation?.thread;
   return [
-    {
-      id: "new",
-      label: t.agent.newConversation,
-      icon: <Bot size={16} />,
-      isDisabled: draft !== undefined,
-      onPress: () => void open(create().id),
-    },
     {
       id: "editor",
       label: t.agent.page.openInEditor,
@@ -148,7 +148,7 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
       id: "archive",
       label: t.agent.archiveNamed(conversation?.title ?? ""),
       icon: <Archive size={16} />,
-      isHidden: !conversation?.started,
+      isHidden: !past,
       onPress: () => conversation && archiveConversation(conversation.id, conversation.title),
     },
     {
@@ -162,13 +162,13 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
       id: "rename",
       label: t.common.rename,
       shortcut: "F2",
-      isHidden: !conversation?.started,
+      isHidden: !past,
       onPress: onRename,
     },
     {
       id: "unread",
       label: t.agent.page.markUnread,
-      isHidden: !conversation?.started,
+      isHidden: !past,
       onPress: () => conversation && void markUnread(conversation.id),
     },
     {
@@ -188,14 +188,19 @@ function useConversationActions({ detached, onRename }: { detached: boolean; onR
  * avant que la conversation soit chargée.
  */
 export function useAgentTitle(): string {
-  // Nom affiché tant qu’aucune conversation n’est ouverte (chargement, échec de lecture).
   const t = useT();
-  return useAgents((state) => {
-    const { activeId } = state;
-    if (!activeId) return t.agent.conversations;
-    const title = state.loaded[activeId]?.title ?? state.headers.find((header) => header.id === activeId)?.title;
-    return title || t.agent.conversations;
-  });
+  const roster = rosterStore.useStore((state) => state.data);
+  const header = useAgents((state) =>
+    state.activeId
+      ? (state.loaded[state.activeId] ?? state.headers.find(({ id }) => id === state.activeId))
+      : undefined,
+  );
+  // Le fil d’un agent porte son nom (AP-15) ; un ancien échange, le nom de l’agent et le sien. Sans conversation ouverte
+  // (chargement, échec de lecture) : Alfred.
+  const agent = header?.agent ?? ALFRED_AGENT;
+  const name = knownAgents(roster).find((known) => known.id === agent)?.name ?? "Alfred";
+  if (!header || header.thread || !header.title) return name;
+  return t.agent.thread.pageTitle(name, header.title);
 }
 
 /** Actions de la page Agent dans la barre du haut de la fenêtre principale ; le nom s’y change dans un formulaire. */
@@ -204,23 +209,26 @@ export function AgentTopBarActions() {
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const rename = useRenameConversation(conversation);
   // F2 par défaut, comme « Renommer {titre} » dans OneApp.
-  useShortcut("renameConversation", conversation?.started ? () => void rename() : undefined);
+  useShortcut("renameConversation", conversation?.started && !conversation.thread ? () => void rename() : undefined);
   const actions = useConversationActions({ detached: false, onRename: () => void rename() });
   return <ActionBar actions={actions} zone="topbar" subject={t.agent.theConversation} />;
 }
 
 /** Page Agent : la conversation ouverte ; ses détails vont dans le panneau de détail (`ConversationTracking`). */
+/** Le fil d’un agent n’a pas pu s’ouvrir : la raison, en notification. */
+function threadNotOpened(error: unknown) {
+  notify({ title: messages().shell.agentZone.notOpened, description: errorMessage(error), tone: "error" });
+}
+
 /** `detached` : la page Agent seule, dans sa fenêtre (`agentsWindow.ts`). */
 export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   const t = useT();
   const spacePath = useShell((state) => state.snapshot?.path);
-  const headers = useAgents((state) => state.headers);
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const ready = useAgents((state) => state.ready);
   const load = useAgents((state) => state.load);
   const open = useAgents((state) => state.open);
-  const create = useAgents((state) => state.create);
   const loadError = useAgents((state) => state.loadError);
   // Fenêtre détachée : l’espace relu au démarrage (`space.snapshot`) peut être en panne. Les conversations déjà
   // affichées restent ; la panne se dit dans un encart, au-dessus de la saisie, comme dans une fenêtre de page.
@@ -244,15 +252,24 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   const actions = useConversationActions({ detached, onRename: () => setRenaming(true) });
   useShortcut(
     "renameConversation",
-    detached && conversation?.started && !renaming ? () => setRenaming(true) : undefined,
+    detached && conversation?.started && !conversation.thread && !renaming ? () => setRenaming(true) : undefined,
   );
 
-  const visible = listedConversations(headers);
-
-  // Une conversation est toujours ouverte : la saisie est disponible dès l’arrivée sur la page.
+  // Un fil est toujours ouvert (AP-15) : celui d’Alfred à l’arrivée sur la page, la saisie disponible tout de suite.
   useEffect(() => {
-    if (ready && !activeId) void open(visible[0]?.id ?? create().id);
-  }, [ready, activeId, visible, open, create]);
+    if (!ready || activeId) return;
+    // Sans attente quand c’est possible (fil marqué, ou aucun échange) : la page s’affiche en un seul passage.
+    const now = threadNow(ALFRED_AGENT);
+    if (now) void open(now);
+    else
+      void ensureThread(ALFRED_AGENT)
+        .then((id) => (useAgents.getState().activeId ? undefined : open(id)))
+        .catch(threadNotOpened);
+  }, [ready, activeId, open]);
+  // Ancien échange de l’historique : il le dit, et ramène au fil de son agent.
+  const pastOf = conversation?.started && !conversation.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
+  const roster = rosterStore.useStore((state) => state.data);
+  const pastName = pastOf ? (knownAgents(roster).find((known) => known.id === pastOf)?.name ?? "Alfred") : undefined;
 
   return (
     <Stack as="section" aria-label={t.agent.agent} direction="row" align="stretch" fill>
@@ -279,6 +296,17 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
               action={{ label: t.shell.page.retry, onPress: () => void useShell.getState().start() }}
             >
               {startupError}
+            </Alert>
+          ) : pastOf && pastName ? (
+            <Alert
+              tone="info"
+              title={t.agent.thread.pastTitle(pastName)}
+              action={{
+                label: t.agent.thread.backToThread,
+                onPress: () => void openThread(pastOf).catch(threadNotOpened),
+              }}
+            >
+              {t.agent.thread.pastDescription}
             </Alert>
           ) : undefined
         }

@@ -24,7 +24,10 @@ it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créat
   await within(navigation).findByRole("row", { name: "Suivi" });
   // Création demandée : Alfred s’affiche à sa place.
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
-  expect(await screen.findByRole("row", { name: "Agent" })).toBeInTheDocument();
+  // Alfred en tête de la section Agents, sous les pages (AP-15) ; plus d’entrée « Agent » au pied du menu.
+  const agents = await screen.findByRole("treegrid", { name: "Agents" });
+  expect(within(agents).getByRole("row", { name: "Alfred" })).toBeInTheDocument();
+  expect(screen.queryByRole("treegrid", { name: "Navigation du bas" })).not.toBeInTheDocument();
   for (const name of ["Création", "Activité"]) expect(screen.queryByRole("row", { name })).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Réglages" }));

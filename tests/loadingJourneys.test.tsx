@@ -99,7 +99,8 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
   render(<App />);
   const navigation = await findNavigation();
   expect(await within(navigation).findByRole("row", { name: "Suivi" })).toBeVisible();
-  expect(footer().getByRole("row", { name: "Agent" })).toBeVisible();
+  // Alfred, en tête de la section Agents (AP-15), même quand agents et partage ne répondent pas.
+  expect(within(screen.getByRole("treegrid", { name: "Agents" })).getByRole("row", { name: "Alfred" })).toBeVisible();
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
 
   // Démarrage : un budget, et aucune lecture identique répétée.

@@ -1,0 +1,80 @@
+/**
+ * Ouvrir le fil d’un agent (AP-15) : le menu, la palette, la page Agent, la pastille, les messages entre agents et les
+ * automatisations d’un agent y écrivent tous. Le fil est trouvé (`thread`), sinon adopté (la conversation la plus
+ * récente de l’agent), sinon créé avec le harnais et l’autonomie de sa fiche. Rien n’est supprimé ni archivé.
+ */
+import { useShell } from "../../shell/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/store";
+import type { Autonomy, Provider } from "./harness";
+import { useAgents } from "./store";
+import { threadOf } from "./thread";
+
+/** Un fil en cours de recherche par agent : deux appels simultanés (pastille et menu) ne créent pas deux fils. */
+const pending = new Map<string, Promise<string>>();
+
+/** Ce que l’appelant sait déjà de l’agent (message entre agents), quand sa fiche n’est pas encore lue. */
+export interface ThreadHint {
+  name?: string;
+  provider?: Provider | null;
+  model?: string | null;
+  effort?: string | null;
+}
+
+/** Crée le fil de `agent`, avec le harnais et l’autonomie de sa fiche. */
+function createThread(agent: string, hint: ThreadHint): string {
+  const card = knownAgents(rosterStore.useStore.getState().data).find((known) => known.id === agent);
+  const name =
+    card?.name ?? hint.name ?? (agent === BUILDER_AGENT ? "Builder" : agent === ALFRED_AGENT ? "Alfred" : agent);
+  const harness = card?.provider ? card : hint.provider ? hint : undefined;
+  return useAgents.getState().create({
+    agent,
+    thread: true,
+    title: name,
+    ...(harness?.provider
+      ? { provider: harness.provider, model: harness.model ?? undefined, effort: harness.effort ?? undefined }
+      : {}),
+    ...(card?.withoutAsking.includes("espace") ? { autonomy: "workspace" as Autonomy } : {}),
+  }).id;
+}
+
+/**
+ * Le fil, quand il se trouve sans attendre (liste lue) : le fil marqué, ou un fil neuf si l’agent n’a aucune
+ * conversation. `undefined` quand il faut attendre : liste pas encore lue, ou conversation à adopter à charger.
+ */
+export function threadNow(agent: string = ALFRED_AGENT, hint: ThreadHint = {}): string | undefined {
+  if (!useAgents.getState().ready || pending.has(agent)) return undefined;
+  const { thread, adopt } = threadOf(useAgents.getState().headers, agent);
+  if (thread) return thread.id;
+  return adopt ? undefined : createThread(agent, hint);
+}
+
+async function findOrCreate(agent: string, hint: ThreadHint): Promise<string> {
+  if (!useAgents.getState().ready) await useAgents.getState().load();
+  const { thread, adopt } = threadOf(useAgents.getState().headers, agent);
+  if (thread) return thread.id;
+  if (adopt) {
+    // Chargée d’abord : seule une conversation chargée se modifie et s’enregistre.
+    await useAgents.getState().ensureLoaded(adopt.id);
+    if (useAgents.getState().loaded[adopt.id]) {
+      useAgents.getState().update(adopt.id, { thread: true });
+      return adopt.id;
+    }
+  }
+  return createThread(agent, hint);
+}
+
+/** Identifiant du fil de `agent` (Alfred par défaut), trouvé, adopté ou créé. */
+export function ensureThread(agent: string = ALFRED_AGENT, hint: ThreadHint = {}): Promise<string> {
+  const known = pending.get(agent);
+  if (known) return known;
+  const search = findOrCreate(agent, hint).finally(() => pending.delete(agent));
+  pending.set(agent, search);
+  return search;
+}
+
+/** Affiche le fil de `agent` dans la page Agent. */
+export async function openThread(agent: string = ALFRED_AGENT): Promise<void> {
+  useShell.getState().setView({ kind: "agent" });
+  const id = await ensureThread(agent);
+  await useAgents.getState().open(id);
+}

@@ -2,26 +2,24 @@
  * Coquille d’Alfred sur `AppShell` et `Sidebar` de socle-ui.
  *
  * - Menu de gauche : une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
- *   sous-pages, puis les conversations de l’agent, chaque délégué sous sa coordinatrice ; en pied, l’entrée Agent,
- *   l’espace de travail ouvert et le compte, qui ouvre les Réglages.
+ *   sous-pages, puis la section « Agents » : Alfred, et les autres agents en sous-pages d’Alfred (AP-15) ; en pied,
+ *   Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
  * - Barre du haut : nom de la section, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
  *   (`views.open`, fermables, D-021), actions de la page (`ActionBar` zone `topbar`),
  *   outils de la coquille et cloche du centre de notifications. Le mode « données d’exemple » se dit par un encart en
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, ConciergeBell, Hammer, ListFilter, MoreHorizontal, Plus } from "lucide-react";
+import { Activity, AppWindow, Bot, Boxes, ConciergeBell, MoreHorizontal, Settings2 } from "lucide-react";
 import { createRef, lazy, memo, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import {
   type Action,
   ActionBar,
   Alert,
-  Avatar,
   Button,
   DropdownMenu,
   EmptyState,
   IconButton,
-  hueOf as identityHue,
   NotificationCenter,
   Sidebar,
   AppShell as SocleShell,
@@ -68,37 +66,19 @@ import { sectionHues } from "./sectionHues";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
 import type {
+  AgentEntry,
   AgentPageRenderer,
   AgentPanelRenderer,
-  AgentSummary,
   AgentZone,
-  AgentZoneGroup,
   BuiltInTab,
-  ConversationRow,
   PageToolsRenderer,
 } from "./types";
-
-/** Entrée d’Alfred seule, pour une zone sans liste d’agents. */
-const alfredOnly = (zone: AgentZone): AgentZoneGroup => ({
-  id: ALFRED_AGENT,
-  title: "Alfred",
-  icon: "alfred",
-  rows: zone.rows,
-  questions: 0,
-  working: false,
-  ...(zone.onNew ? { onNew: zone.onNew } : {}),
-});
-
-/** Zone dont les lignes sont des conversations : celle d’Alfred. */
-type ConversationZone = Pick<AgentZone, "onAction">;
 
 export type {
   AgentPageRenderer,
   AgentPanelRenderer,
-  AgentSummary,
   AgentZone,
   BuiltInTab,
-  ConversationRow,
   PageToolsRenderer,
 } from "./types";
 
@@ -489,43 +469,15 @@ export function useSectionFrame({
   };
 }
 
-function agentCounts(summary: AgentSummary) {
-  return (
-    summary.counts ?? {
-      attention: summary.state === "attention" ? summary.count : 0,
-      working: summary.state === "working" ? summary.count : 0,
-      unread: summary.state === "done" ? summary.count : 0,
-    }
-  );
-}
-
-/**
- * Libellé de l’entrée Agent : les réponses attendues, l’activité en cours, puis les conversations à consulter,
- * chacun s’il y a lieu.
- */
-export function agentEntryLabel(summary: AgentSummary | undefined): string {
-  const t = messages().shell;
-  if (!summary) return t.agent;
-  const counts = agentCounts(summary);
-  return [
-    t.agent,
-    counts.attention ? t.answersAwaited(counts.attention) : "",
-    counts.working ? t.activityRunning : "",
-    counts.unread ? t.toRead(counts.unread) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** Identifiants de la navigation : une section, une entrée de zone, l’agent ou une de ses conversations. */
+/** Identifiants de la navigation : une section, une entrée de zone, un agent. */
 const navId = {
   section: (id: string) => `section:${id}`,
   entry: (page: string, entry: string) => `entry:${page}\u0000${entry}`,
   /** Entrée d’une section créée par un module : la clé de sa zone (`section:<module>/<id>`) et l’entrée. */
   sectionEntry: (zone: string, entry: string) => `sentry:${zone}\u0000${entry}`,
-  agent: "agent",
   modules: "modules",
-  conversation: (id: string) => `agent:${id}`,
+  /** Entrée d’un agent (AP-15) : son fil. */
+  agent: (id: string) => `agent:${id}`,
   activity: "activity",
 };
 
@@ -653,6 +605,9 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
   );
 }
 
+/** Icône d’Alfred dans la section Agents : un seul élément, pour que son entrée (mémorisée) ne se redessine pas. */
+const ALFRED_ICON = <ConciergeBell size={16} aria-hidden="true" />;
+
 export function AppShell({
   agent,
   agentTitle,
@@ -665,7 +620,6 @@ export function AppShell({
   renderAgentPanel,
   renderPageTools,
   renderAgentPage,
-  agentSummary,
   agentAvailable = true,
 }: {
   /** Contenu de la page Agent. */
@@ -686,9 +640,7 @@ export function AppShell({
    * et la page Agent attend, sans rien afficher, d’être confirmée ou remplacée.
    */
   agentAvailable?: boolean | null;
-  /** Conversations qui attendent l’utilisateur, travaillent ou sont à lire. */
-  agentSummary?: AgentSummary;
-  /** Conversations rangées sous l’entrée Agent. */
+  /** Agents de la section « Agents » du menu (AP-15). */
   agentZone?: AgentZone;
   /** Rubriques intégrées des Réglages ; les pages de l’espace placées dans les Réglages s’y ajoutent. */
   settingsTabs: BuiltInTab[];
@@ -706,8 +658,6 @@ export function AppShell({
   // Les Réglages s’ouvrent par-dessus : la vue d’où ils ont été ouverts reste affichée derrière.
   const view: View = settingsOpen ? behind : shown;
   const setView = useShell((state) => state.setView);
-  const agentOrder = useShell((state) => state.agentOrder);
-  const setAgentOrder = useShell((state) => state.setAgentOrder);
   const activeTabs = useShell((state) => state.activeTab);
   const activeEntry = useShell((state) => state.activeEntry);
   const zones = useMenuZones((state) => state.zones);
@@ -753,8 +703,8 @@ export function AppShell({
 
   if (!snapshot) return null;
 
-  // Élément sélectionné : l’entrée de zone ouverte, sinon la section ; la conversation ouverte, sinon l’agent.
-  let selectedId = effective.kind === "activity" ? navId.activity : navId.agent;
+  // Élément sélectionné : l’entrée de zone ouverte, sinon la section ; l’agent dont le fil est ouvert, sinon Alfred.
+  let selectedId = effective.kind === "activity" ? navId.activity : navId.agent(agentZone?.activeAgent ?? ALFRED_AGENT);
   if (effective.kind === "section" && shownSection) {
     const page = activeTabs[shownSection.id];
     const opened = page ? activeEntry[page] : undefined;
@@ -765,12 +715,9 @@ export function AppShell({
         : navId.entry(opened.zone, opened.id);
   } else if (effective.kind === "modules") {
     selectedId = navId.modules;
-  } else if (effective.kind === "agent" && agentZone?.activeId) {
-    selectedId = navId.conversation(agentZone.activeId);
   }
 
   const select = (id: string) => {
-    if (id === navId.agent) return setView({ kind: "agent" });
     if (id === navId.modules) return setView({ kind: "modules" });
     if (id === navId.activity) return setView({ kind: "activity" });
     if (id.startsWith("agent:")) {
@@ -807,22 +754,6 @@ export function AppShell({
     }
   };
 
-  const counts = agentSummary ? agentCounts(agentSummary) : { attention: 0, working: 0, unread: 0 };
-  const agentCount = counts.attention + counts.unread;
-  const agentItem =
-    agentAvailable === true ? (
-      <Sidebar.Item
-        id={navId.agent}
-        icon={<Bot size={16} aria-hidden="true" />}
-        hue={FIXED_HUES.agent}
-        label={t.shell.agent}
-        key={navId.agent}
-        tabbar
-        count={agentCount > 0 ? agentCount : undefined}
-        indicator={agentCount === 0 && counts.working > 0 ? "activity" : undefined}
-      />
-    ) : null;
-
   const modulesItem = (
     <Sidebar.Item
       key={navId.modules}
@@ -846,87 +777,17 @@ export function AppShell({
     />
   );
 
-  const renameConversation = (row: ZoneRow, zone: ConversationZone) =>
-    editor.rename(t.shell.renameNamed(row.label), row.label, (value) => {
-      const next = value.trim();
-      if (next && next !== row.label) zone.onAction(row.id, "rename", next);
-    });
-
-  /**
-   * Une conversation, et ses délégués en enfants (un seul niveau, D-056), comme une ligne de la section Agents de
-   * OneApp : une seule ligne, l’icône d’état en tête (D-626, D-628), le titre, puis l’étiquette grise (le délégué resté
-   * en haut y dit de qui) ; au survol, Renommer et Archiver. La
-   * fenêtre d’une conversation ajoute « Ouvrir dans une fenêtre » : Renommer reste seul avant le « … », qui porte les
-   * deux autres. `Sidebar` lit les options de ses enfants directs : les éléments sont rendus tels quels.
-   */
-  const conversationItem = (row: ConversationRow, zone: ConversationZone) => {
-    const quick = (action: { id: string; label: string; icon: string }) => ({
-      icon: <NamedIcon name={action.icon} size={14} />,
-      label: `${action.label} ${row.label}`,
-      onPress: () => (action.id === "rename" ? renameConversation(row, zone) : zone.onAction(row.id, action.id)),
-    });
-    const menu = row.actions?.some((action) => action.id === "window");
-    const quickActions = row.actions?.filter((action) => !menu || action.id === "rename").map(quick);
-    return (
-      <Sidebar.TreeItem
-        key={row.id}
-        id={navId.conversation(row.id)}
-        title={row.label}
-        subtitle={row.details}
-        compact
-        state={row.state}
-        meta={row.meta}
-        // Une coordinatrice s’ouvre dépliée quand un délégué attend une réponse ou a échoué, comme dans OneApp
-        // (D-420) ; un document de page, toujours. Si l’utilisateur la replie, Socle mémorise son choix.
-        defaultExpanded={Boolean(row.expanded)}
-        quickActions={quickActions}
-        actions={
-          menu
-            ? row.actions
-                ?.filter((action) => action.id !== "rename")
-                .map((action) => (
-                  <DropdownMenu.Item
-                    key={action.id}
-                    label={action.label}
-                    icon={<NamedIcon name={action.icon} size={16} />}
-                    onAction={() => zone.onAction(row.id, action.id)}
-                  />
-                ))
-            : undefined
-        }
-      >
-        {row.children?.length ? row.children.map((child) => conversationItem(child, zone)) : undefined}
-      </Sidebar.TreeItem>
-    );
-  };
-
-  /** « Trier » du titre des sections de conversations, toujours visible, comme le filtre de OneApp (D-625). */
-  const orderAction = {
-    icon: <ListFilter size={14} aria-hidden="true" />,
-    label: t.shell.sortConversations,
-    pinned: true,
-    menu: (
-      <DropdownMenu.Section
-        title={t.shell.conversationOrder.title}
-        selectionMode="single"
-        selectedKeys={[agentOrder]}
-        onSelectionChange={(keys) => {
-          const [key] = keys;
-          if (key === "created" || key === "activity") setAgentOrder(key);
-        }}
-      >
-        <DropdownMenu.Item id="created" label={t.shell.conversationOrder.created} />
-        <DropdownMenu.Item id="activity" label={t.shell.conversationOrder.activity} />
-      </DropdownMenu.Section>
-    ),
-  };
+  /** Questions qui attendent l’utilisateur, sinon le point « En cours » : à droite de l’entrée d’un agent. */
+  const agentBadge = (entry: AgentEntry) =>
+    entry.questions > 0 ? { count: entry.questions } : entry.working ? { indicator: "activity" as const } : {};
+  const [alfred, ...helpers] = agentZone?.agents ?? [];
 
   const sidebar = (
     <Sidebar
       selectedId={selectedId}
       onSelectionChange={select}
       // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
-      footer={creator ? [agentItem, modulesItem, activityItem] : [agentItem]}
+      footer={creator ? [modulesItem, activityItem] : undefined}
       workspace={
         <Sidebar.Workspace
           workspaces={spaceList(recent, snapshot).map((space) => ({ id: space.path, name: space.name }))}
@@ -955,52 +816,41 @@ export function AppShell({
       {(snapshot.createdSections ?? []).map((created) =>
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
-      {/* Un agent par entrée (AP-6), toujours visible : avatar, nom, questions ou « En cours », « + », et ses
-          conversations dessous, repliables (section d’entité de socle-ui, D-692). Alfred d’abord, avec « Trier ». */}
-      {agentAvailable === true && agentZone
-        ? (agentZone.agents ?? [alfredOnly(agentZone)]).map((group) => (
-            <Sidebar.Section
-              key={group.id}
-              id={group.id === ALFRED_AGENT ? "agent-conversations" : `agent-conversations-${group.id}`}
-              title={group.title}
-              avatar={
-                <Avatar
-                  name={group.title}
-                  hue={identityHue(group.id)}
-                  icon={
-                    group.icon === "alfred" ? (
-                      <ConciergeBell aria-hidden="true" />
-                    ) : group.icon === "builder" ? (
-                      <Hammer aria-hidden="true" />
-                    ) : undefined
-                  }
-                />
-              }
-              {...(group.questions > 0
-                ? { count: group.questions, countLabel: t.shell.agentQuestions(group.questions) }
-                : group.working
-                  ? { indicator: "activity" as const }
-                  : {})}
-              limit={agentZone.visible}
-              // « + » au survol ou au focus de l’entrée (D-693) ; Alfred ajoute « Trier », épinglé, dès qu’il a des
-              // conversations à trier.
-              actions={[
-                ...(group.onNew
-                  ? [
-                      {
-                        icon: <Plus size={14} aria-hidden="true" />,
-                        label: group.newLabel ?? t.shell.newConversation,
-                        onPress: group.onNew,
-                      },
-                    ]
-                  : []),
-                ...(group.id === ALFRED_AGENT && group.rows.length > 0 ? [orderAction] : []),
-              ]}
-            >
-              {group.rows.map((row) => conversationItem(row, agentZone))}
-            </Sidebar.Section>
-          ))
-        : null}
+      {/* Section « Agents » (AP-15) : Alfred, l’agent principal, comme une page ; les autres agents en sous-pages, en
+          retrait sous lui, visibles d’emblée (D-696). Un clic ouvre le fil de l’agent. */}
+      {agentAvailable === true && alfred ? (
+        <Sidebar.Section
+          id="agents"
+          title={t.shell.agentsSection}
+          actions={[
+            {
+              icon: <Settings2 size={14} aria-hidden="true" />,
+              label: t.shell.agentSettings,
+              onPress: () => {
+                const shell = useShell.getState();
+                shell.setView({ kind: "settings" });
+                shell.setActiveTab(SETTINGS_SECTION, "agents");
+              },
+            },
+          ]}
+        >
+          <Sidebar.Item
+            id={navId.agent(alfred.id)}
+            icon={ALFRED_ICON}
+            hue={FIXED_HUES.agent}
+            label={alfred.name}
+            tabbar
+            defaultExpanded
+            {...agentBadge(alfred)}
+          >
+            {helpers.length
+              ? helpers.map((entry) => (
+                  <Sidebar.Item key={entry.id} id={navId.agent(entry.id)} label={entry.name} {...agentBadge(entry)} />
+                ))
+              : undefined}
+          </Sidebar.Item>
+        </Sidebar.Section>
+      ) : null}
     </Sidebar>
   );
 

@@ -5,7 +5,7 @@ import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/convers
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
 import { AgentPanel, bindPageAi } from "./features/agent/pageAgent";
-import { useAgentSummary } from "./features/agent/summary";
+import { openThread } from "./features/agent/threadActions";
 import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
@@ -35,6 +35,10 @@ const agentPages: AgentPageRenderer = {
   main: (page, shown) => <ModuleAgentPage key={page.reference} page={page} shown={shown} />,
   detail: (page) => <ModuleAgentDetail key={page.reference} page={page} />,
 };
+
+/** Ctrl+N : le fil d’Alfred (AP-15). Hors du composant : une fonction stable, sans dépendance. */
+const talkToAlfred = () =>
+  void openThread().catch((error: unknown) => console.warn("Fil d’Alfred non ouvert :", error));
 
 export function App() {
   const snapshot = useShell((state) => state.snapshot);
@@ -70,7 +74,6 @@ export function App() {
 
   // Les mises à jour de modules disponibles se lisent sur l’onglet, sans ouvrir les Réglages.
   const updates = useModuleUpdates();
-  const agentSummary = useAgentSummary();
   const agentZone = useAgentZone();
   const agentTitle = useAgentTitle();
   const agentDetailOpen = useAgentDetailOpen();
@@ -83,7 +86,8 @@ export function App() {
   // Raccourci et moniteur de la fenêtre principale seulement, une fois l’espace ouvert (ni accueil, ni fenêtre
   // détachée). Des hooks, pas des composants hôtes vides : rien de plus n’est monté sur chaque page.
   const mainShell = snapshot !== undefined && !isAgentsWindow() && !pageWindowReference() && screen === "shell";
-  useNewConversationShortcut(mainShell && agentAvailable ? agentZone.onNew : undefined);
+  // « Parler à Alfred » (AP-15) : le fil d’Alfred, plus de nouvelle conversation.
+  useNewConversationShortcut(mainShell && agentAvailable ? talkToAlfred : undefined);
   const monitor = usePerformanceMonitor();
 
   if (snapshot === undefined) return null;
@@ -135,7 +139,6 @@ export function App() {
         agentDetail={<ConversationTracking withList={false} />}
         agentDetailOpen={agentDetailOpen}
         agentDetailTabs={agentDetailTabs}
-        agentSummary={agentSummary}
         agentZone={agentZone}
         agentAvailable={agentAvailable}
         settingsTabs={tabs}

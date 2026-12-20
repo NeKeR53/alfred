@@ -54,7 +54,9 @@ function stored(id: string, title: string, updatedAt: number): Conversation {
 let database: Record<string, Conversation>;
 
 beforeEach(() => {
-  database = { c1: stored("c1", "Factures", 2_000), c2: stored("c2", "Notes", 1_000) };
+  sessionStorage.clear();
+  // « Notes » est le fil d’Alfred (AP-15) ; « Factures », un échange d’avant le fil : lui seul se renomme et s’archive.
+  database = { c1: stored("c1", "Factures", 2_000), c2: { ...stored("c2", "Notes", 1_000), thread: true } };
   native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     if (command === "conversations.list")
       return Object.values(database)
@@ -79,7 +81,9 @@ beforeEach(() => {
 describe("conversations d’agent", () => {
   it("renomme, marque comme non lue, archive (avec annulation) puis retrouve et restaure", async () => {
     render(<AgentPageWithTracking />);
-    await screen.findByText("Factures");
+    await findConversationTitle("Notes");
+    await act(() => useAgents.getState().open("c1"));
+    await findConversationTitle("Factures");
     // Renommer depuis le menu de la conversation.
     await chooseConversationAction("Renommer");
     const input = await screen.findByRole("textbox", { name: "Nom de la conversation" });

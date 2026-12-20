@@ -4,8 +4,7 @@ export const roster = {
     "L’agente principale: risponde alla bolla, aiuta ogni giorno e affida i compiti grandi agli altri agenti.",
   builderMission: "Costruisce pagine e moduli: conosce l’SDK di Alfred e guida gli strumenti di costruzione.",
   agent: "Agente",
-  newConversationWith: (name: string) => `Nuova conversazione con ${name}`,
-  exchangeTitle: (peer: string) => `Scambi con ${peer}`,
+  talkTo: (name: string) => `Parla con ${name}`,
   notDelivered: "Un messaggio tra agenti non è stato consegnato",
   listFailed: "Impossibile leggere l’elenco degli agenti",
   settings: {

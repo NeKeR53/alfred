@@ -19,6 +19,15 @@ export const agentSettings: typeof reference = {
       description: "The agent asks for your consent before every write and every command, even in the workspace.",
     },
   },
+  sessions: {
+    title: "Agent sessions",
+    description:
+      "Each agent keeps a single thread with you. Behind it, the agent starts a fresh session when the last exchange is old, with its summaries and its memory.",
+    after: "New session after",
+    afterDescription: "Time without an exchange after which the agent does not resume the old session.",
+    hours: (count: number) => `${count} h`,
+    byDefault: (label: string) => `${label} (default)`,
+  },
   editor: {
     missingCommand: "Enter the command that starts the editor.",
     missingPlaceholder: (placeholder: string) => `Add ${placeholder} to pass the folder to the editor.`,

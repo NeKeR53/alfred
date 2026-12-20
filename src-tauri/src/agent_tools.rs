@@ -1105,6 +1105,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
+        // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
+        list.extend(crate::agent_sessions::tools(state, conversation));
         // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
         if !crate::agents::delegation::runs_for_another(state, conversation) {
             list.push(crate::pill::questions::tool());
@@ -1597,6 +1599,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             return Err(refused);
         }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
+            return result;
+        }
+        if let Some(result) = crate::agent_sessions::call(state, conversation, name, args) {
             return result;
         }
     }

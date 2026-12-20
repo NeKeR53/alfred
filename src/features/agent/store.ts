@@ -6,6 +6,7 @@
  */
 import { create } from "zustand";
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
+import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
@@ -61,8 +62,22 @@ import {
   validateHeaders,
 } from "./model";
 import { listedConversations } from "./pageOrigin";
+import { useAgentPreferences } from "./panel/agentPreferences";
 import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
+import {
+  freshSessionText,
+  lastExchange,
+  recentHistory,
+  type SessionBrief,
+  type SessionReason,
+  sessionDigest,
+  sessionHoursOf,
+  sessionRotation,
+  sessionTurns,
+  THREAD_INSTRUCTIONS,
+  threadOf,
+} from "./thread";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
 
@@ -120,6 +135,8 @@ export interface NewConversation {
   module?: string;
   /** Agent d’Alfred qui tient la conversation (`Conversation.agent`) ; absent ou `alfred` : Alfred. */
   agent?: string;
+  /** Fil de son agent (AP-15, `thread.ts`). */
+  thread?: boolean;
 }
 
 export interface SendOptions {
@@ -227,6 +244,30 @@ interface AgentState {
 
 type Live = { session: HarnessSession; signature: string };
 const sessions = new Map<string, Live>();
+/** Session neuve décidée au début d’un tour du fil (AP-15), lue par l’ouverture de la session. */
+const rotations = new Map<string, { reason: SessionReason; topic?: string }>();
+
+/** Péremption des sessions du fil (Réglages › Agent) ; 6 h tant que les préférences ne sont pas lues. */
+function sessionHours(): number {
+  return sessionHoursOf(useAgentPreferences.getState().values.sessionHours);
+}
+
+/**
+ * Résumés et mémoire pour une session neuve du fil ; en panne, la session part sans. Le cœur borne la recherche dans
+ * la mémoire (3 s, `agent_sessions.rs`) : une recherche lente ne retient pas le message.
+ */
+function threadBrief(conversation: string, request: string): Promise<SessionBrief | undefined> {
+  return invoke<SessionBrief | null>("roster.session.brief", { conversation, request }).then(
+    (value) => {
+      if (value?.errors?.length) console.warn("Reprise de session incomplète :", value.errors.join(" ; "));
+      return value ?? undefined;
+    },
+    (error: unknown) => {
+      console.warn("Reprise de session sans résumés ni mémoire :", error);
+      return undefined;
+    },
+  );
+}
 /**
  * Génération de la session vivante de chaque conversation. Fermer une session pour en ouvrir une autre (modèle ou
  * autonomie changés) ne doit pas terminer le tour en cours : ses derniers événements sont ignorés.
@@ -1244,6 +1285,7 @@ export const useAgents = create<AgentState>((set, get) => {
             ? otherAgentsLine()
             : pageInstructions && agentInstructions,
         QUESTION_INSTRUCTIONS,
+        conversation.thread ? THREAD_INSTRUCTIONS : "",
         conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",
       ]
         .filter(Boolean)
@@ -1374,6 +1416,31 @@ export const useAgents = create<AgentState>((set, get) => {
         refused = message(error);
       }
     }
+    if (!session && conversation.thread) {
+      // Fil d’un agent (AP-15) : jamais toute l’ancienne conversation. La session en cours se rejoue (reprise refusée) ;
+      // une session neuve reçoit ses résumés, sa mémoire et les derniers messages.
+      const rotation = rotations.get(conversation.id);
+      rotations.delete(conversation.id);
+      const within = sessionTurns(conversation, currentTurnId);
+      const before = conversation.turns.some((turn) => turn.id !== currentTurnId);
+      let history: string;
+      if (!rotation && within.length) {
+        const replayed = replayedHistory(within, currentTurnId, MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""));
+        shortened = replayed.shortened;
+        history = replayed.text;
+      } else if (before) {
+        const request = conversation.turns.find((turn) => turn.id === currentTurnId)?.user.text ?? "";
+        const brief = await threadBrief(conversation.id, request);
+        if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
+        history = [
+          freshSessionText(rotation, lastExchange(conversation, currentTurnId), brief),
+          recentHistory(conversation.turns, currentTurnId),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      } else history = "";
+      session = await open(undefined, history);
+    }
     if (!session) {
       // L’historique prend la place que laissent les consignes : une longue conversation repart toujours.
       const replayed = replayedHistory(
@@ -1441,9 +1508,67 @@ export const useAgents = create<AgentState>((set, get) => {
   };
 
   /** Commence un tour : le message rejoint le fil et part dans la session de la conversation. */
+  /**
+   * Session neuve dans le fil (AP-15) : la session vivante se ferme en arrière-plan, le fil garde un repère, et le
+   * relevé de la session fermée part dans le carnet de l’agent (sauf si l’agent l’a résumée lui-même). Rien de tout cela
+   * ne retient le message.
+   */
+  const rotate = (
+    id: string,
+    before: Conversation,
+    turnId: string,
+    rotation: { reason: SessionReason; topic?: string },
+  ) => {
+    const live = sessions.get(id);
+    sessions.delete(id);
+    resuming.delete(id);
+    // Les derniers événements de l’ancienne session (son « closed ») ne finissent pas le tour qui commence.
+    if (live) {
+      nextGeneration(id);
+      void shut(live);
+    }
+    rotations.set(id, rotation);
+    const closed = sessionTurns(before);
+    const now = Date.now();
+    patchConversation(id, (latest) => ({
+      ...latest,
+      sessionId: undefined,
+      freshStart: undefined,
+      session: {
+        turn: turnId,
+        startedAt: now,
+        reason: rotation.reason,
+        ...(rotation.topic ? { topic: rotation.topic } : {}),
+      },
+    }));
+    const t = messages().agent.thread;
+    const last = lastExchange(before);
+    const when =
+      last === undefined
+        ? undefined
+        : new Date(last).toLocaleString(intlLocale(), {
+            day: "numeric",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+    addNotice(id, turnId, t.newSession, t.newSessionDetail(rotation.reason, rotation.topic, when));
+    if (rotation.reason === "fresh" && before.freshStart?.summarized) return;
+    const digest = sessionDigest(closed);
+    if (!digest) return;
+    void invoke("roster.session.close", {
+      conversation: id,
+      reason: rotation.topic ?? t.closedReason(rotation.reason),
+      digest,
+    }).catch((error: unknown) => console.warn("Relevé de session non écrit dans le carnet :", error));
+  };
+
   const startTurn = async (id: string, userMessage: UserMessage, turnId = newId(), retryOf?: string) => {
     const conversation = current(id);
     if (!conversation) return;
+    // Fil d’un agent (AP-15) : session périmée, trop longue, ou sujet nouveau demandé par l’agent. Une relance garde
+    // la session de son tour.
+    const rotation = retryOf ? null : sessionRotation(conversation, Date.now(), sessionHours());
     const previousTurn = conversation.turns.at(-1)?.id;
     const first = conversation.turns.length === 0;
     const turn: Turn = {
@@ -1465,13 +1590,16 @@ export const useAgents = create<AgentState>((set, get) => {
         ...latest,
         title,
         // Un titre générique, tronqué ou en double est confié au modèle de nommage, comme dans OneApp.
-        ...(first && !latest.forkedFrom && needsAutoTitle(title, siblings) ? { autoTitle: true } : {}),
+        ...(first && !latest.forkedFrom && !latest.thread && needsAutoTitle(title, siblings)
+          ? { autoTitle: true }
+          : {}),
         turns: [...latest.turns, turn],
         started: true,
         updatedAt: Date.now(),
         pendingQuestion: undefined,
       };
     });
+    if (rotation) rotate(id, conversation, turn.id, rotation);
     const live = sessions.get(id);
     const launching = live?.signature !== signature(current(id) ?? conversation);
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
@@ -1517,6 +1645,21 @@ export const useAgents = create<AgentState>((set, get) => {
     backgroundStarted = true;
     // Une conversation qui a fini depuis longtemps libère son CLI ; son prochain message rouvre une session.
     setInterval(() => void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined), 60_000);
+    // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
+    if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
+    // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.
+    onNativeEvent("agent:fresh-start", (payload) => {
+      const { conversation, reason, summarized } = payload as {
+        conversation: string;
+        reason: string;
+        summarized?: boolean;
+      };
+      if (!sessions.has(conversation) || !current(conversation)?.thread) return;
+      patchConversation(conversation, (latest) => ({
+        ...latest,
+        freshStart: { reason, at: Date.now(), ...(summarized ? { summarized: true } : {}) },
+      }));
+    });
     // Seule la fenêtre principale relance les suivis et lance les délégués : deux fenêtres relanceraient deux fois. Une
     // fenêtre secondaire est un miroir (`agentsWindow.ts`), et ne passe pas ici.
     if (!isSecondaryWindow()) {
@@ -1594,6 +1737,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (loadedSpace !== spacePath) return;
     const showing = useShell.getState().view.kind === "agent" && !get().activeId;
     let selected: string | undefined;
+    let adopted = false;
     set((state) => {
       // Une conversation déjà chargée garde son état vivant ; un tour resté « en cours » sur le disque est arrêté.
       const known = new Set(headers.map((header) => header.id));
@@ -1610,11 +1754,17 @@ export const useAgents = create<AgentState>((set, get) => {
       ];
       // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
       if (showing) {
-        // Une conversation de page ouverte par l’utilisateur reste retenue ; à défaut, la plus récente des listes.
+        // Une conversation de page ouverte par l’utilisateur reste retenue ; à défaut, le fil d’Alfred (AP-15), adopté
+        // s’il n’est pas encore marqué ; à défaut, la plus récente des listes.
         const remembered = rememberedSelected();
+        const { thread, adopt } = threadOf(merged, ALFRED_AGENT);
+        adopted = !thread && !!adopt;
         selected =
           merged.find((header) => header.id === remembered && !header.archived && header.started)?.id ??
+          thread?.id ??
+          adopt?.id ??
           listedConversations(merged).sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
+        adopted &&= selected === adopt?.id;
       }
       return {
         headers: merged,
@@ -1627,6 +1777,9 @@ export const useAgents = create<AgentState>((set, get) => {
     });
     startBackground();
     if (selected) await get().open(selected);
+    // L’adoption n’écrit que dans la fenêtre principale : une fenêtre détachée ne marque pas le fil en même temps.
+    if (selected && adopted && !isSecondaryWindow() && get().loaded[selected] && !get().loaded[selected]?.thread)
+      get().update(selected, { thread: true });
   };
 
   engine = {
@@ -1772,6 +1925,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...(options.origin ? { origin: options.origin } : {}),
         ...(options.module ? { module: options.module } : {}),
         ...(options.agent && options.agent !== ALFRED_AGENT ? { agent: options.agent } : {}),
+        ...(options.thread ? { thread: true } : {}),
         turns: [],
       };
       set((state) => ({

@@ -3,8 +3,7 @@ export const roster = {
   alfredMission: "The main agent: it answers the bubble, helps day to day and hands big tasks to the other agents.",
   builderMission: "Builds pages and modules: it knows Alfred’s SDK and drives the build tools.",
   agent: "Agent",
-  newConversationWith: (name: string) => `New conversation with ${name}`,
-  exchangeTitle: (peer: string) => `Exchanges with ${peer}`,
+  talkTo: (name: string) => `Talk to ${name}`,
   notDelivered: "A message between agents could not be delivered",
   listFailed: "The list of agents could not be read",
   settings: {

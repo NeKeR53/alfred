@@ -20,6 +20,15 @@ export const agentSettings: typeof reference = {
         "Der Agent fragt vor jedem Schreibzugriff und jedem Befehl um Ihre Zustimmung, auch im Arbeitsbereich.",
     },
   },
+  sessions: {
+    title: "Sitzungen der Agenten",
+    description:
+      "Jeder Agent führt mit Ihnen einen einzigen Verlauf. Dahinter beginnt er eine neue Sitzung, wenn der letzte Austausch alt ist, mit seinen Zusammenfassungen und seinem Gedächtnis.",
+    after: "Neue Sitzung nach",
+    afterDescription: "Zeit ohne Austausch, nach der der Agent die alte Sitzung nicht fortsetzt.",
+    hours: (count: number) => `${count} Std.`,
+    byDefault: (label: string) => `${label} (Standard)`,
+  },
   editor: {
     missingCommand: "Geben Sie den Befehl ein, der den Editor startet.",
     missingPlaceholder: (placeholder: string) =>

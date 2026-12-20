@@ -1,6 +1,6 @@
 /**
- * Pont de la pastille (`pill:agent`) : le message va dans la conversation « Pastille » de l’agent Alfred, recréée si
- * elle manque ; une réponse à une question ne va que dans la conversation qui l’a posée.
+ * Pont de la pastille (`pill:agent`) : le message va dans le fil d’Alfred (AP-15), quel que soit l’identifiant envoyé ;
+ * une réponse à une question ne va que dans la conversation qui l’a posée.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -18,6 +18,17 @@ const store = vi.hoisted(() => ({
   loadError: undefined as string | undefined,
   finish: undefined as ((turn: unknown) => void) | undefined,
   messageId: undefined as string | undefined,
+  threads: [] as string[],
+  thread: "fil-alfred",
+}));
+
+// Le fil d’Alfred : trouvé, adopté ou créé par `ensureThread` (testé avec la section Agents du menu).
+vi.mock("../agent/threadActions", () => ({
+  ensureThread: async (agent = "alfred") => {
+    store.threads.push(agent);
+    store.loaded[store.thread] ??= { id: store.thread, archived: false };
+    return store.thread;
+  },
 }));
 
 vi.mock("../agent/store", () => ({
@@ -28,7 +39,9 @@ vi.mock("../agent/store", () => ({
       loadError: store.loadError,
       runtime: {},
       ready: true,
-      ensureLoaded: async () => undefined,
+      ensureLoaded: async () => {
+        if (store.loadError) delete store.loaded[store.thread];
+      },
       create: (options: Record<string, unknown>) => {
         store.created.push(options);
         const id = (options.id as string | undefined) ?? "pastille-nouvelle";
@@ -64,35 +77,33 @@ beforeEach(() => {
   store.finish = undefined;
   store.headers.length = 0;
   store.loadError = undefined;
+  store.threads.length = 0;
 });
 
 const request = { requestId: "r1", text: "Ferme le ticket PROJ-12", contexts: [{ title: "Pastille", text: "Court." }] };
 
-it("crée la conversation « Pastille » de l’agent Alfred, y envoie le message et rend la réponse", async () => {
+it("envoie le message de la pastille dans le fil d’Alfred et rend la réponse, sans créer de conversation « Pastille »", async () => {
   const answer = await runPillRequest({ ...request, conversation: "pastille-1", pastille: true });
-  expect(store.created).toEqual([{ id: "pastille-1", title: "Pastille" }]);
-  // Conversation d’Alfred : aucun autre agent n’est posé.
-  expect(store.created[0]).not.toHaveProperty("agent");
+  expect(store.threads).toEqual(["alfred"]);
+  expect(store.created).toEqual([]);
   expect(store.sent).toEqual([
     {
-      id: "pastille-1",
+      id: "fil-alfred",
       text: "Ferme le ticket PROJ-12",
       contexts: [{ id: expect.any(String), title: "Pastille", text: "Court." }],
     },
   ]);
   expect(store.messageId).toBe("pill-r1");
-  expect(answer).toEqual({ conversation: "pastille-1", status: "done", text: "C’est fait." });
+  // L’identifiant du fil revient au cœur, qui le garde à la place de l’ancienne conversation « Pastille ».
+  expect(answer).toEqual({ conversation: "fil-alfred", status: "done", text: "C’est fait." });
 });
 
-it("garde une conversation « Pastille » qui existe, et en crée une autre si elle est archivée", async () => {
-  store.loaded["pastille-1"] = { id: "pastille-1", archived: false };
-  await runPillRequest({ ...request, conversation: "pastille-1", pastille: true });
-  expect(store.created).toEqual([]);
-
+it("une ancienne conversation « Pastille », même archivée, ne reçoit plus rien : le fil d’Alfred la remplace", async () => {
   store.loaded["pastille-1"] = { id: "pastille-1", archived: true };
   const answer = await runPillRequest({ ...request, requestId: "r2", conversation: "pastille-1", pastille: true });
-  expect(store.created).toEqual([{ title: "Pastille" }]);
-  expect(answer.conversation).toBe("pastille-nouvelle");
+  expect(store.created).toEqual([]);
+  expect(store.sent.map(({ id }) => id)).toEqual(["fil-alfred"]);
+  expect(answer.conversation).toBe("fil-alfred");
 });
 
 it("une réponse à une question ne part pas ailleurs quand sa conversation a disparu", async () => {
@@ -103,8 +114,8 @@ it("une réponse à une question ne part pas ailleurs quand sa conversation a di
   expect(store.sent).toEqual([]);
 });
 
-it("une conversation « Pastille » listée mais illisible n’est jamais remplacée par une neuve", async () => {
-  store.headers.push({ id: "pastille-1" });
+it("un fil listé mais illisible n’est jamais remplacé par un neuf : la panne revient à la pastille", async () => {
+  store.headers.push({ id: "fil-alfred" });
   store.loadError = "Conversation illisible";
   await expect(runPillRequest({ ...request, conversation: "pastille-1", pastille: true })).rejects.toThrow(
     "Conversation illisible",

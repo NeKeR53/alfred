@@ -4,8 +4,7 @@ export const roster = {
     "Der Hauptagent: Er antwortet in der Blase, hilft im Alltag und gibt große Aufgaben an die anderen Agenten ab.",
   builderMission: "Baut Seiten und Module: Er kennt das SDK von Alfred und steuert die Bauwerkzeuge.",
   agent: "Agent",
-  newConversationWith: (name: string) => `Neue Unterhaltung mit ${name}`,
-  exchangeTitle: (peer: string) => `Austausch mit ${peer}`,
+  talkTo: (name: string) => `Mit ${name} sprechen`,
   notDelivered: "Eine Nachricht zwischen Agenten konnte nicht zugestellt werden",
   listFailed: "Die Liste der Agenten konnte nicht gelesen werden",
   settings: {

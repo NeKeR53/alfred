@@ -18,6 +18,15 @@ export const agentSettings = {
         "L’agent demande votre accord avant chaque écriture et chaque commande, même dans l’espace de travail.",
     },
   },
+  sessions: {
+    title: "Sessions des agents",
+    description:
+      "Chaque agent garde un seul fil avec vous. Derrière ce fil, il repart d’une session neuve quand le dernier échange est ancien, avec ses résumés et sa mémoire.",
+    after: "Nouvelle session après",
+    afterDescription: "Temps sans échange au-delà duquel l’agent ne reprend pas l’ancienne session.",
+    hours: (count: number) => `${count} h`,
+    byDefault: (label: string) => `${label} (par défaut)`,
+  },
   editor: {
     missingCommand: "Saisissez la commande de lancement de l’éditeur.",
     missingPlaceholder: (placeholder: string) => `Ajoutez ${placeholder} pour transmettre le dossier à l’éditeur.`,

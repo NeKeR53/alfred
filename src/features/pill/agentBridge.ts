@@ -3,8 +3,8 @@
  * (`pill:agent`), comme un passage d’automatisation : les conversations tournent dans la fenêtre principale (ou celle
  * des agents), pas dans la pastille.
  *
- * - Dit ou écrit dans la pastille : la conversation « Pastille » de l’agent Alfred, visible ensuite dans la page Agent.
- *   Supprimée ou archivée, elle est recréée ; son nouvel identifiant revient au cœur, qui le garde.
+ * - Dit ou écrit dans la pastille : le fil d’Alfred (AP-15), visible ensuite dans sa page. L’identifiant du fil revient
+ *   au cœur, qui le garde à la place de l’ancienne conversation « Pastille » (restée dans l’historique d’Alfred).
  * - Réponse à une question (`ask_user`, carte d’accord) : la conversation qui l’a posée. Disparue entre-temps : la
  *   réponse est refusée avec la raison, rien n’est envoyé ailleurs.
  *
@@ -18,6 +18,7 @@ import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { lastAssistantText } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
+import { ensureThread } from "../agent/threadActions";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
 
 export interface PillAgentRequest {
@@ -26,7 +27,7 @@ export interface PillAgentRequest {
   text: string;
   /** Consignes jointes au message (pastille, question d’origine), sans identifiant. */
   contexts: Array<{ title: string; text: string }>;
-  /** La conversation « Pastille » : la créer si elle manque. */
+  /** Dit dans la pastille, hors d’une question : le fil d’Alfred (AP-15), quel que soit l’identifiant envoyé. */
   pastille: boolean;
 }
 
@@ -37,9 +38,16 @@ export interface PillAgentAnswer {
   error?: string;
 }
 
-/** La conversation à écrire : la « Pastille » est créée (ou recréée) au besoin, une autre doit exister. */
+/** La conversation à écrire : le fil d’Alfred pour la pastille ; pour une réponse, la conversation qui a demandé. */
 async function target(request: PillAgentRequest): Promise<string | PillAgentAnswer> {
   if (!useAgents.getState().ready) await useAgents.getState().load();
+  if (request.pastille) {
+    const thread = await ensureThread();
+    await useAgents.getState().ensureLoaded(thread);
+    if (!useAgents.getState().loaded[thread])
+      throw new Error(useAgents.getState().loadError ?? messages().pill.conversationUnreadable);
+    return thread;
+  }
   // `ensureLoaded` ne rejette pas : une conversation listée mais pas lue est une panne, pas une absence. Elle n’est
   // jamais remplacée par une neuve du même identifiant.
   await useAgents.getState().ensureLoaded(request.conversation);
@@ -48,21 +56,13 @@ async function target(request: PillAgentRequest): Promise<string | PillAgentAnsw
   if (!found && store.headers.some((header) => header.id === request.conversation))
     throw new Error(store.loadError ?? messages().pill.conversationUnreadable);
   if (found && !found.archived) return found.id;
-  if (!request.pastille) {
-    const p = messages().pill;
-    return {
-      conversation: request.conversation,
-      status: "gone",
-      text: "",
-      error: found ? p.conversationArchived : p.conversationDeleted,
-    };
-  }
-  // Supprimée, ou archivée par l’utilisateur : une nouvelle « Pastille », l’ancienne reste où il l’a mise.
-  const created = useAgents.getState().create({
-    ...(found ? {} : { id: request.conversation }),
-    title: messages().pill.conversationTitle,
-  });
-  return created.id;
+  const p = messages().pill;
+  return {
+    conversation: request.conversation,
+    status: "gone",
+    text: "",
+    error: found ? p.conversationArchived : p.conversationDeleted,
+  };
 }
 
 /** Envoie le message, attend la fin de son tour et rend la réponse de l’agent. */

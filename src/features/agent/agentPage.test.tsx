@@ -64,6 +64,7 @@ let git: GitSummary | Error;
 let settings: Record<string, unknown>;
 
 beforeEach(() => {
+  sessionStorage.clear();
   database = { c1: stored("c1", "Factures", 2_000) };
   git = { root: "/espace", files: [], additions: 0, deletions: 0, truncated: false };
   settings = {};
@@ -141,24 +142,34 @@ describe("page Agent", () => {
     useShell.setState({ startupError: "Le cœur ne répond pas." });
     try {
       render(<MainAgentPage />);
-      await findConversationTitle("Factures");
+      await findConversationTitle("Alfred");
       expect(screen.queryByText("Le cœur ne répond pas.")).toBeNull();
     } finally {
       useShell.setState({ startupError: null });
     }
   });
 
-  it("F2 met le titre de la conversation ouverte en édition", async () => {
+  it("F2 met le titre d’un échange antérieur au fil en édition", async () => {
+    database = { fil: stored("fil", "Alfred", 3_000, { thread: true }), c1: stored("c1", "Factures", 2_000) };
     render(<AgentPageWithTracking />);
+    await findConversationTitle("Alfred");
+    await act(() => useAgents.getState().open("c1"));
     await findConversationTitle("Factures");
     fireEvent.keyDown(window, { key: "F2" });
     expect(await screen.findByRole("textbox", { name: "Nom de la conversation" })).toHaveValue("Factures");
   });
 
-  it("fenêtre principale : nom et actions dans la barre du haut, sans second en-tête, et F2 renomme", async () => {
+  it("fenêtre principale : le fil porte le nom de l’agent, sans renommage ; un échange antérieur se renomme par F2", async () => {
     const user = userEvent.setup();
+    database = { fil: stored("fil", "Alfred", 3_000, { thread: true }), c1: stored("c1", "Factures", 2_000) };
     render(<MainAgentPage />);
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
+    expect(await screen.findByText("Bonjour Alfred")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F2" });
+    expect(screen.queryByRole("textbox", { name: /Nom de la conversation/ })).toBeNull();
+    await act(() => useAgents.getState().open("c1"));
+    await findConversationTitle("Alfred · Factures");
+    expect(screen.getByText("Échange antérieur au fil d’Alfred")).toBeInTheDocument();
     const page = within(screen.getByRole("region", { name: "Agent" }));
     expect(page.queryByText("Factures")).toBeNull();
     expect(page.queryByRole("button", { name: "Ouvrir le dossier dans l’explorateur" })).toBeNull();
@@ -170,7 +181,7 @@ describe("page Agent", () => {
     expect(input).toHaveValue("Factures");
     await user.clear(input);
     await user.type(input, "Factures de novembre{Enter}");
-    await findConversationTitle("Factures de novembre");
+    await findConversationTitle("Alfred · Factures de novembre");
   });
 
   it("ouvre le dossier de travail dans l’explorateur, et dans l’éditeur une fois choisi", async () => {
@@ -233,7 +244,7 @@ describe("page Agent", () => {
         </aside>
       </>,
     );
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
     expect(within(panel).getByText("Détails de la conversation")).toBeInTheDocument();
     expect(await within(panel).findByRole("region", { name: "Modifications" })).toBeInTheDocument();
@@ -256,7 +267,7 @@ describe("page Agent", () => {
         </aside>
       </>,
     );
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
     const section = await within(panel).findByRole("region", { name: "Plan" });
     const regions = within(panel).getAllByRole("region");
@@ -299,7 +310,7 @@ describe("page Agent", () => {
     });
     const user = userEvent.setup();
     render(<MainAgentPage />);
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     // Plan d’une réponse passée : rien au-dessus de la saisie.
     expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull();
     act(() =>
@@ -359,7 +370,7 @@ describe("page Agent", () => {
       ],
     });
     const view = render(<AgentPageAndPanel panel />);
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     act(() =>
       useAgents.setState((state) => ({
         runtime: {
@@ -411,7 +422,7 @@ describe("page Agent", () => {
         </aside>
       </>,
     );
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     act(() =>
       useAgents.setState((state) => ({
         runtime: {
@@ -476,7 +487,7 @@ describe("page Agent", () => {
         <ConversationTracking withList={false} />
       </aside>,
     );
-    await findConversationTitle("Factures");
+    await findConversationTitle("Alfred");
     expect(
       await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Modifications" }),
     ).toBeInTheDocument();
@@ -607,7 +618,8 @@ describe("page Agent", () => {
     database = {
       c1: stored("c1", "Ancienne", at - 5_000, { updatedAt: Date.UTC(2026, 0, 5, 12), lastStatus: "done" }),
       c2: stored("c2", "Récente", at - 1_000, { updatedAt: at, unread: true, lastStatus: "error" }),
-      c3: stored("c3", "Lue", at - 3_000, { updatedAt: at, lastStatus: "cancelled" }),
+      // Le fil d’Alfred, ouvert au chargement : les non-lues le restent.
+      c3: stored("c3", "Lue", at - 3_000, { updatedAt: at, lastStatus: "cancelled", thread: true }),
       c4: stored("c4", "Plus récente", at, { unread: true, lastStatus: "done" }),
     };
     render(<AgentPageWithTracking />);

@@ -80,7 +80,6 @@ const preferences = async (keys: string[]): Promise<Record<string, unknown> | un
 };
 
 const SIDEBAR_KEY = "shell.sidebarCollapsed";
-const AGENT_ORDER_KEY = "shell.agentOrder";
 const PROFILE_KEY = "shell.profile";
 
 /**
@@ -96,10 +95,6 @@ const isProfile = (value: unknown): value is Profile => value === "user" || valu
  */
 export const isCreator = (state: Pick<ShellState, "profile" | "creatorAccess">): boolean =>
   state.profile === "creator" && state.creatorAccess?.allowed !== false;
-
-/** Ordre des conversations du menu. */
-export type AgentOrder = "created" | "activity";
-const isAgentOrder = (value: unknown): value is AgentOrder => value === "created" || value === "activity";
 
 /** Enregistre une préférence déjà appliquée à l’écran ; un refus se signale. */
 const keepPreference = (key: string, value: unknown, title: string) =>
@@ -160,11 +155,6 @@ interface ShellState {
    */
   activeEntry: Record<string, OpenedEntry>;
   sidebarCollapsed: boolean;
-  /**
-   * Ordre des conversations du menu, comme le bouton « Trier » de la section Agents de OneApp : par création (rien ne
-   * bouge quand une conversation répond) ou par activité récente. Gardé d’une fois à l’autre.
-   */
-  agentOrder: AgentOrder;
   /** Profil choisi (utilisateur ou créateur) ; `null` tant que la préférence n’est pas lue. Voir `isCreator`. */
   profile: Profile | null;
   /** Droit de créer, demandé aux marketplaces ; `null` tant que le cœur n’a rien dit. */
@@ -202,7 +192,6 @@ interface ShellState {
   showAgentPanel: (page: string, conversation: string) => void;
   closeAgentPanel: (page: string) => void;
   toggleSidebar: () => void;
-  setAgentOrder: (order: AgentOrder) => void;
   setProfile: (profile: Profile) => void;
   /** Redemande le droit de créer aux marketplaces. */
   checkCreatorAccess: () => Promise<void>;
@@ -332,7 +321,6 @@ export const useShell = create<ShellState>((set, get) => ({
   embedded: {},
   activeEntry: {},
   sidebarCollapsed: false,
-  agentOrder: "created",
   profile: null,
   creatorAccess: null,
   recentSpaces: [],
@@ -362,17 +350,14 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ theme: resolved, themeFollowsSystem: theme === null });
       });
       const startedCollapsed = get().sidebarCollapsed;
-      const startedOrder = get().agentOrder;
       // Les préférences du menu, lues ensemble. Sans profil gardé, `user` (sauf si déjà choisi entre-temps).
-      void preferences([SIDEBAR_KEY, AGENT_ORDER_KEY, PROFILE_KEY]).then((values) => {
+      void preferences([SIDEBAR_KEY, PROFILE_KEY]).then((values) => {
         const profile = values?.[PROFILE_KEY];
         if (isProfile(profile)) set({ profile });
         else if (get().profile === null) set({ profile: "user" });
         const collapsed = values?.[SIDEBAR_KEY];
         if (typeof collapsed === "boolean" && get().sidebarCollapsed === startedCollapsed)
           set({ sidebarCollapsed: collapsed });
-        const order = values?.[AGENT_ORDER_KEY];
-        if (isAgentOrder(order) && get().agentOrder === startedOrder) set({ agentOrder: order });
       });
       const recent = preference<RecentSpace[]>(RECENT_KEY).then((spaces) => {
         if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
@@ -545,12 +530,6 @@ export const useShell = create<ShellState>((set, get) => ({
     const sidebarCollapsed = !get().sidebarCollapsed;
     set({ sidebarCollapsed });
     void keepPreference(SIDEBAR_KEY, sidebarCollapsed, messages().shell.preferences.menuNotSaved);
-  },
-
-  setAgentOrder(agentOrder) {
-    if (get().agentOrder === agentOrder) return;
-    set({ agentOrder });
-    void keepPreference(AGENT_ORDER_KEY, agentOrder, messages().shell.preferences.orderNotSaved);
   },
 
   setProfile(profile) {

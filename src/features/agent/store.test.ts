@@ -2325,3 +2325,145 @@ describe("plan d’Alfred", () => {
     expect(isPlanCall("alfred_plan", undefined)).toBe(true);
   });
 });
+
+describe("fil d’un agent · sessions (AP-15)", () => {
+  const HOUR = 3_600_000;
+  const notices = (id: string) =>
+    lastTurn(id).items.flatMap((item) => (item.kind === "activity" ? [[item.title, item.content]] : []));
+  /** Recule tous les tours de la conversation de `hours` heures, comme un fil laissé de côté. */
+  const age = (id: string, hours: number) =>
+    useAgents.setState((state) => ({
+      loaded: {
+        ...state.loaded,
+        [id]: {
+          ...conversation(id),
+          turns: conversation(id).turns.map((turn) => ({
+            ...turn,
+            startedAt: turn.startedAt - hours * HOUR,
+            endedAt: (turn.endedAt ?? turn.startedAt) - hours * HOUR,
+          })),
+        },
+      },
+    }));
+  /** Le cœur rend des résumés et de la mémoire pour la reprise ; `brief` remplace sa réponse. */
+  const withBrief = (brief: () => Promise<unknown>) => {
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "roster.session.brief") {
+        commands.push([command, args]);
+        return brief();
+      }
+      return base(command, args);
+    });
+  };
+  const brief = { summaries: "## 2026-12-19 — Factures\n\nRelances faites.", memory: "- Réponses courtes." };
+
+  it("moins de 6 h après le dernier échange, le fil reprend sa session ; aucune consigne de reprise", async () => {
+    const id = start({ thread: true });
+    const first = await answeredTurn(id, "Un", "Réponse un.");
+    expect(first.options.instructions).toContain("fresh_start");
+    age(id, 5);
+    await useAgents.getState().send(id, message("Deux"));
+    expect(sessions).toHaveLength(1);
+    expect(first.session.send).toHaveBeenLastCalledWith("Deux", [], lastTurn(id).id);
+    expect(notices(id)).toEqual([]);
+    expect(called("roster.session.close")).toEqual([]);
+  });
+
+  it("péremption : une session neuve reçoit résumés, mémoire et derniers messages ; le relevé va au carnet ; un repère dans le fil", async () => {
+    withBrief(async () => brief);
+    const id = start({ thread: true });
+    const first = await answeredTurn(id, "Un", "Réponse un.");
+    first.emit({ type: "session", sessionId: "thr_1" });
+    age(id, 7);
+    await useAgents.getState().send(id, message("Deux"));
+    expect(sessions).toHaveLength(2);
+    expect(first.session.close).toHaveBeenCalled();
+    const fresh = sessions[1]!;
+    expect(fresh.options.resumeSessionId).toBeUndefined();
+    expect(fresh.options.history).toContain("le dernier échange est ancien");
+    expect(fresh.options.history).toContain("Relances faites.");
+    expect(fresh.options.history).toContain("Réponses courtes.");
+    expect(fresh.options.history).toContain("Réponse un.");
+    expect(fresh.session.send).toHaveBeenCalledWith("Deux", [], lastTurn(id).id);
+    expect(lastTurn(id)).toMatchObject({ status: "running" });
+    expect(called("roster.session.brief")).toEqual([{ conversation: id, request: "Deux" }]);
+    expect(called("roster.session.close")).toEqual([
+      { conversation: id, reason: "Session périmée", digest: "- Un → Réponse un." },
+    ]);
+    // Le repère discret dans le fil : la date du dernier échange ; le fil reste entier.
+    expect(notices(id)).toEqual([["Nouvelle session", expect.stringContaining("Dernier échange le ")]]);
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Deux"]);
+    expect(conversation(id).session).toMatchObject({ turn: lastTurn(id).id, reason: "stale" });
+    expect(conversation(id).sessionId).toBeUndefined();
+  });
+
+  it("fresh_start : la demande suivante part dans une session neuve avec le sujet ; le résumé de l’agent suffit", async () => {
+    withBrief(async () => brief);
+    const id = start({ thread: true });
+    await answeredTurn(id, "Un", "Réponse un.");
+    useAgents.getState().update(id, { freshStart: { reason: "Voyage à Lyon", at: Date.now(), summarized: true } });
+    await useAgents.getState().send(id, message("Réserve un train"));
+    expect(sessions).toHaveLength(2);
+    expect(sessions[1]!.options.history).toContain("Sujet : Voyage à Lyon.");
+    expect(notices(id)).toEqual([["Nouvelle session", expect.stringContaining("Voyage à Lyon")]]);
+    // L’agent a écrit son résumé dans le carnet : pas de second relevé.
+    expect(called("roster.session.close")).toEqual([]);
+    expect(conversation(id).freshStart).toBeUndefined();
+    expect(conversation(id).session).toMatchObject({ reason: "fresh", topic: "Voyage à Lyon" });
+  });
+
+  it("contexte trop long : session neuve sans l’ancienne conversation entière, relevé borné aux derniers échanges", async () => {
+    withBrief(async () => brief);
+    const id = start({ thread: true });
+    const at = Date.now() - HOUR;
+    const old = Array.from({ length: 40 }, (_, index) => ({
+      id: `ancien-${index}`,
+      user: message(`Ancien ${index}`),
+      items: [{ kind: "message" as const, id: `r-${index}`, content: `Réponse ${index}` }],
+      status: "done" as const,
+      startedAt: at,
+      endedAt: at,
+    }));
+    useAgents.setState((state) => ({
+      loaded: { ...state.loaded, [id]: { ...conversation(id), started: true, turns: old } },
+    }));
+    await useAgents.getState().send(id, message("Suite"));
+    const history = sessions.at(-1)!.options.history ?? "";
+    expect(history).toContain("trop longue");
+    expect(history).toContain("Ancien 39");
+    expect(history).toContain("Ancien 36");
+    expect(history).not.toContain("Ancien 35");
+    expect(history).not.toContain('Ancien 0"');
+    const [closed] = called("roster.session.close") as Array<{ digest: string; reason: string }>;
+    expect(closed?.reason).toBe("Session trop longue");
+    expect(closed?.digest).toContain("Ancien 39");
+    expect(closed?.digest).not.toContain("Ancien 27 ");
+    expect(closed?.digest.split("\n")).toHaveLength(12);
+  });
+
+  it("un cœur en panne à la reprise ne retient pas le message : la session part sans résumés ni mémoire", async () => {
+    withBrief(async () => {
+      throw new Error("Le cœur ne répond pas.");
+    });
+    const id = start({ thread: true });
+    await answeredTurn(id, "Un", "Réponse un.");
+    age(id, 7);
+    await useAgents.getState().send(id, message("Deux"));
+    const history = sessions.at(-1)!.options.history ?? "";
+    expect(history).toContain("le dernier échange est ancien");
+    expect(history).not.toContain("résumés de session");
+    expect(history).toContain("Réponse un.");
+    expect(sessions.at(-1)!.session.send).toHaveBeenCalledWith("Deux", [], lastTurn(id).id);
+  });
+
+  it("une ancienne conversation, hors du fil, garde sa session et rejoue son historique comme avant", async () => {
+    const id = start();
+    const first = await answeredTurn(id, "Un", "Réponse un.");
+    age(id, 48);
+    await useAgents.getState().send(id, message("Deux"));
+    expect(sessions).toHaveLength(1);
+    expect(first.session.send).toHaveBeenLastCalledWith("Deux", [], lastTurn(id).id);
+    expect(notices(id)).toEqual([]);
+  });
+});

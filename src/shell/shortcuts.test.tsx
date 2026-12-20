@@ -59,7 +59,7 @@ it("un refus rend l’ancien raccourci", async () => {
 });
 
 it("nomme l’action qui a déjà la combinaison, fixe ou non", () => {
-  expect(shortcutOwner("Mod+N", "palette", {})).toBe("Nouvelle conversation");
+  expect(shortcutOwner("Mod+N", "palette", {})).toBe("Parler à Alfred");
   expect(shortcutOwner("Mod+N", "palette", { newConversation: "Mod+J" })).toBeUndefined();
   expect(shortcutOwner("Mod+F", "palette", {})).toBe("Rechercher dans la page");
   expect(shortcutOwner("Mod+K", "palette", {})).toBeUndefined();
@@ -85,7 +85,7 @@ it("Réglages › Raccourcis : on appuie sur les touches, un conflit est refusé
   const button = () => screen.getByRole("button", { name: /Changer le raccourci : Dictée/ });
   await user.click(button());
   press({ key: "n", code: "KeyN", ...socleMod });
-  expect(await screen.findByText(/Déjà pris par « Nouvelle conversation »/)).toBeVisible();
+  expect(await screen.findByText(/Déjà pris par « Parler à Alfred »/)).toBeVisible();
   press({ key: "J", code: "KeyJ", shiftKey: true, ...socleMod });
   await waitFor(() => expect(stored).toEqual({ dictation: "Mod+Shift+J" }));
   await user.click(screen.getByRole("button", { name: "Rétablir le raccourci par défaut de Dictée" }));

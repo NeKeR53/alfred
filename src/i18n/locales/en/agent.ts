@@ -431,6 +431,25 @@ export const agent: typeof reference = {
     checkProblems: (problems: string) => `Check still reports problems${problems ? `: ${problems}` : ""}.`,
     unverified: "The agent changed the workspace without checking its work.",
   },
+  thread: {
+    newSession: "New session",
+    newSessionDetail: (reason: "stale" | "long" | "fresh", topic?: string, last?: string) =>
+      [
+        reason === "fresh"
+          ? `New topic${topic ? `: ${topic}` : ""}.`
+          : reason === "long"
+            ? "The previous session had grown too long."
+            : `Last exchange${last ? ` on ${last}` : ""}.`,
+        "The agent starts a fresh session, with its summaries and its memory. The thread stays whole.",
+      ].join(" "),
+    closedReason: (reason: "stale" | "long" | "fresh") =>
+      reason === "long" ? "Session too long" : reason === "fresh" ? "New topic" : "Session expired",
+    history: "History",
+    pastTitle: (agent: string) => `Earlier exchange, outside ${agent}’s thread`,
+    pastDescription: "This exchange stays readable. To continue, write in the thread.",
+    backToThread: "Back to the thread",
+    pageTitle: (agent: string, title: string) => `${agent} · ${title}`,
+  },
   window: {
     noMain: "Alfred’s main window is not responding.",
     desktopOnly: "The Agent window only opens in the Alfred app.",

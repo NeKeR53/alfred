@@ -44,6 +44,7 @@ import {
   usePreferences,
 } from "../agent/panel/agentPreferences";
 import { type AgentDefaults, useAgents } from "../agent/store";
+import { DEFAULT_SESSION_HOURS, sessionHoursOf } from "../agent/thread";
 import { useSkillsSections } from "../skills/SkillsSettings";
 import { useArchivedSection } from "./ArchivedConversations";
 
@@ -56,6 +57,8 @@ function autonomyLevels(t: AlfredMessages): Array<{ value: Autonomy; label: stri
 }
 
 const TEXT_EDITOR_DIRECTORY_PLACEHOLDER = "{{directory}}";
+/** Péremption proposée pour les sessions du fil d’un agent (AP-15), en heures. */
+const SESSION_HOURS = [1, 3, 6, 12, 24];
 
 /** Erreur de la commande de l’éditeur, repris de `validateTextEditorCommand` de OneApp. */
 export function validateTextEditorCommand(command: string): string | undefined {
@@ -588,6 +591,28 @@ export function useAgentSections(): SettingsSection[] {
             description: level.description,
           })),
           onChange: (value) => save({ ...defaults, autonomy: value as Autonomy }),
+        },
+      ],
+    },
+    {
+      // Un fil par agent (AP-15) : la péremption de ses sessions, derrière le fil.
+      id: "sessions",
+      title: a.sessions.title,
+      description: a.sessions.description,
+      settings: [
+        {
+          id: "session-hours",
+          type: "select",
+          label: a.sessions.after,
+          description: a.sessions.afterDescription,
+          value: String(sessionHoursOf(preferences.sessionHours)),
+          isDisabled: preferencesStatus === "loading",
+          options: SESSION_HOURS.map((hours) => ({
+            id: String(hours),
+            label:
+              hours === DEFAULT_SESSION_HOURS ? a.sessions.byDefault(a.sessions.hours(hours)) : a.sessions.hours(hours),
+          })),
+          onChange: (value: string) => savePreference("sessionHours", Number(value)),
         },
       ],
     },

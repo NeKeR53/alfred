@@ -1,8 +1,5 @@
 import { messages } from "../../i18n";
-import type { AgentSummary } from "../../shell/types";
 import type { ConversationHeader, ConversationRuntime } from "./model";
-import { listedConversations } from "./pageOrigin";
-import { useAgents } from "./store";
 
 /**
  * État visible d’une conversation, repris de OneApp : réponse attendue, en échec, au travail, en attente (messages en
@@ -39,28 +36,4 @@ export function conversationState(
   if (!header.unread) return "idle";
   if (lastTurn === "error" || lastTurn === "cancelled") return "error";
   return "done";
-}
-
-/**
- * Résumé des conversations pour la pastille du menu, comme l’entrée Agents de OneApp : d’abord celles qui attendent
- * une réponse, sinon celles qui travaillent ou attendent leur tour, sinon celles à consulter (terminées ou en échec).
- * Une conversation de page n’y compte pas : sa page la montre. Les trois compteurs servent au libellé de l’entrée, qui les cite tous.
- */
-export function useAgentSummary(): AgentSummary | undefined {
-  const headers = useAgents((state) => state.headers);
-  const runtime = useAgents((state) => state.runtime);
-  return agentSummary(listedConversations(headers).map((header) => conversationState(header, runtime[header.id])));
-}
-
-/** Pastille et compteurs à partir des états des conversations visibles. */
-export function agentSummary(states: readonly ConversationState[]): AgentSummary | undefined {
-  const count = (...wanted: ConversationState[]) => states.filter((state) => wanted.includes(state)).length;
-  const counts = {
-    attention: count("attention"),
-    working: count("working", "waiting"),
-    unread: count("done", "error"),
-  };
-  if (counts.attention) return { state: "attention", count: counts.attention, counts };
-  if (counts.working) return { state: "working", count: counts.working, counts };
-  return counts.unread ? { state: "done", count: counts.unread, counts } : undefined;
 }

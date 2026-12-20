@@ -34,9 +34,7 @@ it("une page quittée puis rouverte garde son état : même cadre, même documen
   expect(await screen.findByTitle("Carnet")).toBeVisible();
   expect(frame).toBeInTheDocument();
   expect(frame).not.toBeVisible();
-  await user.click(
-    within(screen.getByRole("treegrid", { name: "Navigation du bas" })).getByRole("row", { name: "Agent" }),
-  );
+  await user.click(within(screen.getByRole("treegrid", { name: "Agents" })).getByRole("row", { name: "Alfred" }));
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
   expect(frame).toBeInTheDocument();
 

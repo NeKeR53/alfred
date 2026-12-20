@@ -434,6 +434,26 @@ export const agent = {
     checkProblems: (problems: string) => `Check signale encore des problèmes${problems ? ` : ${problems}` : ""}.`,
     unverified: "L’agent a modifié l’espace sans vérifier son travail.",
   },
+  thread: {
+    newSession: "Nouvelle session",
+    newSessionDetail: (reason: "stale" | "long" | "fresh", topic?: string, last?: string) =>
+      [
+        reason === "fresh"
+          ? `Sujet nouveau${topic ? ` : ${topic}` : ""}.`
+          : reason === "long"
+            ? "La session précédente était devenue trop longue."
+            : `Dernier échange${last ? ` le ${last}` : ""}.`,
+        "L’agent repart d’une session neuve, avec ses résumés et sa mémoire. Le fil reste entier.",
+      ].join(" "),
+    closedReason: (reason: "stale" | "long" | "fresh"): string =>
+      reason === "long" ? "Session trop longue" : reason === "fresh" ? "Sujet nouveau" : "Session périmée",
+    history: "Historique",
+    pastTitle: (agent: string) =>
+      `Échange antérieur au fil ${/^[aeiouyéèêàâîôûh]/i.test(agent) ? "d’" : "de "}${agent}`,
+    pastDescription: "Cet échange reste lisible. Pour continuer, écrivez dans le fil.",
+    backToThread: "Revenir au fil",
+    pageTitle: (agent: string, title: string) => `${agent} · ${title}`,
+  },
   window: {
     noMain: "La fenêtre principale d’Alfred ne répond pas.",
     desktopOnly: "La fenêtre Agent ne s’ouvre que dans l’application Alfred.",

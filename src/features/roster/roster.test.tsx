@@ -14,9 +14,10 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import { agentZoneSections } from "../../shell/agentZone";
+import { agentEntries } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
+import { historyOf } from "../agent/thread";
 import { pressRowAction, renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
 import { useRosterSection } from "./RosterSettings";
@@ -49,53 +50,49 @@ const header = (id: string, agent?: string) =>
     ...(agent ? { agent } : {}),
   }) as unknown as ConversationHeader;
 
-const sections = (headers: ConversationHeader[], creator: boolean, extra: RosterAgent[] = [veille]) => {
-  const working = workingAgents([...builtInAgents(), ...extra], creator);
-  return agentZoneSections(headers, () => "idle", working, false);
-};
-const titles = (section: { rows: Array<{ label: string }> } | undefined) => section?.rows.map((row) => row.label);
+const history = (headers: ConversationHeader[], agent: string, creator: boolean, extra: RosterAgent[] = [veille]) =>
+  historyOf(headers, agent, workingAgents([...builtInAgents(), ...extra], creator), undefined).map(
+    ({ title }) => title,
+  );
 
 describe("conversations rangées par agent", () => {
-  it("une conversation sans agent reste à Alfred ; une fiche validée a sa section", () => {
-    const result = sections([header("c1"), header("c2", "veille"), header("c3")], false);
-    expect(result.map((section) => section.agent.id)).toEqual(["alfred", "veille"]);
-    expect(titles(result[0])).toEqual(["Conversation c3", "Conversation c1"]);
-    expect(titles(result[1])).toEqual(["Conversation c2"]);
+  it("une conversation sans agent reste à Alfred ; une fiche validée a son historique", () => {
+    const headers = [header("c1"), header("c2", "veille"), header("c3")];
+    expect(history(headers, "alfred", false)).toEqual(["Conversation c3", "Conversation c1"]);
+    expect(history(headers, "veille", false)).toEqual(["Conversation c2"]);
   });
 
   it("Builder n’existe que pour le profil créateur ; ailleurs ses conversations reviennent à Alfred", () => {
     const headers = [header("c1"), header("c2", "builder")];
-    const outsider = sections(headers, false);
-    expect(outsider.map((section) => section.agent.id)).toEqual(["alfred", "veille"]);
-    expect(titles(outsider[0])).toContain("Conversation c2");
-    const creator = sections(headers, true);
-    expect(creator.map((section) => section.agent.id)).toEqual(["alfred", "builder", "veille"]);
-    expect(titles(creator.find((section) => section.agent.id === "builder"))).toEqual(["Conversation c2"]);
+    expect(history(headers, "alfred", false)).toContain("Conversation c2");
+    expect(history(headers, "alfred", true)).toEqual(["Conversation c1"]);
+    expect(history(headers, "builder", true)).toEqual(["Conversation c2"]);
+    const entries = (creator: boolean) =>
+      agentEntries(headers, () => "idle", workingAgents([...builtInAgents(), veille], creator)).map(({ id }) => id);
+    expect(entries(false)).toEqual(["alfred", "veille"]);
+    expect(entries(true)).toEqual(["alfred", "builder", "veille"]);
   });
 
   it("l’état d’une entrée : questions en attente de ses conversations, et « en cours » tant que l’une travaille", () => {
     const headers = [header("c1"), header("c2", "veille"), header("c3", "veille")];
     const working = workingAgents([...builtInAgents(), veille], false);
-    const result = agentZoneSections(
-      headers,
-      (conversation) => (conversation.id === "c3" ? "working" : "idle"),
-      working,
-      false,
-      "created",
-      ["c2", "c3", "c1", "inconnue"],
-    );
-    const of = (id: string) => result.find((section) => section.agent.id === id);
+    const result = agentEntries(headers, (conversation) => (conversation.id === "c3" ? "working" : "idle"), working, [
+      "c2",
+      "c3",
+      "c1",
+      "inconnue",
+    ]);
+    const of = (id: string) => result.find((entry) => entry.id === id);
     // Une question d’une conversation inconnue revient à Alfred, comme la conversation elle-même.
     expect(of("alfred")).toMatchObject({ questions: 2, working: false });
     expect(of("veille")).toMatchObject({ questions: 2, working: true });
     // Une conversation archivée ne compte plus comme « en cours ».
-    const archived = agentZoneSections(
+    const archived = agentEntries(
       [{ ...header("c3", "veille"), archived: true } as ConversationHeader],
       () => "working",
       working,
-      false,
     );
-    expect(archived.find((section) => section.agent.id === "veille")?.working).toBe(false);
+    expect(archived.find((entry) => entry.id === "veille")?.working).toBe(false);
   });
 
   it("une fiche à valider ou retirée ne prend aucune conversation", () => {
@@ -184,10 +181,11 @@ describe("Réglages › Agent : vos agents", () => {
       triggers: [],
     });
   });
+
 });
 
 describe("messages entre agents", () => {
-  it("une question part dans une conversation d’échanges neuve de l’agent visé, rattachée par le cœur", async () => {
+  it("une question part dans le fil de l’agent visé, créé avec le harnais du message, rattaché par le cœur", async () => {
     const { useAgents } = await import("../agent/store");
     const { deliverPending } = await import("./lateral");
     const calls: Array<{ command: string; args: unknown }> = [];
@@ -212,10 +210,12 @@ describe("messages entre agents", () => {
     });
     const create = vi.fn(() => ({ id: "conv-echanges" }) as never);
     const send = vi.fn(async () => undefined);
-    useAgents.setState({ create, send } as never);
+    const ensureLoaded = vi.fn(async () => undefined);
+    // Aucune conversation de Veille : son fil est créé (AP-15), plus de conversation « Échanges avec … ».
+    useAgents.setState({ create, send, ensureLoaded, ready: true, headers: [] } as never);
     await deliverPending();
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ agent: "veille", title: "Échanges avec Compta", provider: "codex" }),
+      expect.objectContaining({ agent: "veille", thread: true, title: "Veille", provider: "codex" }),
     );
     expect(calls.find((call) => call.command === "roster.lateral.attach")?.args).toEqual({
       agent: "veille",

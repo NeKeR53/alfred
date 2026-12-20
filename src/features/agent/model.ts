@@ -215,6 +215,15 @@ export interface Conversation {
   autoTitle?: boolean;
   /** Conversation d’où celle-ci repart (« Repartir d’ici ») : son historique est rejoué à la première session. */
   forkedFrom?: { id: string; title: string };
+  /**
+   * Fil de son agent (AP-15, `thread.ts`) : la seule conversation que l’utilisateur voit pour cet agent. Elle change de
+   * session du harnais derrière l’écran (`session`).
+   */
+  thread?: boolean;
+  /** Session du harnais en cours dans le fil : son premier tour, quand et pourquoi elle s’est ouverte. */
+  session?: { turn: string; startedAt: number; reason: "stale" | "long" | "fresh"; topic?: string };
+  /** L’agent a demandé une session neuve (`fresh_start`) : elle s’ouvre au message suivant. */
+  freshStart?: { reason: string; at: number; summarized?: boolean };
   /** Statut du dernier tour, gardé dans l’en-tête : la liste en tire l’état sans charger les tours. */
   lastStatus?: Turn["status"];
   /**
@@ -624,7 +633,18 @@ function validHeader(value: unknown): boolean {
     optional(value.lastStatus, (status) => TURN_STATUSES.has(String(status))) &&
     optional(value.pendingQuestion, isString) &&
     optional(value.queued, validQueue) &&
-    optional(value.forkedFrom, (source) => isObject(source) && isString(source.id) && isString(source.title))
+    optional(value.forkedFrom, (source) => isObject(source) && isString(source.id) && isString(source.title)) &&
+    optional(value.thread, (flag) => typeof flag === "boolean") &&
+    optional(
+      value.session,
+      (session) =>
+        isObject(session) &&
+        isString(session.turn) &&
+        isTime(session.startedAt) &&
+        ["stale", "long", "fresh"].includes(String(session.reason)) &&
+        optional(session.topic, isString),
+    ) &&
+    optional(value.freshStart, (fresh) => isObject(fresh) && isString(fresh.reason) && isTime(fresh.at))
   );
 }
 

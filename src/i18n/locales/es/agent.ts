@@ -436,6 +436,25 @@ export const agent: typeof reference = {
     checkProblems: (problems: string) => `Check aún indica problemas${problems ? `: ${problems}` : ""}.`,
     unverified: "El agente modificó el espacio sin verificar su trabajo.",
   },
+  thread: {
+    newSession: "Nueva sesión",
+    newSessionDetail: (reason: "stale" | "long" | "fresh", topic?: string, last?: string) =>
+      [
+        reason === "fresh"
+          ? `Tema nuevo${topic ? `: ${topic}` : ""}.`
+          : reason === "long"
+            ? "La sesión anterior se había vuelto demasiado larga."
+            : `Último intercambio${last ? ` el ${last}` : ""}.`,
+        "El agente empieza una sesión nueva, con sus resúmenes y su memoria. El hilo sigue entero.",
+      ].join(" "),
+    closedReason: (reason: "stale" | "long" | "fresh") =>
+      reason === "long" ? "Sesión demasiado larga" : reason === "fresh" ? "Tema nuevo" : "Sesión caducada",
+    history: "Historial",
+    pastTitle: (agent: string) => `Intercambio anterior al hilo de ${agent}`,
+    pastDescription: "Este intercambio sigue legible. Para continuar, escriba en el hilo.",
+    backToThread: "Volver al hilo",
+    pageTitle: (agent: string, title: string) => `${agent} · ${title}`,
+  },
   window: {
     noMain: "La ventana principal de Alfred no responde.",
     desktopOnly: "La ventana Agente solo se abre en la aplicación Alfred.",

@@ -369,6 +369,7 @@ export function ConversationList({
   orderKey = "agent-suivi",
   withList = true,
   groupOf,
+  history,
 }: {
   conversations: readonly ConversationHeader[];
   /** Toutes les conversations, archivées comprises : un délégué dont la coordinatrice est archivée la nomme. */
@@ -399,6 +400,11 @@ export function ConversationList({
    * conversation sans groupe à sa place. Un clic sur le groupe ouvre sa conversation la plus récente.
    */
   groupOf?: (header: ConversationHeader) => ConversationGroup | undefined;
+  /**
+   * Fenêtre principale (AP-15) : l’historique de l’agent ouvert (ses autres conversations, sans son fil), en dernière
+   * section du panneau. Absent ou vide : pas de section.
+   */
+  history?: readonly ConversationHeader[];
 }) {
   // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
   useShowsPlanInPanel(active?.id);
@@ -519,12 +525,35 @@ export function ConversationList({
       ]
     : [];
   if (!withList) {
-    // Fenêtre principale : seulement les détails de la conversation ouverte.
+    // Fenêtre principale : les détails de la conversation ouverte, puis l’historique de son agent.
+    const pastTree = history?.length
+      ? conversationTree([...history].sort(compareConversations), (header) => states.get(header.id) ?? "idle", known)
+      : [];
+    const historySection: DetailSection[] = pastTree.length
+      ? [
+          {
+            id: "agent-history",
+            title: t.agent.thread.history,
+            content: (
+              <TreeView
+                aria-label={t.agent.thread.history}
+                nodes={pastTree.map(treeNode)}
+                selectionMode="single"
+                selectedIds={activeId ? [activeId] : []}
+                onSelectionChange={(ids) => {
+                  const [picked] = ids;
+                  if (picked && picked !== activeId) void (onOpen ?? open)(String(picked));
+                }}
+              />
+            ),
+          },
+        ]
+      : [];
     return (
       <>
         <Drawer
           header={{ title: t.agent.list.details }}
-          sections={detailSections}
+          sections={[...detailSections, ...historySection]}
           reorderable
           orderKey="agent-conversation"
           emptyMessage={t.agent.list.noneOpen}

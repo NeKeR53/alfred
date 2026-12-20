@@ -203,7 +203,8 @@ Raison : même logique que les automatisations (A-3) et les clients.
 
 - Un **agent** : un nom, une mission en une phrase, des consignes, les skills autorisés (parmi les installés), le
   modèle, des déclencheurs facultatifs (rattachés aux automatisations existantes) et ce qu’il peut faire sans demander.
-- La page Agent montre à gauche la liste des agents ; sous chaque agent, ses conversations.
+- La page Agent montre à gauche la liste des agents ; sous chaque agent, ses conversations. *Remplacé par AP-15 : plus
+  aucune conversation dans le menu, un fil par agent.*
 - **Alfred** est fourni d’office : l’agent principal, qui répond à la pastille et confie les grosses tâches.
 - **Builder** est fourni d’office pour les profils créateurs : il construit pages et modules, connaît le SDK et peut
   piloter Alfred (les outils d’agent de page actuels).
@@ -681,6 +682,77 @@ d’abord, puis la voix sur accord : rien ne part dans la réunion sans « Dire 
 - Non vérifié : vraie réunion Teams, Meet ou Zoom ; vrai BlackHole et vrai VB-Cable ; Windows ; vraie voix Qwen sur
   deux sorties ; vraie application (seulement tests, `cargo test`, vitest avec le faux cœur).
 
+### AP-15. Menu : section Agents, Alfred en chef, plus de conversations
+
+Retour d’Alexandre (2026-12-20) sur le menu d’AP-6 : les avatars ne s’alignent pas sur les icônes des pages, et on y
+voit des noms de conversations obscurs (« Relances de décembre »). Il veut les pages d’abord, puis une section
+Agents avec Alfred en chef et ses agents en dessous, en léger retrait. Plus de notion de conversation : chaque agent
+gère sa conversation et sa mémoire.
+
+**Menu.** Les pages, puis la section « Agents » (`Sidebar.Section`). Alfred y est la première entrée, avec son icône
+comme une page. Builder (profil créateur) et les fiches validées sont ses sous-pages (`Sidebar.Item` imbriqués,
+dépliés d’office : `defaultExpanded`, socle-ui 3.19.0, D-696). Une sous-page n’a pas d’icône (D-056) : son nom tombe
+dans la colonne des libellés, sous le trait de liaison. À droite : le nombre de questions qui attendent
+(`ask_user`), sinon le point « en cours ». Le titre de la section porte « Réglages des agents » (Réglages › Agent).
+Retirés : « Nouvelle conversation », le « + » par agent, le tri (et sa préférence `shell.agentOrder`), l’entrée
+« Agent » du pied. Ctrl+N devient « Parler à Alfred ». La palette propose « Parler à Builder », « Parler à Veille »…
+(`agent:fil:<id>`), à la place des conversations.
+
+**Un fil par agent.** Un clic sur un agent ouvre son fil (`threadActions.ts`, `ensureThread`) : la conversation
+marquée `thread` de l’agent. Au premier passage, sa conversation la plus récente (ni de page, ni d’automatisation, ni
+tâche déléguée) est adoptée ; sans elle, un fil neuf est créé avec le harnais et l’autonomie de la fiche. Rien n’est
+supprimé ni archivé. Les autres conversations de l’agent forment son **Historique**, dans le panneau de détail de sa
+page ; un ancien échange s’y relit, avec un encart « Échange antérieur au fil » et « Revenir au fil ». Le titre de la
+page est le nom de l’agent ; un ancien échange garde son nom (« Alfred · Factures ») et seul lui se renomme (F2).
+
+**Pastille et échanges.** La pastille écrit dans le fil d’Alfred ; l’identifiant du fil revient au cœur, qui le garde
+à la place de l’ancienne conversation « Pastille ». Une question ou une information d’un agent à un autre va dans le
+fil de l’agent visé (`roster.lateral.attach`) ; une réponse, dans la conversation qui a demandé si elle est encore là.
+Les anciennes conversations « Pastille » et « Échanges avec … » restent dans l’historique.
+
+**Ce qui garde sa conversation.** Les automatisations, même déclenchées par la fiche d’un agent, et les tâches
+déléguées. Raison : le cœur leur réserve un identifiant (`auto-…`), un périmètre (A-15) et une dernière conversation
+(`last_conversation`) ; les fondre dans le fil mêlerait leurs passages et leurs accords à la discussion. Elles
+apparaissent dans l’historique de l’agent.
+
+**Sessions derrière le fil.** Le fil reste entier à l’écran. Derrière, le message suivant ouvre une session neuve du
+harnais quand :
+
+- le dernier échange date de plus de 6 h (Réglages › Agent › « Nouvelle session après » : 1, 3, 6, 12 ou 24 h ;
+  `agents.sessionHours`) ;
+- l’agent l’a demandé : outil `fresh_start` (`agent_sessions.rs`), avec un sujet (`reason`, 120 caractères) et un
+  résumé facultatif (`summary`, 4 000 caractères) écrit dans son carnet. Une consigne du fil lui dit de l’appeler quand
+  une demande ouvre un sujet sans lien avec ce qui précède ;
+- la session devient trop longue : 40 tours, ou 150 Ko de messages depuis son ouverture.
+
+La session fermée laisse un relevé dans le carnet de l’agent (`<espace>/.alfred/agents/<id>/carnet/sessions.md`,
+`roster.session.close`, 40 entrées gardées) : ses 12 derniers échanges, 4 Ko au plus, faits sans appel au modèle pour
+ne pas retenir le message. Si l’agent a déjà résumé par `fresh_start`, pas de second relevé. La session neuve reçoit
+(`roster.session.brief`) ses 2 derniers résumés (6 000 caractères), 5 passages de la mémoire et du carnet liés à la
+demande (3 000 caractères), et les 4 derniers messages (6 Ko) : jamais l’ancienne conversation entière. Un repère
+discret dans le fil marque la session neuve : « Nouvelle session », avec la date du dernier échange ou le sujet.
+La pastille et les messages entre agents passent par le fil : même règle. Une conversation hors du fil (ancien
+échange, page, tâche) garde sa session et son rejeu habituel.
+
+**Chemin de chargement.** Le menu s’affiche aussitôt : Alfred et Builder sont connus sans le cœur ; les fiches arrivent
+avec `roster.list`, les questions avec `pill.state`. Le fil s’ouvre depuis la liste des conversations déjà lue. Pour la
+reprise, le cœur lit le carnet hors du fil principal et laisse 3 s à la mémoire, puis la session part sans elle ; un
+cœur en panne fait partir la session sans résumés ni mémoire. Un relevé qui échoue est noté au journal et ne retient
+rien. Une panne de lecture du fil est dite (« Le fil de l’agent n’a pas pu s’ouvrir »), jamais remplacée par un fil
+neuf.
+
+**Vérifié.** Vitest : section Agents (ordre, retrait, aucune conversation, réglages), adoption sans perte, création du
+fil d’un agent, service muet, pastille et messages entre agents dans le fil, historique ; sessions : péremption,
+`fresh_start`, contexte trop long, relevé, reprise bornée, cœur en panne, repère dans le fil. Rust : `fresh_start`
+(sujet requis, bornes, relevé écrit puis relu, 40 entrées gardées, mémoire lente ou en panne). Essai avec le faux cœur
+dans Chrome : capture du menu, icônes et libellés alignés. Budgets de rendu : chaque étape baisse (démarrage 1 335 →
+1 275 rendus, 324 → 314 montés), budgets resserrés.
+
+**Limites.** Le relevé automatique n’est qu’un extrait des derniers échanges ; le vrai résumé vient de l’agent
+(`fresh_start`). La taille du contexte est estimée par le poids des messages, pas par les jetons du modèle. Un fil
+archivé laisse la place à un autre, adopté ou neuf. Un cœur qui ne répond plus du tout retient le message, comme tout
+envoi (photo de l’espace). Non vérifié : la vraie application, Windows, un vrai harnais qui appelle `fresh_start`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -691,6 +763,7 @@ d’abord, puis la voix sur accord : rien ne part dans la réunion sans « Dire 
 6. AP-11 : réponse vocale, seulement l’utile.
 7. AP-12 : conversation vocale continue.
 8. AP-13 : Alfred répond en réunion.
+9. AP-15 : section Agents du menu, un fil par agent, sessions derrière le fil.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

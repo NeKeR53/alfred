@@ -135,25 +135,22 @@ describe("palette de commandes", () => {
     expect(screen.queryByRole("option", { name: /suivi\/brouillon/ })).not.toBeInTheDocument();
   });
 
-  it("propose les conversations, celles d’une page et leurs délégués compris", async () => {
+  it("propose « Parler à … » pour chaque agent, et plus aucune conversation", async () => {
     const user = userEvent.setup();
-    const header = (id: string, patch: Partial<ConversationHeader> = {}) =>
-      ({ id, title: `Contrats ${id}`, started: true, archived: false, updatedAt: 1, ...patch }) as ConversationHeader;
-    useAgents.setState({
-      headers: [
-        header("libre"),
-        header("page", { origin: { reference: "suivi/taches", title: "Tâches", agent: true } }),
-        header("delegue", { parent: "page" }),
-      ],
-    });
+    const header = (id: string) =>
+      ({ id, title: `Contrats ${id}`, started: true, archived: false, updatedAt: 1 }) as ConversationHeader;
+    useAgents.setState({ headers: [header("libre"), header("echanges")] });
+    useShell.setState({ profile: "creator" });
     render(<CommandPalette />);
     open();
+    await user.type(search(), "parler");
+    expect(await screen.findByRole("option", { name: /^Parler à Alfred/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Parler à Builder/ })).toBeInTheDocument();
+    await user.clear(search());
     await user.type(search(), "contrats");
-    await screen.findByRole("option", { name: /Contrats libre/ });
-    const keys = screen.getAllByRole("option").map((option) => option.getAttribute("data-key"));
-    for (const id of ["libre", "page", "delegue"])
-      expect(keys.some((key) => key?.endsWith(`agent:conversation:${id}`))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("option", { name: /Contrats/ })).toBeNull());
     useAgents.setState({ headers: [] });
+    useShell.setState({ profile: null });
   });
 
   it("lance directement une fonction sans entrée requise et notifie son résultat", async () => {
@@ -197,35 +194,6 @@ describe("palette de commandes", () => {
         description: "Client inconnu.",
       }),
     );
-  });
-
-  it("trouve un délégué par sa tâche, et dit de qui il est le délégué", async () => {
-    const user = userEvent.setup();
-    const conversation = (id: string, title: string, extra: Partial<ConversationHeader> = {}) =>
-      ({
-        id,
-        title,
-        provider: "claude",
-        createdAt: 1,
-        updatedAt: 1,
-        archived: false,
-        started: true,
-        unread: false,
-        ...extra,
-      }) as ConversationHeader;
-    useAgents.setState({
-      headers: [
-        conversation("vq3", "Ventes Q3", { coordinator: true }),
-        conversation("d1", "ventes · délégué", { parent: "vq3" }),
-      ],
-    });
-    render(<CommandPalette />);
-    open();
-    await user.type(search(), "ventes");
-    const delegate = await screen.findByRole("option", { name: /Délégué de Ventes Q3/ });
-    expect(delegate).toHaveTextContent(/^ventes/);
-    expect(delegate).not.toHaveTextContent("· délégué");
-    expect(screen.getByRole("option", { name: /^Ventes Q3/ })).toHaveTextContent("Conversation");
   });
 
   it("bascule le thème", async () => {

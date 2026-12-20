@@ -1,8 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { Hue, SettingsCategoryStatus, SettingsSection } from "socle-ui";
-import type { RowState } from "../features/agent/conversationTree";
 import type { ResolvedPage } from "../lib/types";
-import type { ZoneRow } from "./MenuZone";
 
 /** Affiche une conversation d’agent dans le panneau de droite ; `close` rend la place au panneau de la page. */
 export type AgentPanelRenderer = (conversation: string, close: () => void) => ReactNode;
@@ -61,62 +59,26 @@ export interface RubricView {
   progress?: { done: number; total: number };
 }
 
-/** État résumé des conversations de l’agent, affiché sur l’entrée Agent du menu. */
-export interface AgentSummary {
-  state: "attention" | "working" | "done";
-  count: number;
-  /** Réponses attendues, conversations au travail et à consulter : le libellé de l’entrée les cite toutes. */
-  counts?: { attention: number; working: number; unread: number };
-}
-
 /**
- * Conversation de la zone Agent : une ligne du menu (`Sidebar.TreeItem`), avec ses signes et, pour une
- * coordinatrice, ses délégués en enfants.
+ * Un agent d’Alfred dans le menu (AP-15) : Alfred dans la section « Agents », les autres en sous-pages d’Alfred. Un
+ * clic ouvre son fil.
  */
-export interface ConversationRow extends ZoneRow {
-  /** Icône d’état en tête de la ligne compacte, comme dans OneApp (D-628 de socle-ui). */
-  state?: RowState;
-  /** Étiquette grise à droite du titre : « Délégué de Ventes Q3 » pour un délégué resté en haut. */
-  meta?: string;
-  /** Délégués de la coordinatrice, sur un seul niveau, dans l’ordre où elle les a lancés. */
-  children?: ConversationRow[];
-  /** Ligne résumé de la coordinatrice repliée : « 3 délégués · 2 au travail ». */
-  summary?: string;
-  /** Coordinatrice dépliée d’office : un de ses délégués attend une réponse ou a échoué. */
-  expanded?: boolean;
-}
-
-/**
- * Un agent d’Alfred dans le menu (AP-6) : son entrée, toujours visible (section d’entité de socle-ui, D-692), avec ses
- * conversations dessous. Alfred d’abord, Builder pour un créateur, puis les fiches validées de l’espace.
- */
-export interface AgentZoneGroup {
-  /** Identifiant de l’agent ; la teinte de son avatar en est tirée. */
+export interface AgentEntry {
   id: string;
-  /** Nom de l’agent, titre de son entrée. */
-  title: string;
-  /** Avatar : l’icône d’un agent fourni d’office, sinon les initiales du nom. */
+  name: string;
+  /** Icône d’un agent fourni d’office ; les autres sont des sous-pages, sans icône (D-056). */
   icon?: "alfred" | "builder";
-  rows: ConversationRow[];
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
   questions: number;
-  /** Une de ses conversations travaille. */
+  /** Une de ses conversations travaille (son fil, une tâche). */
   working: boolean;
-  /** « + » de l’entrée : nouvelle conversation avec cet agent, et son libellé. */
-  onNew?: () => void;
-  newLabel?: string;
 }
 
-/** Zone de la page Agent dans le menu : ses conversations non archivées, sous l’entrée Agent. */
+/** Agents du menu de gauche : Alfred d’abord. */
 export interface AgentZone {
-  /** Conversations d’Alfred (et celles d’un agent qui ne travaille plus ici). */
-  rows: ConversationRow[];
-  /** Une entrée par agent, Alfred d’abord ; sans elle, Alfred seul avec `rows`. */
-  agents?: AgentZoneGroup[];
-  activeId?: string;
-  visible?: number;
-  onOpen: (id: string) => void;
-  onAction: (id: string, action: string, value?: string) => void;
-  /** Nouvelle conversation, comme Ctrl+N et la palette : un brouillon vide ouvert est repris plutôt que doublé. */
-  onNew?: () => void;
+  agents: AgentEntry[];
+  /** Agent dont le fil, ou un ancien échange, est ouvert dans la page Agent. */
+  activeAgent?: string;
+  /** Ouvre le fil de l’agent. */
+  onOpen: (agent: string) => void;
 }

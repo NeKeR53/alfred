@@ -102,7 +102,8 @@ function ConversationOptions({
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
     <ChatOptions label={c.settings} start={status}>
-      {conversation.origin ? null : (
+      {/* Le fil d’un agent (AP-15) appartient à cet agent : pas de choix. */}
+      {conversation.origin || conversation.thread ? null : (
         <RosterChoice conversation={conversation} disabled={locked || responding || started} />
       )}
       {conversation.origin || !(withViews || conversation.module) ? null : (

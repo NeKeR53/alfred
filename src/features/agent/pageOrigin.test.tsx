@@ -1,13 +1,13 @@
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
-import { agentZoneRows } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
+import { ALFRED_AGENT } from "../roster/store";
 import type { Conversation, ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { AgentPageWithTracking, findConversationTitle, render } from "./socle.test-helper";
 import { useAgents } from "./store";
-import { useAgentSummary } from "./summary";
+import { historyOf } from "./thread";
 
 const native = vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -95,16 +95,16 @@ describe("conversations de page dans les listes globales", () => {
     expect(listedConversations([orphan, left, right])).toHaveLength(3);
   });
 
-  it("menu (zone Alfred) et pastille", () => {
-    const rows = agentZoneRows(all.map(header), () => "idle");
-    expect(rows.map((row) => row.id)).toEqual(["page", "lancee", "libre"]);
-    expect(rows[0]?.children?.map((row) => row.id)).toEqual(["delegue"]);
-    useAgents.setState({ headers: all.map(header) });
-    expect(renderHook(() => useAgentSummary()).result.current).toBeDefined();
+  it("historique d’Alfred dans la page Agent : les conversations de page et leurs délégués y sont, l’archivée non", () => {
+    const rows = historyOf(all.map(header), ALFRED_AGENT, [], "libre");
+    expect(rows.map((row) => row.id)).toEqual(["page", "delegue", "lancee"]);
   });
 
   it("page Agent : la conversation de page est listée et s’ouvre comme les autres", async () => {
     render(<AgentPageWithTracking />);
+    // Le fil d’Alfred s’ouvre d’abord (AP-15) : la conversation libre, adoptée ; une conversation de page ne l’est jamais.
+    await findConversationTitle("Titre libre");
+    await act(() => useAgents.getState().open("page"));
     await findConversationTitle("Titre page");
     expect(await screen.findByText("Question page")).toBeInTheDocument();
     // Archivée, elle laisse la place à une autre conversation listée.

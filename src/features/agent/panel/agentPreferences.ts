@@ -28,6 +28,8 @@ export interface AgentPreferences {
   titling: ModelChoice | null;
   pageModel: ModelChoice | null;
   textEditor: { command: string } | null;
+  /** Péremption des sessions du fil d’un agent, en heures (AP-15) ; absente : 6 h. */
+  sessionHours?: number | null;
 }
 
 const PREFERENCE_KEYS: Record<keyof AgentPreferences, string> = {
@@ -35,9 +37,16 @@ const PREFERENCE_KEYS: Record<keyof AgentPreferences, string> = {
   titling: "agents.titling",
   pageModel: "agents.pageModel",
   textEditor: "agents.textEditor",
+  sessionHours: "agents.sessionHours",
 };
 
-const EMPTY_PREFERENCES: AgentPreferences = { shownModels: {}, titling: null, pageModel: null, textEditor: null };
+const EMPTY_PREFERENCES: AgentPreferences = {
+  shownModels: {},
+  titling: null,
+  pageModel: null,
+  textEditor: null,
+  sessionHours: null,
+};
 
 interface PreferencesState {
   values: AgentPreferences;

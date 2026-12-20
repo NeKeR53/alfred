@@ -20,6 +20,15 @@ export const agentSettings: typeof reference = {
         "El agente le pide su consentimiento antes de cada escritura y cada comando, incluso en el espacio de trabajo.",
     },
   },
+  sessions: {
+    title: "Sesiones de los agentes",
+    description:
+      "Cada agente mantiene un solo hilo con usted. Detrás de ese hilo, empieza una sesión nueva cuando el último intercambio es antiguo, con sus resúmenes y su memoria.",
+    after: "Nueva sesión después de",
+    afterDescription: "Tiempo sin intercambio a partir del cual el agente no retoma la sesión anterior.",
+    hours: (count: number) => `${count} h`,
+    byDefault: (label: string) => `${label} (por defecto)`,
+  },
   editor: {
     missingCommand: "Introduzca el comando que inicia el editor.",
     missingPlaceholder: (placeholder: string) => `Añada ${placeholder} para pasar la carpeta al editor.`,

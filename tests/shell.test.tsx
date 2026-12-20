@@ -41,9 +41,13 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const navigation = await findShellNavigation();
   expect(screen.queryByRole("treegrid", { name: "Navigation principale" })).not.toBeInTheDocument();
 
-  // En bas du menu, dans cet ordre : Agent, l’espace (qui ouvre le menu des espaces), puis le compte et Réglages.
+  // Après les pages, la section Agents, Alfred en tête (AP-15). En bas du menu, dans cet ordre : Création et Activité
+  // (profil créateur), l’espace (qui ouvre le menu des espaces), puis le compte et Réglages.
+  const agents = screen.getByRole("treegrid", { name: "Agents" });
+  expect(within(agents).getByRole("row", { name: "Alfred" })).toBeInTheDocument();
   const footer = screen.getByRole("treegrid", { name: "Navigation du bas" });
-  expect(within(footer).getByRole("row", { name: "Agent" })).toBeInTheDocument();
+  expect(within(footer).queryByRole("row", { name: "Agent" })).not.toBeInTheDocument();
+  expect(agents.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const switcher = screen.getByRole("button", { name: /^Espace de travail : Maison/ });
   expect(screen.getByRole("button", { name: "Réglages" })).toBeInTheDocument();
   expect(footer.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -107,7 +111,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     expect(screen.queryByRole("tab", { name: tab })).toBeNull();
 
   // Retour à la page Agent, puis les Réglages : une fenêtre par-dessus l’app, rubriques dans sa barre latérale.
-  await user.click(within(footer).getByRole("row", { name: "Agent" }));
+  // La section se remonte avec les pages construites : elle se relit.
+  await user.click(within(screen.getByRole("treegrid", { name: "Agents" })).getByRole("row", { name: "Alfred" }));
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
@@ -192,8 +197,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(await screen.findByText("Rien ne tourne seul")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Historique" }));
   expect(await screen.findByText("Aucune exécution")).toBeVisible();
-  await user.click(screen.getByRole("row", { name: /^Agent/ }));
-  expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();
+  await user.click(screen.getByRole("row", { name: "Alfred" }));
+  expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
 
   // Palette de commandes (Cmd+K sur macOS) : elle trouve une page et y mène.
   await user.keyboard("{Meta>}k{/Meta}");
