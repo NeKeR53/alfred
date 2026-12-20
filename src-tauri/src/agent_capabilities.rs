@@ -551,7 +551,12 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let shown = state
         .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation }), NOTIFY_WAIT)
         .await?;
-    Ok(json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) }))
+    // Une panne de la notification du système garde sa raison (`systemError`), jamais un simple « non reçue ».
+    let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
+    if let Some(error) = shown["systemError"].as_str() {
+        result["systemError"] = json!(error);
+    }
+    Ok(result)
 }
 
 // --- Tâches de fond ----------------------------------------------------------------------------------------------

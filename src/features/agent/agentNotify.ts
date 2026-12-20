@@ -34,8 +34,12 @@ async function handle(request: AgentNotifyRequest) {
   try {
     const description = request.body ?? undefined;
     notify({ title: request.title, description, tone: request.tone, source: request.source });
-    const system = await notifySystem(request.title, description).catch(() => false);
-    await invoke("ui.resolve", { requestId: request.requestId, result: { system } });
+    // Une panne de la notification du système n’est pas « non reçue » : sa raison remonte à l’agent.
+    const system = await notifySystem(request.title, description).then(
+      (received) => ({ system: received }),
+      (failure: unknown) => ({ system: false, systemError: errorMessage(failure) }),
+    );
+    await invoke("ui.resolve", { requestId: request.requestId, result: system });
   } catch (error) {
     await invoke("ui.resolve", { requestId: request.requestId, error: errorMessage(error) }).catch((failure: unknown) =>
       console.warn("Panne de notification non remise au cœur :", failure),
