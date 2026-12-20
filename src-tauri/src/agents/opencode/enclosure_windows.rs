@@ -567,7 +567,8 @@ mod tests {
         println!("| ACE posées sans administrateur | OK |");
         let caps = capabilities().unwrap();
         let inside = Some((&sid, caps.as_slice()));
-        let env: Vec<(String, String)> = std::env::vars().filter(|(name, _)| ["SystemRoot", "PATH", "Path", "COMSPEC", "PATHEXT"].contains(&name.as_str())).collect();
+        // L’environnement complet : sans lui, Windows refuse de lancer un processus en conteneur (erreur 203).
+        let env: Vec<(String, String)> = std::env::vars().collect();
         let cmd = system32("cmd.exe");
         let type_of = |folder: &Path, file: &str| format!("{cmd} /d /c type \"{}\"", folder.join(file).display());
 
@@ -587,6 +588,8 @@ mod tests {
         let (code, out) = run(inside, &format!("{cmd} /d /c \"echo x> \"{}\"\"", work.join("w.txt").display()), &work, &env);
         check("Écriture dans le dossier accordé", work.join("w.txt").exists(), format!("{code} {out}"));
         let (code, out) = run(inside, &type_of(&denied, "c.txt"), &work, &env);
+        let acl = std::process::Command::new(system32("icacls.exe")).arg(denied.join("c.txt")).output().map(|out| String::from_utf8_lossy(&out.stdout).to_string()).unwrap_or_default();
+        println!("| Liste d’accès du fichier refusé | {} |", acl.trim().replace('\n', " ; ").replace('\r', ""));
         check("Lecture refusée dans le dossier refusé (sous le dossier accordé)", code != 0 && !out.contains("REFUSE"), format!("{code} {out}"));
         let (code, out) = run(inside, &format!("{cmd} /d /c {}", type_of(&denied, "c.txt")), &work, &env);
         check("Lecture refusée aussi pour un shell enfant", code != 0 && !out.contains("REFUSE"), format!("{code} {out}"));

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Essai autonome du bac à sable Windows des agents d'Alfred (AppContainer), sans droits d'administrateur.
 
@@ -261,9 +261,15 @@ try {
     if (Test-Path (Join-Path $travail 'w.txt')) { Ligne 'Écriture permise dans le dossier accordé' 'OK' } else { Ligne 'Écriture permise dans le dossier accordé' 'ÉCHEC' (Raison $code $sortie) }
 
     $code = [AlfredConteneur]::Run($sid, $false, "`"$cmd`" /d /c type `"$refuse\c.txt`"", $travail, 20000, [ref] $sortie)
-    if ($code -ne 0 -and $sortie -notmatch 'REFUSE') { Ligne 'Lecture refusée dans le dossier refusé' 'OK' } else { Ligne 'Lecture refusée dans le dossier refusé' 'ÉCHEC' (Raison $code $sortie) }
+    if ($code -ne 0 -and $sortie -notmatch 'REFUSE') { Ligne 'Lecture refusée dans le dossier refusé' 'OK' } else {
+        Ligne 'Lecture refusée dans le dossier refusé' 'ÉCHEC' (Raison $code $sortie)
+        Ligne 'Liste d''accès du fichier refusé' 'INFO' ((& icacls (Join-Path $refuse 'c.txt') 2>&1 | Out-String) -replace '\s+', ' ')
+    }
 
-    $code = [AlfredConteneur]::Run($sid, $false, "`"$cmd`" /d /c `"$cmd`" /d /c type `"$refuse\c.txt`"", $travail, 20000, [ref] $sortie)
+    # Un shell enfant : un script de commandes qui relance cmd (chemins avec espaces compris).
+    $lire = Join-Path $travail 'lire.cmd'
+    Set-Content -Path $lire -Value "@`"$cmd`" /d /c type `"$refuse\c.txt`"" -Encoding Ascii
+    $code = [AlfredConteneur]::Run($sid, $false, "`"$cmd`" /d /c `"$lire`"", $travail, 20000, [ref] $sortie)
     if ($code -ne 0 -and $sortie -notmatch 'REFUSE') { Ligne 'Lecture refusée aussi par un shell enfant' 'OK' } else { Ligne 'Lecture refusée aussi par un shell enfant' 'ÉCHEC' (Raison $code $sortie) }
 
     $code = [AlfredConteneur]::Run($sid, $false, "`"$cmd`" /d /c type `"$hors\d.txt`"", $travail, 20000, [ref] $sortie)
@@ -298,7 +304,16 @@ try {
         $sortieAce = & icacls $installation /grant "*${sid}:(OI)(CI)(RX)" 2>&1
         if ($LASTEXITCODE -eq 0) {
             Ligne 'ACE sur le dossier d''OpenCode' 'OK' $installation
+            # Ses dossiers (données, réglages, état, cache) dans le dossier accordé, comme Alfred les accorde.
+            $avant = @{}
+            foreach ($variable in 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME') {
+                $avant[$variable] = [Environment]::GetEnvironmentVariable($variable)
+                $dossierOc = Join-Path $travail ('opencode-' + $variable)
+                New-Item -ItemType Directory -Path $dossierOc -Force | Out-Null
+                [Environment]::SetEnvironmentVariable($variable, $dossierOc)
+            }
             $code = [AlfredConteneur]::Run($sid, $true, "`"$exe`" --version", $travail, 60000, [ref] $sortie)
+            foreach ($variable in $avant.Keys) { [Environment]::SetEnvironmentVariable($variable, $avant[$variable]) }
             if ($code -eq 0) { Ligne 'OpenCode démarre dans le conteneur (--version)' 'OK' $sortie } else { Ligne 'OpenCode démarre dans le conteneur (--version)' 'ÉCHEC' (Raison $code $sortie) }
             & icacls $installation /remove:g "*$sid" 2>&1 | Out-Null
         } else {
