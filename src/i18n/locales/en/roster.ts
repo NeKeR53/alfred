@@ -26,6 +26,13 @@ export const roster = {
     removeMessage:
       "Its card and instructions are removed from the space. Its notebook stays, and its conversations move under Alfred.",
     proposedBy: "Prepared by an agent",
+    changeProposed: "Change proposed",
+    changeSummary: (changes: string) => `Change proposed by an agent: ${changes}.`,
+    approveChange: "Approve the change",
+    declineChange: "Decline the change",
+    changeApproved: (name: string) => `${name} works with its new profile`,
+    changeDeclined: (name: string) => `${name} keeps its profile`,
+    notDeclined: "The change could not be declined",
   },
   form: {
     newTitle: "New agent",

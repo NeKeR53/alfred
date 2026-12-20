@@ -41,6 +41,7 @@ Une automatisation ne part d’elle-même que si :
 
 - Créée ou modifiée par l’utilisateur dans la page : son geste vaut validation ; elle est active d’office à la création (interrupteur « Active » dans le formulaire).
 - Créée ou modifiée par l’agent (`create_automation`) : « à valider » et en pause. L’utilisateur clique « Valider et activer ». Si l’agent renvoie la même définition, rien ne change.
+- Proposée avec un agent (`propose_agent`, AP-20 de `docs/agents-et-pastille.md`) : la carte d’accord du cœur la montre (déclencheur, consigne) avec la fiche. L’« Autoriser » de l’utilisateur la valide et l’active dans l’état montré, si elle est nommée dans les `triggers` de la fiche ; changée entre la carte et la réponse, elle reste à valider. Une automatisation déjà active ou en pause n’est pas touchée.
 - L’agent n’a aucun outil pour valider, activer, lire le secret, ni supprimer une automatisation de l’utilisateur.
 - « Exécuter maintenant » marche aussi en pause (geste de l’utilisateur), jamais sans validation.
 
@@ -139,6 +140,7 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 
 - **Il peut** : appeler toutes les fonctions de l’espace (`call_function` et leurs outils `fn__…`), attendre un événement (`wait_for_event`), lire et écrire dans son dossier de travail.
 - **Il ne peut pas** : changer la structure de l’espace (pages, modules, clients, accords, automatisations), lire la base des modules, écrire ou lancer quoi que ce soit hors de son dossier. Le périmètre MCP le refuse (module `automatisation:<id>` qui ne correspond à aucun module), et le mode « espace de travail » du harnais refuse sans demander ce qui sort du dossier.
+- **Il lit aussi la mémoire et prévient** (AP-21) : `memory_search`, `memory_read` et `notify` (pour un agent à fiche, si sa fiche a la capacité `notifications`). Il n’écrit pas dans la mémoire.
 - **Il ne pose pas de question** : la consigne le lui dit. Une question ou une demande d’accord restée sans réponse finit à la durée maximale.
 - **Durée maximale** : 15 minutes par défaut, de 1 à 120. Au-delà, la coquille arrête la conversation ; le passage compte comme un échec.
 - **Un passage à la fois** par automatisation (A-8) : chaque passage a sa propre conversation.

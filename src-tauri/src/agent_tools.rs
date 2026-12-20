@@ -49,6 +49,9 @@ const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la 
 
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
+/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur.
+const PASSAGE_TOOLS: [&str; 3] = ["memory_search", "memory_read", "notify"];
+
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -1108,7 +1111,14 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     ];
     let scope = scope_of(state, conversation);
     if let Some(scope) = &scope {
-        list.retain(|tool| tool["name"].as_str().is_some_and(|name| scoped_tool(scope, name)));
+        // Un passage d’automatisation lit aussi la mémoire et prévient l’utilisateur (AP-21).
+        let passage = scope.module.starts_with("automatisation:");
+        list.retain(|tool| {
+            tool["name"].as_str().is_some_and(|name| scoped_tool(scope, name) || (passage && PASSAGE_TOOLS.contains(&name)))
+        });
+        if passage && crate::agent_capabilities::refuses(state, conversation, "notify").is_none() {
+            list.extend(crate::agent_capabilities::tools().into_iter().filter(|tool| tool["name"] == "notify"));
+        }
     }
     // Une conversation ouverte par l’utilisateur (ou une coordinatrice de page) répartit son travail entre d’autres
     // agents ; ses délégués n’ont jamais ces outils.
@@ -1627,6 +1637,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if let Some(refused) = crate::agent_folders::confine(state, conversation, name, args) {
             return Err(refused);
         }
+        // Proposition d’un agent (AP-20) : une carte d’accord, appliquée par le cœur.
+        if name == "propose_agent" {
+            return crate::agent_roster::propose_with_card(state, conversation, args).await;
+        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
             return result;
         }
@@ -1650,19 +1664,32 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 scope.module
             ))
         };
-        if !scoped_tool(scope, name) {
-            return Err(out_of_scope());
-        }
-        let module_arg = || opt_arg::<String>(args, "module").ok().flatten();
-        match name {
-            "check" | "db_schema" | "db_query" => {
-                // Le module visé est celui de la conversation, quel que soit celui que l’agent indique.
-                if module_arg().is_some_and(|module| module != scope.module) {
-                    return Err(out_of_scope());
+        // Un passage sans surveillance d’une automatisation (A-15, AP-21) lit aussi la mémoire et prévient
+        // l’utilisateur ; il n’y écrit rien. Les capacités d’un agent à fiche restent celles de sa fiche.
+        if scope.module.starts_with("automatisation:") && PASSAGE_TOOLS.contains(&name) {
+            if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
+                return Err(refused);
+            }
+            if name == "notify" {
+                if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
+                    return result;
                 }
             }
-            "wait_for_event" | "cancel_wait" | "plan" | "view" => {}
-            _ => return Err(out_of_scope()),
+        } else {
+            if !scoped_tool(scope, name) {
+                return Err(out_of_scope());
+            }
+            let module_arg = || opt_arg::<String>(args, "module").ok().flatten();
+            match name {
+                "check" | "db_schema" | "db_query" => {
+                    // Le module visé est celui de la conversation, quel que soit celui que l’agent indique.
+                    if module_arg().is_some_and(|module| module != scope.module) {
+                        return Err(out_of_scope());
+                    }
+                }
+                "wait_for_event" | "cancel_wait" | "plan" | "view" => {}
+                _ => return Err(out_of_scope()),
+            }
         }
     }
     // « Accord à chaque action » : la CLI passe sans les cartes du harnais ; Alfred demande pour ses commandes sensibles.

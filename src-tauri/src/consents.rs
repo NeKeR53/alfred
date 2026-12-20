@@ -7,6 +7,7 @@
 //! | Script gardé par l’agent (`--save`) | accepté d’office | à valider | à valider |
 //! | `validate_client`, `grant_access`, `vault_store` | sans carte | sans carte (avis) | carte |
 //! | Automatisation créée ou modifiée par l’agent | à valider | à valider | à valider |
+//! | Proposition d’agent (`propose_agent`, AP-20) : fiche et automatisations qu’elle nomme | carte | carte | carte |
 //!
 //! Une automatisation reste toujours à valider : elle agit plus tard, seule et à chaque déclenchement, hors de la
 //! conversation où le mode a été choisi. En « Accord à chaque action », la CLI `alfred` passe sans les cartes du

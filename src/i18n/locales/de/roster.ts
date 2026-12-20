@@ -27,6 +27,13 @@ export const roster = {
     removeMessage:
       "Seine Karte und seine Anweisungen werden aus dem Bereich entfernt. Sein Notizbuch bleibt, und seine Unterhaltungen wandern zu Alfred.",
     proposedBy: "Von einem Agenten vorbereitet",
+    changeProposed: "Änderung vorgeschlagen",
+    changeSummary: (changes: string) => `Von einem Agenten vorgeschlagene Änderung: ${changes}.`,
+    approveChange: "Änderung freigeben",
+    declineChange: "Änderung ablehnen",
+    changeApproved: (name: string) => `${name} arbeitet mit dem neuen Steckbrief`,
+    changeDeclined: (name: string) => `${name} behält seinen Steckbrief`,
+    notDeclined: "Die Änderung konnte nicht abgelehnt werden",
   },
   form: {
     newTitle: "Neuer Agent",

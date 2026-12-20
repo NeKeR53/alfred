@@ -45,6 +45,11 @@ export interface RosterAgent {
   /** Source de la mémoire qui signe ses notes (`agent`, `agent:<id>`). */
   memorySource: string;
   error?: string | null;
+  /**
+   * Modification proposée par un agent pour une fiche validée (AP-20), ligne par ligne : la version validée reste en
+   * vigueur jusqu’à « Valider la modification ».
+   */
+  change?: string[] | null;
 }
 
 export interface RosterList {

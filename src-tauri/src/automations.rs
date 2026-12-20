@@ -2239,6 +2239,102 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
     ))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Accord donné par la carte d’une proposition d’agent (AP-20, `agent_roster::propose_with_card`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Automatisation qui attend l’accord, telle que la carte la montre : son empreinte à cet instant et ce qu’elle fait.
+#[derive(Debug, Clone)]
+pub struct AwaitingApproval {
+    pub id: String,
+    pub name: String,
+    pub fingerprint: String,
+    /// Lignes de la carte, en français (traduites à l’affichage).
+    pub lines: Vec<String>,
+}
+
+fn excerpt(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= limit {
+        return text;
+    }
+    format!("{}…", text.chars().take(limit).collect::<String>().trim_end())
+}
+
+/// Ce que la carte dit d’une automatisation : son déclencheur et son action.
+fn approval_lines(automation: &Automation) -> Vec<String> {
+    let trigger = match &automation.trigger {
+        Trigger::Cron { cron } => crate::i18n::fr(format!("Déclencheur : le planning « {cron} », tant que je suis ouvert")),
+        Trigger::State { state, instance: Some(instance), .. } => {
+            crate::i18n::fr(format!("Déclencheur : quand « {state} » change, compte « {instance} »"))
+        }
+        Trigger::State { state, .. } => crate::i18n::fr(format!("Déclencheur : quand « {state} » change")),
+        Trigger::Webhook => crate::i18n::fr("Déclencheur : l’appel d’un service ou d’un programme").into(),
+        Trigger::Script => crate::i18n::fr("Déclencheur : un script de l’espace").into(),
+    };
+    let mut lines = vec![trigger];
+    match &automation.action {
+        Action::Agent { instruction, max_minutes, .. } => {
+            lines.push(crate::i18n::fr(format!("Consigne : {}", excerpt(instruction, 300))));
+            lines.push(crate::i18n::fr(format!("Durée maximale d’un passage : {max_minutes} min")));
+        }
+        action => lines.push(crate::i18n::fr(format!("Action : {}", action.label()))),
+    }
+    lines
+}
+
+/// Automatisations nommées qui attendent l’accord : lisibles, correctes, pas encore validées dans leur état actuel.
+/// Une automatisation active ou mise en pause par l’utilisateur n’y est pas : la carte ne la touche pas.
+pub fn awaiting_approval(state: &AppState, ids: &[String]) -> AppResult<Vec<AwaitingApproval>> {
+    let space = state.space()?;
+    let db = lock_db(state)?;
+    let key = space_key(&space);
+    let mut found = Vec::new();
+    for id in ids {
+        let Some(automation) = load(&db, &key, id)? else { continue };
+        if automation.is_validated(&space) || check(&space, &automation).is_err() || page_problem(&db, &space, &automation).is_some() {
+            continue;
+        }
+        found.push(AwaitingApproval {
+            id: automation.id.clone(),
+            name: automation.name.clone(),
+            fingerprint: automation.fingerprint(&space),
+            lines: approval_lines(&automation),
+        });
+    }
+    Ok(found)
+}
+
+/// L’utilisateur a accepté la carte : valide et active chaque automatisation montrée, si elle n’a pas changé depuis
+/// (même empreinte). Rend les noms validées et les raisons de celles laissées à valider. Seul le cœur l’appelle,
+/// après la réponse de l’utilisateur : aucun outil d’agent n’y mène.
+pub fn approve_shown(state: &AppState, shown: &[(String, String)]) -> AppResult<(Vec<String>, Vec<String>)> {
+    let space = state.space()?;
+    let key = space_key(&space);
+    let db = lock_db(state)?;
+    let (mut approved, mut skipped) = (Vec::new(), Vec::new());
+    for (id, fingerprint) in shown {
+        let Some(mut automation) = load(&db, &key, id)? else {
+            skipped.push(crate::i18n::fr(format!("l’automatisation « {id} » a été supprimée")));
+            continue;
+        };
+        let problem = check(&space, &automation).err().map(|error| error.message).or_else(|| page_problem(&db, &space, &automation));
+        if automation.fingerprint(&space) != *fingerprint || problem.is_some() {
+            skipped.push(crate::i18n::fr(format!("l’automatisation « {} » a changé depuis la carte : elle reste à valider", automation.name)));
+            continue;
+        }
+        automation.validated = Some(fingerprint.clone());
+        automation.enabled = true;
+        store(&db, &key, &automation)?;
+        approved.push(automation.name.clone());
+    }
+    drop(db);
+    if !approved.is_empty() {
+        state.emit("automations:changed", Value::Null);
+    }
+    Ok((approved, skipped))
+}
+
 fn history(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let id: Option<String> = opt_arg(args, "id")?;

@@ -27,6 +27,13 @@ export const roster = {
     removeMessage:
       "Sa fiche et ses consignes sont retirées de l’espace. Son carnet reste, et ses conversations passent sous Alfred.",
     proposedBy: "Préparée par un agent",
+    changeProposed: "Modification proposée",
+    changeSummary: (changes: string) => `Modification proposée par un agent : ${changes}.`,
+    approveChange: "Valider la modification",
+    declineChange: "Refuser la modification",
+    changeApproved: (name: string) => `${name} travaille avec sa nouvelle fiche`,
+    changeDeclined: (name: string) => `${name} garde sa fiche`,
+    notDeclined: "La modification n’a pas pu être refusée",
   },
   form: {
     newTitle: "Nouvel agent",

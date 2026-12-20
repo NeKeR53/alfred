@@ -61,7 +61,7 @@ const ALIASES: [(&str, &str); 16] = [
     ("service", "connecteur client connecter relier api compte jira outlook github"),
     ("fonction", "script python bash calcul outil"),
     ("table", "migration base sql stocker enregistrer garder"),
-    ("automatiser", "automatisation planification planifier cron webhook matin chaque rappel"),
+    ("automatiser", "automatisation planification planifier cron webhook matin chaque rappel agent mail mails brouillon recurrent"),
     ("module-importe", "importe marketplace lecture seule readonly"),
     ("publier", "publication partager partage"),
     ("supprimer", "suppression effacer enlever masquer"),

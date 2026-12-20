@@ -979,8 +979,18 @@ export class FakeBackend {
       return { id };
     },
     "roster.approve": (args) => {
+      // Une modification proposée (AP-20) prend effet à l’accord : le faux cœur l’oublie simplement.
       this.roster = this.roster.map((agent) =>
-        (agent as { id: string }).id === args.id ? { ...(agent as object), status: "valid", available: true } : agent,
+        (agent as { id: string }).id === args.id
+          ? { ...(agent as object), status: "valid", available: true, change: null }
+          : agent,
+      ) as Json[];
+      this.emit("roster:changed", null);
+      return { id: args.id };
+    },
+    "roster.decline": (args) => {
+      this.roster = this.roster.map((agent) =>
+        (agent as { id: string }).id === args.id ? { ...(agent as object), change: null } : agent,
       ) as Json[];
       this.emit("roster:changed", null);
       return { id: args.id };

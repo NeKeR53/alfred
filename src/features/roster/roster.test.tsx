@@ -126,7 +126,8 @@ describe("Réglages › Agent : vos agents", () => {
           ? new Promise(() => {})
           : { agents: [...builtInAgents(), ...roster], creator: useShell.getState().profile === "creator" };
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
-      if (command === "roster.approve" || command === "roster.save") return { id: "veille" };
+      if (command === "roster.approve" || command === "roster.save" || command === "roster.decline")
+        return { id: "veille" };
       throw new Error(`Commande inattendue : ${command}`);
     });
   });
@@ -148,6 +149,31 @@ describe("Réglages › Agent : vos agents", () => {
     expect(await screen.findByText("Veille")).toBeTruthy();
     expect(screen.getByText("À valider")).toBeTruthy();
     await pressRowAction(user, "Veille", "Valider");
+    await waitFor(() => expect(calls.some((call) => call.command === "roster.approve")).toBe(true));
+    expect(calls.find((call) => call.command === "roster.approve")?.args).toEqual({ id: "veille" });
+  });
+
+  it("une modification proposée d’une fiche validée se valide ou se refuse à part (AP-20)", async () => {
+    roster = [
+      {
+        ...veille,
+        change: ["Consignes complétées : « Cherche le contexte dans la mémoire. »", "Lancé aussi par : Brouillons"],
+      },
+    ];
+    const user = userEvent.setup();
+    renderRoster();
+    expect(await screen.findByText("Modification proposée")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Modification proposée par un agent : Consignes complétées : « Cherche le contexte dans la mémoire. » ; Lancé aussi par : Brouillons.",
+      ),
+    ).toBeTruthy();
+    // Une fiche validée garde sa version : pas d’étiquette « À valider », pas de « Valider » seul.
+    expect(screen.queryByText("À valider")).toBeNull();
+    await pressRowAction(user, "Veille", "Refuser la modification");
+    await waitFor(() => expect(calls.some((call) => call.command === "roster.decline")).toBe(true));
+    expect(calls.find((call) => call.command === "roster.decline")?.args).toEqual({ id: "veille" });
+    await pressRowAction(user, "Veille", "Valider la modification");
     await waitFor(() => expect(calls.some((call) => call.command === "roster.approve")).toBe(true));
     expect(calls.find((call) => call.command === "roster.approve")?.args).toEqual({ id: "veille" });
   });

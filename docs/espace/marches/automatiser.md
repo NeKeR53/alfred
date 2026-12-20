@@ -29,6 +29,20 @@ Compte rendu : « J’ai préparé un rappel chaque matin de semaine à 8 h. Val
 
 Planification du module (relevé toutes les 10 minutes) : `alfred declare_schedule --module memo --id relever --description "Relève les notes" --function relever --every-minutes 10`.
 
+## Tâche qui lit, juge ou rédige : un agent
+
+« Regarde mes mails ; à chaque mail reçu, prépare-moi un brouillon avec ce que tu sais de moi. » Une tâche récurrente qui lit, trie ou rédige revient à un **agent**, lancé par une automatisation.
+
+1. `alfred agents`. Un agent couvre déjà le domaine (même boîte, mêmes comptes, même service : regarde sa mission, ses consignes et les automatisations qui le lancent) → tu l’étends, jamais de doublon. Aucun → un nouvel agent. Deux agents possibles → demande lequel.
+2. Règle la technique seul :
+   - déclencheur : un état partagé du module (nouveaux mails) s’il en publie un → `state` ; sinon `cron`, toutes les 10 à 15 minutes ;
+   - action `agent` : la consigne dit quels mails comptent (les autres sont ignorés), de chercher le contexte dans la mémoire (`memory_search`, `memory_read`) et ce qu’il produit ;
+   - brouillon seulement, par défaut : il le garde dans sa conversation et prévient (`notify`, capacité `notifications` de la fiche) ; rien n’est envoyé ni écrit chez le service. Envoi permis : `withoutAsking: ["exterieur"]`.
+3. Questions : seulement celles qui changent le résultat, une à la fois, avec ta recommandation (`ask_user`) : quelle boîte ou quelles adresses s’il y a un doute, quels mails comptent, brouillon seulement ou envoi permis. Une demande déjà précise n’en a aucune.
+4. `alfred create_automation` avec l’action `agent` (elle naît à valider), puis `alfred propose_agent` : nouvel agent (`name`, `mission` qui nomme la boîte ou les comptes, `instructions`, `triggers`), ou agent existant (`id`, mission ou consignes complétées, `triggers` avec l’automatisation ajoutée, skills et capacités en plus si besoin).
+5. `propose_agent` montre une seule carte à l’utilisateur : nouvel agent ou agent étendu, ce qui change, le déclencheur, ce qu’il fait, ce qu’il fait sans demander. Un « Autoriser » valide la fiche et l’automatisation. Ne la redis pas avant : dis seulement ce que tu prépares.
+6. Compte rendu selon la réponse (`next`) : actif, refusé (rien n’a changé) ou en attente dans les Réglages.
+
 ## Pour aller plus loin
 
 - Étapes avec conditions (`when`, `stopIf`, `$prev`), script, agent sans surveillance, webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».

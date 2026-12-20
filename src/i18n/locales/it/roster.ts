@@ -27,6 +27,13 @@ export const roster = {
     removeMessage:
       "La sua scheda e le sue istruzioni vengono tolte dallo spazio. Il suo quaderno resta, e le sue conversazioni passano sotto Alfred.",
     proposedBy: "Preparata da un agente",
+    changeProposed: "Modifica proposta",
+    changeSummary: (changes: string) => `Modifica proposta da un agente: ${changes}.`,
+    approveChange: "Convalida la modifica",
+    declineChange: "Rifiuta la modifica",
+    changeApproved: (name: string) => `${name} lavora con la nuova scheda`,
+    changeDeclined: (name: string) => `${name} mantiene la sua scheda`,
+    notDeclined: "Non è stato possibile rifiutare la modifica",
   },
   form: {
     newTitle: "Nuovo agente",

@@ -1167,6 +1167,106 @@ libellés des lignes), centre du point égal au centre de la ligne du titre (éc
 - Un utilisateur qui voyait le panneau ouvert le trouve fermé une fois ; son choix est ensuite gardé.
 - Non vérifié : la vraie application, Windows (WebView2), un vrai harnais.
 
+### AP-18. Repérer l’agent qui couvre déjà un domaine
+
+Demande d’Alexandre (2026-12-20) : « Regarde mes mails ; à chaque mail reçu, prépare-moi un brouillon en allant
+chercher les informations dans ma mémoire. » Si aucun agent ne s’occupe de ces adresses, Alfred crée un agent ; si un
+agent gère déjà cette boîte, il l’étend, sans doublon. Décisions déléguées : tranchées sans question, selon la
+recommandation.
+
+- `alfred agents` donne de quoi juger : pour chaque fiche, la mission, les consignes (600 premiers caractères), les
+  skills, les capacités, ce qu’elle fait sans demander, les automatisations qui la lancent (nom, déclencheur avec
+  l’état, le compte ou le planning suivi, consigne, état) et `changeProposed` (une extension attend l’accord).
+- Alfred juge sur ces informations. Deux agents possibles : il demande lequel, avec sa recommandation.
+- **Pas de champ « ce qu’il couvre » dans la fiche.** Raison : le domaine se lit déjà dans la mission, les consignes,
+  les skills et les comptes des automatisations ; un champ libre de plus doublerait la mission et dériverait ; une
+  liste d’instances de client manquerait les accès par skill ou CLI (Gmail par `gog`, par exemple). À la place, la
+  consigne d’Alfred lui fait nommer la boîte ou les comptes dans la mission (« Gère la boîte alex@acme.fr »).
+
+### AP-19. Consigne d’Alfred : tâche récurrente → agent du domaine, une seule proposition
+
+- Une tâche récurrente qui lit, trie ou rédige revient à un agent lancé par une automatisation : l’agent existant du
+  domaine, sinon un nouvel agent (marche `alfred guide automatiser`, section « Tâche qui lit, juge ou rédige : un
+  agent » ; une ligne dans `docs/espace/AGENTS.md` ; la description de `propose_agent`).
+- Alfred règle seul la technique : déclencheur `state` si le module publie un état des nouveaux mails, sinon `cron`
+  toutes les 10 à 15 minutes ; tri par la consigne (quels mails comptent) ; contexte lu dans la mémoire ; brouillon
+  seulement par défaut (AP-5) : gardé dans la conversation du passage, avec une notification (`notify`). L’envoi
+  demande `exterieur` dans la fiche.
+- Questions : seulement celles qui changent le résultat, une à la fois, avec sa recommandation (quelle boîte en cas
+  de doute, quels mails comptent, brouillon seulement ou envoi permis). Une demande précise n’en a aucune.
+- Puis `create_automation` (action `agent`, à valider) et `propose_agent` qui la nomme dans `triggers` : une seule
+  proposition (AP-20).
+- Correction : `docs/espace/AGENTS.md` disait d’une automatisation « qu’il valide lui-même », lu comme l’agent ; c’est
+  l’utilisateur (A-3). Ce fichier est la source : le cœur l’embarque (`docs.rs`, `include_str!`) et l’écrit dans
+  chaque espace à l’ouverture, index des marches compris. Il reste sous 24 000 octets (test `docs`) : la phrase « Une
+  automatisation que tu crées reste toujours à valider » est retirée (la ligne des services le dit), et deux phrases
+  sont raccourcies.
+
+### AP-20. Validation en un geste : une carte du cœur pour la fiche et ses automatisations
+
+- `propose_agent` écrit la proposition, puis montre une **carte d’accord** dans la conversation, doublée dans la
+  pastille (`consents::ask`, comme `decide_mission` en AP-16). Le cœur compose la carte, pas l’agent : nouvel agent
+  ou agent existant étendu, ce qui change (mission, consignes complétées, skills, capacités, « sans demander »,
+  déclencheurs en plus ou en moins), puis chaque automatisation à valider qu’elle nomme dans `triggers` (déclencheur,
+  consigne, durée), et la règle (« Autoriser valide le tout. Rien ne tourne avant. »).
+- **Autoriser** : le cœur valide la fiche et ces automatisations **dans l’état montré** (empreintes prises à
+  l’affichage) et les active. Une pièce changée entre la carte et la réponse reste à valider, et la réponse le dit.
+  Une automatisation déjà active ou mise en pause par l’utilisateur n’est pas touchée.
+- **Refuser** : rien ne s’active. L’extension proposée est oubliée ; une fiche neuve jamais validée, préparée par un
+  agent, est retirée ; les automatisations restent à valider et en pause (Alfred les retire par
+  `remove_automation` si l’utilisateur abandonne).
+- **Pas de réponse** (90 s, `APPROVAL_WAIT`) : tout attend dans les Réglages, avec la notification d’avant. Le même
+  `propose_agent` rappelé plus tard remontre la carte.
+- L’agent n’a toujours aucun moyen de valider : aucun outil ne mène à l’accord ; seule la réponse de l’utilisateur à
+  la carte du cœur compte. Une tâche déléguée (personne devant elle) n’a pas de carte : sa proposition attend dans
+  les Réglages.
+- La validation séparée reste possible : la fiche dans Réglages › Agents, les automatisations dans Réglages ›
+  Automatisations.
+- **Agent existant étendu : la version validée reste en vigueur jusqu’à l’accord.** La proposition attend dans la base
+  d’Alfred (`agent_roster.proposal`), jamais dans l’espace : les fichiers de la fiche ne changent qu’à l’accord.
+  L’agent continue donc de travailler comme avant ; ses déclencheurs nouveaux ne le lancent pas encore. Raison :
+  couper un agent de mails qui marche le temps d’un accord ferait perdre des mails. Une seconde proposition complète
+  celle qui attend. Réglages › Agents montre « Modification proposée » et ce qui change, avec « Valider la
+  modification » et « Refuser la modification ». L’utilisateur qui enregistre la fiche lui-même écarte la
+  proposition (sa version gagne). Une fiche pas encore validée (neuve, ou retouchée à la main) est réécrite dans
+  l’espace, comme avant.
+
+### AP-21. Un passage d’automatisation lit la mémoire et prévient
+
+- Le périmètre d’un passage (`automatisation:<id>`, A-15) ajoute `memory_search`, `memory_read` et `notify`. Raison :
+  « prépare un brouillon avec ce que tu sais de moi » demande la mémoire, et l’utilisateur doit savoir qu’un brouillon
+  l’attend. `memory_note` reste refusé (pas d’écriture sans personne, comme A-22), et la structure de l’espace aussi.
+- Un agent à fiche garde sa clôture des capacités (AP-14) : sans `notifications`, `notify` lui est refusé.
+- Une page (A-20) garde son périmètre.
+
+**Réalisé (AP-18 à AP-21, 2026-12-20).**
+
+- Cœur : `agent_roster.rs` (`prepare`, `propose_with_card`, `apply`, `refuse`, `change_lines`, `card_text`,
+  `decline_change`, `list_for_agent`, colonne `proposal`), `automations.rs` (bloc « Accord donné par la carte » :
+  `awaiting_approval`, `approve_shown`), `agent_tools.rs` (`propose_agent` passe par la carte ; outils d’un passage),
+  `consents.rs` (tableau). Commande `roster.decline`. Textes du cœur dans les cinq langues (`src-tauri/locales`).
+- Coquille : `RosterSettings.tsx` (étiquette, description, deux actions de ligne), `store.ts` (`change`), textes dans
+  les cinq langues. `/design check` : prévu (ligne `item` de `SettingsPage`, étiquettes et actions, D-206, D-454).
+- Tests Rust (`agent_roster::tests`) : `agents_says_what_each_agent_covers`,
+  `a_new_agent_and_its_automation_are_approved_by_one_accord`, `an_extended_agent_keeps_its_version_until_one_accord`
+  (silence, puis accord), `a_refused_proposal_activates_nothing`, `the_agent_never_approves_alone` (aucun outil,
+  proposition sans carte, automatisation ou fiche changée après la carte), `a_proposed_change_is_approved_or_declined_in_settings`,
+  `an_automation_run_reads_the_memory_but_does_not_write_it`. Vitest : `roster.test.tsx` (modification proposée,
+  valider, refuser).
+
+**Limites (AP-18 à AP-21).**
+
+- Une automatisation à étape agent qui vise l’agent (A-21) n’entre pas dans la carte : A-21 demande une fiche déjà
+  validée, et la fiche ne la liste pas (A-25). Elle se valide à part. La consigne fait donc prendre l’action `agent`
+  nommée dans `triggers`. Suite possible : ajouter ces automatisations à la carte d’une extension.
+- Le brouillon reste chez Alfred (conversation du passage et notification). Déposer un brouillon dans la boîte est une
+  écriture chez le service : il faut `exterieur`, qui permet aussi l’envoi. Pas de permission « brouillon chez le
+  service sans envoi ».
+- La carte d’accord n’a que « Autoriser » et « Refuser » ; le détail se lit dans la conversation (la pastille montre le
+  titre et « Voir »).
+- Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la consigne et pose ses questions, la vraie
+  application, Windows, un vrai module mail.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1181,6 +1281,7 @@ libellés des lignes), centre du point égal au centre de la ligne du titre (éc
 10. AP-14 : les capacités d’Alfred servent aussi aux agents.
 11. AP-16 : missions demandées à Alfred, traces des échanges, dossiers par agent.
 12. AP-17 : panneau de droite d’un agent.
+13. AP-18 à AP-21 : agent du domaine, proposition validée en un geste, mémoire lue pendant un passage.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
