@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::agent_skill_fence::AgentFolder;
-use crate::error::{AppError, AppResult};
+#[cfg(not(windows))]
+use crate::error::AppError;
+use crate::error::AppResult;
 
 /// Ce que l’agent touche, en chemins absolus.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -112,6 +114,7 @@ impl Enclosure {
     /// Profil Seatbelt (macOS) : tout se lit, sauf les dossiers refusés ; l’écriture est permise seulement dans les
     /// dossiers d’écriture et `/dev`. Seatbelt applique la dernière règle qui correspond : les refus viennent après.
     /// Le réseau reste ouvert : le serveur joint le fournisseur du modèle, et la CLI `alfred` le cœur.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn seatbelt_profile(&self, runtime: &Runtime) -> String {
         let paths = |dirs: &mut dyn Iterator<Item = &PathBuf>| -> String {
             dirs.map(|dir| format!(" (subpath {})", sbpl_string(dir))).collect()
@@ -133,6 +136,7 @@ impl Enclosure {
     /// Arguments de bubblewrap (Linux), avant le programme : le système en lecture seule, les dossiers d’écriture
     /// montés en écriture, puis les dossiers en lecture seule, puis un dossier vide à la place de chaque dossier
     /// refusé. Le réseau reste partagé.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn bwrap_args(&self, runtime: &Runtime) -> Vec<String> {
         let text = |path: &Path| path.to_string_lossy().to_string();
         let mut args: Vec<String> =
@@ -199,6 +203,7 @@ pub enum Access {
 }
 
 /// Chaîne SBPL : guillemets et barres obliques inverses échappés.
+#[cfg_attr(windows, allow(dead_code))]
 fn sbpl_string(path: &Path) -> String {
     format!("\"{}\"", path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -270,6 +275,7 @@ pub fn denied_rules(denied: &[PathBuf], cwd: &Path) -> Vec<Value> {
 #[derive(Debug, Clone)]
 pub enum Sandbox {
     /// Le serveur est lancé par ce programme, avec ces arguments avant le sien (Seatbelt, bubblewrap).
+    #[cfg_attr(windows, allow(dead_code))]
     Wrapped { program: PathBuf, args: Vec<String> },
     /// Windows : le serveur tourne avec le jeton restreint de l’agent `agent` (`enclosure_windows.rs`).
     #[cfg(windows)]

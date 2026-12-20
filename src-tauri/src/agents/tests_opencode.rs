@@ -249,6 +249,7 @@ async fn conversations_share_one_server_and_keep_their_own_rights() {
     assert!(super::opencode::addresses().is_empty());
 }
 
+#[cfg(target_os = "macos")]
 fn skill(root: &std::path::Path, name: &str) -> std::path::PathBuf {
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -257,6 +258,7 @@ fn skill(root: &std::path::Path, name: &str) -> std::path::PathBuf {
 }
 
 /// Résident (Mo) d’un serveur OpenCode et de ses enfants.
+#[cfg(target_os = "macos")]
 fn resident_mb(port: &str) -> u64 {
     let found = std::process::Command::new("pgrep").args(["-f", &format!("opencode serve --hostname 127.0.0.1 --port {port}")]).output().unwrap();
     String::from_utf8_lossy(&found.stdout)
