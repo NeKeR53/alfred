@@ -15,6 +15,7 @@ import {
   useSocle,
 } from "socle-ui";
 import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
 import { soclePlatform } from "../../shell/socle";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
@@ -29,6 +30,8 @@ import {
   resizePill,
   SHOW_ACTION,
   showItem,
+  silenceLive,
+  stopLive,
   submitText,
   undoAction,
 } from "./api";
@@ -36,6 +39,10 @@ import { usePill } from "./store";
 
 /** Action « Arrêter la voix » de la pastille (AP-11). */
 const SILENCE = "silence";
+/** Action « Terminer » de la conversation vocale continue (AP-12). */
+const END_LIVE = "endLive";
+/** « Arrêter la voix » pendant la conversation vocale : la pastille réécoute (AP-12). */
+const SILENCE_LIVE = "silenceLive";
 
 /** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
 const MARGIN = 16;
@@ -162,6 +169,18 @@ function pillState(
       };
     case "thinking":
       return { kind: "thinking", label: p.thinking };
+    case "live": {
+      // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; la voix se coupe sans finir.
+      const end = { id: END_LIVE, label: p.live.end };
+      if (phase.stage === "listening")
+        return { kind: "listening", levels: extra.levels, placeholder: p.live.listening, actions: [end] };
+      if (phase.stage === "thinking") return { kind: "thinking", label: phase.text ?? p.thinking, actions: [end] };
+      return {
+        kind: "speaking",
+        ...(phase.text ? { message: phase.text } : {}),
+        actions: [{ id: SILENCE_LIVE, label: p.live.stopVoice }, end],
+      };
+    }
     case "reply":
       return extra.silence
         ? { kind: "ask", message: phase.text, actions: [extra.silence] }
@@ -238,7 +257,11 @@ export function PillWindow() {
   const state = pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
   const question = view.question;
   const onAction = (id: string) => {
-    if (id === SILENCE) {
+    if (id === END_LIVE) {
+      void stopLive().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
+    } else if (id === SILENCE_LIVE) {
+      void silenceLive().catch((error: unknown) => console.warn("Voix non coupée :", error));
+    } else if (id === SILENCE) {
       usePill.setState({ speaking: false });
       void stopSpeaking().catch((error: unknown) => console.warn("Voix non coupée :", error));
     } else if (id === "open") {

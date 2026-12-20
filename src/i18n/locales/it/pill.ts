@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Annulla",
     sources: "Ripreso dalla memoria",
   },
+  live: {
+    listening: "La ascolto. Dica «è tutto» per finire.",
+    end: "Termina",
+    stopVoice: "Ferma la voce",
+  },
   activities: {
     stop: "Ferma",
     open: "Apri",
@@ -37,13 +42,39 @@ export const pill = {
     title: "Bolla",
     description: "Parli con Alfred senza aprire la sua finestra: una bolla compare in fondo allo schermo.",
     shortcut: "Scorciatoia della bolla",
-    shortcutDescription: "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Esc chiude.",
+    shortcutDescription:
+      "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Doppia pressione: parli di continuo. Esc chiude.",
     notTaken: "La scorciatoia non è attiva",
     notRead: "Impossibile leggere la scorciatoia",
     showActivities: "Mostra cosa fa Alfred in background",
     showActivitiesDescription:
       "Ascoltare una riunione, leggere, attendere: la bolla resta in fondo allo schermo finché dura. Esc la nasconde fino alla prossima attività.",
     activitiesNotRead: "Non è stato possibile leggere l’impostazione delle attività",
+    live: "Conversazione a voce",
+    liveDescription:
+      "Premi due volte la scorciatoia, o «Parla di continuo» nel menu dell’icona: parla, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",
+    liveSilence: "Fine di una frase",
+    liveSilenceDescription: "Il silenzio dopo il quale la tua frase va ad Alfred.",
+    liveIdle: "Arresto senza parole",
+    liveIdleDescription: "La conversazione finisce quando nessuno parla per questo tempo.",
+    liveBargeIn: "Interrompere Alfred parlando",
+    liveBargeInDescription:
+      "Solo con le cuffie: senza, il microfono sentirebbe Alfred. Altrimenti, «Ferma la voce» nella bolla.",
+    liveNotRead: "Non è stato possibile leggere le impostazioni della conversazione a voce",
+    liveSilences: {
+      "600": "0,6 secondi",
+      "800": "0,8 secondi",
+      "900": "0,9 secondi",
+      "1200": "1,2 secondi",
+      "1600": "1,6 secondi",
+    },
+    liveIdles: {
+      "15": "15 secondi",
+      "30": "30 secondi",
+      "60": "1 minuto",
+      "120": "2 minuti",
+      "0": "Mai",
+    },
   },
   conversationDeleted:
     "La conversazione di questa domanda è stata eliminata: la risposta non viene inviata da nessuna parte.",

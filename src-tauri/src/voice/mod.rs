@@ -20,6 +20,8 @@ mod speech_worker;
 pub(crate) mod stt;
 mod stt_worker;
 mod tts;
+pub(crate) mod vad;
+pub(crate) mod output;
 pub(crate) mod dictation_models;
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -442,9 +444,74 @@ pub(crate) async fn listen_cancel(state: &Arc<AppState>, who: &str) -> AppResult
     Ok(Value::Null)
 }
 
+/// Micro ouvert pour une conversation vocale continue (AP-12) : l’appelant relève les échantillons et les transcrit
+/// phrase par phrase. Rien n’est gardé ailleurs que dans ce tampon, vidé à chaque relevé.
+pub(crate) struct Stream {
+    engine: Arc<VoiceEngine>,
+    sink: capture::CaptureSink,
+    who: String,
+}
+
+impl Stream {
+    /// Les échantillons arrivés depuis le dernier relevé (16 kHz mono).
+    pub(crate) fn take(&self) -> Vec<f32> {
+        self.sink.take()
+    }
+
+    pub(crate) async fn transcribe(&self, samples: Vec<f32>) -> AppResult<String> {
+        self.engine.transcribe(samples).await.map_err(voice_error)
+    }
+
+    /// Ferme le micro et le rend.
+    pub(crate) async fn close(self) {
+        self.engine.close_stream().await;
+        if owner().as_deref() == Some(self.who.as_str()) {
+            set_owner(None);
+        }
+    }
+}
+
+/// Ouvre le micro pour `who`, en continu (AP-12). Comme [`listen_start`] : dictée permise, micro libre ou déjà à
+/// `who` (son appui en cours est alors fermé sans transcription), modèle chargé.
+pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<Stream> {
+    if !effective_config(state)?.dictation {
+        return Err(AppError::new(DICTATION_BLOCKED));
+    }
+    if let Some(current) = owner().filter(|current| current != who) {
+        return Err(AppError::new(format!("Le micro est déjà utilisé par {}.", describe(&current))));
+    }
+    let engine = engine(state).await?;
+    engine.warm_up().await.map_err(voice_error)?;
+    {
+        let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_deref() {
+            Some(current) if current != who => {
+                return Err(AppError::new(format!("Le micro est déjà utilisé par {}.", describe(current))))
+            }
+            _ => *slot = Some(who.to_string()),
+        }
+    }
+    match engine.open_stream().await {
+        Ok(sink) => Ok(Stream { engine, sink, who: who.to_string() }),
+        Err(error) => {
+            set_owner(None);
+            Err(voice_error(error))
+        }
+    }
+}
+
 /// Lit `text` à voix haute, après avoir coupé la lecture en cours, et attend la fin. `interrupted` : la lecture a
 /// été coupée (par une autre, par l’ouverture du micro ou par « Arrêter »).
 async fn speak(state: &Arc<AppState>, text: &str) -> AppResult<Value> {
+    speak_with_start(state, text, None).await
+}
+
+/// Comme [`speak`] ; `started` est prévenu quand la voix se fait entendre (mesure de la latence, AP-12).
+pub(crate) async fn speak_with_start(
+    state: &Arc<AppState>,
+    text: &str,
+    mut started_signal: Option<tokio::sync::oneshot::Sender<()>>,
+) -> AppResult<Value> {
     let text: String = text.chars().take(MAX_SPEECH_CHARS).collect();
     if text.trim().is_empty() {
         return Ok(json!({ "interrupted": false }));
@@ -459,7 +526,12 @@ async fn speak(state: &Arc<AppState>, text: &str) -> AppResult<Value> {
     let waited = tokio::time::timeout(MAX_SPEECH, async {
         loop {
             match events.recv().await {
-                Ok(VoiceEvent::SpeechStarted) => started = true,
+                Ok(VoiceEvent::SpeechStarted) => {
+                    started = true;
+                    if let Some(signal) = started_signal.take() {
+                        let _ = signal.send(());
+                    }
+                }
                 Ok(VoiceEvent::Error { message }) if started => failure = Some(message),
                 Ok(VoiceEvent::SpeechFinished { interrupted }) if started => return interrupted,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}

@@ -90,6 +90,8 @@ pub enum Owner {
     Delegation(String),
     /// Un passage agentique d’automatisation, dans cette conversation.
     Automation { automation: String, conversation: String },
+    /// La conversation vocale continue de la pastille (AP-12) : le micro est ouvert.
+    Live,
 }
 
 impl Owner {
@@ -99,7 +101,7 @@ impl Owner {
             Owner::Turn(conversation) | Owner::Conversation { conversation, .. } => Some(conversation),
             Owner::Automation { conversation, .. } => Some(conversation),
             Owner::Delegation(coordinator) => Some(coordinator),
-            Owner::Meeting(_) => None,
+            Owner::Meeting(_) | Owner::Live => None,
         }
     }
 
@@ -519,6 +521,29 @@ pub fn meeting_level(state: &AppState, meeting: &str, mic: f32, system: f32) {
     }
 }
 
+/// La conversation vocale continue commence (AP-12) : « Conversation à la voix », le micro ouvert se voit dans le
+/// menu de l’icône et la liste des activités.
+pub fn live_started(state: &AppState) {
+    end_owner(state, &Owner::Live);
+    start_core(
+        state,
+        New {
+            kind: Kind::Listening,
+            label: crate::i18n::tr("Conversation à la voix"),
+            detail: None,
+            progress: None,
+            owner: Owner::Live,
+            source: crate::i18n::tr("Pastille"),
+            open: None,
+        },
+    );
+}
+
+/// La conversation vocale est finie : le micro est fermé.
+pub fn live_ended(state: &AppState) {
+    end_owner(state, &Owner::Live);
+}
+
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
 pub type DelegationProgress = Vec<(String, usize, usize)>;
 
@@ -714,6 +739,7 @@ enum Stop {
     Interrupt(String),
     Meeting,
     Delegation(String),
+    Live,
 }
 
 /// « Arrêter » : arrête vraiment ce que l’activité mène. Rend `{ stopped, message? }` ; une activité qui ne peut pas
@@ -728,6 +754,7 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
             }
             Owner::Meeting(_) => Stop::Meeting,
             Owner::Delegation(coordinator) => Stop::Delegation(coordinator.clone()),
+            Owner::Live => Stop::Live,
         }
     };
     let outcome: AppResult<Option<String>> = match action {
@@ -741,6 +768,11 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
         Stop::Delegation(coordinator) => {
             state.ask_ui(STOP_REQUEST, json!({ "coordinator": coordinator }), STOP_WAIT).await.map(|_| None)
+        }
+        // La conversation vocale s’arrête ; son activité se ferme avec elle.
+        Stop::Live => {
+            super::live::stop();
+            Ok(None)
         }
     };
     match outcome {

@@ -3,7 +3,8 @@
  * l’ouvrir à l’ouverture de session. Chaque interrupteur s’applique tout de suite ; si le cœur refuse, il revient à sa
  * valeur et un message le dit (SettingsPage, D-204). La dernière valeur connue s’affiche d’abord, puis se met à jour.
  * Section « Pastille » (AP-2) : le raccourci global qui l’ouvre, pris par le système dès qu’il est changé, et (AP-10)
- * l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille.
+ * l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille. Section « Conversation à la voix »
+ * (AP-12) : silence de fin de phrase, délai d’arrêt, interruption par la voix.
  */
 import { useEffect, useState } from "react";
 import { Alert, type SettingsSection, Stack } from "socle-ui";
@@ -13,7 +14,19 @@ import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { shortcutOwner, useShortcuts } from "../../shell/shortcuts";
 import { readActivitiesSetting, saveActivitiesSetting } from "../pill/activities";
-import { readShortcut, type ShortcutStatus, saveShortcut } from "../pill/api";
+import {
+  type LiveSettings,
+  readLiveSettings,
+  readShortcut,
+  type ShortcutStatus,
+  saveLiveSettings,
+  saveShortcut,
+} from "../pill/api";
+
+/** Silences de fin de phrase et délais d’arrêt proposés (AP-12) ; le cœur borne toute autre valeur. */
+const LIVE_SILENCES = ["600", "800", "900", "1200", "1600"] as const;
+const LIVE_IDLES = ["15", "30", "60", "120", "0"] as const;
+const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
 
 export interface BackgroundSettings {
   /** Fermer la fenêtre principale la cache au lieu de quitter. */
@@ -110,6 +123,89 @@ export function usePillActivitiesSetting() {
   return { show, error, reload: load, save };
 }
 
+/** Réglages de la conversation vocale continue (AP-12) ; la dernière valeur connue s’affiche d’abord. */
+export function useLiveSettings() {
+  const [settings, setSettings] = useLastKnown<LiveSettings | undefined>("pastille-conversation", undefined);
+  const [error, setError] = useState<string>();
+
+  const load = async () => {
+    try {
+      setSettings(await readLiveSettings());
+      setError(undefined);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture de la rubrique ; « Réessayer » relit.
+  useEffect(() => {
+    void load();
+  }, []);
+
+  /** Rejette si le cœur refuse : le choix revient alors à sa valeur. */
+  const save = async (patch: Partial<LiveSettings>) => {
+    setSettings(await saveLiveSettings(patch));
+  };
+
+  return { settings, error, reload: load, save };
+}
+
+/** Section « Conversation à la voix » (AP-12) : fin d’une phrase, arrêt sans parole, interruption par la voix. */
+function useLiveSection(): SettingsSection {
+  const t = useT();
+  const p = t.pill.settings;
+  const { settings, error, reload, save } = useLiveSettings();
+  const shown = settings ?? LIVE_DEFAULTS;
+  // Une valeur hors de la liste (réglée ailleurs) reste visible : elle n’est pas remplacée en silence.
+  const silences = LIVE_SILENCES.map((id) => ({ id, label: p.liveSilences[id] }));
+  const idles = LIVE_IDLES.map((id) => ({ id, label: p.liveIdles[id] }));
+  return {
+    id: "pillLive",
+    title: p.live,
+    description: p.liveDescription,
+    settings: [
+      {
+        id: "liveSilence",
+        type: "select",
+        label: p.liveSilence,
+        description: p.liveSilenceDescription,
+        value: String(shown.endSilenceMs),
+        options: silences.some((option) => option.id === String(shown.endSilenceMs))
+          ? silences
+          : [...silences, { id: String(shown.endSilenceMs), label: `${shown.endSilenceMs} ms` }],
+        isDisabled: !settings,
+        onChange: (value: string) => save({ endSilenceMs: Number(value) }),
+      },
+      {
+        id: "liveIdle",
+        type: "select",
+        label: p.liveIdle,
+        description: p.liveIdleDescription,
+        value: String(shown.idleSeconds),
+        options: idles.some((option) => option.id === String(shown.idleSeconds))
+          ? idles
+          : [...idles, { id: String(shown.idleSeconds), label: `${shown.idleSeconds} s` }],
+        isDisabled: !settings,
+        onChange: (value: string) => save({ idleSeconds: Number(value) }),
+      },
+      {
+        id: "liveBargeIn",
+        type: "switch",
+        label: p.liveBargeIn,
+        description: p.liveBargeInDescription,
+        value: shown.bargeIn,
+        isDisabled: !settings,
+        onChange: (bargeIn: boolean) => save({ bargeIn }),
+      },
+    ],
+    content: error ? (
+      <Alert tone="danger" title={p.liveNotRead} action={{ label: t.common.retry, onPress: () => void reload() }}>
+        {error}
+      </Alert>
+    ) : undefined,
+  };
+}
+
 /** Section « Pastille » : son raccourci global, pourquoi il n’est pas actif, et les activités en arrière-plan. */
 function usePillSection(): SettingsSection {
   const t = useT();
@@ -182,6 +278,7 @@ export function useBackgroundSections(): SettingsSection[] {
   const { settings, error, reload, update } = useBackgroundSettings();
   const loginError = settings?.launchAtLoginError ?? null;
   const pill = usePillSection();
+  const live = useLiveSection();
 
   return [
     // En tête de la rubrique : rien n’a pu être lu, et aucune valeur n’est connue de ce lancement.
@@ -228,5 +325,6 @@ export function useBackgroundSections(): SettingsSection[] {
         ) : undefined,
     },
     pill,
+    live,
   ];
 }

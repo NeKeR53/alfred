@@ -320,8 +320,12 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|_app, shortcut, event| {
+                    let pressed = event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed;
                     if pill::shortcut::is_ours(shortcut) {
-                        pill::on_shortcut(event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed);
+                        pill::on_shortcut(pressed);
+                    } else if pressed && pill::shortcut::is_escape(shortcut) {
+                        // Échap pendant la conversation vocale continue (AP-12).
+                        pill::live::stop();
                     }
                 })
                 .build(),

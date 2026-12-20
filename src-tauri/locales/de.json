@@ -1580,5 +1580,9 @@
   "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "Der zu sprechende Satz wird vorgelesen: ohne Markdown, Code, Link, Pfad oder Liste. Sag nur das Nützliche, in einfachen Worten.",
   "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "Der zu sprechende Text passt in ein oder zwei Sätze (hier {count}): Formuliere ihn kürzer.",
   "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite.": "Zu sprechender Satz zu lang ({count} Zeichen, höchstens {MAX_SPOKEN}): Formuliere ihn in ein oder zwei kurzen Sätzen neu, ohne zu kürzen. Die Einzelheiten bleiben in deiner schriftlichen Antwort.",
-  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Eine delegierte Aufgabe spricht nicht mit dem Benutzer: Die Koordinatorin antwortet ihm."
+  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Eine delegierte Aufgabe spricht nicht mit dem Benutzer: Die Koordinatorin antwortet ihm.",
+  "Conversation à la voix": "Sprachgespräch",
+  "Le micro ne donne plus de son.": "Das Mikrofon liefert keinen Ton mehr.",
+  "Parler en continu": "Fortlaufend sprechen",
+  "Pastille": "Blase"
 }

@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Cancelar",
     sources: "Tomado de la memoria",
   },
+  live: {
+    listening: "Le escucho. Diga «eso es todo» para terminar.",
+    end: "Terminar",
+    stopVoice: "Detener la voz",
+  },
   activities: {
     stop: "Detener",
     open: "Abrir",
@@ -37,13 +42,39 @@ export const pill = {
     title: "Burbuja",
     description: "Hable con Alfred sin abrir su ventana: aparece una burbuja en la parte inferior de la pantalla.",
     shortcut: "Atajo de la burbuja",
-    shortcutDescription: "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Esc cierra.",
+    shortcutDescription:
+      "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Doble pulsación: hable sin parar. Esc cierra.",
     notTaken: "El atajo no está activo",
     notRead: "No se ha podido leer el atajo",
     showActivities: "Mostrar lo que Alfred hace en segundo plano",
     showActivitiesDescription:
       "Escuchar una reunión, leer, esperar: la burbuja se queda en la parte inferior de la pantalla mientras dura. Esc la oculta hasta la próxima actividad.",
     activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
+    live: "Conversación por voz",
+    liveDescription:
+      "Pulse dos veces el atajo, o «Hablar sin parar» en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",
+    liveSilence: "Fin de una frase",
+    liveSilenceDescription: "El silencio tras el que su frase va a Alfred.",
+    liveIdle: "Parada sin habla",
+    liveIdleDescription: "La conversación termina cuando nadie habla durante este tiempo.",
+    liveBargeIn: "Interrumpir a Alfred hablando",
+    liveBargeInDescription:
+      "Solo con auriculares: sin ellos, el micrófono oiría a Alfred. Si no, «Detener la voz» en la burbuja.",
+    liveNotRead: "No se pudieron leer los ajustes de la conversación por voz",
+    liveSilences: {
+      "600": "0,6 segundos",
+      "800": "0,8 segundos",
+      "900": "0,9 segundos",
+      "1200": "1,2 segundos",
+      "1600": "1,6 segundos",
+    },
+    liveIdles: {
+      "15": "15 segundos",
+      "30": "30 segundos",
+      "60": "1 minuto",
+      "120": "2 minutos",
+      "0": "Nunca",
+    },
   },
   conversationDeleted: "La conversación de esta pregunta se ha eliminado: la respuesta no se envía a ningún sitio.",
   conversationUnreadable: "No se ha podido leer la conversación de la burbuja: no se ha enviado nada.",

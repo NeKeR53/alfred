@@ -49,7 +49,11 @@ export type PillPhase =
   | { kind: "reply"; text: string }
   | { kind: "longReply"; conversation: string }
   | { kind: "failed"; message: string; conversation?: string }
+  /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
+  | { kind: "live"; stage: LiveStage; text?: string }
   | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number } };
+
+export type LiveStage = "listening" | "thinking" | "speaking";
 
 export interface PillView {
   phase: PillPhase;
@@ -102,3 +106,19 @@ export interface ShortcutStatus {
 
 export const readShortcut = () => invoke<ShortcutStatus>("pill.shortcut.get");
 export const saveShortcut = (shortcut: string) => invoke<ShortcutStatus>("pill.shortcut.set", { shortcut });
+
+/** Réglages de la conversation vocale continue (AP-12, `src-tauri/src/pill/live.rs`). */
+export interface LiveSettings {
+  /** Silence qui finit une phrase, en millisecondes. */
+  endSilenceMs: number;
+  /** Silence qui finit la conversation, en secondes ; 0 : jamais. */
+  idleSeconds: number;
+  /** Parler pendant qu’Alfred parle coupe sa voix (au casque seulement). */
+  bargeIn: boolean;
+}
+
+export const startLive = () => invoke<{ active: boolean }>("pill.live.start");
+export const stopLive = () => invoke<{ active: boolean; stopped: boolean }>("pill.live.stop");
+export const silenceLive = () => invoke<void>("pill.live.silence");
+export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
+export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);

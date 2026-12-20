@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Cancel",
     sources: "Taken from memory",
   },
+  live: {
+    listening: "I’m listening. Say “that’s all” to finish.",
+    end: "End",
+    stopVoice: "Stop the voice",
+  },
   activities: {
     stop: "Stop",
     open: "Open",
@@ -37,13 +42,39 @@ export const pill = {
     title: "Bubble",
     description: "Talk to Alfred without opening its window: a bubble appears at the bottom of the screen.",
     shortcut: "Bubble shortcut",
-    shortcutDescription: "Hold: dictate, then release to send. Short press: type. Esc closes.",
+    shortcutDescription:
+      "Hold: dictate, then release to send. Short press: type. Double press: talk continuously. Esc closes.",
     notTaken: "The shortcut is not active",
     notRead: "The shortcut could not be read",
     showActivities: "Show what Alfred is doing in the background",
     showActivitiesDescription:
       "Listening to a meeting, reading, waiting: the bubble stays at the bottom of the screen while it lasts. Esc hides it until the next activity.",
     activitiesNotRead: "The activities setting could not be read",
+    live: "Voice conversation",
+    liveDescription:
+      "Press the shortcut twice, or “Talk continuously” in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",
+    liveSilence: "End of a sentence",
+    liveSilenceDescription: "The silence after which your sentence goes to Alfred.",
+    liveIdle: "Stop without speech",
+    liveIdleDescription: "The conversation ends when nobody speaks for this long.",
+    liveBargeIn: "Interrupt Alfred by speaking",
+    liveBargeInDescription:
+      "With headphones only: without them, the microphone would hear Alfred. Otherwise, “Stop the voice” in the bubble.",
+    liveNotRead: "The voice conversation settings could not be read",
+    liveSilences: {
+      "600": "0.6 second",
+      "800": "0.8 second",
+      "900": "0.9 second",
+      "1200": "1.2 seconds",
+      "1600": "1.6 seconds",
+    },
+    liveIdles: {
+      "15": "15 seconds",
+      "30": "30 seconds",
+      "60": "1 minute",
+      "120": "2 minutes",
+      "0": "Never",
+    },
   },
   conversationDeleted: "The conversation that asked this question was deleted: the answer is not sent anywhere.",
   conversationUnreadable: "The bubble conversation could not be read: nothing was sent.",

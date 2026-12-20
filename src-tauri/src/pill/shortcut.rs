@@ -1,4 +1,5 @@
-//! Raccourci global de la pastille (AP-2) : maintenu, il dicte ; un appui court ouvre la saisie au clavier.
+//! Raccourci global de la pastille (AP-2) : maintenu, il dicte ; un appui court ouvre la saisie au clavier ; un double
+//! appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
 //!
 //! - Défaut : Alt+Espace (⌥ Espace sous macOS). Écrit comme socle-ui l’écrit (« Mod+Shift+Space »). Réglable dans Réglages › Vous › Arrière-plan, gardé dans la base
 //!   d’Alfred (`pill.shortcut`). Une chaîne vide le coupe.
@@ -19,6 +20,8 @@ pub const SETTING: &str = "pill.shortcut";
 pub const DEFAULT: &str = "Alt+Space";
 /// En deçà, un appui est court : la pastille s’ouvre en saisie au clavier, sans dicter.
 pub const HOLD_MS: u128 = 350;
+/// Un deuxième appui moins de ce temps après un appui court : double appui (AP-12).
+pub const DOUBLE_MS: u128 = 400;
 
 struct Registered {
     /// Le raccourci voulu (forme canonique), vide s’il est coupé.
@@ -164,8 +167,18 @@ pub fn remember(wanted: &str) {
     REGISTERED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).wanted = wanted.to_string();
 }
 
-/// Appui en cours : son début, pour séparer l’appui court du maintien ; `None` au repos.
-static DOWN_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Ce que le raccourci retient d’un appui à l’autre.
+#[derive(Debug, Default)]
+struct Press {
+    /// Appui en cours : son début, pour séparer l’appui court du maintien ; `None` au repos.
+    down: Option<std::time::Instant>,
+    /// Fin du dernier appui court : un nouvel appui proche fait un double appui.
+    tapped: Option<std::time::Instant>,
+    /// Le relâchement de l’appui en cours ne fait rien (double appui, arrêt de la conversation vocale).
+    swallow: bool,
+}
+
+static PRESS: Mutex<Press> = Mutex::new(Press { down: None, tapped: None, swallow: false });
 
 /// Ce que fait un événement du raccourci.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,26 +189,42 @@ pub enum Gesture {
     Hold,
     /// Relâché tôt : saisie au clavier.
     Tap,
+    /// Deuxième appui juste après un appui court : conversation vocale continue (AP-12).
+    DoubleTap,
     /// Appui répété par le clavier, ou relâchement sans appui : rien.
     Ignore,
 }
 
 /// Classe un événement d’après l’appui en cours.
 pub fn gesture(pressed: bool, now: std::time::Instant) -> Gesture {
-    let mut down = DOWN_SINCE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    classify(&mut down, pressed, now)
+    let mut press = PRESS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    classify(&mut press, pressed, now)
 }
 
-fn classify(down: &mut Option<std::time::Instant>, pressed: bool, now: std::time::Instant) -> Gesture {
-    match (pressed, *down) {
+/// Le relâchement de l’appui en cours ne fera rien.
+pub fn swallow_release() {
+    PRESS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).swallow = true;
+}
+
+fn classify(press: &mut Press, pressed: bool, now: std::time::Instant) -> Gesture {
+    match (pressed, press.down) {
         (true, Some(_)) => Gesture::Ignore,
         (true, None) => {
-            *down = Some(now);
-            Gesture::Start
+            press.down = Some(now);
+            match press.tapped.take() {
+                Some(tapped) if now.duration_since(tapped).as_millis() < DOUBLE_MS => {
+                    press.swallow = true;
+                    Gesture::DoubleTap
+                }
+                _ => Gesture::Start,
+            }
         }
         (false, Some(since)) => {
-            *down = None;
-            if now.duration_since(since).as_millis() < HOLD_MS {
+            press.down = None;
+            if std::mem::take(&mut press.swallow) {
+                Gesture::Ignore
+            } else if now.duration_since(since).as_millis() < HOLD_MS {
+                press.tapped = Some(now);
                 Gesture::Tap
             } else {
                 Gesture::Hold
@@ -203,6 +232,33 @@ fn classify(down: &mut Option<std::time::Instant>, pressed: bool, now: std::time
         }
         (false, None) => Gesture::Ignore,
     }
+}
+
+/// Échap global pendant la conversation vocale (AP-12) : la pastille n’a pas le focus pendant l’écoute, Échap doit
+/// pourtant la finir. Pris à son début, rendu à sa fin ; un refus du système est noté sans rien arrêter.
+static ESCAPE: Mutex<Option<Shortcut>> = Mutex::new(None);
+
+pub fn escape(on: bool) {
+    let Some(app) = super::APP.get() else { return };
+    let mut held = ESCAPE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(previous) = held.take() {
+        let _ = app.global_shortcut().unregister(previous);
+    }
+    if !on {
+        return;
+    }
+    match "Escape".parse::<Shortcut>() {
+        Ok(shortcut) => match app.global_shortcut().register(shortcut) {
+            Ok(()) => *held = Some(shortcut),
+            Err(error) => log::warn!("Échap de la conversation vocale non pris : {error}"),
+        },
+        Err(error) => log::warn!("Échap illisible : {error}"),
+    }
+}
+
+/// Le raccourci reçu est-il l’Échap de la conversation vocale ?
+pub fn is_escape(shortcut: &Shortcut) -> bool {
+    ESCAPE.lock().ok().and_then(|held| *held).is_some_and(|held| held.id() == shortcut.id())
 }
 
 #[cfg(test)]
@@ -235,7 +291,7 @@ mod tests {
     #[test]
     fn holding_dictates_and_a_short_press_types() {
         let start = Instant::now();
-        let mut down = None;
+        let mut down = Press::default();
         assert_eq!(classify(&mut down, true, start), Gesture::Start);
         // Le clavier répète l’appui tant que la touche est tenue : rien ne se relance.
         assert_eq!(classify(&mut down, true, start + Duration::from_millis(100)), Gesture::Ignore);
@@ -243,5 +299,30 @@ mod tests {
         assert_eq!(classify(&mut down, false, start + Duration::from_millis(950)), Gesture::Ignore);
         assert_eq!(classify(&mut down, true, start + Duration::from_secs(2)), Gesture::Start);
         assert_eq!(classify(&mut down, false, start + Duration::from_millis(2200)), Gesture::Tap);
+    }
+
+    #[test]
+    fn a_double_tap_starts_the_voice_conversation() {
+        let base = Instant::now();
+        let at = |ms: u64| base + Duration::from_millis(ms);
+        let mut press = Press::default();
+        assert_eq!(classify(&mut press, true, at(0)), Gesture::Start);
+        assert_eq!(classify(&mut press, false, at(120)), Gesture::Tap);
+        assert_eq!(classify(&mut press, true, at(300)), Gesture::DoubleTap, "deuxième appui 180 ms après le premier");
+        // Son relâchement ne fait rien, même tenu longtemps.
+        assert_eq!(classify(&mut press, false, at(1_500)), Gesture::Ignore);
+        // Trop lent : deux appuis courts.
+        assert_eq!(classify(&mut press, true, at(3_000)), Gesture::Start);
+        assert_eq!(classify(&mut press, false, at(3_100)), Gesture::Tap);
+        assert_eq!(classify(&mut press, true, at(3_600)), Gesture::Start);
+        assert_eq!(classify(&mut press, false, at(3_700)), Gesture::Tap);
+        // Après un maintien, pas de double appui.
+        let mut press = Press::default();
+        classify(&mut press, true, at(0));
+        assert_eq!(classify(&mut press, false, at(800)), Gesture::Hold);
+        assert_eq!(classify(&mut press, true, at(900)), Gesture::Start);
+        // Arrêt de la conversation par un appui : son relâchement est avalé.
+        press.swallow = true;
+        assert_eq!(classify(&mut press, false, at(950)), Gesture::Ignore);
     }
 }

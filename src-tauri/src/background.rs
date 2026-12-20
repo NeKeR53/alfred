@@ -1,5 +1,5 @@
 //! Alfred en arrière-plan (AP-1, `docs/agents-et-pastille.md`) : une icône dans la barre des menus (macOS) ou la zone
-//! de notification (Windows), avec Ouvrir Alfred, Parler à Alfred et Quitter. Fermer la fenêtre principale la cache
+//! de notification (Windows), avec Ouvrir Alfred, Parler à Alfred, Parler en continu (AP-12) et Quitter. Fermer la fenêtre principale la cache
 //! au lieu de quitter, si le réglage le permet (allumé par défaut) : le cœur, les automatisations, les planifications
 //! et les conversations continuent, fenêtre cachée. « Quitter » et Cmd+Q arrêtent vraiment Alfred.
 //!
@@ -35,6 +35,7 @@ const MAIN: &str = "main";
 const TRAY_ID: &str = "alfred";
 const OPEN_ITEM: &str = "background.open";
 const TALK_ITEM: &str = "background.talk";
+const LIVE_ITEM: &str = "background.live";
 const QUIT_ITEM: &str = "background.quit";
 /// Préfixe des lignes d’activité du menu (AP-10) : la suite est l’identifiant de l’activité.
 const ACTIVITY_ITEM: &str = "background.activity:";
@@ -107,9 +108,11 @@ fn talk<R: Runtime>(app: &AppHandle<R>) {
 fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let open = MenuItem::with_id(app, OPEN_ITEM, tr("Ouvrir Alfred"), true, None::<&str>)?;
     let talk = MenuItem::with_id(app, TALK_ITEM, tr("Parler à Alfred"), true, None::<&str>)?;
+    // Conversation vocale continue (AP-12) : on parle, Alfred répond à voix haute, puis réécoute.
+    let live = MenuItem::with_id(app, LIVE_ITEM, tr("Parler en continu"), true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ITEM, tr("Quitter Alfred"), true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &talk, &separator])?;
+    let menu = Menu::with_items(app, &[&open, &talk, &live, &separator])?;
     // Activités en cours (AP-10) : un titre, puis une ligne par activité ; un clic l’ouvre.
     let activities = crate::pill::activities::menu_entries();
     if !activities.is_empty() {
@@ -135,6 +138,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN_ITEM => reveal_main(app),
             TALK_ITEM => talk(app),
+            LIVE_ITEM => crate::pill::talk_live(),
             QUIT_ITEM => app.exit(0),
             other => {
                 if let Some(id) = other.strip_prefix(ACTIVITY_ITEM) {

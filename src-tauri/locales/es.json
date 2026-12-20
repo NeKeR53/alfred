@@ -1580,5 +1580,9 @@
   "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "La frase que decir se lee en voz alta: sin Markdown, código, enlace, ruta ni lista. Di solo lo útil, con palabras sencillas.",
   "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "La frase que decir cabe en una o dos frases ({count} aquí): reformúlala más corta.",
   "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite.": "Frase que decir demasiado larga ({count} caracteres, {MAX_SPOKEN} como máximo): reformúlala en una o dos frases cortas, sin cortar. El detalle queda en tu respuesta escrita.",
-  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Una tarea delegada no habla con el usuario: le responde la coordinadora."
+  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Una tarea delegada no habla con el usuario: le responde la coordinadora.",
+  "Conversation à la voix": "Conversación por voz",
+  "Le micro ne donne plus de son.": "El micrófono ya no da sonido.",
+  "Parler en continu": "Hablar sin parar",
+  "Pastille": "Burbuja"
 }

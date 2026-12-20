@@ -14,10 +14,13 @@
 //!   qui la rend définitive. Une action irréversible part au seul accord explicite.
 //! - **Accord des actions vers l’extérieur** (AP-5) : une carte d’accord d’Alfred (écriture chez un service) est
 //!   doublée dans la pastille quand aucune fenêtre d’Alfred n’a le focus ; répondre d’un côté ferme l’autre.
+//! - **Conversation vocale continue** (AP-12, `live.rs`) : double appui sur le raccourci ; on parle, Alfred répond à
+//!   voix haute, la pastille réécoute.
 //! - L’état vit ici ; les fenêtres (`windows.rs`) l’affichent (`pill.state`, événement `pill:state`) et ne s’ouvrent
 //!   que si quelque chose est à montrer.
 
 pub mod activities;
+pub mod live;
 pub mod questions;
 pub mod shortcut;
 pub mod windows;
@@ -82,6 +85,13 @@ pub enum Phase {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         conversation: Option<String>,
+    },
+    /// Conversation vocale continue (AP-12) : écoute, réflexion (avec ce qui a été entendu) ou voix (avec ce qui est
+    /// dit).
+    Live {
+        stage: live::Stage,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     /// Accord donné ; `undo` tant que l’action peut encore être retenue.
     Confirmed {
@@ -449,6 +459,12 @@ impl Pill {
         }
     }
 
+    /// L’envoi de la réponse a échoué : la question attend de nouveau, sans changer ce que montre la pastille.
+    pub fn release(&mut self, question: &str) {
+        self.answering.remove(question);
+        self.card_hidden = false;
+    }
+
     /// La réponse est arrivée chez l’agent : la question part.
     pub fn delivered(&mut self, question: &str) {
         self.answering.remove(question);
@@ -579,7 +595,17 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
 /// Événement du raccourci global (plugin `global-shortcut`).
 pub fn on_shortcut(pressed: bool) {
     let Some(state) = shared() else { return };
-    match shortcut::gesture(pressed, std::time::Instant::now()) {
+    let gesture = shortcut::gesture(pressed, std::time::Instant::now());
+    // Pendant la conversation vocale, un appui la finit (AP-12) ; son relâchement ne fait rien.
+    if live::active() {
+        if matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap) {
+            shortcut::swallow_release();
+            live::stop();
+        }
+        return;
+    }
+    match gesture {
+        shortcut::Gesture::DoubleTap => live::start(&state),
         shortcut::Gesture::Start => {
             pill().start_listening();
             publish(&state, false);
@@ -701,6 +727,13 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
     }
 }
 
+/// « Parler en continu » (menu de l’icône, AP-12) : la conversation vocale commence.
+pub fn talk_live() {
+    if let Some(state) = shared() {
+        live::start(&state);
+    }
+}
+
 /// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
 pub fn talk() {
     let Some(state) = shared() else { return };
@@ -775,24 +808,9 @@ async fn send(
         },
     };
     let started = now_ms();
-    let payload = json!({
-        "conversation": conversation,
-        "text": text,
-        "contexts": contexts,
-        "pastille": pastille,
-    });
-    let answer = state.ask_ui(AGENT_REQUEST, payload, AGENT_WAIT).await;
-    match answer {
+    match ask_agent(state, &conversation, pastille, text, contexts).await {
         Ok(answer) => {
-            // La coquille a pu recréer la conversation « Pastille » (supprimée ou archivée) : son nouvel identifiant.
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
-            if pastille && used != conversation {
-                crate::blocking::run(|| {
-                    if let Ok(db) = state.app_db.lock() {
-                        let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
-                    }
-                });
-            }
             let status = answer["status"].as_str().unwrap_or("done");
             {
                 let mut pill = pill();
@@ -820,6 +838,117 @@ async fn send(
             publish(state, false);
         }
     }
+}
+
+/// Dit le texte à l’agent de `conversation` par la coquille et attend sa réponse. La coquille a pu recréer la
+/// conversation « Pastille » (supprimée ou archivée) : son nouvel identifiant est gardé.
+async fn ask_agent(state: &Arc<AppState>, conversation: &str, pastille: bool, text: String, contexts: Vec<Value>) -> AppResult<Value> {
+    let payload = json!({
+        "conversation": conversation,
+        "text": text,
+        "contexts": contexts,
+        "pastille": pastille,
+    });
+    let answer = state.ask_ui(AGENT_REQUEST, payload, AGENT_WAIT).await?;
+    let used = answer["conversation"].as_str().unwrap_or(conversation).to_string();
+    if pastille && used != conversation {
+        crate::blocking::run(|| {
+            if let Ok(db) = state.app_db.lock() {
+                let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
+            }
+        });
+    }
+    Ok(answer)
+}
+
+/// Une phrase de la conversation vocale (AP-12) : pour le contenu montré, la question affichée ou la conversation
+/// « Pastille », comme une dictée. Rend la phrase utile à dire (AP-11), ou rien.
+async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<String>> {
+    let effect = {
+        let mut pill = pill();
+        let kept = pill.phase.clone();
+        let effect = pill.route(text);
+        let refused = match &pill.phase {
+            Phase::Failed { message, .. } => Some(message.clone()),
+            _ => None,
+        };
+        pill.phase = kept;
+        if let Some(message) = refused {
+            // « Dites « Autoriser » ou « Refuser ». » : dit, puis la pastille réécoute.
+            return Ok(Some(message));
+        }
+        effect
+    };
+    let Effect::Send { conversation, text, question, mut contexts } = effect else {
+        run(state, effect).await;
+        return Ok(None);
+    };
+    contexts.push(json!({
+        "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
+        "text": crate::voice::reply::spoken_context_text(),
+    }));
+    let pastille = conversation.is_none();
+    let conversation = match conversation {
+        Some(conversation) => conversation,
+        None => {
+            let state = state.clone();
+            crate::blocking::run(move || pill_conversation(&state))?
+        }
+    };
+    let started = now_ms();
+    let answer = ask_agent(state, &conversation, pastille, text, contexts).await;
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(error) => {
+            if let Some(question) = &question {
+                pill().release(question);
+            }
+            publish(state, false);
+            return Err(error);
+        }
+    };
+    if let Some(question) = &question {
+        pill().delivered(question);
+    }
+    publish(state, false);
+    let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
+    if answer["status"].as_str().unwrap_or("done") != "done" {
+        let message =
+            answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
+        return Err(AppError::new(message));
+    }
+    let reply = answer["text"].as_str().unwrap_or_default();
+    let question = asked_since(&used, started);
+    Ok(crate::voice::reply::phrase(&used, started, reply, question.as_deref()))
+}
+
+/// La pastille montre l’étape de la conversation vocale.
+fn live_show(state: &AppState, stage: live::Stage, text: Option<&str>) {
+    {
+        let mut pill = pill();
+        if !matches!(pill.phase, Phase::Live { .. }) {
+            pill.generation += 1;
+            pill.dismissed = None;
+            pill.card_hidden = false;
+        }
+        pill.phase = Phase::Live { stage, text: text.map(str::to_string) };
+    }
+    publish(state, false);
+}
+
+/// La conversation vocale est finie : la pastille se ferme, ou dit la panne.
+fn live_ended(state: &AppState, end: live::End) {
+    {
+        let mut pill = pill();
+        if !matches!(pill.phase, Phase::Live { .. }) {
+            return;
+        }
+        pill.phase = match end {
+            live::End::Failed(message) => Phase::Failed { message, conversation: None },
+            live::End::Stopped | live::End::Idle | live::End::Phrase => Phase::Closed,
+        };
+    }
+    publish(state, false);
 }
 
 /// Une réponse courte s’efface d’elle-même.
@@ -931,6 +1060,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if command.starts_with("pill.activities.") {
         return Some(activities::command(state, command, args).await);
     }
+    if command.starts_with("pill.live.") {
+        return Some(live::command(state, command, args).await);
+    }
     Some(command_result(state, command, args).await)
 }
 
@@ -956,6 +1088,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             return Ok(Value::Null);
         }
         "pill.dismiss" => {
+            // Échap ou « Fermer » pendant la conversation vocale la finit (AP-12).
+            if live::stop() {
+                crate::voice::reply::stop().await;
+                return Ok(view_value());
+            }
             let listening = pill().phase == Phase::Listening;
             pill().dismiss();
             // Échap et « Fermer » coupent aussi la voix d’Alfred (AP-11).

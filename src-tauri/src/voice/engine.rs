@@ -66,6 +66,8 @@ pub struct VoiceEngine {
     speech: SpeechQueue,
     partial_interval: Duration,
     listening: Mutex<Option<Listening>>,
+    /// Écoute continue (AP-12) : micro ouvert sans partielles ; l'appelant relève les échantillons.
+    stream: Mutex<Option<(Box<dyn ActiveCapture>, CaptureSink)>>,
     /// Le processus de dictée, lancé à la première écoute ; absent des moteurs de test.
     dictation: Option<Arc<LocalDictation>>,
 }
@@ -127,6 +129,7 @@ impl VoiceEngine {
             speech,
             partial_interval,
             listening: Mutex::new(None),
+            stream: Mutex::new(None),
             dictation: None,
         }
     }
@@ -184,6 +187,41 @@ impl VoiceEngine {
         Ok(text)
     }
 
+    /// Ouvre le micro pour une écoute continue (AP-12), sans couper la parole en cours ni lancer de partielles. Les
+    /// échantillons s'accumulent dans le tampon rendu, que l'appelant vide ; les niveaux partent comme pendant un
+    /// appui. Un appui en cours est fermé sans transcription.
+    pub async fn open_stream(&self) -> Result<CaptureSink, VoiceError> {
+        self.cancel().await;
+        let mut stream = self.stream.lock().await;
+        if let Some((_, sink)) = stream.as_ref() {
+            return Ok(sink.clone());
+        }
+        let sink = CaptureSink::new(self.events.clone());
+        let source = Arc::clone(&self.source);
+        let source_sink = sink.clone();
+        let capture = tokio::task::spawn_blocking(move || source.start(source_sink))
+            .await
+            .map_err(|_| VoiceError::Closed)??;
+        *stream = Some((capture, sink.clone()));
+        Ok(sink)
+    }
+
+    /// Ferme l'écoute continue ; le tampon est vidé.
+    pub async fn close_stream(&self) {
+        if let Some((capture, sink)) = self.stream.lock().await.take() {
+            let _ = tokio::task::spawn_blocking(move || capture.stop()).await;
+            sink.take();
+        }
+    }
+
+    /// Transcrit une phrase de l'écoute continue (vide pour une phrase trop brève).
+    pub async fn transcribe(&self, samples: Vec<f32>) -> Result<String, VoiceError> {
+        if samples.len() < MIN_FINAL_SAMPLES {
+            return Ok(String::new());
+        }
+        self.transcriber.transcribe(samples).await
+    }
+
     /// Ferme le micro sans rien transcrire.
     pub async fn cancel(&self) {
         if let Some(listening) = self.listening.lock().await.take() {
@@ -210,6 +248,7 @@ impl VoiceEngine {
     pub async fn shutdown(&self) {
         self.speech.stop();
         self.cancel().await;
+        self.close_stream().await;
         if let Some(dictation) = &self.dictation {
             dictation.shutdown().await;
         }
@@ -410,6 +449,29 @@ mod tests {
                 text: "24000 échantillons".into()
             })
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_continuous_stream_keeps_alfred_speaking_and_gives_its_samples() {
+        let mut f = fixture(Duration::from_millis(100));
+        f.engine.speak_delta("Bonjour, je suis là.");
+        f.engine.finish_speech();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let sink = f.engine.open_stream().await.unwrap();
+        f.source.push(&[0.1; 3_200]);
+        // La parole n'est pas coupée par l'ouverture (AP-12 : on peut interrompre Alfred en parlant).
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let events = drain(&mut f.events);
+        assert!(!events.iter().any(|e| matches!(e, VoiceEvent::SpeechFinished { interrupted: true })), "{events:?}");
+        assert!(events.iter().any(|e| matches!(e, VoiceEvent::Level { .. })), "le flux du son part comme pendant un appui");
+        // Pas de partielle : rien n'est transcrit sans fin de phrase.
+        assert!(f.transcriber.calls.lock().unwrap().is_empty());
+        assert_eq!(sink.take().len(), 3_200);
+        assert!(sink.take().is_empty(), "le tampon se vide à chaque relevé");
+        assert_eq!(f.engine.transcribe(vec![0.0; 100]).await.unwrap(), "", "une phrase trop brève n'est pas transcrite");
+        assert_eq!(f.engine.transcribe(vec![0.0; 8_000]).await.unwrap(), "8000 échantillons");
+        f.engine.close_stream().await;
+        assert_eq!(*f.source.stops.lock().unwrap(), 1);
     }
 
     #[tokio::test(start_paused = true)]

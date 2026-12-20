@@ -32,6 +32,11 @@ export function levelOf(rms: number): number {
   return Math.min(1, Math.sqrt(rms * 5));
 }
 
+/** Le micro écoute : dictée, ou écoute de la conversation vocale continue (AP-12). */
+function hearing(view: PillView): boolean {
+  return view.phase.kind === "listening" || (view.phase.kind === "live" && view.phase.stage === "listening");
+}
+
 export const usePill = create<PillStore>((set, get) => ({
   view: CLOSED_VIEW,
   error: null,
@@ -44,8 +49,8 @@ export const usePill = create<PillStore>((set, get) => ({
     let fresh = false;
     const apply = (view: PillView) => {
       fresh = true;
-      const listening = view.phase.kind === "listening";
-      const wasListening = get().view.phase.kind === "listening";
+      const listening = hearing(view);
+      const wasListening = hearing(get().view);
       const selected = get().selected;
       set({
         view,
@@ -61,7 +66,7 @@ export const usePill = create<PillStore>((set, get) => ({
         set({ speaking: event.type === "speech_started" });
         return;
       }
-      if (get().view.phase.kind !== "listening") return;
+      if (!hearing(get().view)) return;
       if (event.type === "level") set({ levels: [...get().levels, levelOf(event.rms)].slice(-LEVELS) });
       else if (event.type === "partial" || event.type === "final") set({ transcript: event.text });
     });

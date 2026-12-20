@@ -144,6 +144,10 @@ export class FakeBackend {
   /** Conversations des questions `ask_user` en attente (`pill.state`) ; `pillHang` laisse la vue sans réponse. */
   pillWaiting: string[] = [];
   pillHang = false;
+  /** Conversation vocale continue (AP-12, `pill/live.rs`) : ses réglages ; `liveHang` laisse leur lecture sans réponse. */
+  live = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
+  liveActive = false;
+  liveHang = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */
   lateral: Json[] = [];
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
@@ -964,6 +968,28 @@ export class FakeBackend {
         waiting: [...this.pillWaiting],
       };
     },
+    // Conversation vocale continue (AP-12) : bornes du cœur (400 ms à 3 s, 10 s à 10 min ou jamais).
+    "pill.live.settings": () => (this.liveHang ? new Promise(() => undefined) : { ...this.live }),
+    "pill.live.setSettings": (args) => {
+      if (this.liveHang) return new Promise(() => undefined);
+      const { endSilenceMs, idleSeconds, bargeIn } = args as Partial<typeof this.live>;
+      if (endSilenceMs !== undefined) this.live.endSilenceMs = Math.min(3000, Math.max(400, endSilenceMs));
+      if (idleSeconds !== undefined)
+        this.live.idleSeconds = idleSeconds === 0 ? 0 : Math.min(600, Math.max(10, idleSeconds));
+      if (bargeIn !== undefined) this.live.bargeIn = bargeIn;
+      return { ...this.live };
+    },
+    "pill.live.start": () => {
+      this.liveActive = true;
+      return { active: true };
+    },
+    "pill.live.stop": () => {
+      const stopped = this.liveActive;
+      this.liveActive = false;
+      return { active: false, stopped };
+    },
+    "pill.live.silence": () => null,
+    "pill.live.state": () => ({ active: this.liveActive, latency: null }),
     // Skills de l’espace et du poste ; `skillsHang` laisse la lecture sans réponse.
     "skills.list": () => (this.skillsHang ? new Promise(() => undefined) : clone(this.skills as unknown as Json)),
     "skills.read": () => ({

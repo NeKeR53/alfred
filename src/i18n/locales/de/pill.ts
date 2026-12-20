@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Abbrechen",
     sources: "Aus dem Gedächtnis übernommen",
   },
+  live: {
+    listening: "Ich höre zu. Sagen Sie „das ist alles“, um zu enden.",
+    end: "Beenden",
+    stopVoice: "Stimme stoppen",
+  },
   activities: {
     stop: "Stoppen",
     open: "Öffnen",
@@ -37,13 +42,39 @@ export const pill = {
     title: "Blase",
     description: "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm erscheint eine Blase.",
     shortcut: "Tastenkürzel der Blase",
-    shortcutDescription: "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Esc schließt.",
+    shortcutDescription:
+      "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
     notTaken: "Das Tastenkürzel ist nicht aktiv",
     notRead: "Das Tastenkürzel konnte nicht gelesen werden",
     showActivities: "Zeigen, was Alfred im Hintergrund tut",
     showActivitiesDescription:
       "Einem Meeting zuhören, lesen, warten: Die Blase bleibt unten am Bildschirm, solange es dauert. Esc blendet sie bis zur nächsten Aktivität aus.",
     activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
+    live: "Sprachgespräch",
+    liveDescription:
+      "Drücken Sie das Tastenkürzel zweimal oder „Fortlaufend sprechen“ im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",
+    liveSilence: "Ende eines Satzes",
+    liveSilenceDescription: "Die Stille, nach der Ihr Satz an Alfred geht.",
+    liveIdle: "Stopp ohne Sprache",
+    liveIdleDescription: "Das Gespräch endet, wenn so lange niemand spricht.",
+    liveBargeIn: "Alfred durch Sprechen unterbrechen",
+    liveBargeInDescription:
+      "Nur mit Kopfhörer: ohne ihn würde das Mikrofon Alfred hören. Sonst „Stimme stoppen“ in der Blase.",
+    liveNotRead: "Die Einstellungen des Sprachgesprächs konnten nicht gelesen werden",
+    liveSilences: {
+      "600": "0,6 Sekunden",
+      "800": "0,8 Sekunden",
+      "900": "0,9 Sekunden",
+      "1200": "1,2 Sekunden",
+      "1600": "1,6 Sekunden",
+    },
+    liveIdles: {
+      "15": "15 Sekunden",
+      "30": "30 Sekunden",
+      "60": "1 Minute",
+      "120": "2 Minuten",
+      "0": "Nie",
+    },
   },
   conversationDeleted: "Die Unterhaltung dieser Frage wurde gelöscht: Die Antwort wird nirgendwohin gesendet.",
   conversationUnreadable: "Die Unterhaltung der Blase konnte nicht gelesen werden: Es wurde nichts gesendet.",

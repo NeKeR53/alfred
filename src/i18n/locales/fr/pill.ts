@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Annuler",
     sources: "Repris de la mémoire",
   },
+  live: {
+    listening: "Je vous écoute. Dites « c’est bon » pour finir.",
+    end: "Terminer",
+    stopVoice: "Arrêter la voix",
+  },
   activities: {
     stop: "Arrêter",
     open: "Ouvrir",
@@ -37,13 +42,39 @@ export const pill = {
     title: "Pastille",
     description: "Parlez à Alfred sans ouvrir sa fenêtre : une pastille apparaît en bas de l’écran.",
     shortcut: "Raccourci de la pastille",
-    shortcutDescription: "Maintenu : dictez, puis relâchez pour envoyer. Appui court : écrivez. Échap ferme.",
+    shortcutDescription:
+      "Maintenu : dictez, puis relâchez pour envoyer. Appui court : écrivez. Double appui : parlez en continu. Échap ferme.",
     notTaken: "Le raccourci n’est pas actif",
     notRead: "Le raccourci n’a pas pu être lu",
     showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
     showActivitiesDescription:
       "Écouter une réunion, lire, attendre : la pastille reste en bas de l’écran tant que cela dure. Échap la cache jusqu’à la prochaine activité.",
     activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
+    live: "Conversation à la voix",
+    liveDescription:
+      "Appuyez deux fois sur le raccourci, ou « Parler en continu » dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",
+    liveSilence: "Fin d’une phrase",
+    liveSilenceDescription: "Le silence après lequel votre phrase part à Alfred.",
+    liveIdle: "Arrêt sans parole",
+    liveIdleDescription: "La conversation se termine quand personne ne parle pendant ce temps.",
+    liveBargeIn: "Couper Alfred en parlant",
+    liveBargeInDescription:
+      "Au casque seulement : sans casque, le micro entendrait Alfred. Sinon, « Arrêter la voix » dans la pastille.",
+    liveNotRead: "Les réglages de la conversation à la voix n’ont pas pu être lus",
+    liveSilences: {
+      "600": "0,6 seconde",
+      "800": "0,8 seconde",
+      "900": "0,9 seconde",
+      "1200": "1,2 seconde",
+      "1600": "1,6 seconde",
+    },
+    liveIdles: {
+      "15": "15 secondes",
+      "30": "30 secondes",
+      "60": "1 minute",
+      "120": "2 minutes",
+      "0": "Jamais",
+    },
   },
   conversationDeleted: "La conversation de cette question a été supprimée : la réponse n’est envoyée nulle part.",
   conversationUnreadable: "La conversation de la pastille n’a pas pu être lue : rien n’a été envoyé.",

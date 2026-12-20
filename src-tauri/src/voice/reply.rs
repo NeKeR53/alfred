@@ -297,6 +297,16 @@ pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
     spoken.map(|_| true)
 }
 
+/// Dit la phrase de la conversation vocale continue (AP-12) : la voix active suffit, la conversation a été lancée pour
+/// être dite. `started` est prévenu quand la voix se fait entendre. Une coupure (interruption, « Arrêter la voix »)
+/// n’est pas une panne.
+pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<()> {
+    SPEAKING.store(true, Ordering::Relaxed);
+    let spoken = super::speak_with_start(state, phrase, Some(started)).await;
+    SPEAKING.store(false, Ordering::Relaxed);
+    spoken.map(|_| ())
+}
+
 /// Coupe la lecture tout de suite (Échap, nouvelle dictée, « Arrêter la voix »).
 pub async fn stop() {
     SPEAKING.store(false, Ordering::Relaxed);

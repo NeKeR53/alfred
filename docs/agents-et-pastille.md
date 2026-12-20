@@ -475,6 +475,78 @@ fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
 - Non vérifié : la vraie voix (Qwen3-TTS) et un vrai micro, la vraie application, Windows, un vrai harnais qui
   appelle `say`.
 
+### AP-12. Conversation vocale continue
+
+Demande (2026-12-20) : parler à Alfred comme à quelqu’un, sans tenir de touche. On lance la conversation, on parle,
+Alfred répond à voix haute, puis il réécoute, jusqu’à ce qu’on dise que c’est fini.
+
+Avant : une demande dite partait seulement pendant que le raccourci restait enfoncé. Après la réponse, il fallait
+appuyer de nouveau.
+
+- Lancement : double appui sur le raccourci de la pastille, ou « Parler en continu » dans le menu de l’icône.
+- Fin de phrase : un silence de 900 ms par défaut, détecté par le cœur. La phrase part sans touche à l’agent Alfred,
+  dans la conversation « Pastille ».
+- Alfred répond à voix haute, en disant seulement l’utile (AP-11), puis la pastille réécoute.
+- Couper Alfred en parlant : seulement quand la sortie est un casque (voir les limites).
+- Fin : « c’est bon », « merci Alfred », « that’s all », « thank you »… (fr, en, de, es, it, cinq mots au plus),
+  Échap, le raccourci, « Terminer » dans la pastille, ou 30 s sans parole.
+- L’état reste visible dans la pastille : écoute (niveaux du micro), réflexion (la phrase entendue), voix (la phrase
+  dite, avec « Arrêter la voix »). « Terminer » reste présent à chaque étape. La conversation est une activité du
+  registre (AP-10), « Conversation à la voix ».
+- Rien n’est enregistré hors de la conversation : le son reste en mémoire, le temps de la transcription.
+- Réglages › Arrière-plan, rubrique « Conversation à la voix » : fin d’une phrase (600 à 1 600 ms), arrêt sans parole
+  (15 s à 2 min, ou jamais), couper Alfred en parlant.
+
+Raison : la dictée maintenue convient à une demande. Un échange de plusieurs tours demande les mains libres, et
+chaque tour doit repartir seul.
+
+**Réalisé (2026-12-20).**
+
+- socle-ui 3.17.0 (D-694, `/design propose`) : état `speaking` de `FloatingPill` (barres d’accent, « Réponse à voix
+  haute »), et actions possibles pendant `listening` et `thinking`.
+- Fin de phrase : `src-tauri/src/voice/vad.rs`. Énergie par trames de 20 ms et bruit de fond appris (10 trames de
+  calibration). Trois trames au-dessus du seuil ouvrent une phrase. 300 ms sont gardées avant et 200 ms après. Une
+  phrase dure au moins 250 ms et au plus 30 s. Le silence de fin et le délai d’arrêt viennent des réglages.
+- Écoute continue : `VoiceEngine::open_stream` (`voice/engine.rs`) ouvre le micro sans couper la voix. Il coupe une
+  dictée en cours. `voice::stream_open` reprend la règle du propriétaire du micro de la dictée.
+- Boucle : `src-tauri/src/pill/live.rs`, `converse` (écoute, transcription, agent, voix, réécoute), testée en temps
+  virtuel par un faux `Io`. L’agent reçoit la phrase par `pill::live_request` : la route de la pastille, puis
+  `ask_agent` (extrait de `send`) avec la consigne de la demande vocale (AP-11). La voix passe par
+  `reply::say_live`, qui prévient au début de la voix.
+- Latence mesurée à chaque tour (`Latency` : transcription, réponse, début de la voix après la fin de la phrase),
+  écrite au journal et rendue par `pill.live.state`.
+- Raccourci (`pill/shortcut.rs`) : deux appuis en moins de 400 ms donnent `DoubleTap`. Pendant la conversation, un
+  appui la termine. Échap est pris en raccourci global pendant la conversation, puis rendu.
+- Sortie casque (`voice/output.rs`) : sous macOS, transport Bluetooth ou source « casque » (CoreAudio). Partout ailleurs,
+  le nom et le type donnés par cpal.
+- Menu de l’icône (`background.rs`) : « Parler en continu ». Activité `Owner::Live` : son arrêt termine la
+  conversation.
+- Coquille : phase `live` de la pastille (`src/features/pill/PillWindow.tsx`, `api.ts`, `store.ts`), commandes
+  `pill.live.start|stop|silence|state|settings|setSettings`. Réglages dans `BackgroundSettings.tsx`, avec la dernière
+  valeur connue et un encart en cas de panne. Textes dans les cinq langues (coquille et cœur).
+- Tests Rust (`pill::live`, `voice::vad`, `voice::output`, `voice::engine`, `pill::shortcut`) : tour complet avec la
+  latence (≈ 300, 1 500 et 1 750 ms dans le scénario), coupure au casque, pas d’auto-coupure sans casque, coupure
+  éteinte, arrêt après 30 s, 15 s ou jamais, arrêt à chaque étape, micro muet, agent en panne, transcription vide,
+  réponse sans voix, formules de fin, bornes des réglages, détection de la fin de phrase, double appui. Vitest :
+  pastille (étapes, « Arrêter la voix », « Terminer », Échap, cœur qui ne répond jamais, arrêt refusé), réglages
+  (lecture, écriture, panne, cœur muet).
+- Essai dans Chrome AI avec le faux cœur : écoute, réflexion, voix, réécoute, « Arrêter la voix », « Terminer », Échap,
+  cœur muet. Chaque étape s’affiche 5 à 15 ms après l’événement du cœur, processeur ralenti 4 fois compris. Avec les
+  délais simulés (transcription 300 ms, agent 1,2 s), la voix s’affiche 1 513 ms après la fin de la phrase, et
+  1 515 ms avec le processeur ralenti : la pastille ajoute moins de 15 ms.
+
+**Limites (AP-12).**
+
+- Pas d’annulation d’écho : cpal n’offre pas le traitement de la voix, et la voix sort par un autre chemin. Couper
+  Alfred en parlant ne marche donc qu’au casque. Une enceinte Bluetooth passe aussi pour un casque.
+- Échap est pris pour tout le système pendant la conversation.
+- Le menu de l’icône ne montre pas que la conversation est en cours.
+- La phrase est dite à la fin du tour de l’agent (AP-11). Le réglage « Lire les réponses aux demandes dictées » ne
+  s’applique pas : la conversation parle toujours, si la voix est active.
+- Pas de transcription en direct pendant l’écoute. L’aperçu et l’annulation de la dictée ne sont pas montrés.
+- Le premier appui d’un double appui ouvre un instant la dictée, puis la saisie.
+- Non vérifié : un vrai micro, un vrai écho, la vraie voix, la vraie application, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -482,6 +554,8 @@ fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
 3. AP-3, AP-4, AP-5 : questions, calque flouté, accord.
 4. AP-6 à AP-9 : agents.
 5. AP-10 : activités en arrière-plan dans la pastille.
+6. AP-11 : réponse vocale, seulement l’utile.
+7. AP-12 : conversation vocale continue.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
