@@ -30,6 +30,9 @@ const inlineCode = /`([^`\n]+)`/g;
  * espace. Un `~` est admis dans un dossier, comme dans les noms courts de Windows (`ALEXAN~1`). `extensions` est une alternative d’extensions pour une expression régulière, par exemple `pdf|docx`.
  */
 export function citedLocalPaths(content: string, extensions: string): string[] {
+  // Tout chemin retenu finit par l’une des extensions : sans aucune dans le texte, rien à chercher. Les expressions
+  // ci-dessous coûtent cher sur un long message, relu à chaque montage dans le relevé (D-699 de socle-ui).
+  if (!new RegExp(`\\.(?:${extensions})`, "i").test(content)) return [];
   const explicit = new RegExp(`\\.(?:${extensions})(?:#L\\d+(?:-L?\\d+)?|(?::\\d+){1,2})?$`, "i");
   const found: { index: number; reference: string }[] = [];
   const keep = (index: number, reference: string) => {
