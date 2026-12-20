@@ -518,14 +518,27 @@ export function ConversationList({
   });
   const listSection: DetailSection[] = [
     {
-      // Un seul arbre : la méta donne l’état, le résumé ce qui demande l’utilisateur, sinon ce qui travaille.
+      // Un seul arbre : la méta donne l’état, le point à gauche du titre ce qui demande l’utilisateur, sinon ce qui
+      // travaille (D-698).
       id: "agent-conversations",
       title: t.agent.conversations,
-      summary: attention.length
-        ? { label: t.agent.list.toHandle(attention.length), tone: "warning" }
+      ...(attention.length
+        ? {
+            indicator: {
+              tone: "warning" as const,
+              label: t.agent.list.toHandle(attention.length),
+              count: attention.length,
+            },
+          }
         : working.length
-          ? t.agent.tree.working(working.length)
-          : undefined,
+          ? {
+              indicator: {
+                tone: "running" as const,
+                label: t.agent.tree.working(working.length),
+                count: working.length,
+              },
+            }
+          : {}),
       content: (
         <TreeView
           aria-label={t.agent.conversations}
@@ -581,6 +594,7 @@ export function ConversationList({
         sections={conversations.length ? [...listSection, ...detailSections] : []}
         reorderable
         orderKey={orderKey}
+        sectionIndicators
         emptyMessage={t.agent.list.none}
       />
       {taskModal}

@@ -43,9 +43,10 @@ export function planSection(plan: readonly PlanStep[] | undefined): DetailSectio
   return {
     id: "conversation-plan",
     title: messages().agent.plan.title,
-    summary: {
+    // Point à gauche du titre (D-698) : plan fini, ou étapes encore à faire.
+    indicator: {
       label: messages().agent.plan.done(done, plan.length),
-      tone: done === plan.length ? "success" : "neutral",
+      tone: done === plan.length ? "success" : "running",
     },
     content: <PlanSteps steps={plan} />,
   };

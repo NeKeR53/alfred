@@ -140,7 +140,16 @@ export function tasksSection(
   return {
     id: "conversation-tasks",
     title: messages().agent.tasks.background,
-    summary: running.length ? { label: messages().agent.tasks.runningCount(running.length), tone: "info" } : undefined,
+    // Point à gauche du titre (D-698), avec le nombre de tâches en cours.
+    ...(running.length
+      ? {
+          indicator: {
+            tone: "running" as const,
+            label: messages().agent.tasks.runningCount(running.length),
+            count: running.length,
+          },
+        }
+      : {}),
     content: (
       <BackgroundTasks
         tasks={items}

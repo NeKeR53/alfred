@@ -1071,8 +1071,8 @@ vide est absente. Dans l’ordre :
    « Arrêter »). Suivent, quand la conversation ouverte en a, son **plan** et ses **tâches de fond** : ce qui tourne
    en ce moment (choix : ils gardent leurs sections d’avant, juste après « Maintenant »).
 3. **Déclencheurs** : les automatisations de la fiche (pour Alfred : les automatisations agentiques qu’aucune fiche
-   ne réclame), prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et dans
-   l’en-tête de la section ; le dépli donne le planning, le prochain passage et l’erreur.
+   ne réclame), prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et par le
+   point à gauche du titre de la section ; le dépli donne le planning, le prochain passage et l’erreur.
 4. **Missions et échanges** : missions reçues (délégation, `send_to_agent`), demandes de mission (AP-16) et
    questions, informations, réponses avec les autres agents, avec leur état ; texte au dépli. Pour Alfred : les
    missions qu’il a confiées, à qui, et les demandes reçues. 8 lignes au plus.
@@ -1090,6 +1090,29 @@ vide est absente. Dans l’ordre :
    était pris par une autre session), donc la ligne est absente pour ses tours.
 9. **Historique**, puis le repli **« Modifications et dossier »** (modifications, dossier de travail, non
    commitées) : en bas, replié par défaut sauf pour Builder (décision d’Alexandre). Replié, il ne lit pas Git.
+
+**État des sections : un point à gauche du titre (2026-12-20, socle-ui 4.1.0, D-698).** Demande d’Alexandre : plus
+de pastille ni de texte d’état à droite du titre d’une section. L’état d’une section est un petit point coloré à
+gauche de son titre (`indicator` du `Drawer`), centré sur la ligne du titre. Le `Drawer` garde la colonne du point
+devant chaque titre (`sectionIndicators`) : les titres sont alignés entre eux, le point tombe sur la colonne des
+libellés des lignes, et rien ne bouge quand un point apparaît ou disparaît. Le point dit, aux lecteurs d’écran, ce
+qu’il signale (description du bouton du titre) ; le nom de la section reste son titre. Un nombre discret suit le
+titre seulement quand il compte section repliée. Points posés :
+
+| Section | Point (ton) | Libellé lu | Nombre |
+|---|---|---|---|
+| Maintenant | questions en attente (attention), sinon activités en cours (en cours) | « 1 question en attente », « 2 activités en cours » | questions |
+| Plan | plan fini (succès), sinon étapes à faire (en cours) | « 2 sur 5 » | non |
+| Tâches en arrière-plan | tâches en cours (en cours) | « 2 en cours » | oui |
+| Déclencheurs | échec (danger), sinon passage en cours (en cours) | « Dernier passage en échec », « 2 déclencheurs en échec » | non |
+| Missions et échanges | demande à décider (attention), sinon échec (danger), sinon mission en cours (en cours) | « 1 demande à décider » | demandes |
+| Session | session neuve demandée (info), sinon remplie à 90 % (attention) | « Session neuve au prochain message », « Session presque pleine » | non |
+| Activité sur 7 jours | erreurs sur la période (attention) | « 2 erreurs sur la période » | non |
+
+Identité, Accès, Mémoire, Historique et le repli des modifications n’ont pas d’état : leur titre garde la colonne
+vide. Le compte de l’historique et celui des déclencheurs, qui étaient des pastilles, sont retirés : les lignes les
+donnent. Le panneau des conversations d’un module (`ConversationList`) suit la même règle : « à traiter » ou « au
+travail » en point à gauche, avec le nombre.
 
 **Panneau fermé par défaut.** Comme dans T3 Code, le panneau de l’agent est fermé au premier lancement ; le bouton
 d’affichage de la barre du haut l’ouvre, et l’ouverture choisie est gardée dans cette fenêtre
@@ -1126,6 +1149,12 @@ répétée, `roster.panel` absent du démarrage. Essai dans Chrome AI avec le fa
 de Builder et de la fiche Veille ; question « Voir » et activité « Arrêter » pour Veille ; déclencheur en échec avec
 son prochain passage ; carnet ouvert en lecture ; « Fiche » ouvre le formulaire de Veille ; service muet : sections du
 cœur en « Chargement… », les autres affichées ; service en panne : « Section non lue : … » dans ses deux sections.
+
+**Vérifié (point à gauche, D-698).** Vitest : point à gauche du titre, libellé lu en description, nom de section
+inchangé, colonne vide gardée sans état, aucune pastille dans la ligne d’un titre ; budgets de rendu inchangés
+(`RENDER_BUDGETS=write` ne baisse rien) ; stories du socle `IndicateurDeSection` et `SansIndicateur` (Chromium).
+Chrome AI, faux cœur, 1440 × 1000 : pour Veille et Alfred, tous les titres à x = 1065, points à x = 1052 (colonne des
+libellés des lignes), centre du point égal au centre de la ligne du titre (écart 0 px), clair et sombre.
 
 **Limites (AP-17).**
 

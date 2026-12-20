@@ -27,12 +27,16 @@ export const agentPanel = {
     see: "Voir",
     stop: "Arrêter",
     notStopped: "Activité non arrêtée",
+    questionsWaiting: (count: number) => `${count} ${plural(count, "question en attente", "questions en attente")}`,
+    activitiesRunning: (count: number) => `${count} ${plural(count, "activité en cours", "activités en cours")}`,
   },
   triggers: {
     title: "Déclencheurs",
     next: (when: string) => `Prochain passage ${when}`,
     last: (when: string) => `Dernier passage ${when}`,
     statuses: { ok: "Réussi", error: "Échec", running: "En cours", paused: "En pause", none: "Pas encore lancé" },
+    failedCount: (count: number) => (count > 1 ? `${count} déclencheurs en échec` : "Dernier passage en échec"),
+    runningCount: (count: number) => `${count} ${plural(count, "déclencheur en cours", "déclencheurs en cours")}`,
   },
   exchanges: {
     title: "Missions et échanges",
@@ -46,6 +50,9 @@ export const agentPanel = {
       information: (peer: string, out: boolean) => (out ? `Information à ${peer}` : `Information de ${peer}`),
       answer: (peer: string, out: boolean) => (out ? `Réponse à ${peer}` : `Réponse de ${peer}`),
     },
+    toDecide: (count: number) => `${count} ${plural(count, "demande à décider", "demandes à décider")}`,
+    failedCount: (count: number) => `${count} ${plural(count, "mission en échec", "missions en échec")}`,
+    runningCount: (count: number) => `${count} ${plural(count, "mission en cours", "missions en cours")}`,
     statuses: {
       running: "En cours",
       waiting: "En attente",
@@ -100,12 +107,14 @@ export const agentPanel = {
     freshReason: "Demandé par l’utilisateur",
     freshDone: "La prochaine demande part dans une session neuve",
     freshDoneDescription: "Le fil reste entier ; l’agent reçoit ses résumés et sa mémoire.",
+    nearlyFull: "Session presque pleine",
   },
   activity: {
     title: (days: number) => `Activité sur ${days} jours`,
     work: "Travail",
     turns: "Tours",
     errors: "Erreurs",
+    errorsCount: (count: number) => `${count} ${plural(count, "erreur", "erreurs")} sur la période`,
     tokens: "Jetons",
   },
   changes: {

@@ -29,12 +29,16 @@ export const agentPanel: typeof reference = {
     see: "View",
     stop: "Stop",
     notStopped: "Activity not stopped",
+    questionsWaiting: (count: number) => `${count} ${plural(count, "question waiting", "questions waiting")}`,
+    activitiesRunning: (count: number) => `${count} ${plural(count, "activity running", "activities running")}`,
   },
   triggers: {
     title: "Triggers",
     next: (when: string) => `Next run ${when}`,
     last: (when: string) => `Last run ${when}`,
     statuses: { ok: "Succeeded", error: "Failed", running: "Running", paused: "Paused", none: "Not run yet" },
+    failedCount: (count: number) => (count > 1 ? `${count} triggers failed` : "Last run failed"),
+    runningCount: (count: number) => `${count} ${plural(count, "trigger running", "triggers running")}`,
   },
   exchanges: {
     title: "Missions and exchanges",
@@ -48,6 +52,9 @@ export const agentPanel: typeof reference = {
       information: (peer: string, out: boolean) => (out ? `Information to ${peer}` : `Information from ${peer}`),
       answer: (peer: string, out: boolean) => (out ? `Answer to ${peer}` : `Answer from ${peer}`),
     },
+    toDecide: (count: number) => `${count} ${plural(count, "request to decide", "requests to decide")}`,
+    failedCount: (count: number) => `${count} ${plural(count, "mission failed", "missions failed")}`,
+    runningCount: (count: number) => `${count} ${plural(count, "mission running", "missions running")}`,
     statuses: {
       running: "Running",
       waiting: "Waiting",
@@ -102,12 +109,14 @@ export const agentPanel: typeof reference = {
     freshReason: "Asked by the user",
     freshDone: "The next request starts a new session",
     freshDoneDescription: "The thread stays whole; the agent gets its summaries and its memory.",
+    nearlyFull: "Session nearly full",
   },
   activity: {
     title: (days: number) => `Activity over ${days} days`,
     work: "Work",
     turns: "Turns",
     errors: "Errors",
+    errorsCount: (count: number) => `${count} ${plural(count, "error", "errors")} in the period`,
     tokens: "Tokens",
   },
   changes: {

@@ -309,7 +309,7 @@ function coreSection(
   data: AgentPanelData | undefined,
   storeError: string | undefined,
   part: "exchanges" | "notebook" | "activity",
-  build: () => Pick<DetailSection, "fields" | "content" | "summary" | "actions"> | undefined,
+  build: () => Pick<DetailSection, "fields" | "content" | "indicator" | "actions"> | undefined,
 ): DetailSection | undefined {
   const error = failed(data?.[part] as never) ?? (data ? undefined : storeError);
   if (error) return { ...base, content: <Failure reason={error} /> };
@@ -437,7 +437,18 @@ export function AgentDetails() {
         id: "agent-now",
         title: p.now.title,
         fields: nowFields,
-        ...(questions.length ? { summary: { label: String(questions.length), tone: "warning" as const } } : {}),
+        // L’état de la section : un point à gauche du titre (D-698), jamais une pastille à droite.
+        ...(questions.length
+          ? {
+              indicator: {
+                tone: "warning" as const,
+                label: p.now.questionsWaiting(questions.length),
+                count: questions.length,
+              },
+            }
+          : running.length
+            ? { indicator: { tone: "running" as const, label: p.now.activitiesRunning(running.length) } }
+            : {}),
       }
     : undefined;
   // Le plan et les tâches de fond de la conversation ouverte suivent « Maintenant » : ce qui tourne en ce moment.
@@ -446,6 +457,7 @@ export function AgentDetails() {
   // 3. Déclencheurs.
   const triggers = triggerItems.map((item) => fromSpace(item));
   const failedTriggers = triggers.filter((automation) => automation.lastStatus === "error").length;
+  const runningTriggers = triggers.filter((automation) => automation.running).length;
   const triggersSection: DetailSection | undefined =
     card.id === BUILDER_AGENT
       ? undefined
@@ -455,7 +467,11 @@ export function AgentDetails() {
           ? {
               id: "agent-triggers",
               title: p.triggers.title,
-              summary: failedTriggers ? { label: p.triggers.statuses.error, tone: "danger" } : String(triggers.length),
+              ...(failedTriggers
+                ? { indicator: { tone: "danger" as const, label: p.triggers.failedCount(failedTriggers) } }
+                : runningTriggers
+                  ? { indicator: { tone: "running" as const, label: p.triggers.runningCount(runningTriggers) } }
+                  : {}),
               fields: triggers.map((automation) => triggerField(p, automation)),
             }
           : undefined;
@@ -468,7 +484,18 @@ export function AgentDetails() {
     "exchanges",
     () => {
       const items = value(data?.exchanges)?.items ?? [];
-      return items.length ? { fields: items.map((line) => exchangeField(p, line)) } : undefined;
+      if (!items.length) return undefined;
+      const count = (status: string) =>
+        items.filter((line) => line.status && EXCHANGE_STATUS[line.status] === status).length;
+      const [toDecide, failedCount, runningCount] = [count("pending"), count("failed"), count("running")];
+      const indicator = toDecide
+        ? { tone: "warning" as const, label: p.exchanges.toDecide(toDecide), count: toDecide }
+        : failedCount
+          ? { tone: "danger" as const, label: p.exchanges.failedCount(failedCount) }
+          : runningCount
+            ? { tone: "running" as const, label: p.exchanges.runningCount(runningCount) }
+            : undefined;
+      return { fields: items.map((line) => exchangeField(p, line)), ...(indicator ? { indicator } : {}) };
     },
   );
 
@@ -496,6 +523,11 @@ export function AgentDetails() {
       ? {
           id: "agent-session",
           title: p.session.title,
+          ...(freshPending
+            ? { indicator: { tone: "info" as const, label: p.session.pending } }
+            : fill.ratio >= 0.9
+              ? { indicator: { tone: "warning" as const, label: p.session.nearlyFull } }
+              : {}),
           actions: [
             {
               id: "fresh",
@@ -551,6 +583,9 @@ export function AgentDetails() {
       const activity = value(data?.activity);
       if (!activity?.turns) return undefined;
       return {
+        ...(activity.errors
+          ? { indicator: { tone: "warning" as const, label: p.activity.errorsCount(activity.errors) } }
+          : {}),
         fields: [
           { id: "work", label: p.activity.work, value: activity.workMs, type: "duration", durationUnit: "ms" },
           { id: "turns", label: p.activity.turns, value: activity.turns, type: "number" },
@@ -570,7 +605,6 @@ export function AgentDetails() {
     ? {
         id: "agent-history",
         title: t.agent.thread.history,
-        summary: String(history.length),
         content: <HistoryTree history={history} known={headers} activeId={activeId} onOpen={open} />,
       }
     : undefined;
@@ -607,7 +641,8 @@ export function AgentDetails() {
 
   return (
     <>
-      <Drawer sections={sections} />
+      {/* Chaque titre garde la colonne du point : rien ne bouge quand un état apparaît ou disparaît (D-698). */}
+      <Drawer sections={sections} sectionIndicators />
       {taskModal}
       {notebookOpen ? (
         <Suspense fallback={null}>

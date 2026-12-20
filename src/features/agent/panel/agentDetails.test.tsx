@@ -195,12 +195,18 @@ function Page() {
 }
 
 const panel = () => screen.getByLabelText("Détail");
+/** Texte lu d’un titre : sans le point ni le nombre de l’indicateur (`aria-hidden`, D-698). */
+const visibleName = (element: HTMLElement) => {
+  const copy = element.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[aria-hidden='true'], [aria-hidden='']")) hidden.remove();
+  return copy.textContent?.trim() ?? "";
+};
 const regionNames = () =>
   within(panel())
     .getAllByRole("region")
     .map((region) => {
       const title = document.getElementById(region.getAttribute("aria-labelledby") ?? "");
-      return title?.querySelector("span")?.textContent ?? region.getAttribute("aria-label") ?? "";
+      return title ? visibleName(title) : (region.getAttribute("aria-label") ?? "");
     });
 const region = (name: string | RegExp) => within(panel()).findByRole("region", { name });
 /** Bouton qui replie une section : celui du titre, avec `aria-expanded`. */
@@ -293,6 +299,23 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(activity).toHaveTextContent("46");
     expect(activity).toHaveTextContent("Jetons");
     expect(await region("Historique")).toHaveTextContent("Factures de novembre");
+
+    // État des sections (D-698) : un point à gauche du titre, lu par les lecteurs d’écran ; rien à droite du titre.
+    const nowToggle = toggleOf(now);
+    expect(nowToggle).toHaveAccessibleName("Maintenant");
+    expect(nowToggle).toHaveAccessibleDescription("1 question en attente");
+    expect(nowToggle.firstElementChild).toHaveAttribute("data-section-indicator", "warning");
+    expect(within(nowToggle).getByText("1")).toHaveAttribute("aria-hidden", "true");
+    expect(toggleOf(triggers)).toHaveAccessibleDescription("Dernier passage en échec");
+    expect(toggleOf(triggers).firstElementChild).toHaveAttribute("data-section-indicator", "danger");
+    // Une section sans état garde la colonne vide : les titres restent alignés.
+    const accessToggle = toggleOf(await region("Accès"));
+    expect(accessToggle.firstElementChild).toHaveAttribute("data-section-indicator", "");
+    expect(accessToggle).not.toHaveAttribute("aria-describedby");
+    for (const section of within(panel()).getAllByRole("region")) {
+      const headerRow = toggleOf(section).closest("h3")?.parentElement as HTMLElement;
+      expect(headerRow.querySelector(".socle-badge")).toBeNull();
+    }
   });
 
   it("une section vide n’est pas montrée ; les jetons absents si le chiffre n’est pas fiable", async () => {
