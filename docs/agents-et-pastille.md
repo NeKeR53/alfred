@@ -287,12 +287,84 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 - Supprimer une fiche garde son carnet ; ses conversations reviennent à Alfred.
 - Non vérifié : la vraie application, Windows, un vrai harnais (charte reçue, outils filtrés, rapports).
 
+### AP-10. Activités en arrière-plan dans la pastille
+
+Demande (2026-12-20) : « Quand je le lance à faire quelque chose en arrière-plan, genre écouter une conversation,
+j’aimerais le voir dans la pastille. […] Il crée à la volée des états en fonction de ce qu’il fait. Et on peut avoir
+X états. »
+
+- Une **activité** : un libellé court créé à la volée (40 caractères au plus, refusé au-delà, jamais coupé), un genre
+  qui choisit le signe (écoute, lecture, écriture, recherche, attente, travail), une précision et un avancement
+  facultatifs, un propriétaire, une heure de début, et « Arrêter » / « Ouvrir ».
+- Trois sources : l’agent (outils `activity_start`, `activity_update`, `activity_end`, 8 au plus par agent), le cœur
+  (réunion enregistrée, tâches déléguées, automatisation agentique), pas les modules.
+- Pas d’activité fantôme : elle se ferme quand son propriétaire finit. « Arrêter » arrête vraiment, ou dit pourquoi
+  c’est impossible ; l’activité reste alors.
+- Pastille compacte en bas de l’écran tant qu’une activité tourne : la principale (l’écoute d’abord, puis la plus
+  récente), son signe (le flux du son pour l’écoute) et « +n ». Un clic la déplie en liste. Une question, la dictée ou
+  une réponse passent devant ; l’activité revient ensuite.
+- Réglage dans Réglages › Arrière-plan › Pastille : ne pas montrer les activités. Le menu de l’icône les liste aussi.
+
+Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêter.
+
+**Réalisé (2026-12-20).**
+
+- socle-ui 3.14.0 (D-690, D-691) : état `activity` de `FloatingPill` (signe par genre, libellé, « 42 % », « +n »,
+  `onExpand`) et `FloatingActivityList` (une rangée par activité : signe, libellé, précision et durée, barre
+  d’avancement, 2 actions ; défile au-delà de 360 px ; Échap replie). 3.15.1 : colonne du signe à 40 px, le flux du
+  son ne déborde plus sur le libellé.
+- Registre : `src-tauri/src/pill/activities.rs`, en mémoire (rien ne survit à un redémarrage, rien n’y tourne plus).
+  32 activités au plus en tout. Commande `pill.activities.state`, événement `pill:activities` ; les niveaux du son
+  arrivent à part (`pill:levels`, 10 par seconde), seulement pour l’activité principale.
+- Outils d’agent (groupe `pastille` de l’aide courte, avec `ask_user`) : `lasts` = `turn` (fermée à la fin du tour)
+  ou `conversation` (fermée à la fin de la session de la conversation, au plus tard après `minutes`, 30 par défaut,
+  480 au plus). Un agent ne touche que ses activités. Une tâche déléguée n’en crée pas : la coordinatrice montre ses
+  tâches.
+- Sources du cœur :
+  - Réunion : « J’écoute la réunion », son titre en précision (s’il tient en 70 caractères), avec le flux du son (le
+    plus fort du micro et du son du système), de `meetings.record.start` à la fin de l’enregistrement. « Arrêter »
+    arrête l’enregistrement ; « Ouvrir » mène à la page qui l’a lancé (pas de « Ouvrir » sans page).
+  - Tâches déléguées : une activité par coordinatrice, « n sur m finies », recalculée par une requête groupée à chaque
+    changement ; fermée quand plus rien ne travaille. « Arrêter » fait comme l’arrêt de la coordinatrice.
+  - Automatisation agentique : son nom (s’il tient en 40 caractères), le temps du passage ; fermée même si le passage
+    échoue (garde Rust).
+- Fin d’un tour et arrêt : la coquille tient les tours. Le cœur lui demande d’attendre la fin du tour
+  (`pill:turnWatch`) et d’arrêter (`pill:stop`, 10 s au plus) ; la fenêtre qui fait tourner la conversation répond
+  (`src/features/pill/agentBridge.ts`). Une ronde de 30 s ferme les activités d’une session fermée et celles qui ont
+  passé leur durée.
+- Pastille : `src/features/pill/ActivityPill.tsx`, magasin à part (`src/features/pill/activities.ts`). Seule la
+  pastille compacte lit les niveaux : ni la fenêtre ni la liste ne se redessinent à chaque niveau (test). La fenêtre
+  de la pastille s’ouvre tant qu’une activité se montre, sans prendre le focus. Échap replie la liste, puis cache les
+  activités jusqu’à la prochaine nouvelle. Un arrêt refusé se dit dans la pastille (« Cette activité n’a pas pu être
+  arrêtée d’ici : … »).
+- Réglage `pill.showActivities` (allumé par défaut), interrupteur « Montrer ce qu’Alfred fait en arrière-plan ».
+  Menu de l’icône : « En cours », puis une ligne par activité ; un clic l’ouvre.
+- Tests : 9 tests Rust (création et ordre, libellé refusé, plafond de 8, fermeture avec le propriétaire, activités
+  d’un autre agent, Échap, réunion et son arrêt impossible, sources réunion et délégation, tâches déléguées avec leur
+  avancement). Vitest : pastille compacte, liste avec Arrêter et Ouvrir, arrêt refusé, question et dictée devant,
+  réglage éteint, service muet et lecture en panne, niveaux sans rendu de la fenêtre ; réglage allumé, éteint,
+  illisible, service muet. Essai dans le navigateur avec le faux cœur : écoute animée et deux autres activités, liste,
+  arrêt refusé, Ouvrir, Arrêter, question devant, Échap ; processeur ralenti 4 fois, flux du son : aucune tâche de
+  plus de 50 ms.
+
+**Limites (AP-10).**
+
+- Les modules n’ont pas d’activité : une page n’a pas de fin sûre (fermée, rechargée, cachée), l’activité resterait
+  fantôme. Aucune entrée au catalogue des fonctionnalités.
+- macOS : comme pour AP-2, un clic dans la pastille active Alfred. Échap ne marche que si la pastille a le focus.
+- La transcription faite après l’enregistrement d’une réunion n’est pas montrée.
+- L’arrêt d’un tour passe par la coquille : sans fenêtre d’Alfred ouverte, il est refusé avec la raison.
+- Les délégués arrêtés par la pastille ne s’interrompent que dans la fenêtre qui les fait tourner, comme l’arrêt de
+  la coordinatrice dans la page Agent.
+- Non vérifié : la vraie application, Windows, un vrai harnais qui appelle les outils, une vraie réunion.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
 2. AP-2 : raccourci et pastille.
 3. AP-3, AP-4, AP-5 : questions, calque flouté, accord.
 4. AP-6 à AP-9 : agents.
+5. AP-10 : activités en arrière-plan dans la pastille.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
