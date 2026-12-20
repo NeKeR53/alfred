@@ -617,8 +617,9 @@ mod tests {
                 Ok(()) => println!("| ACE sur le programme d’OpenCode ({}) | OK |", package.display()),
                 Err(error) => println!("| ACE sur le programme d’OpenCode | ÉCHEC ({error}) |"),
             }
-            let mut opencode_env = env.clone();
-            for (variable, sub) in [("XDG_DATA_HOME", "d"), ("XDG_CONFIG_HOME", "c"), ("XDG_STATE_HOME", "s"), ("XDG_CACHE_HOME", "k"), ("USERPROFILE", "u"), ("HOME", "u"), ("TEMP", "t"), ("TMP", "t")] {
+            let moved = [("XDG_DATA_HOME", "d"), ("XDG_CONFIG_HOME", "c"), ("XDG_STATE_HOME", "s"), ("XDG_CACHE_HOME", "k"), ("USERPROFILE", "u"), ("HOME", "u"), ("TEMP", "t"), ("TMP", "t")];
+            let mut opencode_env: Vec<(String, String)> = env.iter().filter(|(name, _)| !moved.iter().any(|(variable, _)| variable.eq_ignore_ascii_case(name))).cloned().collect();
+            for (variable, sub) in moved {
                 let folder = data.join(sub);
                 std::fs::create_dir_all(&folder).unwrap();
                 opencode_env.push((variable.into(), folder.to_string_lossy().to_string()));

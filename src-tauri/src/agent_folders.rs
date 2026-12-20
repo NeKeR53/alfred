@@ -121,7 +121,8 @@ fn network_drive(path: &Path) -> bool {
     let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY : chaîne terminée par un zéro, lue seulement.
     let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
-    kind == windows_sys::Win32::Storage::FileSystem::DRIVE_REMOTE
+    // DRIVE_REMOTE (4) : windows-sys ne l’exporte pas dans `Storage::FileSystem`.
+    kind == 4
 }
 
 #[cfg(not(windows))]
