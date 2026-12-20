@@ -45,7 +45,7 @@ export const roster = {
     skillsRule:
       "Solo questi skill sono permessi: l’harness rifiuta gli altri skill dello spazio, i tuoi skill personali e quelli dei plugin. Una modifica vale dalla sua prossima sessione.",
     skillsLimitOpencode:
-      "OpenCode non ha una sandbox: i suoi strumenti per i file rifiutano gli altri skill, ma un comando può ancora leggerli. Claude Code e Codex li rifiutano anche ai comandi.",
+      "OpenCode gira in una sandbox del sistema: legge e scrive solo le cartelle concesse, comandi compresi. Su Linux serve bubblewrap. Su Windows i suoi comandi passano da PowerShell, e non gli si può concedere un’unità di rete né la cartella di un altro account.",
     skillsLimitCodex:
       "Su Windows, Codex rifiuta gli altri skill ai comandi solo con «Scrivere nella sua cartella di lavoro». Senza questa opzione, lo fermano solo le istruzioni.",
     capabilities: "Capacità di Alfred",

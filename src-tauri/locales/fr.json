@@ -337,6 +337,7 @@
   "Ce dossier n’est pas un dépôt Git.",
   "Ce dossier n’est pas un skill : il n’a pas de fichier SKILL.md (avec un en-tête name et description).",
   "Ce dossier n’est pas un skill connu d’Alfred.",
+  "Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason}).",
   "Ce fichier contient les données du module « {source} », pas de « {module} ».",
   "Ce fichier dépasse 20 Mo.",
   "Ce fichier est trop gros pour être un thème (256 Ko au plus).",
@@ -607,6 +608,7 @@
   "erreur du système ({cause})",
   "erreur inconnue",
   "Erreur SQL : {text}",
+  "erreur Windows {other}",
   "Erreurs du noyau Python indisponibles.",
   "error",
   "Étape {n} ({0}) : {1}",
@@ -728,6 +730,7 @@
   "Indiquez le nom du modèle du service (par exemple « whisper-1 »).",
   "Indiquez le nom du modèle du service.",
   "Installation d’APM impossible : {0}",
+  "introuvable",
   "introuvable sur le disque",
   "J’ai besoin de lire {shown}. J’y accède ?",
   "J’ai besoin de lire et d’écrire dans {shown}. J’y accède ?",
@@ -1262,6 +1265,7 @@
   "le vrai micro s’est arrêté : {error}",
   "Le webhook « {hook} » n’est pas déclaré dans son module.",
   "Le webhook « {hook} » n’est pas déclaré.",
+  "lecteur réseau : un agent limité n’y accède pas",
   "Lecture d’état indisponible.",
   "Lecture de {0} impossible : {error}",
   "lecture des données du module « {base} »",
@@ -1669,7 +1673,10 @@
   "Voix non séparées : {0}",
   "Vos commits locaux entrent en conflit avec ceux de la branche distante : rien n’a été changé. Résolvez le conflit dans votre éditeur.",
   "vos réunions",
+  "vous ne pouvez pas changer ses autorisations : il appartient à un autre compte",
   "Vue inconnue : « {reference} ». `alfred view list` donne les vues.",
   "wav manquant",
-  "Webhook désigné par « module/identifiant » attendu : « {hook} »."
+  "Webhook désigné par « module/identifiant » attendu : « {hook} ».",
+  "Windows refuse d’ouvrir le bureau à l’agent ({error}).",
+  "Windows refuse de lancer le processus (erreur {error})."
 ]

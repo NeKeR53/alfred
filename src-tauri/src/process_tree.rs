@@ -284,6 +284,13 @@ impl OwnedProcess {
     }
 }
 
+/// Processus lancé sans `Command` (conteneur Windows des agents, `CreateProcessW`) : suivi et arrêté comme les autres.
+#[cfg(windows)]
+pub(crate) fn adopt(pid: u32) -> OwnedProcess {
+    track(pid);
+    OwnedProcess { pid }
+}
+
 /// Lance `command` en gardant de quoi arrêter tout son arbre.
 pub(crate) fn spawn(command: &mut std::process::Command) -> std::io::Result<(std::process::Child, OwnedProcess)> {
     // Sous Windows, un programme en mode console (script, interpréteur, outil du poste) ouvrirait sa propre

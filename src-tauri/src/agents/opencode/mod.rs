@@ -604,9 +604,24 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
-        let programs = launch.program.parent().map(enclosure::real).into_iter().collect();
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut programs: Vec<PathBuf> = launch.program.parent().map(enclosure::real).into_iter().collect();
+        // Windows : la CLI `alfred` (l’exécutable d’Alfred et son script) tourne aussi sous le jeton de l’agent.
+        #[cfg(windows)]
+        programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(crate::agent_cli::install(&launch.state).ok()));
         let runtime = Runtime { writable, programs, temp: enclosure::real(server_dir).join("tmp").join(&key) };
-        Ok(enclosure::sandbox(&enclosure, &runtime)?.map(|sandbox| Enclosed { key, sandbox, runtime }))
+        let sandbox = enclosure::sandbox(&enclosure, &runtime)?;
+        // Windows : les accès du SID de l’agent, posés avant le serveur ; un dossier qui ne peut pas être accordé arrête
+        // l’ouverture et le dit.
+        #[cfg(windows)]
+        if let Some(enclosure::Sandbox::Restricted { agent }) = &sandbox {
+            for dir in runtime.writable.iter().chain([&runtime.temp]) {
+                std::fs::create_dir_all(dir)?;
+            }
+            let noted = server_dir.join("enclos").join(format!("{}.json", enclosure::agent_sid(agent)));
+            enclosure_windows::prepare(&noted, agent, &enclosure.acl_plan(&runtime)).map_err(AppError::new)?;
+        }
+        Ok(sandbox.map(|sandbox| Enclosed { key, sandbox, runtime }))
     })
 }
 

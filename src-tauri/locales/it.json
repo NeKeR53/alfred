@@ -1671,5 +1671,12 @@
   "Plafond atteint : {LATERAL_LIMIT} messages entre ces deux agents en 10 minutes, demandes de mission comprises. Termine ton tour sans relancer.": "Limite raggiunto: {LATERAL_LIMIT} messaggi tra questi due agenti in 10 minuti, richieste di missione comprese. Termina il tuo turno senza ripartire.",
   "Seul Alfred décide des demandes de mission.": "Solo Alfred decide sulle richieste di missione.",
   "Un agent ne se demande pas de mission à lui-même : fais ce travail.": "Un agente non chiede una missione a sé stesso: fai questo lavoro.",
-  "Une tâche déléguée ne demande pas de dossier à l’utilisateur : rends `needs_information` avec le dossier voulu.": "Un compito delegato non chiede cartelle all’utente: restituisci `needs_information` con la cartella voluta."
+  "Une tâche déléguée ne demande pas de dossier à l’utilisateur : rends `needs_information` avec le dossier voulu.": "Un compito delegato non chiede cartelle all’utente: restituisci `needs_information` con la cartella voluta.",
+  "Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason}).": "Questa cartella non può essere concessa a un agente limitato: {path} ({reason}).",
+  "erreur Windows {other}": "errore di Windows {other}",
+  "introuvable": "non trovata",
+  "lecteur réseau : un agent limité n’y accède pas": "unità di rete: un agente limitato non può accedervi",
+  "vous ne pouvez pas changer ses autorisations : il appartient à un autre compte": "non puoi modificarne le autorizzazioni: appartiene a un altro account",
+  "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows rifiuta di aprire il desktop all’agente ({error}).",
+  "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error})."
 }

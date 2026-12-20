@@ -1671,5 +1671,12 @@
   "Plafond atteint : {LATERAL_LIMIT} messages entre ces deux agents en 10 minutes, demandes de mission comprises. Termine ton tour sans relancer.": "Limit reached: {LATERAL_LIMIT} messages between these two agents in 10 minutes, mission requests included. End your turn without starting again.",
   "Seul Alfred décide des demandes de mission.": "Only Alfred decides on mission requests.",
   "Un agent ne se demande pas de mission à lui-même : fais ce travail.": "An agent does not request a mission for itself: do this work.",
-  "Une tâche déléguée ne demande pas de dossier à l’utilisateur : rends `needs_information` avec le dossier voulu.": "A delegated task does not ask the user for a folder: return `needs_information` with the folder you need."
+  "Une tâche déléguée ne demande pas de dossier à l’utilisateur : rends `needs_information` avec le dossier voulu.": "A delegated task does not ask the user for a folder: return `needs_information` with the folder you need.",
+  "Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason}).": "This folder cannot be granted to a restricted agent: {path} ({reason}).",
+  "erreur Windows {other}": "Windows error {other}",
+  "introuvable": "not found",
+  "lecteur réseau : un agent limité n’y accède pas": "network drive: a restricted agent cannot reach it",
+  "vous ne pouvez pas changer ses autorisations : il appartient à un autre compte": "you cannot change its permissions: it belongs to another account",
+  "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows refuses to open the desktop to the agent ({error}).",
+  "Windows refuse de lancer le processus (erreur {error}).": "Windows refuses to start the process (error {error})."
 }

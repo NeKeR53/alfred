@@ -150,38 +150,52 @@ impl Enclosure {
         args
     }
 
-    /// ACE à poser pour le SID de l’agent (Windows) : refus explicite sur les dossiers refusés, modification sur les
-    /// dossiers d’écriture, lecture et exécution sur les dossiers en lecture seule et les programmes. Tout le reste du
-    /// profil de l’utilisateur reste fermé : le jeton restreint n’y passe que par ces ACE.
+    /// Accès à poser pour le conteneur de l’agent (Windows) : refus sur les dossiers refusés, modification sur les
+    /// dossiers d’écriture, lecture et exécution sur les dossiers en lecture seule et les programmes, et les seuls
+    /// attributs des dossiers au-dessus (OpenCode résout ses chemins dossier par dossier). Tout le reste du profil de
+    /// l’utilisateur reste fermé : le conteneur n’y passe que par ces accès.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn acl_plan(&self, runtime: &Runtime) -> Vec<(PathBuf, Access)> {
-        let mut plan: Vec<(PathBuf, Access)> = Vec::new();
-        let mut add = |path: &PathBuf, access: Access| {
+        fn add(plan: &mut Vec<(PathBuf, Access)>, path: &Path, access: Access) {
             if !plan.iter().any(|(known, _)| known == path) {
-                plan.push((path.clone(), access));
+                plan.push((path.to_path_buf(), access));
             }
-        };
+        }
+        let mut plan: Vec<(PathBuf, Access)> = Vec::new();
         // Le refus d’abord : un dossier refusé sous un dossier accordé garde son refus.
         for dir in &self.denied {
-            add(dir, Access::Deny);
+            add(&mut plan, dir, Access::Deny);
         }
         for dir in self.writable(runtime) {
-            add(&dir, Access::Modify);
+            add(&mut plan, &dir, Access::Modify);
         }
         for dir in self.read_only().chain(runtime.programs.iter()) {
-            add(dir, Access::ReadExecute);
+            add(&mut plan, dir, Access::ReadExecute);
+        }
+        let reached: Vec<PathBuf> = plan.iter().filter(|(_, access)| *access != Access::Deny).map(|(path, _)| path.clone()).collect();
+        for path in &reached {
+            // Sous un dossier accordé, l’héritage donne déjà plus.
+            let open = |above: &Path| reached.iter().any(|granted| above.starts_with(granted));
+            for above in path.ancestors().skip(1).filter(|above| above.parent().is_some() && !open(above)) {
+                add(&mut plan, above, Access::Traverse);
+            }
         }
         plan
     }
 }
 
-/// Accès donné au SID de l’agent sur un dossier, hérité par son contenu.
+/// Accès donné au conteneur de l’agent sur un dossier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum Access {
+    /// Lecture et exécution, héritées par le contenu.
     ReadExecute,
+    /// Modification, héritée par le contenu.
     Modify,
+    /// Refus du dossier et de son contenu.
     Deny,
+    /// Les attributs du seul dossier (ni sa liste, ni son contenu) : un dossier au-dessus d’un dossier accordé.
+    Traverse,
 }
 
 /// Chaîne SBPL : guillemets et barres obliques inverses échappés.
@@ -189,8 +203,8 @@ fn sbpl_string(path: &Path) -> String {
     format!("\"{}\"", path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Identifiant de sécurité propre à un agent (Windows) : autorité 9 (gestionnaires de ressources), quatre
-/// sous-autorités tirées de son identifiant. Stable : une ACE posée hier vaut pour la session d’aujourd’hui.
+/// Identifiant de sécurité propre à un agent (Windows, jeton restreint) : autorité 9 (gestionnaires de ressources),
+/// quatre sous-autorités tirées de son identifiant. Stable : une ACE posée hier vaut pour la session d’aujourd’hui.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn agent_sid(agent: &str) -> String {
     use sha2::Digest;
@@ -257,31 +271,37 @@ pub fn denied_rules(denied: &[PathBuf], cwd: &Path) -> Vec<Value> {
 pub enum Sandbox {
     /// Le serveur est lancé par ce programme, avec ces arguments avant le sien (Seatbelt, bubblewrap).
     Wrapped { program: PathBuf, args: Vec<String> },
+    /// Windows : le serveur tourne avec le jeton restreint de l’agent `agent` (`enclosure_windows.rs`).
+    #[cfg(windows)]
+    Restricted { agent: String },
 }
 
-/// Bac à sable de ce système pour la clôture, ou l’erreur qui dit pourquoi il manque. `None` sous Windows tant que
-/// l’AppContainer n’y est pas branché (`enclosure_windows.rs`) : les règles d’OpenCode bornent ses outils, pas ses
-/// commandes, et la fiche le dit.
+/// Bac à sable de ce système pour la clôture, ou l’erreur qui dit pourquoi il manque.
 pub fn sandbox(enclosure: &Enclosure, runtime: &Runtime) -> AppResult<Option<Sandbox>> {
-    if cfg!(target_os = "macos") {
-        return Ok(Some(Sandbox::Wrapped {
-            program: PathBuf::from("/usr/bin/sandbox-exec"),
-            args: vec!["-p".into(), enclosure.seatbelt_profile(runtime)],
-        }));
+    #[cfg(windows)]
+    {
+        let _ = runtime;
+        Ok(Some(Sandbox::Restricted { agent: enclosure.agent.clone() }))
     }
-    if cfg!(windows) {
-        return Ok(None);
+    #[cfg(not(windows))]
+    {
+        if cfg!(target_os = "macos") {
+            return Ok(Some(Sandbox::Wrapped {
+                program: PathBuf::from("/usr/bin/sandbox-exec"),
+                args: vec!["-p".into(), enclosure.seatbelt_profile(runtime)],
+            }));
+        }
+        if cfg!(target_os = "linux") {
+            let bwrap = crate::agents::resolve_program("bwrap").ok_or_else(|| {
+                AppError::new(
+                    "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou \
+                     choisissez Claude Code ou Codex pour cet agent.",
+                )
+            })?;
+            return Ok(Some(Sandbox::Wrapped { program: bwrap, args: enclosure.bwrap_args(runtime) }));
+        }
+        Err(AppError::new("OpenCode ne peut pas être clos sur ce système. Choisissez Claude Code ou Codex pour cet agent."))
     }
-    if cfg!(target_os = "linux") {
-        let bwrap = crate::agents::resolve_program("bwrap").ok_or_else(|| {
-            AppError::new(
-                "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou \
-                 choisissez Claude Code ou Codex pour cet agent.",
-            )
-        })?;
-        return Ok(Some(Sandbox::Wrapped { program: bwrap, args: enclosure.bwrap_args(runtime) }));
-    }
-    Err(AppError::new("OpenCode ne peut pas être clos sur ce système. Choisissez Claude Code ou Codex pour cet agent."))
 }
 
 #[cfg(test)]
@@ -380,6 +400,12 @@ mod tests {
         assert_eq!(access("/data/opencode/tmp/x"), Some(Access::Modify));
         assert_eq!(access("/espace/skills/meteo"), Some(Access::ReadExecute));
         assert_eq!(access("/opt/opencode"), Some(Access::ReadExecute));
+        // Au-dessus : les attributs seulement ; un dossier accordé garde son accès ; jamais la racine.
+        assert_eq!(access("/Users/a"), Some(Access::Traverse));
+        assert_eq!(access("/opt"), Some(Access::Traverse));
+        assert_eq!(access("/espace/skills"), None);
+        assert_eq!(access("/"), None);
+        assert!(!plan.iter().any(|(path, access)| *access == Access::Traverse && path.starts_with("/espace/skills/secret")));
         assert_eq!(agent_sid("veille"), agent_sid("veille"));
         assert_ne!(agent_sid("veille"), agent_sid("autre"));
         assert!(agent_sid("veille").starts_with("S-1-9-1446-") && agent_sid("veille").split('-').count() == 8);
@@ -409,7 +435,8 @@ mod tests {
                 assert_eq!(program, Path::new("/usr/bin/sandbox-exec"));
                 assert_eq!(args, ["-p".to_string(), enclosure.seatbelt_profile(&runtime)]);
             }
-            Ok(None) if cfg!(windows) => {}
+            #[cfg(windows)]
+            Ok(Some(Sandbox::Restricted { agent })) => assert_eq!(agent, "veille"),
             Ok(Some(Sandbox::Wrapped { args, .. })) if cfg!(target_os = "linux") => assert_eq!(args[0], "--die-with-parent"),
             Err(error) if cfg!(target_os = "linux") => assert!(error.message.contains("bubblewrap")),
             other => panic!("bac à sable inattendu : {other:?}"),

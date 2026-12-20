@@ -45,7 +45,7 @@ export const roster = {
     skillsRule:
       "Seuls ces skills lui sont permis : le harnais refuse les autres skills de l’espace, vos skills personnels et ceux des plugins. Un changement vaut dès sa prochaine session.",
     skillsLimitOpencode:
-      "OpenCode n’a pas de bac à sable : ses outils de fichiers refusent les autres skills, mais une commande peut encore les lire. Claude Code et Codex les refusent aussi aux commandes.",
+      "OpenCode tourne dans un bac à sable du système : il ne lit et n’écrit que les dossiers accordés, commandes comprises. Sous Linux, il faut bubblewrap. Sous Windows, ses commandes passent par PowerShell, et un lecteur réseau ou le dossier d’un autre compte ne peut pas lui être accordé.",
     skillsLimitCodex:
       "Sous Windows, Codex ne refuse les autres skills aux commandes qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes l’en empêchent.",
     capabilities: "Capacités d’Alfred",

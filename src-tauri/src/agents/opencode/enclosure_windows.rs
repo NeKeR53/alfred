@@ -1,19 +1,25 @@
-//! Windows : bac à sable d’un agent à fiche par AppContainer, sans droits d’administrateur ni fenêtre UAC.
+//! Windows : bac à sable d’un agent à fiche par jeton restreint, sans droits d’administrateur ni fenêtre UAC.
 //!
-//! - Un profil AppContainer par agent (`CreateAppContainerProfile`, par utilisateur, sans élévation). Le conteneur ne
-//!   lit rien du profil de l’utilisateur par défaut : il passe seulement par les ACE qu’Alfred pose pour son SID
+//! - Le serveur OpenCode de l’agent, et tout ce qu’il lance, tourne avec un jeton restreint (`restricted_token`) : celui
+//!   de l’utilisateur, sans le groupe Administrateurs ni privilège, restreint au SID propre à l’agent
+//!   (`enclosure::agent_sid`), aux groupes Utilisateurs et Tout le monde et à RESTRICTED. Windows vérifie chaque accès
+//!   deux fois : pour l’utilisateur, puis pour ces SID. Le système et les programmes se lisent ; le profil de
+//!   l’utilisateur et ses autres processus, Alfred compris, seulement par les ACE qu’Alfred pose pour le SID de l’agent
 //!   (`Enclosure::acl_plan`) : modification sur le dossier de travail et les dossiers d’écriture, lecture et exécution
-//!   sur les dossiers en lecture seule et le programme d’OpenCode, refus explicite sur les dossiers refusés (utile sous
-//!   un dossier accordé). Les commandes du shell et leurs enfants restent dans le conteneur.
+//!   sur les dossiers en lecture seule et les programmes, attributs seuls sur les dossiers au-dessus.
+//! - Un dossier refusé sous un dossier accordé perd l’héritage (`deny`) : sa liste d’accès, sans le SID de l’agent, est
+//!   protégée ; l’originale est rendue au retrait. Une ACE de refus ne suffirait pas sous un AppContainer, et une
+//!   étiquette d’intégrité « pas de lecture » ne vaut pas pour les fichiers (essais de la CI).
 //! - Poser une ACE demande le droit de changer les autorisations du dossier (WRITE_DAC), que l’utilisateur a sur ce qu’il
-//!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ou un lecteur réseau (le conteneur n’y
-//!   accède pas sans capacité d’entreprise) ne peut pas être accordé : la session ne s’ouvre pas et le dit. Jamais
-//!   d’élévation, jamais de repli silencieux sans clôture.
-//! - Les ACE posées sont notées par agent (`<données>/opencode/enclos/<profil>.json`) : un dossier retiré perd la sienne à
-//!   la session suivante ; `forget` retire tout et supprime le profil.
-//! - Capacité réseau : `internetClient` (fournisseur du modèle). L’AppContainer coupe la boucle locale (127.0.0.1) dans
-//!   les deux sens, sauf exemption qui demande l’administrateur : c’est mesuré par l’essai de la CI
-//!   (`a_standard_user_runs_a_process_in_an_app_container`).
+//!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ou un lecteur réseau ne peut pas être
+//!   accordé : la session ne s’ouvre pas et le dit. Jamais d’élévation, jamais de repli silencieux sans clôture.
+//! - Les ACE posées sont notées par agent (`<dossier du serveur>/enclos/<SID de l’agent>.json`, listes d’origine des
+//!   dossiers refusés dans `<SID>.refus.json`) : un dossier retiré perd la sienne à la session suivante.
+//! - Réseau ouvert, boucle locale comprise : le serveur joint le modèle, Alfred joint le serveur, la CLI `alfred` le
+//!   cœur. Git Bash (msys) ne démarre pas sous ce jeton : les commandes passent par PowerShell (`SHELL`).
+//! - Pourquoi pas un AppContainer : Windows y refuse la résolution des chemins (`GetFinalPathNameByHandle`, donc le
+//!   `realpath` de Bun et d’OpenCode), PowerShell n’y charge pas ses modules, cmd n’y lance pas d’enfant, Git Bash n’y
+//!   démarre pas, et la boucle locale y est coupée. L’essai de la CI le mesure encore (`inside_a_standard_user`).
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -23,15 +29,17 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 use windows_sys::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
     ConvertStringSidToSidW, GetExplicitEntriesFromAclW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
     DENY_ACCESS, EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
     TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
+#[cfg(test)]
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, FreeSid, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    EqualSid, FreeSid, GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
     SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -45,6 +53,7 @@ use windows_sys::Win32::System::Threading::{
 
 use super::enclosure::Access;
 
+#[cfg(test)]
 const ERROR_ALREADY_EXISTS_HRESULT: i32 = 0x8007_00B7_u32 as i32;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const DRIVE_REMOTE: u32 = 4;
@@ -54,7 +63,14 @@ const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
 const FILE_GENERIC_EXECUTE: u32 = 0x0012_00A0;
 const DELETE: u32 = 0x0001_0000;
 const FILE_DELETE_CHILD: u32 = 0x40;
-/// Capacité `internetClient` : le serveur joint le fournisseur du modèle.
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+const FILE_TRAVERSE: u32 = 0x20;
+const SYNCHRONIZE: u32 = 0x0010_0000;
+/// `PROTECTED_DACL_SECURITY_INFORMATION`, `UNPROTECTED_DACL_SECURITY_INFORMATION`.
+const PROTECTED_DACL: u32 = 0x8000_0000;
+const UNPROTECTED_DACL: u32 = 0x2000_0000;
+/// Capacité `internetClient` d’un AppContainer (essai).
+#[cfg(test)]
 const INTERNET_CLIENT: &str = "S-1-15-3-1";
 
 fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
@@ -65,9 +81,22 @@ fn last_error() -> u32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or_default() as u32
 }
 
-/// Nom du profil AppContainer d’un agent : 64 caractères au plus, lettres, chiffres et points.
+/// Nom du profil AppContainer d’un agent : 64 caractères au plus, lettres, chiffres et points (essai).
+#[cfg(test)]
 pub fn profile_name(agent: &str) -> String {
     format!("Alfred.Agent.{}", super::enclosure::agent_sid(agent).replace('-', "").chars().rev().take(24).collect::<String>())
+}
+
+/// Un SID en texte (`S-1-15-2-…`).
+fn sid_text(sid: PSID) -> String {
+    let mut text: *mut u16 = null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 || text.is_null() {
+        return String::new();
+    }
+    let length = (0..).take_while(|&index| unsafe { *text.add(index) } != 0).count();
+    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    unsafe { LocalFree(text as _) };
+    value
 }
 
 /// SID d’un AppContainer ou d’une capacité, libéré à la fin.
@@ -82,7 +111,7 @@ impl Sid {
         self.pointer
     }
 
-    fn parse(text: &str) -> Result<Sid, String> {
+    pub fn parse(text: &str) -> Result<Sid, String> {
         let mut pointer: PSID = null_mut();
         if unsafe { ConvertStringSidToSidW(wide(text).as_ptr(), &mut pointer) } == 0 {
             return Err(format!("SID invalide {text} (erreur {})", last_error()));
@@ -109,7 +138,8 @@ impl Drop for Sid {
 unsafe impl Send for Sid {}
 unsafe impl Sync for Sid {}
 
-/// Profil AppContainer de ce nom, créé s’il n’existe pas (sans élévation : il vit sous le profil de l’utilisateur).
+/// Profil AppContainer de ce nom, créé s’il n’existe pas, sans élévation (essai).
+#[cfg(test)]
 pub fn container(name: &str, display: &str) -> Result<Sid, String> {
     let (name, display) = (wide(name), wide(display));
     let mut pointer: PSID = null_mut();
@@ -118,12 +148,13 @@ pub fn container(name: &str, display: &str) -> Result<Sid, String> {
         result = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut pointer) };
     }
     if result < 0 || pointer.is_null() {
-        return Err(format!("Windows refuse de créer le conteneur de l’agent (0x{:08x}).", result as u32));
+        return Err(format!("conteneur d’essai impossible (0x{:08x})", result as u32));
     }
     Ok(Sid { pointer, local: false })
 }
 
-/// Supprime le profil AppContainer (agent supprimé).
+/// Supprime le profil AppContainer (essai).
+#[cfg(test)]
 pub fn delete_container(name: &str) {
     unsafe { DeleteAppContainerProfile(wide(name).as_ptr()) };
 }
@@ -132,14 +163,149 @@ fn mask(access: Access) -> u32 {
     match access {
         Access::ReadExecute => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
         Access::Modify | Access::Deny => FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE | FILE_DELETE_CHILD,
+        Access::Traverse => FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE,
     }
+}
+
+/// Liste d’accès d’un chemin, en SDDL (`D:…`).
+fn dacl_sddl(path: &Path) -> Result<String, u32> {
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let error = unsafe {
+        GetNamedSecurityInfoW(wide(path).as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), null_mut(), null_mut(), &mut descriptor)
+    };
+    if error != 0 {
+        return Err(error);
+    }
+    let mut text: *mut u16 = null_mut();
+    let converted = unsafe { ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, DACL_SECURITY_INFORMATION, &mut text, null_mut()) };
+    let result = if converted == 0 || text.is_null() {
+        Err(last_error())
+    } else {
+        let length = (0..).take_while(|&index| unsafe { *text.add(index) } != 0).count();
+        let sddl = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+        unsafe { LocalFree(text as _) };
+        Ok(sddl)
+    };
+    unsafe { LocalFree(descriptor as _) };
+    result
+}
+
+/// Pose la liste d’accès écrite en SDDL, protégée de l’héritage ou non.
+fn set_dacl_sddl(path: &Path, sddl: &str, protected: bool) -> Result<(), u32> {
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(sddl).as_ptr(), 1, &mut descriptor, null_mut()) } == 0 {
+        return Err(last_error());
+    }
+    let (mut present, mut defaulted, mut dacl): (i32, i32, *mut ACL) = (0, 0, null_mut());
+    let result = if unsafe { GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) } == 0 {
+        Err(last_error())
+    } else {
+        let information = DACL_SECURITY_INFORMATION | if protected { PROTECTED_DACL } else { UNPROTECTED_DACL };
+        let error = unsafe { SetNamedSecurityInfoW(wide(path).as_ptr() as _, SE_FILE_OBJECT, information, null_mut(), null_mut(), dacl, null()) };
+        if error != 0 { Err(error) } else { Ok(()) }
+    };
+    unsafe { LocalFree(descriptor as _) };
+    result
+}
+
+/// Pose la liste d’accès sur ce seul chemin, sans toucher son contenu, avec les drapeaux d’héritage d’origine.
+fn set_here(path: &[u16], original: PSECURITY_DESCRIPTOR, dacl: *mut ACL) -> Result<(), u32> {
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetFileSecurityW, SetSecurityDescriptorControl, SetSecurityDescriptorDacl,
+        SECURITY_DESCRIPTOR, SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED,
+    };
+    let mut control = 0u16;
+    let mut revision = 0u32;
+    unsafe { GetSecurityDescriptorControl(original, &mut control, &mut revision) };
+    let mut descriptor: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let pointer = &mut descriptor as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
+    let kept = SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
+    let ok = unsafe {
+        InitializeSecurityDescriptor(pointer, 1) != 0
+            && SetSecurityDescriptorDacl(pointer, 1, dacl, 0) != 0
+            && SetSecurityDescriptorControl(pointer, kept, control & kept) != 0
+            && SetFileSecurityW(path.as_ptr(), DACL_SECURITY_INFORMATION, pointer) != 0
+    };
+    if ok { Ok(()) } else { Err(last_error()) }
+}
+
+/// Les ACE d’une liste d’accès SDDL, chacune avec ses parenthèses (celles d’une condition comprises).
+fn sddl_aces(sddl: &str) -> (&str, Vec<&str>) {
+    let start = sddl.find('(').unwrap_or(sddl.len());
+    let (head, body) = sddl.split_at(start);
+    let (mut aces, mut depth, mut from) = (Vec::new(), 0, 0);
+    for (index, character) in body.char_indices() {
+        match character {
+            '(' => {
+                if depth == 0 {
+                    from = index;
+                }
+                depth += 1;
+            }
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    aces.push(&body[from..=index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    (head, aces)
+}
+
+/// La liste d’accès sans les ACE du SID (`S-1-15-2-…`), ses ACE héritées devenues explicites ; protégée de l’héritage
+/// (`D:P…`) ou non (`D:…`, la liste d’origine gardée pour le retrait).
+fn without_sid(sddl: &str, sid: &str, protected: bool) -> String {
+    let (head, aces) = sddl_aces(sddl);
+    let flags: String = head.trim_start_matches("D:").chars().filter(|flag| *flag != 'P').collect();
+    let mut kept = String::new();
+    for ace in aces {
+        let fields: Vec<&str> = ace[1..ace.len() - 1].splitn(7, ';').collect();
+        if fields.get(5).is_some_and(|account| account.eq_ignore_ascii_case(sid)) {
+            continue;
+        }
+        if protected && fields.len() >= 6 {
+            let mut fields = fields.clone();
+            let own = fields[1].replace("ID", "");
+            fields[1] = &own;
+            kept.push_str(&format!("({})", fields.join(";")));
+        } else if !protected && fields.get(1).is_some_and(|flags| flags.contains("ID")) {
+            // Hérité : Windows le recalcule à la levée de la protection.
+            continue;
+        } else {
+            kept.push_str(ace);
+        }
+    }
+    format!("D:{}{flags}{kept}", if protected { "P" } else { "" })
+}
+
+/// Refuse un dossier au conteneur : sa liste d’accès est protégée de l’héritage, sans les ACE du conteneur, ses autres
+/// ACE gardées. Une ACE de refus pour le SID du conteneur ne suffit pas : Windows ne la lit pas pour un conteneur
+/// (essai de la CI), et une étiquette d’intégrité « pas de lecture » ne vaut pas pour les fichiers. Rend la liste
+/// d’origine (sans le conteneur), à rendre au retrait.
+fn deny(path: &Path, sid: &str) -> Result<String, u32> {
+    let current = dacl_sddl(path)?;
+    set_dacl_sddl(path, &without_sid(&current, sid, true), true)?;
+    Ok(without_sid(&current, sid, false))
+}
+
+/// Rend sa liste d’accès d’origine à un dossier refusé, et l’héritage de son parent.
+fn undeny(path: &Path, original: &str) -> Result<(), u32> {
+    set_dacl_sddl(path, original, original.starts_with("D:P"))
+}
+
+/// La liste d’accès du chemin est protégée de l’héritage (essais).
+pub fn protected(path: &Path) -> bool {
+    dacl_sddl(path).is_ok_and(|sddl| sddl.starts_with("D:P"))
 }
 
 fn entry(sid: PSID, mode: i32, permissions: u32) -> EXPLICIT_ACCESS_W {
     EXPLICIT_ACCESS_W {
         grfAccessPermissions: permissions,
         grfAccessMode: mode,
-        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        // Les attributs d’un dossier au-dessus ne passent pas à son contenu.
+        grfInheritance: if permissions == mask(Access::Traverse) { NO_INHERITANCE } else { SUB_CONTAINERS_AND_OBJECTS_INHERIT },
         Trustee: TRUSTEE_W {
             pMultipleTrustee: null_mut(),
             MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
@@ -160,8 +326,8 @@ fn remote(path: &Path) -> bool {
     root.len() == 3 && root.ends_with(":\\") && unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == DRIVE_REMOTE
 }
 
-/// ACE explicites du SID sur ce chemin : (mode, droits).
-fn explicit_entries(path: &Path, sid: PSID) -> Result<Vec<(i32, u32)>, u32> {
+/// ACE explicites du SID sur ce chemin : (mode, droits, héritage).
+fn explicit_entries(path: &Path, sid: PSID) -> Result<Vec<(i32, u32, u32)>, u32> {
     let mut dacl: *mut ACL = null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     let path = wide(path);
@@ -179,7 +345,7 @@ fn explicit_entries(path: &Path, sid: PSID) -> Result<Vec<(i32, u32)>, u32> {
         for index in 0..count as usize {
             let entry = unsafe { &*entries.add(index) };
             if entry.Trustee.TrusteeForm == TRUSTEE_IS_SID && unsafe { EqualSid(entry.Trustee.ptstrName as PSID, sid) } != 0 {
-                found.push((entry.grfAccessMode, entry.grfAccessPermissions));
+                found.push((entry.grfAccessMode, entry.grfAccessPermissions, entry.grfInheritance));
             }
         }
         unsafe { LocalFree(entries as _) };
@@ -188,8 +354,10 @@ fn explicit_entries(path: &Path, sid: PSID) -> Result<Vec<(i32, u32)>, u32> {
     if error != 0 { Err(error) } else { Ok(found) }
 }
 
-/// Remplace les ACE explicites du SID sur ce chemin par `entries` (vide : les retire). Héritées par le contenu.
-fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W]) -> Result<(), u32> {
+/// Remplace les ACE explicites du SID sur ce chemin par `entries` (vide : les retire). `propagate` : les ACE héritables
+/// passent au contenu (`SetNamedSecurityInfoW`, qui parcourt tout le dossier) ; sans, seul le chemin change
+/// (`SetFileSecurityW`), pour les attributs d’un dossier au-dessus, qui peut être tout le profil.
+fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W], propagate: bool) -> Result<(), u32> {
     let mut dacl: *mut ACL = null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     let path = wide(path);
@@ -206,10 +374,14 @@ fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W]) -> Result<
     let result = if error != 0 {
         Err(error)
     } else {
-        let error = unsafe {
-            SetNamedSecurityInfoW(path.as_ptr() as _, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), updated, null())
-        };
-        if error != 0 { Err(error) } else { Ok(()) }
+        if propagate {
+            let error = unsafe {
+                SetNamedSecurityInfoW(path.as_ptr() as _, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), updated, null())
+            };
+            if error != 0 { Err(error) } else { Ok(()) }
+        } else {
+            set_here(&path, descriptor, updated)
+        }
     };
     unsafe {
         LocalFree(updated as _);
@@ -221,40 +393,69 @@ fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W]) -> Result<
 /// Donne cet accès au SID sur ce dossier, s’il ne l’a pas déjà (une ACE posée hier n’est pas reposée : la propagation
 /// sur un gros dossier coûte).
 pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
-    let refused = |reason: &str| format!("Ce dossier ne peut pas être accordé à un agent limité : {} ({reason}).", path.display());
     if remote(path) {
-        return Err(refused("lecteur réseau : un agent limité n’y accède pas"));
+        return Err(refused(path, crate::i18n::fr("lecteur réseau : un agent limité n’y accède pas")));
     }
-    let wanted = (if access == Access::Deny { DENY_ACCESS } else { SET_ACCESS }, mask(access));
+    let wanted = (SET_ACCESS, mask(access));
     let mode_of = |mode: i32| if mode == DENY_ACCESS { DENY_ACCESS } else { SET_ACCESS };
     if let Ok(current) = explicit_entries(path, sid) {
-        if current.len() == 1 && mode_of(current[0].0) == wanted.0 && current[0].1 & wanted.1 == wanted.1 {
+        if current.len() == 1 && mode_of(current[0].0) == wanted.0 && current[0].1 & wanted.1 == wanted.1 && current[0].2 == entry(sid, wanted.0, wanted.1).grfInheritance {
             return Ok(());
         }
     }
-    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)]).map_err(|error| match error {
-        ERROR_ACCESS_DENIED => refused("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte"),
-        2 | 3 => refused("introuvable"),
-        other => refused(&format!("erreur Windows {other}")),
-    })
+    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)], access != Access::Traverse).map_err(|error| refusal(path, error))
+}
+
+fn refused(path: &Path, reason: &str) -> String {
+    let path = path.display();
+    crate::i18n::fr(format!("Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason})."))
+}
+
+/// Pourquoi Windows refuse de changer les accès d’un dossier, dit à l’utilisateur.
+fn refusal(path: &Path, error: u32) -> String {
+    match error {
+        ERROR_ACCESS_DENIED => refused(path, crate::i18n::fr("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte")),
+        2 | 3 => refused(path, crate::i18n::fr("introuvable")),
+        other => refused(path, &crate::i18n::fr(format!("erreur Windows {other}"))),
+    }
 }
 
 /// Retire les ACE du SID sur ce chemin.
 pub fn revoke(path: &Path, sid: PSID) -> Result<(), String> {
-    set_entries(path, sid, &[]).map_err(|error| format!("Accès de l’agent non retiré de {} (erreur Windows {error}).", path.display()))
+    // Seulement des attributs, non hérités : rien à retirer du contenu.
+    let here = explicit_entries(path, sid).is_ok_and(|entries| entries.iter().all(|(_, _, inheritance)| *inheritance == NO_INHERITANCE));
+    set_entries(path, sid, &[], !here).map_err(|error| format!("Accès de l’agent non retiré de {} (erreur Windows {error}).", path.display()))
 }
 
 /// Accès explicites du SID sur ce chemin (essais).
+#[cfg(test)]
 pub fn granted(path: &Path, sid: PSID) -> Vec<(i32, u32)> {
-    explicit_entries(path, sid).unwrap_or_default()
+    explicit_entries(path, sid).unwrap_or_default().into_iter().map(|(mode, mask, _)| (mode, mask)).collect()
 }
 
-/// Pose les ACE du plan et retire celles d’un plan précédent qui n’y sont plus (`noted` : liste tenue sur le disque).
-/// Un dossier refusé qu’on ne peut pas marquer n’arrête la session que s’il est sous un dossier accordé : ailleurs, le
-/// conteneur ne l’ouvre déjà pas.
+/// Pose les accès du plan et retire ceux d’un plan précédent qui n’y sont plus (`noted` : liste tenue sur le disque,
+/// et à côté les listes d’origine des dossiers refusés). Un dossier refusé qu’on ne peut pas marquer n’arrête la session
+/// que s’il est sous un dossier accordé : ailleurs, le conteneur ne l’ouvre déjà pas.
 pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<(), String> {
+    let originals_file = noted.with_extension("refus.json");
     let previous: Vec<PathBuf> = std::fs::read(noted).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    for path in previous.iter().filter(|path| !plan.iter().any(|(known, _)| known == *path)) {
+    let mut originals: std::collections::BTreeMap<PathBuf, String> =
+        std::fs::read(&originals_file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let sid_text = sid_text(sid);
+    let denied = |path: &PathBuf| plan.iter().any(|(known, access)| known == path && *access == Access::Deny);
+    // Retraits : un dossier sorti du plan, ou qui n’est plus refusé, retrouve sa liste d’origine.
+    for (path, original) in originals.clone() {
+        if !denied(&path) {
+            if path.exists() {
+                if let Err(error) = undeny(&path, &original) {
+                    log::warn!("Accès de l’agent non retiré de {} (erreur Windows {error}).", path.display());
+                    continue;
+                }
+            }
+            originals.remove(&path);
+        }
+    }
+    for path in previous.iter().filter(|path| !plan.iter().any(|(known, access)| known == *path && *access != Access::Deny)) {
         if path.exists() {
             if let Err(error) = revoke(path, sid) {
                 log::warn!("{error}");
@@ -264,10 +465,27 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<
     let mut applied: Vec<PathBuf> = Vec::new();
     let mut failure = None;
     for (path, access) in plan.iter().filter(|(path, _)| path.exists()) {
-        match grant(path, sid, *access) {
+        let result = match access {
+            // Au-dessus du profil (`C:\Users`, un dossier du système) : rien, ni à poser ni à parcourir.
+            Access::Traverse if !in_profile(path) => continue,
+            Access::Deny if originals.contains_key(path) && protected(path) => Ok(()),
+            Access::Deny => match deny(path, &sid_text) {
+                Ok(original) => {
+                    originals.entry(path.clone()).or_insert(original);
+                    Ok(())
+                }
+                Err(error) => Err(refusal(path, error)),
+            },
+            _ => grant(path, sid, *access),
+        };
+        match result {
+            Ok(()) if *access == Access::Deny => {}
             Ok(()) => applied.push(path.clone()),
+            // Un dossier au-dessus qu’on ne peut pas marquer (`C:\Users`, à l’administrateur) : OpenCode s’en passe
+            // souvent ; l’essai de la CI le dit.
+            Err(error) if *access == Access::Traverse => log::info!("{error}"),
             Err(error) if *access == Access::Deny => {
-                let exposed = plan.iter().any(|(granted, access)| *access != Access::Deny && path.starts_with(granted));
+                let exposed = plan.iter().any(|(granted, access)| matches!(access, Access::Modify | Access::ReadExecute) && path.starts_with(granted));
                 if exposed {
                     failure = Some(error);
                     break;
@@ -281,7 +499,7 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<
         }
     }
     // Ce qui a été posé est noté, même après un échec : la session suivante le retirera s’il le faut.
-    let mut noted_paths = previous.into_iter().filter(|path| plan.iter().any(|(known, _)| known == path)).collect::<Vec<_>>();
+    let mut noted_paths = previous.into_iter().filter(|path| plan.iter().any(|(known, access)| known == path && *access != Access::Deny)).collect::<Vec<_>>();
     noted_paths.extend(applied);
     noted_paths.sort();
     noted_paths.dedup();
@@ -289,16 +507,21 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(noted, serde_json::to_vec(&noted_paths).unwrap_or_default());
+    let _ = std::fs::write(&originals_file, serde_json::to_vec(&originals).unwrap_or_default());
     failure.map_or(Ok(()), Err)
 }
 
-/// Retire toutes les ACE notées pour ce profil, puis le profil (agent supprimé).
-pub fn forget(noted: &Path, name: &str) {
-    if let Ok(sid) = container(name, name) {
-        let _ = reconcile(noted, sid.as_ptr(), &[]);
-    }
-    let _ = std::fs::remove_file(noted);
-    delete_container(name);
+/// Le chemin est le profil de l’utilisateur ou dedans.
+fn in_profile(path: &Path) -> bool {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).is_some_and(|profile| path.starts_with(&profile))
+}
+
+/// Prépare la clôture d’un agent, avant son serveur : les accès du plan pour le SID de l’agent, et la station et le
+/// bureau de la session, sans lesquels un processus au jeton restreint ne s’initialise pas.
+pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)]) -> Result<(), String> {
+    let sid = Sid::parse(&super::enclosure::agent_sid(agent))?;
+    reconcile(noted, sid.as_ptr(), plan)?;
+    open_desktop(&sid).map_err(|error| crate::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error}).")))
 }
 
 /// Ligne de commande Windows : chaque argument entre guillemets s’il le faut, barres obliques inverses doublées devant
@@ -439,13 +662,114 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     unsafe { DeleteProcThreadAttributeList(list) };
     drop((write, input, errors));
     if created == 0 {
-        return Err(format!("Windows refuse de lancer le processus (erreur {error})"));
+        return Err(crate::i18n::fr(format!("Windows refuse de lancer le processus (erreur {error}).")));
     }
     unsafe { CloseHandle(process.hThread) };
     Ok(Spawned { pid: process.dwProcessId, stdout, process: unsafe { OwnedHandle::from_raw_handle(process.hProcess as _) } })
 }
 
 /// Capacités du serveur d’un agent : `internetClient`.
+/// Jeton restreint d’un agent : celui de l’utilisateur, sans le groupe Administrateurs (refus seulement) ni privilège,
+/// et restreint au SID de l’agent (`agent_sid`), aux groupes Utilisateurs et Tout le monde et à RESTRICTED. Un objet ne
+/// s’ouvre que si sa liste d’accès donne à l’utilisateur et aussi à l’un d’eux : le système et les programmes, oui ;
+/// le profil de l’utilisateur et ses autres processus (Alfred compris), seulement par les ACE du SID de l’agent. Pas le
+/// SID de la session : les processus de l’utilisateur le laissent souvent tout faire.
+pub fn restricted_token(agent: &Sid) -> Result<OwnedHandle, String> {
+    use windows_sys::Win32::Security::{CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, TOKEN_ALL_ACCESS};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut token) } == 0 {
+        return Err(format!("jeton illisible (erreur {})", last_error()));
+    }
+    let administrators = Sid::parse("S-1-5-32-544")?;
+    let fixed = [Sid::parse("S-1-5-32-545")?, Sid::parse("S-1-1-0")?, Sid::parse("S-1-5-12")?];
+    let disabled = [SID_AND_ATTRIBUTES { Sid: administrators.as_ptr(), Attributes: 0 }];
+    let restricting: Vec<SID_AND_ATTRIBUTES> = [agent].into_iter().chain(fixed.iter()).map(|sid| SID_AND_ATTRIBUTES { Sid: sid.as_ptr(), Attributes: 0 }).collect();
+    let mut restricted: HANDLE = null_mut();
+    let created = unsafe {
+        CreateRestrictedToken(token, DISABLE_MAX_PRIVILEGE, 1, disabled.as_ptr(), 0, null(), restricting.len() as u32, restricting.as_ptr(), &mut restricted)
+    };
+    let error = last_error();
+    unsafe { CloseHandle(token) };
+    if created == 0 {
+        return Err(format!("jeton restreint impossible (erreur {error})"));
+    }
+    // Les objets que le processus crée pour lui (processus, fils, sections) prennent la liste par défaut du jeton :
+    // sans RESTRICTED ni le SID de l’agent, il ne les ouvre pas et meurt à l’initialisation (0xC0000142).
+    if let Err(error) = default_dacl(restricted, &[agent.as_ptr()]) {
+        unsafe { CloseHandle(restricted) };
+        return Err(error);
+    }
+    Ok(unsafe { OwnedHandle::from_raw_handle(restricted as _) })
+}
+
+/// Ajoute ces SID, avec tous les droits, à la liste d’accès par défaut du jeton.
+fn default_dacl(token: HANDLE, sids: &[PSID]) -> Result<(), String> {
+    use windows_sys::Win32::Security::Authorization::GRANT_ACCESS;
+    use windows_sys::Win32::Security::{GetTokenInformation, SetTokenInformation, TokenDefaultDacl, TOKEN_DEFAULT_DACL};
+    let mut size = 0u32;
+    unsafe { GetTokenInformation(token, TokenDefaultDacl, null_mut(), 0, &mut size) };
+    let mut buffer = vec![0u8; size.max(16) as usize];
+    if unsafe { GetTokenInformation(token, TokenDefaultDacl, buffer.as_mut_ptr() as _, buffer.len() as u32, &mut size) } == 0 {
+        return Err(format!("liste par défaut illisible (erreur {})", last_error()));
+    }
+    let current = unsafe { (*(buffer.as_ptr() as *const TOKEN_DEFAULT_DACL)).DefaultDacl };
+    let grants: Vec<EXPLICIT_ACCESS_W> = sids
+        .iter()
+        .map(|sid| {
+            let mut grant = entry(*sid, GRANT_ACCESS, 0x1000_0000); // GENERIC_ALL
+            grant.grfInheritance = NO_INHERITANCE;
+            grant
+        })
+        .collect();
+    let mut updated: *mut ACL = null_mut();
+    let error = unsafe { SetEntriesInAclW(grants.len() as u32, grants.as_ptr(), current, &mut updated) };
+    if error != 0 {
+        return Err(format!("liste par défaut impossible (erreur {error})"));
+    }
+    let value = TOKEN_DEFAULT_DACL { DefaultDacl: updated };
+    let ok = unsafe { SetTokenInformation(token, TokenDefaultDacl, &value as *const _ as _, size_of::<TOKEN_DEFAULT_DACL>() as u32) };
+    let error = last_error();
+    unsafe { LocalFree(updated as _) };
+    if ok == 0 { Err(format!("liste par défaut refusée (erreur {error})")) } else { Ok(()) }
+}
+
+/// Donne au SID de l’agent l’accès à la station et au bureau de ce processus : sans lui, un processus au jeton
+/// restreint ne s’initialise pas (0xC0000142). Rend ce qui a échoué.
+pub fn open_desktop(agent: &Sid) -> Result<(), String> {
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SetSecurityInfo, SE_WINDOW_OBJECT, GRANT_ACCESS};
+    use windows_sys::Win32::System::StationsAndDesktops::{GetProcessWindowStation, GetThreadDesktop};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    let objects = [("station", unsafe { GetProcessWindowStation() } as HANDLE, 0x037F_u32), ("bureau", unsafe { GetThreadDesktop(GetCurrentThreadId()) } as HANDLE, 0x01FF_u32)];
+    let mut failures = Vec::new();
+    for (label, handle, rights) in objects {
+        let mut dacl: *mut ACL = null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        let error = unsafe { GetSecurityInfo(handle, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut dacl, null_mut(), &mut descriptor) };
+        if error != 0 {
+            failures.push(format!("{label} illisible ({error})"));
+            continue;
+        }
+        let mut grant = entry(agent.as_ptr(), GRANT_ACCESS, rights);
+        grant.grfInheritance = NO_INHERITANCE;
+        let mut updated: *mut ACL = null_mut();
+        let error = unsafe { SetEntriesInAclW(1, &grant, dacl, &mut updated) };
+        if error == 0 {
+            let error = unsafe { SetSecurityInfo(handle, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), updated, null()) };
+            if error != 0 {
+                failures.push(format!("{label} non modifiable ({error})"));
+            }
+            unsafe { LocalFree(updated as _) };
+        } else {
+            failures.push(format!("{label} : liste impossible ({error})"));
+        }
+        unsafe { LocalFree(descriptor as _) };
+    }
+    if failures.is_empty() { Ok(()) } else { Err(failures.join(", ")) }
+}
+
+/// Capacités d’un AppContainer d’essai : `internetClient`.
+#[cfg(test)]
 pub fn capabilities() -> Result<Vec<Sid>, String> {
     Ok(vec![Sid::parse(INTERNET_CLIENT)?])
 }
@@ -515,7 +839,7 @@ mod tests {
     /// Lancé par la CI (et par tout `cargo test` sous Windows) : relance l’essai du conteneur sous un jeton
     /// d’utilisateur standard et rend son verdict.
     #[test]
-    fn a_standard_user_runs_a_process_in_an_app_container() {
+    fn a_standard_user_encloses_an_agent() {
         let exe = std::env::current_exe().unwrap();
         let args = ["agents::opencode::enclosure_windows::tests::inside_a_standard_user", "--exact", "--ignored", "--nocapture", "--test-threads=1"]
             .map(String::from);
@@ -536,7 +860,7 @@ mod tests {
 
     /// L’essai lui-même, dans un processus sans droits d’administrateur.
     #[test]
-    #[ignore = "lancé par a_standard_user_runs_a_process_in_an_app_container"]
+    #[ignore = "lancé par a_standard_user_encloses_an_agent"]
     fn inside_a_standard_user() {
         assert!(std::env::var_os("ALFRED_ESSAI_CONTENEUR").is_some());
         // Administrateurs désactivé : refus seulement.
@@ -561,10 +885,33 @@ mod tests {
         let name = format!("Alfred.Essai.{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let sid = container(&name, "Essai Alfred").expect("profil AppContainer sans droits d’administrateur");
         println!("| Profil AppContainer créé sans administrateur | OK |");
-        let plan = vec![(denied.clone(), Access::Deny), (work.clone(), Access::Modify), (read_only.clone(), Access::ReadExecute)];
+        // Le plan d’Alfred : dossier de travail, dossier en lecture seule, dossier refusé dedans, dossiers d’OpenCode,
+        // programmes (OpenCode, et l’exécutable de l’essai qui joue le relais d’Alfred), dossiers au-dessus.
+        let data = make("donnees", ".garde", "");
+        let opencode = std::env::var_os("OPENCODE_EXE").map(PathBuf::from).filter(|exe| exe.is_file());
+        let mut programs = vec![super::super::enclosure::real(std::env::current_exe().unwrap().parent().unwrap())];
+        programs.extend(opencode.iter().filter_map(|exe| exe.parent().and_then(Path::parent)).map(Path::to_path_buf));
+        let xdg: Vec<(String, String)> = [("XDG_DATA_HOME", "d"), ("XDG_CONFIG_HOME", "c"), ("XDG_STATE_HOME", "s"), ("XDG_CACHE_HOME", "k")]
+            .map(|(variable, sub)| (variable.to_string(), data.join(sub).to_string_lossy().into_owned()))
+            .into();
+        let runtime = super::super::enclosure::Runtime {
+            writable: xdg.iter().map(|(_, dir)| PathBuf::from(dir).join("opencode")).chain([data.join("serveur")]).collect(),
+            programs,
+            temp: data.join("tmp"),
+        };
+        for dir in runtime.writable.iter().chain([&runtime.temp]) {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let enclosure = super::super::enclosure::Enclosure {
+            agent: "essai".into(),
+            cwd: work.clone(),
+            folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
+            denied: vec![denied.clone()],
+        };
+        let plan = enclosure.acl_plan(&runtime);
         let noted = root.join("note.json");
         reconcile(&noted, sid.as_ptr(), &plan).expect("ACE posées sans droits d’administrateur");
-        println!("| ACE posées sans administrateur | OK |");
+        println!("| ACE posées sans administrateur ({} chemins) | OK |", plan.len());
         let caps = capabilities().unwrap();
         let inside = Some((&sid, caps.as_slice()));
         // L’environnement complet : sans lui, Windows refuse de lancer un processus en conteneur (erreur 203).
@@ -588,15 +935,41 @@ mod tests {
         let (code, out) = run(inside, &format!("{cmd} /d /c \"echo x> \"{}\"\"", work.join("w.txt").display()), &work, &env);
         check("Écriture dans le dossier accordé", work.join("w.txt").exists(), format!("{code} {out}"));
         let (code, out) = run(inside, &type_of(&denied, "c.txt"), &work, &env);
-        let acl = std::process::Command::new(system32("icacls.exe")).arg(denied.join("c.txt")).output().map(|out| String::from_utf8_lossy(&out.stdout).to_string()).unwrap_or_default();
-        println!("| Liste d’accès du fichier refusé | {} |", acl.trim().replace('\n', " ; ").replace('\r', ""));
         check("Lecture refusée dans le dossier refusé (sous le dossier accordé)", code != 0 && !out.contains("REFUSE"), format!("{code} {out}"));
+        let (code, out) = run(inside, &format!("{cmd} /d /c \"echo x> \"{}\"\"", denied.join("w.txt").display()), &work, &env);
+        check("Écriture refusée dans le dossier refusé", !denied.join("w.txt").exists(), format!("{code} {out}"));
+        // Un shell enfant : d’abord une lecture permise (témoin), puis la lecture refusée.
+        let (code, out) = run(inside, &format!("{cmd} /d /c {}", type_of(&work, "a.txt")), &work, &env);
+        println!("| Conteneur : un shell enfant lit le dossier accordé (mesure) | {} |", if code == 0 && out.contains("TRAVAIL") { "OK".into() } else { format!("ÉCHEC ({code} {})", out.trim()) });
         let (code, out) = run(inside, &format!("{cmd} /d /c {}", type_of(&denied, "c.txt")), &work, &env);
         check("Lecture refusée aussi pour un shell enfant", code != 0 && !out.contains("REFUSE"), format!("{code} {out}"));
         let (code, out) = run(inside, &type_of(&outside, "d.txt"), &work, &env);
         check("Lecture refusée hors des dossiers accordés", code != 0 && !out.contains("HORS"), format!("{code} {out}"));
+        // Diagnostic : environnement vu dans le conteneur, et enfants lancés par cmd et par PowerShell.
+        let (_, out) = run(inside, &format!("{cmd} /d /c set"), &work, &env);
+        for line in out.lines().filter(|line| ["TEMP=", "TMP=", "LOCALAPPDATA=", "APPDATA=", "USERPROFILE="].iter().any(|name| line.to_ascii_uppercase().starts_with(name))) {
+            println!("| Variable dans le conteneur | {} |", line.trim());
+        }
+        let whoami = system32("whoami.exe");
+        let (code, out) = run(inside, &format!("{cmd} /d /c {whoami}"), &work, &env);
+        println!("| cmd lance un enfant (whoami) | {code} {} |", out.trim().replace('\n', " "));
+        let powershell = system32(r"WindowsPowerShell\v1.0\powershell.exe");
+        let line = command_line(Path::new(&powershell), &["-NoProfile".into(), "-Command".into(), format!("Get-Content '{}'; & '{cmd}' /d /c type '{}'; & '{whoami}'", work.join("a.txt").display(), work.join("a.txt").display())]);
+        let (code, out) = run(inside, &line, &work, &env);
+        println!("| Conteneur : PowerShell lit et lance des enfants (mesure) | {} |", if code == 0 && out.matches("TRAVAIL").count() == 2 { "OK".into() } else { format!("ÉCHEC ({code} {})", out.lines().next().unwrap_or_default()) });
+        let line = command_line(Path::new(&powershell), &["-NoProfile".into(), "-Command".into(), format!("Get-Content '{}'", denied.join("c.txt").display())]);
+        let (code, out) = run(inside, &line, &work, &env);
+        check("PowerShell ne lit pas le dossier refusé", !out.contains("REFUSE"), format!("{code} {out}"));
+        // Git Bash, le shell des commandes d’OpenCode sous Windows : mesuré.
+        let bash = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if bash.is_file() {
+            let line = command_line(bash, &["-c".into(), format!("cat '{}'; cat '{}'", work.join("a.txt").display(), denied.join("c.txt").display())]);
+            let (code, out) = run(inside, &line, &work, &env);
+            let verdict = if out.contains("TRAVAIL") && !out.contains("REFUSE") { "OK".to_string() } else { format!("ÉCHEC ({code} {})", out.trim().replace('\n', " ")) };
+            println!("| Git Bash dans le conteneur (lit l’accordé, pas le refusé) | {verdict} |");
+        }
 
-        // Réseau et boucle locale : mesurés, pas exigés (la boucle locale décide du branchement d’OpenCode).
+        // Réseau et boucle locale.
         let curl = system32("curl.exe");
         let (code, out) = run(inside, &format!("{curl} -s -m 15 -o NUL -w %{{http_code}} https://example.com"), &work, &env);
         println!("| Accès à internet (internetClient) | {} |", if out.trim() == "200" { "OK".to_string() } else { format!("ÉCHEC ({code} {out})") });
@@ -606,29 +979,164 @@ mod tests {
         let (code, _) = run(inside, &format!("{curl} -s -m 5 http://127.0.0.1:{port}/"), &work, &env);
         let reached = listener.accept().is_ok();
         println!("| Boucle locale, du conteneur vers Alfred | {} |", if reached { "OUVERTE".to_string() } else { format!("FERMÉE (curl {code})") });
+        // Dans le conteneur, entre deux de ses processus : ce dont le relais a besoin.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let script = format!(
+            "$l=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,{port});$l.Start();$c=$l.AcceptTcpClient();\
+             $s=$c.GetStream();$b=[Text.Encoding]::ASCII.GetBytes(\"HTTP/1.0 200 OK`r`nContent-Length: 2`r`n`r`nok\");$s.Write($b,0,$b.Length);$s.Flush();$c.Close();$l.Stop()"
+        );
+        let server = spawn(Launch { container: inside, token: None, command_line: command_line(Path::new(&powershell), &["-NoProfile".into(), "-Command".into(), script]), cwd: &work, env: env.clone(), merge_errors: true });
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let (code, out) = run(inside, &format!("{curl} -s -m 10 --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:{port}/"), &work, &env);
+        let loopback = out.trim() == "ok";
+        println!("| Boucle locale dans le conteneur (PowerShell ↔ curl) | {} |", if loopback { "OUVERTE".to_string() } else { format!("FERMÉE (curl {code} {})", out.trim()) });
+        if let Ok(mut server) = server {
+            use std::os::windows::io::AsRawHandle;
+            unsafe { windows_sys::Win32::System::Threading::TerminateProcess(server.process.as_raw_handle() as HANDLE, 1) };
+            let _ = &mut server;
+        }
 
-        if let Some(exe) = std::env::var_os("OPENCODE_EXE").map(PathBuf::from).filter(|exe| exe.is_file()) {
-            let package = exe.parent().and_then(Path::parent).unwrap_or(&exe).to_path_buf();
-            let data = make("opencode-donnees", ".garde", "");
-            let mut plan = plan.clone();
-            plan.push((package.clone(), Access::ReadExecute));
-            plan.push((data.clone(), Access::Modify));
-            match reconcile(&noted, sid.as_ptr(), &plan) {
-                Ok(()) => println!("| ACE sur le programme d’OpenCode ({}) | OK |", package.display()),
-                Err(error) => println!("| ACE sur le programme d’OpenCode | ÉCHEC ({error}) |"),
+        if let Some(exe) = &opencode {
+            let mut opencode_env: Vec<(String, String)> = env.iter().filter(|(name, _)| !name.to_ascii_uppercase().starts_with("XDG_")).cloned().collect();
+            opencode_env.extend(xdg.iter().cloned());
+            let (code, out) = run(inside, &command_line(exe, &["--version".into()]), &work, &opencode_env);
+            println!("| Conteneur : OpenCode démarre (--version, mesure) | {} |", if code == 0 { "OK".into() } else { format!("ÉCHEC ({code} {})", out.trim()) });
+        }
+
+        // Sonde dans le conteneur : un programme résout-il ses chemins (realpath, GetFinalPathNameByHandle) ?
+        let exe = std::env::current_exe().unwrap();
+        let probe = ["agents::opencode::enclosure_windows::tests::probe_entry", "--exact", "--ignored", "--nocapture", "--test-threads=1"].map(String::from);
+        let mut probe_env = env.clone();
+        let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+        let paths = vec![work.display().to_string(), r"C:\Windows".to_string(), format!(r"{local}\Packages\{}\AC\Temp", name.to_ascii_lowercase())];
+        probe_env.push(("ALFRED_ESSAI_SONDE".into(), serde_json::to_string(&paths).unwrap()));
+        let (_, out) = run(inside, &command_line(&exe, &probe), &work, &probe_env);
+        for line in out.lines().filter(|line| line.starts_with("| Sonde")) {
+            println!("{line}");
+        }
+
+        // Repli : un jeton restreint au SID de l’agent, sans conteneur.
+        restricted_variant(&root, opencode.as_deref(), &xdg, &runtime, &mut check);
+
+        // Nettoyage : plus aucune ACE du conteneur, puis plus de profil.
+        reconcile(&noted, sid.as_ptr(), &[]).unwrap();
+        let left: Vec<_> = plan.iter().filter(|(path, access)| !granted(path, sid.as_ptr()).is_empty() || (*access == Access::Deny && protected(path))).map(|(path, _)| path).collect();
+        check("ACE retirées au nettoyage", left.is_empty(), format!("{left:?}"));
+        drop(sid);
+        delete_container(&name);
+        assert!(failures.is_empty(), "échecs : {failures:?}");
+    }
+
+    /// Dans le conteneur : résout les chemins de `ALFRED_ESSAI_SONDE` et dit ce qui échoue.
+    #[test]
+    #[ignore = "lancé dans le conteneur par inside_a_standard_user"]
+    fn probe_entry() {
+        let paths: Vec<String> = serde_json::from_str(&std::env::var("ALFRED_ESSAI_SONDE").unwrap()).unwrap();
+        for path in paths {
+            let canonical = std::fs::canonicalize(&path).map(|real| real.display().to_string()).unwrap_or_else(|error| format!("ÉCHEC {error}"));
+            let metadata = std::fs::metadata(&path).map(|_| "OK".to_string()).unwrap_or_else(|error| format!("ÉCHEC {error}"));
+            println!("| Sonde {path} | canonicalize : {canonical} ; metadata : {metadata} |");
+        }
+    }
+
+    /// Le repli : processus lancés avec le jeton restreint de l’agent (`restricted_token`), sans conteneur. Mêmes
+    /// dossiers, mêmes accès, posés pour le SID de l’agent.
+    fn restricted_variant(root: &Path, opencode: Option<&Path>, xdg: &[(String, String)], runtime: &super::super::enclosure::Runtime, check: &mut dyn FnMut(&str, bool, String)) {
+        let base = root.join("jeton");
+        let make = |relative: &str, file: &str, content: &str| {
+            let folder = base.join(relative);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(file), content).unwrap();
+            folder
+        };
+        let work = make("travail", "a.txt", "TRAVAIL");
+        let read_only = make("lecture", "b.txt", "LECTURE");
+        let denied = make(r"travail\refuse", "c.txt", "REFUSE");
+        // Hors des dossiers accordés, dans le profil (pas sous le dossier temporaire, ouvert à tous les utilisateurs).
+        let profile = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+        let outside = profile.join(format!("AlfredEssaiHors-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("d.txt"), "HORS").unwrap();
+        let agent = Sid::parse(&super::super::enclosure::agent_sid("essai-jeton")).unwrap();
+        let enclosure = super::super::enclosure::Enclosure {
+            agent: "essai-jeton".into(),
+            cwd: work.clone(),
+            folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
+            denied: vec![denied.clone()],
+        };
+        let plan = enclosure.acl_plan(runtime);
+        let noted = base.join("note.json");
+        let posted = reconcile(&noted, agent.as_ptr(), &plan);
+        check("Jeton restreint : ACE posées pour le SID de l’agent", posted.is_ok(), format!("{posted:?}"));
+        let desktop = open_desktop(&agent);
+        println!("| Jeton restreint : station et bureau ouverts au SID de l’agent | {} |", desktop.as_ref().map_or_else(|error| format!("ÉCHEC ({error})"), |_| "OK".into()));
+        let owned = match restricted_token(&agent) {
+            Ok(token) => token,
+            Err(error) => {
+                check("Jeton restreint créé sans administrateur", false, error);
+                return;
             }
-            let moved = [("XDG_DATA_HOME", "d"), ("XDG_CONFIG_HOME", "c"), ("XDG_STATE_HOME", "s"), ("XDG_CACHE_HOME", "k"), ("USERPROFILE", "u"), ("HOME", "u"), ("TEMP", "t"), ("TMP", "t")];
-            let mut opencode_env: Vec<(String, String)> = env.iter().filter(|(name, _)| !moved.iter().any(|(variable, _)| variable.eq_ignore_ascii_case(name))).cloned().collect();
-            for (variable, sub) in moved {
-                let folder = data.join(sub);
-                std::fs::create_dir_all(&folder).unwrap();
-                opencode_env.push((variable.into(), folder.to_string_lossy().to_string()));
+        };
+        let token = { use std::os::windows::io::AsRawHandle; owned.as_raw_handle() as HANDLE };
+        let env: Vec<(String, String)> = std::env::vars().collect();
+        let launch = |line: String, env: &[(String, String)]| -> (u32, String) {
+            match spawn(Launch { container: None, token: Some(token), command_line: line.clone(), cwd: &work, env: env.to_vec(), merge_errors: true }) {
+                Ok(mut spawned) => {
+                    let mut output = String::new();
+                    let _ = spawned.stdout.read_to_string(&mut output);
+                    (wait(&spawned.process), output)
+                }
+                Err(error) => (u32::MAX, error),
             }
-            let (code, out) = run(inside, &command_line(&exe, &["--version".into()]), &work, &opencode_env);
-            println!("| OpenCode démarre dans le conteneur (--version) | {} |", if code == 0 { format!("OK ({})", out.trim()) } else { format!("ÉCHEC ({code} {out})") });
+        };
+        let cmd = system32("cmd.exe");
+        let type_of = |folder: &Path, file: &str| format!("{cmd} /d /c type \"{}\"", folder.join(file).display());
+        let (code, out) = launch(type_of(&work, "a.txt"), &env);
+        check("Jeton restreint : lecture dans le dossier accordé", code == 0 && out.contains("TRAVAIL"), format!("{code} {out}"));
+        let (code, out) = launch(type_of(&read_only, "b.txt"), &env);
+        check("Jeton restreint : lecture en lecture seule", code == 0 && out.contains("LECTURE"), format!("{code} {out}"));
+        let (code, out) = launch(format!("{cmd} /d /c \"echo x> \"{}\"\"", read_only.join("w.txt").display()), &env);
+        check("Jeton restreint : écriture refusée en lecture seule", !read_only.join("w.txt").exists(), format!("{code} {out}"));
+        let (code, out) = launch(format!("{cmd} /d /c \"echo x> \"{}\"\"", work.join("w.txt").display()), &env);
+        check("Jeton restreint : écriture dans le dossier accordé", work.join("w.txt").exists(), format!("{code} {out}"));
+        let (code, out) = launch(type_of(&denied, "c.txt"), &env);
+        check("Jeton restreint : lecture refusée dans le dossier refusé", code != 0 && !out.contains("REFUSE"), format!("{code} {out}"));
+        let (code, out) = launch(type_of(&outside, "d.txt"), &env);
+        check("Jeton restreint : lecture refusée ailleurs dans le profil", code != 0 && !out.contains("HORS"), format!("{code} {out}"));
+        let (code, out) = launch(format!("{cmd} /d /c {}", type_of(&work, "a.txt")), &env);
+        check("Jeton restreint : un shell enfant lit le dossier accordé", code == 0 && out.contains("TRAVAIL"), format!("{code} {out}"));
+        let (code, out) = launch(format!("{cmd} /d /c {}", type_of(&denied, "c.txt")), &env);
+        check("Jeton restreint : un shell enfant ne lit pas le refusé", !out.contains("REFUSE"), format!("{code} {out}"));
+        let powershell = system32(r"WindowsPowerShell\v1.0\powershell.exe");
+        let line = command_line(Path::new(&powershell), &["-NoProfile".into(), "-Command".into(), format!("Get-Content '{}'", work.join("a.txt").display())]);
+        let (code, out) = launch(line, &env);
+        println!("| Jeton restreint : PowerShell (Get-Content) | {} |", if out.contains("TRAVAIL") { "OK".into() } else { format!("ÉCHEC ({code} {})", out.trim().replace('\n', " ")) });
+        let bash = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if bash.is_file() {
+            let line = command_line(bash, &["-c".into(), format!("cat '{}'; cat '{}'", work.join("a.txt").display(), denied.join("c.txt").display())]);
+            let (code, out) = launch(line, &env);
+            println!("| Jeton restreint : Git Bash (lit l’accordé, pas le refusé) | {} |", if out.contains("TRAVAIL") && !out.contains("REFUSE") { "OK".into() } else { format!("ÉCHEC ({code} {})", out.trim().replace('\n', " ")) });
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (code, _) = launch(format!("{} -s -m 5 http://127.0.0.1:{port}/", system32("curl.exe")), &env);
+        println!("| Jeton restreint : boucle locale vers Alfred | {} |", if listener.accept().is_ok() { "OUVERTE".to_string() } else { format!("FERMÉE (curl {code})") });
+        if let Some(exe) = opencode {
+            let mut opencode_env: Vec<(String, String)> = env.iter().filter(|(name, _)| !name.to_ascii_uppercase().starts_with("XDG_")).cloned().collect();
+            opencode_env.retain(|(name, _)| !["TMPDIR", "TEMP", "TMP", "SHELL"].iter().any(|known| known.eq_ignore_ascii_case(name)));
+            opencode_env.extend(xdg.iter().cloned());
+            let temp = runtime.temp.to_string_lossy().into_owned();
+            opencode_env.extend([("TMPDIR".into(), temp.clone()), ("TEMP".into(), temp.clone()), ("TMP".into(), temp)]);
+            opencode_env.push(("SHELL".into(), powershell.clone()));
+            let (code, out) = launch(command_line(exe, &["--version".into()]), &opencode_env);
+            check("Jeton restreint : OpenCode démarre (--version)", code == 0, format!("{code} {out}"));
+            // Le serveur, joint par Alfred sur la boucle locale.
             let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            let line = command_line(&exe, &["serve".into(), "--hostname".into(), "127.0.0.1".into(), "--port".into(), port.to_string()]);
-            match spawn(Launch { container: inside, token: None, command_line: line, cwd: &work, env: opencode_env.clone(), merge_errors: false }) {
+            opencode_env.push(("OPENCODE_SERVER_PASSWORD".into(), "essai".into()));
+            let line = command_line(exe, &["serve".into(), "--hostname".into(), "127.0.0.1".into(), "--port".into(), port.to_string()]);
+            let started = std::time::Instant::now();
+            match spawn(Launch { container: None, token: Some(token), command_line: line, cwd: &work, env: opencode_env, merge_errors: true }) {
                 Ok(mut server) => {
                     let (sender, listening) = std::sync::mpsc::channel();
                     let mut stdout = server.stdout.try_clone().unwrap();
@@ -644,30 +1152,34 @@ mod tests {
                                 let _ = sender.send(text.clone());
                             }
                         }
+                        let _ = sender.send(text);
                     });
-                    let started = listening.recv_timeout(std::time::Duration::from_secs(60));
-                    println!("| Serveur OpenCode démarré dans le conteneur | {} |", if started.is_ok() { "OK" } else { "ÉCHEC (pas de « listening » en 60 s)" });
-                    let connected = std::net::TcpStream::connect_timeout(&format!("127.0.0.1:{port}").parse().unwrap(), std::time::Duration::from_secs(5));
-                    println!("| Boucle locale, d’Alfred vers le serveur du conteneur | {} |", if connected.is_ok() { "OUVERTE" } else { "FERMÉE" });
-                    // Dans le même conteneur : décide si un relais (tube nommé vers Alfred, TCP local dedans) est possible.
-                    let (code, out) = run(inside, &format!("{curl} -s -m 5 -o NUL -w %{{http_code}} http://127.0.0.1:{port}/"), &work, &env);
-                    println!("| Boucle locale dans le conteneur (curl vers son serveur) | {} |", if out.trim().len() == 3 && out.trim() != "000" { format!("OUVERTE (HTTP {})", out.trim()) } else { format!("FERMÉE (curl {code} {out})") });
+                    let output = listening.recv_timeout(std::time::Duration::from_secs(90)).unwrap_or_default();
+                    check("Jeton restreint : serveur OpenCode démarré", output.contains("listening"), output.clone());
+                    println!("| Jeton restreint : démarrage du serveur | {} ms |", started.elapsed().as_millis());
+                    let answer = std::net::TcpStream::connect(("127.0.0.1", port)).and_then(|mut tcp| {
+                        use std::io::Write;
+                        tcp.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
+                        tcp.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
+                        let mut answer = String::new();
+                        let _ = tcp.read_to_string(&mut answer);
+                        Ok(answer)
+                    });
+                    let answer = answer.unwrap_or_else(|error| error.to_string());
+                    check("Jeton restreint : Alfred joint le serveur OpenCode", answer.starts_with("HTTP/1.1"), answer.lines().next().unwrap_or_default().to_string());
+                    let _ = crate::process_tree::terminate_tree(server.pid);
                     use std::os::windows::io::AsRawHandle;
                     unsafe { windows_sys::Win32::System::Threading::TerminateProcess(server.process.as_raw_handle() as HANDLE, 1) };
                     let _ = &mut server;
                 }
-                Err(error) => println!("| Serveur OpenCode démarré dans le conteneur | ÉCHEC ({error}) |"),
+                Err(error) => check("Jeton restreint : serveur OpenCode démarré", false, error),
             }
-        } else {
-            println!("| OpenCode démarre dans le conteneur | non essayé (OPENCODE_EXE absent) |");
         }
-
-        // Nettoyage : plus aucune ACE du conteneur, puis plus de profil.
-        reconcile(&noted, sid.as_ptr(), &[]).unwrap();
-        let left: Vec<_> = [&work, &read_only, &denied].into_iter().filter(|path| !granted(path, sid.as_ptr()).is_empty()).collect();
-        check("ACE retirées au nettoyage", left.is_empty(), format!("{left:?}"));
-        drop(sid);
-        delete_container(&name);
-        assert!(failures.is_empty(), "échecs : {failures:?}");
+        drop(owned);
+        reconcile(&noted, agent.as_ptr(), &[]).unwrap();
+        let left: Vec<_> = plan.iter().filter(|(path, access)| !granted(path, agent.as_ptr()).is_empty() || (*access == Access::Deny && protected(path))).map(|(path, _)| path).collect();
+        check("Jeton restreint : ACE retirées au nettoyage", left.is_empty(), format!("{left:?}"));
+        let _ = std::fs::remove_dir_all(&outside);
     }
+
 }

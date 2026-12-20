@@ -177,8 +177,9 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           </Checkbox>
         ))}
       </CheckboxGroup>
-      {/* Ce que le harnais choisi ne peut pas refuser aux commandes (AP-6) : dit sous les skills, pas caché. */}
-      {provider === "opencode" ? <Alert tone="warning">{f.skillsLimitOpencode}</Alert> : null}
+      {/* Ce que le harnais choisi ne peut pas refuser aux commandes, ou ne peut pas accorder (AP-6) : dit sous les
+          skills, pas caché. */}
+      {provider === "opencode" ? <Alert>{f.skillsLimitOpencode}</Alert> : null}
       {provider === "codex" && !withoutAsking.includes("espace") ? (
         <Alert tone="warning">{f.skillsLimitCodex}</Alert>
       ) : null}

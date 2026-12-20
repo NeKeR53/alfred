@@ -28,6 +28,97 @@ pub(super) struct Server {
     opened: Mutex<HashMap<String, Instant>>,
 }
 
+/// Processus du serveur lancé, avant l’appairage.
+struct Launched {
+    process: OwnedProcess,
+    stdout: Box<dyn std::io::Read + Send>,
+    /// Attend la fin du processus.
+    wait: Box<dyn FnOnce() + Send>,
+    base_url: String,
+}
+
+async fn launch(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, AppError> {
+    #[cfg(windows)]
+    if let Some(Sandbox::Restricted { agent }) = sandbox {
+        return restricted(program, cwd, env, password, agent);
+    }
+    direct(program, cwd, env, password, sandbox)
+}
+
+/// Lance `opencode serve` par une commande, sous le bac à sable s’il l’enveloppe (Seatbelt, bubblewrap).
+fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, AppError> {
+    let port = free_port()?;
+    let mut command = match sandbox {
+        Some(Sandbox::Wrapped { program: wrapper, args }) => {
+            let mut command = crate::agents::command(wrapper, Some(cwd));
+            command.args(args).arg(program);
+            command
+        }
+        _ => crate::agents::command(program, Some(cwd)),
+    };
+    command
+        .args(["serve", "--hostname", "127.0.0.1", "--port", &port.to_string()])
+        .envs(env)
+        .env("OPENCODE_SERVER_PASSWORD", password)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (mut child, process) = crate::process_tree::spawn(&mut command)
+        .map_err(|error| AppError::new(format!("Impossible de lancer opencode : {error}")))?;
+    let stdout = child.stdout.take().ok_or_else(unavailable)?;
+    Ok(Launched {
+        process,
+        stdout: Box::new(stdout),
+        wait: Box::new(move || {
+            let _ = child.wait();
+        }),
+        base_url: format!("http://127.0.0.1:{port}"),
+    })
+}
+
+/// Windows : lance `opencode serve` avec le jeton restreint de l’agent (`enclosure_windows.rs`) ; ses commandes en
+/// héritent. Alfred le joint sur la boucle locale, comme un serveur partagé.
+#[cfg(windows)]
+fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, agent: &str) -> Result<Launched, AppError> {
+    use super::enclosure_windows as windows;
+    let port = free_port()?;
+    let failed = |error: String| AppError::new(format!("Impossible de lancer opencode : {error}"));
+    let sid = windows::Sid::parse(&super::enclosure::agent_sid(agent)).map_err(failed)?;
+    let token = windows::restricted_token(&sid).map_err(failed)?;
+    // L’environnement complet d’Alfred, puis celui du serveur. Git Bash (msys) ne démarre pas sous un jeton restreint :
+    // les commandes de l’agent passent par PowerShell, qu’OpenCode sait conduire (`SHELL`).
+    let powershell = format!(r"{}\System32\WindowsPowerShell\v1.0\powershell.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+    let mut variables: Vec<(String, String)> =
+        std::env::vars().filter(|(name, _)| !name.is_empty() && !name.starts_with('=')).collect();
+    let extra = [("OPENCODE_SERVER_PASSWORD".to_owned(), password.to_owned()), ("SHELL".to_owned(), powershell)];
+    for (name, value) in env.into_iter().map(|(name, value)| (name.to_owned(), value)).chain(extra) {
+        variables.retain(|(known, _)| !known.eq_ignore_ascii_case(&name));
+        variables.push((name, value));
+    }
+    let args = ["serve", "--hostname", "127.0.0.1", "--port"].map(String::from).into_iter().chain([port.to_string()]).collect::<Vec<_>>();
+    let launch = windows::Launch {
+        container: None,
+        token: Some({ use std::os::windows::io::AsRawHandle; token.as_raw_handle() as _ }),
+        command_line: windows::command_line(program, &args),
+        cwd: Path::new(cwd),
+        env: variables,
+        merge_errors: false,
+    };
+    let spawned = windows::spawn(launch);
+    drop(token);
+    let spawned = spawned.map_err(failed)?;
+    let process = crate::process_tree::adopt(spawned.pid);
+    let handle = spawned.process;
+    Ok(Launched {
+        process,
+        stdout: Box::new(spawned.stdout),
+        wait: Box::new(move || {
+            windows::wait(&handle);
+        }),
+        base_url: format!("http://127.0.0.1:{port}"),
+    })
+}
+
 impl std::fmt::Debug for Server {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Server")
@@ -83,26 +174,9 @@ impl Server {
         env: Vec<(&'static str, String)>,
         sandbox: Option<&Sandbox>,
     ) -> Result<Self, AppError> {
-        let port = free_port()?;
         let password = random_secret();
-        let mut command = match sandbox {
-            Some(Sandbox::Wrapped { program: wrapper, args }) => {
-                let mut command = crate::agents::command(wrapper, Some(cwd));
-                command.args(args).arg(program);
-                command
-            }
-            None => crate::agents::command(program, Some(cwd)),
-        };
-        command
-            .args(["serve", "--hostname", "127.0.0.1", "--port", &port.to_string()])
-            .envs(env)
-            .env("OPENCODE_SERVER_PASSWORD", &password)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let (mut child, process) = crate::process_tree::spawn(&mut command)
-            .map_err(|error| AppError::new(format!("Impossible de lancer opencode : {error}")))?;
-        let stdout = child.stdout.take().ok_or_else(unavailable)?;
+        let launched = launch(program, cwd, env, &password, sandbox).await?;
+        let stdout = launched.stdout;
         let (ready_sender, ready) = tokio::sync::oneshot::channel::<bool>();
         // La sortie standard est lue jusqu’au bout, pour que le serveur ne se bloque jamais.
         std::thread::spawn(move || {
@@ -117,17 +191,18 @@ impl Server {
         });
         let exited = std::sync::Arc::new(AtomicBool::new(false));
         let flag = exited.clone();
+        let wait = launched.wait;
         std::thread::spawn(move || {
-            let _ = child.wait();
+            wait();
             flag.store(true, Ordering::SeqCst);
         });
         let ready = tokio::time::timeout(STARTUP_TIMEOUT, ready).await.ok().and_then(Result::ok).unwrap_or(false);
-        let base_url = format!("http://127.0.0.1:{port}");
+        let base_url = launched.base_url;
         let mut server = Self {
             api: Client::new_with_client(&base_url, http(&password, None)?),
             stream: Client::new_with_client(&base_url, http(&password, None)?),
             base_url,
-            process,
+            process: launched.process,
             exited,
             stopped: AtomicBool::new(false),
             opened: Mutex::default(),

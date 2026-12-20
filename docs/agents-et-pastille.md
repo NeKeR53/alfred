@@ -319,20 +319,132 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
     partout, écriture dans les dossiers de travail, `none` sur chaque dossier refusé, réseau coupé), passé par `-c`
     au serveur d’app ; Alfred n’envoie plus de `sandboxPolicy`, qui remplacerait le profil. Vérifié avec Codex
     0.178 : l’autre skill et un skill personnel sont refusés, le skill permis se lit.
-  - OpenCode : règles qui refusent lecture, liste, recherche et écriture sur chaque dossier refusé.
+  - OpenCode : règles de session refaites sur le vrai OpenCode 2.5.1 (`read`, `edit` et `external_directory` refusés
+    sur chaque dossier refusé, en chemin relatif au dossier de la session et en absolu ; outil `skill` retiré), et bac
+    à sable du serveur de l’agent dans tous les modes (voir « OpenCode à parité » plus bas).
 - Limites : en « Autonomie totale », Claude et Codex n’ont pas de bac à sable : une commande du shell peut lire un
   skill refusé (les outils de lecture restent refusés). En mode Demander, Claude demande l’accord pour toute commande
-  hors liste ; Codex sous Windows en mode Demander n’a pas de profil. OpenCode n’a pas de bac à sable : une commande
-  peut lire. La fiche le dit dans un encart (Codex sans « espace » dans « sans demander », OpenCode). Un skill retiré
+  hors liste ; Codex sous Windows en mode Demander n’a pas de profil. OpenCode a son bac à sable dans tous les modes
+  (Seatbelt, bubblewrap, jeton restreint sous Windows). La fiche le dit dans un encart (Codex sans « espace » dans
+  « sans demander » ; OpenCode : bubblewrap sous Linux, PowerShell et dossiers non accordables sous Windows). Un skill retiré
   est refusé dès la session suivante ; une session ouverte garde la clôture de son ouverture, et les consignes de sa
   première session (Claude) peuvent encore citer l’ancienne liste.
 - Fiche dans Réglages : les skills en cases à cocher, avec la règle « seuls ces skills sont permis ».
 - Tests : Rust, `an_agent_sees_only_its_permitted_skill`, `an_agent_with_one_permitted_skill_is_fenced_by_the_rules`
-  (Claude), `..._by_a_permission_profile` (Codex), `a_page_conversation_denies_every_opencode_skill` (OpenCode),
+  (Claude), `..._by_a_permission_profile` (Codex), `a_page_conversation_denies_every_opencode_skill` et les tests de
+  `agents/opencode/enclosure.rs` (OpenCode),
   `one_question_at_a_time_the_others_wait` (`waiting`) ; Vitest, `tests/agentEntries.test.tsx` (entrée sans
   conversation, avatar, « + », questions qui suivent la pastille, service muet) et `roster.test.tsx` (état d’une
   entrée).
-- Non vérifié : la vraie application, Windows, un vrai harnais Claude ou OpenCode avec la clôture.
+- Non vérifié : la vraie application, Windows sur un vrai poste, un vrai harnais Claude avec la clôture.
+
+**OpenCode à parité (AP-6, 2026-12-20).**
+
+Alexandre tient à OpenCode autant qu’à Claude Code et Codex. Un agent à fiche sous OpenCode est maintenant clos par
+le système, et plus seulement par les règles d’OpenCode.
+
+| Ce qui est imposé | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Skills du harnais | `--disable-slash-commands`, outil `Skill` refusé | skills de Codex refusés par le profil | outil `skill` refusé : OpenCode 2.5.1 le retire de la liste des outils |
+| Outils de fichiers sur un dossier refusé | `Read`, `Glob`, `Grep`, `Edit` refusés (`--disallowedTools`) | profil `none` | `read`, `edit`, `external_directory` refusés (relatif et absolu) ; `glob` et `grep` bornés par le bac à sable seul |
+| Commandes du shell | bac à sable en « Espace de travail » seulement | profil, sauf Autonomie totale et Windows en mode Demander | bac à sable dans tous les modes, Autonomie totale comprise |
+| Écriture | dossier de travail (bac à sable) | dossiers de travail | dossier de travail, dossiers accordés en écriture, échanges, dossiers d’OpenCode |
+| Bac à sable | Seatbelt (macOS), bubblewrap (Linux) | celui de Codex | Seatbelt (macOS), bubblewrap (Linux), jeton restreint au SID de l’agent (Windows) |
+| Vérifié avec le vrai harnais | non | Codex 0.178 | OpenCode 2.5.1 sur ce Mac ; Windows : CI (OpenCode 2.5.1 dans le job Windows, Administrateurs désactivé) |
+
+- Constat sur le vrai binaire (banc : faux modèle qui appelle les outils, vrai `opencode serve`) : les règles
+  d’avant ne refusaient rien dans l’espace. Dans OpenCode 2.5.1, la ressource de `read` et `edit` est le chemin
+  relatif au dossier de la session quand le fichier y est, absolu sinon ; `write` demande `edit` ; il n’y a pas
+  d’outil `list` ; `glob` et `grep` portent leur motif, pas leur dossier. La dernière règle qui correspond gagne.
+- Règles (`src-tauri/src/agents/opencode/enclosure.rs`) : `denied_rules` refuse `read`, `edit` et
+  `external_directory` sur chaque dossier refusé, en relatif et en absolu, en dernier. Hors du dossier de la
+  session, OpenCode résout le chemin avant la règle : c’est alors le bac à sable qui refuse (« Unable to read »).
+- Bac à sable : le serveur `opencode serve` d’un agent à fiche, et tout ce qu’il lance (shell, sous-agents, MCP),
+  tourne clos. Lecture et écriture refusées dans les dossiers refusés ; écriture permise seulement dans le dossier de
+  travail, les dossiers accordés en écriture, le dossier des échanges, les dossiers d’OpenCode (données, réglages,
+  état, cache) et un dossier temporaire à lui (`TMPDIR`, `TEMP`, `TMP`). Tout le reste se lit, comme avec Claude Code
+  et Codex. Le réseau reste ouvert : le serveur joint le modèle, la CLI `alfred` le cœur. Aucune demande d’accord.
+  - macOS : profil Seatbelt généré, `sandbox-exec -p` ; les refus viennent après les permissions (la dernière règle
+    gagne).
+  - Linux : bubblewrap (système en lecture seule, dossiers d’écriture montés, dossier vide à la place de chaque
+    dossier refusé). Sans `bwrap`, la session ne s’ouvre pas et le dit : jamais de repli silencieux sans clôture.
+  - Windows : jeton restreint (`enclosure_windows.rs`), sans droits d’administrateur, sans fenêtre UAC ni demande.
+    Alfred tire de l’agent un SID fixe (`S-1-9-1446-…`, `agent_sid`), pose ses accès avec les droits de
+    l’utilisateur, puis lance le serveur avec un jeton restreint : le jeton de l’utilisateur sans privilège,
+    Administrateurs en refus seulement, restreint au SID de l’agent, à Utilisateurs, à Tout le monde et à
+    RESTRICTED. Un fichier ne s’ouvre que si sa liste d’accès le permet aussi à l’un d’eux : le système et les
+    programmes, oui ; le profil de l’utilisateur, seulement par les accès du SID.
+    - Accès posés (`acl_plan`) : modification sur les dossiers d’écriture ; lecture et exécution sur les dossiers
+      accordés en lecture et sur les programmes (OpenCode, Alfred, la CLI `alfred`) ; traversée seule sur les
+      dossiers au-dessus, dans le profil. Un dossier refusé sous un dossier accordé perd l’héritage et les accès du
+      SID ; sa liste d’origine est gardée (`enclos/<SID>.refus.json` dans le dossier du serveur) et rendue quand
+      la clôture change.
+    - La station et le bureau de la session s’ouvrent au SID, et la liste d’accès par défaut du jeton lui donne tout :
+      sans eux, le processus meurt à l’initialisation (0xC0000142).
+    - Les commandes passent par PowerShell (`SHELL`) : Git Bash (msys) ne démarre pas sous un jeton restreint.
+    - Un dossier qui ne peut pas être accordé arrête la session et le dit : « Ce dossier ne peut pas être accordé à
+      un agent limité : … » (lecteur réseau, dossier d’un autre compte, introuvable). Jamais d’élévation, jamais de
+      repli sans clôture.
+    - Pourquoi pas un AppContainer, essayé d’abord : mesuré dans la CI, OpenCode n’y démarre pas. Bun y échoue en
+      EPERM sur `realpath` (`GetFinalPathNameByHandle` refusé, même sur `C:\Windows`) ; Windows y force `TEMP` et
+      `LOCALAPPDATA` vers le profil du conteneur ; PowerShell n’y charge pas ses modules ; cmd n’y lance aucun
+      enfant ; Git Bash échoue ; ni une autorisation de refus pour le SID du conteneur ni une étiquette d’intégrité ne
+      refusent la lecture. Le jeton restreint à un SID dédié est le repli prévu par la consigne.
+- Un serveur par clôture : l’empreinte de la clôture (agent, dossier de travail, dossiers accordés et refusés) entre
+  dans la clé du pool. Les conversations d’un même agent partagent son serveur ; Alfred, Builder et les pages gardent
+  le serveur partagé, sans bac à sable.
+- Dossiers par agent (préparé pour AP-16) : `AgentFolder { path, writable }` (`agent_skill_fence.rs`),
+  `SkillFence.folders` et `StartOptions.agent_folders`. `enclosure::folder_rules` les traduit en règles
+  (`external_directory` permis ; `edit` permis en lecture-écriture, refusé en lecture seule), et la clôture les met
+  dans le bac à sable (écriture ouverte ou fermée ; ACE de modification ou de lecture sous Windows). Le dossier d’un
+  skill permis suit déjà ce chemin en lecture seule, le dossier des échanges en lecture-écriture : l’essai réel les
+  vérifie. AP-16 n’a qu’à remplir `SkillFence.folders` depuis la fiche.
+- Vérifié avec le vrai OpenCode 2.5.1 sur ce Mac (`an_enclosed_agent_reads_only_its_folders`, vraie fiche, Autonomie
+  totale, faux modèle) : le skill permis se lit ; l’autre skill de l’espace est refusé par la règle ; un skill
+  personnel et un skill d’OpenCode (`~/.config/opencode/skills`) le sont par le bac à sable ; `cat` par le shell :
+  « Operation not permitted » ; `grep` ne trouve que le skill permis ; l’outil `skill` n’est pas proposé au modèle ;
+  écriture dans le dossier de travail et les échanges, refusée dans le skill permis et hors des dossiers. Alfred, sur
+  le serveur partagé, lit tout. Commande :
+  `cargo test --lib agents::tests_opencode -- --ignored --nocapture --test-threads=1`.
+- Coût mesuré (Mac, faux modèle) : ouverture d’une conversation avec un serveur clos neuf 1 050 ms (serveur partagé
+  neuf 456 ms) ; conversation suivante du même agent 8 ms (serveur repris) ; mémoire résidente du serveur clos
+  661 Mo après l’essai, contre 399 Mo pour le serveur partagé. Chaque agent à fiche ouvert sous OpenCode ajoute un
+  serveur ; le pool l’arrête quand plus aucune conversation ne l’emprunte.
+- Limites : les noms des dossiers refusés restent visibles dans la liste de leur dossier parent (leur contenu, non) ;
+  une session ouverte garde la clôture de son ouverture ; sous Windows, pas de Git Bash pour un agent clos (PowerShell à la place) ; un dossier hors
+  du profil qui s’ouvre déjà à Utilisateurs ou à Tout le monde (un disque `D:\` par exemple) reste lisible ; les accès
+  du SID d’un agent supprimé restent posés, sans effet (plus aucun processus ne porte ce SID) ; un dossier refusé perd
+  l’héritage de son parent tant qu’il est refusé ; la boucle locale reste ouverte (le serveur joint Alfred, comme sous
+  Claude Code et Codex) ; le HTTPS de Windows (Schannel) est refusé sous le jeton (`SEC_E_NO_CREDENTIALS`) : une
+  commande `curl` ou `Invoke-WebRequest` de l’agent n’atteint pas un site en HTTPS. OpenCode joint le modèle et le web
+  par son propre client (Bun), qui passe.
+- Vérifié sous Windows (CI, `windows-latest`, job « Bac à sable des agents », test
+  `a_standard_user_encloses_an_agent` qui se relance sous un jeton sans Administrateurs) : accès
+  posés sans administrateur ; lecture et écriture dans le dossier accordé ; lecture permise et écriture refusée en
+  lecture seule ; lecture refusée dans le dossier refusé et ailleurs dans le profil, par cmd, par un shell enfant et
+  par PowerShell ; OpenCode 2.5.1 `--version` ; son client HTTPS (Bun) joint internet ; `opencode serve` démarré en
+  343 à 841 ms et joint par Alfred sur la boucle locale ; accès retirés au nettoyage. Le script
+  `scripts/windows/essai-bac-a-sable.ps1` refait l’essai sous PowerShell 5.1 et 7, tout vert.
+
+**Essai du bac à sable Windows sur un poste.** Pour un poste d’entreprise (AppLocker, WDAC, EDR), le script
+autonome `scripts/windows/essai-bac-a-sable.ps1` fait ce qu’Alfred fait pour un agent OpenCode limité, sans Alfred
+et sans droits d’administrateur.
+
+1. Copier le script sur le poste, par exemple dans Téléchargements.
+2. Ouvrir un PowerShell ordinaire, jamais « en tant qu’administrateur ».
+3. Lancer : `powershell -NoProfile -ExecutionPolicy Bypass -File .\essai-bac-a-sable.ps1`.
+4. Renvoyer le tableau affiché, ou le fichier `%TEMP%\essai-bac-a-sable-<date>.txt` dont le chemin s’affiche à la
+   fin. Rien n’est envoyé ailleurs ; le script nettoie ses dossiers et ses accès.
+
+Le tableau dit OK ou ÉCHEC pour : lancement sans administrateur, accès posés, station et bureau, jeton restreint,
+lectures et écritures (accordé, lecture seule, refusé, hors des dossiers), shell enfant, PowerShell, OpenCode
+`--version`, son client HTTPS et son serveur joint (si `opencode` est dans le PATH), nettoyage. Les lignes « Internet
+par curl » et « par PowerShell » sont des mesures (REFUSÉ attendu en HTTPS, voir les limites). Lecture des échecs :
+
+- « bloqué par une stratégie (AppLocker / WDAC) » (erreur 1260) : la stratégie du poste refuse le programme lancé.
+- « accès refusé au lancement (stratégie ou EDR ?) » (erreur 5) : un EDR ou une stratégie bloque le jeton restreint.
+- Autorisations non posées : le dossier personnel n’accepte pas de nouvel accès (stratégie de groupe).
+- OpenCode en échec, le reste OK : son dossier d’installation, ou un antivirus qui bloque Bun.
 
 ### AP-10. Activités en arrière-plan dans la pastille
 
@@ -889,7 +1001,7 @@ harnais les impose à la session suivante :
 |---|---|---|---|
 | Claude Code | `--add-dir` | `--disallowedTools Edit(//…/**)` (vaut pour Write) ; bac à sable `denyWrite` | bac à sable `allowWrite` (mode « Écrire dans son dossier ») |
 | Codex | profil `alfred_skills` : `read` | `read` dans le profil, après les dossiers de travail | `write` (sauf « Accord à chaque action ») |
-| OpenCode | `external_directory` permis | `edit` refusé (vaut pour write) ; clôture Seatbelt, bubblewrap ou AppContainer sans écriture | `edit` permis ; écriture dans la clôture |
+| OpenCode | `external_directory` permis | `edit` refusé (vaut pour write) ; clôture Seatbelt, bubblewrap ou jeton restreint sans écriture | `edit` permis ; écriture dans la clôture |
 
 L’agent peut aussi demander un dossier : `request_folder` (chemin, `write` facultatif) affiche « J’ai besoin de lire
 Documents/Factures. J’y accède ? » dans la conversation et dans la pastille. Accord : le dossier s’ajoute à la fiche
@@ -932,7 +1044,8 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
   `--disallowedTools`, qui ne borne pas une commande du terminal (seules les demandes d’accord la bornent).
 - Codex : pas de profil sous Windows en mode demandé, ni en Autonomie totale ; seules les consignes bornent alors ses
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
-- OpenCode : la clôture Windows (AppContainer) suit l’essai d’AP-6 ; non vérifiée ici.
+- OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
+  poste ; un lecteur réseau ou le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
 - Un dossier accordé vaut à la session suivante, pas dans la session en cours.
 - Lecteur réseau refusé à tous les agents sous Windows, même hors bac à sable. Le refus « autre propriétaire » est
   vérifié sous macOS et Linux seulement.
