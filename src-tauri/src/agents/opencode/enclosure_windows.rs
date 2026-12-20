@@ -635,6 +635,9 @@ mod tests {
                     println!("| Serveur OpenCode démarré dans le conteneur | {} |", if started.is_ok() { "OK" } else { "ÉCHEC (pas de « listening » en 60 s)" });
                     let connected = std::net::TcpStream::connect_timeout(&format!("127.0.0.1:{port}").parse().unwrap(), std::time::Duration::from_secs(5));
                     println!("| Boucle locale, d’Alfred vers le serveur du conteneur | {} |", if connected.is_ok() { "OUVERTE" } else { "FERMÉE" });
+                    // Dans le même conteneur : décide si un relais (tube nommé vers Alfred, TCP local dedans) est possible.
+                    let (code, out) = run(inside, &format!("{curl} -s -m 5 -o NUL -w %{{http_code}} http://127.0.0.1:{port}/"), &work, &env);
+                    println!("| Boucle locale dans le conteneur (curl vers son serveur) | {} |", if out.trim().len() == 3 && out.trim() != "000" { format!("OUVERTE (HTTP {})", out.trim()) } else { format!("FERMÉE (curl {code} {out})") });
                     use std::os::windows::io::AsRawHandle;
                     unsafe { windows_sys::Win32::System::Threading::TerminateProcess(server.process.as_raw_handle() as HANDLE, 1) };
                     let _ = &mut server;
