@@ -551,6 +551,8 @@ pub fn on_shortcut(pressed: bool) {
             pill().start_listening();
             publish(&state, false);
             tauri::async_runtime::spawn(async move {
+                // Une nouvelle dictée coupe la voix d’Alfred tout de suite (AP-11).
+                crate::voice::reply::stop().await;
                 let _voice = voice_lock().lock().await;
                 if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
                     let generation = pill().generation;
@@ -573,7 +575,8 @@ pub fn on_shortcut(pressed: bool) {
                 match stopped {
                     Ok(result) => {
                         let text = result["text"].as_str().unwrap_or_default().to_string();
-                        let effect = pill().route(&text);
+                        let mut effect = pill().route(&text);
+                        voice_request(&mut effect, pill().generation);
                         run(&state, effect).await;
                     }
                     // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
@@ -590,6 +593,7 @@ pub fn on_shortcut(pressed: bool) {
             pill().start_typing();
             publish(&state, true);
             tauri::async_runtime::spawn(async move {
+                crate::voice::reply::stop().await;
                 let _voice = voice_lock().lock().await;
                 let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
             });
@@ -602,6 +606,66 @@ pub fn on_shortcut(pressed: bool) {
 fn voice_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Demande dont la réponse se dit à voix haute (AP-11) : son numéro de demande.
+static VOICED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
+/// (`alfred say`), et sa réponse sera dite.
+fn voice_request(effect: &mut Effect, generation: u64) {
+    if let Effect::Send { contexts, .. } = effect {
+        contexts.push(json!({
+            "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
+            "text": crate::voice::reply::spoken_context_text(),
+        }));
+        VOICED.store(generation, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// La question `ask_user` qu’une conversation a posée depuis `since` : la voix la dit (AP-11).
+pub fn asked_since(conversation: &str, since: i64) -> Option<String> {
+    pill().asked_since(conversation, since)
+}
+
+impl Pill {
+    fn asked_since(&self, conversation: &str, since: i64) -> Option<String> {
+        self.queue
+            .iter()
+            .rev()
+            .find(|question| question.conversation == conversation && question.asked_at >= since && question.approval.is_none())
+            .map(|question| question.question.clone())
+    }
+}
+
+/// Dit la réponse de l’agent, si la demande est partie à la voix et que la pastille n’a pas été fermée depuis.
+async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64) {
+    if VOICED.load(std::sync::atomic::Ordering::Relaxed) != generation {
+        return;
+    }
+    let question = asked_since(conversation, started);
+    let Some(phrase) = crate::voice::reply::phrase(conversation, started, text, question.as_deref()) else { return };
+    let current = {
+        let pill = pill();
+        pill.generation == generation && pill.dismissed != Some(generation)
+    };
+    if !current {
+        return;
+    }
+    if let Err(error) = crate::voice::reply::say_aloud(state, &phrase).await {
+        log::warn!("Réponse de la pastille non dite : {}", error.message);
+        let failed = {
+            let mut pill = pill();
+            let still = pill.generation == generation && pill.dismissed != Some(generation);
+            if still {
+                pill.failed(generation, None, &error.message, Some(conversation.to_string()));
+            }
+            still
+        };
+        if failed {
+            publish(state, false);
+        }
+    }
 }
 
 /// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
@@ -712,6 +776,9 @@ async fn send(
             }
             publish(state, false);
             schedule_close(state, generation);
+            if status == "done" {
+                speak_reply(state, generation, &used, answer["text"].as_str().unwrap_or_default(), started).await;
+            }
         }
         Err(error) => {
             pill().failed(generation, question.as_deref(), &error.message, None);
@@ -728,6 +795,13 @@ fn schedule_close(state: &Arc<AppState>, generation: u64) {
     let state = state.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(REPLY_MS)).await;
+        // La pastille reste tant qu’Alfred dit sa réponse (une minute au plus) : « Arrêter la voix » y reste.
+        for _ in 0..240 {
+            if !crate::voice::reply::speaking() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
         let closed = {
             let mut pill = pill();
             let still = pill.generation == generation && matches!(pill.phase, Phase::Reply { .. });
@@ -849,6 +923,8 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.dismiss" => {
             let listening = pill().phase == Phase::Listening;
             pill().dismiss();
+            // Échap et « Fermer » coupent aussi la voix d’Alfred (AP-11).
+            crate::voice::reply::stop().await;
             if listening {
                 let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
             }
@@ -861,7 +937,12 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         "pill.submit" => {
             let text: String = arg(args, "text")?;
-            pill().route(&text)
+            let mut effect = pill().route(&text);
+            // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
+            if crate::voice::reply::reads_typed(state) {
+                voice_request(&mut effect, pill().generation);
+            }
+            effect
         }
         "pill.answer" => {
             let question: String = arg(args, "question")?;
@@ -1161,5 +1242,27 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_spoken_request_asks_for_the_phrase_to_say_and_a_question_is_said() {
+        // AP-11 : une demande dite part avec la consigne « Demande vocale » ; la réponse de cette demande sera dite.
+        let mut pill = Pill::default();
+        pill.start_listening();
+        let mut effect = pill.route("Quelle heure est-il à Tokyo ?");
+        voice_request(&mut effect, pill.generation);
+        let Effect::Send { contexts, .. } = &effect else { panic!("{effect:?}") };
+        assert!(contexts.iter().any(|context| context["title"] == crate::voice::reply::SPOKEN_CONTEXT_TITLE));
+        assert_eq!(VOICED.load(std::sync::atomic::Ordering::Relaxed), pill.generation);
+        // Une question posée par la conversation pendant la demande : la voix dit la question, pas le contenu montré.
+        let mut asked = question(
+            json!({ "question": "J’ai préparé une réponse à Paul. Je l’envoie ?", "items": [{ "title": "Réponse à Paul", "show": { "label": "Mail", "body": "Bonjour Paul, c’est noté pour jeudi. Cordialement." } }] }),
+            "pastille-1",
+        );
+        asked.asked_at = 2_000;
+        pill.enqueue(asked).unwrap();
+        assert_eq!(pill.asked_since("pastille-1", 1_000).as_deref(), Some("J’ai préparé une réponse à Paul. Je l’envoie ?"));
+        assert_eq!(pill.asked_since("pastille-1", 3_000), None, "une question d’avant la demande ne parle pas pour elle");
+        assert_eq!(pill.asked_since("autre", 0), None);
     }
 }

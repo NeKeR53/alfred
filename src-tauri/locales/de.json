@@ -1573,5 +1573,12 @@
   "Précision trop longue ({count} caractères, {MAX_DETAIL} au plus, sur une ligne) : « {detail} ». Reformule plus court.": "Detail zu lang ({count} Zeichen, höchstens {MAX_DETAIL}, in einer Zeile): „{detail}“. Formuliere kürzer.",
   "Réunions": "Meetings",
   "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre.": "Du hast bereits {mine} laufende Aktivitäten (höchstens {MAX_PER_CONVERSATION}): Beende die fertigen (`activity_end`), bevor du eine weitere öffnest.",
-  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "Eine delegierte Aufgabe erscheint nicht in der Blase: Die Koordinatorin zeigt dort ihre Aufgaben."
+  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "Eine delegierte Aufgabe erscheint nicht in der Blase: Die Koordinatorin zeigt dort ihre Aufgaben.",
+  "J’ai préparé une réponse : elle est dans la conversation.": "Ich habe eine Antwort vorbereitet: Sie steht in der Unterhaltung.",
+  "J’ai répondu dans la conversation.": "Ich habe in der Unterhaltung geantwortet.",
+  "La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé.": "Der zu sprechende Satz ist leer: Sag in einem Satz, was du getan oder gefunden hast.",
+  "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "Der zu sprechende Satz wird vorgelesen: ohne Markdown, Code, Link, Pfad oder Liste. Sag nur das Nützliche, in einfachen Worten.",
+  "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "Der zu sprechende Text passt in ein oder zwei Sätze (hier {count}): Formuliere ihn kürzer.",
+  "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite.": "Zu sprechender Satz zu lang ({count} Zeichen, höchstens {MAX_SPOKEN}): Formuliere ihn in ein oder zwei kurzen Sätzen neu, ohne zu kürzen. Die Einzelheiten bleiben in deiner schriftlichen Antwort.",
+  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Eine delegierte Aufgabe spricht nicht mit dem Benutzer: Die Koordinatorin antwortet ihm."
 }

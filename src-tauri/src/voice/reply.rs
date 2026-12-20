@@ -1,0 +1,442 @@
+//! Réponse vocale d’Alfred : seulement l’utile (AP-11, `docs/agents-et-pastille.md`).
+//!
+//! Quand on a parlé à Alfred (pastille, dictée de la page Agent), il répond à voix haute, mais il ne lit pas sa
+//! réponse écrite : il dit une phrase courte, distincte du texte affiché.
+//!
+//! - **Outil `say`** : l’agent donne la phrase à dire, une ou deux phrases, [`MAX_SPOKEN`] caractères au plus, sans
+//!   Markdown, code, lien ni chemin. Un dépassement est refusé avec la raison : l’agent reformule, rien n’est coupé.
+//!   La dernière phrase donnée pendant le tour est dite à la fin du tour.
+//! - **Question `ask_user`** posée pendant le tour : seule la question est dite (après la phrase de `say`, si elle ne
+//!   finit pas déjà sur une question). Le contenu montré (« Montre-moi ») n’est jamais lu.
+//! - **Filet** sans `say` : [`fallback`] garde le premier paragraphe en prose courte. Un brouillon (mail, message)
+//!   devient « J’ai préparé une réponse : elle est dans la conversation. » ; un texte long, un tableau, une liste,
+//!   du code deviennent « J’ai répondu dans la conversation. ».
+//!
+//! Le texte complet reste dans la conversation et la pastille. Échap, une nouvelle dictée ou « Arrêter la voix »
+//! coupent la lecture (`stop`).
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::{json, Value};
+
+use crate::error::{arg, AppError, AppResult};
+use crate::state::AppState;
+
+/// Longueur maximale de la phrase dite.
+pub const MAX_SPOKEN: usize = 200;
+/// Phrases dites, au plus, dans la phrase de `say`.
+const MAX_SENTENCES: usize = 2;
+
+/// Consigne jointe à une demande faite à la voix (pastille ; la page Agent a la même, `spokenRequest.ts`).
+pub const SPOKEN_CONTEXT_TITLE: &str = "Demande vocale";
+pub fn spoken_context_text() -> String {
+    format!(
+        "Demande faite à la voix : Alfred dira à voix haute la phrase que tu donnes à `alfred say` (une ou deux phrases, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, lien ni chemin). Dis seulement l’utile : jamais un brouillon (mail, message), un contenu montré par `ask_user`, du code, un tableau, une liste ou un lien. Un brouillon se résume : « J’ai préparé une réponse à Paul. » ; avec `ask_user`, la question est dite après ta phrase. Ta réponse écrite reste affichée en entier."
+    )
+}
+
+/// Ce que dit le filet quand la réponse est un brouillon à montrer.
+fn draft_phrase() -> String {
+    crate::i18n::tr("J’ai préparé une réponse : elle est dans la conversation.")
+}
+
+/// Ce que dit le filet quand la réponse ne se lit pas en une phrase courte.
+fn long_phrase() -> String {
+    crate::i18n::tr("J’ai répondu dans la conversation.")
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn said() -> std::sync::MutexGuard<'static, HashMap<String, (String, i64)>> {
+    static SAID: OnceLock<Mutex<HashMap<String, (String, i64)>>> = OnceLock::new();
+    SAID.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Garde la phrase à dire de cette conversation ; une nouvelle remplace la précédente.
+fn record(conversation: &str, phrase: String, at: i64) {
+    said().insert(conversation.to_string(), (phrase, at));
+}
+
+/// La phrase donnée par `say` depuis `since` (début du tour), retirée : elle n’est dite qu’une fois.
+fn take(conversation: &str, since: i64) -> Option<String> {
+    let (phrase, at) = said().remove(conversation)?;
+    (at >= since).then_some(phrase)
+}
+
+/// Un mot qui ne se dit pas : lien ou chemin.
+fn unspeakable_word(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| matches!(c, '(' | ')' | '«' | '»' | '"' | ',' | ';' | '.' | '!' | '?' | ':'));
+    let lower = word.to_lowercase();
+    lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("www.")
+        || word.starts_with('/')
+        || word.starts_with("~/")
+        || word.starts_with("./")
+        || word.starts_with("../")
+        || word.matches('/').count() >= 2
+        || word.contains('\\')
+}
+
+/// Nombre de phrases : une fin de phrase suivie d’un blanc puis d’une majuscule en ouvre une autre.
+fn sentences(text: &str) -> usize {
+    let chars: Vec<char> = text.trim().chars().collect();
+    let mut count = 1;
+    for (index, c) in chars.iter().enumerate() {
+        if !matches!(c, '.' | '!' | '?' | '…') {
+            continue;
+        }
+        let mut next = index + 1;
+        if chars.get(next).is_none_or(|c| !c.is_whitespace()) {
+            continue;
+        }
+        while chars.get(next).is_some_and(|c| c.is_whitespace() || matches!(c, '«' | '"' | '“')) {
+            next += 1;
+        }
+        if chars.get(next).is_some_and(|c| c.is_uppercase()) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Vérifie la phrase de `say`. Rien n’est coupé : tout écart est refusé avec sa raison.
+pub fn check(text: &str) -> AppResult<String> {
+    let phrase = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if phrase.is_empty() {
+        return Err(AppError::new("La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé."));
+    }
+    let count = phrase.chars().count();
+    if count > MAX_SPOKEN {
+        return Err(AppError::new(format!(
+            "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite."
+        )));
+    }
+    let markup = text.contains('\n')
+        || text.contains('`')
+        || text.contains('|')
+        || text.contains("](")
+        || text.contains("**")
+        || ["- ", "* ", "# ", "> "].iter().any(|start| phrase.starts_with(start))
+        || phrase.split(' ').any(unspeakable_word);
+    if markup {
+        return Err(AppError::new(
+            "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.",
+        ));
+    }
+    let count = sentences(&phrase);
+    if count > MAX_SENTENCES {
+        return Err(AppError::new(format!(
+            "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court."
+        )));
+    }
+    Ok(phrase)
+}
+
+/// Une ligne mise à plat pour la reconnaître : sans citation, emphase ni casse.
+fn bare(line: &str) -> String {
+    line.trim()
+        .trim_start_matches(|c: char| c == '>' || c.is_whitespace())
+        .trim_start_matches(['*', '_'])
+        .to_lowercase()
+}
+
+const DRAFT_FIELDS: &[&str] = &[
+    "objet :", "objet:", "à :", "a :", "cc :", "subject:", "to:", "cc:", "betreff:", "an:", "asunto:", "para:",
+    "oggetto:", "a:",
+];
+const GREETINGS: &[&str] = &[
+    "bonjour", "bonsoir", "salut", "cher ", "chère ", "madame", "monsieur", "hello", "hi ", "dear ", "hallo", "liebe",
+    "lieber", "sehr geehrte", "hola", "estimad", "buongiorno", "ciao", "gentile",
+];
+const CLOSINGS: &[&str] = &[
+    "cordialement", "bien à vous", "bien à toi", "bonne journée", "bonne soirée", "à bientôt", "merci d’avance",
+    "merci d'avance", "bises", "best regards", "kind regards", "regards", "cheers", "sincerely", "best,", "thanks,",
+    "mit freundlichen", "viele grüße", "beste grüße", "saludos", "atentamente", "un saludo", "cordiali saluti",
+    "distinti saluti", "un saluto",
+];
+
+/// La réponse contient-elle un brouillon (mail, message) : des champs « Objet : », ou une formule d’appel suivie d’une
+/// formule de politesse ? Les blocs de code et les citations comptent : un brouillon s’y range souvent.
+fn has_draft(markdown: &str) -> bool {
+    let lines: Vec<String> = markdown.lines().map(bare).filter(|line| !line.starts_with("```")).collect();
+    if lines.iter().any(|line| DRAFT_FIELDS.iter().any(|field| line.starts_with(field) && line.len() > field.len())) {
+        return true;
+    }
+    let Some(greeting) = lines.iter().position(|line| GREETINGS.iter().any(|word| line.starts_with(word))) else {
+        return false;
+    };
+    lines[greeting + 1..].iter().any(|line| CLOSINGS.iter().any(|word| line.starts_with(word)))
+}
+
+/// Une ligne qui n’est pas de la prose : titre, liste, tableau, citation, séparateur, image.
+fn structured(line: &str) -> bool {
+    let line = line.trim_start();
+    let numbered = {
+        let digits = line.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && (line[digits..].starts_with(". ") || line[digits..].starts_with(") "))
+    };
+    numbered
+        || ["#", "|", ">", "- ", "* ", "+ ", "---", "***", "![", "<"].iter().any(|start| line.starts_with(start))
+}
+
+/// Retire les blocs de code (```…``` et ~~~…~~~), questions comprises.
+fn without_fences(markdown: &str) -> String {
+    let mut kept = Vec::new();
+    let mut fence: Option<&str> = None;
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        match fence {
+            Some(mark) if trimmed.starts_with(mark) => fence = None,
+            Some(_) => {}
+            None if trimmed.starts_with("```") => fence = Some("```"),
+            None if trimmed.starts_with("~~~") => fence = Some("~~~"),
+            None => kept.push(line),
+        }
+    }
+    kept.join("\n")
+}
+
+/// Met une ligne de prose en texte à dire : liens réduits à leur texte, adresses et chemins retirés, emphase ôtée.
+fn speakable(prose: &str) -> String {
+    let mut text = String::with_capacity(prose.len());
+    let mut rest = prose;
+    // [texte](adresse) → texte.
+    while let Some(open) = rest.find('[') {
+        let Some(close) = rest[open..].find("](").map(|at| open + at) else { break };
+        let Some(end) = rest[close..].find(')').map(|at| close + at) else { break };
+        text.push_str(&rest[..open]);
+        text.push_str(&rest[open + 1..close]);
+        rest = &rest[end + 1..];
+    }
+    text.push_str(rest);
+    // `code` : un mot simple reste, du code ou un chemin part.
+    let mut spoken = String::new();
+    for (index, part) in text.split('`').enumerate() {
+        if index % 2 == 0 || (!part.contains(['/', '\\', '.', '(', '=', '_', '{']) && part.split_whitespace().count() <= 2) {
+            spoken.push_str(part);
+        }
+    }
+    let spoken = spoken.replace("**", "").replace("__", "").replace("~~", "").replace('*', "");
+    let words: Vec<&str> = spoken.split_whitespace().filter(|word| !unspeakable_word(word)).collect();
+    let mut joined = words.join(" ");
+    for (gap, fixed) in [(" ,", ","), (" .", "."), ("( )", ""), (" )", ")")] {
+        joined = joined.replace(gap, fixed);
+    }
+    joined.trim().to_string()
+}
+
+/// Filet sans `say` : la phrase à dire tirée de la réponse écrite (Markdown), ou `None` si elle est vide.
+pub fn fallback(markdown: &str) -> Option<String> {
+    if markdown.trim().is_empty() {
+        return None;
+    }
+    if has_draft(markdown) {
+        return Some(draft_phrase());
+    }
+    let text = without_fences(markdown);
+    let mut lines = text.lines().map(str::trim).skip_while(|line| line.is_empty());
+    // Le premier paragraphe, tant qu’il est de la prose.
+    let mut prose = Vec::new();
+    let mut more = false;
+    for line in lines.by_ref() {
+        if line.is_empty() {
+            break;
+        }
+        if structured(line) {
+            more = true;
+            break;
+        }
+        prose.push(line);
+    }
+    more = more || lines.any(|line| !line.is_empty());
+    let phrase = speakable(&prose.join(" "));
+    // Rien à dire, une annonce de ce qui suit (« Voici les tickets : »), ou trop long : la réponse est à lire.
+    if phrase.is_empty() || (more && phrase.ends_with(':')) || phrase.chars().count() > MAX_SPOKEN {
+        return Some(long_phrase());
+    }
+    Some(phrase)
+}
+
+/// La phrase à dire à la fin d’un tour commencé à `since` : celle de `say`, la question posée par `ask_user`, ou le
+/// filet tiré de la réponse écrite.
+pub fn phrase(conversation: &str, since: i64, reply: &str, question: Option<&str>) -> Option<String> {
+    match (take(conversation, since), question) {
+        (Some(said), Some(question)) if !said.trim_end().ends_with('?') => Some(format!("{said} {question}")),
+        (Some(said), _) => Some(said),
+        (None, Some(question)) => Some(question.to_string()),
+        (None, None) => fallback(reply),
+    }
+}
+
+static SPEAKING: AtomicBool = AtomicBool::new(false);
+
+/// Alfred dit une réponse en ce moment.
+pub fn speaking() -> bool {
+    SPEAKING.load(Ordering::Relaxed)
+}
+
+/// Lire aussi les réponses aux demandes tapées dans la pastille (réglage, éteint par défaut).
+pub fn reads_typed(state: &AppState) -> bool {
+    super::load_config(state).is_ok_and(|config| config.read_pill_typed)
+}
+
+/// Dit la phrase, si la voix est active et la lecture des réponses permise. Rend `false` si rien n’est dit.
+pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
+    let config = super::load_config(state)?;
+    if !config.enabled || !config.read_replies {
+        return Ok(false);
+    }
+    SPEAKING.store(true, Ordering::Relaxed);
+    let spoken = super::speak(state, phrase).await;
+    SPEAKING.store(false, Ordering::Relaxed);
+    spoken.map(|_| true)
+}
+
+/// Coupe la lecture tout de suite (Échap, nouvelle dictée, « Arrêter la voix »).
+pub async fn stop() {
+    SPEAKING.store(false, Ordering::Relaxed);
+    let _ = super::stop_speaking().await;
+}
+
+/// Commande `voice.reply.speak` (page Agent, après une demande dictée) : la phrase du tour, dite à voix haute.
+pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
+    let conversation: String = arg(args, "conversation")?;
+    let text: String = arg(args, "text")?;
+    let since: i64 = arg(args, "since")?;
+    let question = crate::pill::asked_since(&conversation, since);
+    let Some(phrase) = phrase(&conversation, since, &text, question.as_deref()) else {
+        return Ok(json!({ "phrase": null, "spoken": false }));
+    };
+    let spoken = say_aloud(state, &phrase).await?;
+    Ok(json!({ "phrase": phrase, "spoken": spoken }))
+}
+
+/// Définition de l’outil `say` pour la CLI `alfred`.
+pub fn tool() -> Value {
+    json!({
+        "name": "say",
+        "group": "pastille",
+        "description": format!(
+            "Donne la phrase qu’Alfred dira à voix haute quand l’utilisateur lui a parlé (message marqué « {SPOKEN_CONTEXT_TITLE} »). Une ou deux phrases, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, code, lien ni chemin. Dis seulement l’utile : ce que tu as fait ou trouvé (« Il est 18 h 42 à Tokyo. »). Ne lis jamais un brouillon (mail, message) ni un contenu montré : résume (« J’ai préparé une réponse à Paul. ») ; avec `ask_user`, la question est dite après ta phrase. Une phrase trop longue est refusée : reformule, ne coupe pas. Elle est dite à la fin de ton tour ; ta réponse écrite reste affichée en entier. `alfred say \"J’ai préparé une réponse à Paul.\"`"
+        ),
+        "inputSchema": { "type": "object", "required": ["text"], "additionalProperties": false, "properties": {
+            "text": { "type": "string", "maxLength": MAX_SPOKEN, "description": "La phrase à dire." },
+        } },
+    })
+}
+
+/// Outil `say` : vérifie et garde la phrase de la conversation.
+pub fn agent_tool(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    if crate::agents::delegation::runs_for_another(state, conversation) {
+        return Err(AppError::new("Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond."));
+    }
+    let text: String = arg(args, "text")?;
+    let phrase = check(&text)?;
+    record(conversation, phrase.clone(), now_ms());
+    Ok(json!({
+        "said": phrase,
+        "next": "Phrase gardée : elle sera dite à la fin de ton tour si l’utilisateur a parlé. Ne la répète pas ; termine ta réponse écrite.",
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIL: &str = "Voici une proposition de réponse à Paul :\n\n> Bonjour Paul,\n>\n> Merci pour ton message. Je serai là jeudi à 10 h pour la revue du budget, avec les chiffres de novembre.\n>\n> Cordialement,\n> Alexandre\n\nJe l’envoie ?";
+
+    #[test]
+    fn the_spoken_phrase_is_short_and_refused_beyond_the_limit() {
+        assert_eq!(check("  J’ai préparé une réponse à Paul.  ").unwrap(), "J’ai préparé une réponse à Paul.");
+        let long = "Il fait beau. ".repeat(15);
+        let error = check(&long).unwrap_err().message;
+        assert!(error.contains("trop longue") && error.contains("200 au plus"), "{error}");
+        let exact: String = "a".repeat(MAX_SPOKEN);
+        assert!(check(&exact).is_ok(), "200 caractères passent");
+        assert!(check(&format!("{exact}b")).is_err(), "201 caractères sont refusés, jamais coupés");
+        assert!(check("Une. Deux. Trois.").unwrap_err().message.contains("une ou deux phrases"));
+        assert!(check("Il est 18 h 42. Bonne soirée !").is_ok(), "deux phrases passent");
+        assert!(check("").is_err());
+    }
+
+    #[test]
+    fn the_spoken_phrase_has_no_markdown_link_path_or_code() {
+        for bad in [
+            "Voir https://exemple.fr pour le détail.",
+            "Le fichier est dans ~/Documents/notes.md.",
+            "J’ai lancé `alfred verify`.",
+            "- un point",
+            "Le **budget** est prêt.",
+            "Première ligne\nseconde ligne",
+            "| a | b |",
+        ] {
+            assert!(check(bad).is_err(), "« {bad} » doit être refusé");
+        }
+    }
+
+    #[test]
+    fn a_mail_draft_is_never_read_only_announced() {
+        let said = fallback(MAIL).unwrap();
+        assert_eq!(said, draft_phrase());
+        assert!(!said.contains("budget") && !said.contains("Bonjour"));
+        // Des champs « À : » et « Objet : » suffisent, même dans un bloc de code.
+        let fields = "Voici le mail :\n\n```\nÀ : paul@exemple.fr\nObjet : Revue du budget\n\nPaul, c’est noté pour jeudi.\n```";
+        assert_eq!(fallback(fields).unwrap(), draft_phrase());
+    }
+
+    #[test]
+    fn code_tables_and_lists_are_not_read() {
+        let code = "La fonction est corrigée.\n\n```rust\nfn main() { println!(\"bonjour\"); }\n```";
+        assert_eq!(fallback(code).unwrap(), "La fonction est corrigée.");
+        let table = "| Ticket | État |\n| --- | --- |\n| OPS-12 | Ouvert |";
+        assert_eq!(fallback(table).unwrap(), long_phrase());
+        let list = "Voici tes trois rendez-vous :\n\n- 9 h : Paul\n- 11 h : Léa\n- 15 h : Marc";
+        assert_eq!(fallback(list).unwrap(), long_phrase(), "une annonce suivie d’une liste ne se lit pas");
+        let before_table = "Deux tickets sont ouverts depuis hier.\n\n| Ticket | État |\n| --- | --- |";
+        assert_eq!(fallback(before_table).unwrap(), "Deux tickets sont ouverts depuis hier.");
+    }
+
+    #[test]
+    fn the_fallback_keeps_a_short_first_paragraph_without_links_or_paths() {
+        assert_eq!(fallback("Il est **18 h 42** à Tokyo.").unwrap(), "Il est 18 h 42 à Tokyo.");
+        assert_eq!(fallback("La page [recettes](alfred://page/recettes) est prête.").unwrap(), "La page recettes est prête.");
+        assert_eq!(
+            fallback("J’ai rangé la note /Users/lea/Maison/notes.md et lu https://exemple.fr ce matin.").unwrap(),
+            "J’ai rangé la note et lu ce matin."
+        );
+        let long = format!("{}.", "Le budget de novembre a dépassé la prévision ".repeat(6));
+        assert_eq!(fallback(&long).unwrap(), long_phrase(), "au-delà de 200 caractères, rien n’est lu");
+        assert_eq!(fallback("   "), None);
+    }
+
+    #[test]
+    fn the_phrase_of_say_wins_and_the_question_follows() {
+        record("c-say", "J’ai préparé une réponse à Paul.".into(), 1_000);
+        assert_eq!(
+            phrase("c-say", 500, MAIL, Some("Je l’envoie ?")).unwrap(),
+            "J’ai préparé une réponse à Paul. Je l’envoie ?"
+        );
+        // Dite une fois : le tour suivant ne la redit pas.
+        assert_eq!(phrase("c-say", 500, "C’est fait.", None).unwrap(), "C’est fait.");
+        // Une phrase d’un tour précédent ne parle pas pour ce tour.
+        record("c-old", "Vieille phrase.".into(), 100);
+        assert_eq!(phrase("c-old", 500, "Nouvelle réponse.", None).unwrap(), "Nouvelle réponse.");
+        // Une question posée par `ask_user`, sans `say` : seule la question est dite, jamais le contenu montré.
+        assert_eq!(phrase("c-ask", 0, MAIL, Some("J’ai préparé une réponse à Paul. Je l’envoie ?")).unwrap(), "J’ai préparé une réponse à Paul. Je l’envoie ?");
+        // Une phrase de `say` qui pose déjà la question ne la répète pas.
+        record("c-q", "Je l’envoie à Paul ?".into(), 1_000);
+        assert_eq!(phrase("c-q", 0, "", Some("Je l’envoie ?")).unwrap(), "Je l’envoie à Paul ?");
+    }
+
+    #[test]
+    fn sentences_are_counted_by_their_capital() {
+        assert_eq!(sentences("Il est 18 h 42 à Tokyo."), 1);
+        assert_eq!(sentences("C’est fait. Je l’envoie ?"), 2);
+        assert_eq!(sentences("Version 1.2 prête… à tester."), 1);
+    }
+}

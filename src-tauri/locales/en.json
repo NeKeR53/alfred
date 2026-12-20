@@ -1573,5 +1573,12 @@
   "Précision trop longue ({count} caractères, {MAX_DETAIL} au plus, sur une ligne) : « {detail} ». Reformule plus court.": "Detail too long ({count} characters, {MAX_DETAIL} at most, on one line): “{detail}”. Rephrase it shorter.",
   "Réunions": "Meetings",
   "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre.": "You already have {mine} activities running ({MAX_PER_CONVERSATION} at most): end the finished ones (`activity_end`) before opening another.",
-  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "A delegated task does not show in the bubble: the coordinator shows its tasks there."
+  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "A delegated task does not show in the bubble: the coordinator shows its tasks there.",
+  "J’ai préparé une réponse : elle est dans la conversation.": "I’ve prepared a reply: it’s in the conversation.",
+  "J’ai répondu dans la conversation.": "I’ve answered in the conversation.",
+  "La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé.": "The phrase to say is empty: say in one sentence what you did or found.",
+  "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "The phrase to say is read aloud: no Markdown, code, link, path or list. Say only what matters, in simple words.",
+  "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "The phrase to say fits in one or two sentences ({count} here): rephrase it shorter.",
+  "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite.": "Phrase to say too long ({count} characters, {MAX_SPOKEN} at most): rephrase it in one or two short sentences, without cutting. The detail stays in your written answer.",
+  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "A delegated task does not speak to the user: the coordinator answers them."
 }

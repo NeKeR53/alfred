@@ -1573,5 +1573,12 @@
   "Précision trop longue ({count} caractères, {MAX_DETAIL} au plus, sur une ligne) : « {detail} ». Reformule plus court.": "Dettaglio troppo lungo ({count} caratteri, al massimo {MAX_DETAIL}, su una riga): «{detail}». Riformula più breve.",
   "Réunions": "Riunioni",
   "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre.": "Hai già {mine} attività in corso (al massimo {MAX_PER_CONVERSATION}): chiudi quelle finite (`activity_end`) prima di aprirne un’altra.",
-  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "Un’attività delegata non compare nella bolla: la coordinatrice vi mostra le sue attività."
+  "Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches.": "Un’attività delegata non compare nella bolla: la coordinatrice vi mostra le sue attività.",
+  "J’ai préparé une réponse : elle est dans la conversation.": "Ho preparato una risposta: è nella conversazione.",
+  "J’ai répondu dans la conversation.": "Ho risposto nella conversazione.",
+  "La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé.": "La frase da dire è vuota: di’ in una frase cosa hai fatto o trovato.",
+  "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "La frase da dire viene letta ad alta voce: senza Markdown, codice, link, percorso né elenco. Di’ solo l’utile, con parole semplici.",
+  "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "La frase da dire sta in una o due frasi ({count} qui): riformulala più breve.",
+  "Phrase à dire trop longue ({count} caractères, {MAX_SPOKEN} au plus) : reformule en une ou deux phrases courtes, sans couper. Le détail reste dans ta réponse écrite.": "Frase da dire troppo lunga ({count} caratteri, al massimo {MAX_SPOKEN}): riformulala in una o due frasi brevi, senza tagliare. Il dettaglio resta nella tua risposta scritta.",
+  "Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond.": "Un’attività delegata non parla all’utente: gli risponde la coordinatrice."
 }

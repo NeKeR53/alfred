@@ -12,6 +12,7 @@ pub(crate) mod dictation;
 mod engine;
 mod error;
 mod resample;
+pub(crate) mod reply;
 mod service;
 mod sentences;
 pub(crate) mod speech_model;
@@ -306,7 +307,11 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
     let dictation: Option<bool> = crate::error::opt_arg(args, "dictation")?;
     let read_notifications: Option<bool> = crate::error::opt_arg(args, "readNotifications")?;
     let pause_send_ms: Option<u64> = crate::error::opt_arg(args, "pauseSendMs")?;
+    let read_pill_typed: Option<bool> = crate::error::opt_arg(args, "readPillTyped")?;
     let mut config = load_config(state)?;
+    if let Some(read_pill_typed) = read_pill_typed {
+        config.read_pill_typed = read_pill_typed;
+    }
     if let Some(pause) = pause_send_ms {
         config.pause_send_ms = pause.min(10_000);
     }
@@ -533,6 +538,7 @@ fn status(state: &AppState) -> AppResult<Value> {
         "speakError": speak,
         "listening": owner().is_some(),
         "readReplies": config.read_replies,
+        "readPillTyped": config.read_pill_typed,
         "enabled": config.enabled,
         "dictation": config.dictation,
         "readNotifications": config.read_notifications,
@@ -727,6 +733,8 @@ pub async fn handle(
             Err(error) => Err(error),
         },
         "voice.speak.stop" => stop_speaking().await,
+        // Réponse à une demande dictée : seulement l’utile (AP-11, `reply.rs`).
+        "voice.reply.speak" => reply::speak_turn(state, args).await,
         // Lecture au fil de l’eau d’une réponse que l’agent est encore en train d’écrire : chaque phrase est
         // dite dès qu’elle est complète, sans attendre la fin de la réponse.
         "voice.stream.begin" => stream_begin(state).await,

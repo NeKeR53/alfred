@@ -50,6 +50,8 @@ pub struct VoiceConfig {
     pub partial_interval_ms: u64,
     /// Lire à voix haute la réponse de l'agent à une demande dictée.
     pub read_replies: bool,
+    /// Lire aussi la réponse à une demande tapée dans la pastille (AP-11) ; éteint : seule une demande dite est lue.
+    pub read_pill_typed: bool,
     /// La voix est active : dictée, lecture et voix d'Alfred préchargée au démarrage. Coupée, rien ne
     /// tourne et la mémoire du modèle est rendue.
     pub enabled: bool,
@@ -83,6 +85,7 @@ impl Default for VoiceConfig {
             qwen_reference_text: ALFRED_REFERENCE_TEXT.into(),
             partial_interval_ms: 700,
             read_replies: true,
+            read_pill_typed: false,
             enabled: true,
             dictation: true,
             read_notifications: false,
