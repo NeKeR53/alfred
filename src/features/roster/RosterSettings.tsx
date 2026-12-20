@@ -8,7 +8,7 @@
  * le dit dans la section.
  */
 import { Bot, Check, Hammer, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useConfirm } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -17,6 +17,7 @@ import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
 import { AgentForm } from "./AgentForm";
+import { useAgentCardRequest } from "./editRequest";
 import { BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "./store";
 
 const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
@@ -28,6 +29,15 @@ export function useRosterSection(): SettingsSection {
   const creator = useShell(isCreator);
   const confirm = useConfirm();
   const [editing, setEditing] = useState<RosterAgent | "new">();
+  // « Fiche » du panneau d’un agent (AP-17) : sa fiche s’ouvre dès que la liste la connaît.
+  const requested = useAgentCardRequest((state) => state.agent);
+  useEffect(() => {
+    if (!requested) return;
+    const agent = knownAgents(list).find((known) => known.id === requested);
+    if (!agent && !list) return;
+    useAgentCardRequest.setState({ agent: null });
+    if (agent && !agent.builtIn) setEditing(agent);
+  }, [requested, list]);
   const t = useT();
   const s = t.roster.settings;
 

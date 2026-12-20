@@ -1678,5 +1678,7 @@
   "lecteur réseau : un agent limité n’y accède pas": "unità di rete: un agente limitato non può accedervi",
   "vous ne pouvez pas changer ses autorisations : il appartient à un autre compte": "non puoi modificarne le autorizzazioni: appartiene a un altro account",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows rifiuta di aprire il desktop all’agente ({error}).",
-  "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error})."
+  "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error}).",
+  "Identifiant d’agent invalide.": "Identificativo dell’agente non valido.",
+  "Le carnet n’a pas de note « {relative} ».": "Il quaderno non ha la nota «{relative}»."
 }

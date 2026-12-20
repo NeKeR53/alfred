@@ -1103,6 +1103,13 @@ export const useAgents = create<AgentState>((set, get) => {
           return { ...turn, items: upsertItem(turn.items, { ...base, content, occurredAt: Date.now() }) };
         });
         return;
+      case "usage":
+        // Jetons du tour (AP-17) : additionnés, un harnais peut en envoyer plusieurs pour un tour.
+        patchTurn(id, (turn) => ({
+          ...turn,
+          usage: { input: (turn.usage?.input ?? 0) + event.input, output: (turn.usage?.output ?? 0) + event.output },
+        }));
+        return;
       case "plan":
         patchConversation(id, (conversation) => ({ ...conversation, plan: event.steps }), { stream: true });
         patchRuntime(id, (runtime) => (runtime.planLive ? runtime : { ...runtime, planLive: true }));
@@ -1754,17 +1761,14 @@ export const useAgents = create<AgentState>((set, get) => {
       ];
       // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
       if (showing) {
-        // Une conversation de page ouverte par l’utilisateur reste retenue ; à défaut, le fil d’Alfred (AP-15), adopté
-        // s’il n’est pas encore marqué ; à défaut, la plus récente des listes.
-        const remembered = rememberedSelected();
-        const { thread, adopt } = threadOf(merged, ALFRED_AGENT);
+        // Le fil de l’agent qui était affiché (AP-15, AP-17), Alfred par défaut : jamais une conversation de son
+        // historique (ancien échange, page, tâche), même retenue. Sans fil ni conversation à adopter, aucune n’est
+        // choisie ici : la page crée le fil d’Alfred (`ensureThread`).
+        const remembered = merged.find((header) => header.id === rememberedSelected() && !header.archived);
+        const shown = threadOf(merged, remembered?.agent ?? ALFRED_AGENT);
+        const { thread, adopt } = shown.thread || shown.adopt ? shown : threadOf(merged, ALFRED_AGENT);
         adopted = !thread && !!adopt;
-        selected =
-          merged.find((header) => header.id === remembered && !header.archived && header.started)?.id ??
-          thread?.id ??
-          adopt?.id ??
-          listedConversations(merged).sort((left, right) => right.createdAt - left.createdAt)[0]?.id;
-        adopted &&= selected === adopt?.id;
+        selected = thread?.id ?? adopt?.id;
       }
       return {
         headers: merged,

@@ -7,6 +7,7 @@
 import { access } from "./fr/access";
 import { activity } from "./fr/activity";
 import { agent } from "./fr/agent";
+import { agentPanel } from "./fr/agentPanel";
 import { agentSettings } from "./fr/agentSettings";
 import { aiModels } from "./fr/aiModels";
 import { automations } from "./fr/automations";
@@ -823,6 +824,7 @@ export const fr = {
   voice,
   access,
   agent,
+  agentPanel,
   activity,
   automations,
   jobs,

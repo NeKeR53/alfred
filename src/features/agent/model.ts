@@ -102,6 +102,11 @@ export interface Turn {
    * rattache un nouveau tour au même message, qui n’apparaît qu’une fois dans le fil.
    */
   retryOf?: string;
+  /**
+   * Jetons du tour rapportés par le harnais (AP-17) : entrée (cache compris) et sortie. Absent : harnais qui ne les
+   * rapporte pas (OpenCode) ou tour d’avant ce suivi ; l’activité de l’agent ne les montre alors pas.
+   */
+  usage?: { input: number; output: number };
 }
 
 interface TurnSnapshot {
@@ -705,7 +710,8 @@ function validTurn(value: unknown): boolean {
     optional(value.undoUnavailable, isString) &&
     optional(value.changedFiles, stringList) &&
     optional(value.changedLines, isObject) &&
-    optional(value.retryOf, isString)
+    optional(value.retryOf, isString) &&
+    optional(value.usage, (usage) => isObject(usage) && Number.isFinite(usage.input) && Number.isFinite(usage.output))
   );
 }
 

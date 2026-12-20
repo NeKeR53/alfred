@@ -221,7 +221,7 @@ function SpaceChanges({ conversation }: { conversation: Conversation }) {
  * Carte « Modifications » : l’état Git du dossier de travail (ce qui n’est pas encore commité), comme dans OneApp,
  * puis ce que les tours de la conversation ont changé dans l’espace (sans commit).
  */
-function ChangedFiles({ conversation, git }: { conversation: Conversation; git: GitChanges }) {
+export function ChangedFiles({ conversation, git }: { conversation: Conversation; git: GitChanges }) {
   const t = useT();
   const changed = git.groups.filter((group) => group.summary?.files.length);
   const unavailable = git.groups.filter((group) => group.error).length;
@@ -350,6 +350,104 @@ function useDelegatesExpansion(nodes: readonly ConversationNode[], activeId: str
 }
 
 /**
+ * Tâches de la conversation ouverte : celles du harnais, puis les délégués qu’elle a lancés (`alfred delegate`), en
+ * section du panneau, et la modale d’une tâche ouverte. Partagé par le suivi et le panneau d’un agent (AP-17).
+ */
+export function useConversationTasks(
+  active: Conversation | undefined,
+  conversations: readonly ConversationHeader[],
+  openConversation: (id: string) => unknown,
+): { section: DetailSection | undefined; modal: ReactNode } {
+  const t = useT();
+  const runtime = useAgents((state) => state.runtime);
+  const stopTask = useAgents((state) => state.stopTask);
+  const stateOf = (id: string) => {
+    const header = conversations.find((candidate) => candidate.id === id);
+    return header ? rowState(conversationState(header, runtime[id])) : "idle";
+  };
+  const activeTasks = [
+    ...Object.values((active && runtime[active.id]?.tasks) ?? {}),
+    ...(active ? delegateTasks(conversations, active.id, stateOf) : []),
+  ];
+  const taskClock = useTaskClock(activeTasks);
+  // Tâche ouverte dans sa modale : elle se ferme si une autre conversation prend la place.
+  const [opened, setOpened] = useState<{ conversation: string; taskId: string }>();
+  const openedTask =
+    opened && opened.conversation === active?.id
+      ? activeTasks.find((task) => task.taskId === opened.taskId)
+      : undefined;
+  const stop = async (taskId: string) => {
+    if (!active) return;
+    await stopTask(active.id, taskId).catch((error: unknown) => {
+      notify({ title: t.agent.list.taskNotStopped, description: errorMessage(error), tone: "error" });
+    });
+  };
+  const modal =
+    active && openedTask ? (
+      <TaskModal
+        conversation={active}
+        task={openedTask}
+        activities={runtime[active.id]?.taskActivities?.[openedTask.taskId]}
+        onStop={() => stop(openedTask.taskId)}
+        onOpenConversation={(id) => void openConversation(id)}
+        onClose={() => setOpened(undefined)}
+      />
+    ) : null;
+  const section = active
+    ? tasksSection(activeTasks, taskClock, {
+        activities: runtime[active.id]?.taskActivities,
+        onStop: stop,
+        onOpen: (taskId) => setOpened({ conversation: active.id, taskId }),
+      })
+    : undefined;
+  return { section, modal };
+}
+
+/**
+ * Historique d’un agent (AP-15) : ses autres conversations, la plus récente d’abord, chacune avec son état ou l’heure
+ * de sa dernière activité. Un clic l’ouvre.
+ */
+export function HistoryTree({
+  history,
+  known,
+  activeId,
+  onOpen,
+}: {
+  history: readonly ConversationHeader[];
+  known: readonly ConversationHeader[];
+  activeId: string | null;
+  onOpen: (id: string) => unknown;
+}) {
+  const t = useT();
+  const runtime = useAgents((state) => state.runtime);
+  const today = useToday();
+  const states = new Map(history.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]));
+  const tree = conversationTree(
+    [...history].sort(compareConversations),
+    (header) => states.get(header.id) ?? "idle",
+    known,
+  );
+  const toNode = (node: ConversationNode): TreeNode => ({
+    id: node.header.id,
+    label: node.delegateOf ? t.agent.tree.withRole(node.label, node.delegateOf) : node.label,
+    meta: conversationMeta(node, today),
+    ...(node.delegates.length ? { children: node.delegates.map(toNode) } : {}),
+  });
+  return (
+    <TreeView
+      aria-label={t.agent.thread.history}
+      nodes={tree.map(toNode)}
+      selectionMode="single"
+      selectedIds={activeId ? [activeId] : []}
+      onSelectionChange={(ids) => {
+        const [picked] = ids;
+        if (picked && picked !== activeId) void onOpen(String(picked));
+      }}
+    />
+  );
+}
+
+/**
  * Suivi des conversations dans le panneau de droite, repris de `AgentList` de OneApp : toutes les conversations, la
  * plus récemment créée d’abord, chacune avec son état (ou, en veille, l’heure de sa dernière activité) et « Archiver »
  * au survol ; les délégués sous leur coordinatrice, comme dans le menu de gauche (`TreeView`, D-260 de socle-ui) ;
@@ -367,9 +465,7 @@ export function ConversationList({
   title,
   onShowMore,
   orderKey = "agent-suivi",
-  withList = true,
   groupOf,
-  history,
 }: {
   conversations: readonly ConversationHeader[];
   /** Toutes les conversations, archivées comprises : un délégué dont la coordinatrice est archivée la nomme. */
@@ -391,64 +487,21 @@ export function ConversationList({
   /** Clé de l’ordre des sections choisi par l’utilisateur. */
   orderKey?: string;
   /**
-   * Faux dans la fenêtre principale : la sidebar montre déjà les conversations, le panneau ne garde que les détails
-   * de la conversation ouverte. Vrai dans la fenêtre Agent détachée, qui n'a pas de sidebar.
-   */
-  withList?: boolean;
-  /**
    * Range les conversations sous un nœud par groupe (le document d’une page) : le groupe le plus récent d’abord, une
    * conversation sans groupe à sa place. Un clic sur le groupe ouvre sa conversation la plus récente.
    */
   groupOf?: (header: ConversationHeader) => ConversationGroup | undefined;
-  /**
-   * Fenêtre principale (AP-15) : l’historique de l’agent ouvert (ses autres conversations, sans son fil), en dernière
-   * section du panneau. Absent ou vide : pas de section.
-   */
-  history?: readonly ConversationHeader[];
 }) {
   // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
   useShowsPlanInPanel(active?.id);
   const t = useT();
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
-  const stopTask = useAgents((state) => state.stopTask);
   const today = useToday();
   const states = new Map(
     conversations.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]),
   );
-  // Tâches de la conversation : celles du harnais, puis les délégués qu’elle a lancés (`alfred delegate`).
-  const activeTasks = [
-    ...Object.values((active && runtime[active.id]?.tasks) ?? {}),
-    ...(active ? delegateTasks(conversations, active.id, (id) => states.get(id) ?? "idle") : []),
-  ];
-  const taskClock = useTaskClock(activeTasks);
-  // Tâche ouverte dans sa modale : elle se ferme si une autre conversation prend la place.
-  const [opened, setOpened] = useState<{ conversation: string; taskId: string }>();
-  const openedTask =
-    opened && opened.conversation === active?.id
-      ? activeTasks.find((task) => task.taskId === opened.taskId)
-      : undefined;
-  const stop = async (taskId: string) => {
-    if (!active) return;
-    await stopTask(active.id, taskId).catch((error: unknown) => {
-      notify({
-        title: t.agent.list.taskNotStopped,
-        description: errorMessage(error),
-        tone: "error",
-      });
-    });
-  };
-  const taskModal =
-    active && openedTask ? (
-      <TaskModal
-        conversation={active}
-        task={openedTask}
-        activities={runtime[active.id]?.taskActivities?.[openedTask.taskId]}
-        onStop={() => stop(openedTask.taskId)}
-        onOpenConversation={(id) => void (onOpen ?? open)(id)}
-        onClose={() => setOpened(undefined)}
-      />
-    ) : null;
+  const { section: tasks, modal: taskModal } = useConversationTasks(active, conversations, onOpen ?? open);
   const sorted = [...conversations].sort(compareConversations);
   const attention = sorted.filter(({ id }) => ["attention", "error"].includes(states.get(id) ?? ""));
   const working = sorted.filter(({ id }) => states.get(id) === "working");
@@ -505,13 +558,6 @@ export function ConversationList({
     },
   ];
   const plan = planSection(active?.plan);
-  const tasks = active
-    ? tasksSection(activeTasks, taskClock, {
-        activities: runtime[active.id]?.taskActivities,
-        onStop: stop,
-        onOpen: (taskId) => setOpened({ conversation: active.id, taskId }),
-      })
-    : undefined;
   const detailSections: DetailSection[] = active
     ? [
         ...(plan ? [plan] : []),
@@ -524,44 +570,6 @@ export function ConversationList({
         ...(tasks ? [tasks] : []),
       ]
     : [];
-  if (!withList) {
-    // Fenêtre principale : les détails de la conversation ouverte, puis l’historique de son agent.
-    const pastTree = history?.length
-      ? conversationTree([...history].sort(compareConversations), (header) => states.get(header.id) ?? "idle", known)
-      : [];
-    const historySection: DetailSection[] = pastTree.length
-      ? [
-          {
-            id: "agent-history",
-            title: t.agent.thread.history,
-            content: (
-              <TreeView
-                aria-label={t.agent.thread.history}
-                nodes={pastTree.map(treeNode)}
-                selectionMode="single"
-                selectedIds={activeId ? [activeId] : []}
-                onSelectionChange={(ids) => {
-                  const [picked] = ids;
-                  if (picked && picked !== activeId) void (onOpen ?? open)(String(picked));
-                }}
-              />
-            ),
-          },
-        ]
-      : [];
-    return (
-      <>
-        <Drawer
-          header={{ title: t.agent.list.details }}
-          sections={[...detailSections, ...historySection]}
-          reorderable
-          orderKey="agent-conversation"
-          emptyMessage={t.agent.list.noneOpen}
-        />
-        {taskModal}
-      </>
-    );
-  }
   // Sans conversation, la liste n’afficherait qu’une phrase « Aucune… » : le suivi n’a pas de section.
   return (
     <>

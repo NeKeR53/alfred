@@ -70,7 +70,12 @@ export type HarnessEvent =
   /** Tâche de l’agent qui dure (commande de fond, sous-agent, commande en cours) : son état entier à chaque changement. */
   | ({ type: "task" } & AgentTask)
   /** Outil appelé par un sous-agent : il se montre dans sa tâche, jamais dans le fil. */
-  | { type: "taskActivity"; taskId: string; activity: TaskActivity };
+  | { type: "taskActivity"; taskId: string; activity: TaskActivity }
+  /**
+   * Jetons du tour (AP-17), tels que le harnais les rapporte : entrée (cache compris) et sortie. Seuls Claude Code et
+   * Codex les envoient ; jamais estimés.
+   */
+  | { type: "usage"; input: number; output: number };
 
 /** Fin de la sortie d’une commande et taille lue, à redonner pour attendre la suite. */
 export type TaskOutput = { text: string; size: number };

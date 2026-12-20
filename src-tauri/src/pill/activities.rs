@@ -394,7 +394,8 @@ pub fn shown() -> bool {
     registry().view(SHOW.load(Ordering::Relaxed)).shown
 }
 
-fn view_value() -> Value {
+/// La vue des activités, comme `pill.activities.state` : lue aussi par le panneau d’un agent (`roster.panel`).
+pub(crate) fn view_value() -> Value {
     serde_json::to_value(registry().view(SHOW.load(Ordering::Relaxed))).unwrap_or(Value::Null)
 }
 

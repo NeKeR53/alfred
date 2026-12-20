@@ -8,6 +8,7 @@
  * `conversation:<id>:<clé>` (`useConversationView` du SDK) ; un nouvel envoi sous la même clé les remplace sur place.
  */
 import type { TabItem } from "socle-ui";
+import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { type FrameIdentity, frameServices, publishSelection } from "../../shell/frameBridge";
@@ -181,9 +182,23 @@ export function bindConversationViews() {
   frameServices.sendFromView = sendFromView;
 }
 
+/** Panneau de l’agent ouvert par l’utilisateur (AP-17), gardé dans cette fenêtre : lu sans attente au démarrage. */
+const DETAILS_OPEN_KEY = "alfred.agents.detailsOpen";
+
+/** Ouverture choisie du panneau de l’agent ; fermé tant que l’utilisateur ne l’a pas ouvert. */
+export const useAgentDetailsOpen = create<{ open: boolean }>(() => ({
+  open: localStorage.getItem(DETAILS_OPEN_KEY) === "true",
+}));
+
+function setDetailsOpen(open: boolean) {
+  localStorage.setItem(DETAILS_OPEN_KEY, String(open));
+  useAgentDetailsOpen.setState({ open });
+}
+
 /**
  * Ouverture du panneau de droite de la page Agent : quand la conversation ouverte a des éléments, le panneau les suit
- * (ouvert à chaque envoi de l’agent, fermé par l’utilisateur) ; sinon, l’état choisi par l’utilisateur.
+ * (ouvert à chaque envoi de l’agent, fermé par l’utilisateur) ; sinon, l’état choisi par l’utilisateur, fermé par
+ * défaut comme dans T3 Code (AP-17) : le panneau de l’agent ne se monte qu’ouvert.
  */
 export function useAgentDetailOpen(): {
   isDetailOpen?: boolean;
@@ -194,7 +209,8 @@ export function useAgentDetailOpen(): {
     const conversation = state.activeId ? state.loaded[state.activeId] : undefined;
     return conversation?.views?.length ? Boolean(conversation.viewsHidden) : undefined;
   });
-  if (!id || hidden === undefined) return {};
+  const detailsOpen = useAgentDetailsOpen((state) => state.open);
+  if (!id || hidden === undefined) return { isDetailOpen: detailsOpen, onDetailOpenChange: setDetailsOpen };
   return { isDetailOpen: !hidden, onDetailOpenChange: (open: boolean) => setViewOpen(id, open) };
 }
 

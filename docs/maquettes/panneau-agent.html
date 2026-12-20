@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+  .row{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+  .panel{width:360px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);font-size:13px;overflow:hidden}
+  .notes{flex:1;min-width:260px;font-size:13px;color:var(--muted-foreground);line-height:1.5}
+  .notes b{color:var(--foreground)}
+  .notes ol{padding-left:18px;margin:0}
+  .notes li{margin-bottom:8px}
+  .sec{border-top:1px solid var(--border);padding:10px 14px}
+  .sec:first-child{border-top:0}
+  .h{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-foreground);margin-bottom:8px}
+  .h .n{margin-left:auto;font-size:11px}
+  .top{display:flex;gap:10px;align-items:center}
+  .ic{width:28px;height:28px;border-radius:8px;background:var(--secondary);display:grid;place-items:center;font-size:15px}
+  .name{font-weight:600;font-size:14px}
+  .mis{color:var(--muted-foreground);margin:6px 0 8px;line-height:1.4}
+  .tags{display:flex;gap:6px;flex-wrap:wrap}
+  .tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--secondary);color:var(--secondary-foreground)}
+  .ok{background:color-mix(in srgb,var(--success) 18%,transparent);color:var(--success)}
+  .warn{background:color-mix(in srgb,var(--warning) 20%,transparent);color:var(--warning)}
+  .line{display:flex;align-items:center;gap:8px;padding:4px 0}
+  .line .r{margin-left:auto;color:var(--muted-foreground);font-size:12px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none}
+  .dot.w{background:var(--warning)}.dot.e{background:var(--destructive)}.dot.m{background:var(--muted-foreground)}
+  .btn{font-size:12px;padding:3px 9px;border:1px solid var(--border);border-radius:6px;color:var(--foreground)}
+  .bar{height:5px;border-radius:3px;background:var(--secondary);overflow:hidden;margin-top:4px}
+  .bar i{display:block;height:100%;background:var(--primary)}
+  .k{display:grid;grid-template-columns:110px 1fr;gap:4px 8px}
+  .k span:nth-child(odd){color:var(--muted-foreground)}
+  .mut{color:var(--muted-foreground)}
+</style></head><body>
+<div class="row">
+<div class="panel">
+
+ <div class="sec">
+  <div class="top"><span class="ic">👁</span><div><div class="name">Veille</div><div class="mut" style="font-size:12px">Claude Code · Sonnet 5.5 · Espace de travail</div></div><span class="btn" style="margin-left:auto">Fiche</span></div>
+  <div class="mis">Surveille mes mails et mes tickets Jira, et me prévient de ce qui demande une action.</div>
+  <div class="tags"><span class="tag ok">Bac à sable actif</span><span class="tag">Demande avant d'agir</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Maintenant</div>
+  <div class="line"><span class="dot w"></span>1 question t'attend<span class="r btn">Voir</span></div>
+  <div class="line"><span class="dot"></span>Je relis les nouveaux tickets<span class="r btn">Arrêter</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Déclencheurs<span class="n">2</span></div>
+  <div class="line"><span class="dot"></span>Relevé du courrier · toutes les heures<span class="r">11:00</span></div>
+  <div class="line"><span class="dot e"></span>Nouveau ticket Jira<span class="r">échec 09:12</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Missions et échanges</div>
+  <div class="line"><span class="dot"></span>Alfred : « Trier les mails de la semaine »<span class="r">en cours</span></div>
+  <div class="line"><span class="dot m"></span>À Compta : montant du devis X ?<span class="r">répondu</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Accès</div>
+  <div class="k"><span>Skills</span><span>gog, atls</span><span>Capacités</span><span>Mémoire, Recherche, Notifications</span><span>Dossiers</span><span>Documents/Factures <span class="mut">(lecture)</span></span><span>Services</span><span>Demande avant d'envoyer</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Mémoire</div>
+  <div class="line">Carnet · 14 notes<span class="r">hier</span></div>
+  <div class="mut" style="line-height:1.4">Dernière note : « Paul Martin préfère un appel avant toute relance. »</div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Session</div>
+  <div class="line">Depuis 08:40 · 12 tours<span class="r btn">Repartir à neuf</span></div>
+  <div class="bar"><i style="width:30%"></i></div>
+  <div class="mut" style="font-size:12px;margin-top:4px">Nouvelle session après 6 h sans échange ou 40 tours</div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Activité<span class="n">7 jours</span></div>
+  <div class="k"><span>Travail</span><span>2 h 10 · 46 tours</span><span>Usage</span><span>1,2 M jetons</span><span>Erreurs</span><span>1</span></div>
+ </div>
+
+ <div class="sec">
+  <div class="h">Historique<span class="n">3</span></div>
+  <div class="line">Factures de novembre<span class="r">17 déc.</span></div>
+ </div>
+
+</div>
+<div class="notes">
+<ol>
+<li><b>Identité</b> : icône, nom, harnais, modèle, autonomie, mission en une phrase. Deux étiquettes : bac à sable actif ou non, et la règle d'action (demande avant d'agir / autonome). Bouton « Fiche ».</li>
+<li><b>Maintenant</b> : questions qui t'attendent et activités en cours (AP-10), avec Voir et Arrêter. Section absente si rien ne tourne.</li>
+<li><b>Déclencheurs</b> : ses automatisations, prochain passage, dernier résultat. Un échec se voit en rouge.</li>
+<li><b>Missions et échanges</b> : missions reçues d'Alfred, demandes de mission (AP-16), questions et infos avec les autres agents.</li>
+<li><b>Accès</b> : skills, capacités (AP-14), dossiers et leur niveau (AP-16), règle pour les services.</li>
+<li><b>Mémoire</b> : son carnet, sa dernière note. Clic pour lire le carnet.</li>
+<li><b>Session</b> : depuis quand, remplissage avant la prochaine session, bouton « Repartir à neuf » (fresh_start à la main).</li>
+<li><b>Activité</b> : temps de travail, tours, jetons, erreurs sur 7 jours.</li>
+<li><b>Historique</b> : anciennes conversations. « Modifications » et « Dossier de travail » passent dans un repli en bas, ou seulement pour Builder.</li>
+</ol>
+</div>
+</div>
+</body></html>

@@ -1,5 +1,5 @@
 import { AppWindow, Archive, Bot, Code2, FolderOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { type Action, ActionBar, Alert, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -19,9 +19,11 @@ import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
-import { historyOf } from "./thread";
 import { ensureThread, openThread, threadNow } from "./threadActions";
 import { useRenameConversation } from "./useRenameConversation";
+
+// Panneau d’un agent (AP-17) : chargé à sa première ouverture, hors du bundle principal.
+const AgentDetails = lazy(() => import("./panel/AgentDetails").then((module) => ({ default: module.AgentDetails })));
 
 /**
  * Archive, puis propose de revenir en arrière ; les conversations archivées se retrouvent dans Réglages › Agents.
@@ -45,9 +47,8 @@ export function useArchiveConversation() {
 }
 
 /**
- * Panneau de détail de la page Agent. Fenêtre principale (`withList={false}`) : les détails de la conversation
- * ouverte (modifications), car la sidebar montre déjà les conversations. Fenêtre Agent détachée, sans sidebar :
- * la liste des conversations en plus.
+ * Panneau de détail de la page Agent. Fenêtre principale (`withList={false}`) : le panneau de l’agent ouvert (AP-17),
+ * car le menu de gauche montre déjà les agents. Fenêtre Agent détachée, sans menu : la liste des conversations.
  */
 export function ConversationTracking({ withList = true }: { withList?: boolean } = {}) {
   const view = useAgents((state) => shownView(state.activeId ? state.loaded[state.activeId] : undefined));
@@ -55,10 +56,17 @@ export function ConversationTracking({ withList = true }: { withList?: boolean }
   // Fenêtre principale : l’onglet d’un élément ouvert par l’agent (`alfred view open`) montre sa vue ; « Détails »,
   // le suivi de la conversation. Seul l’onglet affiché est monté.
   if (!withList && view && activeId) return <ConversationViewPanel conversation={activeId} view={view} />;
-  return <ConversationDetails withList={withList} />;
+  // Fenêtre principale (AP-17) : le panneau de l’agent ouvert. Fenêtre détachée : la liste des conversations.
+  if (!withList)
+    return (
+      <Suspense fallback={null}>
+        <AgentDetails />
+      </Suspense>
+    );
+  return <ConversationDetails />;
 }
 
-function ConversationDetails({ withList }: { withList: boolean }) {
+function ConversationDetails() {
   const t = useT();
   const headers = useAgents((state) => state.headers);
   // Fenêtre détachée, sans menu de gauche : les conversations d’un autre agent qu’Alfred se rangent sous son nom.
@@ -77,12 +85,6 @@ function ConversationDetails({ withList }: { withList: boolean }) {
   const visible = listedConversations(headers);
   const git = useWorkspaceGit(conversation);
   const archiveConversation = useArchiveConversation();
-  // Fenêtre principale (AP-15) : l’historique de l’agent ouvert, ses autres conversations, sans le fil.
-  const shownAgent = conversation ? agentOfConversation(conversation, working) : ALFRED_AGENT;
-  const threadId = headers.find(
-    (header) => header.thread && !header.archived && (header.agent ?? ALFRED_AGENT) === shownAgent,
-  )?.id;
-  const history = withList ? undefined : historyOf(headers, shownAgent, working, threadId);
   return (
     <ConversationList
       conversations={visible}
@@ -91,8 +93,7 @@ function ConversationDetails({ withList }: { withList: boolean }) {
       active={conversation}
       git={git}
       onArchive={(header) => archiveConversation(header.id, header.title)}
-      withList={withList}
-      {...(withList ? { groupOf } : { history })}
+      groupOf={groupOf}
     />
   );
 }

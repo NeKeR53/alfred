@@ -36,7 +36,7 @@ export interface ActivitiesView {
 export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false };
 
 /** Une réponse illisible (cœur d’une autre version) n’est pas une liste vide déguisée : elle est écartée. */
-function asView(value: unknown): ActivitiesView | null {
+export function asView(value: unknown): ActivitiesView | null {
   const view = value as Partial<ActivitiesView> | null;
   if (!view || !Array.isArray(view.activities)) return null;
   return { activities: view.activities, shown: view.shown === true };

@@ -1,6 +1,7 @@
 mod agent_capabilities;
 mod agent_folders;
 mod agent_missions;
+mod agent_panel;
 mod agent_traces;
 mod agent_cli;
 mod ai_local;

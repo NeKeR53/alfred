@@ -1054,6 +1054,89 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 - Non vérifié : la vraie application, Windows, un vrai harnais (Claude, Codex, OpenCode) qui reçoit ses dossiers, un
   vrai Alfred qui décide une mission.
 
+### AP-17. Panneau de droite d’un agent
+
+Décision du 2026-12-20 (délégation : tranché sans question, selon la recommandation). Maquette :
+`docs/maquettes/panneau-agent.html`.
+
+**Ce qu’il montre.** Le panneau de droite de la page Agent parle de l’agent affiché (son fil ou un échange de son
+historique), dans un `Drawer` de socle-ui. Chaque section se replie et le choix est gardé (`Drawer`) ; une section
+vide est absente. Dans l’ordre :
+
+1. **Identité** : icône, nom, « harnais · modèle · autonomie », mission en une phrase ; deux pastilles : le bac à
+   sable (« Bac à sable actif », ou sa limite pour ce harnais, ce système et cette autonomie ; « Accès complet » pour
+   Alfred et Builder) et la règle d’action (« Agit sans demander » ou « Demande avant d’agir ») ; « Fiche » ouvre
+   Réglages › Agent sur le formulaire de la fiche.
+2. **Maintenant** : questions `ask_user` en attente (« Voir » ouvre la conversation) et activités en cours (AP-10,
+   « Arrêter »). Suivent, quand la conversation ouverte en a, son **plan** et ses **tâches de fond** : ce qui tourne
+   en ce moment (choix : ils gardent leurs sections d’avant, juste après « Maintenant »).
+3. **Déclencheurs** : les automatisations de la fiche (pour Alfred : les automatisations agentiques qu’aucune fiche
+   ne réclame), prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et dans
+   l’en-tête de la section ; le dépli donne le planning, le prochain passage et l’erreur.
+4. **Missions et échanges** : missions reçues (délégation, `send_to_agent`), demandes de mission (AP-16) et
+   questions, informations, réponses avec les autres agents, avec leur état ; texte au dépli. Pour Alfred : les
+   missions qu’il a confiées, à qui, et les demandes reçues. 8 lignes au plus.
+5. **Accès** : skills, capacités, dossiers et leur niveau, règle des services. Alfred et Builder : une ligne,
+   « Tout ».
+6. **Mémoire** : nombre de notes du carnet, date et extrait de la dernière ; « Ouvrir le carnet » le montre en
+   lecture seule (modale, Markdown).
+7. **Session** : depuis quand, tours, remplissage avant la prochaine session (barre : le plus haut de 40 tours et
+   150 Ko, AP-15), règle « Nouvelle session après 6 h… » ; « Repartir à neuf » pose `freshStart` (session neuve au
+   prochain message, AP-15).
+8. **Activité sur 7 jours** : temps de travail, tours, erreurs ; les **jetons seulement si le compte est fiable**
+   (décision d’Alexandre) : chaque tour de la période porte ceux rapportés par son harnais. Sinon la ligne est
+   absente, jamais « 0 ». Claude Code : `result.usage` (entrée, cache compris, et sortie) ; Codex :
+   `thread/tokenUsage/updated`, `tokenUsage.last` additionné sur le tour ; OpenCode : pas encore relevé (son pilote
+   était pris par une autre session), donc la ligne est absente pour ses tours.
+9. **Historique**, puis le repli **« Modifications et dossier »** (modifications, dossier de travail, non
+   commitées) : en bas, replié par défaut sauf pour Builder (décision d’Alexandre). Replié, il ne lit pas Git.
+
+**Panneau fermé par défaut.** Comme dans T3 Code, le panneau de l’agent est fermé au premier lancement ; le bouton
+d’affichage de la barre du haut l’ouvre, et l’ouverture choisie est gardée dans cette fenêtre
+(`alfred.agents.detailsOpen`, lu sans attente au démarrage). Une conversation qui a des éléments de module garde sa
+règle (ouvert à chaque envoi de l’agent). Raison : la demande dit « le panneau ne se monte qu’ouvert », AGENTS.md
+interdit de monter un panneau replié, et les budgets de rendu ne montent jamais. Mesuré : l’ancien panneau montait 15
+composants au démarrage, le nouveau 45 ouvert pour Alfred ; le `Drawer` et une seule section en prennent déjà 9, sur
+12 de marge. Aucun panneau fidèle ne tenait ouvert d’office (`RENDER_BUDGETS=write` refuse aussi de monter un budget).
+
+**Chemin de chargement.** Premier affichage : identité, accès, session, plan, tâches, historique et repli viennent
+des états déjà en mémoire (liste des agents, conversations, préférences) : rien n’attend le cœur. Le cœur répond
+ensuite en **une commande groupée**, `roster.panel { agent }` (`agent_panel.rs`, hors du fil principal) : missions et
+échanges, carnet, activité sur 7 jours et activités en cours, chaque partie avec sa propre panne. Lecture isolée :
+les dossiers accordés (`roster.folders.list`), qu’un partage lent peut retenir. États partagés réutilisés : questions
+en attente (`pill.state`), automatisations (`automations.list`), liste des agents, préférences. Mises à jour :
+`roster:trace`, `roster:changed`, `agent:tasks`, `space:changed` relisent le panneau sans le vider ; la fin d’un tour
+du fil aussi ; les activités suivent `pill:activities`. Une section du cœur pas encore lue dit « Chargement… », une
+section en panne « Section non lue : … », dans la section ; les autres restent. `roster.notebook` lit le carnet à
+l’ouverture de la modale seulement.
+
+**Démarrage sur le fil.** Au démarrage, Alfred rouvrait parfois un ancien échange de l’historique (« Veille ·
+Relances », encart « Échange antérieur au fil de Veille »). Il ouvre maintenant le fil de l’agent qui était affiché
+(Alfred par défaut), jamais une conversation de son historique (`loadSpace`, `store.ts`).
+
+**Vérifié.** Rust (`cargo test`) : `roster.panel` lit chaque partie en une commande, jetons seulement quand chaque tour
+les porte ; missions, échanges et carnet pour Alfred et pour une fiche ; une partie en panne ne cache pas les autres ;
+relevé des jetons de Claude Code (cache compris, rien sans compte complet) et de Codex (dernier appel). Vitest : ordre
+et présence des sections pour Alfred, section vide absente, jetons absents sans compte fiable, repli gardé, repli des
+modifications ouvert pour Builder, panne d’une partie dite dans sa section, cœur qui ne répond jamais (le panneau
+s’affiche, « Chargement… »), « Repartir à neuf », règles du bac à sable, panneau fermé au premier lancement puis
+monté et lu à l’ouverture, ouverture gardée, démarrage sur le fil de l’agent affiché. Budgets de rendu resserrés :
+démarrage 313/1169 → 292/1093 (montés/rendus), autres étapes inchangées ; parcours de chargement : aucune lecture
+répétée, `roster.panel` absent du démarrage. Essai dans Chrome AI avec le faux cœur (1440 × 1000) : panneaux d’Alfred,
+de Builder et de la fiche Veille ; question « Voir » et activité « Arrêter » pour Veille ; déclencheur en échec avec
+son prochain passage ; carnet ouvert en lecture ; « Fiche » ouvre le formulaire de Veille ; service muet : sections du
+cœur en « Chargement… », les autres affichées ; service en panne : « Section non lue : … » dans ses deux sections.
+
+**Limites (AP-17).**
+
+- Jetons d’OpenCode non relevés : la ligne reste absente pour ses tours (son pilote `agents/opencode` était pris par
+  une autre session). Le relevé de Claude et de Codex n’est pas vérifié avec un vrai harnais.
+- L’état du bac à sable est déduit dans l’interface du harnais, de l’autonomie et du système ; il ne lit pas l’état
+  réel de la session.
+- Quand `roster.panel` ne répond pas, les activités en cours n’apparaissent qu’au prochain `pill:activities`.
+- Un utilisateur qui voyait le panneau ouvert le trouve fermé une fois ; son choix est ensuite gardé.
+- Non vérifié : la vraie application, Windows (WebView2), un vrai harnais.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1067,6 +1150,7 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 9. AP-15 : section Agents du menu, un fil par agent, sessions derrière le fil.
 10. AP-14 : les capacités d’Alfred servent aussi aux agents.
 11. AP-16 : missions demandées à Alfred, traces des échanges, dossiers par agent.
+12. AP-17 : panneau de droite d’un agent.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

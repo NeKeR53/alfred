@@ -371,6 +371,12 @@ pub enum HarnessEvent {
     Structured {
         value: Value,
     },
+    /// Jetons consommés par le tour, tels que le harnais les rapporte (AP-17) : entrée (cache compris) et sortie.
+    /// Envoyé seulement par un harnais qui les compte de façon sûre (Claude Code, Codex) ; jamais estimé.
+    Usage {
+        input: u64,
+        output: u64,
+    },
 }
 
 impl HarnessEvent {

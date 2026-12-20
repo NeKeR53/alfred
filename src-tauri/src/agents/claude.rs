@@ -808,6 +808,9 @@ impl Inner {
                     out.push(HarnessEvent::error(with_reason("Claude Code n’a pas pu terminer sa réponse", reason.as_deref())));
                 }
             }
+            if let Some(usage) = result_usage(message) {
+                out.push(usage);
+            }
             out.push(HarnessEvent::status(SessionStatus::Idle));
         }
         for event in out {
@@ -1098,6 +1101,19 @@ pub fn models() -> Vec<super::session::Model> {
         .collect()
 }
 
+
+/// Jetons du tour, d’après l’usage du message `result` de Claude Code (AP-17) : l’entrée compte aussi le cache (lu et
+/// écrit), qui passe par le modèle ; sans champ `usage` lisible, rien n’est envoyé (jamais un zéro supposé).
+fn result_usage(message: &Value) -> Option<HarnessEvent> {
+    let usage = message.get("usage")?.as_object()?;
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64);
+    let output = count("output_tokens")?;
+    let input = count("input_tokens")?
+        + count("cache_creation_input_tokens").unwrap_or(0)
+        + count("cache_read_input_tokens").unwrap_or(0);
+    Some(HarnessEvent::Usage { input, output })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1375,5 +1391,15 @@ mod tests {
         assert!(!track_task(&mut tasks, &foreground).unwrap().background);
         let moved = track_task(&mut tasks, &json!({ "subtype": "task_updated", "task_id": "f1", "patch": { "is_backgrounded": true } })).unwrap();
         assert!(moved.background && moved.status == TaskStatus::Running);
+    }
+
+    /// Jetons du tour (AP-17) : l’usage du message `result`, cache compris ; sans usage lisible, rien.
+    #[test]
+    fn result_usage_counts_cache_and_never_guesses() {
+        let message = json!({ "type": "result", "usage": { "input_tokens": 10, "cache_creation_input_tokens": 100,
+            "cache_read_input_tokens": 1000, "output_tokens": 50 } });
+        assert_eq!(result_usage(&message), Some(HarnessEvent::Usage { input: 1110, output: 50 }));
+        assert_eq!(result_usage(&json!({ "type": "result" })), None);
+        assert_eq!(result_usage(&json!({ "usage": { "input_tokens": 3 } })), None);
     }
 }

@@ -246,8 +246,8 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    expect(within(panel).getByText("Détails de la conversation")).toBeInTheDocument();
-    expect(await within(panel).findByRole("region", { name: "Modifications" })).toBeInTheDocument();
+    // Le panneau de l’agent (AP-17) : les modifications passent dans un repli, en bas.
+    expect(await within(panel).findByRole("region", { name: "Modifications et dossier" })).toBeInTheDocument();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
 
@@ -270,8 +270,9 @@ describe("page Agent", () => {
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
     const section = await within(panel).findByRole("region", { name: "Plan" });
+    // Le plan suit l’identité de l’agent (et « Maintenant » quand quelque chose l’attend) : ce qui tourne en ce moment.
     const regions = within(panel).getAllByRole("region");
-    expect(regions[0]).toBe(section);
+    expect(regions.indexOf(section)).toBe(1);
     expect(section).toHaveTextContent("1 sur 3");
     const steps = within(section).getAllByRole("row");
     // L’icône porte seule l’état, nommé pour les lecteurs d’écran ; aucun texte d’état à droite.
@@ -463,12 +464,12 @@ describe("page Agent", () => {
     expect(dialog).toHaveTextContent("cat a.txt");
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Plan, modifications, puis ce qui tourne en arrière-plan.
+    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan vient tôt ; les modifications, repliées, en bas.
     const regions = within(screen.getByLabelText("Détail"))
       .getAllByRole("region")
       .map((node) => node.getAttribute("aria-label") ?? node.textContent);
-    expect(regions.findIndex((name) => name?.startsWith("Modifications"))).toBeLessThan(
-      regions.findIndex((name) => name?.startsWith("Tâches")),
+    expect(regions.findIndex((name) => name?.startsWith("Tâches"))).toBeLessThan(
+      regions.findIndex((name) => name?.startsWith("Modifications")),
     );
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
@@ -489,7 +490,7 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     expect(
-      await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Modifications" }),
+      await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Modifications et dossier" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
   });
@@ -602,6 +603,9 @@ describe("page Agent", () => {
       truncated: false,
     };
     render(<AgentPageWithTracking />);
+    // Une conversation de page ne s’ouvre plus d’elle-même au démarrage (AP-17) : le fil d’Alfred d’abord.
+    await findConversationTitle("Alfred");
+    await act(() => useAgents.getState().open("c1"));
     await findConversationTitle("Factures");
     expect(screen.queryByRole("button", { name: "Supprimer la conversation" })).toBeNull();
     expect(

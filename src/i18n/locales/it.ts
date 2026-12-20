@@ -2,6 +2,7 @@ import type { AlfredMessages } from "./fr";
 import { access } from "./it/access";
 import { activity } from "./it/activity";
 import { agent } from "./it/agent";
+import { agentPanel } from "./it/agentPanel";
 import { agentSettings } from "./it/agentSettings";
 import { aiModels } from "./it/aiModels";
 import { automations } from "./it/automations";
@@ -815,6 +816,7 @@ export const it: AlfredMessages = {
   voice,
   access,
   agent,
+  agentPanel,
   activity,
   automations,
   jobs,

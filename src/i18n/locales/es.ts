@@ -1,6 +1,7 @@
 import { access } from "./es/access";
 import { activity } from "./es/activity";
 import { agent } from "./es/agent";
+import { agentPanel } from "./es/agentPanel";
 import { agentSettings } from "./es/agentSettings";
 import { aiModels } from "./es/aiModels";
 import { automations } from "./es/automations";
@@ -812,6 +813,7 @@ export const es: AlfredMessages = {
   voice,
   access,
   agent,
+  agentPanel,
   activity,
   automations,
   jobs,

@@ -679,7 +679,7 @@ pub fn notebook_dir(space: &Space, agent: &str) -> PathBuf {
 }
 
 /// Chemin d’une note du carnet : relatif, en `.md`, sans remontée.
-fn note_path(dir: &Path, relative: &str) -> AppResult<PathBuf> {
+pub(crate) fn note_path(dir: &Path, relative: &str) -> AppResult<PathBuf> {
     let relative = relative.trim().replace('\\', "/");
     let clean = !relative.is_empty()
         && relative.len() <= 200
@@ -692,7 +692,7 @@ fn note_path(dir: &Path, relative: &str) -> AppResult<PathBuf> {
     Ok(dir.join(relative))
 }
 
-fn notes_of(dir: &Path) -> Vec<Value> {
+pub(crate) fn notes_of(dir: &Path) -> Vec<Value> {
     fn walk(root: &Path, dir: &Path, found: &mut Vec<Value>, depth: usize) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {

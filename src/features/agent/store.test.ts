@@ -1615,8 +1615,8 @@ describe("lot 3 · enregistrement et chargement", () => {
     expect(useAgents.getState().loadError).toMatch(/invalide/);
   });
 
-  it("rouvre la conversation retenue pour la session, sinon la plus récente", async () => {
-    const header = (id: string, createdAt: number) => ({
+  it("au démarrage, rouvre le fil de l’agent affiché, jamais une conversation de son historique (AP-17)", async () => {
+    const header = (id: string, createdAt: number, extra: Record<string, unknown> = {}) => ({
       id,
       title: id,
       provider: "codex",
@@ -1627,20 +1627,41 @@ describe("lot 3 · enregistrement et chargement", () => {
       archived: false,
       unread: false,
       started: true,
+      ...extra,
     });
     native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
-      if (command === "conversations.list") return [header("ancienne", 1), header("recente", 5)];
-      if (command === "conversations.get") return { ...header(String(args?.id), 1), turns: [] };
+      if (command === "conversations.list")
+        return [
+          header("ancienne", 1),
+          header("recente", 5),
+          header("veille-fil", 2, { agent: "veille", thread: true }),
+          header("veille-relances", 9, { agent: "veille", title: "Veille · Relances" }),
+        ];
+      if (command === "conversations.get") {
+        const id = String(args?.id);
+        return {
+          ...header(id, 1, id.startsWith("veille") ? { agent: "veille", thread: id === "veille-fil" } : {}),
+          turns: [],
+        };
+      }
       return null;
     });
     sessionStorage.removeItem("alfred.agents.selected");
     await useAgents.getState().load();
+    // Le fil d’Alfred, adopté : sa conversation la plus récemment active.
     expect(useAgents.getState().activeId).toBe("recente");
 
+    // Un ancien échange d’Alfred était affiché : au démarrage suivant, son fil, pas l’échange.
     await useAgents.getState().open("ancienne");
     useAgents.setState({ activeId: null });
     await useAgents.getState().load();
-    expect(useAgents.getState().activeId).toBe("ancienne");
+    expect(useAgents.getState().activeId).toBe("recente");
+
+    // Un ancien échange de Veille (« Veille · Relances ») : le fil de Veille.
+    await useAgents.getState().open("veille-relances");
+    useAgents.setState({ activeId: null });
+    await useAgents.getState().load();
+    expect(useAgents.getState().activeId).toBe("veille-fil");
   });
 
   it("oublie les conversations de l’espace quitté quand un autre espace s’ouvre", async () => {

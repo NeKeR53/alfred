@@ -1678,5 +1678,7 @@
   "lecteur réseau : un agent limité n’y accède pas": "Netzlaufwerk: ein eingeschränkter Agent kann nicht darauf zugreifen",
   "vous ne pouvez pas changer ses autorisations : il appartient à un autre compte": "Sie können seine Berechtigungen nicht ändern: er gehört einem anderen Konto",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows verweigert dem Agenten den Zugriff auf den Desktop ({error}).",
-  "Windows refuse de lancer le processus (erreur {error}).": "Windows verweigert den Start des Prozesses (Fehler {error})."
+  "Windows refuse de lancer le processus (erreur {error}).": "Windows verweigert den Start des Prozesses (Fehler {error}).",
+  "Identifiant d’agent invalide.": "Ungültige Agenten-ID.",
+  "Le carnet n’a pas de note « {relative} ».": "Das Notizbuch hat keine Notiz „{relative}“."
 }

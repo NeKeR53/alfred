@@ -165,6 +165,15 @@ export class FakeBackend {
   agentFoldersHang = false;
   /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
   traces: Json[] = [];
+  /**
+   * Panneau d’un agent (AP-17, `agent_panel.rs`) : la réponse de `roster.panel` par agent (parties vides par défaut) ;
+   * `agentPanelHang` la laisse sans réponse, `agentPanelError` la fait échouer.
+   */
+  agentPanels: Record<string, Json> = {};
+  agentPanelHang = false;
+  agentPanelError: string | null = null;
+  /** Carnets par agent : chemin de la note → texte (`roster.notebook`). */
+  notebooks: Record<string, Record<string, string>> = {};
   grants: Array<{ subject: string; resource: string; grantedAt: string }> = [];
   journal: Json[] = [];
   /** Photos de l’espace prises aux tours de l’agent (`space.turnStart`, `space.turnEnd`), sans commit. */
@@ -989,6 +998,26 @@ export class FakeBackend {
       return clone(this.agentFolders[String(args.agent)] ?? []);
     },
     "roster.traces": () => clone(this.traces),
+    "roster.panel": (args) => {
+      if (this.agentPanelHang) return new Promise(() => undefined);
+      if (this.agentPanelError) throw new Error(this.agentPanelError);
+      const agent = String(args.agent);
+      return clone({
+        agent,
+        exchanges: { items: [] },
+        notebook: { notes: 0 },
+        activity: { days: 7, turns: 0, errors: 0, workMs: 0, tokens: null },
+        activities: { activities: [], shown: false },
+        ...((this.agentPanels[agent] as object | undefined) ?? {}),
+      } as Json);
+    },
+    "roster.notebook": (args) => {
+      const notes = this.notebooks[String(args.agent)] ?? {};
+      if (args.path === undefined) return { notes: Object.keys(notes).map((path) => ({ path, at: 0 })) };
+      const content = notes[String(args.path)];
+      if (content === undefined) throw new Error(`Le carnet n’a pas de note « ${String(args.path)} ».`);
+      return { path: args.path, content };
+    },
     // Vue de la pastille (AP-2 à AP-6) : seules les questions en attente servent hors de la pastille (menu de gauche).
     "pill.state": () => {
       if (this.pillHang) return new Promise(() => undefined);

@@ -521,6 +521,8 @@ struct State {
     tasks: HashMap<String, AgentTask>,
     /// Tour en cours de chaque sous-agent, pour l’interrompre seul.
     child_turns: HashMap<String, String>,
+    /// Jetons du tour en cours (AP-17) : somme des `last` de `thread/tokenUsage/updated`, un par appel du modèle.
+    usage: Option<(u64, u64)>,
 }
 
 /// Suite d’un sous-agent (fil `thread`, autre que celui de la conversation) : ses outils vont dans sa tâche, sa réponse
@@ -698,6 +700,12 @@ impl Inner {
                     self.emit(HarnessEvent::delta(progress.item_id, format!("{}\n", progress.message)));
                 }
             }
+            "thread/tokenUsage/updated" => {
+                if let (Some((input, output)), Ok(mut state)) = (last_usage(params), self.state.lock()) {
+                    let (before_in, before_out) = state.usage.unwrap_or((0, 0));
+                    state.usage = Some((before_in + input, before_out + output));
+                }
+            }
             "turn/completed" => {
                 let (turn, failure) = turn_end(params);
                 self.finish_turn(rpc, turn.as_deref(), failure);
@@ -709,6 +717,7 @@ impl Inner {
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
     fn finish_turn(&self, rpc: &Rpc, turn: Option<&str>, failure: Option<String>) {
         let mut stopped = Vec::new();
+        let mut usage = None;
         let last_error = {
             let Ok(mut state) = self.state.lock() else { return };
             if let Some(turn) = turn {
@@ -717,6 +726,7 @@ impl Inner {
                 }
             }
             state.turn_id = None;
+            usage = state.usage.take();
             // Une commande sans fin annoncée ne survit pas au tour ; un sous-agent, si.
             let ended: Vec<String> =
                 state.tasks.iter().filter(|(_, task)| !task.background).map(|(id, _)| id.clone()).collect();
@@ -742,6 +752,9 @@ impl Inner {
                 "{} Réessayez ou ouvrez une nouvelle discussion.",
                 with_reason("Codex n’a pas pu terminer sa réponse", reason.as_deref())
             )));
+        }
+        if let Some((input, output)) = usage {
+            self.emit(HarnessEvent::Usage { input, output });
         }
         self.emit(HarnessEvent::status(SessionStatus::Idle));
     }
@@ -1293,6 +1306,14 @@ pub async fn skills_command(args: &Value) -> AppResult<Value> {
     Ok(Value::Array(skills(&program, &cwd).await?))
 }
 
+
+/// Jetons du dernier appel du modèle, dans `thread/tokenUsage/updated` (`tokenUsage.last` : `inputTokens`, cache
+/// compris, et `outputTokens`, raisonnement compris). Un champ manquant : rien, jamais un zéro supposé.
+fn last_usage(params: &Value) -> Option<(u64, u64)> {
+    let last = &params["tokenUsage"]["last"];
+    Some((last["inputTokens"].as_u64()?, last["outputTokens"].as_u64()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1603,5 +1624,14 @@ mod tests {
         let ended = track_child(&mut state, "t1", "turn/completed", &json!({ "turn": { "id": "u1", "status": "completed" } }));
         assert!(matches!(&ended[..], [HarnessEvent::Task(task)] if task.status == TaskStatus::Completed));
         assert!(state.child_turns.is_empty());
+    }
+
+    /// Jetons d’un appel du modèle (AP-17) : `tokenUsage.last` ; un champ manquant, rien.
+    #[test]
+    fn last_usage_reads_the_last_call() {
+        let params = json!({ "threadId": "t", "turnId": "u", "tokenUsage": {
+            "total": { "inputTokens": 900, "outputTokens": 90 }, "last": { "inputTokens": 300, "outputTokens": 30 } } });
+        assert_eq!(last_usage(&params), Some((300, 30)));
+        assert_eq!(last_usage(&json!({ "tokenUsage": { "last": { "inputTokens": 1 } } })), None);
     }
 }
