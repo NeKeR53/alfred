@@ -347,6 +347,8 @@ pub struct Launch<'a> {
     pub command_line: String,
     pub cwd: &'a Path,
     pub env: Vec<(String, String)>,
+    /// Erreurs dans le même tube que la sortie (essais, commandes) ; sinon vers `NUL` (serveur).
+    pub merge_errors: bool,
 }
 
 fn inheritable_null() -> Result<std::fs::File, String> {
@@ -369,7 +371,10 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     let stdout = unsafe { std::fs::File::from_raw_handle(read as _) };
     let write = unsafe { OwnedHandle::from_raw_handle(write as _) };
     let (input, errors) = (inheritable_null()?, inheritable_null()?);
-    let mut handles: Vec<HANDLE> = vec![input.as_raw_handle() as HANDLE, write.as_raw_handle() as HANDLE, errors.as_raw_handle() as HANDLE];
+    let mut handles: Vec<HANDLE> = vec![input.as_raw_handle() as HANDLE, write.as_raw_handle() as HANDLE];
+    if !launch.merge_errors {
+        handles.push(errors.as_raw_handle() as HANDLE);
+    }
 
     // Les capacités vivent jusqu’à la création du processus : `security` pointe vers elles.
     let mut capabilities: Vec<SID_AND_ATTRIBUTES> = launch
@@ -408,7 +413,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     info.StartupInfo.hStdInput = handles[0];
     info.StartupInfo.hStdOutput = handles[1];
-    info.StartupInfo.hStdError = handles[2];
+    info.StartupInfo.hStdError = if launch.merge_errors { handles[1] } else { handles[2] };
     info.lpAttributeList = list;
     let mut command_line = wide(&launch.command_line);
     let mut environment: Vec<u16> = Vec::new();
@@ -491,8 +496,13 @@ mod tests {
     }
 
     fn run(container: Option<(&Sid, &[Sid])>, line: &str, cwd: &Path, env: &[(String, String)]) -> (u32, String) {
-        let mut spawned = spawn(Launch { container, token: None, command_line: line.to_string(), cwd, env: env.to_vec() })
-            .unwrap_or_else(|error| panic!("{line} : {error}"));
+        let mut spawned = match spawn(Launch { container, token: None, command_line: line.to_string(), cwd, env: env.to_vec(), merge_errors: true }) {
+            Ok(spawned) => spawned,
+            Err(error) => {
+                println!("| Lancement de « {line} » | ÉCHEC ({error}) |");
+                panic!("{line} : {error}");
+            }
+        };
         let mut output = String::new();
         let _ = spawned.stdout.read_to_string(&mut output);
         (wait(&spawned.process), output)
@@ -513,7 +523,7 @@ mod tests {
         env.push(("ALFRED_ESSAI_CONTENEUR".into(), "1".into()));
         let token = standard_user_token();
         let cwd = std::env::current_dir().unwrap();
-        let mut spawned = spawn(Launch { container: None, token: Some(token), command_line: command_line(&exe, &args), cwd: &cwd, env })
+        let mut spawned = spawn(Launch { container: None, token: Some(token), command_line: command_line(&exe, &args), cwd: &cwd, env, merge_errors: true })
             .unwrap_or_else(|error| panic!("relance en utilisateur standard impossible : {error}"));
         let mut output = String::new();
         let _ = spawned.stdout.read_to_string(&mut output);
@@ -614,7 +624,7 @@ mod tests {
             println!("| OpenCode démarre dans le conteneur (--version) | {} |", if code == 0 { format!("OK ({})", out.trim()) } else { format!("ÉCHEC ({code} {out})") });
             let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
             let line = command_line(&exe, &["serve".into(), "--hostname".into(), "127.0.0.1".into(), "--port".into(), port.to_string()]);
-            match spawn(Launch { container: inside, token: None, command_line: line, cwd: &work, env: opencode_env.clone() }) {
+            match spawn(Launch { container: inside, token: None, command_line: line, cwd: &work, env: opencode_env.clone(), merge_errors: false }) {
                 Ok(mut server) => {
                     let (sender, listening) = std::sync::mpsc::channel();
                     let mut stdout = server.stdout.try_clone().unwrap();

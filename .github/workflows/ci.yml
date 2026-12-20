@@ -112,6 +112,7 @@ jobs:
       # Bac à sable Windows des agents à fiche (AP-6) : AppContainer sous un jeton sans droits d'administrateur
       # (Administrateurs désactivé), avec le vrai OpenCode. Avant les autres tests, pour voir son tableau tout de suite.
       - name: Installer OpenCode (essai du conteneur)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           npm install -g @opencode/cli@2.5.1
@@ -120,6 +121,13 @@ jobs:
       - name: Conteneur des agents (AppContainer, utilisateur standard)
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib enclosure_windows -- --nocapture --test-threads=1
+
+      # Le script que l'utilisateur lance sur son poste (docs/agents-et-pastille.md), sous PowerShell 5.1 puis 7.
+      - name: Script d'essai du conteneur (PowerShell 5.1 et 7)
+        if: ${{ !cancelled() }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-appcontainer.ps1 -CI
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-appcontainer.ps1 -CI
 
       - name: Tests de l'interface
         run: pnpm test

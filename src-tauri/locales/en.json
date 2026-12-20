@@ -1617,5 +1617,7 @@
   "Le micro ne donne plus de son.": "The microphone no longer gives any sound.",
   "le micro ne répond pas après {0} s": "the microphone does not respond after {0} s",
   "Parler en continu": "Talk continuously",
-  "Pastille": "Bubble"
+  "Pastille": "Bubble",
+  "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou choisissez Claude Code ou Codex pour cet agent.": "OpenCode cannot be enclosed on this computer: bubblewrap (bwrap) was not found. Install it, or choose Claude Code or Codex for this agent.",
+  "OpenCode ne peut pas être clos sur ce système. Choisissez Claude Code ou Codex pour cet agent.": "OpenCode cannot be enclosed on this system. Choose Claude Code or Codex for this agent."
 }

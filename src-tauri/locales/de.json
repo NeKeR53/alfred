@@ -1617,5 +1617,7 @@
   "Le micro ne donne plus de son.": "Das Mikrofon liefert keinen Ton mehr.",
   "le micro ne répond pas après {0} s": "das Mikrofon antwortet nach {0} s nicht",
   "Parler en continu": "Fortlaufend sprechen",
-  "Pastille": "Blase"
+  "Pastille": "Blase",
+  "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou choisissez Claude Code ou Codex pour cet agent.": "OpenCode kann auf diesem Rechner nicht abgeschottet werden: bubblewrap (bwrap) wurde nicht gefunden. Installieren Sie es oder wählen Sie Claude Code oder Codex für diesen Agenten.",
+  "OpenCode ne peut pas être clos sur ce système. Choisissez Claude Code ou Codex pour cet agent.": "OpenCode kann auf diesem System nicht abgeschottet werden. Wählen Sie Claude Code oder Codex für diesen Agenten."
 }

@@ -1325,6 +1325,8 @@
   "OpenCode a refusé la demande d’Alfred.",
   "OpenCode n’a pas confirmé l’arrêt de sa réponse.",
   "OpenCode n’a pas démarré son serveur local. Vérifiez son installation (version 2.1 ou plus).",
+  "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou choisissez Claude Code ou Codex pour cet agent.",
+  "OpenCode ne peut pas être clos sur ce système. Choisissez Claude Code ou Codex pour cet agent.",
   "OpenCode ne prépare plus de réponse à orienter.",
   "OpenCode prépare déjà une réponse dans cette session.",
   "Opération de compteur inconnue : {op}",
