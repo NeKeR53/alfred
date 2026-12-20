@@ -1,8 +1,8 @@
 /**
- * Agents dans le menu de gauche (AP-15, docs/agents-et-pastille.md). Après les pages, la section « Agents » : Alfred,
- * l’agent principal, a une entrée comme une page ; les autres agents (Builder pour un créateur, puis les fiches
- * validées) sont ses sous-pages, en retrait : ils travaillent sous lui. Plus aucune conversation dans le menu : un clic
- * sur un agent ouvre son fil (`threadActions.ts`).
+ * Agents dans le menu de gauche (AP-15, docs/agents-et-pastille.md). Après les pages, la section « Agents » : Alfred
+ * toujours en haut, puis Builder pour un créateur, puis les fiches validées. Chacun a une entrée comme une page, au
+ * même niveau : pas de sous-pages. Plus aucune conversation dans le menu : un clic sur un agent ouvre son fil
+ * (`threadActions.ts`).
  *
  * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`), sinon
  * le point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille.

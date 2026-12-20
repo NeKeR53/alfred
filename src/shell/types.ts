@@ -60,13 +60,13 @@ export interface RubricView {
 }
 
 /**
- * Un agent d’Alfred dans le menu (AP-15) : Alfred dans la section « Agents », les autres en sous-pages d’Alfred. Un
- * clic ouvre son fil.
+ * Un agent d’Alfred dans le menu (AP-15) : une entrée de la section « Agents », Alfred en haut, tous au même niveau.
+ * Un clic ouvre son fil.
  */
 export interface AgentEntry {
   id: string;
   name: string;
-  /** Icône d’un agent fourni d’office ; les autres sont des sous-pages, sans icône (D-056). */
+  /** Icône d’un agent fourni d’office ; une fiche prend l’icône d’agent. */
   icon?: "alfred" | "builder";
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
   questions: number;

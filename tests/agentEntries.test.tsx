@@ -1,6 +1,7 @@
 /**
- * Section Agents du menu de gauche (AP-15) : les pages d’abord, puis la section « Agents ». Alfred y est en premier,
- * avec son icône comme une page ; Builder (profil créateur) et les fiches validées sont ses sous-pages, en retrait.
+ * Section Agents du menu de gauche (AP-15) : les pages d’abord, puis la section « Agents ». Alfred y est toujours en
+ * haut, puis Builder (profil créateur), puis les fiches validées : tous au même niveau, chacun avec son icône, comme
+ * une page. Ni sous-pages, ni dépliage.
  * Aucune conversation dans le menu : un clic sur un agent ouvre son fil unique. À droite : le nombre de questions
  * (`ask_user`) qui attendent. Les entrées s’affichent même quand la liste des agents et la pastille ne répondent jamais.
  */
@@ -12,6 +13,7 @@ import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
+import { agentEntries } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShell } from "../src/shell/store";
 import { FakeBackend } from "./support/fakeBackend";
@@ -98,7 +100,7 @@ it("le nombre de questions qui attendent s’affiche sur l’entrée de l’agen
   await waitFor(() => expect(entry).toHaveTextContent(/^Veille$/));
 });
 
-it("les pages d’abord, puis la section Agents : Alfred en premier avec son icône, les autres agents en retrait", async () => {
+it("les pages, puis la section Agents : Alfred en haut, puis les autres agents au même niveau, avec une icône", async () => {
   const backend = setup("Ordre");
   backend.roster = [veille];
   backend.conversations.set("c1", conversation("c1", "Factures", 1));
@@ -110,16 +112,21 @@ it("les pages d’abord, puis la section Agents : Alfred en premier avec son ic�
   const pages = screen.getByRole("treegrid", { name: "Navigation principale" });
   expect(pages.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const rows = within(tree).getAllByRole("row");
-  expect(rows.map((row) => [row.getAttribute("aria-label"), row.getAttribute("aria-level")])).toEqual([
-    ["Agents", "1"],
-    ["Alfred", "2"],
-    ["Builder", "3"],
-    ["Veille", "3"],
+  // Un seul niveau sous le titre : aucune entrée ne se déplie, aucune n’en contient une autre.
+  expect(
+    rows.map((row) => [
+      row.getAttribute("aria-label"),
+      row.getAttribute("aria-level"),
+      row.getAttribute("aria-expanded"),
+    ]),
+  ).toEqual([
+    ["Agents", "1", "true"],
+    ["Alfred", "2", null],
+    ["Builder", "2", null],
+    ["Veille", "2", null],
   ]);
-  // Alfred a son icône, comme une page ; ses sous-agents n’en ont pas : leur nom tombe dans la colonne des libellés.
-  expect(rows[1]?.querySelector("svg")).not.toBeNull();
-  expect(rows[2]?.querySelector("svg")).toBeNull();
-  expect(rows[3]?.querySelector("svg")).toBeNull();
+  // Chaque agent a son icône, comme une page : son nom tombe dans la même colonne que celui des pages.
+  for (const row of rows.slice(1)) expect(row.querySelector("svg")).not.toBeNull();
   // Ni « Nouvelle conversation », ni « + » par agent, ni tri, ni entrée « Agent » au pied du menu.
   const navigation = screen.getByRole("navigation");
   expect(within(navigation).queryByRole("button", { name: /Nouvelle conversation/ })).toBeNull();
@@ -130,6 +137,40 @@ it("les pages d’abord, puis la section Agents : Alfred en premier avec son ic�
   await userEvent.setup().hover(rows[0] as HTMLElement);
   await userEvent.setup().click(await within(tree).findByRole("button", { name: "Réglages des agents", hidden: true }));
   await waitFor(() => expect(useShell.getState().view).toEqual({ kind: "settings" }));
+});
+
+it("Alfred reste en haut, même quand la liste des agents le donne après les autres", () => {
+  const entries = agentEntries([], () => "idle", [
+    { id: "veille", name: "Veille" },
+    { id: "builder", name: "Builder" },
+    { id: "alfred", name: "Alfred" },
+  ]);
+  expect(entries.map((entry) => [entry.name, entry.icon])).toEqual([
+    ["Alfred", "alfred"],
+    ["Veille", undefined],
+    ["Builder", "builder"],
+  ]);
+});
+
+it("profil utilisateur sans fiche : Alfred seul sous le titre, sélectionné, avec ses questions à droite", async () => {
+  const backend = setup("Seul");
+  backend.settings.set("shell.profile", "user");
+  backend.conversations.set("c-alfred", conversation("c-alfred", "Factures", 1));
+  backend.pillWaiting = ["c-alfred"];
+  useShell.setState({ profile: "user" });
+  render(<App />);
+
+  const tree = await agentsTree();
+  await waitFor(() =>
+    expect(
+      within(tree)
+        .getAllByRole("row")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["Agents", "Alfred"]),
+  );
+  const alfred = within(tree).getByRole("row", { name: "Alfred" });
+  expect(alfred).toHaveAttribute("aria-selected", "true");
+  await waitFor(() => expect(alfred).toHaveTextContent(/^Alfred1$/));
 });
 
 it("un clic sur Alfred ouvre son fil : sa conversation la plus récente est adoptée, sans perte ni archive", async () => {

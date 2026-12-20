@@ -2,15 +2,15 @@
  * Coquille d’Alfred sur `AppShell` et `Sidebar` de socle-ui.
  *
  * - Menu de gauche : une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
- *   sous-pages, puis la section « Agents » : Alfred, et les autres agents en sous-pages d’Alfred (AP-15) ; en pied,
- *   Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
+ *   sous-pages, puis la section « Agents » : Alfred en haut, puis les autres agents, au même niveau (AP-15) ; en
+ *   pied, Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
  * - Barre du haut : nom de la section, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
  *   (`views.open`, fermables, D-021), actions de la page (`ActionBar` zone `topbar`),
  *   outils de la coquille et cloche du centre de notifications. Le mode « données d’exemple » se dit par un encart en
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, ConciergeBell, MoreHorizontal, Settings2 } from "lucide-react";
+import { Activity, AppWindow, Bot, Boxes, ConciergeBell, Hammer, MoreHorizontal, Settings2 } from "lucide-react";
 import { createRef, lazy, memo, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import {
   type Action,
@@ -605,8 +605,15 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
   );
 }
 
-/** Icône d’Alfred dans la section Agents : un seul élément, pour que son entrée (mémorisée) ne se redessine pas. */
-const ALFRED_ICON = <ConciergeBell size={16} aria-hidden="true" />;
+/**
+ * Icônes des agents de la section Agents : un seul élément par icône, pour que leurs entrées (mémorisées) ne se
+ * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône d’agent.
+ */
+const AGENT_ICONS = {
+  alfred: <ConciergeBell size={16} aria-hidden="true" />,
+  builder: <Hammer size={16} aria-hidden="true" />,
+  agent: <Bot size={16} aria-hidden="true" />,
+} as const;
 
 export function AppShell({
   agent,
@@ -780,7 +787,7 @@ export function AppShell({
   /** Questions qui attendent l’utilisateur, sinon le point « En cours » : à droite de l’entrée d’un agent. */
   const agentBadge = (entry: AgentEntry) =>
     entry.questions > 0 ? { count: entry.questions } : entry.working ? { indicator: "activity" as const } : {};
-  const [alfred, ...helpers] = agentZone?.agents ?? [];
+  const agents = agentZone?.agents ?? [];
 
   const sidebar = (
     <Sidebar
@@ -816,9 +823,9 @@ export function AppShell({
       {(snapshot.createdSections ?? []).map((created) =>
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
-      {/* Section « Agents » (AP-15) : Alfred, l’agent principal, comme une page ; les autres agents en sous-pages, en
-          retrait sous lui, visibles d’emblée (D-696). Un clic ouvre le fil de l’agent. */}
-      {agentAvailable === true && alfred ? (
+      {/* Section « Agents » (AP-15) : Alfred toujours en haut, puis Builder et les fiches validées, tous au même niveau
+          que les pages (une icône, puis le nom). Un clic ouvre le fil de l’agent. */}
+      {agentAvailable === true && agents.length ? (
         <Sidebar.Section
           id="agents"
           title={t.shell.agentsSection}
@@ -834,21 +841,17 @@ export function AppShell({
             },
           ]}
         >
-          <Sidebar.Item
-            id={navId.agent(alfred.id)}
-            icon={ALFRED_ICON}
-            hue={FIXED_HUES.agent}
-            label={alfred.name}
-            tabbar
-            defaultExpanded
-            {...agentBadge(alfred)}
-          >
-            {helpers.length
-              ? helpers.map((entry) => (
-                  <Sidebar.Item key={entry.id} id={navId.agent(entry.id)} label={entry.name} {...agentBadge(entry)} />
-                ))
-              : undefined}
-          </Sidebar.Item>
+          {agents.map((entry) => (
+            <Sidebar.Item
+              key={entry.id}
+              id={navId.agent(entry.id)}
+              icon={AGENT_ICONS[entry.icon ?? "agent"]}
+              hue={FIXED_HUES.agent}
+              label={entry.name}
+              tabbar={entry.id === ALFRED_AGENT}
+              {...agentBadge(entry)}
+            />
+          ))}
         </Sidebar.Section>
       ) : null}
     </Sidebar>

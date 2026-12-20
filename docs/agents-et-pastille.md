@@ -775,14 +775,24 @@ voit des noms de conversations obscurs (« Relances de décembre »). Il veut le
 Agents avec Alfred en chef et ses agents en dessous, en léger retrait. Plus de notion de conversation : chaque agent
 gère sa conversation et sa mémoire.
 
-**Menu.** Les pages, puis la section « Agents » (`Sidebar.Section`). Alfred y est la première entrée, avec son icône
-comme une page. Builder (profil créateur) et les fiches validées sont ses sous-pages (`Sidebar.Item` imbriqués,
-dépliés d’office : `defaultExpanded`, socle-ui 3.19.0, D-696). Une sous-page n’a pas d’icône (D-056) : son nom tombe
-dans la colonne des libellés, sous le trait de liaison. À droite : le nombre de questions qui attendent
-(`ask_user`), sinon le point « en cours ». Le titre de la section porte « Réglages des agents » (Réglages › Agent).
+**Menu.** Les pages, puis la section « Agents » (`Sidebar.Section`). Dessous, une entrée par agent (`Sidebar.Item`),
+toutes au même niveau et sur la même colonne que les pages : Alfred toujours en haut (clochette), puis Builder pour
+le profil créateur (marteau), puis les fiches validées (icône d’agent). Ni sous-pages, ni dépliage, ni trait, ni
+retrait. À droite de chaque entrée : le nombre de questions qui attendent (`ask_user`), sinon le point « en cours ».
+Le titre de la section porte « Réglages des agents » (Réglages › Agent).
+
 Retirés : « Nouvelle conversation », le « + » par agent, le tri (et sa préférence `shell.agentOrder`), l’entrée
 « Agent » du pied. Ctrl+N devient « Parler à Alfred ». La palette propose « Parler à Builder », « Parler à Veille »…
 (`agent:fil:<id>`), à la place des conversations.
+
+*Complément du 2026-12-20.* La première version mettait Builder et les fiches en sous-pages dépliées d’Alfred
+(`defaultExpanded`, socle-ui 3.19.0, D-696). Retour d’Alexandre : « trop de niveaux ». Il a d’abord proposé un titre
+de section « Alfred » qui porte Alfred lui-même, puis tranché : « laisse la section, mais tous les agents au même
+niveau, et Alfred toujours en haut ». `/design check` : prévu par la spec `Sidebar` (une section qui contient des
+`Sidebar.Item`, icône obligatoire, `count` ou `indicator`), rien à proposer. `defaultExpanded` reste dans socle-ui,
+générique ; Alfred ne s’en sert plus. Mesuré dans Chrome (faux cœur) : icônes à x = 14 px et libellés à x = 38 px
+pour les pages et chacun des agents. Budgets de rendu resserrés, chaque étape baisse : démarrage 314/1 275 →
+313/1 169 (montés/rendus), Réglages 397/346 → 396/313, Réglages fermés 304/188 → 303/155.
 
 **Un fil par agent.** Un clic sur un agent ouvre son fil (`threadActions.ts`, `ensureThread`) : la conversation
 marquée `thread` de l’agent. Au premier passage, sa conversation la plus récente (ni de page, ni d’automatisation, ni
@@ -827,7 +837,8 @@ cœur en panne fait partir la session sans résumés ni mémoire. Un relevé qui
 rien. Une panne de lecture du fil est dite (« Le fil de l’agent n’a pas pu s’ouvrir »), jamais remplacée par un fil
 neuf.
 
-**Vérifié.** Vitest : section Agents (ordre, retrait, aucune conversation, réglages), adoption sans perte, création du
+**Vérifié.** Vitest : section Agents (ordre, un seul niveau sans dépliage, icône par agent, Alfred en haut, Alfred
+seul pour un utilisateur sans fiche, compteur, aucune conversation, réglages), adoption sans perte, création du
 fil d’un agent, service muet, pastille et messages entre agents dans le fil, historique ; sessions : péremption,
 `fresh_start`, contexte trop long, relevé, reprise bornée, cœur en panne, repère dans le fil. Rust : `fresh_start`
 (sujet requis, bornes, relevé écrit puis relu, 40 entrées gardées, mémoire lente ou en panne). Essai avec le faux cœur
