@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Abbrechen",
     sources: "Aus dem Gedächtnis übernommen",
   },
+  activities: {
+    stop: "Stoppen",
+    open: "Öffnen",
+    stopFailed: "Die Aktivität konnte nicht gestoppt werden.",
+  },
   settings: {
     title: "Blase",
     description: "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm erscheint eine Blase.",
@@ -35,6 +40,10 @@ export const pill = {
     shortcutDescription: "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Esc schließt.",
     notTaken: "Das Tastenkürzel ist nicht aktiv",
     notRead: "Das Tastenkürzel konnte nicht gelesen werden",
+    showActivities: "Zeigen, was Alfred im Hintergrund tut",
+    showActivitiesDescription:
+      "Einem Meeting zuhören, lesen, warten: Die Blase bleibt unten am Bildschirm, solange es dauert. Esc blendet sie bis zur nächsten Aktivität aus.",
+    activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
   },
   conversationDeleted: "Die Unterhaltung dieser Frage wurde gelöscht: Die Antwort wird nirgendwohin gesendet.",
   conversationUnreadable: "Die Unterhaltung der Blase konnte nicht gelesen werden: Es wurde nichts gesendet.",

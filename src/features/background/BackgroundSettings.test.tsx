@@ -22,10 +22,12 @@ const KEEP = "Garder Alfred en arrière-plan quand je ferme la fenêtre";
 const LOGIN = "Ouvrir Alfred à l’ouverture de session";
 
 const PILL = /Changer le raccourci : Raccourci de la pastille/;
+const ACTIVITIES = "Montrer ce qu’Alfred fait en arrière-plan";
 
 let settings: BackgroundSettings;
 let calls: { command: string; args: unknown }[];
 let pill: ShortcutStatus;
+let showActivities: boolean | Error;
 
 /** Le raccourci de la pastille, tel que le cœur le garde ; `undefined` pour une autre commande. */
 function pillCommand(command: string, args: unknown): ShortcutStatus | undefined {
@@ -37,15 +39,31 @@ function pillCommand(command: string, args: unknown): ShortcutStatus | undefined
   return undefined;
 }
 
+/** Le réglage des activités de la pastille (AP-10) ; `undefined` pour une autre commande. */
+function activitiesCommand(command: string, args: unknown): { show: boolean } | undefined {
+  if (command === "pill.activities.settings") {
+    if (showActivities instanceof Error) throw showActivities;
+    return { show: showActivities };
+  }
+  if (command === "pill.activities.setShow") {
+    showActivities = (args as { show: boolean }).show;
+    return { show: showActivities };
+  }
+  return undefined;
+}
+
 beforeEach(() => {
   forgetLastKnown();
   calls = [];
   settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
   pill = { shortcut: "Alt+Space", default: "Alt+Space", active: true, error: null };
+  showActivities = true;
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
     const shortcut = pillCommand(command, args);
     if (shortcut) return shortcut;
+    const activities = activitiesCommand(command, args);
+    if (activities) return activities;
     if (command === "background.settings") return settings;
     if (command === "background.set") {
       settings = { ...settings, ...(args as Partial<BackgroundSettings>) };
@@ -129,6 +147,8 @@ it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer"
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     const shortcut = pillCommand(command, args);
     if (shortcut) return shortcut;
+    const activities = activitiesCommand(command, args);
+    if (activities) return activities;
     if (command === "background.settings") {
       if (fail) throw new Error("cœur injoignable");
       return settings;
@@ -201,5 +221,42 @@ it("montre la section de la pastille tout de suite quand le cœur ne répond jam
   renderSections(useBackgroundSections);
   expect(screen.getByRole("button", { name: PILL })).toBeDisabled();
   expect(screen.getByText(/Parlez à Alfred sans ouvrir sa fenêtre/)).toBeInTheDocument();
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+it("montre les activités dans la pastille par défaut, et les cache dès que l’interrupteur s’éteint", async () => {
+  const user = userEvent.setup();
+  renderSections(useBackgroundSections);
+  const toggle = await screen.findByRole("switch", { name: ACTIVITIES });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(toggle).toBeChecked();
+  await user.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(calls.filter((call) => call.command === "pill.activities.setShow").map((call) => call.args)).toEqual([
+    { show: false },
+  ]);
+});
+
+it("dit que le réglage des activités n’a pas pu être lu, sans cacher celui du raccourci, et relit sur Réessayer", async () => {
+  showActivities = new Error("base indisponible");
+  const user = userEvent.setup();
+  renderSections(useBackgroundSections);
+  expect(await screen.findByText("Le réglage des activités n’a pas pu être lu")).toBeInTheDocument();
+  expect(screen.getByText("base indisponible")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: ACTIVITIES })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: PILL })).toBeEnabled());
+
+  showActivities = false;
+  await user.click(screen.getByRole("button", { name: "Réessayer" }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: ACTIVITIES })).toBeEnabled());
+  expect(screen.getByRole("switch", { name: ACTIVITIES })).not.toBeChecked();
+  expect(screen.queryByText("Le réglage des activités n’a pas pu être lu")).not.toBeInTheDocument();
+});
+
+it("montre l’interrupteur des activités tout de suite quand le cœur ne répond jamais, sans le laisser changer", () => {
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
+  const started = performance.now();
+  renderSections(useBackgroundSections);
+  expect(screen.getByRole("switch", { name: ACTIVITIES })).toBeDisabled();
   expect(performance.now() - started).toBeLessThan(1000);
 });

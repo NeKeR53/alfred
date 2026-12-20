@@ -15,9 +15,10 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
+import { useShell } from "../../shell/store";
 import { lastAssistantText } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
-import { letOwnerClaimFirst, openConversation } from "../automations/agentRuns";
+import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
 
 export interface PillAgentRequest {
   requestId: string;
@@ -116,6 +117,50 @@ async function handle(request: PillAgentRequest) {
   }
 }
 
+/** « Arrêter » une activité de la pastille (AP-10) : le tour d’une conversation, ou les tâches d’une coordinatrice. */
+export interface PillStopRequest {
+  requestId: string;
+  conversation?: string;
+  coordinator?: string;
+}
+
+/** Arrête vraiment, ou rejette avec la raison : la pastille dit alors que l’arrêt n’a pas pu se faire. */
+export async function runPillStop(request: PillStopRequest) {
+  const agents = useAgents.getState();
+  if (request.coordinator) {
+    // Pas `stopDelegates` : un refus doit revenir à la pastille, pas finir en notification dans la coquille.
+    const running = await invoke<string[] | null>("agents.tasks.stop", { coordinator: request.coordinator });
+    for (const conversation of running ?? []) await agents.cancel(conversation);
+    return true;
+  }
+  if (!request.conversation) throw new Error(messages().pill.activities.stopFailed);
+  await agents.cancel(request.conversation);
+  return true;
+}
+
+async function handleStop(request: PillStopRequest) {
+  if (handled.has(request.requestId)) return;
+  handled.add(request.requestId);
+  // Seule l’interface qui fait tourner la conversation sait interrompre sa session.
+  if (request.conversation) await letOwnerClaimFirst(request.conversation);
+  const claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId }).catch(() => false);
+  if (!claimed) return;
+  try {
+    await invoke("ui.resolve", { requestId: request.requestId, result: await runPillStop(request) });
+  } catch (error) {
+    await invoke("ui.resolve", { requestId: request.requestId, error: errorMessage(error) }).catch((failure: unknown) =>
+      console.warn("Arrêt de la pastille non remis au cœur :", failure),
+    );
+  }
+}
+
+/** Une activité qui dure le tour (AP-10) : l’interface qui fait tourner ce tour dit au cœur quand il finit. */
+async function watchTurn(conversation: string) {
+  if (!runsHere(conversation)) return;
+  await waitForTurn(conversation);
+  await invoke("pill.activities.turnEnded", { conversation });
+}
+
 let bound = false;
 
 /**
@@ -132,9 +177,25 @@ export function bindPillAgent() {
     },
     (error: unknown) => console.warn("Messages de la pastille en attente non lus :", error),
   );
+  onNativeEvent("pill:stop", (payload) => void handleStop(payload as PillStopRequest));
+  void invoke<PillStopRequest[]>("ui.waiting", { name: "pill:stop" }).then(
+    (waiting) => {
+      for (const request of waiting ?? []) void handleStop(request);
+    },
+    (error: unknown) => console.warn("Arrêts de la pastille en attente non lus :", error),
+  );
+  onNativeEvent("pill:turnWatch", (payload) => {
+    const { conversation } = payload as { conversation: string };
+    watchTurn(conversation).catch((error: unknown) => console.warn("Fin de tour non remise à la pastille :", error));
+  });
   if (!isSecondaryWindow())
     onNativeEvent("pill:open", (payload) => {
-      const { conversation } = payload as { conversation: string };
-      openConversation(conversation).catch((error: unknown) => console.warn("Conversation non ouverte :", error));
+      const { conversation, page } = payload as { conversation?: string; page?: string };
+      if (page) {
+        useShell.getState().openPage(page);
+        return;
+      }
+      if (conversation)
+        openConversation(conversation).catch((error: unknown) => console.warn("Conversation non ouverte :", error));
     });
 }

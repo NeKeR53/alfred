@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Annulla",
     sources: "Ripreso dalla memoria",
   },
+  activities: {
+    stop: "Ferma",
+    open: "Apri",
+    stopFailed: "Non è stato possibile fermare l’attività.",
+  },
   settings: {
     title: "Bolla",
     description: "Parli con Alfred senza aprire la sua finestra: una bolla compare in fondo allo schermo.",
@@ -35,6 +40,10 @@ export const pill = {
     shortcutDescription: "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Esc chiude.",
     notTaken: "La scorciatoia non è attiva",
     notRead: "Impossibile leggere la scorciatoia",
+    showActivities: "Mostra cosa fa Alfred in background",
+    showActivitiesDescription:
+      "Ascoltare una riunione, leggere, attendere: la bolla resta in fondo allo schermo finché dura. Esc la nasconde fino alla prossima attività.",
+    activitiesNotRead: "Non è stato possibile leggere l’impostazione delle attività",
   },
   conversationDeleted:
     "La conversazione di questa domanda è stata eliminata: la risposta non viene inviata da nessuna parte.",

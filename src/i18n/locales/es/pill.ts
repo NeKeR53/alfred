@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Cancelar",
     sources: "Tomado de la memoria",
   },
+  activities: {
+    stop: "Detener",
+    open: "Abrir",
+    stopFailed: "No se ha podido detener la actividad.",
+  },
   settings: {
     title: "Burbuja",
     description: "Hable con Alfred sin abrir su ventana: aparece una burbuja en la parte inferior de la pantalla.",
@@ -35,6 +40,10 @@ export const pill = {
     shortcutDescription: "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Esc cierra.",
     notTaken: "El atajo no está activo",
     notRead: "No se ha podido leer el atajo",
+    showActivities: "Mostrar lo que Alfred hace en segundo plano",
+    showActivitiesDescription:
+      "Escuchar una reunión, leer, esperar: la burbuja se queda en la parte inferior de la pantalla mientras dura. Esc la oculta hasta la próxima actividad.",
+    activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
   },
   conversationDeleted: "La conversación de esta pregunta se ha eliminado: la respuesta no se envía a ningún sitio.",
   conversationUnreadable: "No se ha podido leer la conversación de la burbuja: no se ha enviado nada.",

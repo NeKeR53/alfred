@@ -16,6 +16,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { soclePlatform } from "../../shell/socle";
+import { ActivityPill } from "./ActivityPill";
 import {
   answerAction,
   answerChoice,
@@ -240,6 +241,8 @@ export function PillWindow() {
           onDismiss={() => void dismissPill()}
         />
       ) : null}
+      {/* Activités en arrière-plan (AP-10) : seulement quand ni question, ni dictée, ni réponse ne passent devant. */}
+      {!question && !state ? <ActivityPill /> : null}
     </Stack>
   );
 }

@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Cancel",
     sources: "Taken from memory",
   },
+  activities: {
+    stop: "Stop",
+    open: "Open",
+    stopFailed: "The activity could not be stopped.",
+  },
   settings: {
     title: "Bubble",
     description: "Talk to Alfred without opening its window: a bubble appears at the bottom of the screen.",
@@ -35,6 +40,10 @@ export const pill = {
     shortcutDescription: "Hold: dictate, then release to send. Short press: type. Esc closes.",
     notTaken: "The shortcut is not active",
     notRead: "The shortcut could not be read",
+    showActivities: "Show what Alfred is doing in the background",
+    showActivitiesDescription:
+      "Listening to a meeting, reading, waiting: the bubble stays at the bottom of the screen while it lasts. Esc hides it until the next activity.",
+    activitiesNotRead: "The activities setting could not be read",
   },
   conversationDeleted: "The conversation that asked this question was deleted: the answer is not sent anywhere.",
   conversationUnreadable: "The bubble conversation could not be read: nothing was sent.",

@@ -2,15 +2,17 @@
  * Réglages › Arrière-plan (AP-1, `docs/agents-et-pastille.md`) : garder Alfred ouvert quand on ferme sa fenêtre, et
  * l’ouvrir à l’ouverture de session. Chaque interrupteur s’applique tout de suite ; si le cœur refuse, il revient à sa
  * valeur et un message le dit (SettingsPage, D-204). La dernière valeur connue s’affiche d’abord, puis se met à jour.
- * Section « Pastille » (AP-2) : le raccourci global qui l’ouvre, pris par le système dès qu’il est changé.
+ * Section « Pastille » (AP-2) : le raccourci global qui l’ouvre, pris par le système dès qu’il est changé, et (AP-10)
+ * l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille.
  */
 import { useEffect, useState } from "react";
-import { Alert, type SettingsSection } from "socle-ui";
+import { Alert, type SettingsSection, Stack } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { shortcutOwner, useShortcuts } from "../../shell/shortcuts";
+import { readActivitiesSetting, saveActivitiesSetting } from "../pill/activities";
 import { readShortcut, type ShortcutStatus, saveShortcut } from "../pill/api";
 
 export interface BackgroundSettings {
@@ -81,13 +83,68 @@ export function usePillShortcut() {
   return { status, error, reload: load, save };
 }
 
-/** Section « Pastille » : son raccourci global, et pourquoi il n’est pas actif s’il ne l’est pas. */
+/** Montrer ou non les activités en arrière-plan dans la pastille (AP-10) ; la dernière valeur connue s’affiche d’abord. */
+export function usePillActivitiesSetting() {
+  const [show, setShow] = useLastKnown<boolean | undefined>("pastille-activites", undefined);
+  const [error, setError] = useState<string>();
+
+  const load = async () => {
+    try {
+      setShow((await readActivitiesSetting()).show);
+      setError(undefined);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture de la rubrique ; « Réessayer » relit.
+  useEffect(() => {
+    void load();
+  }, []);
+
+  /** Rejette si le cœur refuse : l’interrupteur revient alors à sa valeur. */
+  const save = async (wanted: boolean) => {
+    setShow((await saveActivitiesSetting(wanted)).show);
+  };
+
+  return { show, error, reload: load, save };
+}
+
+/** Section « Pastille » : son raccourci global, pourquoi il n’est pas actif, et les activités en arrière-plan. */
 function usePillSection(): SettingsSection {
   const t = useT();
   const p = t.pill.settings;
   const custom = useShortcuts((state) => state.custom);
   const { status, error, reload, save } = usePillShortcut();
+  const activities = usePillActivitiesSetting();
   const notActive = status?.error ?? null;
+  // Chaque panne se dit : aucune ne cache l’autre.
+  const alerts = [
+    error ? (
+      <Alert
+        key="shortcut"
+        tone="danger"
+        title={p.notRead}
+        action={{ label: t.common.retry, onPress: () => void reload() }}
+      >
+        {error}
+      </Alert>
+    ) : notActive ? (
+      <Alert key="shortcut" tone="warning" title={p.notTaken}>
+        {notActive}
+      </Alert>
+    ) : null,
+    activities.error ? (
+      <Alert
+        key="activities"
+        tone="danger"
+        title={p.activitiesNotRead}
+        action={{ label: t.common.retry, onPress: () => void activities.reload() }}
+      >
+        {activities.error}
+      </Alert>
+    ) : null,
+  ].filter((alert) => alert !== null);
   return {
     id: "pill",
     title: p.title,
@@ -105,16 +162,17 @@ function usePillSection(): SettingsSection {
         usedBy: (wanted: string) => shortcutOwner(wanted, null, custom) ?? null,
         onChange: (wanted: string | null) => save(wanted),
       },
+      {
+        id: "pillActivities",
+        type: "switch",
+        label: p.showActivities,
+        description: p.showActivitiesDescription,
+        value: activities.show ?? true,
+        isDisabled: activities.show === undefined,
+        onChange: (show: boolean) => activities.save(show),
+      },
     ],
-    content: error ? (
-      <Alert tone="danger" title={p.notRead} action={{ label: t.common.retry, onPress: () => void reload() }}>
-        {error}
-      </Alert>
-    ) : notActive ? (
-      <Alert tone="warning" title={p.notTaken}>
-        {notActive}
-      </Alert>
-    ) : undefined,
+    content: alerts.length === 0 ? undefined : alerts.length === 1 ? alerts[0] : <Stack gap={8}>{alerts}</Stack>,
   };
 }
 

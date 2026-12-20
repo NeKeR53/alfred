@@ -28,6 +28,11 @@ export const pill = {
     cancel: "Annuler",
     sources: "Repris de la mémoire",
   },
+  activities: {
+    stop: "Arrêter",
+    open: "Ouvrir",
+    stopFailed: "L’activité n’a pas pu être arrêtée.",
+  },
   settings: {
     title: "Pastille",
     description: "Parlez à Alfred sans ouvrir sa fenêtre : une pastille apparaît en bas de l’écran.",
@@ -35,6 +40,10 @@ export const pill = {
     shortcutDescription: "Maintenu : dictez, puis relâchez pour envoyer. Appui court : écrivez. Échap ferme.",
     notTaken: "Le raccourci n’est pas actif",
     notRead: "Le raccourci n’a pas pu être lu",
+    showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
+    showActivitiesDescription:
+      "Écouter une réunion, lire, attendre : la pastille reste en bas de l’écran tant que cela dure. Échap la cache jusqu’à la prochaine activité.",
+    activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
   },
   conversationDeleted: "La conversation de cette question a été supprimée : la réponse n’est envoyée nulle part.",
   conversationUnreadable: "La conversation de la pastille n’a pas pu être lue : rien n’a été envoyé.",

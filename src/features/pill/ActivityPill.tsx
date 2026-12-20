@@ -1,0 +1,95 @@
+/**
+ * Activités en arrière-plan dans la pastille (AP-10) : tant qu’au moins une activité tourne, une pastille compacte
+ * montre la principale (signe du genre, flux du son pour l’écoute) et « +n ». Un clic la déplie en liste de toutes
+ * les activités, avec « Arrêter » et « Ouvrir ». Une question, la dictée ou une réponse passent devant : la fenêtre
+ * de la pastille ne rend ce composant que lorsqu’elle n’a rien d’autre à montrer. Tout vient de socle-ui
+ * (`FloatingPill` état `activity`, `FloatingActivityList`) ; rien n’est coupé ici, le cœur refuse un libellé trop long.
+ */
+import { useEffect } from "react";
+import { type FloatingActivity, FloatingActivityList, FloatingPill } from "socle-ui";
+import { useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { hideActivities, openActivity, type PillActivity, stopActivity, useActivities } from "./activities";
+
+/** Une activité du cœur dans la forme de socle-ui ; les actions seulement pour la liste dépliée. */
+function floating(activity: PillActivity, actions?: { stop: string; open: string }): FloatingActivity {
+  return {
+    id: activity.id,
+    kind: activity.kind,
+    label: activity.label,
+    startedAt: activity.startedAt,
+    ...(activity.detail ? { detail: activity.detail } : {}),
+    ...(activity.progress !== undefined ? { progress: activity.progress } : {}),
+    ...(actions
+      ? {
+          actions: [
+            ...(activity.stoppable ? [{ id: "stop", label: actions.stop }] : []),
+            ...(activity.open ? [{ id: "open", label: actions.open }] : []),
+          ],
+        }
+      : {}),
+  };
+}
+
+/** La pastille compacte : seule à lire les niveaux du son, pour que rien d’autre ne se redessine 10 fois par seconde. */
+function CompactActivity({ name, main, others }: { name: string; main: PillActivity; others: number }) {
+  const levels = useActivities((state) => state.levels);
+  const setExpanded = useActivities((state) => state.setExpanded);
+  const base = floating(main);
+  const activity = main.kind === "listening" && levels.length > 0 ? { ...base, levels } : base;
+  return (
+    <FloatingPill
+      name={name}
+      state={{ kind: "activity", activity, others, onExpand: () => setExpanded(true) }}
+      onDismiss={() => void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error))}
+    />
+  );
+}
+
+export function ActivityPill() {
+  const p = useT().pill;
+  const activities = useActivities((state) => state.view.activities);
+  const shown = useActivities((state) => state.view.shown);
+  const expanded = useActivities((state) => state.expanded);
+  const notice = useActivities((state) => state.notice);
+  const setExpanded = useActivities((state) => state.setExpanded);
+  const setNotice = useActivities((state) => state.setNotice);
+
+  useEffect(() => useActivities.getState().bind(), []);
+
+  if (notice)
+    return (
+      <FloatingPill
+        name={p.name}
+        state={{ kind: "ask", message: notice, actions: [{ id: "close", label: p.close }] }}
+        onAction={() => setNotice(null)}
+        onDismiss={() => setNotice(null)}
+      />
+    );
+  const main = activities[0];
+  if (!shown || !main) return null;
+
+  const onAction = async (id: string, action: string) => {
+    try {
+      if (action === "open") {
+        await openActivity(id);
+        return;
+      }
+      const answer = await stopActivity(id);
+      if (!answer.stopped || answer.message) setNotice(answer.message ?? p.activities.stopFailed);
+    } catch (error) {
+      setNotice(errorMessage(error));
+    }
+  };
+
+  if (expanded)
+    return (
+      <FloatingActivityList
+        name={p.name}
+        activities={activities.map((activity) => floating(activity, p.activities))}
+        onAction={(id, action) => void onAction(id, action)}
+        onClose={() => setExpanded(false)}
+      />
+    );
+  return <CompactActivity name={p.name} main={main} others={activities.length - 1} />;
+}

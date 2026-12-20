@@ -13,9 +13,11 @@ import { accentColor } from "../../runtime/accent";
 import { useAppearanceStore } from "../../shell/appearance";
 import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
+import { hideActivities, useActivities } from "./activities";
 import { dismissPill, previewAction } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
+import { usePill } from "./store";
 
 declare global {
   interface Window {
@@ -71,6 +73,14 @@ void useAppearanceStore.getState().load();
 // le calque traitent d’abord la touche eux-mêmes.
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
+  // Seule l’activité se montre (AP-10) : Échap replie sa liste, puis la cache jusqu’à la prochaine activité.
+  const { view } = usePill.getState();
+  const activities = useActivities.getState();
+  if (role === "pill" && view.phase.kind === "closed" && !view.question && activities.view.shown) {
+    if (activities.expanded) activities.setExpanded(false);
+    else void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
+    return;
+  }
   void (role === "overlay" ? previewAction("close") : dismissPill()).catch((error: unknown) =>
     console.warn("Pastille non fermée :", error),
   );
