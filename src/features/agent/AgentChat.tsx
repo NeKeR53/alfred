@@ -28,6 +28,7 @@ import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
 import { usePlanInPanel } from "./planPanel";
+import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 
@@ -104,6 +105,7 @@ export function AgentChat({
   const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
   const passages = useRunningPassages(threadAgent, work, runtime.status === "idle" ? undefined : conversation?.id);
+  const stopRunning = useStopRunning(conversation, work, passages);
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
@@ -162,6 +164,7 @@ export function AgentChat({
       <Composer
         conversation={conversation}
         responding={runtime.status !== "idle"}
+        stopRunning={stopRunning}
         status={<GitSummaryPill git={git} />}
         placeholder={placeholder}
         onDraggingChange={setDragging}

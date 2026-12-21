@@ -172,7 +172,7 @@ fn alive(command: &str) -> bool {
     std::process::Command::new("pgrep").args(["-f", command]).output().is_ok_and(|output| output.status.success())
 }
 
-/// Arrêt en plein appel d’outil (AP-72) : la commande et ses enfants meurent, rien ne part après.
+/// Arrêt en plein appel d’outil (AP-81) : la commande et ses enfants meurent, rien ne part après.
 async fn stopped_in_a_tool(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let mut extra = model(provider);

@@ -188,7 +188,8 @@ export interface AutomationDraft {
   supervision?: AutomationSupervision;
 }
 
-export type RunResult = { ok: true; output: unknown } | { ok: false; error: string };
+/** `stopped` : l’utilisateur a arrêté le passage. */
+export type RunResult = { ok: true; output: unknown; stopped?: boolean } | { ok: false; error: string };
 
 export const saveAutomation = (draft: AutomationDraft) => invoke<{ id: string }>("automations.save", { ...draft });
 export const newAutomationScript = (name: string, runtime: "python" | "ts") =>

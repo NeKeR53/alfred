@@ -128,6 +128,20 @@ describe("Suivi", () => {
     expect(notifications()).toContain("Partage de Support en échec");
   });
 
+  it("un passage en cours s’arrête depuis son bloc (AP-81)", async () => {
+    core.automations = [automation({ id: "tri", name: "Tri des mails", running: true, lastStatus: "running" })];
+    const user = userEvent.setup();
+    render(<ActivityPage />);
+    await screen.findByRole("heading", { name: "Tri des mails" });
+    const tri = block("Tri des mails");
+    if (!within(tri).queryByRole("button", { name: "Arrêter" })) {
+      await user.click(within(tri).getByRole("button", { name: /actions/i }));
+      await user.click(await screen.findByRole("menuitem", { name: "Arrêter" }));
+    } else await user.click(within(tri).getByRole("button", { name: "Arrêter" }));
+    await waitFor(() => expect(callsOf("automations.stop")).toHaveLength(1));
+    expect(callsOf("automations.stop")[0]?.args).toEqual({ id: "tri" });
+  });
+
   it("filtre par état, et par module depuis la fiche", async () => {
     const user = userEvent.setup();
     render(<ActivityPage />);

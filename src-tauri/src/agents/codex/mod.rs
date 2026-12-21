@@ -497,7 +497,8 @@ async fn connect(
     }
     let params = typed::<g::InitializeParams>(json!({
         "clientInfo": { "name": CLIENT.0, "title": CLIENT.1, "version": env!("CARGO_PKG_VERSION") },
-        "capabilities": null,
+        // `thread/backgroundTerminals/*`, sans quoi une commande survit à l’arrêt de son tour (AP-81).
+        "capabilities": { "experimentalApi": true },
     }))?;
     if let Err(error) = rpc.request("initialize", params).await {
         rpc.terminate();
@@ -521,6 +522,9 @@ struct State {
     tasks: HashMap<String, AgentTask>,
     /// Tour en cours de chaque sous-agent, pour l’interrompre seul.
     child_turns: HashMap<String, String>,
+    /// Commandes lancées pendant le tour en cours, sous-agents compris : l’arrêt les coupe. Un serveur laissé par un tour
+    /// d’avant continue.
+    turn_commands: HashSet<String>,
     /// Fichiers de chaque modification en cours, par élément du fil.
     file_changes: HashMap<String, Vec<String>>,
     /// Jetons du tour en cours (AP-17) : somme des `last` de `thread/tokenUsage/updated`, un par appel du modèle.
@@ -619,6 +623,11 @@ impl Inner {
             return;
         }
         let params = &message["params"];
+        if let ("item/started", Some("commandExecution"), Some(id)) = (method, params["item"]["type"].as_str(), params["item"]["id"].as_str()) {
+            if let Ok(mut state) = self.state.lock() {
+                state.turn_commands.insert(id.to_owned());
+            }
+        }
         // Fichiers d’une modification, sous-agents compris : la demande d’accord ne cite que l’élément (AP-68).
         if let (Some(id), "fileChange") = (params["item"]["id"].as_str(), params["item"]["type"].as_str().unwrap_or_default()) {
             let paths = params["item"]["changes"].as_array().into_iter().flatten().filter_map(|change| change["path"].as_str().map(str::to_owned));
@@ -1148,6 +1157,9 @@ impl Codex {
         if let Some(schema) = &options.output_schema {
             params["outputSchema"] = schema.clone();
         }
+        if let Ok(mut state) = self.inner.state.lock() {
+            state.turn_commands.clear();
+        }
         // L’échec remonte à l’appelant, qui termine le tour en erreur : aucune fin de tour n’est annoncée ici.
         let turn = self.rpc().request("turn/start", typed::<g::TurnStartParams>(params)?).await?;
         let turn = turn["turn"]["id"].as_str().map(str::to_owned).ok_or_else(|| protocol_error("démarrer la réponse"))?;
@@ -1202,12 +1214,13 @@ impl Codex {
     /// `true` : Codex a arrêté son tour ; `false` : aucun tour ne tournait.
     pub async fn cancel(&self) -> AppResult<bool> {
         self.inner.close_approvals(self.rpc(), Some("cancel"));
-        let (thread, turn) = {
+        let (thread, turn, children, commands) = {
             let mut state = self.inner.state.lock().map_err(|_| unavailable())?;
             match (state.thread_id.clone(), state.turn_id.take(), state.closed) {
                 (Some(thread), Some(turn), false) => {
                     state.interrupted.insert(turn.clone());
-                    (thread, turn)
+                    let children: Vec<(String, String)> = state.child_turns.iter().map(|(thread, turn)| (thread.clone(), turn.clone())).collect();
+                    (thread, turn, children, std::mem::take(&mut state.turn_commands))
                 }
                 _ => return Ok(false),
             }
@@ -1216,6 +1229,13 @@ impl Codex {
             Ok(params) => self.rpc().request("turn/interrupt", params).await.map(|_| true),
             Err(error) => Err(error),
         };
+        // Codex 0.178 arrête son tour, pas ses commandes ni ses sous-agents (vérifié, AP-81).
+        for (child, turn) in &children {
+            let _ = self.rpc().request("turn/interrupt", json!({ "threadId": child, "turnId": turn })).await;
+        }
+        for thread in std::iter::once(&thread).chain(children.iter().map(|(child, _)| child)) {
+            end_commands(self.rpc(), thread, &commands).await;
+        }
         self.inner.emit(HarnessEvent::status(SessionStatus::Idle));
         result
     }
@@ -1252,6 +1272,30 @@ impl Codex {
         self.inner.close_approvals(self.rpc(), Some("cancel"));
         self.server.router.leave(&self.inner, self.rpc(), threads);
         self.inner.emit(HarnessEvent::status(SessionStatus::Closed));
+    }
+}
+
+/// Coupe les commandes de `thread` lancées par le tour arrêté. Un Codex plus ancien n’a pas cette requête : le tour est
+/// arrêté quand même, et le journal le dit.
+async fn end_commands(rpc: &Rpc, thread: &str, commands: &HashSet<String>) {
+    if commands.is_empty() {
+        return;
+    }
+    let listed = match rpc.request("thread/backgroundTerminals/list", json!({ "threadId": thread })).await {
+        Ok(listed) => listed,
+        Err(error) => {
+            log::warn!("Codex : commandes du tour arrêté non coupées ({})", error.message);
+            return;
+        }
+    };
+    for terminal in listed["data"].as_array().into_iter().flatten() {
+        let (Some(item), Some(process)) = (terminal["itemId"].as_str(), terminal["processId"].as_str()) else { continue };
+        if !commands.contains(item) {
+            continue;
+        }
+        if let Err(error) = rpc.request("thread/backgroundTerminals/terminate", json!({ "threadId": thread, "processId": process })).await {
+            log::warn!("Codex : une commande du tour arrêté continue ({})", error.message);
+        }
     }
 }
 

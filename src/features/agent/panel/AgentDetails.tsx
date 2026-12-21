@@ -430,6 +430,11 @@ export function AgentDetails() {
       },
       (error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }),
     );
+  const stopAnswer = (id: string) =>
+    void useAgents
+      .getState()
+      .stop(id)
+      .catch((error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }));
   const questionAction = (action: Promise<unknown>) =>
     void action.catch((error: unknown) =>
       notify({ title: p.now.questionGone, description: errorMessage(error), tone: "error" }),
@@ -478,7 +483,14 @@ export function AgentDetails() {
       ...(activity.stoppable ? { action: { label: p.now.stop, onPress: () => stop(activity.id) } } : {}),
     })),
     ...(threadState === "working" && !running.length
-      ? [{ id: "answer", title: p.now.answering, ...(request ? { meta: request.slice(0, 120) } : {}) }]
+      ? [
+          {
+            id: "answer",
+            title: p.now.answering,
+            ...(request ? { meta: request.slice(0, 120) } : {}),
+            ...(threadId ? { action: { label: p.now.stop, onPress: () => stopAnswer(threadId) } } : {}),
+          },
+        ]
       : []),
     ...(plan && step
       ? [

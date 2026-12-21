@@ -199,6 +199,10 @@ export function runNow(automation: Automation): Promise<RunResult> {
     : invoke<RunResult>("schedules.runNow", { schedule: automation.id });
 }
 
+/** Arrête le passage en cours (AP-66) ; déjà fini, il n’y a rien à arrêter. */
+export const stopRun = (automation: Automation) =>
+  invoke<{ stopped: boolean }>("automations.stop", { id: automation.id });
+
 export function setEnabled(automation: Automation, enabled: boolean): Promise<unknown> {
   return automation.origin === "space"
     ? invoke("automations.setEnabled", { id: automation.id, enabled })

@@ -173,6 +173,10 @@ impl Router {
             for (thread, turn) in turns {
                 let _ = rpc.request("turn/interrupt", json!({ "threadId": thread, "turnId": turn })).await;
             }
+            // Les commandes meurent avec la conversation : le processus, partagé, les garderait (AP-81).
+            for thread in std::iter::once(&thread).chain(&closing.children) {
+                let _ = rpc.request("thread/backgroundTerminals/clean", json!({ "threadId": thread })).await;
+            }
             for child in closing.children {
                 let _ = rpc.request("thread/unsubscribe", json!({ "threadId": child })).await;
             }

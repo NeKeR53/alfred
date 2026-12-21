@@ -32,6 +32,7 @@ import {
   runNow,
   secretOf,
   setEnabled,
+  stopRun,
   validate,
   validationMessage,
 } from "../automations/model";
@@ -76,6 +77,8 @@ async function runAutomation(automation: Automation) {
   const t = messages().activity.actions;
   try {
     const result = await runNow(automation);
+    // Arrêté par l’utilisateur : ni réussi, ni échoué.
+    if (result.ok && result.stopped) return;
     notify(
       result.ok
         ? { title: t.runSucceeded(automation.name), tone: "success" }
@@ -184,6 +187,14 @@ export function automationActions(automation: Automation, handlers: AutomationHa
         confirmLabel: t.validateConfirm,
       },
       onPress: () => attempt(() => validate(automation), t.notValidated),
+    },
+    {
+      // Le passage en cours s’arrête d’ici aussi (AP-81). Un passage de module n’a pas d’arrêt dans le cœur.
+      id: "stop",
+      label: t.stop,
+      icon: icon(Square, true),
+      isHidden: !automation.running || automation.origin !== "space",
+      onPress: () => attempt(() => stopRun(automation), t.runNotStopped),
     },
     {
       id: "run",

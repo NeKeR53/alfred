@@ -332,6 +332,7 @@ function samePlaces(references: readonly ComposerReferenceMention[], mentions: r
 export function Composer({
   conversation,
   responding,
+  stopRunning,
   compact = false,
   status,
   placeholder,
@@ -341,6 +342,8 @@ export function Composer({
 }: {
   conversation: Conversation;
   responding: boolean;
+  /** L’agent ne répond pas, mais un travail tourne sous son fil : « Arrêter » l’arrête (AP-81). */
+  stopRunning?: () => Promise<unknown>;
   /** Panneau de droite : la saisie seule, sans les réglages de la conversation. */
   compact?: boolean;
   /**
@@ -619,6 +622,8 @@ export function Composer({
   const dictating =
     dictation === "listening" ? partial || c.listening : dictation === "transcribing" ? c.transcribing : undefined;
 
+  const restingPlaceholder = dictating ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder));
+
   return (
     <>
       {draftsLoadError ? (
@@ -643,12 +648,15 @@ export function Composer({
         references={live.mentions}
         onChange={type}
         onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
-        placeholder={dictating ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder))}
-        runningPlaceholder={dictating}
+        placeholder={restingPlaceholder}
+        // Un travail de fond ne retient pas les messages : l’invite reste celle du repos.
+        runningPlaceholder={responding ? dictating : restingPlaceholder}
         triggers={triggers}
-        isRunning={responding}
+        isRunning={responding || stopRunning !== undefined}
         onStop={() =>
-          void stop(conversationId).catch((error) => failure(messages().agent.list.delegatesNotStopped, error))
+          void (responding || !stopRunning ? stop(conversationId) : stopRunning()).catch((error) =>
+            failure(messages().agent.list.delegatesNotStopped, error),
+          )
         }
         canResume={canResume}
         onResume={() => void retry(conversationId).catch((error) => failure(t.agent.transcript.notSent, error))}

@@ -319,6 +319,25 @@ describe("envoi", () => {
     expect(await editor()).toHaveAttribute("aria-placeholder", expect.stringMatching(/↩ pour mettre en file$/));
   });
 
+  it("sans réponse en cours, « Arrêter » arrête le travail de fond, et un message part quand même (AP-81)", async () => {
+    const stop = vi.fn(async () => undefined);
+    const stopRunning = vi.fn(async () => undefined);
+    const send = vi.fn(async () => undefined);
+    useAgents.setState({ stop, send } as never);
+    const user = userEvent.setup();
+    render(<Composer conversation={conversation("a", { turns: [] })} responding={false} stopRunning={stopRunning} />);
+    const input = await editor();
+    expect(input).not.toHaveAttribute("aria-placeholder", expect.stringMatching(/file$/));
+    await user.click(screen.getByRole("button", { name: "Arrêter" }));
+    expect(stopRunning).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    await user.click(input);
+    await user.keyboard("Bonjour{Enter}");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith("a", expect.objectContaining({ text: "Bonjour" }), { now: true }),
+    );
+  });
+
   it("pendant une réponse : Échap arrête l’agent, Entrée envoie maintenant, Ctrl+Entrée met en file", async () => {
     const stop = vi.fn(async () => undefined);
     const send = vi.fn(async () => undefined);

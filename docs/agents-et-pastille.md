@@ -2120,6 +2120,30 @@ Complète AP-46 et AP-66. Aucun élément visuel ne change.
 - **Arrêter un agent** arrête de même ses propres délégués. Arrêter un worker ne coupe pas la voix d’Alfred.
 - **Un arrêt refusé se dit** : notification dans la page, phrase dans la pastille. Tout le reste est arrêté quand même.
 
+### AP-81. Un agent qu’on voit tourner s’arrête de là où on le voit
+
+Demande (2026-12-21) : « quand ça appelle l’agent, que je le vois tourner avec des appels d’outils et que je n’ai aucune
+capacité de l’arrêter, c’est débile ». Complète AP-66. Aucun composant nouveau : les boutons existants sont branchés.
+
+| Où il se voit | Avant | Maintenant |
+| --- | --- | --- |
+| Fil, travail de fond | Bouton « Arrêter » de la ligne (AP-66) | Inchangé |
+| Saisie du fil, quand il ne répond pas mais qu’un travail tourne | Aucun arrêt | « Arrêter » et Échap |
+| Panneau de droite, « Travaux en cours » | Les activités seulement | Aussi « répond à une demande » |
+| Pastille, tâches d’un agent | « Arrêter » | Inchangé, avec tout ce qu’il a confié (AP-80) |
+| Page Activité et réglages d’un module, automatisations | Aucun arrêt | « Arrêter » dans les actions du passage |
+
+- **Dans la saisie** (`stopRunning.ts`), ce que l’agent a confié s’arrête d’abord. Les passages s’arrêtent s’il ne reste
+  qu’eux. Écrire et envoyer marchent comme au repos.
+- **Vraiment arrêté.** Vérifié avec les vrais Claude Code, OpenCode et Codex 0.178 sous macOS (`tests_reel`,
+  `*_arret_outil`) : la commande en cours et ses enfants meurent, aucun outil ne part ensuite. Codex laissait la sienne
+  tourner : l’arrêt de son tour ne coupe pas ses commandes. Alfred les termine (`thread/backgroundTerminals`), avec les
+  sous-agents de ce tour.
+- **Un passage arrêté** finit « arrêté » : ni échec, ni réussite, ni alerte, ni voix, ni compte rendu à Alfred. Il ne
+  repart qu’à son prochain déclenchement.
+- **Limite.** La planification déclarée par un module (`schedules`) appelle une fonction, sans agent : elle n’a pas
+  d’arrêt.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2166,6 +2190,7 @@ Complète AP-46 et AP-66. Aucun élément visuel ne change.
 42. AP-71 : un raccourci fait une seule chose.
 43. AP-72 : en appel, ou pendant un autre son, Alfred montre seulement.
 44. AP-80 : « Arrêter » Alfred arrête tout ce qu’il a lancé.
+45. AP-81 : un agent qu’on voit tourner s’arrête de là où on le voit.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

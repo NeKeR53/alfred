@@ -3071,7 +3071,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 "automations.runNow" => {
                     let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     Ok(match run(&state, &key, &automation, Origin::Manual, None).await {
-                        Ok(output) => json!({ "ok": true, "output": output }),
+                        Ok(output) => {
+                            // Arrêté : ni réussi, ni échoué (AP-81).
+                            let ended = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &automation.id))?;
+                            let stopped = ended.last_status.as_deref() == Some("stopped");
+                            json!({ "ok": true, "output": output, "stopped": stopped })
+                        }
                         Err(error) => json!({ "ok": false, "error": error.message }),
                     })
                 }
@@ -3404,6 +3409,43 @@ mod tests {
         record_run(&state, &space_key(&space), "arret", "running", None, None);
         let listed = call(&state, "automations.list", json!({})).await.unwrap();
         assert!(listed["automations"].as_array().unwrap().iter().any(|line| line["id"] == "arret" && line["lastStatus"] == "stopped"));
+    }
+
+    /// AP-81 : l’agent d’une étape est arrêté dans la page ou la pastille. Le passage finit arrêté,
+    /// sans alerte.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stopped_agent_step_is_a_stopped_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        let mut events = state.events.subscribe();
+        let alerts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        tokio::spawn({
+            let (state, alerts) = (state.clone(), alerts.clone());
+            async move {
+                while let Ok(event) = events.recv().await {
+                    match event.name.as_str() {
+                        "automation:agent" => {
+                            let id = event.payload["requestId"].as_str().unwrap().to_string();
+                            let _ = state.resolve_ui(&id, Ok(json!({ "status": "cancelled", "text": "" })));
+                        }
+                        "automation:alert" => {
+                            alerts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+        call(&state, "automations.save", json!({ "name": "Suite", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [
+            { "function": "outils/echo" },
+            { "agent": { "instruction": "Trie." } }
+        ] } })).await.unwrap();
+        call(&state, "automations.validate", json!({ "id": "suite" })).await.unwrap();
+        let ran = call(&state, "automations.runNow", json!({ "id": "suite" })).await.unwrap();
+        assert_eq!((&ran["ok"], &ran["stopped"], &ran["output"]), (&json!(true), &json!(true), &Value::Null), "{ran}");
+        let listed = call(&state, "automations.list", json!({})).await.unwrap();
+        assert_eq!(listed["automations"][0]["lastStatus"], "stopped", "{listed}");
+        assert_eq!(alerts.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     /// AP-66 : l’agent d’un passage s’arrête par la coquille ; la conversation arrêtée par l’utilisateur n’est pas un échec.

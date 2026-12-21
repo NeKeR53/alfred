@@ -143,6 +143,7 @@ export const activity: typeof reference = {
     rerun: "Erneut ausführen",
     runNow: "Jetzt ausführen",
     runInProgress: "Eine Ausführung läuft.",
+    runNotStopped: "Der Durchlauf wurde nicht gestoppt",
     openJournal: "Protokoll öffnen",
     pause: "Pausieren",
     resume: "Fortsetzen",

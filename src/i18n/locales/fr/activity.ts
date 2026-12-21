@@ -141,6 +141,7 @@ export const activity = {
     rerun: "Relancer",
     runNow: "Exécuter maintenant",
     runInProgress: "Un passage est en cours.",
+    runNotStopped: "Le passage n’a pas été arrêté",
     openJournal: "Ouvrir le journal",
     pause: "Mettre en pause",
     resume: "Reprendre",
