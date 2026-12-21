@@ -175,7 +175,8 @@ const failed = (title: string) => (error: unknown) =>
 
 /** Actions APM d’un skill : accepter une mise à jour qui touche ses fonctions, revenir à la version d’avant. */
 function apmActions(t: AlfredMessages, row: SkillRow, status: ApmStatus | undefined): Action[] {
-  if (row.skill.source !== "APM") return [];
+  // Un skill disponible n’est pas installé : rien à mettre à jour, aucune version d’avant.
+  if (row.offer || row.skill.source !== "APM") return [];
   const s = t.modules.skillsTab;
   const pending = pendingUpdate(status, row.name);
   const major = majorUpdate(status, row.name);

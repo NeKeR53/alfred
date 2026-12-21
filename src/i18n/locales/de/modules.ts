@@ -667,7 +667,7 @@ export const modules: typeof reference = {
     provenance: "Herkunft",
     major: "Hauptversion",
     approval: "Zustimmung nötig",
-    heldVersion: (version: string) => `Blockiert, ${version} existiert`,
+    heldVersion: (version: string) => `${version} blockiert`,
     held: "Version blockiert",
     kept: "Vor Ort bearbeitet",
     noVersion: "Ohne Version: Das Repository hat kein Tag, der Skill folgt seinem Standard-Branch",

@@ -485,6 +485,15 @@ it("refusé par le scan : rien n’est activé, et le skill reste disponible", a
   expect(screen.getByRole("switch", { name: "Activer pptx" })).not.toBeChecked();
 });
 
+it("la fiche d’un skill disponible ne propose pas de revenir à une version d’avant : il n’est pas installé", async () => {
+  useModulesPage.setState({ tab: "skills" });
+  show(useSkillsTab);
+  await userEvent.setup().click(await screen.findByRole("row", { name: /pptx/ }));
+  const window = await screen.findByRole("dialog", { name: /pptx/ });
+  expect(within(window).getByRole("button", { name: "Installer et activer" })).toBeVisible();
+  expect(within(window).queryByRole("button", { name: "Revenir à la version d’avant" })).toBeNull();
+});
+
 /** Choisit une politique dans la liste « Politique » d’une fenêtre. */
 async function choosePolicy(user: ReturnType<typeof userEvent.setup>, window: HTMLElement, choice: string) {
   await user.click(within(window).getByRole("button", { name: /Politique/ }));
