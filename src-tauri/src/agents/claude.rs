@@ -770,19 +770,35 @@ impl Inner {
         }
     }
 
-    /// Commande d’Alfred qui se sert d’un skill confié à un agent (AP-82) : la raison du refus.
-    fn entrusted(&self, shell: crate::harness_commands::Shell, input: &Value) -> Option<String> {
-        let conversation = self.conversation.as_deref().filter(|_| !self.one_shot)?;
-        crate::agent_reserved::refuses_command(self.sink.state(), conversation, input["command"].as_str()?, shell, Path::new(&self.cwd))
+    /// Refus du cœur (`Sink::refuses`) : la raison, lue par le modèle.
+    fn refused(&self, shell: crate::harness_commands::Shell, input: &Value) -> Option<String> {
+        self.sink.refuses(input["command"].as_str()?, shell, Path::new(&self.cwd))
+    }
+
+    /// Envoi qui demande un accord (AP-5) : une carte, ou un refus quand personne ne peut répondre.
+    fn send_decision(&self) -> Decision {
+        let alone = self.conversation.as_deref().is_some_and(|conversation| super::unattended::is_run(self.sink.state(), conversation));
+        if alone {
+            Decision::Deny("Refusé : la fiche de cet agent demande un accord avant un envoi, et personne ne peut répondre pendant un passage. Prépare le message et dis-le dans ton compte rendu.".into())
+        } else {
+            Decision::Ask
+        }
     }
 
     fn handle_control(&self, request_id: &str, request: &Value) {
-        // Avant chaque commande d’Alfred (`ENTRUST_HOOK`), même en « Autonomie totale », où rien n’est demandé.
+        // Avant chaque commande, celles des sous-agents comprises (`COMMAND_HOOK`), même en « Autonomie totale », où rien n’est demandé.
+        if request["subtype"] == "hook_callback" && request["callback_id"] == RULE_HOOK {
+            let _ = self.respond(request_id, json!({ "hookSpecificOutput": { "hookEventName": "SubagentStart", "additionalContext": crate::agent_outside::RULE } }));
+            return;
+        }
         if request["subtype"] == "hook_callback" {
             let input = &request["input"];
             let shell = if input["tool_name"] == "PowerShell" { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
-            let answer = match self.entrusted(shell, &input["tool_input"]) {
-                Some(reason) => json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }),
+            let decided = |decision: &str, reason: &str| json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason } });
+            let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+            let answer = match self.refused(shell, &input["tool_input"]) {
+                Some(reason) => decided("deny", &reason),
+                None if self.sink.asks(command, shell) => decided("ask", "La fiche de cet agent demande un accord avant un envoi."),
                 None => json!({}),
             };
             let _ = self.respond(request_id, answer);
@@ -802,16 +818,21 @@ impl Inner {
             "PowerShell" => Some(crate::harness_commands::Shell::PowerShell),
             _ => None,
         };
-        if let Some(reason) = shell.and_then(|shell| self.entrusted(shell, &input)) {
+        if let Some(reason) = shell.and_then(|shell| self.refused(shell, &input)) {
             let _ = self.respond(request_id, json!({ "behavior": "deny", "message": reason }));
             return;
         }
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
                 crate::harness_commands::is_alfred_command(command, shell)
-                    || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
+                    || !self.sink.asks(command, shell) && crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
-        let decision = if known { Decision::Allow } else { self.unattended(tool, &input) };
+        let sends = shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| self.sink.asks(command, shell));
+        let decision = match (known, sends) {
+            (true, _) => Decision::Allow,
+            (_, true) => self.send_decision(),
+            _ => self.unattended(tool, &input),
+        };
         match decision {
             Decision::Allow => {
                 let _ = self.respond(request_id, json!({ "behavior": "allow", "updatedInput": input }));
@@ -909,7 +930,8 @@ impl Inner {
 }
 
 /// Contrôle que Claude Code demande avant chaque commande d’Alfred ou d’un de ses workers (AP-82).
-const ENTRUST_HOOK: &str = "alfred-skills-confies";
+const COMMAND_HOOK: &str = "alfred-commandes";
+const RULE_HOOK: &str = "alfred-regle";
 
 /// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
 /// Les dossiers accordés par la fiche d’un agent (AP-16) y entrent chacun à son niveau : ouverts (`--add-dir`), lus sans
@@ -1008,9 +1030,13 @@ impl Claude {
         if let Ok(mut slot) = inner.process.lock() {
             *slot = Some(Arc::downgrade(&process));
         }
-        if options.entrusts {
-            let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": [ENTRUST_HOOK] }] });
-            process.write(&json!({ "type": "control_request", "request_id": ENTRUST_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;
+        if options.watched {
+            let hooks = json!({
+                "PreToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": [COMMAND_HOOK] }],
+                // Un sous-agent ne reçoit pas les consignes de la conversation : la règle lui est donnée à son départ (AP-86).
+                "SubagentStart": [{ "hookCallbackIds": [RULE_HOOK] }],
+            });
+            process.write(&json!({ "type": "control_request", "request_id": COMMAND_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;
         }
         // Le CLI n’annonce sa session qu’au premier message : il est prêt dès qu’il est lancé.
         launch.sink.emit(HarnessEvent::status(SessionStatus::Ready));

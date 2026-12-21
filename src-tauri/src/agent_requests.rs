@@ -16,7 +16,7 @@ const AUTOMATIC: [&str; 6] = ["task:", "task-extra:", "mission-", "automation-",
 const KEPT: usize = 8;
 
 /// Ce tour vient-il d’un message de l’utilisateur ? Un identifiant inconnu n’en est jamais la preuve.
-fn is_users(turn: Option<&str>) -> bool {
+pub fn is_users(turn: Option<&str>) -> bool {
     turn.is_some_and(|turn| !turn.is_empty() && !AUTOMATIC.iter().any(|start| turn.starts_with(start)))
 }
 
@@ -45,6 +45,7 @@ fn normal(text: &str) -> String {
 
 /// L’utilisateur a écrit, dit ou choisi `text` dans cette conversation (`userWords.ts`).
 pub fn said(conversation: &str, text: &str) {
+    crate::agent_outside::said(conversation, text);
     let Ok(mut words) = words().lock() else { return };
     let kept = words.entry(conversation.to_string()).or_default();
     kept.push(normal(text));

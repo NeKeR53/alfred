@@ -1796,6 +1796,7 @@ async fn run_agent(
         Ok(cwd) => cwd,
         Err(error) => return (Err(error), None),
     };
+    crate::agent_outside::automation(&conversation, instruction, &event);
     let payload = json!({
         "conversation": conversation,
         "automation": automation.id,
@@ -1861,6 +1862,7 @@ async fn run_page_agent(
         Err(error) => return (Err(error), None),
     };
     let reference = page.reference.split('@').next().unwrap_or_default();
+    crate::agent_outside::automation(&conversation, instruction, &event);
     let payload = json!({
         "conversation": conversation,
         "automation": automation.id,
@@ -2002,6 +2004,7 @@ async fn run_agent_in(
     if let Err(error) = noted {
         log::warn!("automatisation {} : dernière conversation non notée ({})", automation.id, error.message);
     }
+    crate::agent_outside::automation(target, instruction, &event);
     let payload = json!({
         "conversation": target,
         "existing": true,

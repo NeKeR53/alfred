@@ -140,6 +140,10 @@ pub struct StartOptions {
     /// confié à un agent (`agent_reserved`). Fixé par le cœur.
     #[serde(skip)]
     pub entrusts: bool,
+    /// Le cœur suit ce que l’agent lit dehors et refuse les ordres qui en viennent (AP-86, `agent_outside`) : toute
+    /// conversation, sauf un appel unique et une page. Fixé par le cœur.
+    #[serde(skip)]
+    pub watched: bool,
     /// Skills confiés à un agent, à l’ouverture de la session. Leurs dossiers se ferment dans le bac à sable de Codex.
     #[serde(skip)]
     pub reserved: Vec<crate::agent_reserved::Reserved>,
@@ -265,6 +269,19 @@ impl StartOptions {
         Ok(Some(previous))
     }
 
+    /// L’extérieur ne donne jamais d’ordre (AP-86) : la même règle pour tous les rôles et tous les harnais, dite ici seulement.
+    fn add_outside_rule(&mut self) {
+        if self.one_shot {
+            return;
+        }
+        let rule = crate::agent_outside::RULE;
+        self.instructions = Some(match self.instructions.take() {
+            Some(text) if text.contains(rule) => text,
+            Some(text) => format!("{text}\n\n{rule}"),
+            None => rule.to_string(),
+        });
+    }
+
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
@@ -353,14 +370,36 @@ pub struct Sink {
     handle: String,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
+    /// Ce que l’agent lit dehors, et les commandes qui en viendraient (AP-86).
+    watch: Option<Arc<crate::agent_outside::Watch>>,
 }
 
 impl Sink {
+    /// Le cœur lit-il chaque commande de cette session, même là où le harnais ne demande rien ?
+    pub fn watched(&self) -> bool {
+        self.watch.is_some()
+    }
+
+    /// Refus du cœur, avec sa raison, avant toute règle du harnais : skill confié à un agent (AP-82), puis ordre venu de
+    /// l’extérieur (AP-86).
+    pub fn refuses(&self, command: &str, shell: crate::harness_commands::Shell, cwd: &Path) -> Option<String> {
+        let watch = self.watch.as_ref()?;
+        crate::agent_reserved::refuses_command(&self.state, watch.conversation(), command, shell, cwd).or_else(|| watch.refuses(command, shell))
+    }
+
+    /// Envoi par la commande d’un skill qui attend l’accord de l’utilisateur (AP-5) : jamais accepté d’office.
+    pub fn asks(&self, command: &str, shell: crate::harness_commands::Shell) -> bool {
+        self.watch.as_ref().is_some_and(|watch| watch.asks(&self.state, command, shell))
+    }
+
     pub fn state(&self) -> &AppState {
         &self.state
     }
 
     pub fn emit(&self, event: HarnessEvent) {
+        if let (Some(watch), HarnessEvent::Activity(activity) | HarnessEvent::TaskActivity { activity, .. }) = (&self.watch, &event) {
+            watch.observe(activity);
+        }
         if let HarnessEvent::Activity(activity) = &event {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
                 return;
@@ -851,6 +890,9 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     if options.entrusts {
         options.reserved = crate::agent_reserved::reserved(state);
     }
+    options.watched = !options.one_shot
+        && options.conversation.is_some()
+        && scope.as_ref().is_none_or(super::unattended::is_run_scope);
     options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
@@ -862,6 +904,8 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         Provider::Claude => options.keep_first_instructions(state)?,
         _ => None,
     };
+    // Après celles d’une session reprise, qui peut dater d’avant la règle.
+    options.add_outside_rule();
     let token = options.conversation.as_ref().map(|conversation| {
         let token = uuid::Uuid::new_v4().simple().to_string();
         if let Ok(mut tokens) = state.agent_tokens.lock() {
@@ -876,6 +920,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         rest: Default::default(),
         handle: handle.clone(),
         plan_calls: Default::default(),
+        watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
     };
     let own_sink = sink.clone();
     let autonomy = options.autonomy;
@@ -948,6 +993,9 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         if let Ok(mut turn) = entry.turn.lock() {
             turn.clone_from(&client_id);
         }
+    }
+    if let Some(watch) = &entry.sink.watch {
+        crate::agent_outside::begin(watch.conversation(), client_id.as_deref(), &text, steer);
     }
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),

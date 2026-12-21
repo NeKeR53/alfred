@@ -1463,6 +1463,7 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     let dir = notebook_dir(&space, &agent);
     let relative: String = arg(args, "path")?;
     let text: String = arg(args, "text")?;
+    let text = if relative.ends_with(".md") { crate::agent_outside::marked(conversation, &text) } else { text };
     let append = opt_arg::<bool>(args, "append")?.unwrap_or(false);
     let path = note_path(&dir, &relative)?;
     let before = if append { std::fs::read_to_string(&path).unwrap_or_default() } else { String::new() };

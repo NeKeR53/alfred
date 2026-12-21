@@ -850,6 +850,11 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     if let Some(refused) = crate::agent_reserved::refuses_module(state, &run.conversation, &function.reference) {
         return Err(AppError::new(refused));
     }
+    if function.effect != Some(Effect::Read) {
+        if let Some(refused) = crate::agent_outside::refuses_function(&run.conversation, &function.reference) {
+            return Err(refused);
+        }
+    }
     let write = !allowed(function, run.scope.as_ref());
     // Un passage d’automatisation appelle toutes les fonctions sans carte (A-15). Une fiche « brouillon » y garde sa
     // limite : le reste attend l’accord, là aussi (AP-32).

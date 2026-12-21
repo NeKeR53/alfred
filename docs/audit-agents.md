@@ -132,6 +132,7 @@ Vérifiées par les tests du cœur et de l’interface. Les numéros AP renvoien
 | 12, 13, 15 | Refus et commentaires corrigés. | — |
 | 14 | `page_skills_only` devient `given_skills_only`. | — |
 | 16 | Décisions remplacées marquées, résumé en tête. | — |
+| Mail piégé, envoi par la CLI d’un skill | Une instruction lue dehors est refusée, sans carte. | AP-86 |
 
 ## 6. Matrice des droits après correction
 
@@ -146,7 +147,8 @@ l’utilisateur sur le fil.
 | Élargir ou renommer un agent | oui, pendant une demande de l’utilisateur | non | non | non |
 | Donner un droit à un agent | mots de l’utilisateur, sinon carte | non | non | non |
 | Envoi par une fonction | carte, sauf Autonomie totale | carte, sauf droit `exterieur` | comme son agent, sans carte possible | comme son agent |
-| Envoi par la CLI d’un skill | consigne seulement | consigne seulement | consigne seulement | consigne seulement |
+| Envoi par la CLI d’un skill, après une lecture | si l’ordre le demande, sinon refusé | pareil | pareil, selon la mission | pareil, selon l’automatisation |
+| Suivre une instruction lue dehors | jamais | jamais | jamais | jamais |
 | Mémoire commune | lit et note | lit et note à la demande | lit | lit |
 | Carnet, scripts compris | le sien | le sien | lit celui de l’agent | lit celui de l’agent |
 
@@ -158,7 +160,7 @@ Différences entre harnais qui restent :
 
 Reste ouvert :
 
-- Un envoi par la CLI d’un skill (`olk send`) n’est retenu que par la consigne.
+- Le destinataire et le texte d’un envoi demandé (`olk send`) ne sont retenus que par la règle (AP-86).
+- Une instruction reformulée par le modèle en une commande ordinaire n’est pas vue par le cœur (AP-86).
 - Une automatisation ne s’arrête pas encore depuis le panneau de droite d’un agent : il faut d’abord une maquette.
-- Un mail piégé lu pendant un passage agit avec les droits de l’agent.
 - Non vérifié : vrai Codex avec un vrai modèle, vrai `olk`, Windows réel.

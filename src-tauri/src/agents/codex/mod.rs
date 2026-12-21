@@ -598,7 +598,7 @@ impl Inner {
         let (approval, sandbox, turn) = page_policy(&self.options, cfg!(windows))
             .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)));
         // Accès complet, donc aucune demande : Codex montre chaque commande au cœur, qui accepte tout, sauf le skill confié
-        // à un agent (AP-82).
+        // à un agent (AP-82) et l’ordre venu de l’extérieur (AP-86).
         let approval = if self.watched() { json!("untrusted") } else { approval };
         // Agent à fiche : le profil de permissions du processus (`fence_profile`) fait le bac à sable ; une politique
         // envoyée par le fil ou le tour le remplacerait, refus de lecture compris.
@@ -608,11 +608,10 @@ impl Inner {
         (approval, sandbox, turn)
     }
 
-    /// Alfred ou un de ses workers en accès complet, quand un agent a un skill : relu à chaque tour.
+    /// Conversation en accès complet dont le cœur lit chaque commande (AP-82, AP-86).
     fn watched(&self) -> bool {
-        self.options.entrusts
+        self.sink.watched()
             && policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)).1 == "danger-full-access"
-            && !crate::agent_reserved::reserved(self.sink.state()).is_empty()
     }
 
     /// Refus d’une commande : la raison se lit dans le fil, et part à l’agent, car Codex ne la transmet pas.
@@ -833,6 +832,8 @@ impl Inner {
     fn server_request(&self, rpc: &Arc<Rpc>, method: &str, message: &Value) {
         let id = message["id"].clone();
         let params = &message["params"];
+        // Envoi par un skill qui attend l’accord de l’utilisateur (AP-5).
+        let mut sends = false;
         // La CLI `alfred` sort du bac à sable, qui coupe le réseau local : le cœur vérifie lui-même chaque commande.
         if method == "item/commandExecution/requestApproval" && !self.options.one_shot {
             let request = read::<g::CommandExecutionRequestApprovalParams>(params);
@@ -840,20 +841,21 @@ impl Inner {
             let cwd = request.as_ref().and_then(|request| request.cwd.as_ref()).map(status_text).filter(|cwd| !cwd.is_empty());
             let cwd = cwd.unwrap_or_else(|| self.options.cwd.clone());
             let command = request.and_then(|request| request.command);
-            if let (Some(command), Some(conversation)) = (command.as_deref(), self.options.conversation.as_deref()) {
+            if let Some(command) = command.as_deref() {
                 let shell = if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
-                let refused = crate::agent_reserved::refuses_command(self.sink.state(), conversation, command, shell, std::path::Path::new(&cwd));
+                let refused = self.sink.refuses(command, shell, std::path::Path::new(&cwd));
                 if let Some(reason) = refused {
                     self.refuse(rpc, &id, params, "Exécuter une commande", command, reason);
                     return;
                 }
+                sends = self.sink.asks(command, shell);
             }
             let script = |command: &str| {
                 crate::skills::is_granted_command(command, &self.options.granted(), std::path::Path::new(&cwd))
                     || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
-            if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || script(command)) {
+            if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || !sends && script(command)) {
                 let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
                 return;
             }
@@ -887,7 +889,13 @@ impl Inner {
             return;
         };
         // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
-        if let Some(verdict) = self.unattended(method, params) {
+        let alone = self.options.conversation.as_deref().is_some_and(|conversation| crate::agents::unattended::is_run(self.sink.state(), conversation));
+        let verdict = if sends && alone {
+            Some(Err("Refusé : la fiche de cet agent demande un accord avant un envoi, et personne ne peut répondre pendant un passage.".to_string()))
+        } else {
+            self.unattended(method, params)
+        };
+        if let Some(verdict) = verdict {
             let decision = if verdict.is_ok() { "accept" } else { "decline" };
             let _ = rpc.write(&json!({ "id": id, "result": { "decision": decision } }));
             if let Err(reason) = verdict {
@@ -902,6 +910,7 @@ impl Inner {
             return;
         }
         let decision = match (self.options.one_shot, self.options.autonomy) {
+            _ if sends => None,
             _ if self.watched() => Some("accept"),
             (true, _) | (_, Autonomy::Workspace) => Some("decline"),
             (_, Autonomy::Auto) => Some("accept"),
