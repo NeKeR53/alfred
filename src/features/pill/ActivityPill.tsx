@@ -4,8 +4,9 @@
  * et ouvre son fil. Ce qu’Alfred fait lui-même en arrière-plan (écouter une réunion) prolonge sa barre à droite, et un
  * clic sur son avatar montre toutes ses tâches. Jamais « Mails travaille » dans la barre : l’avatar le dit.
  *
- * Chemin de chargement : les agents arrivent avec l’état des activités ; leur icône avec la liste des agents
- * (`roster.list`). Lente ou en panne, elle ne retient rien : l’avatar montre l’icône par défaut.
+ * Chemin de chargement : les agents arrivent avec l’état des activités, avec l’icône que la coquille
+ * connaît ; la liste des agents (`roster.list`) la met à jour. Lente, en panne ou incomplète, elle ne retient rien et
+ * n’efface pas cette icône.
  */
 import { Square } from "lucide-react";
 import { type FloatingAction, type FloatingActivity, FloatingAgents, FloatingTasks } from "socle-ui";
@@ -56,7 +57,7 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
     .filter((card, index) => card.id !== ALFRED_AGENT && seen.findIndex((one) => one.id === card.id) === index)
     .sort((a, b) => rank(a.id) - rank(b.id));
   const taken = new Set<string>();
-  const withTasks = (id: string, name: string, mine: (activity: PillActivity) => boolean): PillAgent => {
+  const withTasks = ({ id, name, icon }: PillCard, mine: (activity: PillActivity) => boolean): PillAgent => {
     const tasks: AgentTask[] = [...(workers.find((worker) => worker.id === id)?.tasks ?? [])];
     const running = new Set(tasks.map((task) => task.conversation));
     for (const activity of activities) {
@@ -76,10 +77,10 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
           stoppable: activity.stoppable,
         });
     }
-    return { id, name, icon: roster.find((card) => card.id === id)?.icon ?? null, tasks };
+    return { id, name, icon: roster.find((card) => card.id === id)?.icon ?? icon ?? null, tasks };
   };
-  const agents = cards.map((card) => withTasks(card.id, card.name, (activity) => activity.source === card.name));
-  const alfred = withTasks(ALFRED_AGENT, alfredName, () => true);
+  const agents = cards.map((card) => withTasks(card, (activity) => activity.source === card.name));
+  const alfred = withTasks({ id: ALFRED_AGENT, name: alfredName }, () => true);
   return { agents, alfred, own: activities.filter((activity) => !taken.has(activity.id)) };
 }
 

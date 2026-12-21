@@ -126,7 +126,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
         conversation: format!("{AGENT_TARGET}{agent}"),
         title: Some(title.to_string()),
         text: body.unwrap_or_default().to_string(),
-        agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name }),
+        agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name, icon: None }),
         failed,
     });
     super::publish(state, false);

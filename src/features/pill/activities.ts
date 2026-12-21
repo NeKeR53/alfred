@@ -35,9 +35,7 @@ export interface PillTask {
 }
 
 /** Un agent au travail, et ses tâches. */
-export interface PillWorker {
-  id: string;
-  name: string;
+export interface PillWorker extends PillCard {
   tasks?: PillTask[];
 }
 
@@ -117,7 +115,9 @@ export const useActivities = create<ActivitiesStore>((set) => ({
         },
         (error: unknown) => console.warn("Agents non lus par la pastille :", error),
       );
-    const stopRoster = ["roster:changed", "space:changed"].map((event) => onNativeEvent(event, readRoster));
+    const stopRoster = ["roster:changed", "space:changed", "space:switched"].map((event) =>
+      onNativeEvent(event, readRoster),
+    );
     readRoster();
     readActivities().then(
       // Un événement arrivé pendant la lecture est plus récent : il garde la main.

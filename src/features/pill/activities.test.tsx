@@ -298,7 +298,9 @@ it("une liste d’agents lente ou en panne ne retient pas ceux qui travaillent",
     roster = answer;
     activities = { activities: [], shown: true, workers: [{ ...mails, tasks: [task] }] };
     const { unmount } = render(<PillWindow />);
-    expect(await screen.findByRole("button", { name: "Mails, au travail" })).toBeInTheDocument();
+    const face = await screen.findByRole("button", { name: "Mails, au travail" });
+    // L’icône de son métier vient avec lui, pas le robot par défaut.
+    expect(face.querySelector(".lucide-mail")).not.toBeNull();
     unmount();
   }
 });

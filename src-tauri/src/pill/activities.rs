@@ -207,6 +207,9 @@ pub struct Work {
 pub struct Worker {
     pub id: String,
     pub name: String,
+    /// Icône de son métier, donnée par la coquille avec son travail : l’avatar la porte dès qu’il paraît (AP-52).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Une activité à créer.
@@ -787,7 +790,7 @@ pub fn live_ended(state: &AppState) {
 pub fn work(state: &AppState, mut work: Work) {
     if work.coordinator.is_some() && work.worker.id == crate::agent_roster::ALFRED {
         // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
-        work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker") };
+        work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
     }
     let touched = {
         let mut registry = registry();
@@ -1266,7 +1269,7 @@ mod tests {
         let work = Work {
             conversation: "c1".into(),
             coordinator: None,
-            worker: Worker { id: "mails".into(), name: "Mails".into() },
+            worker: Worker { id: "mails".into(), name: "Mails".into(), icon: Some("mail".into()) },
             title: None,
             quiet: true,
             step: step(),
@@ -1318,7 +1321,7 @@ mod tests {
         let work = |conversation: &str, title: &str, step: Option<&str>| Work {
             conversation: conversation.into(),
             coordinator: None,
-            worker: Worker { id: "mails".into(), name: "Mails".into() },
+            worker: Worker { id: "mails".into(), name: "Mails".into(), icon: Some("mail".into()) },
             title: Some(title.into()),
             quiet: true,
             step: step.map(|label| PlanStep { label: label.into(), detail: None, progress: None }),
@@ -1336,6 +1339,7 @@ mod tests {
         let view = registry.view(true);
         assert!(view.workers.is_empty());
         assert_eq!(view.rested.iter().map(|worker| worker.id.as_str()).collect::<Vec<_>>(), ["mails"], "il a travaillé : il reste");
+        assert_eq!(serde_json::to_value(&view.rested).unwrap()[0]["icon"], "mail", "avec l’icône de son métier");
     }
 
     #[test]

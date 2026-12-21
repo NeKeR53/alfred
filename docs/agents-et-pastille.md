@@ -1875,6 +1875,8 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
 - **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
 - **Elle ne bouge pas et ne disparaît pas seule.** Son bord fixe est celui de la moitié d’écran où elle est posée ; en
   haut, la pile s’inverse. Ouverte, elle reste jusqu’à Échap (AP-61).
+- **Icône d’un agent** : elle arrive avec son travail (`pill.work`), prise dans la liste du menu. La liste lue par la
+  pastille la met à jour ; lente, en panne ou incomplète, elle ne la remplace jamais par le robot.
 - **Largeur** : voir AP-60. Aucune barre de défilement.
 - **Un mail, un ticket ou une maquette seul s’ouvre au centre**, sur fond flouté.
 - Le flou du bureau autour de chaque surface n’existe pas (effet de fenêtre entière seulement) : un halo court à l’accent

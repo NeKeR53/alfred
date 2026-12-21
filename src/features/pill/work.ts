@@ -65,7 +65,11 @@ function taskTitle(conversation: Conversation): string {
 function agentOf(conversation: Conversation) {
   const id = workAgent(useAgents.getState().headers, conversation);
   const known = knownAgents(rosterStore.useStore.getState().data).find((agent) => agent.id === id);
-  return { id, name: known?.name ?? (id === ALFRED_AGENT ? "Alfred" : id) };
+  return {
+    id,
+    name: known?.name ?? (id === ALFRED_AGENT ? "Alfred" : id),
+    ...(known?.icon ? { icon: known.icon } : {}),
+  };
 }
 
 function stepOf(conversation: Conversation, runtime: ConversationRuntime | undefined, name: string): WorkStep {
@@ -77,7 +81,8 @@ function stepOf(conversation: Conversation, runtime: ConversationRuntime | undef
 
 interface WorkPayload {
   conversation: string;
-  worker: { id: string; name: string };
+  /** `icon` : celle du menu, pour que son avatar la porte dès qu’il paraît (AP-52). */
+  worker: { id: string; name: string; icon?: string };
   /** Absente : l’agent a fini. */
   step?: WorkStep;
   coordinator?: string;

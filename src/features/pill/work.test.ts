@@ -11,9 +11,11 @@ vi.mock("../../lib/native", async (original) => ({
 }));
 
 import { invoke } from "../../lib/native";
+import { forgetDomainStores } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
 import type { Conversation, ConversationRuntime } from "../agent/model";
 import { useAgents } from "../agent/store";
+import { type RosterAgent, rosterStore } from "../roster/store";
 import { bindWork, planStep } from "./work";
 
 type Plan = NonNullable<Conversation["plan"]>;
@@ -86,6 +88,14 @@ it("dit le début, chaque étape, puis la fin ; un fragment de réponse n’envo
     { ...task, step: { label: "2/2 · Écrire la page", progress: 0.5 } },
     task,
   ]);
+});
+
+it("l’icône du menu part avec le travail de l’agent (AP-52)", async () => {
+  rosterStore.set({ agents: [{ id: "mails", name: "Mails", icon: "mail" } as RosterAgent], creator: false });
+  work("c1", { agent: "mails" });
+  await settle();
+  expect(sent[0]).toMatchObject({ worker: { id: "mails", name: "Mails", icon: "mail" } });
+  forgetDomainStores();
 });
 
 it("un délégué nomme sa coordinatrice ; un passage d’automatisation compte parmi les tâches, sans autre activité", async () => {
