@@ -38,6 +38,9 @@ pub struct SkillFence {
     pub denied: Vec<PathBuf>,
     /// Scripts des skills permis sans module : lancés sans demande, comme hors d’Alfred.
     pub scripts: Vec<String>,
+    /// Commandes propres à ces mêmes skills (`olk`), et leurs dossiers (AP-67).
+    pub programs: Vec<String>,
+    pub homes: Vec<String>,
     /// Modules des skills permis qui en ont un : leurs CLI déclarées passent sans demande.
     pub modules: Vec<String>,
     /// Dossiers accordés par la fiche (AP-16, `agent_folders.rs`) qui existent encore.
@@ -113,12 +116,20 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
         .flat_map(|dir| crate::skills::scripts_of(dir))
         .map(|path| path.to_string_lossy().to_string())
         .collect();
+    let classic = || permitted.iter().filter(|skill| skill.modules.is_empty());
+    let programs = classic().flat_map(|skill| crate::skills::programs_of(&skill.name, Path::new(&skill.dir))).collect::<BTreeSet<_>>().into_iter().collect();
+    let homes = classic()
+        .flat_map(|skill| [PathBuf::from(&skill.dir), real(Path::new(&skill.dir))])
+        .map(|dir| dir.to_string_lossy().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
     let protected = std::iter::once(space.root.join(crate::space::MODULES_DIR))
         .chain(permitted.iter().filter(|skill| !skill.modules.is_empty()).map(|skill| PathBuf::from(&skill.dir)))
         .filter(|dir| dir.is_dir())
         .collect();
-    SkillFence { agent: String::new(), allowed, denied, scripts, modules, folders: Vec::new(), protected }
+    SkillFence { agent: String::new(), allowed, denied, scripts, programs, homes, modules, folders: Vec::new(), protected }
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche validé. `None` pour Alfred, Builder, une

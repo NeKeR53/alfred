@@ -74,6 +74,29 @@ export interface AgentRunAnswer {
 
 const handled = new Set<string>();
 
+/** « Arrêter » demandé pour un passage (AP-66) : `stop` le coupe, `stopped` se résout quand il l’est. */
+interface Halt {
+  stopped: Promise<"stopped">;
+  stop: () => void;
+}
+const halts = new Map<string, Halt>();
+
+/** L’arrêt du passage de cette conversation, connu avant son lancement : un arrêt demandé tôt n’est pas perdu. */
+function haltOf(conversation: string): Halt {
+  const known = halts.get(conversation);
+  if (known) return known;
+  let stop = () => {};
+  const stopped = new Promise<"stopped">((resolve) => {
+    stop = () => resolve("stopped");
+  });
+  const halt = { stopped, stop };
+  halts.set(conversation, halt);
+  return halt;
+}
+
+/** Arrête le passage que cette fenêtre mène dans la conversation ; sans effet s’il n’est pas ici. */
+export const haltPassage = (conversation: string) => halts.get(conversation)?.stop();
+
 type Wait = (ms: number) => Promise<void>;
 const sleep: Wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -136,13 +159,17 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
       },
       { messageId },
     );
-    const outcome = await Promise.race([ours, wait(request.maxMinutes * 60_000).then(() => "timeout" as const)]);
-    if (outcome === "timeout") {
+    const outcome = await Promise.race([
+      ours,
+      wait(request.maxMinutes * 60_000).then(() => "timeout" as const),
+      haltOf(id).stopped,
+    ]);
+    if (outcome === "timeout" || outcome === "stopped") {
       // Encore dans la file : il en sort ; en cours : le tour de l’automatisation est arrêté.
       const store = useAgents.getState();
       if (!store.unqueue(id, messageId) && store.loaded[id]?.turns.at(-1)?.id === messageId)
         await store.cancel(id).catch(() => undefined);
-      return { conversation: id, status: "timeout", text: "" };
+      return { conversation: id, status: outcome === "stopped" ? "cancelled" : "timeout", text: "" };
     }
     const status = outcome.status === "error" ? "error" : outcome.status === "cancelled" ? "cancelled" : "done";
     return {
@@ -174,13 +201,17 @@ async function runNew(
       { messageId: `${AUTOMATION_TURN}${request.requestId}` },
     );
   const limit = wait(request.maxMinutes * 60_000).then(() => "timeout" as const);
-  const outcome = await Promise.race([done, limit]);
-  if (outcome === "timeout") {
+  const outcome = await Promise.race([done, limit, haltOf(conversation.id).stopped]);
+  if (outcome === "timeout" || outcome === "stopped") {
     await useAgents
       .getState()
       .cancel(conversation.id)
       .catch(() => undefined);
-    return { conversation: conversation.id, status: "timeout", text: "" };
+    return {
+      conversation: conversation.id,
+      status: outcome === "stopped" ? "cancelled" : "timeout",
+      text: "",
+    };
   }
   const status = outcome.status === "error" ? "error" : outcome.status === "cancelled" ? "cancelled" : "done";
   return {
@@ -316,11 +347,16 @@ async function answer(requestId: string, work: () => Promise<unknown>) {
 
 async function handle(request: AgentRunRequest) {
   if (!firstTime(request.requestId)) return;
+  haltOf(request.conversation);
   // Une conversation existante ne se suit que là où elle tourne : la fenêtre principale et celle des agents ont
   // chacune leur copie de la conversation. Celle qui y fait tourner un tour réserve tout de suite ; les autres
   // attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur.
   if (request.existing) await letOwnerClaimFirst(request.conversation);
-  await answer(request.requestId, () => runAgentRequest(request));
+  try {
+    await answer(request.requestId, () => runAgentRequest(request));
+  } finally {
+    halts.delete(request.conversation);
+  }
 }
 
 /** Étape « ai.oneShot » d’une automatisation (A-22) : le cœur la demande, la coquille fait l’appel unique. */
@@ -365,6 +401,7 @@ export function bindAutomationAgents() {
   bound = true;
   listen("automation:agent", handle);
   listen("automation:oneShot", handleOneShot);
+  onNativeEvent("automation:stop", (payload) => haltPassage((payload as { conversation: string }).conversation));
 }
 
 /** Ouvre une conversation dans la page Agent ; un travail de fond s’ouvre dans le fil de son agent (AP-48). */

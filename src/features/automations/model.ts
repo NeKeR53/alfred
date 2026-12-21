@@ -36,7 +36,7 @@ export interface Automation {
   problem: string | null;
   running: boolean;
   lastRunAt: string | null;
-  lastStatus: "running" | "ok" | "error" | null;
+  lastStatus: "running" | "ok" | "error" | "stopped" | null;
   lastError: string | null;
   nextRunAt: string | null;
   /** Adresse locale d’un webhook ; `null` sinon ou serveur arrêté. */

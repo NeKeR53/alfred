@@ -545,6 +545,8 @@ impl Io for AlfredIo {
 
     fn say(&self, text: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
         let state = self.state.clone();
+        let source = Some(crate::i18n::tr("Réponse dite en réunion"));
+        crate::voice::reply::remember_speaker(&text, crate::voice::reply::Speaker { source, ..Default::default() });
         async move { crate::voice::reply::say_live(&state, &text, started).await }
     }
 

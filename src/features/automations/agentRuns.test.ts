@@ -77,7 +77,7 @@ vi.mock("../agent/panel/agentPreferences", () => ({
 }));
 
 import { invoke } from "../../lib/native";
-import { type AgentRunPage, type AgentRunRequest, runAgentRequest, runsHere } from "./agentRuns";
+import { type AgentRunPage, type AgentRunRequest, haltPassage, runAgentRequest, runsHere } from "./agentRuns";
 
 const request: AgentRunRequest = {
   requestId: "r1",
@@ -283,4 +283,23 @@ it("étape agent (A-21) : la conversation est celle de l’agent nommé, avec le
   expect(JSON.parse(sent[0]?.message.contexts[0]?.text ?? "null")).toEqual({ mail: { sujet: "Facture" } });
   finish?.({ status: "done", text: "Réponse prête." });
   expect((await running).status).toBe("done");
+});
+
+it("arrête le passage depuis le fil (AP-66) : l’agent est coupé, et le passage rend « arrêté »", async () => {
+  const never = () => new Promise<void>(() => undefined);
+  const running = runAgentRequest({ ...request, conversation: "auto-9" }, never);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  haltPassage("auto-9");
+  expect(await running).toEqual({ conversation: "auto-9", status: "cancelled", text: "" });
+  expect(cancelled).toEqual(["auto-9"]);
+});
+
+it("arrêté pendant qu’il attend son tour, le passage sort de la file sans couper l’utilisateur (AP-66)", async () => {
+  loaded["conv-arret"] = { archived: false, turns: [{ id: "tour-utilisateur" }] };
+  const running = runAgentRequest({ ...existing, conversation: "conv-arret" }, () => new Promise(() => undefined));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  haltPassage("conv-arret");
+  expect((await running).status).toBe("cancelled");
+  expect(queued).toEqual([]);
+  expect(cancelled).toEqual([]);
 });

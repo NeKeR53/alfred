@@ -26,6 +26,8 @@ const MAX_READ: usize = 200;
 
 /// Celui qui fait un travail sans agent de métier : un délégué d’Alfred.
 pub const WORKER: &str = "worker";
+/// Celui à qui parle la voix.
+pub const USER: &str = "user";
 
 /// Nature d’une trace, celle que la vue montre (`AgentMessage` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +39,8 @@ pub enum Kind {
     MissionReport,
     /// Travail qu’Alfred confie, à un agent ou à un worker (AP-46).
     Mission,
+    /// Phrase dite à voix haute à l’utilisateur (AP-66).
+    Spoken,
 }
 
 impl Kind {
@@ -48,6 +52,7 @@ impl Kind {
             Kind::MissionRequest => "missionRequest",
             Kind::MissionReport => "missionReport",
             Kind::Mission => "mission",
+            Kind::Spoken => "spoken",
         }
     }
 }
@@ -60,16 +65,23 @@ fn open(space: &Space) -> AppResult<Connection> {
            text TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS _alfred_agent_traces_at ON _alfred_agent_traces (at);",
     )?;
+    // D’où vient la trace (AP-66) : absente des bases d’avant.
+    if db.prepare("SELECT source FROM _alfred_agent_traces LIMIT 0").is_err() {
+        if let Err(error) = db.execute_batch("ALTER TABLE _alfred_agent_traces ADD COLUMN source TEXT;") {
+            // Une autre lecture a pu l’ajouter entre-temps.
+            db.prepare("SELECT source FROM _alfred_agent_traces LIMIT 0").map_err(|_| error)?;
+        }
+    }
     Ok(db)
 }
 
-fn write(space: &Space, kind: Kind, from: &str, to: &str, text: &str) -> AppResult<String> {
+fn write(space: &Space, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) -> AppResult<String> {
     let db = open(space)?;
     let id = uuid::Uuid::new_v4().to_string();
     let at = chrono::Utc::now().timestamp_millis();
     db.execute(
-        "INSERT INTO _alfred_agent_traces (id, at, kind, from_agent, to_agent, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id, at, kind.as_str(), from, to, text],
+        "INSERT INTO _alfred_agent_traces (id, at, kind, from_agent, to_agent, text, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, at, kind.as_str(), from, to, text, source],
     )?;
     db.execute(
         "DELETE FROM _alfred_agent_traces WHERE id NOT IN (SELECT id FROM _alfred_agent_traces ORDER BY at DESC LIMIT ?1)",
@@ -81,8 +93,13 @@ fn write(space: &Space, kind: Kind, from: &str, to: &str, text: &str) -> AppResu
 /// Laisse une trace dans le fil d’Alfred. Ne fait jamais échouer l’échange qui la laisse : un échec est noté au
 /// journal et l’échange continue.
 pub fn record(state: &AppState, kind: Kind, from: &str, to: &str, text: &str) {
+    record_from(state, kind, from, to, text, None);
+}
+
+/// Comme [`record`], avec ce qui l’a déclenchée (« Automatisation « Relevé des mails » », AP-66).
+pub fn record_from(state: &AppState, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
     let Some(space) = state.try_space() else { return };
-    match write(&space, kind, from, to, text) {
+    match write(&space, kind, from, to, text, source) {
         Ok(id) => state.emit(EVENT, json!({ "id": id })),
         Err(error) => log::warn!("Trace d’un échange entre agents non gardée : {}", error.message),
     }
@@ -96,21 +113,25 @@ pub fn list(state: &AppState, limit: usize) -> AppResult<Vec<Value>> {
         .into_iter()
         .map(|agent| (agent.definition.id.clone(), agent.definition.name))
         .collect();
-    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| if id == WORKER { crate::i18n::tr("Worker") } else { id.to_string() });
+    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| match id {
+        WORKER => crate::i18n::tr("Worker"),
+        USER => crate::i18n::tr("vous, à voix haute"),
+        _ => id.to_string(),
+    });
     let mut statement = db.prepare(
-        "SELECT id, at, kind, from_agent, to_agent, text FROM (
+        "SELECT id, at, kind, from_agent, to_agent, text, source FROM (
            SELECT * FROM _alfred_agent_traces ORDER BY at DESC LIMIT ?1) ORDER BY at",
     )?;
     let rows = statement.query_map([limit.clamp(1, MAX_READ) as i64], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?))
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?, row.get::<_, Option<String>>(6)?))
     })?;
     let mut traces = Vec::new();
     for row in rows {
-        let (id, at, kind, from, to, text) = row?;
+        let (id, at, kind, from, to, text, source) = row?;
         traces.push(json!({
             "id": id, "at": at, "kind": kind,
             "from": from, "fromName": name(&from), "to": to, "toName": name(&to),
-            "text": text,
+            "text": text, "source": source,
         }));
     }
     Ok(traces)

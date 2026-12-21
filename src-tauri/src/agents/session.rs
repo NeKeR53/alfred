@@ -114,6 +114,11 @@ pub struct StartOptions {
     /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
     pub skill_scripts: Vec<String>,
+    /// Commandes propres aux skills accordés (`olk`), et leurs dossiers : lancées sans demande, hors du bac à sable (AP-67).
+    #[serde(skip)]
+    pub skill_programs: Vec<String>,
+    #[serde(skip)]
+    pub skill_homes: Vec<String>,
     /// Outils en ligne de commande du module de la conversation (`gws gmail`) : lancés sans demande.
     #[serde(skip)]
     pub cli_commands: Vec<String>,
@@ -264,7 +269,11 @@ impl StartOptions {
         let skills = if self.hands_off {
             crate::skills::names_to_entrust(Path::new(space))
         } else {
-            self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
+            let granted = crate::skills::classic_grants(Path::new(space));
+            self.skill_scripts = granted.scripts;
+            self.skill_programs = granted.programs;
+            self.skill_homes = granted.homes;
+            self.skill_scripts.extend(self.space_scripts(Path::new(space)));
             crate::skills::instructions(Path::new(space))
         };
         if let Some(skills) = skills {
@@ -292,6 +301,22 @@ impl StartOptions {
             .map(|folder| folder.path)
             .filter(|path| Path::new(path).is_dir())
             .collect();
+    }
+
+    /// Scripts de l’espace que l’agent n’a pas pu écrire (AP-67).
+    fn space_scripts(&self, space: &Path) -> Vec<String> {
+        let writable = self.roots().into_iter().map(PathBuf::from).chain(self.agent_folders.iter().filter(|folder| folder.writable).map(|folder| folder.path.clone()));
+        let closed: Vec<PathBuf> = writable.chain(self.denied_dirs.iter().map(PathBuf::from)).collect();
+        crate::skills::space_scripts(space, &closed)
+    }
+
+    /// Ce que l’agent lance sans demande, hors du bac à sable.
+    pub fn granted(&self) -> crate::harness_commands::Granted {
+        crate::harness_commands::Granted {
+            scripts: self.skill_scripts.clone(),
+            programs: self.skill_programs.clone(),
+            homes: self.skill_homes.clone(),
+        }
     }
 
     /// Dossiers où l’agent écrit librement : son dossier, et celui de l’espace sauf en mode espace de travail.
@@ -737,7 +762,11 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;
+    options.skill_programs = fence.programs;
+    options.skill_homes = fence.homes;
     if let Ok(space) = state.space() {
+        let own = options.space_scripts(&space.root);
+        options.skill_scripts.extend(own);
         options.cli_commands = fence
             .modules
             .iter()

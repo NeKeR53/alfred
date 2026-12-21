@@ -158,6 +158,7 @@ fn text_of(report: &Value) -> String {
     let trigger = report["trigger"].as_str().unwrap_or_default();
     let outcome = match report["status"].as_str() {
         Some("error") => format!("échec : {}", report["error"].as_str().unwrap_or_default()),
+        Some("stopped") => "arrêté par l’utilisateur".to_string(),
         Some("unanswered") => "arrêté, la question à l’utilisateur est restée sans réponse".to_string(),
         _ => "réussi".to_string(),
     };
@@ -223,6 +224,7 @@ pub(super) fn report(
         .collect();
     let status = match result {
         Err(_) => "error",
+        Ok(_) if trace.stopped => "stopped",
         Ok(_) if trace.unanswered => "unanswered",
         Ok(_) => "ok",
     };
@@ -345,6 +347,7 @@ pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option
             let status = match automation.last_status.as_deref() {
                 Some("error") => format!("échec : {}", automation.last_error.as_deref().unwrap_or_default()),
                 Some("ok") => "réussi".into(),
+                Some("stopped" | "running") => "arrêté".into(),
                 Some(other) => other.to_string(),
                 None => "aucun passage".into(),
             };
@@ -385,6 +388,10 @@ fn failed_before(db: &Connection, space: &str, automation: &str, report: i64) ->
 /// Après le passage : le premier échec d’une panne prévient toujours l’utilisateur ; « Me prévenir quand elle agit » le prévient d’une
 /// action ; une exception réveille le responsable si elle lui est confiée. Un passage normal ne lance aucun tour.
 pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Automation, result: &AppResult<Value>, trace: &Trace, report: Report) {
+    // Arrêté par l’utilisateur (AP-66) : il le sait. Ni alerte, ni reprise par le responsable.
+    if trace.stopped {
+        return;
+    }
     let key = space_key(space);
     let alert = |kind: &str, error: Option<&str>| {
         state.emit(

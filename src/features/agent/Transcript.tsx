@@ -6,6 +6,7 @@ import {
   Alert,
   AttachmentChip,
   AttachmentList,
+  BackgroundTasks,
   Button,
   ChatMessage,
   ChatTranscript,
@@ -53,6 +54,8 @@ import {
   type UserMessage,
 } from "./model";
 import { PlacementCard } from "./PlacementCard";
+import type { RunningPassage } from "./passages";
+import { stopPassage, stopWork } from "./stopWork";
 import { undoable, useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
@@ -760,7 +763,8 @@ function WorkDetail({ header, onOpenFile }: { header: ConversationHeader; onOpen
   const conversation = useAgents((state) => state.loaded[id]);
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
   useEffect(() => void ensureLoaded(id), [ensureLoaded, id]);
-  if (!conversation) return <SocleText>{header.preview || t.agent.transcript.working}</SocleText>;
+  // Fini, mais pas encore relu : « Travail en cours » ferait croire qu’il tourne (AP-66).
+  if (!conversation) return <SocleText>{header.preview || t.agent.chat.loading}</SocleText>;
   return (
     <Stack gap={8}>
       {conversation.turns.map((turn) => {
@@ -786,9 +790,31 @@ function WorkDetail({ header, onOpenFile }: { header: ConversationHeader; onOpen
   );
 }
 
+/** Un travail de fond en cours : ce qui l’a lancé, son étape, depuis quand, et « Arrêter » (AP-66). */
+function RunningWork({
+  id,
+  title,
+  step,
+  startedAt,
+  onStop,
+}: {
+  id: string;
+  title: string;
+  step?: string;
+  startedAt: number;
+  onStop: () => Promise<void>;
+}) {
+  return (
+    <BackgroundTasks
+      label={title}
+      tasks={[{ id, title, kind: "agent", startedAt, onStop, ...(step ? { step } : {}) }]}
+    />
+  );
+}
+
 /**
- * Travail de fond de l’agent dans son fil (AP-48) : en cours, il se suit en direct, avec son accord à donner ; fini, il
- * devient un compte rendu, et tout son travail se lit au dépli.
+ * Travail de fond de l’agent dans son fil (AP-48) : en cours, il se suit en direct, avec son accord à donner, et
+ * s’arrête ; fini, il devient un compte rendu, et tout son travail se lit au dépli.
  */
 const BackgroundEntry = memo(function BackgroundEntry({
   header,
@@ -809,9 +835,25 @@ const BackgroundEntry = memo(function BackgroundEntry({
       <Stack gap={8}>
         <WorkRequest header={header} turn={turn} />
         <Entries blocks={blocksOf(turn.items)} cwd={header.cwd} onQuote={onQuote} onOpenFile={onOpenFile} />
-        <WorkStatus startedAt={turn.startedAt} label={workingLabel(turn, runtime)} />
+        <RunningWork
+          id={header.id}
+          title={header.title}
+          step={workingLabel(turn, runtime)}
+          startedAt={turn.startedAt}
+          onStop={() => stopWork(header)}
+        />
         <ConversationQuestion conversation={conversation} runtime={runtime} />
       </Stack>
+    );
+  // Une autre fenêtre le fait tourner : son détail n’est pas ici, mais il s’arrête d’ici.
+  if (header.lastStatus === "running")
+    return (
+      <RunningWork
+        id={header.id}
+        title={header.title}
+        startedAt={turn?.startedAt ?? header.updatedAt}
+        onStop={() => stopWork(header)}
+      />
     );
   const endedAt = turn?.endedAt ?? header.updatedAt;
   return (
@@ -832,6 +874,7 @@ const BackgroundEntry = memo(function BackgroundEntry({
 type Aside = { id: string; at: number; trace?: AgentTrace; work?: ConversationHeader; open?: boolean };
 
 const NO_WORK: readonly ConversationHeader[] = [];
+const NO_PASSAGES: readonly RunningPassage[] = [];
 
 /** Une tâche d’un worker d’Alfred se lit dans son compte rendu : ses traces la répéteraient. */
 function asidesOf(traces: readonly AgentTrace[], work: readonly ConversationHeader[]): Aside[] {
@@ -861,6 +904,7 @@ export function Transcript({
   context,
   traces,
   work = NO_WORK,
+  passages = NO_PASSAGES,
 }: {
   conversation: Conversation;
   runtime: ConversationRuntime;
@@ -870,6 +914,8 @@ export function Transcript({
   traces?: readonly AgentTrace[];
   /** Travaux de fond de l’agent, à leur heure dans son fil (AP-48). */
   work?: readonly ConversationHeader[];
+  /** Passages en cours sans conversation, à la fin du fil (AP-66). */
+  passages?: readonly RunningPassage[];
 }) {
   const t = useT();
   const retry = useAgents((state) => state.retry);
@@ -932,6 +978,18 @@ export function Transcript({
     );
     for (const aside of placed?.after.get(turn.id) ?? []) pushAside(aside);
   });
+  for (const { id, name, trigger, startedAt } of passages) {
+    entries.push(
+      <RunningWork
+        key={`passage:${id}`}
+        id={id}
+        title={t.automations.conversationTitle(name)}
+        {...(trigger ? { step: trigger } : {})}
+        startedAt={startedAt}
+        onStop={() => stopPassage(id)}
+      />,
+    );
+  }
   for (const item of runtime.queued) {
     if (item.sending) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);
   }

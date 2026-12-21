@@ -1,5 +1,5 @@
 //! Commandes d’un agent, telles que son harnais les montre, et ce qu’Alfred accepte sans demander : la CLI `alfred`, et
-//! les scripts des skills permis, lancés seuls (AP-59).
+//! les scripts et les commandes des skills permis, lancés seuls (AP-59, AP-67).
 //!
 //! Codex envoie la commande enveloppée dans son shell : `/bin/zsh -lc '…'` sur un Mac, `'C:\…\powershell.exe' -Command
 //! '…'` sous Windows. Sans défaire cette enveloppe, Alfred ne reconnaissait sous Windows ni `alfred memory_search`, ni
@@ -94,11 +94,16 @@ pub fn unwrapped(command: &str, shell: Shell) -> (Shell, String) {
 /// Une commande simple : ses mots, sans rien que le shell exécuterait en plus.
 type Words = Vec<String>;
 
-/// Découpe `script` en commandes qui se suivent (`&&`, `;`). `None` dès qu’il y a autre chose : redirection, tube,
-/// sous-commande, variable autre que le dossier de l’utilisateur.
-fn commands_of(shell: Shell, script: &str, home: &str) -> Option<Vec<Words>> {
+/// Sorties d’erreur jointes ou jetées : elles ne touchent à aucun fichier.
+const HARMLESS_REDIRECTIONS: [&str; 3] = ["2>&1", "2>/dev/null", "2>$null"];
+
+/// Découpe `script` en commandes qui se suivent (`&&`, `;`), puis les filtres que la dernière traverse (`|`). `None` dès
+/// qu’il y a autre chose : redirection vers un fichier, sous-commande, variable autre que le dossier de l’utilisateur.
+fn commands_of(shell: Shell, script: &str, home: &str) -> Option<(Vec<Words>, Vec<Words>)> {
     let power = shell == Shell::PowerShell;
     let mut commands: Vec<Words> = vec![Vec::new()];
+    // Rang de la première commande après un tube.
+    let mut piped: Option<usize> = None;
     let mut word: Option<String> = None;
     let mut rest = script;
     // Le dossier de l’utilisateur est la seule variable lue : `$HOME/.claude/skills/…`.
@@ -112,7 +117,22 @@ fn commands_of(shell: Shell, script: &str, home: &str) -> Option<Vec<Words>> {
     };
     while let Some(c) = rest.chars().next() {
         let after = &rest[c.len_utf8()..];
+        if word.is_none() {
+            let harmless = HARMLESS_REDIRECTIONS.iter().find(|known| rest.strip_prefix(**known).is_some_and(|next| next.is_empty() || next.starts_with([' ', '|', ';'])));
+            if let Some(known) = harmless {
+                rest = &rest[known.len()..];
+                continue;
+            }
+        }
         match c {
+            '|' if !after.starts_with('|') => {
+                commands.last_mut()?.extend(word.take());
+                commands.push(Vec::new());
+                piped = piped.or(Some(commands.len() - 1));
+                rest = after;
+            }
+            // Rien ne suit un filtre.
+            ';' | '&' if piped.is_some() => return None,
             ' ' | '\t' => {
                 commands.last_mut()?.extend(word.take());
                 rest = after;
@@ -188,7 +208,110 @@ fn commands_of(shell: Shell, script: &str, home: &str) -> Option<Vec<Words>> {
     if commands.len() > 1 && commands.last()?.is_empty() {
         commands.pop();
     }
-    commands.iter().all(|command| !command.is_empty()).then_some(commands)
+    if commands.iter().any(Vec::is_empty) {
+        return None;
+    }
+    let filters = commands.split_off(piped.unwrap_or(commands.len()));
+    Some((commands, filters))
+}
+
+/// Un filtre lit seulement ce que la commande lui donne : ni fichier, ni autre programme (AP-67).
+fn only_filters(words: &[String], power: bool) -> bool {
+    let Some((program, rest)) = words.split_first() else { return false };
+    if rest.iter().any(|word| word.contains(['/', '\\']) || word.contains("..")) {
+        return false;
+    }
+    let (flags, values): (Vec<&String>, Vec<&String>) = rest.iter().partition(|word| word.starts_with('-'));
+    let short = |known: &str| flags.iter().all(|flag| flag.len() > 1 && flag[1..].chars().all(|c| known.contains(c)));
+    let numbers = values.iter().all(|value| value.chars().all(|c| c.is_ascii_digit()));
+    match (power, program.to_lowercase().as_str()) {
+        (true, "convertfrom-json" | "convertto-json" | "select-object" | "sort-object" | "measure-object" | "format-list" | "format-table" | "out-string") => true,
+        (true, "select-string") => flags.iter().all(|flag| matches!(flag.to_lowercase().as_str(), "-pattern" | "-simplematch" | "-casesensitive")) && values.len() == 1,
+        (_, "jq") => short("rceMsSa") && values.len() <= 1,
+        (false, "grep") => short("ivcEonFw") && values.len() == 1,
+        (false, "head" | "tail") => short("nc0123456789") && numbers,
+        (false, "wc") => short("lwcm") && values.is_empty(),
+        (false, "sort") => short("rnuf") && values.is_empty(),
+        (false, "uniq") => short("cdu") && values.is_empty(),
+        (false, "cat") => rest.is_empty(),
+        _ => false,
+    }
+}
+
+/// Programmes généraux : le nom d’un skill ou d’un script ne les ouvre jamais.
+const GENERAL_PROGRAMS: [&str; 62] = [
+    "alfred", "awk", "bash", "bun", "bunx", "cat", "chmod", "chown", "cmd", "cp", "curl", "dash", "dd", "del", "deno", "docker", "echo", "env",
+    "eval", "exec", "find", "fish", "install", "kill", "ln", "make", "mkdir", "mv", "nc", "node", "npm", "npx", "open", "osascript", "perl", "php",
+    "pip", "pip3", "pnpm", "powershell", "pwsh", "py", "python", "python3", "rd", "reg", "rm", "rmdir", "rsync", "ruby", "scp", "sed", "sh",
+    "ssh", "start", "sudo", "tar", "tee", "test", "uv", "wget", "zsh",
+];
+
+/// Un nom qui peut désigner la commande propre à un skill (`olk`) : jamais un interpréteur ni un outil du système.
+pub fn names_a_program(name: &str) -> bool {
+    let plain = !name.is_empty() && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let lower = name.to_lowercase();
+    plain && !GENERAL_PROGRAMS.contains(&lower.as_str()) && !lower.starts_with("python")
+}
+
+/// Ce qu’un agent lance sans demande, hors de son bac à sable (AP-67).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Granted {
+    /// Scripts (chemins absolus) des skills cochés, et de l’espace là où l’agent n’écrit pas.
+    pub scripts: Vec<String>,
+    /// Commandes propres aux skills cochés, par leur nom (`olk`).
+    pub programs: Vec<String>,
+    /// Dossiers de ces skills : `uv run --project <dossier> olk`.
+    pub homes: Vec<String>,
+}
+
+/// La commande simple est-elle celle d’un skill coché : `olk …`, `olk.cmd …`, `uv run [--project <skill>] olk …` ?
+fn runs_program(words: &[String], granted: &Granted, cwd: &str, windows: bool) -> bool {
+    let named = |word: &str| -> bool {
+        let folder = word.rfind(['/', '\\']).map(|at| &word[..at]);
+        // Un programme cité par son chemin vient du système, de l’installation de l’utilisateur ou du skill, jamais d’un
+        // dossier où l’agent aurait pu le poser.
+        let installed = folder.is_none_or(|_| {
+            let path = comparable(word, cwd, windows).to_lowercase();
+            trusted_program(word, windows)
+                || ["/.local/bin/", "\\.local\\bin\\", "\\appdata\\roaming\\npm\\", "/.cargo/bin/", "\\.cargo\\bin\\"].iter().any(|known| path.contains(known))
+        });
+        let name = program_name(word);
+        let name = [".cmd", ".bat", ".ps1"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name);
+        installed && names_a_program(name) && granted.programs.iter().any(|program| program.eq_ignore_ascii_case(name))
+    };
+    let Some((program, rest)) = words.split_first() else { return false };
+    if named(program) {
+        return true;
+    }
+    if program_name(program) != "uv" || !trusted_program(program, windows) && !program.contains(".local") {
+        return false;
+    }
+    let Some(("run", rest)) = rest.split_first().map(|(first, rest)| (first.as_str(), rest)) else { return false };
+    let mut rest = rest.iter();
+    while let Some(word) = rest.next() {
+        match word.as_str() {
+            "--quiet" | "-q" | "--no-sync" | "--frozen" | "--locked" | "--offline" => {}
+            // Le projet est celui du skill : ailleurs, l’agent choisirait lui-même ce qui se lance.
+            "--project" | "--directory" => {
+                let Some(folder) = rest.next().map(|folder| comparable(folder, cwd, windows)) else { return false };
+                let within = granted.homes.iter().any(|home| {
+                    let home = comparable(home, "", windows);
+                    folder == home || folder.starts_with(&format!("{home}{}", if windows { '\\' } else { '/' }))
+                });
+                if !within {
+                    return false;
+                }
+            }
+            word => {
+                return if word.contains(['/', '\\']) || word.ends_with(".py") {
+                    runs_script(&[program.clone(), "run".into(), word.to_string()], &granted.scripts, cwd, windows)
+                } else {
+                    named(word)
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Chemin comparable : absolu depuis `cwd`, sans `.` ni `..`. Sous Windows : barres inverses, minuscules, sans `\\?\`,
@@ -315,22 +438,27 @@ fn changes_folder(words: &[String]) -> Option<&str> {
     }
 }
 
-fn runs_script_in(shell: Shell, script: &str, scripts: &[String], cwd: &str, home: &str, windows: bool) -> bool {
-    let Some(commands) = commands_of(shell, script, home) else { return false };
+fn runs_granted_in(shell: Shell, script: &str, granted: &Granted, cwd: &str, home: &str, windows: bool) -> bool {
+    let Some((commands, filters)) = commands_of(shell, script, home) else { return false };
+    // Un filtre n’a qu’un nom : sa sortie revient à l’agent, comme celle de la commande.
+    if !filters.iter().all(|filter| only_filters(filter, shell == Shell::PowerShell)) {
+        return false;
+    }
     let Some((last, before)) = commands.split_last() else { return false };
     let mut cwd = comparable(cwd, "", windows);
     for command in before {
         let Some(folder) = changes_folder(command) else { return false };
         cwd = comparable(folder, &cwd, windows);
     }
-    runs_script(last, scripts, &cwd, windows)
+    runs_script(last, &granted.scripts, &cwd, windows) || runs_program(last, granted, &cwd, windows)
 }
 
-/// La commande lance un de ces scripts, seule ou après un `cd`. `cwd` : le dossier où le harnais la lance.
-pub fn is_script_command(command: &str, shell: Shell, scripts: &[String], cwd: &Path) -> bool {
+/// La commande lance un script ou un programme accordé, seule, après un `cd`, ou suivie de filtres. `cwd` : le dossier où le
+/// harnais la lance.
+pub fn is_granted_command(command: &str, shell: Shell, granted: &Granted, cwd: &Path) -> bool {
     let (shell, script) = unwrapped(command, shell);
     let home = crate::dispatch::home_dir().map(|home| home.to_string_lossy().to_string()).unwrap_or_default();
-    runs_script_in(shell, &script, scripts, &cwd.to_string_lossy(), &home, cfg!(windows))
+    runs_granted_in(shell, &script, granted, &cwd.to_string_lossy(), &home, cfg!(windows))
 }
 
 /// La commande est la CLI `alfred` seule : le cœur vérifie lui-même chacun de ses appels.
@@ -351,7 +479,8 @@ mod tests {
     fn windows(command: &str) -> bool {
         let scripts = [SKILL.to_string(), r"C:\Users\Alex D\.claude\skills\mails\scripts\envoi.ps1".to_string()];
         let (shell, script) = unwrapped(command, Shell::Posix);
-        runs_script_in(shell, &script, &scripts, r"C:\espace\.alfred\agents\mails", HOME, true)
+        let granted = Granted { scripts: scripts.to_vec(), programs: vec!["olk".into(), "python".into()], homes: vec![r"C:\Users\Alex D\.claude\skills\olk".into()] };
+        runs_granted_in(shell, &script, &granted, r"C:\espace\.alfred\agents\mails", HOME, true)
     }
 
     /// Les formes réelles d’une commande de Codex sous Windows, pour un skill rangé hors du dossier de l’agent.
@@ -382,11 +511,51 @@ mod tests {
         let script = r"C:\espace\skills\meteo\scripts\run.py".to_string();
         let runs = |command: &str| {
             let (shell, line) = unwrapped(command, Shell::PowerShell);
-            runs_script_in(shell, &line, &[script.clone()], r"C:\espace", HOME, true)
+            runs_granted_in(shell, &line, &Granted { scripts: vec![script.clone()], ..Default::default() }, r"C:\espace", HOME, true)
         };
         assert!(runs(&format!("python3 {script} --texte bonjour")));
         assert!(!runs(&format!("python3 {script}; Remove-Item x")));
         assert!(!runs(&format!("python3 {script} $(whoami)")));
+    }
+
+    /// AP-67 : la commande propre à un skill coché, des façons dont un agent l’écrit sous Windows.
+    #[test]
+    fn the_command_of_a_granted_skill_runs() {
+        let shell = r"'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Command";
+        for script in [
+            "olk list --max 10",
+            "olk.cmd list --folder \"Boîte de réception\"",
+            "olk list --json | ConvertFrom-Json | Select-Object -First 5",
+            "olk list --json 2>&1 | Out-String",
+            "olk list 2>$null",
+            "uv run olk list",
+            r#"uv run --project "C:\Users\Alex D\.claude\skills\olk" olk list"#,
+            r#"cd "C:\Users\Alex D\.claude\skills\olk"; uv run olk list"#,
+            r#"& "C:\Users\Alex D\.local\bin\olk.exe" list"#,
+        ] {
+            assert!(windows(&format!("{shell} '{script}'")), "{script}");
+        }
+        for script in [
+            "olk list; Remove-Item x",
+            "olk list | Out-File x",
+            "olk list | Set-Content x",
+            "olk list | Select-String secret C:/Users/x",
+            "olk list | Select-String secret notes.txt",
+            "olk list > x",
+            "olk list $env:SECRET",
+            "olk list | ConvertFrom-Json; Remove-Item x",
+            "olk list || Remove-Item x",
+            r".\olk.exe list",
+            r"C:\espace\.alfred\agents\mails\olk.exe list",
+            r#"uv run --project "C:\espace\.alfred\agents\mails" olk list"#,
+            "uv run --with autre olk list",
+            "uvx olk list",
+            "olkx list",
+            "python -c \"import os\"",
+            "python",
+        ] {
+            assert!(!windows(&format!("{shell} '{script}'")), "{script}");
+        }
     }
 
     #[test]
@@ -417,7 +586,7 @@ mod tests {
         let scripts = ["/Users/a/.claude/skills/mails/scripts/lire.py".to_string(), "/Users/a/.claude/skills/mails/run.sh".to_string()];
         let runs = |command: &str| {
             let (shell, script) = unwrapped(command, Shell::Posix);
-            runs_script_in(shell, &script, &scripts, "/espace/agents/mails", "/Users/a", false)
+            runs_granted_in(shell, &script, &Granted { scripts: scripts.to_vec(), ..Default::default() }, "/espace/agents/mails", "/Users/a", false)
         };
         assert!(runs("/bin/zsh -lc 'python3 ~/.claude/skills/mails/scripts/lire.py --max 10'"));
         assert!(runs("/bin/zsh -lc 'cd /Users/a/.claude/skills/mails && python3 scripts/lire.py'"));

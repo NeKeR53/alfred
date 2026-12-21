@@ -491,7 +491,7 @@ struct Inner {
     sink: Sink,
     autonomy: Autonomy,
     one_shot: bool,
-    skill_scripts: Vec<String>,
+    granted: crate::harness_commands::Granted,
     cwd: String,
     state: Mutex<State>,
     process: Mutex<Option<std::sync::Weak<LineProcess>>>,
@@ -765,7 +765,7 @@ impl Inner {
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
                 crate::harness_commands::is_alfred_command(command, shell)
-                    || crate::harness_commands::is_script_command(command, shell, &self.skill_scripts, Path::new(&self.cwd))
+                    || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
         let decision = if known { Decision::Allow } else { decide(tool, self.autonomy, self.one_shot) };
         match decision {
@@ -891,6 +891,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         sandbox: options.autonomy == Autonomy::Workspace,
         skill_commands: [
             crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            crate::skills::program_commands(&options.skill_programs, &options.skill_homes),
             crate::skills::prefix_commands(&options.cli_commands),
         ]
         .concat(),
@@ -935,7 +936,7 @@ impl Claude {
         }
         let inner = Arc::new(Inner {
             sink: launch.sink.clone(),
-            skill_scripts: options.skill_scripts.clone(),
+            granted: options.granted(),
             cwd: options.cwd.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,

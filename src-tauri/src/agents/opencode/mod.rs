@@ -727,6 +727,7 @@ async fn open_session(
         rules.extend(
             crate::skills::prefix_commands(&options.cli_commands)
                 .into_iter()
+                .chain(crate::skills::program_commands(&options.skill_programs, &options.skill_homes))
                 .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
         );
     }

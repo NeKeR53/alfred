@@ -1968,6 +1968,46 @@ Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement 
 - L’anneau suit le compteur du menu (`alerts` de `roster.list`) : ouvrir l’agent ou la page Activité l’efface.
 - Il ne fait pas paraître la pastille à lui seul : la carte d’échec le fait.
 
+### AP-66. Tout ce qui se dit s’écrit, tout ce qui tourne s’arrête
+
+**La voix.** Une seule fonction fait parler Alfred (`voice::speak_with_start`). Quand la voix se fait entendre, la phrase
+s’écrit dans le fil d’Alfred, dépliée : qui parle, « vous, à voix haute », et l’origine (« Automatisation « Relevé des
+mails » », « Page « Ventes » », « Notification », « Réponse dite en réunion »).
+
+- Tous les chemins passent par là : réponse de la pastille, retour d’un travail de fond, page Agent, conversation vocale,
+  réunion, notification lue, page ou fonction d’un module. Les commandes `voice.stream.*`, sans appelant, sont retirées.
+- Seule exception : la phrase déjà lisible dans la réponse écrite d’Alfred, dans son fil, ne s’y répète pas.
+- Une phrase préparée mais non dite (appel en cours, voix éteinte) ne laisse pas de trace de voix.
+- L’information d’un agent à Alfred dit aussi l’automatisation d’où elle vient (colonne `source` des traces).
+
+**L’arrêt.** Un travail de fond en cours se montre dans le fil de son agent avec son nom, son étape, sa durée et
+« Arrêter » (`BackgroundTasks`).
+
+- Passage d’automatisation : `automations.stop`. La coquille coupe l’agent, ou retire son message de la file sans toucher
+  au tour de l’utilisateur. Sans réponse en 8 s, le cœur coupe le passage seul.
+- Le passage finit « arrêté » : ni échec, ni alerte, ni reprise par son responsable. Arrêter la conversation depuis la
+  pastille donne le même résultat.
+- Un passage sans conversation (étapes, agent d’une page) se montre à la fin du fil de son responsable.
+- Limite : une fonction de module déjà partie peut finir ; aucune étape ne part après elle.
+- Un « en cours » resté dans la base après une fermeture d’Alfred se lit « arrêté ». Un travail fini, pas encore relu,
+  ne dit plus « Travail en cours ».
+
+### AP-67. Un skill accordé s’exécute là où il doit
+
+En « Écrire dans son dossier » (tous les passages d’automatisation), seuls les scripts lancés par leur chemin complet
+sortaient du bac à sable. La commande propre d’un skill (`olk list`) y restait, sans réseau, ou était refusée.
+
+- **Commandes d’un skill coché** (`skills::programs_of`) : le nom du skill, celui de ses scripts, `allowed-tools: Bash(x:*)`
+  et `[project.scripts]` de son `pyproject.toml`. Elles passent sans demande, hors du bac à sable, par leur nom, par le
+  dossier d’installation de l’utilisateur, ou par `uv run [--project <dossier du skill>]`. Un interpréteur ou un outil du
+  système ne s’ouvre jamais par ce chemin (`GENERAL_PROGRAMS`).
+- **Filtres** : la commande peut traverser un filtre qui ne lit que sa sortie (`| ConvertFrom-Json`, `| jq`), et joindre
+  ses erreurs (`2>&1`). Un enchaînement, un fichier de sortie ou une variable restent refusés.
+- **Scripts de l’espace** : ceux rangés hors de `modules/`, `skills/` et des dossiers cachés se lancent de même.
+- **Limite voulue** : un script que l’agent peut écrire (son dossier, un dossier accordé en écriture) reste dans le bac à
+  sable. Sinon le contenu d’un mail pourrait faire écrire puis lancer n’importe quoi, sans personne devant l’écran.
+- Pareil pour Codex, Claude Code et OpenCode. Une conversation déjà ouverte garde ses règles jusqu’à sa fermeture.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2007,6 +2047,7 @@ Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement 
 35. AP-62 et AP-63 : Alfred se tait pendant un appel ; un agent qui n’y arrive pas rend une erreur.
 36. AP-64 : « Alfred réfléchit… » seulement quand Alfred travaille.
 37. AP-65 : l’agent en panne porte un anneau rouge.
+38. AP-66 et AP-67 : tout ce qui se dit s’écrit, tout ce qui tourne s’arrête ; un skill accordé s’exécute là où il doit.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -72,18 +72,25 @@ pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
 /// dans la file de la pastille.
 pub fn asked(state: &AppState, agent: &str, name: &str, run: &str, question: &str) {
     told().insert(run.to_string());
+    let source = source_of(state, run);
     if agent != ALFRED {
-        crate::agent_traces::record(state, Kind::Information, agent, ALFRED, question);
+        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, question, source.as_deref());
     }
     let Some(state) = super::shared() else { return };
     if let Some(phrase) = phrase((agent != ALFRED).then_some(name), question, None, None) {
-        say_later(state, phrase);
+        say_later(state, phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
     }
 }
 
-fn say_later(state: Arc<AppState>, phrase: String) {
+/// D’où vient le retour d’un passage : son automatisation, par son nom (AP-66).
+fn source_of(state: &AppState, run: &str) -> Option<String> {
+    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
+}
+
+fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     super::background(async move {
-        if let Err(error) = reply::say_in_turn(&state, &phrase, false).await {
+        if let Err(error) = reply::say_in_turn(&state, &phrase, false, &speaker).await {
             log::warn!("Retour d’un travail de fond non dit : {}", error.message);
         }
     });
@@ -126,8 +133,9 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
         Some(body) => format!("{title}\n\n{body}"),
         None => title.to_string(),
     };
+    let source = run.and_then(|run| source_of(state, run));
     if agent != ALFRED {
-        crate::agent_traces::record(state, Kind::Information, agent, ALFRED, &text);
+        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &text, source.as_deref());
     }
     super::pill().told(super::Report {
         conversation: format!("{AGENT_TARGET}{agent}"),
@@ -142,7 +150,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
         return;
     }
     let Some(phrase) = phrase(name.as_deref(), title, body, say) else { return };
-    say_later(state.clone(), phrase);
+    say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
 }
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.

@@ -610,15 +610,18 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
 
 /// Lit `text` à voix haute, après avoir coupé la lecture en cours, et attend la fin. `interrupted` : la lecture a
 /// été coupée (par une autre, par l’ouverture du micro ou par « Arrêter »).
-async fn speak(state: &Arc<AppState>, text: &str) -> AppResult<Value> {
-    speak_with_start(state, text, None).await
+async fn speak(state: &Arc<AppState>, text: &str, speaker: &reply::Speaker) -> AppResult<Value> {
+    speak_with_start(state, text, None, speaker).await
 }
 
 /// Comme [`speak`] ; `started` est prévenu quand la voix se fait entendre (mesure de la latence, AP-12).
+///
+/// Seul chemin de la voix d’Alfred : ce qui se fait entendre s’écrit ici dans son fil, avec son origine (AP-66).
 pub(crate) async fn speak_with_start(
     state: &Arc<AppState>,
     text: &str,
     mut started_signal: Option<tokio::sync::oneshot::Sender<()>>,
+    speaker: &reply::Speaker,
 ) -> AppResult<Value> {
     let text: String = text.chars().take(MAX_SPEECH_CHARS).collect();
     if text.trim().is_empty() {
@@ -635,6 +638,9 @@ pub(crate) async fn speak_with_start(
         loop {
             match events.recv().await {
                 Ok(VoiceEvent::SpeechStarted) => {
+                    if !started {
+                        reply::keep_spoken(state, &text, speaker);
+                    }
                     started = true;
                     if let Some(signal) = started_signal.take() {
                         let _ = signal.send(());
@@ -661,30 +667,6 @@ pub(crate) async fn speak_with_start(
         }
         _ => Ok(json!({ "interrupted": interrupted })),
     }
-}
-
-/// Commence une lecture au fil de l’eau : coupe ce qui se dit et prépare le moteur (chargé au besoin).
-async fn stream_begin(state: &Arc<AppState>) -> AppResult<Value> {
-    let engine = engine(state).await?;
-    engine.stop_speech();
-    Ok(Value::Null)
-}
-
-/// Ajoute du texte à la lecture en cours ; chaque phrase complète part aussitôt à la synthèse.
-async fn stream_delta(text: &str) -> AppResult<Value> {
-    if let Some(engine) = voice().engine.lock().await.as_ref() {
-        let text: String = text.chars().take(MAX_SPEECH_CHARS).collect();
-        engine.speak_delta(&text);
-    }
-    Ok(Value::Null)
-}
-
-/// Fin du texte : la dernière phrase est dite même sans ponctuation finale.
-async fn stream_end() -> AppResult<Value> {
-    if let Some(engine) = voice().engine.lock().await.as_ref() {
-        engine.finish_speech();
-    }
-    Ok(Value::Null)
 }
 
 /// La voix d’Alfred joue aussi sur `also` (le micro de réunion, AP-13), ou revient à la seule sortie par défaut.
@@ -931,20 +913,15 @@ pub async fn handle(
         // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38), ni pendant un appel (AP-62).
         "voice.speak" if args["notification"] == true && (reply::yields_notification() || reply::silenced(false).await) => Ok(json!({ "interrupted": false })),
         "voice.speak" => match arg::<String>(args, "text") {
-            Ok(text) => speak(state, &text).await,
+            Ok(text) => {
+                let source = (args["notification"] == true).then(|| crate::i18n::tr("Notification"));
+                speak(state, &text, &reply::Speaker { source, ..Default::default() }).await
+            }
             Err(error) => Err(error),
         },
         "voice.speak.stop" => stop_speaking().await,
         // Réponse à une demande dictée : seulement l’utile (AP-11, `reply.rs`).
         "voice.reply.speak" => reply::speak_turn(state, args).await,
-        // Lecture au fil de l’eau d’une réponse que l’agent est encore en train d’écrire : chaque phrase est
-        // dite dès qu’elle est complète, sans attendre la fin de la réponse.
-        "voice.stream.begin" => stream_begin(state).await,
-        "voice.stream.delta" => match arg::<String>(args, "text") {
-            Ok(text) => stream_delta(&text).await,
-            Err(error) => Err(error),
-        },
-        "voice.stream.end" => stream_end().await,
         "frame.voice.listen.start" => match page_owner(state, args, true).await {
             Ok(who) => listen_start(state, &who).await,
             Err(error) => Err(error),
@@ -959,7 +936,7 @@ pub async fn handle(
         },
         // Parler n’expose rien : une page ou une fonction lit sans accord.
         "frame.voice.speak" => match arg::<String>(args, "text") {
-            Ok(text) => speak(state, &text).await,
+            Ok(text) => speak(state, &text, &reply::Speaker::of_module(state, &args["subject"])).await,
             Err(error) => Err(error),
         },
         "frame.voice.speak.stop" => stop_speaking().await,

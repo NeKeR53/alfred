@@ -1289,19 +1289,103 @@ impl Origin {
     }
 }
 
-fn running() -> &'static Mutex<HashSet<String>> {
-    static RUNNING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    RUNNING.get_or_init(|| Mutex::new(HashSet::new()))
+/// Un passage en cours, et de quoi l’arrêter (AP-66).
+#[derive(Default)]
+struct Passage {
+    /// Conversation de l’agent qui y travaille, si une est lancée.
+    conversation: Mutex<Option<String>>,
+    /// L’utilisateur a demandé l’arrêt.
+    stopped: std::sync::atomic::AtomicBool,
+    /// Coupe le passage là où il en est.
+    cut: tokio::sync::Notify,
+}
+
+impl Passage {
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+fn running() -> &'static Mutex<HashMap<String, Arc<Passage>>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, Arc<Passage>>>> = OnceLock::new();
+    RUNNING.get_or_init(Default::default)
+}
+
+fn passage_key(space: &str, id: &str) -> String {
+    format!("{space}\u{0}{id}")
+}
+
+fn passage(space: &str, id: &str) -> Option<Arc<Passage>> {
+    running().lock().ok()?.get(&passage_key(space, id)).cloned()
+}
+
+/// L’agent de ce passage travaille dans cette conversation : « Arrêter » sait laquelle couper.
+fn note_conversation(space: &Space, id: &str, conversation: &str) {
+    if let Some(mut known) = passage(&space_key(space), id).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
+        *known = Some(conversation.to_string());
+    }
+}
+
+/// Conversations dont l’utilisateur a arrêté le tour pendant un passage : le passage est arrêté, il n’a pas échoué.
+fn halted() -> &'static Mutex<HashSet<String>> {
+    static HALTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    HALTED.get_or_init(Default::default)
+}
+
+/// Nom de l’automatisation dont le passage parle à l’utilisateur (AP-66) ; rien si elle n’existe plus.
+pub fn name_of(state: &AppState, id: &str) -> Option<String> {
+    let space = state.try_space()?;
+    let db = lock_db(state).ok()?;
+    existing(&db, &space_key(&space), id).ok().map(|automation| automation.name)
+}
+
+/// Ce que la coquille écoute pour arrêter l’agent d’un passage.
+const STOP_EVENT: &str = "automation:stop";
+/// Attente au plus que l’agent d’un passage arrêté rende la main ; au-delà, le passage est coupé sans lui.
+const STOP_GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 8 });
+
+/// « Arrêter » un passage en cours (AP-66). L’agent qui y travaille est arrêté par la coquille, puis le passage finit
+/// comme arrêté : ni échec, ni alerte, ni reprise par son responsable. Une fonction déjà partie peut finir ; aucune
+/// étape ne part après elle. Rend `false` si rien ne tournait.
+/// `aimed` : la conversation montrée à l’utilisateur ; celle d’une revue n’arrête pas le passage du moment.
+async fn stop_passage(state: &Arc<AppState>, space: &str, id: &str, aimed: Option<&str>) -> bool {
+    let Some(passage) = passage(space, id) else { return false };
+    let conversation = passage.conversation.lock().ok().and_then(|known| known.clone());
+    if aimed.is_some() && aimed != conversation.as_deref() {
+        return false;
+    }
+    passage.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ended = || running().lock().is_ok_and(|running| !running.get(&passage_key(space, id)).is_some_and(|now| Arc::ptr_eq(now, &passage)));
+    let wait = |limit: Duration| async move {
+        let started = Instant::now();
+        while !ended() && started.elapsed() < limit {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    if let Some(conversation) = conversation {
+        state.emit(STOP_EVENT, json!({ "automation": id, "conversation": conversation }));
+        wait(STOP_GRACE).await;
+    }
+    if !ended() {
+        passage.cut.notify_one();
+        wait(STOP_GRACE).await;
+    }
+    true
 }
 
 /// Place d’une automatisation en cours : une même automatisation ne tourne jamais deux fois à la fois.
-struct Slot(String);
+struct Slot(String, Arc<Passage>);
 
 impl Slot {
     fn take(space: &str, id: &str) -> Option<Self> {
-        let key = format!("{space}\u{0}{id}");
-        let inserted = running().lock().ok()?.insert(key.clone());
-        inserted.then(|| Self(key))
+        let key = passage_key(space, id);
+        let mut running = running().lock().ok()?;
+        if running.contains_key(&key) {
+            return None;
+        }
+        let passage = Arc::new(Passage::default());
+        running.insert(key.clone(), passage.clone());
+        Some(Self(key, passage))
     }
 }
 
@@ -1314,7 +1398,7 @@ impl Drop for Slot {
 }
 
 fn is_running(space: &str, id: &str) -> bool {
-    running().lock().is_ok_and(|running| running.contains(&format!("{space}\u{0}{id}")))
+    passage(space, id).is_some()
 }
 
 /// Sortie gardée au Journal : entière si elle est courte, sinon son début.
@@ -1353,6 +1437,8 @@ struct Trace {
     context: Context,
     /// Une question est restée sans réponse : le passage s’est arrêté là, sans échec.
     unanswered: bool,
+    /// L’utilisateur a arrêté le passage (AP-66) : ni réussi, ni en échec.
+    stopped: bool,
     /// La dernière étape a tourné (ni passée, ni coupée avant) : le passage « agit » (A-32).
     acted: bool,
 }
@@ -1662,7 +1748,7 @@ async fn call_capability(
 fn unattended(name: &str, minutes: u32) -> String {
     format!(
         "Tu es lancé par l’automatisation « {name} » d’Alfred. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
-Tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises) et écrire dans ton dossier de travail, rien d’autre : \
+Tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises), lancer les commandes et les scripts de tes skills (ils s’exécutent hors de ton bac à sable), et écrire dans ton dossier de travail, rien d’autre : \
 ni pages, ni modules, ni réglages, ni fichiers hors de ce dossier. Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
         crate::pill::tell::HOW_TO_TELL
@@ -1730,6 +1816,9 @@ async fn run_agent(
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
+    if run.purpose == Purpose::Passage {
+        note_conversation(space, &automation.id, &conversation);
+    }
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, &conversation);
@@ -1788,6 +1877,7 @@ async fn run_page_agent(
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
+    note_conversation(space, &automation.id, &conversation);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
@@ -1851,7 +1941,12 @@ fn agent_outcome(answer: AppResult<Value>, conversation: &str, max_minutes: u32)
         Some("timeout") => Err(AppError::new(format!(
             "L’agent a dépassé {max_minutes} minutes (attente de son tour comprise) : le passage a été arrêté."
         ))),
-        Some("cancelled") => Err(AppError::new("La conversation a été arrêtée.")),
+        Some("cancelled") => {
+            if let Ok(mut halted) = halted().lock() {
+                halted.insert(conversation.to_string());
+            }
+            Err(AppError::new("La conversation a été arrêtée."))
+        }
         Some("gone") => Err(AppError::new(answer["error"].as_str().unwrap_or("La conversation n’existe plus.").to_string())),
         _ => Err(AppError::new(format!(
             "L’agent n’a pas pu finir : {}",
@@ -1911,6 +2006,7 @@ async fn run_agent_in(
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, target);
+    note_conversation(space, &automation.id, target);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, target);
@@ -1921,7 +2017,7 @@ async fn run_agent_in(
 fn unattended_here(name: &str, minutes: u32) -> String {
     format!(
         "Ce message vient de l’automatisation « {name} » d’Alfred, pas de l’utilisateur. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
-Pour ce tour, tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises) et écrire dans ton dossier de travail, rien d’autre : \
+Pour ce tour, tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises), lancer les commandes et les scripts de tes skills (ils s’exécutent hors de ton bac à sable), et écrire dans ton dossier de travail, rien d’autre : \
 ni pages, ni modules, ni réglages, ni fichiers hors de ce dossier. Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
         crate::pill::tell::HOW_TO_TELL
@@ -2008,7 +2104,8 @@ pub async fn run(
     let started = Instant::now();
     let event = event.unwrap_or(Value::Null);
     let mut trace = Trace::default();
-    let (result, conversation) = match (&automation.action, automation.action.agent_run()) {
+    let work = async {
+        match (&automation.action, automation.action.agent_run()) {
         (Action::Steps { steps }, _) => {
             let mut conversation = None;
             let result = run_steps(state, &opened, automation, steps, event, &mut conversation, &mut trace).await;
@@ -2025,9 +2122,31 @@ pub async fn run(
             launch_agent(state, &opened, automation, run, event).await
         }
         (Action::Agent { .. }, None) => (Err(AppError::new("L’agent de l’automatisation est introuvable.")), None),
+        }
     };
+    let passage = slot.1.clone();
+    // « Arrêter » coupe le passage là où il en est, si son agent n’a pas rendu la main (AP-66).
+    let done = tokio::select! {
+        biased;
+        done = work => Some(done),
+        () = passage.cut.notified() => None,
+    };
+    let (mut result, conversation) = done.unwrap_or_else(|| {
+        let conversation = passage.conversation.lock().ok().and_then(|known| known.clone());
+        if let Some(conversation) = &conversation {
+            crate::agents::delegation::passage_ended(state, conversation);
+        }
+        (Ok(Value::Null), conversation)
+    });
+    let halted = conversation.as_ref().is_some_and(|id| halted().lock().is_ok_and(|mut halted| halted.remove(id)));
+    if passage.is_stopped() || (halted && result.is_err()) {
+        trace.stopped = true;
+        result = Ok(Value::Null);
+    }
     // Une action d’une seule pièce (script, agent) : sa sortie est `$prev` et `$steps.1` pour la condition d’exception.
-    if !matches!(automation.action, Action::Steps { .. }) {
+    if trace.stopped {
+        trace.acted = false;
+    } else if !matches!(automation.action, Action::Steps { .. }) {
         if let Ok(output) = &result {
             trace.context.prev = output.clone();
             trace.context.steps = vec![output.clone()];
@@ -2036,7 +2155,11 @@ pub async fn run(
     }
     let duration = Some(started.elapsed().as_millis() as u64);
     // À la lecture, chaque côté de « → » se traduit (`i18n`).
-    let summary = format!("{} → {}", origin.label(), automation.action.label());
+    let summary = if trace.stopped {
+        crate::i18n::fr(format!("{} → {} : arrêté par l’utilisateur", origin.label(), automation.action.label()))
+    } else {
+        format!("{} → {}", origin.label(), automation.action.label())
+    };
     let mut detail = json!({ "trigger": origin.label() });
     if let Some(conversation) = &conversation {
         detail["conversation"] = json!(conversation);
@@ -2048,8 +2171,11 @@ pub async fn run(
     }
     match &result {
         Ok(output) => {
-            record_run(state, space, id, "ok", None, None);
+            record_run(state, space, id, if trace.stopped { "stopped" } else { "ok" }, None, None);
             detail["output"] = kept_output(output);
+            if trace.stopped {
+                detail["stopped"] = json!(true);
+            }
             if trace.unanswered {
                 detail["unanswered"] = json!(true);
             }
@@ -2311,7 +2437,8 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "createdAt": automation.created_at,
         "running": is_running(&key, &automation.id),
         "lastRunAt": automation.last_run_at,
-        "lastStatus": automation.last_status,
+        // « En cours » sans passage : Alfred s’est fermé pendant qu’il tournait. Rien ne tourne plus (AP-66).
+        "lastStatus": automation.last_status.as_deref().map(|last| if last == "running" && !is_running(&key, &automation.id) { "stopped" } else { last }),
         "lastError": automation.last_error.as_deref().map(crate::i18n::translate),
         "lastTrigger": automation.last_trigger.as_deref().map(crate::i18n::translate),
         "lastConversation": automation.last_conversation,
@@ -2926,6 +3053,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
                 }
+                "automations.stop" => Ok(json!({ "stopped": stop_passage(&state, &key, &id()?, opt_arg::<String>(&args, "conversation")?.as_deref()).await })),
                 "automations.runNow" => {
                     let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     Ok(match run(&state, &key, &automation, Origin::Manual, None).await {
@@ -3235,6 +3363,41 @@ mod tests {
         assert_eq!(second["ok"], false);
         assert!(second["error"].as_str().unwrap().contains("pas fini"));
         assert_eq!(first.await.unwrap().unwrap()["ok"], true);
+    }
+
+    /// AP-66 : « Arrêter » coupe un passage sans agent, qui finit arrêté et non en échec ; un second passage peut partir.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_running_passage_can_be_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        call(&state, "automations.save", json!({ "name": "Arret", "function": "outils/lent", "trigger": { "kind": "script" } })).await.unwrap();
+        assert_eq!(call(&state, "automations.stop", json!({ "id": "arret" })).await.unwrap()["stopped"], false, "rien ne tourne");
+        let running = tokio::spawn({
+            let state = state.clone();
+            async move { call(&state, "automations.runNow", json!({ "id": "arret" })).await }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(call(&state, "automations.stop", json!({ "id": "arret", "conversation": "auto-autre" })).await.unwrap()["stopped"], false);
+        assert_eq!(call(&state, "automations.stop", json!({ "id": "arret" })).await.unwrap()["stopped"], true);
+        running.await.unwrap().unwrap();
+        let listed = call(&state, "automations.list", json!({})).await.unwrap();
+        let line = listed["automations"].as_array().unwrap().iter().find(|line| line["id"] == "arret").unwrap().clone();
+        assert_eq!((line["running"].as_bool(), line["lastStatus"].as_str()), (Some(false), Some("stopped")), "{line}");
+        let entry = &journal(&state, &space)[0];
+        assert_eq!((entry["status"].as_str(), entry["detail"]["stopped"].as_bool()), (Some("ok"), Some(true)), "{entry}");
+        assert!(entry["summary"].as_str().unwrap().contains("arrêté par l’utilisateur"), "{entry}");
+        // Un « en cours » resté dans la base après une fermeture d’Alfred ne se montre pas comme un travail.
+        record_run(&state, &space_key(&space), "arret", "running", None, None);
+        let listed = call(&state, "automations.list", json!({})).await.unwrap();
+        assert!(listed["automations"].as_array().unwrap().iter().any(|line| line["id"] == "arret" && line["lastStatus"] == "stopped"));
+    }
+
+    /// AP-66 : l’agent d’un passage s’arrête par la coquille ; la conversation arrêtée par l’utilisateur n’est pas un échec.
+    #[test]
+    fn a_stopped_conversation_is_not_a_failure() {
+        let answer = agent_outcome(Ok(json!({ "status": "cancelled", "text": "" })), "auto-arretee", 5);
+        assert!(answer.is_err());
+        assert!(halted().lock().unwrap().remove("auto-arretee"));
     }
 
     #[test]

@@ -276,6 +276,100 @@ pub fn phrase(conversation: &str, since: i64, reply: &str, question: Option<&str
     }
 }
 
+/// Qui parle, et d’où vient la phrase (AP-66).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Speaker {
+    /// Agent qui parle (identifiant) ; Alfred par défaut.
+    pub agent: String,
+    /// Ce qui l’a déclenchée : une automatisation, une page, une notification, une réunion.
+    pub source: Option<String>,
+    /// Réponse écrite déjà lisible dans le fil d’Alfred : la phrase qu’elle contient ne s’y répète pas.
+    pub shown: Option<String>,
+}
+
+impl Default for Speaker {
+    fn default() -> Self {
+        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, shown: None }
+    }
+}
+
+impl Speaker {
+    /// Celui qui a répondu `text` dans `conversation`.
+    pub fn of_reply(state: &AppState, conversation: &str, text: &str) -> Self {
+        let agent = conversation
+            .strip_prefix(crate::pill::tell::AGENT_TARGET)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::agent_roster::agent_of(state, conversation));
+        let shown = (agent == crate::agent_roster::ALFRED && is_thread(state, conversation)).then(|| text.to_string());
+        Self { agent, source: None, shown }
+    }
+
+    /// Une page ou une fonction fait parler Alfred.
+    pub fn of_module(state: &AppState, subject: &Value) -> Self {
+        let reference = subject["reference"].as_str().unwrap_or_default();
+        let title = reference.split_once('/').and_then(|(module, page)| {
+            let manifest = state.try_space()?.module(module).ok()?;
+            let page = page.split('@').next().unwrap_or(page);
+            manifest.pages.iter().find(|declared| declared.id == page).map(|declared| declared.title.clone())
+        });
+        let source = match title.filter(|title| !title.is_empty()) {
+            Some(title) => crate::i18n::tr(&crate::i18n::fr(format!("Page « {title} »"))),
+            None => crate::i18n::tr(&crate::i18n::fr(format!("Module : {reference}"))),
+        };
+        Self { source: Some(source), ..Self::default() }
+    }
+}
+
+/// Le fil d’un agent, celui que l’utilisateur lit ; pas une ancienne conversation.
+fn is_thread(state: &AppState, conversation: &str) -> bool {
+    crate::blocking::run(|| {
+        let db = state.app_db.lock().ok()?;
+        let data: String = db.query_row("SELECT data FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok()?;
+        Some(serde_json::from_str::<Value>(&data).ok()?["thread"] == true)
+    })
+    .unwrap_or(false)
+}
+
+/// Lettres et chiffres seuls : la voix ôte la mise en forme du texte écrit.
+fn letters(text: &str) -> String {
+    text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// La phrase se fait entendre : elle s’écrit dans le fil d’Alfred, avec qui parle et pourquoi (AP-66). La voix n’attend
+/// pas la base.
+pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) {
+    if speaker.shown.as_deref().is_some_and(|shown| letters(shown).contains(&letters(phrase))) {
+        return;
+    }
+    let (state, phrase, speaker) = (state.clone(), phrase.trim().to_string(), speaker.clone());
+    std::mem::drop(tokio::task::spawn_blocking(move || {
+        use crate::agent_traces::{record_from, Kind, USER};
+        record_from(&state, Kind::Spoken, &speaker.agent, USER, &phrase, speaker.source.as_deref());
+    }));
+}
+
+/// Origine des phrases que la conversation vocale dira : elle ne garde que leur texte.
+fn origins() -> std::sync::MutexGuard<'static, std::collections::VecDeque<(String, Speaker)>> {
+    static ORIGINS: Mutex<std::collections::VecDeque<(String, Speaker)>> = Mutex::new(std::collections::VecDeque::new());
+    ORIGINS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Retient qui dira cette phrase dans la conversation vocale (`say_live`).
+pub fn remember_speaker(phrase: &str, speaker: Speaker) {
+    let mut origins = origins();
+    origins.push_back((phrase.to_string(), speaker));
+    // Une conversation coupée ne dit pas tout ce qui l’attendait.
+    while origins.len() > 50 {
+        origins.pop_front();
+    }
+}
+
+fn speaker_of(phrase: &str) -> Speaker {
+    let mut origins = origins();
+    let at = origins.iter().position(|(known, _)| known == phrase);
+    at.and_then(|at| origins.remove(at)).map(|(_, speaker)| speaker).unwrap_or_default()
+}
+
 static SPEAKING: AtomicBool = AtomicBool::new(false);
 
 /// Alfred dit une réponse en ce moment.
@@ -289,13 +383,13 @@ pub fn reads_typed(state: &AppState) -> bool {
 }
 
 /// Dit la phrase, si la voix est active et la lecture des réponses permise. Rend `false` si rien n’est dit.
-pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
+pub async fn say_aloud(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) -> AppResult<bool> {
     let config = super::load_config(state)?;
     if !config.enabled || !config.read_replies {
         return Ok(false);
     }
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = super::speak(state, phrase).await;
+    let spoken = super::speak(state, phrase, speaker).await;
     SPEAKING.store(false, Ordering::Relaxed);
     spoken.map(|_| true)
 }
@@ -305,13 +399,14 @@ pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
 ///
 /// `asked` : l’utilisateur vient de parler à Alfred et attend sa réponse. Un retour de fond, lui, se tait aussi pendant
 /// qu’une autre application joue du son (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
-pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool) -> AppResult<bool> {
+pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
     let busy = || super::owner().is_some() || crate::pill::meeting::active();
     let waiting = std::time::Instant::now();
     loop {
         if crate::pill::live::announce(phrase) {
+            remember_speaker(phrase, speaker.clone());
             return Ok(true);
         }
         if !busy() {
@@ -322,7 +417,7 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool) -> Ap
             if busy() {
                 continue;
             }
-            return say_aloud(state, phrase).await;
+            return say_aloud(state, phrase, speaker).await;
         }
         if waiting.elapsed() >= MAX_WAIT_FOR_SILENCE {
             log::warn!("Réponse non dite : le micro ou la réunion n’a pas laissé la place à la voix.");
@@ -357,7 +452,7 @@ pub fn yields_notification() -> bool {
 /// n’est pas une panne.
 pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<()> {
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = super::speak_with_start(state, phrase, Some(started)).await;
+    let spoken = super::speak_with_start(state, phrase, Some(started), &speaker_of(phrase)).await;
     SPEAKING.store(false, Ordering::Relaxed);
     spoken.map(|_| ())
 }
@@ -377,7 +472,8 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = phrase(&conversation, since, &text, question.as_deref()) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
-    let spoken = say_in_turn(state, &phrase, true).await?;
+    let speaker = Speaker::of_reply(state, &conversation, &text);
+    let spoken = say_in_turn(state, &phrase, true, &speaker).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }
 
@@ -442,6 +538,31 @@ mod tests {
         ] {
             assert!(check(bad).is_err(), "« {bad} » doit être refusé");
         }
+    }
+
+    /// AP-66 : ce qui se fait entendre s’écrit dans le fil d’Alfred avec son origine, sauf ce qu’on y lit déjà.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_is_spoken_is_written_with_its_source() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let shown = Speaker { shown: Some("Il est **18 h 42** à Tokyo.\n\nBonne soirée.".into()), ..Default::default() };
+        keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &shown);
+        let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), shown: None };
+        keep_spoken(&state, "Mails : 3 mails attendent.", &mails);
+        let mut traces = Vec::new();
+        for _ in 0..100 {
+            traces = crate::agent_traces::list(&state, 10).unwrap();
+            if !traces.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(traces.len(), 1, "{traces:?}");
+        assert_eq!((&traces[0]["kind"], &traces[0]["from"], &traces[0]["to"]), (&json!("spoken"), &json!("mails"), &json!("user")));
+        assert_eq!((&traces[0]["text"], &traces[0]["source"]), (&json!("Mails : 3 mails attendent."), &json!("Automatisation « Relevé »")));
+        // La conversation vocale garde l’origine de ce qu’elle dira plus tard.
+        remember_speaker("Mails a fini.", mails.clone());
+        assert_eq!(speaker_of("Mails a fini."), mails);
+        assert_eq!(speaker_of("Mails a fini."), Speaker::default());
     }
 
     #[test]

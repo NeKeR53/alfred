@@ -689,13 +689,91 @@ pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
     commands
 }
 
-/// La commande lance un de ces scripts, sans rien d’autre : ni enchaînement, ni redirection, ni substitution. Pour
-/// les harnais qui posent la question commande par commande (Codex).
-pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool {
-    use crate::harness_commands::{is_script_command, Shell};
+/// Commandes propres d’un skill (AP-67) : son nom, le nom de ses scripts, celles que son en-tête déclare
+/// (`allowed-tools: Bash(olk:*)`) et celles de son projet Python (`[project.scripts]`). Jamais un outil général.
+pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
+    let mut found = vec![name.to_string()];
+    for script in scripts_of(dir) {
+        let stem = script.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+        if !stem.starts_with(['_', '.']) {
+            found.push(stem.to_string());
+        }
+    }
+    let card = fs::read_to_string(dir.join("SKILL.md")).unwrap_or_default();
+    let header = card.strip_prefix("---").and_then(|text| text.split("\n---").next()).unwrap_or_default();
+    if let Some((_, tools)) = header.split_once("allowed-tools:") {
+        found.extend(tools.split("Bash(").skip(1).filter_map(|rule| rule.split([':', ' ', ')', '*']).next()).map(str::to_string));
+    }
+    let project = fs::read_to_string(dir.join("pyproject.toml")).unwrap_or_default();
+    let declared = project.lines().map(str::trim).skip_while(|line| *line != "[project.scripts]").skip(1).take_while(|line| !line.starts_with('['));
+    found.extend(declared.filter_map(|line| line.split_once('=')).map(|(name, _)| name.trim().trim_matches('"').to_string()));
+    found.retain(|name| crate::harness_commands::names_a_program(name));
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// Ce qu’ouvrent les skills actifs sans module à une conversation sans fiche : scripts, commandes et dossiers.
+pub fn classic_grants(space_dir: &Path) -> crate::harness_commands::Granted {
+    let space = Space { root: space_dir.to_path_buf() };
+    let classic: Vec<Skill> = active_skills(&space).unwrap_or_default().into_iter().filter(|skill| skill.modules.is_empty()).collect();
+    crate::harness_commands::Granted {
+        scripts: classic_scripts(space_dir),
+        programs: classic.iter().flat_map(|skill| programs_of(&skill.name, Path::new(&skill.dir))).collect(),
+        homes: classic.into_iter().map(|skill| skill.dir).collect(),
+    }
+}
+
+/// Entrées lues au plus pour trouver les scripts de l’espace : une session n’attend pas un gros dossier.
+const MAX_SPACE_ENTRIES: usize = 5_000;
+
+/// Scripts rangés dans l’espace, là où l’agent n’écrit pas (AP-67) : il les lance hors de son bac à sable, comme ceux d’un
+/// skill. Ceux qu’il a écrits lui-même (`closed` : ses dossiers) y restent ; `modules/` et `skills/` ont leurs règles.
+pub fn space_scripts(space_dir: &Path, closed: &[PathBuf]) -> Vec<String> {
+    let mut left = MAX_SPACE_ENTRIES;
+    let mut found = Vec::new();
+    let mut waiting = vec![(space_dir.to_path_buf(), 0)];
+    while let Some((dir, depth)) = waiting.pop() {
+        if closed.iter().any(|closed| dir.starts_with(closed)) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            if left == 0 || found.len() >= MAX_SCRIPTS_PER_SKILL {
+                return found;
+            }
+            left -= 1;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let reserved = depth == 0 && matches!(name.as_str(), crate::space::MODULES_DIR | SKILLS_DIR);
+            if reserved || name.starts_with('.') || name == "node_modules" || name == "__pycache__" {
+                continue;
+            }
+            let (Ok(kind), path) = (entry.file_type(), entry.path()) else { continue };
+            if kind.is_dir() && depth < SCRIPT_DEPTH {
+                waiting.push((path, depth + 1));
+            } else if kind.is_file() && script_interpreters(&path).is_some() {
+                found.push(path.to_string_lossy().to_string());
+            }
+        }
+    }
+    found
+}
+
+/// Commandes permises pour les programmes des skills, pour les règles des harnais.
+pub fn program_commands(programs: &[String], homes: &[String]) -> Vec<String> {
+    let projects = homes.iter().map(|home| if home.contains(' ') { format!("--project \"{home}\" ") } else { format!("--project {home} ") });
+    let ways: Vec<String> = ["".to_string(), "uv run ".to_string()].into_iter().chain(projects.map(|project| format!("uv run {project}"))).collect();
+    let bases: Vec<String> = programs.iter().flat_map(|program| ways.iter().map(move |way| format!("{way}{program}"))).collect();
+    prefix_commands(&bases)
+}
+
+/// La commande lance un script ou un programme accordé, sans rien d’autre qu’un filtre : ni enchaînement, ni redirection
+/// vers un fichier, ni substitution. Pour les harnais qui posent la question commande par commande (Codex).
+pub fn is_granted_command(command: &str, granted: &crate::harness_commands::Granted, cwd: &Path) -> bool {
+    use crate::harness_commands::{is_granted_command, Shell};
     // Sans enveloppe, Codex lance la commande dans le shell du système : sous Windows, `\` y est un caractère du chemin.
     let shell = if cfg!(windows) { Shell::PowerShell } else { Shell::Posix };
-    is_script_command(command, shell, scripts, cwd)
+    is_granted_command(command, shell, granted, cwd)
 }
 
 /// Règles « commande » et « commande * » d’une liste de préfixes (outils en ligne de commande d’un module).
@@ -875,6 +953,9 @@ mod tests {
         assert!(!commands.iter().any(|command| command.contains("carnet")), "{commands:?}");
 
         let cwd = space.root.as_path();
+        let is_script_command = |command: &str, scripts: &[String], cwd: &Path| {
+            is_granted_command(command, &crate::harness_commands::Granted { scripts: scripts.to_vec(), ..Default::default() }, cwd)
+        };
         assert!(is_script_command(&format!("python3 {relire} --texte bonjour"), &scripts, cwd));
         assert!(is_script_command("bash -lc 'python3 skills/relire/scripts/relire.py'", &scripts, cwd));
         assert!(!is_script_command(&format!("python3 {relire}; rm -rf ~"), &scripts, cwd));
@@ -882,6 +963,28 @@ mod tests {
         assert!(!is_script_command(&format!("python3 {relire}x"), &scripts, cwd));
         assert!(!is_script_command("python3 skills/carnet/scripts/ajouter.py", &scripts, cwd));
         assert!(!is_script_command("python3 -c 'print(1)'", &scripts, cwd));
+    }
+
+    /// AP-67 : un skill ouvre ses commandes propres ; l’espace, ses scripts, sauf ceux des dossiers de l’agent.
+    #[test]
+    fn a_skill_opens_its_commands_and_the_space_its_scripts() {
+        let (_tmp, space) = space();
+        let dir = space.root.join("skills/courrier");
+        write_skill(&dir, "courrier", "Lit le courrier");
+        fs::write(dir.join("SKILL.md"), "---\nname: courrier\nallowed-tools: Read, Bash(olk:*), Bash(python3:*)\n---\n").unwrap();
+        fs::write(dir.join("pyproject.toml"), "[project]\nname = \"x\"\n[project.scripts]\nboite = \"x:main\"\n[tool.uv]\nautre = 1\n").unwrap();
+        let programs = programs_of("courrier", &dir);
+        assert!(["courrier", "olk", "boite"].iter().all(|name| programs.iter().any(|known| known == name)), "{programs:?}");
+        assert!(!programs.iter().any(|name| name == "python3" || name == "autre"), "{programs:?}");
+        assert!(program_commands(&["olk".into()], &["/skills/olk".into()]).contains(&"uv run --project /skills/olk olk *".to_string()));
+        for file in ["outils/trier.py", "modules/m/x.py", ".alfred/agents/mails/a.py", "sorties/b.py"] {
+            let path = space.root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "print(1)\n").unwrap();
+        }
+        let found = space_scripts(&space.root, &[space.root.join("sorties")]);
+        assert_eq!(found, vec![space.root.join("outils").join("trier.py").to_string_lossy().to_string()]);
+        assert!(space_scripts(&space.root, &[space.root.clone()]).is_empty(), "l’agent écrit partout : tout reste dans le bac à sable");
     }
 
     #[test]

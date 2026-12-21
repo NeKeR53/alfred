@@ -19,10 +19,11 @@ const NATURE: Record<TraceKind, AgentMessageNature> = {
   missionRequest: "task",
   missionReport: "answer",
   mission: "task",
+  spoken: "info",
 };
 
 /** Le nom d’un autre agent mène à son fil ; un worker n’en a pas, Alfred y est déjà. */
-const opensThread = (agent: string) => agent !== ALFRED_AGENT && agent !== "worker";
+const opensThread = (agent: string) => agent !== ALFRED_AGENT && agent !== "worker" && agent !== "user";
 
 const open = (agent: string) =>
   void openThread(agent).catch((error: unknown) =>
@@ -35,14 +36,16 @@ export function TraceLine({ trace }: { trace: AgentTrace }) {
       from={trace.fromName}
       to={trace.toName}
       // En gras : l’autre agent qu’Alfred.
-      emphasis={trace.from === "alfred" ? "to" : "from"}
+      emphasis={trace.from === "alfred" && trace.kind !== "spoken" ? "to" : "from"}
       nature={NATURE[trace.kind] ?? "info"}
       text={trace.text}
+      {...(trace.source ? { delivery: trace.source } : {})}
       {...(opensThread(trace.from) ? { onOpenFrom: () => open(trace.from) } : {})}
       {...(opensThread(trace.to) ? { onOpenTo: () => open(trace.to) } : {})}
       time={formatDateTimeShort(trace.at)}
       dateTime={new Date(trace.at).toISOString()}
-      defaultExpanded={false}
+      // Ce qui vient d’être dit se lit sans rien ouvrir (AP-66).
+      defaultExpanded={trace.kind === "spoken"}
     />
   );
 }

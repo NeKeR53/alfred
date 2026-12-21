@@ -139,7 +139,8 @@ export interface AutomationItem {
   createdBy: "user" | "agent";
   running: boolean;
   lastRunAt: string | null;
-  lastStatus: "running" | "ok" | "error" | null;
+  /** `stopped` : arrêté par l’utilisateur, ou coupé par la fermeture d’Alfred (AP-66). */
+  lastStatus: "running" | "ok" | "error" | "stopped" | null;
   lastError: string | null;
   lastTrigger: string | null;
   /** Conversation du dernier passage agentique. */

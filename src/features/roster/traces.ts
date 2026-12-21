@@ -1,6 +1,7 @@
 /**
  * Traces des échanges entre agents (AP-16, `agent_traces.rs`) : chaque question, information ou réponse entre agents,
- * chaque demande de mission et chaque compte rendu de mission laisse une ligne courte dans le fil d’Alfred. Une trace
+ * chaque demande de mission, chaque compte rendu de mission et chaque phrase dite à voix haute (AP-66) laisse une ligne
+ * dans le fil d’Alfred. Une trace
  * ne réveille pas Alfred : elle n’est pas un message de sa conversation, elle s’affiche entre ses tours.
  *
  * Chemin de chargement : le fil d’Alfred s’affiche sans attendre ; les traces se lisent à part (`roster.traces`), à la
@@ -12,7 +13,15 @@ import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { Turn } from "../agent/model";
 
-export type TraceKind = "question" | "information" | "answer" | "missionRequest" | "missionReport" | "mission";
+export type TraceKind =
+  | "question"
+  | "information"
+  | "answer"
+  | "missionRequest"
+  | "missionReport"
+  | "mission"
+  /** Phrase dite à voix haute à l’utilisateur (AP-66). */
+  | "spoken";
 
 export interface AgentTrace {
   id: string;
@@ -24,6 +33,8 @@ export interface AgentTrace {
   to: string;
   toName: string;
   text: string;
+  /** Ce qui l’a déclenchée : « Automatisation « Relevé des mails » », « Page « Ventes » », « Notification ». */
+  source?: string | null;
 }
 
 const NO_TRACES: AgentTrace[] = [];

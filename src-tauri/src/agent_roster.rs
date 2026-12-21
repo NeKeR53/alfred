@@ -1293,7 +1293,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
                 None => skill.clone(),
             })
             .collect();
-        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses scripts te sont ouverts, même hors de ton dossier : lance-les seuls dans la commande, par leur chemin complet entre guillemets. Si ton bac à sable en bloque un, redemande-le hors du bac à sable : l’accord est immédiat. N’utilise aucun autre skill.", paths.join(", "))
+        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses commandes et ses scripts te sont ouverts, même hors de ton dossier, et s’exécutent hors de ton bac à sable. Lance-les seuls dans la commande, un script par son chemin complet entre guillemets ; seul un tube vers un filtre passe (`jq`, `ConvertFrom-Json`). Si ton harnais te fait choisir, demande d’emblée à sortir du bac à sable : l’accord est immédiat. Les scripts rangés dans l’espace, hors de ton dossier, se lancent de même. N’utilise aucun autre skill.", paths.join(", "))
     });
     if definition.outside() == Outside::Drafts {
         lines.push("Chez un service, tu crées et tu modifies des brouillons sans demander, seulement par une fonction marquée « brouillon seulement » dans `alfred api` ; dis ensuite où est le brouillon. Sans une telle fonction, garde le brouillon dans ta conversation. Tout le reste (envoyer, publier, créer un ticket, supprimer) attend l’accord. Dans un passage d’automatisation, personne ne regarde : arrête-toi au brouillon et mets le reste dans ton compte rendu.".to_string());

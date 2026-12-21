@@ -26,6 +26,7 @@ import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
+import { useRunningPassages } from "./passages";
 import { usePlanInPanel } from "./planPanel";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
@@ -102,6 +103,7 @@ export function AgentChat({
   // Ses passages d’automatisation et ses sous-agents se lisent dans son fil, à leur heure (AP-48).
   const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
+  const passages = useRunningPassages(threadAgent, work, runtime.status === "idle" ? undefined : conversation?.id);
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
@@ -189,12 +191,13 @@ export function AgentChat({
           </Alert>
         }
       />
-    ) : conversation && (conversation.turns.length || traces.length || work.length) ? (
+    ) : conversation && (conversation.turns.length || traces.length || work.length || passages.length) ? (
       <Transcript
         conversation={conversation}
         runtime={runtime}
         traces={traces}
         work={work}
+        passages={passages}
         context={{
           modelLabel: modelChoiceLabel(
             { provider: conversation.provider, model: conversation.model, effort: conversation.effort },

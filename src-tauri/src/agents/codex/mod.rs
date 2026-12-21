@@ -772,7 +772,7 @@ impl Inner {
             let cwd = cwd.unwrap_or_else(|| self.options.cwd.clone());
             let command = request.and_then(|request| request.command);
             let script = |command: &str| {
-                crate::skills::is_script_command(command, &self.options.skill_scripts, std::path::Path::new(&cwd))
+                crate::skills::is_granted_command(command, &self.options.granted(), std::path::Path::new(&cwd))
                     || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
@@ -1404,8 +1404,8 @@ mod tests {
         assert!(!config.replace("\\\\", "/").contains("skills/meteo"), "{config}");
         assert!(config.contains("permissions.alfred_skills.network.enabled=false"), "{config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
-        assert!(crate::skills::is_script_command(&format!("python3 {}", script.display()), &options.skill_scripts, &space.root));
-        assert!(!crate::skills::is_script_command(&format!("python3 {secret}/scripts/run.py"), &options.skill_scripts, &space.root));
+        assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
+        assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
         // « Autonomie totale » : aucun profil, Codex n’y borne pas les commandes (limite dite dans la fiche).
         assert!(fence_profile(&StartOptions { autonomy: Autonomy::Auto, ..options.clone() }, false).is_none());
         // Sans dossier à refuser, la politique habituelle reste.

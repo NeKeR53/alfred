@@ -1273,7 +1273,8 @@ fn spoken(conversation: &str, started: i64, text: &str, entrusts: bool) -> Optio
 async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, from: Option<&str>) {
     let Some(phrase) = spoken(conversation, started, text, entrusts) else { return };
     let phrase = tell::named(from, &phrase);
-    if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true).await {
+    let speaker = crate::voice::reply::Speaker::of_reply(state, conversation, text);
+    if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
             let mut pill = pill();
@@ -1590,7 +1591,11 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
     }
     let reply = answer["text"].as_str().unwrap_or_default();
     let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
-    Ok(spoken(&used, started, reply, activities::only_entrusts(&used, since, reply)))
+    let phrase = spoken(&used, started, reply, activities::only_entrusts(&used, since, reply));
+    if let Some(phrase) = &phrase {
+        crate::voice::reply::remember_speaker(phrase, crate::voice::reply::Speaker::of_reply(state, &used, reply));
+    }
+    Ok(phrase)
 }
 
 /// La pastille montre l’étape de la conversation vocale.
@@ -1721,12 +1726,25 @@ pub async fn ask_and_wait(state: &AppState, question: Question, wait: Duration) 
     let id = question.id.clone();
     let waiting = crate::agents::session::expect_own(&id).ok_or_else(|| AppError::new("La pastille est indisponible."))?;
     pill().enqueue(question)?;
+    // Retirée quoi qu’il arrive : un passage arrêté pendant sa question ne la laisse pas affichée (AP-66).
+    let _asked = Asked { state, id };
     publish(state, false);
-    let answer = waiting.answer(wait).await;
-    if pill().forget(&id) {
-        publish(state, false);
+    Ok(waiting.answer(wait).await)
+}
+
+/// Question d’une automatisation tant que son passage l’attend.
+struct Asked<'a> {
+    state: &'a AppState,
+    id: String,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let forgotten = pill().forget(&self.id);
+        if forgotten {
+            publish(self.state, false);
+        }
     }
-    Ok(answer)
 }
 
 /// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
