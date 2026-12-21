@@ -135,7 +135,7 @@ export const savePillShortcut = (id: PillShortcutId, shortcut: string) =>
   invoke<PillShortcuts>("pill.shortcuts.set", { id, shortcut });
 /** Rend les raccourcis globaux au système pendant la saisie des touches, puis les reprend. */
 export const pausePillShortcuts = (paused: boolean) => invoke<void>("pill.shortcuts.pause", { paused });
-/** Ferme le micro et passe à la saisie au clavier (AP-40). */
+/** Ferme le micro et passe à la saisie au clavier (AP-41). */
 export const writeInstead = () => invoke<PillView>("pill.talk");
 /** Envoie la dictée mains libres (AP-34). */
 export const sendDictation = () => invoke<PillView>("pill.send");

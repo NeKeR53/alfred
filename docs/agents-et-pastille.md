@@ -84,7 +84,7 @@ vrai besoin apparaît.
 
 - Raccourci global maintenu (défaut : Alt+Espace, réglable) : une pastille apparaît en bas au centre de l’écran actif
   et montre le flux de la voix. Relâcher envoie la dictée à Alfred.
-- Après un appui court (sans maintien), le micro reste ouvert et la phrase part au silence (AP-40 ; avant : saisie au
+- Après un appui court (sans maintien), le micro reste ouvert et la phrase part au silence (AP-41 ; avant : saisie au
   clavier).
 - La pastille est une fenêtre à part : transparente, sans bordure, toujours au premier plan, sans icône dans le Dock
   ni la barre des tâches, et elle ne vole pas le focus pendant la dictée.
@@ -98,7 +98,7 @@ Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fe
 - Raccourci : `tauri-plugin-global-shortcut` 2 (`src-tauri/src/pill/shortcut.rs`). Défaut Alt+Espace, gardé sous
   `pill.shortcut` au format de socle-ui (« Mod+Shift+K ») ; vide = coupé, illisible = défaut. Appui : la dictée
   commence tout de suite (la voix d’Alfred, propriétaire « la pastille »). Relâché après 350 ms : la dictée part.
-  Relâché avant : le micro reste ouvert (AP-40). Une répétition du clavier est ignorée.
+  Relâché avant : le micro reste ouvert (AP-41). Une répétition du clavier est ignorée.
 - Réglages › Raccourcis › Pastille et voix (déplacé par AP-34, avant dans Arrière-plan) : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
   Un raccourci déjà pris par une action d’Alfred est refusé en la nommant ; un raccourci que le système refuse est dit
   dans un encart (« Le raccourci n’est pas actif »), avec la raison.
@@ -1604,7 +1604,7 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 - Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
 - Sans ombre portée (socle-ui 5.0.1, D-705) : la fenêtre la coupait en un fond flou sous la pastille.
 
-### AP-40. Relâcher Alt+Espace n’oblige jamais à cliquer
+### AP-41. Relâcher Alt+Espace n’oblige jamais à cliquer
 
 Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors que j’ai relâché Alt+Espace » (Windows).
 
@@ -1637,7 +1637,7 @@ Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors qu
 17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
 18. AP-35 et AP-36 : Alfred confie la construction à Builder ; la pastille montre le travail jusqu’au bout.
 19. AP-37 et AP-38 : agents et automatisations créés par Alfred seul ; une demande dite a toujours sa réponse dite.
-20. AP-40 : après un appui court, la dictée part au silence.
+20. AP-41 : après un appui court, la dictée part au silence.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

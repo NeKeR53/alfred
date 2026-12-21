@@ -42,7 +42,7 @@ const SILENCE = "silence";
 const END_LIVE = "endLive";
 /** « Envoyer » pendant la dictée mains libres (AP-34). */
 const SEND = "send";
-/** « Écrire » pendant la dictée mains libres : le micro se ferme, la saisie s’ouvre (AP-40). */
+/** « Écrire » pendant la dictée mains libres : le micro se ferme, la saisie s’ouvre (AP-41). */
 const WRITE = "write";
 /** « Arrêter la voix » pendant la conversation vocale : la pastille réécoute (AP-12). */
 const SILENCE_LIVE = "silenceLive";

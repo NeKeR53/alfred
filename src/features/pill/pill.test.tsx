@@ -92,7 +92,7 @@ it("en dictée mains libres, « Envoyer » finit la dictée ; touche tenue, le b
   expect(answers().map((call) => call.command)).toEqual(["pill.send"]);
 });
 
-it("en dictée mains libres, « Écrire » passe à la saisie au clavier (AP-40)", async () => {
+it("en dictée mains libres, « Écrire » passe à la saisie au clavier (AP-41)", async () => {
   const user = userEvent.setup();
   view = { ...view, phase: { kind: "listening" }, handsFree: true };
   render(<PillWindow />);

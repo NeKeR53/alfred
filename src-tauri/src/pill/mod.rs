@@ -65,9 +65,9 @@ const MAX_QUEUE: usize = 20;
 const MAX_PER_CONVERSATION: usize = 5;
 /// Texte tapé ou dit, au plus.
 const MAX_TEXT: usize = 4_000;
-/// Relevé du micro pendant la dictée mains libres (AP-40).
+/// Relevé du micro pendant la dictée mains libres (AP-41).
 const SILENCE_TICK: Duration = Duration::from_millis(50);
-/// Sans parole pendant ce temps après un appui court, le micro se ferme (AP-40).
+/// Sans parole pendant ce temps après un appui court, le micro se ferme (AP-41).
 const NO_SPEECH_MS: u32 = 8_000;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -286,7 +286,7 @@ impl Pill {
         self.phase = Phase::Listening;
     }
 
-    /// Appui court (AP-34, AP-40) : le micro reste ouvert, un autre appui envoie.
+    /// Appui court (AP-34, AP-41) : le micro reste ouvert, un autre appui envoie.
     pub fn keep_listening(&mut self) {
         self.hands_free = self.phase == Phase::Listening;
     }
@@ -857,7 +857,7 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
     }
 }
 
-/// Appui court sur le raccourci de la pastille (AP-40) : la phrase part au silence, sans touche ni clic. Sans parole,
+/// Appui court sur le raccourci de la pastille (AP-41) : la phrase part au silence, sans touche ni clic. Sans parole,
 /// le micro se ferme et rien ne part.
 fn send_at_silence(state: &Arc<AppState>) {
     let generation = pill().generation;
@@ -1719,7 +1719,7 @@ mod tests {
         assert_eq!(pill.queue.len(), 1);
     }
 
-    /// AP-40 : après un appui court, la phrase part au silence ; sans parole, la pastille se ferme sans rien envoyer.
+    /// AP-41 : après un appui court, la phrase part au silence ; sans parole, la pastille se ferme sans rien envoyer.
     #[test]
     fn a_short_press_sends_at_the_silence_and_closes_when_nobody_speaks() {
         use crate::voice::vad::tests::{noise, voice};
