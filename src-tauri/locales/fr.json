@@ -1125,7 +1125,7 @@
   "Le canal « {id} » n’existe pas ou n’est plus ouvert pour ce module.",
   "Le canal est fermé : rien n’a été envoyé.",
   "Le carnet n’a pas de note « {relative} ».",
-  "le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).",
+  "le certificat de {host} est refusé par le client HTTPS d’Alfred.",
   "Le choix « {choice} » est donné deux fois.",
   "le client",
   "Le client « {0} » a changé depuis l’affichage de ses valeurs. Les relire avant de le valider.",

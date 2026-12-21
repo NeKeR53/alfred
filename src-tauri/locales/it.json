@@ -913,7 +913,7 @@
   "Le canal « {channel} » n’est pas un canal d’avancement de ce module : ouvrez-le avec python.channel().": "Il canale «{channel}» non è un canale di avanzamento di questo modulo: aprilo con python.channel().",
   "Le canal « {id} » n’existe pas ou n’est plus ouvert pour ce module.": "Il canale «{id}» non esiste o non è più aperto per questo modulo.",
   "Le canal est fermé : rien n’a été envoyé.": "Il canale è chiuso: non è stato inviato nulla.",
-  "le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows).": "il certificato di {host} è rifiutato: il sistema di questo computer non lo riconosce. Installa il certificato aziendale nel portachiavi (Mac) o nell’archivio certificati (Windows).",
+  "le certificat de {host} est refusé par le client HTTPS d’Alfred.": "il certificato di {host} è rifiutato dal client HTTPS di Alfred.",
   "Le choix « {choice} » est donné deux fois.": "La scelta «{choice}» è indicata due volte.",
   "le client": "il client",
   "Le client « {0} » a changé depuis l’affichage de ses valeurs. Les relire avant de le valider.": "Il client «{0}» è cambiato da quando sono stati mostrati i suoi valori. Rileggerli prima di convalidarlo.",
